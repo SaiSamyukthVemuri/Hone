@@ -33,7 +33,7 @@ export type BookStudio = {
   lastActivityAt?: string | null | "unknown"; ground?: Ground;
 };
 export type StudioRole = "owner" | "practitioner" | "receptionist";
-export type Person = { key: string; studioId: string; role: StudioRole; joinedAt: string; lastUsedAt: string | null };
+export type Person = { key: string; studioId: string; role: StudioRole; joinedAt: string; lastUsedAt: string | null; lastUsedUnread?: true };
 export type Comparison = { state: "ok" | "never" | "failed" | "running"; at: string | null; coversFrom: string | null };
 export type StripeCost = { at: string; currency: string; cents: number };
 export type Book = {
@@ -218,16 +218,19 @@ export const taxOffInvoices = (book: Pick<Book, "entries">) => book.entries.filt
 const ACTIVE_DAYS = 30;
 export type Users = { total: number; active: number; roles: Record<StudioRole, number> };
 export const studiosAt = (book: Pick<Book, "studios">, before: number) => book.studios.filter((s) => Date.parse(s.createdAt) < before);
-// Constraint: a suspended or archived studio lets nobody in, so nobody counts as its user.
+export const isClosed = ({ ground }: BookStudio) => ground === "suspended" || ground === "archived";
 export function peopleOf(book: Pick<Book, "people">, studios: readonly BookStudio[]): Person[] | null {
-  const open = new Set(studios.filter((s) => s.ground !== "suspended" && s.ground !== "archived").map((s) => s.id));
-  return book.people && book.people.filter((p) => open.has(p.studioId));
+  const ids = new Set(studios.map((s) => s.id));
+  return book.people && book.people.filter((p) => ids.has(p.studioId));
 }
 export function usersOf(book: Book, studios: readonly BookStudio[], role: StudioRole | null = null): Users | null {
   const here = peopleOf(book, studios);
   if (!here) return null;
   const since = Date.parse(book.now) - ACTIVE_DAYS * 86_400_000;
   const rank: Record<StudioRole, number> = { owner: 0, practitioner: 1, receptionist: 2 };
+  // Constraint: people of a suspended or archived studio count, but a place there is never an active one.
+  const open = new Set(studios.filter((s) => !isClosed(s)).map((s) => s.id));
+  const active = new Set(here.filter((p) => open.has(p.studioId) && p.lastUsedAt !== null && Date.parse(p.lastUsedAt) >= since).map((p) => p.key));
   const people = new Map<string, Person>();
   for (const p of here) {
     const known = people.get(p.key);
@@ -236,7 +239,7 @@ export function usersOf(book: Book, studios: readonly BookStudio[], role: Studio
   const roles: Record<StudioRole, number> = { owner: 0, practitioner: 0, receptionist: 0 };
   for (const p of people.values()) roles[p.role] += 1;
   const counted = [...people.values()].filter((p) => role === null || p.role === role);
-  return { total: counted.length, active: counted.filter((p) => p.lastUsedAt !== null && Date.parse(p.lastUsedAt) >= since).length, roles };
+  return { total: counted.length, active: counted.filter((p) => active.has(p.key)).length, roles };
 }
 
 export function costsOf(book: Book, range: DayRange, currency: string): number | null {

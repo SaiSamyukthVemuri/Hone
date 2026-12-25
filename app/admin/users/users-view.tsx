@@ -1,15 +1,15 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { AdminHeader, ArrowLink, Meaning, NUM, Pager, SearchBox, StatStrip, TABLE, Tabs, Tag, TD, TH } from "@/components/admin/kit";
-import { BookState, USERS_UNREAD } from "@/components/admin/book-state";
+import { BookState, StudioCounts, USERS_UNREAD } from "@/components/admin/book-state";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
-import { standingAt, studiosAt, usersOf, type Book, type StudioRole } from "@/lib/admin/business/definitions";
+import { eligibleOf, historyUnknown, standingAt, studiosAt, subscriptionRows, usersOf, type Book, type StudioRole } from "@/lib/admin/business/definitions";
 import type { SampleGap } from "@/lib/admin/business/book-reads";
 import { countText } from "@/lib/admin/business/format";
 import { dayOf, endOfDay, filterQuery, fullDay, shortDay, type Filters } from "@/lib/admin/business/period";
 import { PAGE_ROWS } from "@/lib/admin/business/transactions";
 import { matches } from "@/lib/admin/studio-find";
-import { STUDIO_GROUPS, STUDIO_KINDS, studioUse, type UsersQuery } from "@/lib/admin/business/studio-use";
+import { STUDIO_GROUPS, STUDIO_KINDS, peopleByKind, studioUse, type StudioKind, type UsersQuery } from "@/lib/admin/business/studio-use";
 
 const ROLE: Record<StudioRole, string> = { owner: "Owners", practitioner: "Practitioners", receptionist: "Receptionists" };
 export type UsersProps = { book: Book; sampleGap: SampleGap; filters: Filters; query: UsersQuery; controls: ReactNode; compare: ReactNode; loadSample: ReactNode };
@@ -18,8 +18,10 @@ export function UsersView({ book, sampleGap, filters, query, controls, compare, 
   const { period } = filters;
   const before = endOfDay(period.to);
   const studios = studiosAt(book, before);
+  const at = standingAt(book, before);
   const users = usersOf(book, studios);
-  const all = studioUse(book, studios, standingAt(book, before), period);
+  const all = studioUse(book, studios, at, period);
+  const byKind = peopleByKind(book, all);
   const counts = Object.fromEntries(Object.keys(STUDIO_GROUPS).map((key) => [key, all.filter((s) => s.groups.includes(key as UsersQuery["show"])).length])) as Record<UsersQuery["show"], number>;
   const list = all.filter((s) => s.groups.includes(query.show) && matches(s.studio.name, query.q));
   const show = query.show === "all" ? undefined : query.show;
@@ -38,6 +40,8 @@ export function UsersView({ book, sampleGap, filters, query, controls, compare, 
           return { label: ROLE[role], value: part ? String(part.total) : "Unknown", ...(part ? { note: `${part.active} active in 30 days` } : { note: USERS_UNREAD.note }) };
         }),
       ]} />
+      <StudioCounts withAccess={historyUnknown(book) ? null : eligibleOf(subscriptionRows(book, at)).length} all={studios.length} />
+      {byKind && <p className="mt-1 text-[0.8125rem] leading-5 text-fg-muted">People by group of studio: {(Object.keys(STUDIO_KINDS) as StudioKind[]).map((kind) => `${STUDIO_KINDS[kind].label} ${byKind[kind]}`).join(", ")}.</p>}
       <section id="studios" aria-label="Studios" className="mt-6 scroll-mt-4">
         <div className="flex flex-wrap-reverse items-start justify-between gap-x-6 gap-y-2 border-b-2 border-line">
           <Tabs label="Studios" tabs={Object.entries(STUDIO_GROUPS).filter(([key]) => key !== "other" || counts.other > 0 || query.show === "other").map(([key, label]) => ({ key, label, here: key === query.show, href: href({ show: key === "all" ? undefined : key, page: undefined }),
@@ -55,7 +59,7 @@ export function UsersView({ book, sampleGap, filters, query, controls, compare, 
                   <td className={TD}><Tag tone={STUDIO_KINDS[s.kind].tone}>{STUDIO_KINDS[s.kind].label}</Tag>{s.note ? <span className="block pt-1 text-[0.8125rem] leading-5 text-fg-muted">{s.note}</span> : null}</td>
                   {(["owner", "practitioner", "receptionist"] as const).map((role) => <td key={role} className={cx(TD, NUM)}>{s.roles[role]}</td>)}
                   <td className={cx(TD, NUM)}>{s.active}</td>
-                  <td className={cx(TD, "whitespace-nowrap pl-8 text-fg-muted")}>{s.lastUsedAt ? shortDay(dayOf(s.lastUsedAt)) : "Not yet"}</td>
+                  <td className={cx(TD, "whitespace-nowrap pl-8 text-fg-muted")}>{s.lastUsedAt ? shortDay(dayOf(s.lastUsedAt)) : s.lastUsedUnread ? "Could not be read" : "Not yet"}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -65,10 +69,11 @@ export function UsersView({ book, sampleGap, filters, query, controls, compare, 
       </section>
       <p className="mt-4"><ArrowLink href={"/admin/subscriptions" + filterQuery(filters)}>See what they pay</ArrowLink></p>
       <Meaning terms={[
-        ["Studio users", "People with an active place in any studio, with or without a subscription. Someone in two studios counts once, in the highest role, so the studios below can add up to more."],
+        ["Studio users", "People with a place in any studio, with or without a subscription, also when it is suspended or archived. Someone in two studios counts once, in the highest role, so the studios below can add up to more. In the groups that person counts as Inactive only when no other studio is in another group."],
         ...Object.values(STUDIO_KINDS).map(({ label, means }): [string, string] => [label, means]),
         ["Active", "Signed in or used Hone in the last 30 days."],
         ["Used in 30 days", "Somebody in the studio used Hone. The studio is in one of the groups above too."],
+        ["A past period", "The subscription is the one of its last day. Agreements, suspensions and last use are those of today."],
         ["New", "The studio was made inside the chosen period."],
       ]} />
     </>

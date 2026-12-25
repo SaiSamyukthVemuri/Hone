@@ -45,8 +45,8 @@ describe("the sample adds up to the approved design", () => {
   });
   it("users, receipts and invitations", () => {
     const users = usersOf(book, studiosAt(book, endOfDay(december.to)))!;
-    expect([users.total, users.active]).toEqual([244, 200]);
-    expect(users.roles).toEqual({ owner: 83, practitioner: 108, receptionist: 53 });
+    expect([users.total, users.active]).toEqual([248, 200]);
+    expect(users.roles).toEqual({ owner: 84, practitioner: 110, receptionist: 54 });
     expect([receipts.length, new Set(receipts.map((r) => r.studioId)).size, receipts.flatMap((r) => r.attempts).length, invitations.length]).toEqual([9, 3, 12, 5]);
   });
   it("survives its own table, has one name for each studio and no address or id that could reach anybody", () => {

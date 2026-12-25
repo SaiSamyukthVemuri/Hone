@@ -76,7 +76,7 @@ describe.each(["never", "failed"] as const)("sample off, comparison with Stripe:
   it("Studio users needs no comparison: people and studios are Hone's own record", async () => {
     Object.assign(H, { book: live({ changes: [], compared: { state, at: null, coversFrom: null } }), sample: null });
     const { text } = await show("users");
-    has(text, ["89 studios", "244", "200 active in 30 days"]);
+    has(text, ["89 studios", "248", "200 active in 30 days"]);
     expect(text).toContain("No payment on record");
   });
   it.each(Object.keys(said) as (keyof typeof said)[])("%s says unknown, never zero and never done", async (name) => {
@@ -188,10 +188,10 @@ describe("Taxes", () => {
 describe("Studio users", () => {
   it("counts people by role and studios by use, without a name or an address", async () => {
     const { text, doc } = await show("users");
-    has(text, ["244", "200 active in 30 days", "Owners"]);
+    has(text, ["248", "200 active in 30 days", "Owners"]);
     const tabs = [...doc.querySelectorAll('#studios nav[aria-label="Studios"] a')].map((a) => a.textContent!);
     expect(tabs).toEqual(["All89", "Paid62", "Complimentary16", "Legacy0", "Inactive6", "None of these5", "Used in 30 days78", "New4"]);
-    has(text, ["with no subscription and no accepted agreement"]);
+    has(text, ["with no subscription and no accepted agreement", "Studio users counts the people of all 89 studios, also suspended and archived ones. Overview and Subscriptions count the 84 with a subscription or free access"]);
     expect(text).not.toContain("@");
   });
   it("shows what a group means when it is chosen, and says why a studio fits no group", async () => {

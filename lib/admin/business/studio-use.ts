@@ -1,4 +1,4 @@
-import { isPaying, peopleOf, type Book, type BookStudio, type Standing, type StudioRole, type SubscriptionChange } from "./definitions";
+import { isClosed, isPaying, type Book, type BookStudio, type Standing, type StudioRole, type SubscriptionChange } from "./definitions";
 import { endOfDay, one, startOfDay, type DayRange, type RawParams } from "./period";
 import { readPage } from "./transactions";
 
@@ -27,7 +27,7 @@ type Kind = { kind: StudioKind; note: string | null };
 // Constraint: "people" is null when people or subscriptions could not be read. That is never the same as nobody.
 export function kindOf(studio: BookStudio, change: SubscriptionChange | null, people: { count: number; active: number } | null, asOf: number): Kind {
   const ground = studio.ground ?? ACCESS[studio.access];
-  if (ground === "suspended" || ground === "archived") return { kind: "inactive", note: ground === "suspended" ? "Suspended" : "Archived" };
+  if (isClosed(studio)) return { kind: "inactive", note: ground === "suspended" ? "Suspended" : "Archived" };
   if (ground === "closure_unread") return { kind: "other", note: OTHER.unknown };
   if (ground !== "internal") {
     if (isPaying(change ?? undefined)) return { kind: "paid", note: change!.endsAt ? "Ending" : null };
@@ -46,20 +46,32 @@ export function kindOf(studio: BookStudio, change: SubscriptionChange | null, pe
   return { kind: "other", note: OTHER[ground as keyof typeof OTHER] };
 }
 
-export type StudioUse = { studio: BookStudio; kind: StudioKind; note: string | null; groups: StudioGroup[]; roles: Record<StudioRole, number>; active: number; lastUsedAt: string | null };
+export type StudioUse = { studio: BookStudio; kind: StudioKind; note: string | null; groups: StudioGroup[]; roles: Record<StudioRole, number>; active: number; lastUsedAt: string | null; lastUsedUnread: boolean };
 export function studioUse(book: Book, studios: readonly BookStudio[], at: Standing, period: DayRange): StudioUse[] {
   const now = Date.parse(book.now);
   const asOf = Math.min(now, endOfDay(period.to));
   return studios.map((studio): StudioUse => {
-    const people = peopleOf(book, [studio]);
+    const people = book.people && book.people.filter((q) => q.studioId === studio.id);
     const roles = { owner: 0, practitioner: 0, receptionist: 0 };
     for (const p of people ?? []) roles[p.role] += 1;
-    const active = (people ?? []).filter((p) => p.lastUsedAt !== null && Date.parse(p.lastUsedAt) >= now - ACTIVE_MS).length;
+    const active = isClosed(studio) ? 0 : (people ?? []).filter((p) => p.lastUsedAt !== null && Date.parse(p.lastUsedAt) >= now - ACTIVE_MS).length;
     const made = Date.parse(studio.createdAt);
     const own = kindOf(studio, at.get(studio.id) ?? null, people && !book.unread.includes("subscriptions") ? { count: people.length, active } : null, asOf);
     const groups: StudioGroup[] = ["all", own.kind];
     if (active > 0) groups.push("used");
     if (made >= startOfDay(period.from) && made < endOfDay(period.to)) groups.push("new");
-    return { studio, ...own, groups, roles, active, lastUsedAt: (people ?? []).map((p) => p.lastUsedAt).filter((used) => used !== null).sort().at(-1) ?? null };
+    const lastUsedUnread = !people || people.some((p) => p.lastUsedUnread);
+    return { studio, ...own, groups, roles, active, lastUsedUnread, lastUsedAt: lastUsedUnread ? null : (people ?? []).map((p) => p.lastUsedAt).filter((used) => used !== null).sort().at(-1) ?? null };
   }).sort((a, b) => a.studio.name.localeCompare(b.studio.name));
+}
+
+// Constraint: each person is in one group, so the groups add up to the total; Inactive only when there is no other.
+export function peopleByKind(book: Book, list: readonly StudioUse[]): Record<StudioKind, number> | null {
+  if (!book.people) return null;
+  const kinds = new Map(list.map((s) => [s.studio.id, s.kind]));
+  const count = { paid: 0, complimentary: 0, legacy: 0, inactive: 0, other: 0 };
+  const seen = new Set<string>();
+  for (const kind of ["paid", "complimentary", "legacy", "other", "inactive"] as const)
+    for (const p of book.people) if (kinds.get(p.studioId) === kind && !seen.has(p.key)) { seen.add(p.key); count[kind] += 1; }
+  return count;
 }

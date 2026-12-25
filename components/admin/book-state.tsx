@@ -41,6 +41,11 @@ export function Compared({ book, compare }: { book: Book; compare: ReactNode }) 
 const known = (figure: Figure, book: Book) => !(notCompared(book) && amountOf(figure) === 0);
 export const NOT_CONFIRMED = "Not confirmed with Stripe yet";
 export const historyNote = (book: Book) => (book.unread.includes("subscriptions") ? "Could not be read" : NOT_CONFIRMED);
+export const StudioCounts = ({ withAccess, all }: { withAccess: number | null; all: number }) => (
+  <p className="mt-3 text-[0.8125rem] leading-5 text-fg-muted">
+    Studio users counts the people of all {countText(all, "studio")}, also suspended and archived ones. {withAccess === null ? "How many have a subscription or free access is not known yet." : `Overview and Subscriptions count the ${withAccess} with a subscription or free access, without Hone's own.`}
+  </p>
+);
 export const USERS_UNREAD = { note: "Could not be read", tone: "bad" } as const;
 export const canDraw = (figure: Figure, book: Book) => amountOf(figure) !== null && known(figure, book);
 export const moneyValue = (figure: Figure, book: Book, text: (f: Figure) => string = figureText) => (known(figure, book) ? text(figure) : "Unknown");

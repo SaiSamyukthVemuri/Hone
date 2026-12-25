@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { AdminHeader, ArrowLink, Card, Meaning, SectionHead, StatStrip, Swatch, Tag } from "@/components/admin/kit";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
-import { BookState, canDraw, Compared, historyNote, MODE_FACT, moneyValue, NOT_CONFIRMED, noteOf, OtherCurrencies, USERS_UNREAD } from "@/components/admin/book-state";
+import { BookState, canDraw, Compared, historyNote, MODE_FACT, moneyValue, NOT_CONFIRMED, noteOf, OtherCurrencies, StudioCounts, USERS_UNREAD } from "@/components/admin/book-state";
 import { Ring, RunningChart, type RunningPoint } from "@/components/admin/charts";
 import type { AttentionRow } from "@/lib/admin/issues";
 import { addDays } from "@/lib/booking/tz";
@@ -54,6 +54,7 @@ export function OverviewView({ book, sampleGap, filters, attention, unreadAttent
         { label: "Studio users", href: "/admin/users" + query, value: users ? String(users.total) : "Unknown", trend: users ? { values: trend.map((day) => joined.filter((d) => d <= day).length), color: "blue", label: "Users by the day they joined, last 24 days" } : undefined,
           ...(users ? { note: `${users.active} active in 30 days`, tone: "good" as const } : USERS_UNREAD) },
       ]} />
+      <StudioCounts withAccess={unknown ? null : eligible.length} all={studios.length} />
       <OtherCurrencies book={book} filters={filters} path="/admin" />
       <div className="mt-[1.375rem] grid gap-[1.1875rem] lg:grid-cols-[minmax(0,655fr)_minmax(0,400fr)]">
         <Card title={period.to === dayOf(book.now) ? "Revenue to date" : "Revenue"} action={<ArrowLink href={"/admin/revenue" + query}>Breakdown</ArrowLink>}>
@@ -99,7 +100,7 @@ export function OverviewView({ book, sampleGap, filters, attention, unreadAttent
         ["Hone revenue", "What Hone collected from subscriptions without tax, plus Hone's own platform fees, less refunds, reversals and fees given back. What clients pay studios is never in it."],
         ["Monthly recurring", "The agreed monthly price of every paying studio at the end of the period. Free, past due and paused studios are not in it."],
         ["Paid studio churn", "Studios that were paying the night before the period and have ended by its last day, divided by all that were paying then. A planned end or a failed payment is not a loss."],
-        ["Studio users", "Each person with an active place in any studio, with or without a subscription, counted once. Active means signed in or used Hone in the last 30 days."],
+        ["Studio users", "Each person with a place in any studio, with or without a subscription, counted once. That includes suspended and archived studios. Active means signed in or used Hone in the last 30 days, in a studio that is not suspended or archived."],
         ["Days", "Whole days in Toronto. CAD and USD are never added together."],
       ]}><Compared book={book} compare={compare} /></Meaning>
     </>
