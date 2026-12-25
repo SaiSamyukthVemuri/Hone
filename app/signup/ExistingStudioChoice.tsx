@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
 import { planPriceLabel, PLANS, type PlanKey } from "@/lib/subscriptions/plans";
 import { CHARGE_CONSENT_REQUIRED } from "@/lib/subscriptions/charge-consent";
-import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
+import { POLICY_CONSENT_REQUIRED, POLICY_NOT_IN_FORCE } from "@/lib/subscriptions/policy-consent";
 import { STUDIO_COUNTRY_REQUIRED } from "@/lib/billing/signup-country";
 import { StudioCountryChoice } from "@/components/billing/studio-country-choice";
 import { openOwnedStudio } from "./existing-actions";
@@ -22,6 +22,7 @@ const REASONS: Record<string, string> = {
   "checkout-unavailable": "Checkout is temporarily unavailable. Please try again.",
   "checkout-expired": "Your previous checkout has ended. Choose your plan again.",
   "checkout-consent": POLICY_CONSENT_REQUIRED,
+  "checkout-terms": POLICY_NOT_IN_FORCE,
   "checkout-charge": CHARGE_CONSENT_REQUIRED,
   "checkout-country": STUDIO_COUNTRY_REQUIRED,
 };

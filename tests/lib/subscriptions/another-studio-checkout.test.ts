@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBilling, price, SOLO_PRICE, STUDIO_PRICE, ENV_ON } from "./helpers/fake-billing-client";
+import { savedPolicy } from "./helpers/saved-policy";
 
 // Sam (6 Dec, #1878): an existing owner chooses explicitly between opening their studio, changing its plan, or creating
 // ANOTHER studio. The third is intentional only: an explicit confirmation and a request token minted when the choice was
@@ -26,7 +27,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args)) }),
+  createAdminClient: () => ({ ...savedPolicy(), rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args)) }),
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: hooks.billing }));

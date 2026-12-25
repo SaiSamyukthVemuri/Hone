@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { chargeConsentGiven, recordCheckoutConsents } from "@/lib/subscriptions/charge-consent";
-import { policyConsentGiven } from "@/lib/subscriptions/policy-consent";
+import { policyConsentGiven, policyInForce, PolicyVersionNotSaved } from "@/lib/subscriptions/policy-consent";
 import {
   createSubscriptionCheckout,
   CHECKOUT_SESSION_TTL_SECONDS,
@@ -153,6 +153,7 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
   if (!user?.email_confirmed_at || !user.email) redirect("/login");
   // Security: the verified session email must be admitted before any signup claim.
   if (!checkoutAllowedFor(process.env, user.email)) redirect("/no-access");
+  if (!policyInForce(process.env)) redirect(mode.at("checkout-terms"));
   const owner = starterOwnerName(user);
   const studio = mode.starterStudio(owner);
   const gateAccount = await readGateAccount(auth as unknown as GateSupabase, user.id);
@@ -276,7 +277,8 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
         }
       }
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof PolicyVersionNotSaved) destination = mode.at("checkout-terms");
     await releaseLease();
   }
   redirect(destination);

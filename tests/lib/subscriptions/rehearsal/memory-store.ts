@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import type { Ending, Owner, RehearsalStore } from "./rehearsal";
 import type { Plan } from "./scenarios";
+import { savedPolicy } from "../helpers/saved-policy";
 
 type Args = Record<string, unknown>;
 type Notice = {
@@ -39,6 +40,7 @@ export class MemoryStore implements RehearsalStore {
   readonly admin = {
     rpc: async (fn: string, args: Args = {}) => this.reply(() => this.command(fn, args)),
     from: (table: string) => ({
+      ...savedPolicy().from(table),
       insert: async (row: { id?: string; event: string; safe_details: Args }) => {
         if (table !== "ops_alerts") throw new Error("the memory store has no table " + table);
         const id = row.id ?? randomUUID();

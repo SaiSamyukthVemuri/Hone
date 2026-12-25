@@ -4,6 +4,7 @@ import {
   costsMore, PLAN_CHANGE_CONSENT_VERSION, PLAN_CHANGE_DETAILS, planChangeConsentLabel, planChangeConsentValue, recordCheckoutConsents, recordPlanChangeConsent,
 } from "@/lib/subscriptions/charge-consent";
 import { PLAN_KEYS, PLANS } from "@/lib/subscriptions/plans";
+import { savedPolicy } from "./helpers/saved-policy";
 
 // Saved authorizations name this version. New words, a new price or a new plan: change the version and this table together.
 it("the words of each version stay the words owners were given", () => {
@@ -40,7 +41,7 @@ it.each([
   ["an error", { data: null, error: { message: "x" } }], ["false", { data: false, error: null }],
   ["nothing", { data: null, error: null }], ["any other answer", { data: { id: "1" }, error: null }],
 ])("stops when the database answers with %s", async (_label, answer) => {
-  const db = { rpc: vi.fn().mockResolvedValue(answer) };
+  const db = { ...savedPolicy(), rpc: vi.fn().mockResolvedValue(answer) };
   await expect(recordCheckoutConsents(db, { attempt: "a", user: "u", plan: "solo" })).rejects.toThrow("consent_not_recorded");
   await expect(recordPlanChangeConsent(db, { change: "c", user: "u", from: "studio", plan: "solo", startsOn: "January 24, 2027" })).rejects.toThrow("consent_not_recorded");
 });

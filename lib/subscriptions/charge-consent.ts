@@ -1,4 +1,5 @@
 import { planAmountLabel, PLANS, type PlanKey } from "./plans";
+import { requireCurrentPolicySaved, type ConsentRows } from "./policy-consent";
 
 // Constraint: new words here need a new version; saved authorizations name the version they were given for.
 export const CHARGE_CONSENT_VERSION = "checkout 2026-12-24";
@@ -57,11 +58,12 @@ function requireSaved({ data, error }: Answer): void {
 }
 
 export async function recordCheckoutConsents(
-  db: ConsentRpc,
+  db: ConsentRpc & ConsentRows,
   { attempt, user, restart = null, plan }: { attempt: string; user: string; restart?: string | null; plan: PlanKey },
 ): Promise<void> {
   const terms = charge(plan, CHARGE_CONSENT_VERSION, chargeConsentLabel(plan) + " " + CHARGE_CONSENT_DETAILS);
   requireSaved(await db.rpc("record_hone_checkout_consents", { p_attempt: attempt, p_user: user, p_restart: restart, ...terms }));
+  await requireCurrentPolicySaved(db, { attempt, user, restart });
 }
 
 export async function recordPlanChangeConsent(

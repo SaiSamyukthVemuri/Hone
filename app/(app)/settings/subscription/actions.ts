@@ -16,7 +16,7 @@ import { readNextChargeDate } from "@/lib/subscriptions/next-charge-date";
 import {
   chargeConsentGiven, costsMore, planChangeConsentValue, recordCheckoutConsents, recordPlanChangeConsent,
 } from "@/lib/subscriptions/charge-consent";
-import { policyConsentGiven } from "@/lib/subscriptions/policy-consent";
+import { policyConsentGiven, policyInForce, PolicyVersionNotSaved } from "@/lib/subscriptions/policy-consent";
 
 const billingPath = "/settings/subscription";
 
@@ -128,6 +128,7 @@ export async function restartSubscription(studioId: string, form: FormData) {
   const plan = parsePlanKey(billing.plan);
   if (!plan || !chargeConsentGiven(form.get("charge_consent"), plan)) redirect(billingPath + "?error=charge");
   if (!policyConsentGiven(form.get("consent"))) redirect(billingPath + "?error=consent");
+  if (!policyInForce(process.env)) redirect(billingPath + "?error=terms");
   const db = await createClient();
   const { data: { user } } = await db.auth.getUser();
   if (!user) redirect("/login");
@@ -167,6 +168,8 @@ export async function restartSubscription(studioId: string, form: FormData) {
         if (fresh.id !== intent.id) await create(fresh);
       }
     }
-  } catch {  }
+  } catch (error) {
+    if (error instanceof PolicyVersionNotSaved) destination = billingPath + "?error=terms";
+  }
   redirect(destination);
 }
