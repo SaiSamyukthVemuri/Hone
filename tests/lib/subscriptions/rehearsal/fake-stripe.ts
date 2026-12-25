@@ -186,6 +186,8 @@ export class FakeStripe {
       const data = newestFirst.slice(after).map((i) => this.invoiceBody(i.id));
       return { object: "list", url: "/v1/invoices", has_more: false, data };
     }
+    if (method === "POST" && url.pathname === "/v1/test_helpers/test_clocks") return { id: newId("clock"), object: "test_helpers.test_clock", status: "ready" };
+    if (method === "POST" && url.pathname === "/v1/customers") return { id: newId("cus"), object: "customer", livemode: false };
     if (method === "GET" && kind === "customers" && id) {
       return { id, object: "customer", livemode: false, invoice_settings: { default_payment_method: null }, default_source: null, tax_ids: { object: "list", data: [] } };
     }

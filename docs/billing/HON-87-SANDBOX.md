@@ -73,3 +73,15 @@ A second studio is always an explicit action. There is no limit on how many stud
 | Several candidates, another country, seats exceeded, the studio's agreement gives free access (0603), or the owner works elsewhere | none until resolved | kept on the attempt (held) |
 | Held, resolved `bind` / `new_studio` | the chosen studio / a second studio on purpose | kept, bound |
 | Held, resolved `release` | none | cancelled and refunded in Stripe by the operator |
+
+## Show a renewal, a failed payment and a recovery the same day
+
+The purchase of `HONE_BILLING_TEST_RECIPIENT` gets its own Stripe test clock and a customer with the mark `hone_test_customer`. No other buyer gets one, and a live key never does. An operator then moves that one subscription with the test key in the environment:
+
+1. `node scripts/test-subscription.mjs show --subscription sub_...` says what it is and changes nothing.
+2. `renewal-notice`: Stripe announces the renewal, and the owner gets the notice that goes out 7 days before.
+3. `renew`: the renewal is paid, and the owner gets a receipt.
+4. `fail-renewal`: a test card that Stripe declines, then the next renewal. The owner gets the notice about the missed payment.
+5. `recover`: a good test card, and the open invoice is paid. The owner gets the email that the payment went through.
+
+Every step is a dry run until `--apply` is added, and refuses a customer without the mark or without a clock. The owner cancels and undoes it in Hone, Settings, Subscription. The pause after seven days follows the real calendar, not the test clock. The sandbox's own setting for upcoming renewals decides the 7 days (Stripe, Settings, Billing, Automatic collection).

@@ -21,7 +21,13 @@ Source of the names: https://docs.stripe.com/keys/permissions-reference (read 25
 | `payment_intent` | Read | `paymentIntents.retrieve` | release a held purchase after its refund |
 | `charge` | Read | `refunds.list` | release a held purchase after its refund |
 
-Checking the signature of a webhook needs no permission. Hone never creates a refund, a customer, a price or a webhook with this key.
+Checking the signature of a webhook needs no permission. Hone never creates a refund, a price or a webhook with this key, and with a live key no customer either.
+
+Only in a sandbox, for the one test inbox (`HONE_BILLING_TEST_RECIPIENT`): a purchase on a Stripe test clock, so that a renewal can be shown the same day. Without these rights the purchase works and has no clock, and the log says `billing_test_clock_unavailable`. A live key never needs them.
+
+| Permission | Level | Calls in Hone's code | Why |
+|---|---|---|---|
+| `customer`, and the one that Stripe shows for test clocks | Write, sandbox only | `customers.create`, `testHelpers.testClocks.create` | the marked test customer and its clock |
 
 Not proven yet: Stripe's page does not say whether an expanded part needs its own permission, and it does not list `GET /v1/payment_intents/{id}`. The table takes the safe reading. The proof is one run with a real `rk_test_` key in the sandbox.
 

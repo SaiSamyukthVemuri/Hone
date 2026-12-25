@@ -6,7 +6,7 @@ import {
   UL,
   PolicyLayout,
 } from "@/app/_components/PolicyLayout";
-import { PUBLIC_SMS_STOP_MORE, PUBLIC_SMS_STOP_SUMMARY } from "@/lib/sms/appointment-sms-copy";
+import { PUBLIC_SMS_STOP_SUMMARY } from "@/lib/sms/appointment-sms-copy";
 import { PolicyVersionNote } from "@/app/_components/PolicyVersionNote";
 import { policyDates } from "@/lib/legal/policy-dates";
 
@@ -97,7 +97,6 @@ export default function TermsOfServicePage() {
         {PUBLIC_SMS_STOP_SUMMARY}
       </P>
       <P>
-        {PUBLIC_SMS_STOP_MORE}{" "}
         Consent is not a condition of booking. Hone does not use these texts
         for marketing, and does not sell or share mobile numbers or text-message
         consent for marketing. See the{" "}

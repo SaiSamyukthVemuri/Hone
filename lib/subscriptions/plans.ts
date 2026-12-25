@@ -119,6 +119,12 @@ export function subscriptionTestInboxAllowed(env: SubscriptionEnv, address: stri
   return (env.HONE_BILLING_TEST_RECIPIENT_ALLOWLIST ?? "").split(",").some((x) => x.trim().toLowerCase() === a);
 }
 
+// Security: only this buyer's test purchase gets a Stripe test clock; a live key never does.
+export function isSubscriptionTestBuyer(env: SubscriptionEnv, email: string | null | undefined): boolean {
+  const inbox = (env.HONE_BILLING_TEST_RECIPIENT ?? "").trim().toLowerCase();
+  return !keyIsLive(env) && inbox !== "" && inbox === (email ?? "").trim().toLowerCase() && subscriptionTestInboxAllowed(env, inbox);
+}
+
 // Security: Vercel previews use the production database, so none of them ever sells.
 function vercelPreview(env: SubscriptionEnv): boolean {
   return env.VERCEL_ENV !== undefined && env.VERCEL_ENV !== "production";

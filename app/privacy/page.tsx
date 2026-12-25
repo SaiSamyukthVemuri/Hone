@@ -377,6 +377,7 @@ export default function PrivacyPolicyPage() {
         <li>Supabase (database and authentication)</li>
         <li>Vercel (web hosting, and statistics on page visits and speed)</li>
         <li>Resend (transactional email delivery)</li>
+        <li>Cloudflare (Turnstile, a check on our sign-up and sign-in pages that a person and not a program sends the form)</li>
         <li>Twilio (SMS delivery, and verification of a US studio&rsquo;s own toll-free number, when enabled by practitioner). To verify a number, Twilio may use its identity partner, Persona, to check the studio owner&rsquo;s identity.</li>
         <li>
           Stripe (your clients&rsquo; payments, when you turn them on, and your
@@ -526,6 +527,12 @@ export default function PrivacyPolicyPage() {
           public pages, booking pages and in the signed-in app. Record IDs and studio
           names are removed from page addresses first, and pages opened from a
           private link are left out.
+        </li>
+        <li>
+          <strong>Cloudflare Turnstile.</strong> When this check is on, our sign-up
+          and sign-in pages load it from Cloudflare. It reads technical details of
+          your browser and your IP address to tell people from programs. It does not
+          receive what you type.
         </li>
         <li>
           <strong>Sentry.</strong> Receives reports of errors and a sample of speed
@@ -744,7 +751,7 @@ export default function PrivacyPolicyPage() {
       <P>
         <strong>Text-message consent.</strong> If you agree to appointment
         texts on a booking form, or on a consent page the studio sent you by
-        email, on or after December 12, 2026, we keep a record of your
+        email, on or after {policyDates().published}, we keep a record of your
         agreement for that studio: your phone number, which texts you agreed
         to, the exact wording you saw and its version, and the time. It is kept
         with the client record, so it is archived with it and removed if that
