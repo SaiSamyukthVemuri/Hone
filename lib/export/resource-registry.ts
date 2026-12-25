@@ -2692,11 +2692,11 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Which emails about setting up texts Hone sent a studio's owner, and the owner's stop of the reminders, live once migration 0661 is applied. Delivery bookkeeping: no text of an email and no client data. Written only by the 0661 commands.",
   },
-  texting_email_start: {
+  studios_made_before: {
     kind: "excluded",
     category: "platform",
     reason:
-      "The moment 0661 was applied: studios created before it get no email about setting up texts. One row that belongs to no studio.",
+      "Which studios existed when 0661 was applied and when texting from Hone's shared number was first opened, so that neither starts anything for them. Studio ids only. Written once for each moment.",
   },
   texting_limit_settings: {
     kind: "excluded",

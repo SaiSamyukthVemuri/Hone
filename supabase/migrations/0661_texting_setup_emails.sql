@@ -1,7 +1,8 @@
 -- ORDER: apply this BEFORE the application change ships
 -- 0661 HON-93: texting starts without a person at Hone. A quick look for numbers that wait, and the emails to the owner.
 --
--- WHO. Only a studio created after this file was applied (texting_email_start). No studio that exists today is ever picked here.
+-- WHO. Only a studio made after this file was applied. The studios that exist now are written down once in studios_made_before, and none of
+-- them is ever picked here. studios.created_at is not asked: an owner can change it through the API. 0662 and 0663 ask the same function.
 --
 -- THE QUICK LOOK. studio_sms_waiting_sweep_batch hands out one studio whose own number waits for Twilio's answer, at most every nine minutes
 -- each. It only hands out: the answer is recorded and the number activated by the same functions as before (0217, 0458, 0463).
@@ -18,12 +19,23 @@
 begin;
 set local lock_timeout = '5s';
 
-create table public.texting_email_start (
-  only_row  boolean primary key default true check (only_row),
-  starts_at timestamptz not null default pg_catalog.clock_timestamp()
+create table public.studios_made_before (
+  moment    text not null check (moment in ('texting_release', 'canada_opening')),
+  studio_id uuid not null references public.studios(id) on delete cascade,
+  primary key (moment, studio_id)
 );
-insert into public.texting_email_start default values;
-comment on table public.texting_email_start is 'HON-93 (0661): studios created before this moment get no email about setting up texts. One row, written when 0661 was applied.';
+comment on table public.studios_made_before is
+  'HON-93 (0661): the studios that existed at a moment, written down once and never added to. texting_release: when 0661 was applied. canada_opening: when the shared number was first opened (0663).';
+-- The foreign key above holds a lock on studios until the commit, so no studio is being made while this list is written.
+insert into public.studios_made_before (moment, studio_id) select 'texting_release', s.id from public.studios s;
+
+create function public.studio_made_after(p_studio uuid, p_moment text) returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+  select exists (select 1 from public.studios s where s.id = p_studio)
+     and not exists (select 1 from public.studios_made_before b where b.moment = p_moment and b.studio_id = p_studio);
+$$;
+comment on function public.studio_made_after(uuid, text) is
+  'HON-93 (0661): whether a studio was made after a moment of studios_made_before. Whoever asks makes sure that the moment has passed. No API role may run it.';
 
 create table public.studio_texting_emails (
   id              uuid primary key default gen_random_uuid(),
@@ -48,9 +60,9 @@ create table public.studio_texting_emails (
 comment on table public.studio_texting_emails is
   'HON-93 (0661): each email to a studio''s owner about setting up texts, once, and the owner''s stop of the reminders. Holds no text of the email and no client.';
 
-alter table public.texting_email_start enable row level security;
+alter table public.studios_made_before enable row level security;
 alter table public.studio_texting_emails enable row level security;
-revoke all on table public.texting_email_start from public, anon, authenticated, service_role;
+revoke all on table public.studios_made_before from public, anon, authenticated, service_role;
 revoke all on table public.studio_texting_emails from public, anon, authenticated, service_role;
 
 create function public.studio_sms_waiting_sweep_batch(p_limit integer) returns table (studio_id uuid)
@@ -83,8 +95,8 @@ returns table (studio_id uuid, kind text, about text, day integer, title text, b
 language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   with who as (
     select s.id, s.created_at
-      from public.studios s cross join public.texting_email_start t
-     where s.created_at >= t.starts_at and (p_studio is null or s.id = p_studio)
+      from public.studios s
+     where (p_studio is null or s.id = p_studio) and public.studio_made_after(s.id, 'texting_release')
   ), newest as (
     select distinct on (n.studio_id) n.studio_id, n.event_type, n.dedupe_key, n.title, n.body, n.created_at
       from public.practitioner_notifications n join who w on w.id = n.studio_id
@@ -195,11 +207,12 @@ comment on function public.stop_studio_texting_reminders(uuid) is 'HON-93 (0661)
 create function public.studio_texting_reminders_state(p_studio uuid) returns text
 language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select case
-    when not exists (select 1 from public.studios s cross join public.texting_email_start t where s.id = p_studio and s.created_at >= t.starts_at) then 'none'
+    when not public.studio_made_after(p_studio, 'texting_release') then 'none'
     when exists (select 1 from public.studio_texting_emails e where e.studio_id = p_studio and e.kind = 'reminders_stopped') then 'stopped'
     else 'on' end;
 $$;
 
+revoke all on function public.studio_made_after(uuid, text) from public, anon, authenticated, service_role;
 revoke all on function public.studio_sms_waiting_sweep_batch(integer) from public, anon, authenticated, service_role;
 revoke all on function public.studio_texting_emails_due(uuid, text[]) from public, anon, authenticated, service_role;
 revoke all on function public.claim_studio_texting_email(uuid, text[]) from public, anon, authenticated, service_role;

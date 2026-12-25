@@ -3,7 +3,7 @@
   "migrations": {
     "count": 432,
     "last": "0666_platform_fee_self_service.sql",
-    "sha256": "c73f0ecfd073308cdaac386e424a174781d358a3b53e1d94d08cdddd35866c83"
+    "sha256": "05e2a3295c997d696409541bc5483458056e96567691e218202414ed269d957c"
   },
   "public": {
     "tables": [
@@ -244,7 +244,7 @@
       "studio_waitlist_admission_rounds",
       "studio_welcome_emails",
       "studios",
-      "texting_email_start",
+      "studios_made_before",
       "texting_limit_settings",
       "treatment_area_create_claims",
       "treatment_goals",
@@ -1206,6 +1206,7 @@
       "studio_machine_setting_events_truncate_guard",
       "studio_machines_clear_default_on_retire",
       "studio_machines_enable_model_trigger",
+      "studio_made_after",
       "studio_membership_kind_lock",
       "studio_named_stripe_accounts",
       "studio_payment_jurisdictions_platform_fee_guard",

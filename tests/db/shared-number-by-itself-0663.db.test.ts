@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 vi.unmock("@/lib/sms/studio-allowlist");
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { TURN_ON_TEXTS, turnOnSharedTexting } from "@/lib/sms/shared-texting";
-import { ACCEPTED_PLAN_SQL, OPEN_CANADA_SQL } from "@/tests/fixtures/shared-texting-sql";
+import { ACCEPTED_PLAN_SQL, HERE_BEFORE_SQL, OPEN_CANADA_SQL } from "@/tests/fixtures/shared-texting-sql";
 import { adminQuery, asRole, closePool, verifyAuthUser, type UserQuery } from "./helpers/harness";
 import { inRolledBackTx, rpcOver } from "./helpers/deploy-first";
 import { textingState } from "./helpers/shared-texting";
@@ -34,17 +34,19 @@ type Made = { country?: "CA" | "US" | null; before?: boolean };
 const onReleaseDay = (act: (q: UserQuery) => Promise<void>) =>
   inRolledBackTx(async (q) => {
     for (const table of ["studio_shared_texting_days", "studio_shared_texting_agreements"]) await q(`delete from public.${table}`);
+    await q("delete from public.studios_made_before where moment = 'canada_opening'");
     await q("update public.shared_texting_switch set is_open = false, first_opened_at = null, changed_at = null, changed_by = null");
     await act(q);
   });
 
-// Inside one transaction now() stands still, so the day a studio was made is written, not waited for.
+// The days are the wrong way round on purpose: nothing may read created_at, which an owner can change.
 async function make(q: UserQuery, { country = "CA", before = false }: Made = {}): Promise<Studio> {
   const s = { studioId: randomUUID(), userId: randomUUID(), practitionerId: randomUUID() };
   const email = `owner-${s.userId}@harness.local`;
   await q("insert into auth.users (id, email) values ($1, $2)", [s.userId, email]);
-  await q("insert into public.studios (id, name, owner_email, created_at) values ($1, 'Rule studio', $2, case when $3 then now() - interval '90 days' else clock_timestamp() + interval '1 minute' end)", [s.studioId, email, before]);
+  await q("insert into public.studios (id, name, owner_email, created_at) values ($1, 'Rule studio', $2, case when $3 then now() + interval '90 days' else now() - interval '90 days' end)", [s.studioId, email, before]);
   await q("insert into public.practitioners (id, studio_id, user_id, display_name, email, role, active) values ($1, $2, $3, 'Owner', $4, 'owner', true)", [s.practitionerId, s.studioId, s.userId, email]);
+  if (before) await q(HERE_BEFORE_SQL, [s.studioId]);
   if (country) {
     const set = await q("select * from public.set_studio_payment_jurisdiction($1, $2, $3, 'fixture:db-harness', 'Synthetic verified onboarding pair', false, $4)", [s.studioId, country, country === "CA" ? "cad" : "usd", `fixture:${s.studioId}`]);
     expect(set.rows[0]!.out_result).toBe("initialized");
@@ -89,6 +91,10 @@ describe("0663: the opening", () => {
     expect(await state(q, here), "its switches were on already and still nothing goes out").toBe("off");
     const first = (await q("select first_opened_at from public.shared_texting_switch")).rows[0]!.first_opened_at;
 
+    const listed = async () => (await q("select count(*)::int as n from public.studios_made_before where moment = 'canada_opening'")).rows[0]!.n;
+    const [everyone, kept] = [(await q("select count(*)::int as n from public.studios")).rows[0]!.n, await listed()];
+    expect(kept, "every studio that is here at the opening is written down").toBe(everyone);
+
     const made = await make(q);
     await plan(q, made);
     expect(await state(q, made)).toBe("on");
@@ -97,6 +103,8 @@ describe("0663: the opening", () => {
     expect(await set(q, false, 1)).toEqual({ result: "closed", studios: 1 });
     expect([await state(q, made), await state(q, here)]).toEqual(["not_open", "not_open"]);
     expect(await set(q, true, 1)).toEqual({ result: "opened", studios: 1 });
+    expect(await listed(), "a second opening adds nobody").toBe(kept);
+    expect(await state(q, made)).toBe("on");
     expect((await q("select first_opened_at from public.shared_texting_switch")).rows[0]!.first_opened_at).toEqual(first);
     expect(await set(q, true, 1)).toEqual({ result: "unchanged", studios: 1 });
     for (const bad of ["null, 0, 'admin:test'", "true, null, 'admin:test'", "true, 0, null", "true, 0, 'x'"]) {
@@ -104,15 +112,23 @@ describe("0663: the opening", () => {
     }
   }));
 
-  it("a new studio has confirmations and 24-hour reminders on from its first moment; one made while it is closed does not", () => onReleaseDay(async (q) => {
+  it("a new studio has confirmations and 24-hour reminders on from its first moment; one made while Canada is closed again starts at the next opening by itself", () => onReleaseDay(async (q) => {
     const silent = { confirmation: false, day: false, hours: false };
     expect(await switches(q, await make(q))).toEqual(silent);
     await open(q);
     expect(await switches(q, await make(q))).toEqual({ confirmation: true, day: true, hours: false });
     expect(await switches(q, await make(q, { country: "US" })), "the United States goes its own way").toEqual(silent);
     expect(await switches(q, await make(q, { before: true })), "an older studio that sets its country later").toEqual(silent);
-    await set(q, false, await count(q));
-    expect(await switches(q, await make(q))).toEqual(silent);
+    const before = await count(q);
+    await set(q, false, before);
+    const waiting = await make(q);
+    await plan(q, waiting);
+    expect(await switches(q, waiting)).toEqual({ confirmation: true, day: true, hours: false });
+    expect(await state(q, waiting)).toBe("not_open");
+    expect(await count(q), "Admin counts it before the button is pressed").toBe(before + 1);
+    expect(await set(q, true, before), "the person saw a number without it").toEqual({ result: "count_changed", studios: before + 1 });
+    expect(await set(q, true, before + 1)).toEqual({ result: "opened", studios: before + 1 });
+    expect(await state(q, waiting)).toBe("on");
   }));
 });
 

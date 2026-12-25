@@ -44,6 +44,7 @@ const h = vi.hoisted(() => {
     forceQuietSkip: false,
     phoneSuppressed: false,
     noSender: false,
+    ruleUnread: false,
     limitRefusal: null as string | null,
     ledgerPurposes: ["appointment_confirmations", "appointment_reminders"],
     windowClosesAtDispatch: false,
@@ -240,6 +241,9 @@ const h = vi.hoisted(() => {
         if (state.noSender) return Promise.resolve({ data: [], error: null });
         return Promise.resolve({ data: [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+15550001111" }], error: null });
       }
+      if (fn === "shared_texting_state") {
+        return Promise.resolve(state.ruleUnread ? { data: null, error: { code: "57014" } } : { data: [{ state: "not_open", by_itself: false }], error: null });
+      }
       if (fn === "sms_send_permission_facts") {
         const purposes = state.ledgerPurposes;
         return Promise.resolve({ data: { phone: args?.p_phone ?? null, purposes, unworded_consent: false, keywords: [] }, error: null });
@@ -377,6 +381,7 @@ beforeEach(() => {
   s.forceQuietSkip = false;
   s.phoneSuppressed = false;
   s.noSender = false;
+  s.ruleUnread = false;
   s.ledgerPurposes = ["appointment_confirmations", "appointment_reminders"];
   s.windowClosesAtDispatch = false;
   s.dispatchDenied = false;
@@ -656,6 +661,30 @@ describe("Codex finding: a text opt-out after the email window closed", () => {
     h.APPT.starts_at = "2026-10-09T14:00:00.000Z";
     vi.setSystemTime(new Date("2026-10-08T15:30:00.000Z"));
   };
+
+  it("the rule for the shared number can't be read: nothing goes in that run, and the next run sends the text", async () => {
+    closedWindow();
+    h.state.noSender = h.state.ruleUnread = true;
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect([h.state.due24, h.state.emailSends]).toEqual([null, []]);
+    h.state.noSender = h.state.ruleUnread = false;
+    await run();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(h.state.emailSends).toEqual([]);
+  });
+
+  it("the rule still can't be read when the time for the text is over: the email goes, once, and no text", async () => {
+    closedWindow();
+    h.state.noSender = h.state.ruleUnread = true;
+    await run();
+    expect(h.state.emailSends).toEqual([]);
+    vi.setSystemTime(new Date("2026-10-08T18:05:00.000Z"));
+    await run();
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
 
   it("a client who opts out of texts after the held email's window closed gets the email instead", async () => {
     closedWindow();

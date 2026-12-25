@@ -10,7 +10,6 @@ beforeAll(async () => { S = await seedStudio("texting-kinds"); });
 afterAll(async () => { await closePool(); });
 
 const value = async <T>(q: UserQuery, sql: string, params: unknown[] = []) => Object.values((await q(sql, params)).rows[0] as object)[0] as T;
-const newStudio = (q: UserQuery) => q("update public.texting_email_start set starts_at = now() - interval '1 year'", []);
 const choose = (q: UserQuery, ...kinds: [boolean, boolean, boolean]) => value<string>(q, "select public.choose_studio_texts($1, $2, $3, $4)", [S.studioId, ...kinds]);
 const read = (q: UserQuery) => value<{ open: boolean; chosen: unknown }>(q, "select public.studio_text_choice($1)", [S.studioId]);
 const switches = async (q: UserQuery) => Object.values((await q("select send_confirmation_sms, send_24h_sms_reminders, send_2h_sms_reminders from public.studios where id = $1", [S.studioId])).rows[0] as object);
@@ -33,7 +32,6 @@ const activate = async (q: UserQuery) => {
 describe("0662: the chosen texts start with the approval", () => {
   it.each<[boolean, boolean, boolean]>([[true, true, false], [false, true, true], [false, false, false]])("exactly %s, %s, %s, and nothing before it", async (...kinds) => {
     await inRolledBackTx(async (q) => {
-      await newStudio(q);
       expect(await choose(q, ...kinds)).toBe("saved");
       expect(await switches(q), "nothing is on before the approval").toEqual([false, false, false]);
       await activate(q);
@@ -42,7 +40,6 @@ describe("0662: the chosen texts start with the approval", () => {
   });
   it("the last choice counts, and it is shown until the approval", async () => {
     await inRolledBackTx(async (q) => {
-      await newStudio(q);
       expect(await read(q)).toEqual({ open: true, chosen: null });
       await choose(q, true, true, true);
       await choose(q, true, false, false);
@@ -55,7 +52,6 @@ describe("0662: the chosen texts start with the approval", () => {
   });
   it("it happens once: what the owner switches off later stays off when the number comes back after a stop", async () => {
     await inRolledBackTx(async (q) => {
-      await newStudio(q);
       await choose(q, true, true, true);
       const sender = await activate(q);
       await q("update public.studios set send_confirmation_sms = false, send_24h_sms_reminders = false where id = $1", [S.studioId]);
@@ -66,7 +62,6 @@ describe("0662: the chosen texts start with the approval", () => {
   });
   it("without a choice the approval changes no switch, neither on nor off", async () => {
     await inRolledBackTx(async (q) => {
-      await newStudio(q);
       await q("update public.studios set send_2h_sms_reminders = true where id = $1", [S.studioId]);
       await activate(q);
       expect(await switches(q)).toEqual([false, false, true]);
@@ -74,7 +69,8 @@ describe("0662: the chosen texts start with the approval", () => {
   });
   it("a studio from before 0661 can record no choice, so its switches never change", async () => {
     await inRolledBackTx(async (q) => {
-      await q("update public.texting_email_start set starts_at = now() + interval '1 day'", []);
+      await q("insert into public.studios_made_before (moment, studio_id) values ('texting_release', $1)", [S.studioId]);
+      await q("update public.studios set created_at = now() + interval '1 year' where id = $1", [S.studioId]);
       expect(await choose(q, true, true, true)).toBe("not_open");
       expect(await read(q)).toEqual({ open: false, chosen: null });
       await activate(q);
@@ -91,12 +87,10 @@ describe("0662: access and the way back", () => {
   });
   it("the way back is refused while a choice waits, and leaves switched-on texts as they are", async () => {
     await inRolledBackTx(async (q) => {
-      await newStudio(q);
       await choose(q, true, true, false);
       await expect(q(DOWN)).rejects.toMatchObject({ code: "23514" });
     });
     await inRolledBackTx(async (q) => {
-      await newStudio(q);
       await choose(q, true, true, false);
       await activate(q);
       await q(DOWN);

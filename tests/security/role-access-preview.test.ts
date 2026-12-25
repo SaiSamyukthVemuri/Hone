@@ -143,7 +143,6 @@ const INPUT: Record<string, () => unknown[][]> = {
   simulateDeliveryAction: () => [["not-a-receipt", "delivered"]],
   simulateReplyAction: () => [[IDS.record, "STOP"]],
   simulateMissedReplyAction: () => [[IDS.record, "STOP"]],
-  answerSharedNumberReviewAction: () => [["approved"]],
   acceptNewOfferAction: () => [[IDS.studio, IDS.record, null, form({ consent: POLICY_PUBLISHED_ON })]],
 };
 

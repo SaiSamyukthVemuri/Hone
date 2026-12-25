@@ -74,5 +74,6 @@ $$;
 drop table public.studio_shared_texting_days;
 drop table public.studio_shared_texting_agreements;
 drop table public.shared_texting_switch;
+delete from public.studios_made_before where moment = 'canada_opening';
 
 commit;

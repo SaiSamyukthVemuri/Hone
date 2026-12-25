@@ -18,6 +18,7 @@ drop function public.claim_studio_texting_email(uuid, text[]);
 drop function public.studio_texting_emails_due(uuid, text[]);
 drop function public.studio_sms_waiting_sweep_batch(integer);
 drop table public.studio_texting_emails;
-drop table public.texting_email_start;
+drop function public.studio_made_after(uuid, text);
+drop table public.studios_made_before;
 
 commit;

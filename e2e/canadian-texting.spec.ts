@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { displayTextNumber } from "@/lib/sms/texting-overview";
-import { ACCEPTED_PLAN_SQL, OPEN_CANADA_SQL } from "@/tests/fixtures/shared-texting-sql";
+import { ACCEPTED_PLAN_SQL, HERE_BEFORE_SQL, OPEN_CANADA_SQL } from "@/tests/fixtures/shared-texting-sql";
 import { seedE2eStudio, seedNoStudioAuthUser, seedOperatorAuthUser, sql } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { onKappaBuild } from "./helpers/kappa-build";
@@ -159,8 +159,8 @@ test.describe("when the text can't go, the email does", () => {
 
 test("a studio that was here before the opening stays silent until its owner presses one button", async ({ page }) => {
   const s = await seedE2eStudio(undefined, { booking: "legacy" });
-  await sql("update public.studios set created_at = now() - interval '400 days' where id = $1", [s.studioId]);
   await sql(OPEN_CANADA_SQL);
+  await sql(HERE_BEFORE_SQL, [s.studioId]);
   await setStudioCountry(s.studioId, "CA");
   await sql(ACCEPTED_PLAN_SQL, [s.studioId]);
   const before = await switches(s.studioId);

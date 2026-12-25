@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminQuery, asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
+import { asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 import { inRolledBackTx } from "./helpers/deploy-first";
 
 const DOWN = readFileSync("supabase/rollbacks/0661_texting_setup_emails.down.sql", "utf8").replace(/^begin;$/m, "").replace(/^commit;$/m, "");
@@ -14,9 +14,8 @@ afterAll(async () => { await closePool(); });
 const value = async <T>(q: UserQuery, sql: string, params: unknown[] = []) => Object.values((await q(sql, params)).rows[0] as object)[0] as T;
 const claim = (q: UserQuery, reminders: string[] = ["CA", "US"]) => value<Claim | null>(q, "select public.claim_studio_texting_email($1, $2)", [S.studioId, reminders]);
 const finish = (q: UserQuery, c: Claim, sent: boolean) => value<boolean>(q, "select public.finish_studio_texting_email($1, $2, $3)", [c.id, c.lease, sent]);
-// The studio begins this many days ago, and 0661 was applied long before it.
+// The studio begins this many days ago. It was seeded after 0661, so it is on no list.
 const born = async (q: UserQuery, days: number) => {
-  await q("update public.texting_email_start set starts_at = now() - interval '1 year'", []);
   await q("update public.studios set created_at = now() - make_interval(days => $2) - interval '1 hour' where id = $1", [S.studioId, days]);
 };
 const notice = (q: UserQuery, type: string, key: string, age = "1 minute", title = type === "texting_needs_changes" ? "Texting needs changes" : "A title") =>
@@ -41,11 +40,13 @@ const refuse = async (q: UserQuery, sender: string) => {
 };
 
 describe("0661: who gets an email", () => {
-  it("a studio from before 0661 gets none, neither news nor a reminder", async () => {
+  it("a studio from before 0661 gets none, neither news nor a reminder, whatever its owner writes into created_at", async () => {
     await inRolledBackTx(async (q) => {
       await born(q, 2);
       await notice(q, "texting_ready", "texting_ready:a");
-      await q("update public.texting_email_start set starts_at = now()", []);
+      await q("insert into public.studios_made_before (moment, studio_id) values ('texting_release', $1)", [S.studioId]);
+      expect(await claim(q)).toBeNull();
+      await q("update public.studios set created_at = now() + interval '1 year' where id = $1", [S.studioId]);
       expect(await claim(q)).toBeNull();
     });
   });

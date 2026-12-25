@@ -4,12 +4,12 @@ import { rpcAcrossStackSignatures } from "./stack-objects";
 
 const STATES = ["on", "off", "no_plan", "not_open", "paused", "studio_closed", "own_number", "not_canadian"] as const;
 export type SharedTextingState = (typeof STATES)[number] | "not_available" | "unreadable";
-// byItself: the rule in 0663 may let this studio text; the studio on Hone's list is never one of them.
+// Constraint: byItself means the rule in 0663 may let this studio text; never the one on Hone's list.
 export type SharedTexting = { state: SharedTextingState; byItself: boolean };
 
 const known = <T extends string>(values: ReadonlyArray<T>, data: unknown): T | null => values.find((value) => value === data) ?? null;
 
-// Security: the one rule for texting from the shared number, asked of the database for each text and never stored.
+// Security: the one rule for texting from the shared number, asked for each text and never stored.
 export async function readSharedTexting(admin: SupabaseClient, studioId: string): Promise<SharedTexting> {
   const read = await rpcAcrossStackSignatures(admin, "shared_texting_state", [{ p_studio_id: studioId }]);
   if (!read.ok) return { state: read.notApplied ? "not_available" : "unreadable", byItself: false };

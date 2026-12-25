@@ -21,6 +21,7 @@ describe("0661 the quick look for waiting numbers, and the emails about setting 
     }
   });
   it.each([
+    ["studio_made_after", "uuid,text", []],
     ["studio_sms_waiting_sweep_batch", "integer", ["service_role"]],
     ["studio_texting_emails_due", "uuid,text[]", []],
     ["claim_studio_texting_email", "uuid,text[]", ["service_role"]],
@@ -33,7 +34,7 @@ describe("0661 the quick look for waiting numbers, and the emails about setting 
     expect(C).not.toMatch(BLANKET_FUNCTION_GRANT);
   });
   it("changes no table, function or trigger that exists, and activates nothing itself", () => {
-    expect(C).not.toMatch(/alter table public\.(?!texting_email_start|studio_texting_emails)/);
+    expect(C).not.toMatch(/alter table public\.(?!studios_made_before|studio_texting_emails)/);
     expect(C).not.toMatch(/create or replace|create trigger|drop /);
     expect(C).not.toMatch(/(update|insert into) public\.studio_sms_(senders|sender_registrations)/);
   });

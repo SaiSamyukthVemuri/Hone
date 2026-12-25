@@ -1,7 +1,7 @@
 -- ORDER: apply this BEFORE the application change ships
 -- 0662 HON-93: the owner chooses during set-up which texts clients get, and the approval switches on exactly those.
 --
--- WHO. Only a studio created after 0661 was applied, and only while its own number has never sent. No studio of today can have a row here,
+-- WHO. Only a studio made after 0661 was applied (studio_made_after), and only while its own number has never sent. No studio of today can have a row here,
 -- so no switch of theirs can change.
 --
 -- WHEN. The step that makes the number active also switches on the chosen kinds, in the same transaction, once. It never switches one off.
@@ -26,7 +26,7 @@ revoke all on table public.studio_text_choices from public, anon, authenticated,
 
 create function public.studio_text_choice_open(p_studio uuid) returns boolean
 language sql stable security definer set search_path = pg_catalog, pg_temp as $$
-  select exists (select 1 from public.studios s cross join public.texting_email_start t where s.id = p_studio and s.created_at >= t.starts_at)
+  select public.studio_made_after(p_studio, 'texting_release')
      and not exists (select 1 from public.studio_sms_senders n where n.studio_id = p_studio and n.status in ('active', 'suspended'))
      and not exists (select 1 from public.studio_text_choices c where c.studio_id = p_studio and c.applied_at is not null);
 $$;

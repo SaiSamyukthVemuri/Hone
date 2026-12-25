@@ -7,17 +7,18 @@
 -- So it ends by itself when a plan runs out, and an approved number of its own takes over with the next text, without two texts and
 -- without a gap: until that approval the shared number goes on.
 --
--- NEW AND EXISTING STUDIOS. The first opening writes its time. A studio made after it starts by itself, with confirmations and 24-hour
--- reminders on. A studio made before it stays silent until its owner turns texts on; that agreement is kept in
--- studio_shared_texting_agreements. A second opening keeps the first time.
+-- NEW AND EXISTING STUDIOS. The first opening writes down every studio that exists at that moment (0661's studios_made_before,
+-- canada_opening) and is the only one that does. A studio made later starts by itself, with confirmations and 24-hour reminders on; made
+-- while the number is closed again, it starts at the next opening. A studio on the list stays silent until its owner turns texts on; that
+-- agreement is kept in studio_shared_texting_agreements. No owner can change on which side of the line a studio stands.
 --
 -- LIMITS. Each studio's parts are counted per GMT day under 0660's approved amounts, and all of them count in the total for all studios.
 -- The studio that texted from this number before is on the operator's list, is not asked about here and is never counted or stopped.
 --
 -- 0576's requests stay as a record. Nothing reads them to decide who may text.
 --
--- LOCKS: a brief one on studio_payment_jurisdictions for its trigger.
--- Needs 0214, 0427, 0458, 0576, 0599, 0632, 0633 and 0660. Rollback: supabase/rollbacks/0663_shared_number_by_itself.down.sql.
+-- LOCKS: a brief one on studio_payment_jurisdictions for its trigger. The first opening holds one on studios while it writes the list.
+-- Needs 0214, 0427, 0458, 0576, 0599, 0632, 0633, 0660 and 0661. Rollback: supabase/rollbacks/0663_shared_number_by_itself.down.sql.
 -- Proved in tests/db/shared-number-by-itself-0663.db.test.ts.
 begin;
 set local lock_timeout = '5s';
@@ -33,7 +34,7 @@ create table public.shared_texting_switch (
   constraint shared_texting_switch_changed_check check ((changed_at is null) = (changed_by is null) and (changed_by is null or char_length(changed_by) between 3 and 100))
 );
 comment on table public.shared_texting_switch is
-  'HON-93 (0663): whether Canadian studios may text from Hone''s shared number, one row. first_opened_at divides new studios from existing ones and never changes. Written only by set_shared_texting_open.';
+  'HON-93 (0663): whether Canadian studios may text from Hone''s shared number, one row. first_opened_at never changes; the studios that existed then are in studios_made_before. Written only by set_shared_texting_open.';
 insert into public.shared_texting_switch default values;
 
 create table public.studio_shared_texting_agreements (
@@ -116,7 +117,7 @@ as $$
          j.payment_country is not distinct from 'CA' and (n.is_new or g.studio_id is not null)
     from public.studios s
    cross join public.shared_texting_switch w
-   cross join lateral (select coalesce(s.created_at >= w.first_opened_at, false) as is_new) n
+   cross join lateral (select w.first_opened_at is not null and public.studio_made_after(s.id, 'canada_opening') as is_new) n
     left join public.studio_payment_jurisdictions j on j.studio_id = s.id
     left join public.studio_shared_texting_agreements g on g.studio_id = s.id
    where s.id = p_studio_id;
@@ -171,7 +172,8 @@ $$;
 comment on function public.turn_on_shared_texting(uuid, uuid, text, text) is
   'HON-93 (0663): the owner of an existing Canadian studio turns texts on: keeps the agreement and switches confirmations and 24-hour reminders on. Any state other than off is returned and nothing is written. service_role only.';
 
--- A new studio's texts are on from the start. The studio exists before its country is recorded, and one made before the opening is left alone.
+-- A new studio's texts are on from the start, also when it is made while the number is closed again. The studio exists before its country is
+-- recorded, and one made before the first opening is left alone.
 create function public.start_texts_of_new_canadian_studio()
 returns trigger
 language plpgsql
@@ -182,7 +184,7 @@ begin
   update public.studios s
      set send_confirmation_sms = true, send_24h_sms_reminders = true
     from public.shared_texting_switch w
-   where s.id = new.studio_id and w.is_open and s.created_at >= w.first_opened_at;
+   where s.id = new.studio_id and w.first_opened_at is not null and public.studio_made_after(s.id, 'canada_opening');
   return null;
 end;
 $$;
@@ -225,6 +227,10 @@ begin
     return;
   end if;
   select w.* into strict v_switch from public.shared_texting_switch w for update;
+  if p_open and v_switch.first_opened_at is null then
+    -- No studio is made between the count, the list and the opening.
+    lock table public.studios in share row exclusive mode;
+  end if;
   v_count := public.shared_texting_count_if(true);
   if v_switch.is_open = p_open then
     return query select 'unchanged'::text, v_count;
@@ -234,6 +240,9 @@ begin
   if v_count <> p_expected_studios then
     return query select 'count_changed'::text, v_count;
     return;
+  end if;
+  if v_switch.first_opened_at is null then
+    insert into public.studios_made_before (moment, studio_id) select 'canada_opening', s.id from public.studios s;
   end if;
   update public.shared_texting_switch w
      set is_open = p_open, first_opened_at = coalesce(w.first_opened_at, pg_catalog.clock_timestamp()),

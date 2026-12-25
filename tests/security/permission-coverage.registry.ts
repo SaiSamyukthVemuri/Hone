@@ -512,7 +512,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     simulateMissedReplyAction: "owner?(simulatorOwner)",
     checkStopReachAction: "owner?(simulatorOwner)",
     inviteNextWaitlistPersonAction: "owner?(simulatorOwner)",
-    answerSharedNumberReviewAction: "owner?(simulatorOwner)",
   },
   // HON-48 A1. Owner-only at the top; the service-role command runs only after the service and every chosen practitioner are checked against the session's studio.
   "app/(app)/settings/services/practitioner-actions.ts": {
@@ -685,8 +684,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     removePilotStudioAction: "not_staff(platform_admin)",
   },
   "app/admin/texting/actions.ts": {
-    switchCanadaAction: "not_staff(platform_admin)+admin",
-    pauseStudioTextsAction: "not_staff(platform_admin)+admin",
+    switchCanadaAction: "not_staff(platform_admin)",
+    pauseStudioTextsAction: "not_staff(platform_admin)",
   },
   "app/admin/subscriptions/actions.ts": {
     settleHeldAction: "not_staff(platform_admin)",
@@ -1295,9 +1294,6 @@ export const RPC_NAMES: readonly string[] = [
   "record_studio_sms_customer_profile",
   "record_studio_sms_sender_registration",
   "record_studio_sms_sender_owner_consent",
-  "request_studio_sms_shared_number",
-  "decide_studio_sms_shared_number",
-  "studio_sms_shared_number_state",
   "shared_texting_state",
   "turn_on_shared_texting",
   "set_shared_texting_open",
@@ -1794,9 +1790,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_studio_sms_customer_profile: "--sD",
   record_studio_sms_sender_registration: "--sD",
   record_studio_sms_sender_owner_consent: "--sD",
-  request_studio_sms_shared_number: "--sD",
-  decide_studio_sms_shared_number: "--sD",
-  studio_sms_shared_number_state: "--sD",
   shared_texting_state: "--sD",
   turn_on_shared_texting: "--sD",
   set_shared_texting_open: "--sD",

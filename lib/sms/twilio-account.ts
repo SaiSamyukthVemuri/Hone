@@ -3,7 +3,7 @@ import { onSyntheticKappa, SYNTHETIC_LEGACY_SID, syntheticKey } from "./kappa-si
 import { ACCOUNT_SID, AUTH_TOKEN, PROFILE_SID } from "./provider/types";
 
 // Constraint: legacy is the account in use before 0650; a hone account is one studio's own subaccount.
-// countedStudio: a studio the shared number serves by the rule in 0663; its texts are counted and limited.
+// Constraint: countedStudio is a studio served by the rule in 0663; its texts are counted and limited.
 export type TwilioAccount = { readonly owner: "legacy"; readonly countedStudio?: string } | { readonly owner: "hone"; readonly accountSid: string };
 export type TwilioCredentials = { accountSid: string; authToken: string };
 type Env = Readonly<Record<string, string | undefined>>;

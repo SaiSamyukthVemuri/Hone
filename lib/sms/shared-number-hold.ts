@@ -80,7 +80,7 @@ export const HELD_WAITLIST_SMS_NOTICE_LINES: ReadonlyArray<string> = [
   "Consent isn't a condition of joining. If you say No, we email you instead and your place is the same.",
 ];
 
-// offered: false when the studio can't send texts, so its pages must not ask for consent to them.
+// Constraint: offered is false when the studio can't text, so its pages must not ask for consent.
 export type SmsWordingShown = { consent: SmsConsentText; waitlistLines: ReadonlyArray<string>; held: boolean; offered: boolean };
 
 export async function smsWordingShown(

@@ -19,7 +19,7 @@ export function ownNumberServiceOpen(): boolean {
   return pickerWebhookUrls(process.env) !== null && tollFreeFormOpen();
 }
 
-// Constraint: only a set-up the owner has to finish needs a reminder; Canada has none, and texts start by themselves.
+// Constraint: only a set-up the owner has to finish needs a reminder; in Canada texts start by themselves.
 export const textingReminderCountries = (): Array<"CA" | "US"> => (ownNumberServiceOpen() ? ["US"] : []);
 
 export function tollFreeFormOpen(): boolean {

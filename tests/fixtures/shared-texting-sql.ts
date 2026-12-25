@@ -2,6 +2,10 @@
 export const OPEN_CANADA_SQL =
   "select s.result from (select public.shared_texting_count_if(true) as n) c cross join lateral public.set_shared_texting_open(true, c.n, 'synthetic fixture') s";
 
+/** After the opening: this studio was here before it. */
+export const HERE_BEFORE_SQL = `insert into public.studios_made_before (moment, studio_id)
+  select 'canada_opening', $1::uuid from public.shared_texting_switch where first_opened_at is not null on conflict do nothing`;
+
 /** A complimentary arrangement that the studio's owner accepted, so the studio has a plan. */
 export const ACCEPTED_PLAN_SQL = `insert into public.hone_studio_agreements
     (studio_id, version, state, plan, practitioner_limit, receptionist_limit, arrangement, list_price_minor, statement, text_version,
