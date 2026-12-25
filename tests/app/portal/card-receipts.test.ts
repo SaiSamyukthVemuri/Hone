@@ -40,7 +40,8 @@ it("lists every payment method once, scoped to the session, and hides the other 
   expect(h.rpc).toHaveBeenCalledWith("list_client_payment_receipts", { p_studio_id: "studio", p_client_id: "client" });
   expect(html.match(/<li/g)).toHaveLength(3);
   expect(html).toContain("Card, $113.00 CAD");
-  expect(html).toContain(`/portal/documents/receipt/${id(1)}`);
+  expect(html).toContain(`/portal/receipts/charge_attempt/${id(1)}/download`);
+  expect(html, "that route answers 404 for a receipt").not.toContain("/portal/documents/");
   expect(html).toContain(`/portal/receipts/charge_attempt/${id(1)}`);
   expect(html).toContain("E-transfer, $50.00 CAD");
   expect(html).toContain(`/portal/receipts/visit_external_payment/${id(2)}/download`);
