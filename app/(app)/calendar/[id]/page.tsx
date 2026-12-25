@@ -43,7 +43,7 @@ import type {
 } from "../appointment-repair-contract";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
 import { appointmentPartPaid, appointmentUnconfirmedCents, getAppointmentPaymentStates, isBilledVisit, refundReviewedNote } from "@/lib/billing/appointment-payment-state";
-import { calendarReturnHref } from "../calendar-return";
+import { appointmentReturn } from "../calendar-return";
 import { PractitionerCancelForm } from "../PractitionerCancelForm";
 import { PostcareSendButton } from "../PostcareSendButton";
 import { PostcareSection } from "@/components/appointment/postcare-section";
@@ -117,12 +117,14 @@ export default async function AppointmentDetailPage({
     day?: string | string[];
     week?: string | string[];
     month?: string | string[];
+    from?: string | string[];
+    ahead?: string | string[];
     cancelled?: string | string[];
     client_email?: string | string[];
   }>;
 }) {
   const { id } = await params;
-  const backHref = calendarReturnHref(await searchParams);
+  const back = appointmentReturn(await searchParams);
   const justCancelled = (await searchParams).cancelled === "1";
   const clientEmailUnconfirmed = (await searchParams).client_email === "unconfirmed";
   const { practitioner, studio } = await requirePractitionerWithStudio();
@@ -344,10 +346,10 @@ export default async function AppointmentDetailPage({
   return (
     <div className="flex flex-col gap-6">
       <Link
-        href={backHref}
+        href={back.href}
         className={cx(CONTROL_MIN_TOUCH, "self-start text-sm text-neutral-500", TEXT_LINK_FEEDBACK)}
       >
-        ← Calendar
+        ← {back.label}
       </Link>
 
       {isCancelled && justCancelled ? <CancelledNotice clientEmailUnconfirmed={clientEmailUnconfirmed} /> : null}

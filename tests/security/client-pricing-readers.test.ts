@@ -12,6 +12,7 @@ const DIRS = ["app", "lib", "components"];
 export const OWNER_GATED = new Set([
   "app/(app)/settings/data/actions.ts",
   "lib/dashboard/unpaid-attention.ts",
+  "lib/finance/booked-ahead.ts",
   "lib/supabase/queries.ts",
 ]);
 

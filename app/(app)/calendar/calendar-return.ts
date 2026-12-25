@@ -1,3 +1,5 @@
+import { readAheadWeek } from "@/lib/booking/reporting-period";
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 type ParamValue = string | string[] | null | undefined;
@@ -32,6 +34,12 @@ export function buildCalendarReturnParams(ctx: CalendarReturnContext): string {
 
   const qs = params.toString();
   return qs ? `?${qs}` : "";
+}
+
+export function appointmentReturn(ctx: CalendarReturnContext & { from?: ParamValue; ahead?: ParamValue }): { href: string; label: string } {
+  if (firstValue(ctx.from) !== "financials") return { href: calendarReturnHref(ctx), label: "Calendar" };
+  const day = firstValue(ctx.day);
+  return { href: `/financials?ahead=${readAheadWeek(firstValue(ctx.ahead) ?? undefined)}${day && DATE_RE.test(day) ? `&day=${day}` : ""}`, label: "Financials" };
 }
 
 export function calendarReturnHref(ctx: CalendarReturnContext): string {
