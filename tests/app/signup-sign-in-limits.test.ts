@@ -6,6 +6,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const S = vi.hoisted(() => ({
   otpError: null as null | { message: string; status?: number; code?: string },
   otpCalls: 0,
+  otpArgs: [] as unknown[],
+  otpErrors: [] as Array<null | { message: string; status?: number; code?: string }>,
+  enforced: true,
   verifyError: null as null | { message: string },
   verifyCalls: 0,
   link: { allowed: true } as { allowed: boolean; retryAfterSeconds?: number },
@@ -57,12 +60,14 @@ vi.mock("@/lib/auth/provider-email-limit", async (orig) => ({
   ...(await orig<typeof import("@/lib/auth/provider-email-limit")>()),
   reportProviderEmailLimit: (_e: unknown, route: string) => (S.reported.push(route), "address_cooldown"),
 }));
+vi.mock("@/lib/auth/bot-check-enforced", () => ({ supabaseEnforcesBotCheck: async () => S.enforced }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: {
-      signInWithOtp: async () => {
+      signInWithOtp: async (args: unknown) => {
         S.otpCalls += 1;
-        return { error: S.otpError };
+        S.otpArgs.push(args);
+        return { error: S.otpErrors.length > 0 ? S.otpErrors.shift() : S.otpError };
       },
       verifyOtp: async () => {
         S.verifyCalls += 1;
@@ -77,6 +82,9 @@ vi.mock("@/lib/supabase/server", () => ({
 beforeEach(() => {
   S.otpError = null;
   S.otpCalls = 0;
+  S.otpArgs = [];
+  S.otpErrors = [];
+  S.enforced = true;
   S.verifyCalls = 0;
   S.verifyError = null;
   S.link = { allowed: true };
@@ -127,6 +135,86 @@ describe("/signup email code: limited like /login", () => {
     const { startOwnerSignIn } = await actions();
     await startOwnerSignIn("solo").catch(() => undefined);
     expect(S.linkArgs).toEqual([]);
+  });
+});
+
+describe("/signup email code: a new buyer during real public sales needs the bot check", () => {
+  const live = () => vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "rk_live_x");
+
+  it("without a token nothing is sent, and the page says what to do", async () => {
+    live();
+    const { startOwnerSignIn } = await actions();
+    expect(await startOwnerSignIn("solo", "buyer@example.test")).toEqual({ ok: false, error: expect.stringContaining("Reload the page") });
+    expect(S.otpCalls).toBe(0);
+  });
+
+  it("while Supabase does not demand the token, nothing is sent and the operator is told once", async () => {
+    live();
+    S.enforced = false;
+    const logs = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { startOwnerSignIn } = await actions();
+    expect((await startOwnerSignIn("solo", "buyer@example.test", "tok")).ok).toBe(false);
+    expect((await startOwnerSignIn("solo", "buyer@example.test", "tok")).ok).toBe(false);
+    expect(S.otpCalls).toBe(0);
+    expect(S.alerts.map((a) => [a.event, a.severity])).toEqual([["signup_bot_check_not_enforced", "critical"]]);
+    logs.mockRestore();
+  });
+
+  it("with a token that Supabase demands, the token goes along", async () => {
+    live();
+    const { startOwnerSignIn } = await actions();
+    expect(await startOwnerSignIn("solo", "buyer@example.test", "tok")).toEqual({ ok: true });
+    expect(S.otpArgs).toEqual([expect.objectContaining({ options: expect.objectContaining({ captchaToken: "tok" }) })]);
+  });
+
+  it("an existing account and a rehearsal still get a code without it", async () => {
+    live();
+    const { startOwnerSignIn } = await actions();
+    expect(await startOwnerSignIn("signin", "owner@example.test")).toEqual({ ok: true });
+    vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_x");
+    expect(await startOwnerSignIn("solo", "owner@example.test")).toEqual({ ok: true });
+    expect(JSON.stringify(S.otpArgs)).not.toContain("captchaToken");
+  });
+
+  it("a rehearsal with the check set up asks for the token too, and leaves Supabase's own setting alone", async () => {
+    vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_x");
+    vi.stubEnv("HONE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+    S.enforced = false;
+    const { startOwnerSignIn } = await actions();
+    expect((await startOwnerSignIn("solo", "buyer@example.test")).ok).toBe(false);
+    expect(await startOwnerSignIn("solo", "buyer@example.test", "tok")).toEqual({ ok: true });
+    expect(S.otpCalls).toBe(1);
+  });
+
+  it("a token that Supabase refuses gets the same sentence", async () => {
+    S.otpError = { message: "captcha protection: request disallowed (timeout-or-duplicate)", status: 400, code: "captcha_failed" };
+    const { startOwnerSignIn } = await actions();
+    expect(await startOwnerSignIn("signin", "owner@example.test", "old")).toEqual({ ok: false, error: expect.stringContaining("Reload the page") });
+    expect(S.alerts).toEqual([]);
+  });
+});
+
+describe("/signup email code: a mail server that refuses, and two requests at once", () => {
+  it("a failed send says try again, and the operator hears of it once without the address", async () => {
+    const logs = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    S.otpError = { message: "Error sending magic link email", status: 500, code: "unexpected_failure" };
+    const { startOwnerSignIn } = await actions();
+    const answer = { ok: false, error: "Sign-in is unavailable. Please try again." };
+    expect(await startOwnerSignIn("solo", "buyer@example.test")).toEqual(answer);
+    expect(await startOwnerSignIn("solo", "buyer@example.test")).toEqual(answer);
+    expect(S.alerts.map((a) => [a.event, a.severity])).toEqual([["auth_email_not_sent", "critical"]]);
+    expect(JSON.stringify([S.alerts, logs.mock.calls])).not.toContain("example.test");
+    S.otpError = null;
+    expect(await startOwnerSignIn("solo", "buyer@example.test")).toEqual({ ok: true });
+    logs.mockRestore();
+  });
+
+  it("two requests at once both say a code is on its way, though Supabase sends one", async () => {
+    S.otpErrors = [null, { message: "For security purposes, you can only request this after 60 seconds.", status: 429, code: "over_email_send_rate_limit" }];
+    const { startOwnerSignIn } = await actions();
+    expect(await Promise.all([startOwnerSignIn("solo", "buyer@example.test"), startOwnerSignIn("solo", "buyer@example.test")])).toEqual([{ ok: true }, { ok: true }]);
+    expect(S.otpCalls).toBe(2);
+    expect(S.alerts).toEqual([]);
   });
 });
 

@@ -9,7 +9,7 @@ const INSTALLED = {
   HONE_STRIPE_PRICE_SOLO: "price_1Solo", HONE_STRIPE_PRICE_STUDIO: "price_1Studio", HONE_BILLING_PORTAL_CONFIGURATION: "bpc_fixture",
   VERCEL: "1", VERCEL_ENV: "production", NEXT_PUBLIC_APP_ORIGIN: "https://hone.care",
 };
-const PUBLIC = { HONE_SELF_SERVE_CHECKOUT_ENABLED: "true" };
+const PUBLIC = { HONE_SELF_SERVE_CHECKOUT_ENABLED: "true", HONE_TURNSTILE_SITE_KEY: "0x4AAAAAAAfixturefixture01" };
 const LIST = { HONE_BILLING_ACCEPTANCE_EMAILS: LISTED };
 const RUNTIME = { HONE_BILLING_RUNTIME_ENABLED: "true" };
 
@@ -33,6 +33,7 @@ describe("the launch switches at the production address, with every live credent
     ["the runtime alone", RUNTIME, ["webhookAndJobs", "restart"]],
     ["the list alone", LIST, ["list", "signupPage", "firstPurchaseByListed", "webhookAndJobs", "restart"]],
     ["public sales alone", PUBLIC, ["publicPages", "signupPage", "firstPurchaseByAnyone", "firstPurchaseByListed", "webhookAndJobs", "restart"]],
+    ["public sales without the bot check: closed for buyers, open for studios that already paid", { HONE_SELF_SERVE_CHECKOUT_ENABLED: "true" }, ["webhookAndJobs", "restart"]],
     ["a list with one malformed address", { HONE_BILLING_ACCEPTANCE_EMAILS: LISTED + ",*" }, []],
     ["switches written another way", { HONE_SELF_SERVE_CHECKOUT_ENABLED: "TRUE", HONE_BILLING_RUNTIME_ENABLED: "1" }, []],
   ])("%s", (_name, switches, expected) => {

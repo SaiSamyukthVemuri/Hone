@@ -1,4 +1,5 @@
 import { CANONICAL_HOST } from "@/lib/marketing/content";
+import { botCheckProtects } from "@/lib/auth/bot-check";
 import { billingMode } from "./billing-mode";
 
 export type PlanKey = "solo" | "studio";
@@ -123,10 +124,14 @@ function vercelPreview(env: SubscriptionEnv): boolean {
   return env.VERCEL_ENV !== undefined && env.VERCEL_ENV !== "production";
 }
 
-// Constraint: public pages read only this flag, never the acceptance list.
-export function isSelfServeCheckoutEnabled(env: SubscriptionEnv): boolean {
+function publicSalesSwitchOn(env: SubscriptionEnv): boolean {
   if (env.HONE_SELF_SERVE_CHECKOUT_ENABLED !== "true" || vercelPreview(env)) return false;
   return !testBillingAtProductionAddress(env);
+}
+
+// Security: real public sales need the bot check; an invited buyer on the acceptance list does not.
+export function isSelfServeCheckoutEnabled(env: SubscriptionEnv): boolean {
+  return publicSalesSwitchOn(env) && (!keyIsLive(env) || botCheckProtects(env));
 }
 
 const ACCEPTANCE_EMAIL =
@@ -158,8 +163,9 @@ export function signupPageOpen(env: SubscriptionEnv): boolean {
   return isSelfServeCheckoutEnabled(env) || acceptanceListActive(env);
 }
 
+// Constraint: a missing bot check closes sales, never the webhook and jobs of studios that already paid.
 export function billingRuntimeEnabled(env: SubscriptionEnv): boolean {
-  return signupPageOpen(env) || env.HONE_BILLING_RUNTIME_ENABLED === "true";
+  return publicSalesSwitchOn(env) || acceptanceListActive(env) || env.HONE_BILLING_RUNTIME_ENABLED === "true";
 }
 
 // Constraint: without the signing secret every payment event is refused, so a buyer would pay and get no studio.

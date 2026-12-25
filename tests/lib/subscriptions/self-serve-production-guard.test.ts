@@ -36,9 +36,12 @@ describe("self-serve at Hone's canonical production address", () => {
     }
   });
 
-  it("is allowed with a live key (when live billing is approved, the flag alone decides)", () => {
-    expect(isSelfServeCheckoutEnabled({ ...ON, ...LIVE_KEY, NEXT_PUBLIC_APP_ORIGIN: "https://hone.care" })).toBe(true);
-    expect(isSelfServeCheckoutEnabled({ ...ON, HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_abc", NEXT_PUBLIC_APP_ORIGIN: "https://hone.care" })).toBe(true);
+  it("is allowed with a live key and the bot check, never with the live key alone", () => {
+    const production = { ...ON, ...LIVE_KEY, NEXT_PUBLIC_APP_ORIGIN: "https://hone.care" };
+    const BOT_CHECK = { HONE_TURNSTILE_SITE_KEY: "0x4AAAAAAAfixturefixture01" };
+    expect(isSelfServeCheckoutEnabled(production)).toBe(false);
+    expect(isSelfServeCheckoutEnabled({ ...production, ...BOT_CHECK })).toBe(true);
+    expect(isSelfServeCheckoutEnabled({ ...production, ...BOT_CHECK, HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_abc" })).toBe(true);
   });
 });
 

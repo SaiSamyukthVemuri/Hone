@@ -15,7 +15,11 @@ import { INVITE_ONLY_MESSAGE } from "@/lib/auth/invite-only-copy";
 import { invitationDestination } from "@/lib/supabase/invitation-destination";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
 import { RATE_LIMIT_MESSAGE, limitPractitionerSignInCode, limitPractitionerSignInLink } from "@/lib/rate-limit/public";
-import { isProviderEmailLimit, reportNewAccountRefused, reportProviderEmailLimit } from "@/lib/auth/provider-email-limit";
+import {
+  isProviderEmailLimit, reportAuthEmailNotSent, reportBotCheckNotEnforced, reportNewAccountRefused, reportProviderEmailLimit,
+} from "@/lib/auth/provider-email-limit";
+import { BOT_CHECK_FAILED_MESSAGE, botCheckSiteKey, isBotCheckRefusal, usableBotToken } from "@/lib/auth/bot-check";
+import { supabaseEnforcesBotCheck } from "@/lib/auth/bot-check-enforced";
 import { SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie, signInBrowserId } from "@/lib/auth/sign-in-browser";
 
 type Result = { ok: true; destination?: string } | { ok: false; error: string };
@@ -23,6 +27,7 @@ const unavailable = {
   ok: false,
   error: "Sign-in is unavailable. Please try again.",
 } as const;
+const notAPerson = { ok: false, error: BOT_CHECK_FAILED_MESSAGE } as const;
 const inviteOnly = { ok: false, error: INVITE_ONLY_MESSAGE } as const;
 // Security: with real public sales, a new address gets no code while the limiter is down.
 const realPublicSales = () => isSelfServeCheckoutEnabled(process.env) && keyIsLive(process.env);
@@ -31,6 +36,7 @@ const refused = () => (acceptanceListActive(process.env) ? inviteOnly : unavaila
 export async function startOwnerSignIn(
   planInput: string,
   emailInput?: string,
+  botToken?: string,
 ): Promise<Result> {
   const plan = parsePlanKey(planInput);
   const returning = planInput === "signin";
@@ -59,15 +65,28 @@ export async function startOwnerSignIn(
     const limit = await limitPractitionerSignInLink({ headers: await headers(), email, browserId, refuseWhenDown: !returning && realPublicSales() });
     if (!limit.allowed) return { ok: false, error: RATE_LIMIT_MESSAGE };
     if (!checkoutAllowedFor(process.env, email)) return refused();
+    const captchaToken = usableBotToken(botToken);
+    if (!returning && isSelfServeCheckoutEnabled(process.env) && (keyIsLive(process.env) || botCheckSiteKey(process.env))) {
+      if (!captchaToken) return notAPerson;
+      if (keyIsLive(process.env) && !(await supabaseEnforcesBotCheck())) {
+        reportBotCheckNotEnforced("/signup");
+        return unavailable;
+      }
+    }
     const auth = await createClient();
     const { error } = await auth.auth.signInWithOtp({
       email,
       options: {
+        ...(captchaToken ? { captchaToken } : {}),
         shouldCreateUser: !returning,
         emailRedirectTo: origin + "/signup",
       },
     });
     if (!error) return { ok: true };
+    if (isBotCheckRefusal(error)) {
+      reportAuthEmailNotSent(error, "/signup");
+      return notAPerson;
+    }
     // Security: an unknown address or a send limit must answer like a sent code (AUD1878-02).
     if (/signups not allowed/i.test(error.message)) {
       if (!returning) reportNewAccountRefused("/signup");
@@ -77,6 +96,7 @@ export async function startOwnerSignIn(
       reportProviderEmailLimit(error, "/signup");
       return { ok: true };
     }
+    reportAuthEmailNotSent(error, "/signup");
     return unavailable;
   } catch {
     return unavailable;

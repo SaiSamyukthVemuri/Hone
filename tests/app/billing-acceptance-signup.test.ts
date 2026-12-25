@@ -160,6 +160,12 @@ describe("sign-in actions: the limiter runs before admission (the list cannot be
 });
 
 describe("the /signup page", () => {
+  it("passes a sign-in link that lands here to the callback, and explains a refused one", async () => {
+    await expect(page({ code: "a b" })).rejects.toThrow("redirect /auth/callback?next=/signup&code=a%20b");
+    expect(await page({ error_code: "otp_expired" })).toContain("That link has expired or was already used.");
+    expect(await page()).not.toContain("That link has expired");
+  });
+
   it("renders the email form, without Google, for a signed-out visitor while the list is set", async () => {
     const html = await page();
     expect(html).toContain("Send me a code");

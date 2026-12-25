@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { planPriceLabel, checkoutAllowedFor, isSelfServeCheckoutEnabled, signupPageOpen } from "@/lib/subscriptions/plans";
 import { selectedPlanFromQuery, signedInBuyerPlanChoices } from "@/lib/subscriptions/plan-selection";
+import { botCheckSiteKey } from "@/lib/auth/bot-check";
 import { createClient } from "@/lib/supabase/server";
 import { listActiveStudioMemberships } from "@/lib/supabase/queries";
 import { ExistingStudioChoice } from "./ExistingStudioChoice";
@@ -20,7 +21,7 @@ export const metadata: Metadata = {
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ plan?: string | string[]; returning?: string; reason?: string | string[] }>;
+  searchParams: Promise<{ plan?: string | string[]; returning?: string; reason?: string | string[]; code?: string | string[]; error_code?: string | string[] }>;
 }) {
   if (!signupPageOpen(process.env)) notFound();
   const query = await searchParams;
@@ -42,11 +43,15 @@ export default async function SignupPage({
     const reason = typeof query.reason === "string" ? query.reason : undefined;
     return await ExistingStudioChoice({ plan, studios: owned, reason });
   }
+  // Constraint: an email that also carries a link lands here; the callback signs the buyer in and brings them back.
+  if (typeof query.code === "string") redirect("/auth/callback?next=/signup&code=" + encodeURIComponent(query.code));
   return (
     <SignupForm
       plan={returning ? null : plan}
       mode={returning ? "signin" : "start"}
       google={isSelfServeCheckoutEnabled(process.env)}
+      linkRefused={query.error_code !== undefined}
+      botCheckKey={botCheckSiteKey(process.env)}
     />
   );
 }

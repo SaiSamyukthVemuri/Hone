@@ -15,6 +15,7 @@ export const SOLO_PRICE = "price_testSolo123";
 export const STUDIO_PRICE = "price_testStudio123";
 
 export const ENV_ON: SubscriptionEnv = {
+  HONE_TURNSTILE_SITE_KEY: "0x4AAAAAAAfixturefixture01",
   HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_fixture",
   HONE_BILLING_WEBHOOK_SECRET: "whsec_fixture",
   HONE_SELF_SERVE_CHECKOUT_ENABLED: "true",
