@@ -22,6 +22,7 @@ export const BROWSER_GROUPS = {
       "machine-one-selector.spec.ts",
       "default-machine-unit.spec.ts",
       "start-visit-warnings.spec.ts",
+      "walk-in-link-and-visit-aftercare.spec.ts",
       "xcell-multiplex-visit.spec.ts",
       "multiplex-no-machine.spec.ts",
       "multiplex-new-area-ipad.spec.ts",
