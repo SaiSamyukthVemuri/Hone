@@ -9,6 +9,7 @@ vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({ practitioner: { role: h.role, display_name: "Example Person", email: "" }, studio: { id: "s", name: "Example Studio", slug: "example", onboarding_v2_enabled: false } }),
 }));
 vi.mock("@/lib/onboarding/setup-guide-read", () => ({ loadSetupGuide: async () => h.guide }));
+vi.mock("@/app/(app)/settings/integrations/text-messaging/TextsToTurnOn", () => ({ TextsToTurnOn: () => null }));
 vi.mock("@/app/(app)/getting-started/actions", () => ({ continueSetupAction: async () => null, finishSetupAction: async () => null }));
 vi.mock("@/lib/onboarding/getting-started", async (original) => ({ ...(await original<object>()), getGettingStartedSignals: async () => h.signals }));
 vi.mock("next/link", () => ({

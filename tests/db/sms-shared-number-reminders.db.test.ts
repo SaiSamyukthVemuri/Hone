@@ -152,10 +152,16 @@ describe("reminders on the shared number, for two listed Canadian studios", () =
       return { request: { url: String(url), headers: Object.fromEntries(new Headers(init!.headers)), form: [...form.entries()].filter(([key]) => key !== "StatusCallback") }, body, row: row! };
     };
     const before = await asTwilioSeesIt(FIRST, atFirst);
+    const stoppedLongAgo = randomNanpTestNumber("604");
+    const stopped = await client(UNLISTED, stoppedLongAgo, true);
+    await keyword(stoppedLongAgo, "stop");
 
     await letItText(UNLISTED);
     expect(process.env.HONE_SMS_STUDIO_ALLOWLIST).toBe(`${FIRST.studioId},${SECOND.studioId}`);
 
+    fetchMock.mockClear();
+    expect((await remind("24h", UNLISTED, stopped, stoppedLongAgo)).result, "a STOP from before this studio texted").toMatchObject({ ok: false });
+    expect(fetchMock).not.toHaveBeenCalled();
     const joined = await asTwilioSeesIt(UNLISTED, atNew);
     const after = await asTwilioSeesIt(FIRST, atFirst);
     expect(after.request, "same account, key, number and service").toEqual(before.request);

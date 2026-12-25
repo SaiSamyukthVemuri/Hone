@@ -57,13 +57,18 @@ describe("the pages take the name from studioTextingName", () => {
 });
 describe("one name everywhere: the texts, the opt-in box and the stored wording use the display name", () => {
   const read = (p: string) => readFileSync(p, "utf8");
-  it("every text body is built with resolveStudioSmsName, never the raw studio name", () => {
+  it("every text body is built with nameInText, never the raw studio name", () => {
     const send = read("lib/sms/send-appointment.ts");
     expect(send).toContain("buildBookingConfirmationSms({\n        studioName: smsStudioName,");
-    expect(send).toContain("studioName: await resolveStudioSmsName(args.admin, args.studio),");
-    expect(send).toContain("args.buildBody(gate.normalizedPhone, await resolveStudioSmsName(args.admin, args.studio))");
-    expect(read("lib/waitlist/delivery/sms.ts")).toContain("studioName: await resolveStudioSmsName(args.admin, args.studio)");
-    expect(read("lib/waitlist/delivery/join-ack-sms.ts")).toContain("buildWaitlistJoinAckSms({ studioName: await resolveStudioSmsName(args.admin, args.studio) })");
+    expect(send).toContain("studioName: textName,");
+    expect(send).toContain("args.buildBody(gate.normalizedPhone, textName)");
+    expect(read("lib/waitlist/delivery/sms.ts")).toContain("studioName: textName,");
+    expect(read("lib/waitlist/delivery/join-ack-sms.ts")).toContain("buildWaitlistJoinAckSms({ studioName: textName })");
+    for (const f of ["lib/sms/send-appointment.ts", "lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
+      const names = read(f).match(/const textName = .*/g) ?? [];
+      expect(names.length, f).toBeGreaterThan(0);
+      for (const line of names) expect(line, f).toContain("await nameInText(args.admin, sender.account, args.studio)");
+    }
     for (const f of ["lib/sms/send-appointment.ts", "lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
       expect(read(f), f).not.toMatch(/studioName: (input|args)\.studio\.name/);
     }
