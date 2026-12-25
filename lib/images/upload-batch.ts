@@ -20,7 +20,7 @@ export function selectUploads<T extends UploadBatchFile>(
   return files.map((file) => ({ name: file.name, type: file.type, size: file.size, file, uploadId: makeId() }));
 }
 
-// Every flag of a stored photo has its note here, and the result type is made from this list, so no flag can go unseen.
+// Constraint: the result type is made from this list, so a flag of a stored photo cannot exist without its note.
 export const UPLOAD_NOTES = {
   labelNotSaved: "label not saved; set it on the photo",
   detailsNotSaved: "details not saved; try again, or set them on the photo",
