@@ -52,7 +52,7 @@ export function AdminNav({ newStudio, badge, foot }: { newStudio: ReactNode; bad
           className={cx(
             "relative flex items-center rounded-md px-3 lg:-mx-0.5",
             NAV_ROW_FEEDBACK,
-            no ? "min-h-[2.75rem] text-[0.9375rem] lg:mb-1 lg:min-h-[2.75rem]" : "min-h-[44px] text-sm pointer-fine:min-h-8",
+            no ? "min-h-[2.75rem] text-[0.9375rem] lg:mb-1 lg:min-h-[2.75rem]" : "min-h-[44px] text-sm pointer-fine:min-h-9",
             here ? "bg-[#eaf0e9] font-bold text-fg before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:bg-fg" : no ? "text-fg" : "text-fg-muted",
           )}
         >

@@ -20,7 +20,8 @@ export function BookState({ book, sampleMissing, compare, loadSample }: { book: 
 }
 
 export function Compared({ book, compare }: { book: Book; compare: ReactNode }) {
-  if (book.mode === "sample" || book.compared.state !== "ok" || !book.compared.at) return null;
+  if (book.mode === "sample") return compare ? <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-3"><p>These are made-up studios. They exist only on this test site.</p>{compare}</div> : null;
+  if (book.compared.state !== "ok" || !book.compared.at) return null;
   return <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-3"><p>Compared with Stripe <FormattedDateTime iso={book.compared.at} timeZone={REPORT_TIME_ZONE} />.</p>{compare}</div>;
 }
 

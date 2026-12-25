@@ -39,13 +39,13 @@ export function transactionsCsv(book: Book, rows: readonly Transaction[]): strin
   })));
 }
 
-export type StudioRevenue = { id: string | null; name: string; subscription: number; fees: number; net: number };
+export type StudioRevenue = { id: string | null; name: string; subscription: number; fees: number; net: number; missing: number };
 export function revenueByStudio(rows: readonly Transaction[]): StudioRevenue[] {
   const of = new Map<string | null, StudioRevenue>();
   for (const { entry, studio } of rows) {
-    const row = of.get(entry.studioId) ?? { id: entry.studioId, name: studio, subscription: 0, fees: 0, net: 0 };
+    const row = of.get(entry.studioId) ?? { id: entry.studioId, name: studio, subscription: 0, fees: 0, net: 0, missing: 0 };
     const net = signedNet(entry) ?? 0;
-    of.set(entry.studioId, { ...row, net: row.net + net, subscription: row.subscription + (entry.source === "subscription" ? net : 0), fees: row.fees + (entry.source === "platform_fee" ? net : 0) });
+    of.set(entry.studioId, { ...row, net: row.net + net, missing: row.missing + (entry.taxCents === null || !entry.settled ? 1 : 0), subscription: row.subscription + (entry.source === "subscription" ? net : 0), fees: row.fees + (entry.source === "platform_fee" ? net : 0) });
   }
   return [...of.values()].sort((a, b) => b.net - a.net || a.name.localeCompare(b.name));
 }

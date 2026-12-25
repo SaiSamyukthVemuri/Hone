@@ -14,7 +14,7 @@ import { AttentionBadge } from "./attention-badge";
 import { SampleSwitch } from "./sample-controls";
 import "./admin.css";
 
-const FOOT_ROW = cx("flex min-h-[44px] w-full cursor-pointer items-center rounded-md px-3 text-left text-sm text-fg-muted pointer-fine:min-h-8", NAV_ROW_FEEDBACK);
+const FOOT_ROW = cx("flex min-h-[44px] w-full cursor-pointer items-center rounded-md px-3 text-left text-sm text-fg-muted pointer-fine:min-h-9", NAV_ROW_FEEDBACK);
 
 export default async function AdminLayout({
   children,

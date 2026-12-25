@@ -137,11 +137,11 @@ export function SourceBreakdown({ bars, controls }: { bars: SourceBar[]; control
           </div>
         </div>
       </section>
-      <section aria-label="The selected time" aria-live="polite" className="rounded-lg bg-[var(--admin-panel)] px-[1.5625rem] pb-4 pt-[1.1875rem] text-white">
+      <section aria-label="The selected time" aria-live="polite" className="rounded-lg bg-[var(--admin-panel)] px-[1.5625rem] pb-3 pt-[1.1875rem] text-white">
         <p className="admin-mono flex flex-wrap gap-x-8 text-[0.8125rem] uppercase leading-6 text-[var(--admin-lime)]"><span>{bar.name}</span><span aria-hidden="true">/</span><span>Selected</span></p>
         <p className="mt-2.5 text-[2.5625rem] font-bold leading-[3.25rem] tracking-[-0.02em]">{moneyText(bar.total)}</p>
         <p className="border-b border-[var(--admin-panel-line)] pb-[1.125rem] text-[0.9375rem] leading-[1.4375rem] text-[var(--admin-panel-muted)]">{bar.note}{bar.missing > 0 ? `. ${bar.missing} not complete` : ""}</p>
-        <dl className="mt-2 text-[0.9375rem]">
+        <dl className="mt-[0.8125rem] text-[0.9375rem]">
           {lines.map(([name, value, look]) => <div key={name} className="flex min-h-[2.875rem] items-center justify-between gap-4"><dt>{name}</dt><dd className={cx("admin-mono m-0 text-right", look)}>{value}</dd></div>)}
         </dl>
       </section>

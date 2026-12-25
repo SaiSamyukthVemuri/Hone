@@ -3,7 +3,7 @@ import { insertBareStudio, seedOperatorAuthUser, sql } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
 import { settled } from "./helpers/settled";
-const NAMES = ["Overview", "Studios", "Onboarding", "Subscriptions", "Revenue", "Taxes", "Operations", "Texting requests", "Leads", "Feature rollouts", "Audit log", "Exit to app", "Sign out"] as const;
+const NAMES = ["Overview", "Studios", "Onboarding", "Subscriptions", "Revenue", "Taxes", "Operations", "Texting requests", "Terms notice", "Leads", "Feature rollouts", "Audit history", "Exit to Hone", "Sign out"] as const;
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
 async function loginOperator(page: Page): Promise<void> {
@@ -16,8 +16,12 @@ async function loginOperator(page: Page): Promise<void> {
   await page.goto(await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen }));
 }
 function control(page: Page, name: (typeof NAMES)[number]): Locator {
-  const nav = page.getByTestId("admin-nav");
-  return name === "Sign out" ? nav.getByRole("button", { name }) : nav.getByRole("link", { name, exact: true });
+  const bar = page.locator("#admin-nav");
+  if (name === "Sign out") return bar.getByRole("button", { name });
+  return name === "Operations" ? bar.getByRole("link", { name: /^Operations/ }) : bar.getByRole("link", { name, exact: true });
+}
+async function openGroups(page: Page): Promise<void> {
+  for (const group of await page.locator("#admin-nav summary").all()) await group.click();
 }
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
@@ -92,6 +96,7 @@ async function checkAll(page: Page) {
   const menu = page.getByRole("button", { name: "Menu" });
   if (await menu.isVisible()) await menu.click();
   await expect(page.getByTestId("admin-nav")).toBeVisible();
+  await openGroups(page);
   for (const name of NAMES) {
     const row = control(page, name);
     await expect(row, `${name} is present`).toBeVisible();
@@ -153,6 +158,7 @@ test.describe("on a touch screen", () => {
     await loginOperator(page);
     await page.goto("/admin");
     await page.getByRole("button", { name: "Menu" }).tap();
+    await openGroups(page);
     for (const name of NAMES) expect((await control(page, name).boundingBox())?.height ?? 0, name).toBeGreaterThanOrEqual(44);
     await control(page, "Onboarding").tap();
     await expect(page.getByRole("heading", { name: "Onboarding", level: 1 })).toBeVisible();

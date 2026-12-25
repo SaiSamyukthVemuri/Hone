@@ -17,7 +17,7 @@ export function RegistrationPanel({ places, reviewed, first }: { places: { key: 
   const all = ready.length === CHECKS.length;
   const facts = known ? [known.entity, `${known.type}, ${known.number}`, `${shortDay(known.effectiveOn)}, ${known.effectiveOn.slice(0, 4)}`] : [];
   return (
-    <Card title="Review registration" className="flex flex-col pb-7 pt-4">
+    <Card title="Review registration" className="flex flex-col pb-7 pt-[1rem]">
       <label className="mt-[1.6875rem] block text-[0.9375rem] font-bold leading-6">
         Where is Hone registered?
         <span className="relative mt-2.5 block font-normal"><select value={place} onChange={(e) => { setPlace(e.target.value); setReady([]); }} className={cx(FIELD, "block h-[2.9375rem] w-full cursor-pointer appearance-none pr-10")}>

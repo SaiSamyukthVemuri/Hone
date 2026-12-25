@@ -11,6 +11,7 @@ import { bucketsOf, dayOf, daysIn, endOfDay, filterQuery, longRange, shortDay, s
 import { findTransactions, kindName, PAGE_ROWS, revenueByStudio, SOURCES, WAYS, type Transaction, type TransactionQuery } from "@/lib/admin/business/transactions";
 import { stripePage } from "@/lib/admin/stripe-page";
 
+const SUM_WIDTHS = ["sm:w-[20.9%]", "sm:w-[26.1%]", "sm:w-[23.8%]"];
 const WORDS = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 const VIEW_NAME: Record<View, string> = { period: "Period", days: "Days", months: "Months", years: "Years" };
 
@@ -70,11 +71,11 @@ export function RevenueView({ book, sampleMissing, filters, view, query, control
         <SectionHead title="How the total adds up" action={<ArrowLink href={"/admin/taxes" + filterQuery(filters)}>View taxes separately</ArrowLink>} />
         <div className="overflow-x-auto">
           <table className={TABLE}>
-            <thead><tr><th scope="col" className={TH}>Source</th>{["Collected", "Refunds / reversals", "Net"].map((h) => <th key={h} scope="col" className={cx(TH, "text-right")}>{h}</th>)}</tr></thead>
+            <thead><tr><th scope="col" className={TH}>Source</th>{["Collected", "Refunds / reversals", "Net"].map((h, i) => <th key={h} scope="col" className={cx(TH, SUM_WIDTHS[i], "text-right")}>{h}</th>)}</tr></thead>
             <tbody>
               {lines.map(([name, line]) => {
                 const total = name === "Total";
-                const cell = cx(TD, total && "border-b-0 border-t-2 border-t-fg/60");
+                const cell = cx(TD, "sm:py-[0.59375rem]", total && "border-b-0 border-t-2 border-t-fg/60");
                 return (
                   <tr key={name}>
                     <th scope="row" className={cx(cell, "text-left", total ? "font-bold" : "font-normal")}>{name}</th>
@@ -160,9 +161,9 @@ const STUDIOS_SHOWN = 10;
 function ByStudio({ rows, href }: { rows: ReturnType<typeof revenueByStudio>; href: Href }) {
   const table = (list: typeof rows) => (
     <div className="overflow-x-auto">
-      <table className={TABLE}>
+      <table aria-label="Revenue by studio" className={TABLE}>
         <thead><tr><th scope="col" className={TH}>Studio</th>{["Subscription", "Platform fees", "Net"].map((h) => <th key={h} scope="col" className={cx(TH, "text-right")}>{h}</th>)}</tr></thead>
-        <tbody>{list.map((r) => <tr key={r.id ?? "removed"}><th scope="row" className={cx(TD, "text-left font-bold")}><Link href={href({ q: r.name, source: undefined, way: undefined, page: undefined })} className={cx("rounded-sm hover:underline", FOCUS_RING)}>{r.name}</Link></th>{[r.subscription, r.fees, r.net].map((cents, i) => <td key={i} className={cx(TD, NUM)}>{moneyText(cents, { exact: true })}</td>)}</tr>)}</tbody>
+        <tbody>{list.map((r) => <tr key={r.id ?? "removed"}><th scope="row" className={cx(TD, "text-left font-bold")}><Link href={href({ q: r.name, source: undefined, way: undefined, page: undefined })} className={cx("rounded-sm hover:underline", FOCUS_RING)}>{r.name}</Link>{r.missing > 0 ? <span className="block text-[0.8125rem] font-normal text-warning-fg">{r.missing} not complete</span> : null}</th>{[r.subscription, r.fees, r.net].map((cents, i) => <td key={i} className={cx(TD, NUM)}>{moneyText(cents, { exact: true })}</td>)}</tr>)}</tbody>
       </table>
     </div>
   );

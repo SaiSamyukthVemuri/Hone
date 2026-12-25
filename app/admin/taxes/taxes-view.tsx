@@ -46,7 +46,7 @@ export function TaxesView({ book, sampleMissing, filters, place, registration, r
       ]} />
       <div className="mt-[1.4375rem] grid gap-5 lg:grid-cols-[minmax(0,595fr)_minmax(0,460fr)]">
         <div className="flex min-w-0 flex-col">
-          <Card title="Net tax by jurisdiction" action={<PlaceFilter places={choices} here={here} />} className="flex flex-1 flex-col pb-7 pt-4">
+          <Card title="Net tax by jurisdiction" action={<PlaceFilter places={choices} here={here} />} className="flex flex-1 flex-col pb-7 pt-[1rem]">
             {tax.places.length === 0 ? <p className="py-6 text-[0.9375rem] text-fg-muted">{tax.net.state === "failed" ? "Could not be read." : `No tax was collected in ${here ? here.name + " in " : ""}this period in ${currency}.`}</p> : (
               <>
                 <div className="pb-4 pt-[1.6875rem]"><ShareBar label={tax.places.map((p) => `${placeName(p.place)}: ${moneyText(p.net)}`).join(", ")} parts={tax.places.map((p, i) => ({ key: p.place, value: p.net, color: PARTS[i % PARTS.length]! }))} /></div>

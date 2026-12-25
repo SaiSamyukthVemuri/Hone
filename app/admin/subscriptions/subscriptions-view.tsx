@@ -87,7 +87,7 @@ export function SubscriptionsView({ book, sampleMissing, filters, query, control
         </div>
         {rows.length === 0 ? <p className="py-6 text-[0.9375rem] text-fg-muted">{failed ? "The subscriptions could not be read." : query.q ? "No studio here has this name." : `No studios under ${GROUP_NAME[query.show]}.`}</p> : (
           <div className="overflow-x-auto">
-            <table className={cx(TABLE, "min-w-[44rem]")}>
+            <table className={cx(TABLE, "min-w-[44rem] [&_thead_th]:pt-[1.1875rem]")}>
               <thead><tr><th scope="col" className={TH}>Studio</th><th scope="col" className={TH}>Plan</th><th scope="col" className={cx(TH, "text-right")}>Monthly</th><th scope="col" className={cx(TH, "pl-[3.9375rem]")}>Renewal</th><th scope="col" className={TH}>Next date</th>{sample ? null : <th scope="col" className={TH}>Stripe</th>}</tr></thead>
               <tbody>
                 {rows.slice((page - 1) * PAGE_ROWS, page * PAGE_ROWS).map((row) => {
@@ -96,7 +96,7 @@ export function SubscriptionsView({ book, sampleMissing, filters, query, control
                   const priced = row.change?.currency ?? currency;
                   return (
                     <tr key={row.studio.id} className="group/row relative">
-                      <th scope="row" className={cx(TD, "w-[31.8%] py-4 text-left text-base font-bold")}>
+                      <th scope="row" className={cx(TD, "w-[29.8%] py-[0.96875rem] text-left text-base font-bold")}>
                         <Link href={sample ? "/admin/revenue" + filterQuery(filters, { q: row.studio.name }) + "#transactions" : "/admin/studios/" + row.studio.id} className={cx("rounded-sm after:absolute after:inset-0 group-hover/row:text-success-fg", FOCUS_RING)}>
                           {row.studio.name}<span aria-hidden="true" className="ml-2.5 opacity-0 group-hover/row:opacity-100">→</span>
                         </Link>
@@ -104,7 +104,7 @@ export function SubscriptionsView({ book, sampleMissing, filters, query, control
                       <td className={cx(TD, "whitespace-nowrap")}>{planName(row)}</td>
                       <td className={cx(TD, NUM)}>{cents === null ? "Unknown" : moneyText(cents) + (priced === currency ? "" : " " + priced)}</td>
                       <td className={cx(TD, "pl-[3.9375rem]")}><Tag tone={renewal.tone}>{renewal.label}</Tag></td>
-                      <td className={cx(TD, "w-[16%] whitespace-nowrap")}>{nextDate(row, dayOf(book.now))}</td>
+                      <td className={cx(TD, "w-[18%] whitespace-nowrap")}>{nextDate(row, dayOf(book.now))}</td>
                       {sample ? null : <td className={cx(TD, "relative z-10")}>{row.studio.subscription ? <a href={stripePage(book.mode === "live", "subscriptions", row.studio.subscription)} target="_blank" rel="noreferrer" className={cx("rounded-sm text-sm font-bold text-success-fg hover:underline", FOCUS_RING)}>Open<span className="sr-only"> {row.studio.name} in Stripe</span></a> : null}</td>}
                     </tr>
                   );
