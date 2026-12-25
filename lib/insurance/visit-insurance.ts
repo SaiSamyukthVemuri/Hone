@@ -9,9 +9,9 @@ export const TAKE_CLIENT_PART_ERROR = "Insurance pays part of this visit, so its
 
 export const OVER_CLIENT_PART_ERROR = "That is more than the client's part of this visit, because insurance pays part of it. Enter a smaller amount, or first set the copay on the client's insurance or the client's share on the claim.";
 
-// Constraint: the share on the claim decides, then the copay on file. With neither, only the whole open amount is refused.
-export function clientLimit(insurance: { copayCents: number | null }, part: number | "waiting" | undefined, visit: { openCents: number; paidCents: number }): number | null {
-  if (typeof part === "number") return part;
-  if (part === undefined) return null;
-  return insurance.copayCents === null ? Math.max(0, visit.openCents - 1) : Math.max(0, insurance.copayCents - visit.paidCents);
+// Constraint: the claim's share decides, then the copay. With neither, never the whole price.
+export function clientLimit(copayCents: number | null, share: number | "waiting" | "none", visit: { priceCents: number; paidCents: number }): number | null {
+  if (share === "none") return null;
+  const most = share === "waiting" ? copayCents ?? visit.priceCents - 1 : share;
+  return Math.max(0, most - visit.paidCents);
 }

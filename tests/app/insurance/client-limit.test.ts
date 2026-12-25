@@ -7,12 +7,14 @@ const VISIT = "22222222-2222-4222-8222-222222222222", FORM = "33333333-3333-4333
 type Row = Record<string, unknown>;
 const S = vi.hoisted(() => ({
   copay: 3000 as number | null, insured: true, waiting: true, claims: [] as Record<string, unknown>[], money: [] as Record<string, unknown>[], fail: "", owes: null as number | null, paidBefore: null as number | null,
-  attempt: {} as Record<string, unknown>, inserted: [] as Record<string, unknown>[], charged: 0, recorded: [] as Record<string, unknown>[], earlierForm: false, ledger: null as unknown,
+  taxed: false, attempt: {} as Record<string, unknown>, inserted: [] as Record<string, unknown>[], charged: 0, recorded: [] as Record<string, unknown>[], earlierForm: false, ledger: null as unknown,
 }));
 const rpc = async (name: string, args: Row = {}) => {
   if (S.fail === name) return { data: null, error: { code: "57014" } };
   if (name === "platform_rollout_enabled_for") return { data: args.p_key === "split_payments", error: null };
-  if (name === "studio_tax_active") return { data: false, error: null };
+  if (name === "studio_tax_active") return { data: S.taxed, error: null };
+  if (name === "appointment_sale_tax_rate") return { data: [{ result: "assessed", label: "HST", rate_milli_pct: 13000 }], error: null };
+  if (name === "create_taxed_session_charge_attempt") { S.inserted.push(args); return { data: [{ result: "created", attempt_id: "att" }], error: null }; }
   if (name === "insurance_visit_copay") return { data: [{ covered: S.insured, copay_cents: S.copay }], error: null };
   if (name === "insurance_waiting_visits") return { data: S.waiting ? args.p_appointment_ids : [], error: null };
   if (name === "insurance_visit_money") return { data: S.money, error: null };
@@ -63,7 +65,7 @@ const bill = (x: Partial<VisitLedger> = {}): VisitLedger => ({
 });
 const answered = (share: number, received = 0) => Object.assign(S, { waiting: false, claims: [claim("answered", share)], money: [{ appointment_id: VISIT, total: 10000, received, open: 10000 - received }] });
 beforeEach(() => {
-  Object.assign(S, { copay: 3000, insured: true, waiting: true, claims: [], money: [], fail: "", owes: null, paidBefore: null, attempt: {}, inserted: [], charged: 0, recorded: [], earlierForm: false, ledger: bill() });
+  Object.assign(S, { copay: 3000, insured: true, waiting: true, claims: [], money: [], fail: "", owes: null, paidBefore: null, attempt: {}, inserted: [], charged: 0, recorded: [], earlierForm: false, taxed: false, ledger: bill() });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -95,6 +97,15 @@ describe("way 2: a $100 visit reduced to $90 and recorded as still owes", () => 
     S.attempt = { amount_cents: 2000 };
     for (const fail of ["insurance_waiting_visits", "settlements"]) { S.fail = fail; expect((await run()).ok).toBe(false); }
     expect(S.charged).toBe(0);
+  });
+  it("counts the tax: $90 recorded as $101.70 is the whole price, and a $30 copay is $30 with its tax", async () => {
+    Object.assign(S, { taxed: true, owes: 10170, attempt: { amount_cents: 10170, subtotal_cents: 9000 } });
+    expect((await prepare("90.00")).ok).toBe(false);
+    expect((await run()).ok).toBe(false);
+    S.copay = 3000;
+    expect((await prepare("30.00")).ok).toBe(false);
+    expect([S.inserted, S.charged]).toEqual([[], 0]);
+    expect((await prepare("26.54")).ok).toBe(true);
   });
   it("still runs the $90 without insurance", async () => {
     Object.assign(S, { insured: false, attempt: { amount_cents: 9000 } });
@@ -128,17 +139,36 @@ describe("way 3: the visit's own bill", () => {
   });
   it.each([
     ["cash", bill({ externals: [cash(3000)] })], ["a transfer not confirmed yet", bill({ externals: [cash(3000, { state: "pending_confirmation" })] })], ["a card", bill({ cards: [card(3000)] })],
-    ["a card payment that is still being checked", bill({ cards: [card(3000, "pending_stripe")] })],
-  ])("counts what the client already paid: %s", async (_, ledger) => {
+    ["a card payment that is still being checked", bill({ cards: [card(3000, "pending_stripe")] })], ["another prepared card", bill({ cards: [card(3000, "ready")] })],
+  ])("counts what the client already paid or is paying, against the copay and against the share: %s", async (_, ledger) => {
     S.ledger = ledger;
     expect(await prepare("30.00")).toMatchObject({ ok: false, code: "over_client_part" });
+    answered(3000);
+    expect(await prepare("30.00")).toMatchObject({ ok: false, code: "over_client_part" });
+  });
+  it("takes the rest of the share while a transfer for the first half waits to be confirmed", async () => {
+    answered(8000);
+    S.ledger = bill({ externals: [cash(4000, { state: "pending_confirmation" })] });
+    expect((await prepare("40.01")).ok).toBe(false);
+    expect((await prepare("40.00")).ok).toBe(true);
+  });
+  it("runs the client's whole share although the prepared card itself already fills the bill", async () => {
+    answered(8000); S.money = [{ appointment_id: VISIT, total: 10000, received: 2000, open: 0 }];
+    S.ledger = bill({ externals: [cash(2000, { insurer: true })], cards: [{ ...card(8000, "ready"), id: FORM }] });
+    await run(8000);
+    expect(S.charged).toBe(1);
+  });
+  it("never lets a transfer and a card together take the whole price while no copay or share is known", async () => {
+    Object.assign(S, { copay: null, ledger: bill({ externals: [cash(5000, { state: "pending_confirmation" })] }) });
+    expect((await prepare("50.00")).ok).toBe(false);
+    expect((await prepare("49.99")).ok).toBe(true);
   });
   it("counts a payment recorded before the bill was opened", async () => {
     S.paidBefore = 3000;
     expect(await prepare("30.00")).toMatchObject({ ok: false, code: "over_client_part" });
   });
-  it("does not count the insurer's payment, a voided or returned one, or a card that was only prepared", async () => {
-    S.ledger = bill({ externals: [cash(5000, { insurer: true }), cash(2000, { state: "voided" }), cash(3000)], cards: [card(1000, "ready")],
+  it("does not count the insurer's payment, a voided or returned one, or a prepared card that expired", async () => {
+    S.ledger = bill({ externals: [cash(5000, { insurer: true }), cash(2000, { state: "voided" }), cash(3000)], cards: [{ ...card(1000, "ready"), expired: true }],
       refunds: [{ id: "r", amountCents: 3000, kind: "payment_reversal", status: "succeeded", attemptId: null, externalPaymentId: "x3000", reason: "x", at: "x", platformFeeReturnedCents: null }] });
     expect((await prepare("30.00")).ok).toBe(true);
   });
@@ -149,7 +179,7 @@ describe("way 3: the visit's own bill", () => {
     answered(10000);
     expect((await prepare("100.00")).ok).toBe(true);
   });
-  it("refuses the whole open amount when neither a copay nor a share is known", async () => {
+  it("refuses the whole price when neither a copay nor a share is known", async () => {
     S.copay = null;
     expect((await prepare("100.00")).ok).toBe(false);
     expect((await prepare("45.00")).ok).toBe(true);

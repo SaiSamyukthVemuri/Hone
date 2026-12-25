@@ -46,7 +46,7 @@ import {
   type PaymentRefundResult,
 } from "@/lib/billing/payment-refund";
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
-import { loadAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
+import { loadAppointmentSaleTax, taxedTotalCents } from "@/lib/billing/tax/sale-tax-rate";
 import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 
 export type PrepareSessionPaymentResult =
@@ -161,16 +161,14 @@ export async function prepareSessionPaymentChargeAction(
   const appointmentId = eligibility.appointment.id ?? null;
   const insurance = appointmentId ? await visitCopay(studioId, appointmentId) : null;
   if (insurance === "unreadable") return { ok: false, error: INSURANCE_UNREADABLE_ERROR };
-  let stillOwed = false;
-  let recordedCents: number | null = null;
+  let stillOwedCents: number | null = null;
 
   if (appointmentId) {
     const settlements = await getAppointmentSettlements(studioId, [appointmentId], actorIsOwner);
     const live = settlements.ok
       ? settlements.byAppointmentId.get(appointmentId)
       : undefined;
-    stillOwed = live?.method === "still_owes";
-    recordedCents = live?.amountCents ?? null;
+    stillOwedCents = live?.method === "still_owes" ? live.amountCents : null;
     if (live && live.method !== "still_owes") {
       return {
         ok: false,
@@ -231,14 +229,14 @@ export async function prepareSessionPaymentChargeAction(
     }
     return { ok: false, error: decision.error };
   }
-  const insuredRefusal = !appointmentId ? null : await insuredChargeRefusal(studioId, appointmentId, insurance, { cents: decision.amountCents, owedCents: Math.min(referenceCents, recordedCents ?? referenceCents), stillOwed });
-  if (insuredRefusal) return { ok: false, error: insuredRefusal };
 
   const admin = createAdminClient();
   const saleTax = await loadAppointmentSaleTax(admin, studioId, appointmentId);
   if (saleTax.kind === "refused") {
     return { ok: false, error: saleTax.message };
   }
+  const insuredRefusal = !appointmentId ? null : await insuredChargeRefusal(studioId, appointmentId, insurance, { cents: taxedTotalCents(decision.amountCents, saleTax), stillOwedCents });
+  if (insuredRefusal) return { ok: false, error: insuredRefusal };
   if (saleTax.kind === "taxed") {
     const { data: taxedRows, error: taxedErr } = await admin.rpc("create_taxed_session_charge_attempt", {
       p_studio_id: studioId,

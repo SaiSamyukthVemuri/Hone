@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-import { clientParts } from "@/lib/insurance/client-part";
+import { clientParts, clientShare } from "@/lib/insurance/client-part";
 import { clientLimit } from "@/lib/insurance/visit-insurance";
 import { classifyVisit } from "@/lib/finance/statement-document";
 
@@ -72,16 +72,33 @@ describe("what may be asked of the client on an insured visit", () => {
   });
 });
 
-describe("the most that may be charged to the client of an insured visit", () => {
-  const visit = { openCents: 20000, paidCents: 0 };
-  it("is the share on the claim, then the copay on file less what the client paid, then less than the whole open amount", () => {
-    expect(clientLimit({ copayCents: 3000 }, 4500, visit)).toBe(4500);
-    expect(clientLimit({ copayCents: 3000 }, "waiting", visit)).toBe(3000);
-    expect(clientLimit({ copayCents: 3000 }, "waiting", { ...visit, paidCents: 1000 })).toBe(2000);
-    expect(clientLimit({ copayCents: 0 }, "waiting", visit)).toBe(0);
-    expect(clientLimit({ copayCents: null }, "waiting", visit)).toBe(19999);
+describe("the whole share, before anything was paid", () => {
+  const share = () => clientShare(db as never, "s1", "v1");
+  it("is what the claim says, whatever is open or already paid", async () => {
+    S.claims = [claim("answered", 3000)]; S.money = [{ appointment_id: "v1", total: 20000, received: 13000, open: 0 }];
+    expect(await share()).toBe(3000);
+    S.claims = [claim("closed", 3000)];
+    expect(await share()).toBe(3000);
   });
-  it("is not set once the claim is closed without a share", () => expect(clientLimit({ copayCents: 3000 }, undefined, visit)).toBeNull());
+  it("waits, is not set, or is unknown exactly as above", async () => {
+    S.claims = [claim("answered", null)];
+    expect(await share()).toBe("waiting");
+    S.claims = [claim("closed", null)];
+    expect(await share()).toBe("none");
+    S.fail = "insurance_claims";
+    expect(await share()).toBeNull();
+  });
+});
+
+describe("the most that may still be charged to the client of an insured visit", () => {
+  const visit = { priceCents: 20000, paidCents: 1000 };
+  it("is the share on the claim, or the copay on file, less what the client paid; with neither, never the whole price", () => {
+    expect(clientLimit(3000, 4500, visit)).toBe(3500);
+    expect(clientLimit(3000, "waiting", visit)).toBe(2000);
+    expect(clientLimit(0, "waiting", visit)).toBe(0);
+    expect(clientLimit(null, "waiting", visit)).toBe(18999);
+  });
+  it("is not set once the claim is closed without a share", () => expect(clientLimit(3000, "none", visit)).toBeNull());
 });
 
 describe("a visit on the client's statement", () => {

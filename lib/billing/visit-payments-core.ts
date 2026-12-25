@@ -86,16 +86,16 @@ function positionOf(l: VisitLedger, studioLive: boolean): (Omit<VisitBalance, "c
   return { totalCents: l.bill.totalCents, confirmedCents, pendingCents, cardCents: liveCardCents, refundedCents, collectableCents, testCardRoomCents, owedCents };
 }
 
-// Constraint: an insurer's payment and its return are never the client's own money.
-export function clientPaidOnBill(l: VisitLedger): { receivedCents: number; pendingCents: number } {
+// Constraint: the client's own money, also what is prepared or on its way, never the insurer's.
+export function clientCommittedOnBill(l: VisitLedger, exceptAttemptId?: string): number {
   const sum = (xs: readonly { amountCents: number }[]) => xs.reduce((a, x) => a + x.amountCents, 0);
   const counts = (x: { test?: boolean }) => !(l.studioLive === true && x.test === true);
-  const own = l.externals.filter((e) => !e.insurer);
-  const cards = l.cards.filter((c) => (c.status === "pending_stripe" || c.status === "succeeded") && counts(c));
+  const own = l.externals.filter((e) => !e.insurer && e.state !== "voided");
+  const cards = l.cards.filter((c) => ["ready", "pending_stripe", "succeeded"].includes(c.status) && c.expired !== true && c.id !== exceptAttemptId && counts(c));
   const ids = new Set([...own, ...cards].map((x) => x.id));
   const back = l.refunds.filter((r) => r.status === "succeeded" && ids.has(r.attemptId ?? r.externalPaymentId ?? ""));
   const earlier = (l.earlier ?? []).filter(counts).reduce((n, c) => n + c.amountCents - (c.refundStatus === "succeeded" ? c.refundAmountCents ?? c.amountCents : 0), 0);
-  return { receivedCents: Math.max(0, sum(own.filter((e) => e.state === "confirmed")) + sum(cards) - sum(back) + earlier), pendingCents: sum(own.filter((e) => e.state === "pending_confirmation")) };
+  return Math.max(0, sum(own) + sum(cards) - sum(back) + earlier);
 }
 
 export const INSURER_PAYMENT_LABEL = "Insurer payment";

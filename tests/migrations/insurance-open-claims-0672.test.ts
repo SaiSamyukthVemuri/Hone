@@ -19,7 +19,7 @@ describe("0672 insurance open claims", () => {
   });
   it("gives nobody a new command and nobody but the owner a new row to read", () => {
     expect(UP).not.toMatch(/\bgrant\b/);
-    expect(UP).toMatch(/revoke execute on function public\.insurance_claim_holds\(uuid, uuid\) from public, anon, authenticated, service_role;/);
+    expect(UP).toMatch(/revoke execute on function public\.insurance_claim_holds\(uuid,\s*uuid\)\s*from public,\s*anon,\s*authenticated,\s*service_role;/);
     expect(UP.match(/alter policy/g)).toHaveLength(3);
   });
   it("is the newest migration", () => expect(isRepoMax("0672")).toBe(true));

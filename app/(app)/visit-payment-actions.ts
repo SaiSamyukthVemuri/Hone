@@ -3,12 +3,11 @@
 import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
-import { createClient } from "@/lib/supabase/server";
 import { insuredBillRefusal } from "@/lib/insurance/prepared-charge";
 import type { VisitInsurance } from "@/lib/insurance/visit-insurance";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
-import { callCommand, loadVisitLedger, readRefundRow, readSplitPaymentsSwitch, splitPaymentsEnabled, visitCopay } from "@/lib/billing/visit-payments";
+import { callCommand, loadVisitLedger, readRefundRow, readSplitPaymentsSwitch, splitPaymentsEnabled, submissionRecorded, visitCopay } from "@/lib/billing/visit-payments";
 import {
   commandNote, parseDollarsToCents, visitBalance, type CommandNote, type ExternalMethod, type VisitBalance, type VisitLedger,
 } from "@/lib/billing/visit-payments-core";
@@ -69,11 +68,6 @@ export async function startSplitBillAction(formData: FormData): Promise<SplitAct
     p_fee_adjustment_reason: str(formData.get("adjustment_reason")) || null, p_livemode: inferStripeLivemode(),
   });
   return finish(who.studioId, appointmentId, row.result, row.id);
-}
-
-async function submissionRecorded(studioId: string, submissionId: string): Promise<boolean> {
-  const { data, error } = await (await createClient()).from("visit_external_payments").select("id").eq("studio_id", studioId).eq("submission_id", submissionId).limit(1);
-  return !error && (data?.length ?? 0) > 0;
 }
 
 export async function recordExternalPaymentAction(formData: FormData): Promise<SplitActionResult> {
