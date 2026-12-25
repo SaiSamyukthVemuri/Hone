@@ -15,6 +15,8 @@ const DECISIONS: Readonly<Record<string, LimitAnswer>> = {
   studio_day: { state: "stopped", limit: "day" },
   studio_month: { state: "stopped", limit: "month" },
   all_month: { state: "stopped", limit: "month" },
+  // Security: a client's text that nobody could check may be a STOP, so nothing is sent until it was read.
+  unchecked_texts: { state: "unreadable" },
 };
 
 type Notice = { severity: "warning" | "critical"; event: string; message: string; every: "studio_day" | "studio_month" | "all_month" };

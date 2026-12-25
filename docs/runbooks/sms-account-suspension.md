@@ -299,6 +299,18 @@ person's last word to the number. Every account in use is read four times a day 
 reached. **A missed START is never applied.** A STOP could have come in since the list was read, so nothing found afterwards may open a
 closed number; the person texts START again. Nobody gets a reply to a text that was recovered.
 
+**Nothing is sent for that studio in the meantime.** A server keeps a studio's key for up to 10 minutes (`lib/sms/subaccount-key.ts`), so
+another one could still send while the STOP waits. Twilio does not close that gap: by default it repeats only when it cannot connect, not
+after an error answer; Hone's number settings ask for three repeats after an error, and all of them fall within 15 seconds
+(https://www.twilio.com/docs/usage/webhooks/webhooks-connection-overrides, read 25 Dec 2026). So while the account is marked or its texts are
+being read, `reserve_studio_texts` (0660) answers `unchecked_texts` to every server, and nothing is sent until the reading has finished.
+Emails go on, a reminder is tried again, and an appointment confirmation held back in that time is not texted later. The reading four times a
+day holds texts back for as long as it runs too.
+
+Three limits of this. A text can still leave in the seconds before the mark is saved. If the mark itself cannot be saved, or Hone cannot be
+reached at all, a STOP is found only by the reading four times a day. An account whose texts cannot be read stays closed for sending until
+they can, and `sms_inbound_not_recovered` says so.
+
 - **`sms_inbound_recovered`** (warning): that happened, and nothing is left to do. `recovered` is the number of STOP texts recorded,
   `starts_left` the number of START texts without effect. If it comes often, look at Twilio's status page.
 - **A client says they texted START and still gets nothing:** if a STOP was being recovered in the same seconds, it was recorded last. The

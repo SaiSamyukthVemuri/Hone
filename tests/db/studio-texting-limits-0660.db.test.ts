@@ -144,6 +144,24 @@ describe("0660: counting and stopping", () => {
       expect(rows).toEqual([{ t: "studio_twilio_accounts" }]);
     }
   });
+  it("while a client's text to the studio could not be checked, nothing is sent, until it was read from Twilio", async () => {
+    await inRolledBackTx(async (q) => {
+      await alone(q);
+      await q("update public.studio_twilio_accounts set inbound_checked_through = now() where account_sid = any ($1)", [[A.sid, B.sid]]);
+      const held = { studio_id: A.studio.studioId, decision: "unchecked_texts", reached: [] };
+      await q("select public.note_unchecked_twilio_inbound($1)", [A.sid]);
+      expect([await state(q, A.sid), await reserve(q, A.sid)]).toEqual([held, held]);
+      expect((await reserve(q, B.sid)).decision).toBe("open");
+      await q("update public.studio_twilio_accounts set inbound_unchecked_at = '2000-01-01' where account_sid = $1", [A.sid]);
+      expect((await q("select account_sid from public.claim_twilio_inbound_check()", [])).rows).toEqual([{ account_sid: A.sid }]);
+      expect(await reserve(q, A.sid), "being read").toEqual(held);
+      await q("update public.studio_twilio_accounts set inbound_lease_until = now() - interval '1 hour' where account_sid = $1", [A.sid]);
+      expect(await reserve(q, A.sid), "a reading that never finished").toEqual(held);
+      await q("select public.finish_twilio_inbound_check($1, now())", [A.sid]);
+      expect(await reserve(q, A.sid)).toMatchObject({ decision: "open" });
+      expect(await counted(q, A.sid)).toBe(1);
+    });
+  });
   it("a text without parts is refused", async () => {
     await expect(adminQuery("select * from public.reserve_studio_texts($1, 0)", [A.sid])).rejects.toMatchObject({ code: "22023" });
   });

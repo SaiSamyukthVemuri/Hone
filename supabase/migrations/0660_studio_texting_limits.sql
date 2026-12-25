@@ -12,6 +12,9 @@
 -- Two texts at the same moment from different studios can pass the limit for all studios by a few parts; one studio's texts wait for each other.
 -- Incoming texts are in Twilio's figure only. Answers to STOP, START and HELP are not counted or stopped here.
 --
+-- A TEXT NOBODY COULD CHECK. While 0650 has a studio's incoming texts marked or being read again, one of them may be a STOP, so nothing is
+-- sent for that studio. The mark and the count take the same row, so no server can go on with a key it still holds.
+--
 -- LOCKS: none on a table that exists, apart from the brief lock a foreign key needs on studio_twilio_accounts.
 begin;
 set local lock_timeout = '5s';
@@ -114,6 +117,11 @@ begin
     return query select null::uuid, 'unknown_account'::text, v_reached;
     return;
   end if;
+  -- A client's text to this studio may be a STOP nobody read yet. finish_twilio_inbound_check (0650) ends the wait.
+  if v_account.inbound_unchecked_at is not null or v_account.inbound_lease_until is not null then
+    return query select v_account.studio_id, 'unchecked_texts'::text, v_reached;
+    return;
+  end if;
   select s.* into strict v_set from public.texting_limit_settings s;
   select max(e.estimated_usd) filter (where e.account_sid = p_account_sid), sum(e.estimated_usd)
     into v_studio, v_all
@@ -138,7 +146,7 @@ begin
 end;
 $$;
 comment on function public.texting_limit_state(text, integer) is
-  'HON-93 (0660): may this subaccount send so many more parts now: open, studio_month, all_month, studio_day or unknown_account, and every limit and alert it has reached. Writes nothing. service_role only.';
+  'HON-93 (0660): may this subaccount send so many more parts now: open, studio_month, all_month, studio_day, unchecked_texts (a client''s text could not be checked yet) or unknown_account, and every limit and alert it has reached. Writes nothing. service_role only.';
 
 create or replace function public.reserve_studio_texts(p_account_sid text, p_parts integer)
 returns table (studio_id uuid, decision text, reached text[])

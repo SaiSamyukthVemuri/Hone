@@ -3,7 +3,7 @@
   "migrations": {
     "count": 405,
     "last": "0660_studio_texting_limits.sql",
-    "sha256": "02c928d3ba4ff93e95eba41f51dff628c0431b4f00226881bf84dba9cc43ce24"
+    "sha256": "24f0f5b11a2165478803574374b66f37512b920de1a10888efc1924b74fa14f7"
   },
   "public": {
     "tables": [

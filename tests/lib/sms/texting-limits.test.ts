@@ -67,7 +67,7 @@ describe("one text against the limits", () => {
     expect(ledger.settleOutcomeForSend(result)).toEqual({ outcome: "skipped", skipReason: "no_approved_sender" });
     expect(sent).not.toHaveBeenCalled();
   });
-  it.each([["a failed read", new Error()], ["an unknown account", row("unknown_account")], ["an empty answer", []], ["a word nobody knows", row("toString")]])("%s sends nothing and may be tried again", async (_name, answer) => {
+  it.each([["a failed read", new Error()], ["an unknown account", row("unknown_account")], ["an empty answer", []], ["a client's text that could not be checked yet", row("unchecked_texts")], ["a word nobody knows", row("toString")]])("%s sends nothing and may be tried again", async (_name, answer) => {
     S.answers.reserve_studio_texts = answer;
     expect(await text(US_STUDIO_ACCOUNT)).toEqual({ ok: false, error: "texting_limit_not_read", retryable: true, attempt: "refused" });
     expect(sent).not.toHaveBeenCalled();
@@ -111,8 +111,10 @@ describe("the sender for a text now", () => {
   it("open gives the sender as it is; an unreadable answer is a failed read", async () => {
     S.answers.texting_limit_state = row("open");
     expect(await limits.resolveSenderWithinLimits(admin, STUDIO)).toBe(S.sender);
-    S.answers.texting_limit_state = new Error();
-    expect(await limits.resolveSenderWithinLimits(admin, STUDIO)).toEqual({ ok: false, reason: "read_failed" });
+    for (const answer of [new Error(), row("unchecked_texts")]) {
+      S.answers.texting_limit_state = answer;
+      expect(await limits.resolveSenderWithinLimits(admin, STUDIO)).toEqual({ ok: false, reason: "read_failed" });
+    }
   });
   it.each(["shared", "studio"] as const)("a %s number on the account in use before is never asked about, with every limit reached", async (source) => {
     S.sender = { ok: true, source, account: LEGACY, messagingServiceSid: null, senderE164: "+16045550100" };
