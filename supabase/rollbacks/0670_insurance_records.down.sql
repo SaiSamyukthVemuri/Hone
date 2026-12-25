@@ -10,10 +10,6 @@ begin
   if exists (select 1 from public.insurance_history) and coalesce(current_setting('hone.insurance_rollback_confirmed', true), '') <> 'yes' then
     raise exception '0670 down: insurance records exist' using errcode = 'check_violation';
   end if;
-  if to_regclass('storage.objects') is not null then
-    drop policy if exists insurance_documents_file_read on storage.objects;
-    drop policy if exists insurance_documents_file_write on storage.objects;
-  end if;
   delete from public.platform_rollout_studios where rollout_key = 'insurance';
   delete from public.platform_rollouts where key = 'insurance';
   select pg_get_constraintdef(c.oid) into v_def from pg_constraint c where c.conrelid = 'public.platform_rollouts'::regclass and c.conname = 'platform_rollouts_key_check';

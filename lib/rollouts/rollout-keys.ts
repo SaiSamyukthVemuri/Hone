@@ -18,6 +18,12 @@ export const ADMIN_ROLLOUTS = [
     modes: ["off", "pilot"],
   },
   {
+    key: "insurance",
+    title: "Insurance",
+    description: "Pilot: owners of the studios listed below can turn insurance on in their settings. It stays off in each studio until the owner does. Off hides every insurance screen in every studio at once; the records stay.",
+    modes: ["off", "pilot"],
+  },
+  {
     key: "studio_taxes",
     title: "Studio tax settings",
     description: "All makes tax settings available to owners. Each owner must enable collection. Off stops tax collection across studios without changing past sales or owner settings.",

@@ -1524,8 +1524,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "lib/insurance/documents.ts",
-    purpose: "Check an uploaded insurance file and mark it ready.",
-    why: "A file is hidden from everyone, its uploader included, until the server has read it and confirmed its real type and size. The caller has passed the insurance role check for the studio, and the path is built from that studio id and the document id.",
+    purpose: "Sign one insurance upload or one minute of viewing, check an uploaded file and mark it ready.",
+    why: "A file is hidden from everyone, its uploader included, until the server has read it and confirmed its real type and size. The bucket is service-role only, as for client photos (0093): an upload is signed only for the path insurance_document_start just returned, and a viewing link only after insurance_note_use allowed and noted it for this person. The caller has passed the insurance role check for the studio, and the path is built from that studio id and the document id.",
     scopeGuard: "checkedStudioId",
   },
 ];
