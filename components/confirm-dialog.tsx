@@ -15,7 +15,7 @@ export type ConfirmDialogProps = {
   tone?: "default" | "danger";
   pending?: boolean;
   error?: string | null;
-  confirmProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, "aria-disabled" | "onPointerDown" | "onKeyDown">;
+  confirmProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, "aria-disabled" | "aria-describedby" | "onPointerDown" | "onKeyDown">;
   onConfirm?: () => void;
   onCancel: () => void;
 };
@@ -173,7 +173,7 @@ export function ConfirmDialog({
               data-testid="confirm-dialog-confirm"
               {...confirmProps}
               {...(answering ? null : LEAVING)}
-              className={buttonClasses({ variant: tone === "danger" ? "danger" : "primary", className: confirmProps ? "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 sm:min-w-64" : "" })}
+              className={buttonClasses({ variant: tone === "danger" ? "danger" : "primary", className: confirmProps ? "aria-disabled:cursor-not-allowed aria-disabled:opacity-50" : "" })}
             >
               <BusyLabel pending={pending} label={confirmLabel} busyLabel={busyLabel ?? "Working…"} />
             </button>}

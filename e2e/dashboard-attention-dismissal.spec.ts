@@ -61,6 +61,8 @@ async function seedStudioWithMoney() {
 }
 // The heading of Needs attention carries no number. The one count is on its tile in the overview.
 async function counts(page: Page) {
+  // The tile can be in the page and still hidden while its figures are read again; hidden text comes back with no line breaks.
+  await expect(page.getByTestId("tile-attention")).toBeVisible({ timeout: T });
   const t = (await page.getByTestId("tile-attention").innerText()).trim();
   const clients = (await page.getByTestId("tile-attention").locator("strong").innerText()).trim();
   const items = /\b(\d+) items?\b/.exec(t);

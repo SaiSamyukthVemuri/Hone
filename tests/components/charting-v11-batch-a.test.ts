@@ -108,6 +108,15 @@ describe("Charting V11 batch A", () => {
     expect(chartPaymentBadge(state)).toBe("Part paid");
   });
 
+  it("a part-paid bill reads Part paid with its balance on the chart, and unconfirmed money shows no balance", () => {
+    expect(chartPaymentBadge("chargeable")).toBe("Payment due");
+    expect(chartPaymentBadge("chargeable", true)).toBe("Part paid");
+    expect(chartPaymentBadge("payment_not_confirmed")).toBe("Payment not confirmed");
+    const state = (paymentBadge: string | null, partOwedCents: number | null) => visitStates({ appointmentStatus: "completed", chartedCount: 1, chartUnit: "block", paymentBadge, amountDue: null, partOwedCents }).payment;
+    expect(state("Part paid", 6300)).toEqual({ done: false, label: "Part paid · Remaining balance $63.00" });
+    expect(state("Payment not confirmed", null)).toEqual({ done: false, label: "Payment not confirmed" });
+  });
+
   it("shows the bottom Payment due card with the amount and Checkout only when checkout is available, in New view", () => {
     const card = (appointmentId: string | null, view: "current" | "new" = "new") => {
       const el = document.createElement("div");

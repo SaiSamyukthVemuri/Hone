@@ -1,4 +1,4 @@
-import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
+import { TEMPLATES, templateDesignIsUsed, type TemplateKey } from "@/lib/email/render/registry";
 import type { Studio } from "@/lib/types/database";
 import { channelMode, type ChannelMode, type ModeNotification } from "@/lib/messages/channel-mode";
 import { build24hReminderSms, build2hReminderSms, buildBookingConfirmationSms } from "@/lib/sms/templates";
@@ -28,12 +28,17 @@ export type OverviewStudio = Pick<
   | "send_2h_sms_reminders"
   | "send_waitlist_invitation_sms"
   | "postcare_delivery_mode"
+  | "email_templates_activated_at"
   | "confirmation_email_fallback"
   | "reminder_24h_email_fallback"
   | "reminder_2h_email_fallback"
 > & { name?: string | null; timezone?: string | null };
 
 export type ModeChoice = { notification: ModeNotification; value: ChannelMode; sampleText: string };
+
+export function emailTemplatesActive(studio: Pick<Studio, "email_templates_activated_at">): boolean {
+  return Boolean(studio.email_templates_activated_at);
+}
 
 export type ChannelStatus = "on" | "off" | "always" | "not_available";
 
@@ -126,6 +131,10 @@ export function sampleTexts(studioName: string, timezone: string, now: Date = ne
   };
 }
 
+function modeChoice(studio: OverviewStudio, notification: ModeNotification, sampleText: string): ModeChoice {
+  return { notification, value: channelMode(studio, notification), sampleText };
+}
+
 const TEAM_MOVES = "Sent when your team moves an appointment.";
 
 function movedEmail(confirmation: ChannelMode): Partial<MessageRow> {
@@ -146,6 +155,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
   const mode2 = channelMode(studio, "reminder_2h");
   const samples = sampleTexts(studio.name?.trim() || "Your studio", studio.timezone || "America/New_York");
   const intakeOn = studio.send_intake_reminders !== false;
+  const templatesActive = emailTemplatesActive(studio);
   const waitlistTexts: TextChannel = { status: onOff(studio.send_waitlist_invitation_sms), manageHref: WAITLIST_PATH };
 
   const timings: ReminderTiming[] = [
@@ -155,7 +165,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       email: { status: onOff(email24), switchKey: "send_24h_reminders" },
       text: { status: onOff(text24), manageHref: TEXTING_HREF },
       outcome: reminderOutcome(mode24, intakeOn),
-      mode: { notification: "reminder_24h", value: mode24, sampleText: samples.reminder_24h },
+      mode: modeChoice(studio, "reminder_24h", samples.reminder_24h),
     },
     {
       id: "2h",
@@ -163,7 +173,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       email: { status: onOff(email2), switchKey: "send_2h_reminders" },
       text: { status: onOff(text2), manageHref: TEXTING_HREF },
       outcome: reminderOutcome(mode2, intakeOn),
-      mode: { notification: "reminder_2h", value: mode2, sampleText: samples.reminder_2h },
+      mode: modeChoice(studio, "reminder_2h", samples.reminder_2h),
     },
   ];
 
@@ -178,13 +188,16 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       email: { status: onOff(confirmationOn), switchKey: "send_confirmation_emails" },
       text: { status: onOff(studio.send_confirmation_sms), manageHref: TEXTING_HREF },
       note: confirmationOn ? null : "Turned off for your studio, so clients get no confirmation email.",
-      mode: { notification: "confirmation", value: channelMode(studio, "confirmation"), sampleText: samples.confirmation },
+      mode: modeChoice(studio, "confirmation", samples.confirmation),
     }),
     templateRow("appointment_rescheduled", movedEmail(channelMode(studio, "confirmation"))),
     templateRow("appointment_cancelled"),
     templateRow("intake_request"),
     templateRow("portal_message"),
-    templateRow("waitlist_confirmation", { text: waitlistTexts }),
+    templateRow("waitlist_confirmation", {
+      text: waitlistTexts,
+      note: templatesActive && !templateDesignIsUsed("waitlist_confirmation") ? "Clients still get Hone's own wording for this email. What you publish for it isn't used yet." : null,
+    }),
     templateRow("waitlist_invitation", { text: waitlistTexts }),
     templateRow("appointment_missed", {
       email: { status: "not_available" },
@@ -238,8 +251,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
   return {
     timings,
     intakeReminder,
-    // Constraint: no send path renders the editor templates yet, so they are not active for any studio.
-    templatesActive: false,
+    templatesActive,
     reminderTemplate: "appointment_reminder",
     required: all.filter((row) => row.requirement === "required"),
     optional: all.filter((row) => row.requirement === "optional"),

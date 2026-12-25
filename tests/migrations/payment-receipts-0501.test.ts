@@ -5,7 +5,6 @@ const up = readFileSync("supabase/migrations/0501_payment_receipts.sql", "utf8")
 const down = readFileSync("supabase/rollbacks/0501_payment_receipts.down.sql", "utf8");
 
 describe("0501 payment receipts release contract", () => {
-
   it("wraps both directions in a transaction that arms its lock timeout", () => {
     for (const sql of [up, down]) {
       expect(sql).toMatch(/^begin;\s+set local lock_timeout = '5s';/m);
@@ -24,11 +23,13 @@ describe("0501 payment receipts release contract", () => {
     expect(up).toContain("grant execute on function public.issue_client_payment_receipt(uuid, uuid, text, uuid) to service_role;");
     expect(up).toContain("revoke all privileges on function public.list_client_payment_receipts(uuid, uuid) from public, anon, authenticated;");
     expect(up).toContain("grant execute on function public.list_client_payment_receipts(uuid, uuid) to service_role;");
+    expect(up).toContain("revoke all privileges on function public.client_card_receipt_refunds(uuid, uuid, uuid) from public, anon, authenticated;");
+    expect(up).toContain("grant execute on function public.client_card_receipt_refunds(uuid, uuid, uuid) to service_role;");
     for (const fn of ["payment_receipts_guard()", "payment_receipt_eligible(uuid, text, uuid)", "payment_receipt_snapshot(uuid, text, uuid)",
       "payment_receipt_current_state(uuid, text, uuid)", "payment_receipt_issue_core(uuid, text, uuid)",
       "payment_receipt_refunds(uuid, text, uuid)"]) {
       expect(up).toContain(`revoke all privileges on function public.${fn} from public, anon, authenticated, service_role;`);
-      expect(up).not.toMatch(new RegExp(`grant execute on function public\\.${fn.replace(/[()]/g, "\\$&")}`));
+      expect(up).not.toContain(`grant execute on function public.${fn}`);
     }
     expect(up).not.toMatch(/grant (insert|update|delete|all)/i);
   });
@@ -40,7 +41,7 @@ describe("0501 payment receipts release contract", () => {
   });
 
   it("freezes the snapshot: the guard compares it, and it is built in SQL, never passed in", () => {
-    expect(up).toMatch(/new\.snapshot\)\s+is distinct from/);
+    expect(up).toMatch(/new\.snapshot, new\.client_legal_name\)\s+is distinct from/);
     expect(up).not.toMatch(/p_snapshot/);
   });
 

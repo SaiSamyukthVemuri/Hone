@@ -193,11 +193,11 @@ describe("the header carries the screen's totals, balance and notice, from the s
   });
   it("the balance line is the screen's own sentence: a figure when established, WORDS (never 0.00) when not", () => {
     const established = doc([visit()]);
-    const e = balanceText(established.balanceDue, decimalAmount);
+    const e = balanceText(established.balanceDue, decimalAmount, "Balance due");
     expect(block(established).Balance).toBe(e.hint ? `${e.text} ${e.hint}` : e.text);
     const unknown = doc([visit({ lines: [], localDate: "2026-11-07", feeCandidates: [] })]);
     expect(unknown.balanceDue.kind).not.toBe("established");
-    const u = balanceText(unknown.balanceDue, decimalAmount);
+    const u = balanceText(unknown.balanceDue, decimalAmount, "Balance due");
     expect(block(unknown).Balance).toBe(`${u.text} ${u.hint}`);
     expect(block(unknown).Balance).toMatch(/not shown yet/);
     expect(block(unknown).Balance).not.toMatch(/0\.00/);

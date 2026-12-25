@@ -10,6 +10,7 @@ export const BROWSER_GROUPS = {
     specs: [
       "ui06-dashboard-chrome.spec.ts",
       "charting-usability-polish.spec.ts",
+      "care-provided.spec.ts",
       "charting-new-view.spec.ts",
       "unsaved-block-draft-restore.spec.ts",
       "client-budget-context.spec.ts",
@@ -104,6 +105,7 @@ export const BROWSER_GROUPS = {
     specs: [
       "ui01g-cluster-b-touch-floor.spec.ts",
       "client-booking-outside-hours.spec.ts",
+      "any-available-booking.spec.ts",
       "same-day-warning.spec.ts",
       "book-next-available-fast.spec.ts",
       "public-booking-after-staff-change.spec.ts",
@@ -199,6 +201,7 @@ export const BROWSER_GROUPS = {
       "owner-client-receipts.spec.ts",
       "unified-receipts.spec.ts",
       "portal-receipts-by-method.spec.ts",
+      "portal-part-paid.spec.ts",
       "print-layout.spec.ts",
       "authenticated-route-error-containment.spec.ts",
       "dat-002-read-failure-refusal.spec.ts",
@@ -240,6 +243,8 @@ export const BROWSER_GROUPS = {
       "practitioner-reassignment-studio-b.spec.ts",
       "practitioner-schedule-owner.spec.ts",
       "practitioner-schedule-studio-b.spec.ts",
+      "my-availability.spec.ts",
+      "practitioner-hours-switch.spec.ts",
     ],
   },
   marketing: {
@@ -292,6 +297,7 @@ const SHARED_PATTERNS = [
 ];
 
 export const PUBLIC_BOOKING_SPECS = [
+  "any-available-booking.spec.ts",
   "appointment-token-hash.spec.ts",
   "book-next-available-fast.spec.ts",
   "core-memory-loop.spec.ts",

@@ -101,8 +101,26 @@ describe("HON-304 add a batch, optionally discarding the previous one", () => {
     expect(upd).toBeDefined();
     expect(upd.calls).toContainEqual(["update", { date_discarded: "2026-12-17" }]);
     expect(upd.calls).toContainEqual(["eq", "studio_id", "studio-a"]);
-    expect(upd.calls).toContainEqual(["in", "id", ["prev-1"]]);
+    expect(upd.calls).toContainEqual(["eq", "id", "prev-1"]);
     expect(upd.calls).toContainEqual(["is", "date_discarded", null]);
+  });
+
+  it("discards only the batch as it was checked: the write is guarded by the validated name, concentration and date", async () => {
+    state.candidates = [prev()];
+    state.updated = [{ id: "prev-1" }];
+    await addDisinfectantRecordAction(form({ discard_previous_id: "prev-1" }));
+    const [upd] = updates();
+    expect(upd.calls).toContainEqual(["eq", "disinfectant_name", "synthetic spray"]);
+    expect(upd.calls).toContainEqual(["eq", "concentration", "1:10"]);
+    expect(upd.calls).toContainEqual(["eq", "date_prepared", "2026-12-01"]);
+  });
+
+  it("an earlier batch edited after the check (the guarded write matches nothing) is reported, not cleared", async () => {
+    state.candidates = [prev()];
+    state.updated = [];
+    const res = await addDisinfectantRecordAction(form({ discard_previous_id: "prev-1" }));
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.warning).toMatch(/not marked discarded/i);
   });
 
   it("only writes the discard date; the earlier batch's own details are kept", async () => {

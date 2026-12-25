@@ -9,6 +9,8 @@ import { ErrorState } from "@/components/ui/feedback-state";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { Option } from "@/components/ui/option";
 import { SuccessCheck } from "@/components/ui/success-check";
+import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
+import type { SameDayWarning } from "@/lib/booking/same-day-shared";
 import { addDays, todayInTz } from "@/lib/booking/tz";
 import { formatStudioDateTime, formatStudioTime } from "@/lib/desk/time";
 import {
@@ -95,6 +97,7 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
   const [clients, setClients] = useState<DeskBookingClient[] | null>(null);
   const [client, setClient] = useState<DeskBookingClient | null>(null);
   const [error, setError] = useState("");
+  const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
   const [pending, startRequest] = useTransition();
   const submitting = useRef(false);
   useEffect(() => { heading.current?.focus(); }, [opening]);
@@ -114,6 +117,14 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
   function clearTimes() {
     setTimes(null);
     setShownCount(4);
+    setOpening(null);
+    setClient(null);
+    setClients(null);
+    setQuery("");
+    setError("");
+  }
+
+  function changeTime() {
     setOpening(null);
     setClient(null);
     setClients(null);
@@ -158,7 +169,7 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
     });
   }
 
-  function confirm() {
+  function confirm(sameDayAck?: string) {
     if (!opening || !client || submitting.current) return;
     submitting.current = true;
     setError("");
@@ -166,12 +177,14 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
       try {
         const result = await bookDeskOpeningAction({
           studioId: options.studioId, serviceId: opening.serviceId, practitionerId: opening.practitionerId,
-          clientId: client.id, start: opening.start, end: opening.end,
+          clientId: client.id, start: opening.start, end: opening.end, sameDayAck,
         });
         if (result.ok) {
           onBooked?.(opening.date, opening.practitionerId);
           router.refresh();
           onClose(`Booked ${formatStudioDateTime(opening.start, options.timezone)} with ${opening.practitionerName}. No booking confirmation was sent.`, true);
+        } else if (result.sameDay) {
+          setSameDay(result.sameDay);
         } else {
           clearTimes();
           setError(result.error);
@@ -185,6 +198,7 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
   }
 
   return (
+    <>
     <fieldset disabled={pending} aria-busy={pending} className="min-w-0 space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5">
       <div className="flex items-center justify-between gap-2">
         <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">{opening ? "Book appointment" : "Find an opening"}</h2>
@@ -243,7 +257,7 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-surface-sunken p-3">
           <div><p className="text-lg font-medium tracking-tight tabular-nums">{formatStudioDateTime(opening.start, options.timezone)} · {opening.practitionerName}</p>
             <p className="text-sm text-fg-muted">{service?.name} · {service?.durationMinutes} min · {options.timezone}</p></div>
-          <Button type="button" onClick={() => { setOpening(null); setClient(null); setClients(null); setQuery(""); setError(""); }}>Change time</Button>
+          <Button type="button" onClick={changeTime}>Change time</Button>
         </div>
         <form onSubmit={findClients} className="flex flex-wrap items-end gap-2">
           <FieldLabel label="Find an existing client" className="min-w-0 flex-1">
@@ -261,12 +275,20 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
               label={match.contactHint ? `${match.displayName} · ${match.contactHint}` : match.displayName} disabledReason={ambiguous ? "Refine search" : undefined} />;
           })}
         </div>}
-        {client && <Button type="button" variant="primary" pending={pending} busyLabel="Booking…" onClick={confirm}>
+        {client && <Button type="button" variant="primary" pending={pending} busyLabel="Booking…" onClick={() => confirm()}>
           Book appointment for {client.displayName}
         </Button>}
       </>}
       {pending && !submitting.current && <p role="status" className="text-sm text-fg-muted">Loading…</p>}
       {error && <ErrorState title={error} />}
     </fieldset>
+    <SameDayWarningDialog
+      warning={sameDay}
+      audience="staff"
+      pending={pending}
+      onKeepBoth={(ack) => { setSameDay(null); confirm(ack); }}
+      onChooseAnother={() => { setSameDay(null); changeTime(); }}
+    />
+    </>
   );
 }

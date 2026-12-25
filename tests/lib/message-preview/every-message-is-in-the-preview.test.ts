@@ -73,6 +73,7 @@ const SENDER_NOT_PART_OF_A_VISIT: Record<string, string> = {
   "lib/platform-alerts/signup-alert.ts sendOne": "goes to the Hone team",
   "lib/platform-leads/alert-delivery.ts cancellableTransport": "goes to the Hone team",
   "lib/portal/magic-link.ts issuePortalMagicLink": "a sign-in link the client asks for",
+  "lib/waitlist/client-notices.ts defaultDeps": "off everywhere; needs a step before HONE_WAITLIST_CLIENT_EMAILS_ENABLED goes on",
   "lib/waitlist/decline-owner-email.ts sendOne": "goes to the studio",
   "lib/waitlist/delivery/send.ts sendWaitlistRecipientProofEmail": "a code the client asks for",
 };
@@ -92,11 +93,16 @@ const NOT_PART_OF_A_VISIT: Record<string, string> = {
   buildPortalMessageNotificationEmail: "tells the client a portal message is waiting",
   buildPortalReplyNotificationEmail: "goes to the studio",
   buildNoShowFollowupEmail: "has no caller",
+  buildRefundConfirmationEmail: "off everywhere; needs a step before HONE_CLIENT_REFUND_EMAIL_ENABLED goes on",
+  buildWaitlistInvitationReminderEmail: "off everywhere; needs a step before HONE_WAITLIST_CLIENT_EMAILS_ENABLED goes on",
+  buildWaitlistWithdrawnEmail: "off everywhere; needs a step before HONE_WAITLIST_CLIENT_EMAILS_ENABLED goes on",
 };
 
 const NOT_A_MESSAGE_SWITCH = [
   "email_templates_activated_at",
   "send_no_show_followup",
+  "send_waitlist_invitation_reminder_email",
+  "send_waitlist_withdrawn_email",
   "notify_practitioner_on_new_booking",
   "postcare_warning_signs_text",
   "postcare_product_recommendations_text",

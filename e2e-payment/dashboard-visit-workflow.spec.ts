@@ -154,13 +154,13 @@ for (const screen of SCREENS) {
         await page.goto("/dashboard?period=month");
         await expect(row(page)).toContainText("Part paid · e-transfer");
         await shot(page, "4c-after-checkout");
-        // The balance itself is read back on the visit's own page, reloaded fresh: $25.25 still owed of $75.50.
+        // The balance itself is read back on the visit's own page, reloaded fresh: total, paid and balance owing.
         await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
         await expect(page.getByTestId("charting-view-root")).toHaveAttribute("data-charting-view", "new");
         const paymentDetails = page.locator("#session-payment details > summary").first();
         await expect(paymentDetails).toHaveText("Payment details");
         await paymentDetails.click();
-        await expect(page.getByText(/\$25\.25 still owed of \$75\.50/)).toBeVisible();
+        await expect(page.getByTestId("settled-part-paid")).toHaveText("Total $75.50 · Paid $50.25 · Remaining balance $25.25");
         await shot(page, "4d-balance-on-the-visit");
         await page.goto("/dashboard?period=month");
       });

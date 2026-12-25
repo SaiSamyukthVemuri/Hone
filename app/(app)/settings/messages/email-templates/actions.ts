@@ -2,10 +2,10 @@
 
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { sendEmailSafely } from "@/lib/email/send-appointment";
-import { studioClientContactEmail } from "@/lib/email/studio-identity";
+import { resolveReplyTo, studioClientContactEmail } from "@/lib/email/studio-identity";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
 import { renderPreview, PREVIEW_SOURCES, studioPostcareFacts, type PreviewSource } from "@/lib/email/render/preview";
-import { isTemplateKey } from "@/lib/email/render/registry";
+import { isTemplateKey, type TemplateKey } from "@/lib/email/render/registry";
 import { parseBranding, parseTemplateContent } from "@/lib/email/render/parse";
 import { loadStudioBranding, logoPublicUrl } from "@/lib/email/templates-store";
 import { emailTestMode, maskRecipient, qaSamplesEnabled } from "@/lib/email/render/test-send";
@@ -15,6 +15,9 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 export type SendTestResult =
   | { ok: true; sentTo: string; captured?: { from: string; subject: string; html: string; text: string } }
   | { ok: false; reason: "not_owner" | "invalid" | "test_sending_off" | "recipient_not_allowed" | "send_failed" };
+
+// Constraint: these real sends carry no reply address, so their test send carries none either.
+const SENT_WITHOUT_REPLY_TO: ReadonlySet<TemplateKey> = new Set(["intake_reminder", "intake_request", "waitlist_invitation"]);
 
 function assetOrigin(origin: string): string | null {
   return origin.startsWith("https://") ? origin : null;
@@ -44,7 +47,14 @@ export async function sendTestEmailAction(input: {
   const to = Number.isInteger(input.recipientIndex) ? mode.recipients[input.recipientIndex] : undefined;
   if (!to) return { ok: false, reason: "recipient_not_allowed" };
 
-  const logoUrl = branding ? logoPublicUrl((await loadStudioBranding(studio.id)).logoPath) : null;
+  let logoUrl: string | null = null;
+  if (branding) {
+    try {
+      logoUrl = logoPublicUrl((await loadStudioBranding(studio.id)).logoPath);
+    } catch {
+      return { ok: false, reason: "send_failed" };
+    }
+  }
   let email;
   try {
     email = renderPreview({
@@ -56,6 +66,7 @@ export async function sendTestEmailAction(input: {
         timezone: studio.timezone,
         address: appointmentEmailAddress(studio),
         contactEmail: studioClientContactEmail(studio),
+        treatmentTime: studio.show_treatment_time_to_clients === true,
         postcare: studioPostcareFacts(studio),
       },
       test: true,
@@ -71,7 +82,10 @@ export async function sendTestEmailAction(input: {
     return { ok: true, sentTo: maskRecipient(to), captured: { from: email.senderName, subject: email.subject, html: email.html, text: email.text } };
   }
   const sent = await sendEmailSafely({
-    studioIdentity: { displayName: email.senderName, replyTo: null },
+    studioIdentity: {
+      displayName: email.senderName,
+      replyTo: input.source === "studio" && !SENT_WITHOUT_REPLY_TO.has(input.templateKey) ? resolveReplyTo(studioClientContactEmail(studio)) : null,
+    },
     to,
     subject: email.subject,
     html: email.html,

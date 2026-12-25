@@ -1,8 +1,17 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { isMissingRelationError } from "@/lib/supabase/missing-relation";
 import { parseBranding, parseTemplateContent } from "@/lib/email/render/parse";
 import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
 import type { BrandingOverrides, TemplateContent } from "@/lib/email/render/types";
+
+const TEMPLATE_TABLES = ["studio_email_branding", "studio_email_template_versions", "studio_email_branding_versions"] as const;
+
+export class EmailTemplatesNotSetUpError extends Error {}
+
+function readFailure(error: unknown, message: string): Error {
+  return TEMPLATE_TABLES.some((table) => isMissingRelationError(error, table)) ? new EmailTemplatesNotSetUpError(message) : new Error(message);
+}
 
 export type StoredBranding = { revision: number; branding: BrandingOverrides; logoPath: string | null; hasDraft: boolean };
 
@@ -57,7 +66,7 @@ export async function loadStudioBranding(studioId: string): Promise<StoredBrandi
     .select("revision, settings, logo_path, draft_settings, draft_logo_path")
     .eq("studio_id", studioId)
     .maybeSingle();
-  if (error) throw new Error("email branding read failed");
+  if (error) throw readFailure(error, "email branding read failed");
   if (!data) return { revision: 0, branding: {}, logoPath: null, hasDraft: false };
   const hasDraft = data.draft_settings != null;
   return {
@@ -75,7 +84,7 @@ export async function loadTemplateState(studioId: string, templateKey: TemplateK
     db.from("studio_email_template_versions").select(columns).eq("studio_id", studioId).eq("template_key", templateKey).in("state", ["draft", "published"]),
     db.from("studio_email_template_versions").select(columns).eq("studio_id", studioId).eq("template_key", templateKey).order("version", { ascending: false }).limit(50),
   ]);
-  if (active.error || recent.error) throw new Error("email template read failed");
+  if (active.error || recent.error) throw readFailure(active.error ?? recent.error, "email template read failed");
   const activeRows = (active.data ?? []) as VersionRow[];
   const rows = (recent.data ?? []) as VersionRow[];
   const draft = activeRows.find((r) => r.state === "draft") ?? null;
@@ -110,7 +119,7 @@ export async function loadBrandingHistory(studioId: string): Promise<BrandingVer
     .eq("studio_id", studioId)
     .order("revision", { ascending: false })
     .limit(10);
-  if (error) throw new Error("email branding history read failed");
+  if (error) throw readFailure(error, "email branding history read failed");
   return ((data ?? []) as { revision: number; published_at: string; published_by: string | null }[]).map((r) => ({
     revision: r.revision,
     publishedAt: r.published_at,

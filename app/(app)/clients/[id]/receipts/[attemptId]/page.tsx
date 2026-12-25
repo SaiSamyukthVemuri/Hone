@@ -31,6 +31,7 @@ export default async function PaymentReceiptPage({
     studioId: studio.id,
     clientId: id,
     attemptId,
+    includeRefunds: true,
   });
   if (!result.ok) notFound();
 

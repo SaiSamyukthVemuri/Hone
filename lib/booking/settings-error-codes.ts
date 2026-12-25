@@ -19,6 +19,7 @@ export const BOOKING_SETTINGS_ERROR_SENTENCES = {
   admission_save_failed: "Could not save that just now. Please try again.",
   admission_not_owner: "Only the studio owner can change this.",
   admission_invalid_mode: "That is not a valid choice.",
+  practitioner_choice_save_failed: "Could not save the practitioner choice setting. Please try again.",
   admission_cutover_required:
     "This studio hasn't completed its new-client admission setup yet. " +
     "Choose Waitlist once to complete it, then Open and Closed become " +

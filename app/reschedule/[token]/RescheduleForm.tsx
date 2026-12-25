@@ -393,6 +393,16 @@ export function RescheduleForm({
       <p className="text-sm text-neutral-600">
         Your current appointment stays booked until the new time is confirmed.
       </p>
+      <SameDayWarningDialog
+        warning={sameDay?.warning ?? null}
+        audience="client"
+        pending={submitting}
+        onKeepBoth={(ack) => sameDay && send(sameDay.slot, ack)}
+        onChooseAnother={() => {
+          setSameDay(null);
+          setPicked(null);
+        }}
+      />
     </form>
   );
 }

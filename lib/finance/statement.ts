@@ -1,3 +1,4 @@
+export type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { collectedMoneyLines, type CollectedMoneyRow } from "@/lib/finance/collected-money-lines";
 
 export type StatementAppointment = {
@@ -21,6 +22,7 @@ export type StatementSettlementRow = {
   currency: string | null;
   reducedCents?: number;
   pendingCents?: number;
+  unconfirmedCents?: number;
   reference?: string | null;
   via?: MoneyVia;
 };
@@ -89,6 +91,7 @@ export type StatementMoneyLine = {
   preBill?: boolean;
   reducedCents?: number;
   pendingCents?: number;
+  unconfirmedCents?: number;
   reference?: string;
   refundReference?: string;
   via?: MoneyVia;
@@ -139,6 +142,10 @@ export function classifyCardRow(row: CollectedMoneyRow, studioCurrency: string):
   return { kind: isSession ? "collected_card_session" : "collected_card_fee", cents: line.collectedCents };
 }
 
+export function cardPaymentPending(row: CollectedMoneyRow): boolean {
+  return row.chargeReason === "session_payment" && row.status === "pending_stripe" && row.stripeLivemode === true;
+}
+
 const METHOD_KIND: Record<string, StatementKind> = {
   paid_cash: "collected_cash",
   paid_e_transfer: "collected_e_transfer",
@@ -186,7 +193,7 @@ export function buildStatement(input: {
     appointmentId: string,
     source: StatementMoneyLine["source"],
     c: { kind: StatementKind; cents: number | null },
-    extra?: { reducedCents?: number; pendingCents?: number; preBill?: boolean; reference?: string | null; refundReference?: string | null; via?: MoneyVia; platformFee?: StatementPlatformFee },
+    extra?: { reducedCents?: number; pendingCents?: number; unconfirmedCents?: number; preBill?: boolean; reference?: string | null; refundReference?: string | null; via?: MoneyVia; platformFee?: StatementPlatformFee },
   ): void => {
     rowsIn += 1;
     const appt = apptById.get(appointmentId);
@@ -199,12 +206,12 @@ export function buildStatement(input: {
     if (appt) {
       let v = visitMap.get(appt.id);
       if (!v) visitMap.set(appt.id, (v = { appointmentId: appt.id, startsAt: appt.startsAt, practitionerId: pid, lines: [] }));
-      v.lines.push({ kind: c.kind, cents: AMOUNT_KINDS.includes(c.kind) ? c.cents : null, source, ...(extra?.preBill ? { preBill: true } : {}), ...(c.kind === "bill_note" && extra?.reducedCents ? { reducedCents: extra.reducedCents } : {}), ...(c.kind === "unresolved" && extra?.pendingCents ? { pendingCents: extra.pendingCents } : {}), ...(extra?.reference ? { reference: extra.reference } : {}), ...(extra?.refundReference ? { refundReference: extra.refundReference } : {}), ...(extra?.via ? { via: extra.via } : {}), ...(extra?.platformFee ? { platformFee: extra.platformFee } : {}) });
+      v.lines.push({ kind: c.kind, cents: AMOUNT_KINDS.includes(c.kind) ? c.cents : null, source, ...(extra?.preBill ? { preBill: true } : {}), ...(c.kind === "bill_note" && extra?.reducedCents ? { reducedCents: extra.reducedCents } : {}), ...(c.kind === "unresolved" && extra?.pendingCents ? { pendingCents: extra.pendingCents } : {}), ...(c.kind === "still_owes_note" && extra?.unconfirmedCents ? { unconfirmedCents: extra.unconfirmedCents } : {}), ...(extra?.reference ? { reference: extra.reference } : {}), ...(extra?.refundReference ? { refundReference: extra.refundReference } : {}), ...(extra?.via ? { via: extra.via } : {}), ...(extra?.platformFee ? { platformFee: extra.platformFee } : {}) });
     }
   };
 
   for (const r of input.cardRows) place(r.appointmentId, "card", classifyCardRow(r, input.studioCurrency), { preBill: r.inBill === false, reference: r.reference, refundReference: r.refundReference, platformFee: r.platformFee });
-  for (const r of input.settlementRows) place(r.appointmentId, "settlement", classifySettlementRow(r, input.studioCurrency), { reducedCents: r.reducedCents, pendingCents: r.pendingCents, reference: r.reference, via: r.via });
+  for (const r of input.settlementRows) place(r.appointmentId, "settlement", classifySettlementRow(r, input.studioCurrency), { reducedCents: r.reducedCents, pendingCents: r.pendingCents, unconfirmedCents: r.unconfirmedCents, reference: r.reference, via: r.via });
   for (const r of input.legacyFeeRows) place(r.appointmentId, "legacy_fee", classifyLegacyFeeRow(r, input.studioCurrency));
 
   const byPractitioner = [...per.entries()]

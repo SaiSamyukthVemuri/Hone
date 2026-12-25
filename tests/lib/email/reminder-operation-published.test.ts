@@ -58,11 +58,63 @@ describe("operation reminders send the studio's published wording", () => {
     expect(inactive).toEqual(code);
   });
 
+  it("keeps the code wording when the switch or the templates cannot be read, as before 0506 is applied", async () => {
+    const { parseEmailOperationRender } = await import("@/lib/email/operation-state");
+    const { buildAppointmentEmailOperationPayload } = await import("@/lib/email/send-appointment");
+    const { startSnapshotRead, readPublishedSnapshot } = await import("@/lib/email/render/send-resolver");
+    const q: Record<string, unknown> = {};
+    q.select = () => q;
+    q.eq = () => q;
+    q.maybeSingle = async () => ({ data: null, error: { code: "42703", message: "column studios.email_templates_activated_at does not exist" } });
+    const read = await startSnapshotRead("studio", "appointment_reminder", (id, key) => readPublishedSnapshot(id, key, { from: () => q } as never));
+    expect(read).toEqual({ ok: false });
+    const published = { read, now: NOW, studioContact: { address: studio.address, address_visibility: "both", owner_email: studio.owner_email, postcare_contact_email: null } };
+    const payload = buildAppointmentEmailOperationPayload(parseEmailOperationRender(reminder)!, "reminder_24h", "appointment", "both", undefined, true, false, published);
+    expect(payload).toEqual(await build(reminder, null));
+  });
+
   it("the operation sender reads the published snapshot before freezing the request", () => {
     const src = readFileSync("lib/email/send-appointment.ts", "utf8");
     const body = src.slice(src.indexOf("export async function sendAppointmentReminderOperation"));
     const read = body.indexOf("startSnapshotRead(");
     expect(read).toBeGreaterThan(-1);
     expect(read).toBeLessThan(body.indexOf("adapter.freeze("));
+  });
+});
+
+describe("an operation intake reminder and the client's name", () => {
+  it("greets the client by the name the operation loaded with the appointment", async () => {
+    const { parseEmailOperationRender } = await import("@/lib/email/operation-state");
+    const { buildAppointmentEmailOperationPayload } = await import("@/lib/email/send-appointment");
+    const content: TemplateContent = TEMPLATES.intake_reminder.defaultContent();
+    const [hero, ...rest] = content.sections;
+    content.sections = [hero!, { id: "hi", kind: "text", title: [], body: [{ type: "paragraph", children: [{ type: "text", text: "Hello " }, { type: "field", key: "client.firstName" }] }] } as never, ...rest];
+    const contact = { address: null, address_visibility: "both", owner_email: studio.owner_email, postcare_contact_email: null };
+    const payload = buildAppointmentEmailOperationPayload(parseEmailOperationRender(intakeOnly)!, "reminder_24h", "appointment", "both", undefined, true, false, {
+      read: { ok: true, snapshot: { activated: true, version: 3, content, override: null, branding: null, logoUrl: null } }, now: NOW, studioContact: contact,
+      appointment: { startsAt: new Date("2026-10-23T12:00:00.000Z"), endsAt: new Date("2026-10-23T13:00:00.000Z"), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: null },
+      clientName: "Fern",
+    });
+    expect(payload!.text).toContain("Hello Fern");
+  });
+
+  it("the operation reads the client's name and preferred name with the intake appointment", () => {
+    const src = readFileSync("lib/email/send-appointment.ts", "utf8");
+    const loader = src.slice(src.indexOf("async function loadOperationIntakeAppointment"));
+    expect(loader.slice(0, loader.indexOf("\n}\n"))).toMatch(/client:clients\(name, preferred_name\)/);
+  });
+});
+
+describe("an operation reminder and the treatment-time line", () => {
+  it("keeps the line when the studio has it on", async () => {
+    const payload = await build({ ...reminder, studio: { ...studio, show_treatment_time_to_clients: true }, treatmentTime: { totalMinutes: 95, sessionCount: 3 } }, published("appointment_reminder", "See you soon"));
+    expect(payload!.subject.startsWith("See you soon")).toBe(true);
+    expect(payload!.text).toContain("Treatment time so far: ");
+    expect(payload!.text).toContain("This will be session 4.");
+  });
+
+  it("has no line when the studio has it off", async () => {
+    const payload = await build(reminder, published("appointment_reminder", "See you soon"));
+    expect(payload!.text).not.toContain("Treatment time");
   });
 });

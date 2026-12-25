@@ -10,6 +10,7 @@ vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
   supersedeAppointmentSettlementAction: async (fd: FormData) => (keep(fd), { ok: true }),
 }));
 const { createElement, act } = await import("react");
+const { pressGuardRest } = await import("./helpers/press-guard");
 const { createRoot } = await import("react-dom/client");
 const { AppointmentSettlementControls } = await import("@/components/appointment-settlement-controls");
 const { onCheckoutComplete } = await import("@/lib/sounds/checkout");
@@ -57,6 +58,7 @@ async function setInput(id: string, value: string) {
   });
 }
 async function confirm(method: string) {
+  await pressGuardRest();
   await act(async () => byTestId(`settlement-confirm-${method}`)!.click());
 }
 const amountField = () => byTestId("settlement-amount") as HTMLInputElement;

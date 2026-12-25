@@ -198,9 +198,9 @@ describe("0460 the single card payment is taxed when it is prepared", () => {
   });
 
   it("refuses a taxed total above the ceiling, writing nothing", async () => {
-    const s = await visit({ price: 195000 });
+    const s = await visit({ price: 95000000 });
     await collecting(s);
-    expect((await prepare(s, 195000)).result).toBe("amount_too_large");
+    expect((await prepare(s, 95000000)).result).toBe("amount_too_large");
     expect(await attemptsFor(s)).toBe(0);
   });
 

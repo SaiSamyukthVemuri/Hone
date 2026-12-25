@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", (orig) => stubs(orig as never));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", (orig) => stubs(orig as never));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", (orig) => stubs(orig as never));
-vi.mock("@/app/(app)/clients/[id]/actions", () => ({ updateClientAction: vi.fn(), unarchiveClientAction: vi.fn(), archiveClientAction: vi.fn() }));
+vi.mock("@/app/(app)/clients/[id]/actions", () => ({ updateClientAction: vi.fn(), unarchiveClientAction: vi.fn(), archiveClientAction: vi.fn(), pauseClientAction: vi.fn(), resumeClientAction: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/clients/legal-identity", () => ({ readLegalIdentity: async () => ({ ok: false }) }));
 vi.mock("@/lib/supabase/queries", () => ({

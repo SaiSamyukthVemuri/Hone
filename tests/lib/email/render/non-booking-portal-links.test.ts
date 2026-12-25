@@ -44,7 +44,7 @@ describe("non-booking templates: the portal link is the studio's own, or absent"
   it("the locked portal sign-in email links only to the sign-in link it was given", () => {
     const magicLink = `${PORTAL_A}/sign-in?token=sample`;
     const html = renderLockedEmail("portal_sign_in", { studioName: studio.name, magicLink }, { theme, studio }).html;
-    expect(portalHrefs(html)).toEqual([magicLink.replace("&", "&amp;")]);
+    expect(portalHrefs(html)).toEqual([magicLink.replaceAll("&", "&amp;")]);
   });
 
   it("the locked waitlist code email carries no portal link", () => {

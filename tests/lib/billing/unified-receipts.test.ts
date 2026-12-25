@@ -10,7 +10,7 @@ import { loadOwnerRecordedPaymentReceipt, loadOwnerRecordedPaymentReceipts } fro
 import { buildReceiptDocument, type ReceiptDocument } from "@/lib/billing/receipt-document";
 import { formatReceiptNumber, receiptReferenceKey, withReceiptNumber } from "@/lib/billing/receipt-number";
 import { renderReceiptPdf } from "@/lib/billing/receipt-pdf";
-import { receiptTaxLabel } from "@/lib/billing/receipt-tax-rows";
+import { receiptTaxLineRows } from "@/lib/billing/receipt-tax-rows";
 import { buildRecordedPaymentReceiptDocument, type RecordedPaymentDetails } from "@/lib/billing/recorded-payment-receipt";
 import { extractPdfText } from "./helpers/pdf-text";
 
@@ -22,7 +22,7 @@ const paymentId = uid(4);
 const owner = { viewer: { role: "owner" }, studioId, clientId };
 const legacy = { ...owner, reference: { source: "settlement" as const, id: paymentId } };
 const recordedAt = "2026-03-08T15:00:00.000Z";
-const identity = { studioName: "Willow Studio", studioContactEmail: "payments@willow.example", clientName: "Dana", documentClientName: "Dana Reed" };
+const identity = { studioName: "Willow Studio", studioContactEmail: "payments@willow.example", clientName: "Dana", documentClientName: "Dana Reed", timezone: "America/Toronto" };
 const settlement = {
   id: paymentId, studio_id: studioId, appointment_id: appointmentId,
   appointment: { id: appointmentId, studio_id: studioId, client_id: clientId, service: { name: "Laser, full legs" } },
@@ -58,7 +58,7 @@ describe("one receipt per payment method", () => {
   it.each([
     ["paid_cash", "Cash"],
     ["paid_e_transfer", "E-transfer"],
-    ["paid_other_external", "Other external"],
+    ["paid_other_external", "Other"],
   ] as const)("%s: number, studio, service, subtotal, itemized tax and method", async (method, label) => {
     respond({ appointment_settlements: [{ ...settlement, method }], sale_tax_lines: gstPst });
     const result = await loadOwnerRecordedPaymentReceipt(legacy);
@@ -67,8 +67,8 @@ describe("one receipt per payment method", () => {
     expect(document.detailRows[0]).toEqual({ label: "Receipt number", value: "000042", monospace: true });
     expect(rows(document)).toMatchObject({
       Studio: "Willow Studio", Client: "Dana Reed", Service: "Laser, full legs",
-      "Amount recorded": "$113.00 CAD", "Payment method": label,
-      Subtotal: "$100.00 CAD", Tax: "$13.00 CAD", "GST (5%)": "$5.00 CAD", "Provincial PST (8%)": "$8.00 CAD",
+      "Amount paid": "$113.00 CAD", "Payment method": label,
+      Subtotal: "$100.00 CAD", Total: "$113.00 CAD", "GST (5%)": "$5.00 CAD", "Provincial PST (8%)": "$8.00 CAD",
     });
     const text = (await extractPdfText(await renderReceiptPdf(document))).replace(/\s+/g, " ");
     for (const value of ["Receipt number", "GST (5%)", "Provincial PST (8%)", "$113.00 CAD", label]) expect(text).toContain(value);
@@ -91,14 +91,14 @@ describe("one receipt per payment method", () => {
     });
   });
 
-  it("waiver: a $0.00 receipt naming the forgiven amount, with no tax rows", async () => {
+  it("waiver: a confirmation naming the forgiven amount, with no payment and no tax rows", async () => {
     respond({ appointment_settlements: [{ ...settlement, method: "waived", amount_cents: 8000, ...untaxed }] });
     const result = await loadOwnerRecordedPaymentReceipt(legacy);
     if (!result.ok) throw new Error(result.reason);
-    const document = buildRecordedPaymentReceiptDocument(result.payment, identity, "000042");
-    expect(rows(document)).toMatchObject({ Fee: "$80.00 CAD", Waived: "$80.00 CAD", "Total paid": "$0.00 CAD" });
-    expect(document.detailRows.some((row) => /tax|subtotal/i.test(row.label))).toBe(false);
-    expect(document.taxDisclaimer).toBe("No tax applies to a waived fee.");
+    const document = buildRecordedPaymentReceiptDocument({ ...result.payment, originalFeeCents: 8000 }, identity, "000042");
+    expect(rows(document)).toMatchObject({ "Original fee": "$80.00 CAD", "Amount waived": "$80.00 CAD", "Remaining balance": "$0.00 CAD" });
+    expect(document.detailRows.some((row) => /tax|subtotal|paid|method/i.test(row.label))).toBe(false);
+    expect(document.taxDisclaimer).toBe("");
     expect(mocks.fetch.mock.calls.some(([url]) => String(url).includes("sale_tax_lines"))).toBe(false);
   });
 
@@ -106,7 +106,8 @@ describe("one receipt per payment method", () => {
     respond({ appointment_settlements: [{ ...settlement, method: "waived", amount_cents: 0, ...untaxed }] });
     const result = await loadOwnerRecordedPaymentReceipt(legacy);
     if (!result.ok) throw new Error(result.reason);
-    expect(rows(buildRecordedPaymentReceiptDocument(result.payment, identity, "000042"))["Total paid"]).toBe("$0.00 CAD");
+    const document = buildRecordedPaymentReceiptDocument({ ...result.payment, originalFeeCents: 0 }, identity, "000042");
+    expect(rows(document)).toMatchObject({ "Original fee": "$0.00 CAD", "Amount waived": "$0.00 CAD", "Remaining balance": "$0.00 CAD" });
   });
 
   it("refuses a waiver that carries tax: the record contradicts itself", async () => {
@@ -123,7 +124,7 @@ describe("tax itemization matches the recorded transaction", () => {
 
   it.each([["hst", "HST"], ["Gst/Qst", "GST/QST"], ["  pst ", "PST"], ["Harmonized sales tax", "Harmonized sales tax"], ["Rst", "RST"]])(
     "draws %j as %j without editing the stored label", (stored, drawn) => {
-      expect(receiptTaxLabel(stored)).toBe(drawn);
+      expect(receiptTaxLineRows([{ label: stored, rateMilliPct: 13000, taxCents: 1300 }], String)[0].label).toBe(`${drawn} (13%)`);
     },
   );
 });
@@ -146,8 +147,8 @@ describe("refunds and outstanding balances", () => {
   const refund = { id: uid(9), amountCents: 1200, reversedTaxCents: null, confirmedAt: recordedAt };
 
   it.each([
-    [1200, 3800, "partial refund", "$38.00 CAD"],
-    [5000, 0, "full refund", "$0.00 CAD"],
+    [1200, 3800, "$12.00 CAD of this payment was refunded.", "$38.00 CAD"],
+    [5000, 0, "This payment was refunded in full.", "$0.00 CAD"],
   ])("a payment with %i cents returned shows the refund and what was kept", (refunded, net, wording, kept) => {
     const document = buildRecordedPaymentReceiptDocument(
       { ...base, refunds: [{ ...refund, amountCents: refunded }], refundedCents: refunded, netCents: net },
@@ -155,7 +156,7 @@ describe("refunds and outstanding balances", () => {
       "000042",
     );
     expect(document.lead).toContain(wording);
-    expect(rows(document)).toMatchObject({ "Amount recorded": "$50.00 CAD", "Amount retained": kept });
+    expect(rows(document)).toMatchObject({ "Amount paid": "$50.00 CAD", "Paid after refund": kept });
   });
 
   it("never lists an outstanding balance as a receipt", async () => {

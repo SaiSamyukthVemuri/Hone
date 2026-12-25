@@ -14,6 +14,7 @@ import { createClient } from "@/lib/supabase/server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import {
   getAppointmentPaymentStates,
+  appointmentPartPaid,
   isBilledVisit,
   refundReviewedNote,
   type AppointmentPaymentState,
@@ -626,6 +627,7 @@ export default async function DashboardPage({
           paymentState: paymentStates.get(appt.id) ?? "unavailable",
           billed: isBilledVisit(paymentStates, appt.id),
           refundReviewedNote: refundReviewedNote(paymentStates, appt.id),
+          isPartPaid: appointmentPartPaid(paymentStates, appt.id) !== null,
           isOwner,
           portalEnabled: clientSelfServicePolicyFromStudio(studio).portal,
           namesPractitioner: (rosterScope === "everyone" && practitioners.length > 1) || appt.practitioner?.id !== practitioner.id,

@@ -22,3 +22,10 @@ export function withReceiptNumber(document: ReceiptDocument, receiptNumber: stri
     detailRows: [number, ...rows.slice(0, parties), ...receiptServiceRow(serviceName), ...rows.slice(parties)],
   };
 }
+
+const TREATMENT_ROWS: ReadonlySet<string> = new Set(["Service", "Appointment date"]);
+
+// Security: an emailed receipt and its PDF name no treatment and no visit date; those stay on the signed-in copy.
+export function withoutTreatmentRows(document: ReceiptDocument): ReceiptDocument {
+  return { ...document, detailRows: document.detailRows.filter((row) => !TREATMENT_ROWS.has(row.label)) };
+}

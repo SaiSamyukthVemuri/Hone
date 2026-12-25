@@ -1,3 +1,4 @@
+import { localDateString } from "@/lib/booking/tz";
 import {
   EXTERNALLY_COLLECTED_METHODS,
   SETTLEMENT_BADGE_LABEL,
@@ -24,6 +25,7 @@ export type ReceiptFacts = {
   amountCents: number;
   currencyCode: string;
   paidAt: Date;
+  timezone?: string | null;
   livemode: boolean;
   settlement: ReceiptSettlement;
 };
@@ -83,6 +85,10 @@ export function formatReceiptTimestamp(d: Date): string {
   return `${yyyy}-${mm}-${dd} ${hh}:${mi} UTC`;
 }
 
+function formatStudioTimestamp(d: Date, timezone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { dateStyle: "long", timeStyle: "short", timeZone: timezone }).format(d).replace(/\s/g, " ");
+}
+
 function isoDate(d: Date): string {
   const yyyy = d.getUTCFullYear();
   const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
@@ -113,7 +119,8 @@ export function buildReceiptDocument(facts: ReceiptFacts): ReceiptDocument {
   const documentClient = facts.documentClientName?.replace(/\s+/g, " ").trim() || null;
   const amount = formatReceiptAmount(facts.amountCents, facts.currencyCode);
   const reason = facts.reasonLabel.trim() || "Payment";
-  const when = formatReceiptTimestamp(facts.paidAt);
+  const timezone = facts.timezone?.trim() || null;
+  const when = timezone ? formatStudioTimestamp(facts.paidAt, timezone) : formatReceiptTimestamp(facts.paidAt);
   const contact = facts.studioContactEmail?.trim() || null;
 
   const detailRows: ReceiptDetailRow[] = [];
@@ -191,6 +198,6 @@ export function buildReceiptDocument(facts: ReceiptFacts): ReceiptDocument {
     pdfFooter: "Powered by Hone",
     issuedAt: facts.paidAt,
     pdfTitle: livemode ? "Receipt" : "TEST MODE receipt",
-    pdfFileName: `receipt-${isoDate(facts.paidAt)}.pdf`,
+    pdfFileName: `receipt-${timezone ? localDateString(facts.paidAt, timezone) : isoDate(facts.paidAt)}.pdf`,
   };
 }

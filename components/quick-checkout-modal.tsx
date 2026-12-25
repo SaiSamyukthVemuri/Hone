@@ -236,7 +236,7 @@ export function QuickCheckoutModal({
                 initialFeeDraft={initialFeeDraft}
                 onWaiverSelected={setWaiverSelected}
                 onDraftObserved={(d) => { feeDraftRef.current = d; }}
-                initialMethod={initialMethod ?? (ctx.isOwner ? "paid_e_transfer" : undefined)}
+                initialMethod={initialMethod}
                 currency={ctx.settlement.currency ?? null}
                 stripeUnavailable={ctx.settlement.quotedAmountCents === 0 ? undefined : "A linked treatment session is needed to charge a card."}
                 appointmentId={ctx.settlement.appointmentId}
@@ -246,6 +246,8 @@ export function QuickCheckoutModal({
                 settledAmountCents={ctx.settlement.settledAmountCents}
                 settledQuotedCents={ctx.settlement.settledQuotedCents}
                 settledSubtotalCents={ctx.settlement.settledSubtotalCents ?? null}
+                settledFeeTax={ctx.settlement.settledFeeTax ?? null}
+                settledOtherCurrency={ctx.settlement.settledOtherCurrency ?? false}
                 saleTax={ctx.settlement.saleTax ?? null}
                 defaultAmountCents={ctx.settlement.quotedAmountCents}
                 onRecorded={refetchAfterSettlement}
@@ -311,6 +313,8 @@ export function QuickCheckoutModal({
               settledAmountCents={ctx.settlement.settledAmountCents}
                 settledQuotedCents={ctx.settlement.settledQuotedCents}
               settledSubtotalCents={ctx.settlement.settledSubtotalCents ?? null}
+              settledFeeTax={ctx.settlement.settledFeeTax ?? null}
+              settledOtherCurrency={ctx.settlement.settledOtherCurrency ?? false}
               saleTax={ctx.settlement.saleTax ?? null}
               settlementQuotedAmountCents={ctx.settlement.quotedAmountCents}
               canRecordSettlement={ctx.settlement.canRecord}
@@ -372,9 +376,9 @@ export function QuickCheckoutModal({
               currency={splitBill.currency}
               country={splitBill.currency === "usd" ? "US" : "CA"}
               state={split.state}
-              collectionEnabled={!!split.enabled}
+              collectionEnabled={!!split.enabled || !!splitBill.opening}
               clientId={ctx?.clientId ?? null}
-              onChanged={(next) => setSplit((prev) => ({ enabled: prev?.enabled ?? true, state: next ?? prev?.state ?? null }))}
+              onChanged={(next) => setSplit((prev) => ({ enabled: prev?.enabled ?? !splitBill.opening, state: next ?? prev?.state ?? null }))}
             />
           </div>
         )}

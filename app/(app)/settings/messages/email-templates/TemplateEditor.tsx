@@ -9,7 +9,7 @@ import { CONTROL_DISABLED, FOCUS_RING, LEAF_CONTROL_PRESS, cx } from "@/componen
 const PRESSABLE = cx(LEAF_CONTROL_PRESS, FOCUS_RING, CONTROL_DISABLED);
 import { BRAND_SWATCHES, DESIGNS, resolveTheme } from "@/lib/email/render/designs";
 import { darkPreviewHtml } from "@/lib/email/render/dark-preview";
-import { FIELD_LABELS, fieldToken, inlinesToText, richToText, textToInlines, textToRich } from "@/lib/email/render/editor-text";
+import { FIELD_LABELS, MESSAGE_TEXT_MAX, fieldToken, inlinesToText, messageProblem, richToText, textToInlines, textToRich } from "@/lib/email/render/editor-text";
 import { isHexColor } from "@/lib/email/render/contrast";
 import { PREVIEW_SOURCES, previewSourceLabel, renderPreview, type PreviewSource, type PreviewStudio } from "@/lib/email/render/preview";
 import { sampleCaption, TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
@@ -97,13 +97,15 @@ function InlineField(props: { label: string; value: Inline[]; allowed: ReadonlyS
 function RichField(props: { label: string; value: RichText; allowed: ReadonlySet<FieldKey>; onChange: (v: RichText) => void }) {
   const { focus } = useContext(FocusContext);
   const [text, setText] = useState(() => richToText(props.value));
+  const problem = messageProblem(props.value);
   const set = (v: string) => {
     setText(v);
     props.onChange(textToRich(v, props.allowed));
   };
   return (
     <FieldLabel label={props.label} hint="A blank line starts a new paragraph. Start lines with “- ” for a list.">
-      <textarea className={fieldControlClass({ className: "min-h-24" })} value={text} maxLength={4000} onFocus={(e) => focus({ el: e.currentTarget, set, allowed: props.allowed, subject: false })} onChange={(e) => set(e.target.value)} />
+      <textarea className={fieldControlClass({ className: "min-h-24" })} value={text} maxLength={MESSAGE_TEXT_MAX} aria-invalid={problem ? true : undefined} onFocus={(e) => focus({ el: e.currentTarget, set, allowed: props.allowed, subject: false })} onChange={(e) => set(e.target.value)} />
+      {problem && <span role="alert" className="text-xs text-danger-fg">{problem}</span>}
     </FieldLabel>
   );
 }
@@ -416,6 +418,7 @@ export function TemplateEditor(props: {
                 onChange={(e) => editBranding({ displayName: e.target.value.trim() ? e.target.value : null })}
               />
             </FieldLabel>
+            <p className="text-xs text-fg-muted">Shown inside the email. The sender stays {props.studio.name}.</p>
             <div className="flex flex-col gap-2">
               <span className="text-xs font-medium text-fg-muted">Logo</span>
               <div className="flex flex-wrap items-center gap-3">
@@ -560,7 +563,7 @@ export function TemplateEditor(props: {
                   {!s.hidden && (s.kind === "formsOutstanding" || s.kind === "portal" || s.kind === "bookAgain" || (s.kind === "actionButton" && s.action !== "claimOpening") || s.kind === "review") && (
                     <InlineField label="Button text" value={s.label} allowed={allowed} onChange={(label) => editSection(s.id, { label })} />
                   )}
-                  {s.kind === "policy" && <p className="text-xs text-fg-muted">Your change deadline and any fee are added automatically from your cancellation settings.</p>}
+                  {s.kind === "policy" && <p className="text-xs text-fg-muted">This section appears only when the client can change the booking online.</p>}
                   {s.kind === "preparation" && <p className="text-xs text-fg-muted">Shows the preparation notes for the booked service, when it has some.</p>}
                   {(s.kind === "notice" || s.kind === "expiry") && <p className="text-xs text-fg-muted">This wording is set by Hone so it stays accurate.</p>}
                   {s.kind === "actionButton" && s.action === "claimOpening" && <p className="text-xs text-fg-muted">Set by Hone. Each client gets their own link. It works once and stops working when the invitation expires.</p>}

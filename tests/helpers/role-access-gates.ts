@@ -46,7 +46,8 @@ export const GATE_RULES: readonly Rule[] = [
   [/settings\/team\//, "settings-team"],
   [/chooseDestinationMode|EventScopeUpgrade|provisionDedicated|OwnedCalendar|designateSelf/, "settings-studio"],
   [/settings\/sounds\/kappa-event-actions/, "settings-studio"],
-  [/settings\/(profile\/|sounds\/|calendar\/(page|\[view\]))/, "settings-own"],
+  [/RecurringBreakRule/, "settings-hours"],
+  [/settings\/(profile\/|sounds\/|my-availability\/|calendar\/(page|\[view\]))/, "settings-own"],
   [/^app\/\(app\)\/(settings|dashboard\/onboarding-actions)/, "settings-studio"],
 ];
 

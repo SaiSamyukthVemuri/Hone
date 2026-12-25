@@ -66,5 +66,9 @@ export function buildTreatmentTimeLine(opts: {
   if (sessionCount === 0) {
     return `This will be ${clientFirstName}'s first electrolysis session.`;
   }
-  return `Treatment time so far: ${formatMinutes(totalMinutes)} · This will be session ${sessionCount + 1}.`;
+  return treatmentTimeSoFarLine({ sessionCount, totalMinutes });
+}
+
+export function treatmentTimeSoFarLine(context: EmailTreatmentTimeContext): string {
+  return `Treatment time so far: ${formatMinutes(context.totalMinutes)} · This will be session ${context.sessionCount + 1}.`;
 }

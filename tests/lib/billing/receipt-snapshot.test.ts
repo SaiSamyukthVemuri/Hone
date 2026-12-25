@@ -28,7 +28,7 @@ describe("a receipt is drawn from its frozen snapshot, with every field Sam list
   it.each([
     ["settlement", "paid_cash", "Cash"],
     ["settlement", "paid_e_transfer", "E-transfer"],
-    ["visit_external_payment", "paid_other_external", "Other external"],
+    ["visit_external_payment", "paid_other_external", "Other"],
   ] as const)("%s %s", (source, method, label) => {
     const doc = buildIssuedRecordedReceipt({ source, id: id(3) }, issued({ source, method }), null, null)!;
     const r = rows(doc);
@@ -44,12 +44,13 @@ describe("a receipt is drawn from its frozen snapshot, with every field Sam list
     expect(JSON.stringify(doc)).toContain("Dana Client");
   });
 
-  it("a waiver shows the amount waived and $0.00 collected, with no tax", () => {
+  it("a waiver shows the amount waived and nothing collected, with no tax", () => {
     const doc = buildIssuedRecordedReceipt({ source: "settlement", id: id(3) },
-      issued({ method: "waived", amount_paid_cents: 0, waived_cents: 8000, subtotal_cents: null, tax_cents: null, tax_lines: [], tax_registration: null }), null, null)!;
+      issued({ method: "waived", amount_paid_cents: 0, waived_cents: 8000, fee_cents: 8000, subtotal_cents: null, tax_cents: null, tax_lines: [], tax_registration: null }), null, null)!;
     const r = rows(doc);
-    expect(r.Waived).toBe("$80.00 CAD");
-    expect(r["Total paid"]).toBe("$0.00 CAD");
+    expect(r["Amount waived"]).toBe("$80.00 CAD");
+    expect(r["Remaining balance"]).toBe("$0.00 CAD");
+    expect(Object.keys(r).join(" ")).not.toMatch(/paid/i);
     expect(Object.keys(r).join(" ")).not.toMatch(/HST|GST|PST|registration/);
   });
 
@@ -74,10 +75,10 @@ describe("a receipt is drawn from its frozen snapshot, with every field Sam list
       amount_paid_cents: 6780, subtotal_cents: 6000, tax_cents: 780, tax_lines: [] };
     expect(parseReceiptSnapshot(raw(revised))).not.toBeNull();
     const r = rows(buildIssuedRecordedReceipt({ source: "visit_external_payment", id: id(3) }, issued(revised), null, null)!);
-    expect(r["Original visit total"]).toBe("$67.80 CAD");
-    expect(r["Visit subtotal"]).toBe("$60.00 CAD");
-    expect(r["Visit tax"]).toBe("$7.80 CAD");
-    expect(r["Amount recorded"]).toBe("$67.80 CAD");
+    expect(r.Total).toBe("$67.80 CAD");
+    expect(r.Subtotal).toBe("$60.00 CAD");
+    expect(r.Tax).toBe("$7.80 CAD");
+    expect(r["Amount paid"]).toBe("$67.80 CAD");
     expect(Object.keys(r).join(" ")).not.toMatch(/HST \(/);
   });
 
@@ -86,6 +87,13 @@ describe("a receipt is drawn from its frozen snapshot, with every field Sam list
     const corrected = buildIssuedRecordedReceipt({ source: "settlement", id: id(3) }, issued({}, "superseded"), null, null)!;
     expect(corrected.detailRows.slice(0, -1)).toEqual(current.detailRows);
     expect(rows(corrected).Adjustment).toContain("later corrected");
+  });
+
+  it("the Client row is the legal name frozen at issue, whatever the client is called now", () => {
+    const now = { studioName: "x", studioContactEmail: null, clientName: "x", documentClientName: "Edited Later", timezone: "UTC" };
+    const client = (over: Record<string, unknown>) => rows(buildIssuedRecordedReceipt({ source: "settlement", id: id(3) }, issued(over), null, now)!).Client;
+    expect(client({ client_legal_name: "Issued Legal Name" })).toBe("Issued Legal Name");
+    expect(client({ client_legal_name: null })).toBeUndefined();
   });
 
   it("refuses a snapshot whose tax lines do not add up, or that is missing a required fact", () => {

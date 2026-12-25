@@ -159,6 +159,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     client_pinned_notes: 1,
     client_profile_changes: 1,
     "rpc/resolve_approved_studio_sms_sender": 1, // Kappa C8 d5e8c6f0b: readOwnerNoticeSender judges the resolved sender
+    "rpc/studio_sms_shared_number_state": 1, // Kappa 0576: the resolved sender is judged together with the studio's shared-number state
     consent_form_templates: 1,
     client_consent_signatures: 1,
     imported_treatment_memories: 1,
@@ -262,7 +263,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     studio_payment_jurisdictions: 2, // the card block's key read (HON-90, above) + the statement loader's currency read
     // Unified receipts: loadOwnerVisitReceiptLinks puts a Receipt link on each payment-history row. It runs the card and recorded
     // receipt loaders once more for the listed visits (one chunk of up to 100), so each of their three tables is read once more.
-    appointment_settlements: 3, // statement, recent recorded receipts, and the payment-history receipt links (0501)
+    appointment_settlements: 4, // statement, recent recorded receipts (as recorded, and corrected ones by the day received: 0622), and the payment-history receipt links (0501)
     manual_fee_charge_attempts: 1,
     payment_charge_attempts: 5, // three statement reads, one recent card receipt read, and the payment-history receipt links (0501)
     payment_refund_reviews: 1,

@@ -2,16 +2,14 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractPdfText } from "./helpers/pdf-text";
-import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const frozen = vi.hoisted(() => ({ snapshot: null as unknown, state: "current" }));
-vi.mock("@/lib/billing/receipt-number-issue", () => {
-  const issueNumbers = (refs: Array<{ source: string; id: string }>) =>
-    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: frozen.snapshot, state: frozen.state }]));
-  return {
-    issueReceipts: async (_studio: string, refs: Array<{ source: string; id: string }>) => issueNumbers(refs),
-    issueClientReceipts: async (_studio: string, _client: string, refs: Array<{ source: string; id: string }>) => issueNumbers(refs),
-  };
-});
+vi.mock("@/lib/billing/receipt-number-issue", () => ({
+  issueReceipts: async (_studio: string, refs: Array<{ source: string; id: string }>) =>
+    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: frozen.snapshot, state: frozen.state }])),
+  issueClientReceipts: async (_studio: string, _client: string, refs: Array<{ source: string; id: string }>) =>
+    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: frozen.snapshot, state: frozen.state }])),
+}));
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => h.deploymentLive }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
@@ -37,8 +35,13 @@ vi.mock("@/lib/portal/session", () => ({
 }));
 vi.mock("@/lib/portal/queries", () => ({ getPortalIdentity: async () => ({ id: "22222222-2222-4222-8222-222222222222" }) }));
 
+const refundRead = vi.hoisted(() => ({ calls: [] as Array<{ fn: string; args: Record<string, unknown> }>, data: null as unknown, error: null as unknown }));
 function receiptDatabase(realm: "signed-in" | "admin") {
   return {
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      refundRead.calls.push({ fn, args });
+      return { data: refundRead.data, error: refundRead.error };
+    },
     from(table: string) {
       h.froms.push(table);
       let op = "select";
@@ -93,6 +96,7 @@ const ledger = () =>
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const CLIENT = "22222222-2222-4222-8222-222222222222";
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
+const OTHER_CLIENT = "88888888-8888-4888-8888-888888888888";
 const BILL = "44444444-4444-4444-8444-444444444444";
 const APPOINTMENT = "55555555-5555-4555-8555-555555555555";
 const TAX_SETTINGS = "66666666-6666-4666-8666-666666666666";
@@ -186,7 +190,6 @@ const view = async (role: string | null, over: Partial<{ clientId: string; attem
     studioId: over.studioId ?? STUDIO,
     clientId: over.clientId ?? CLIENT,
     attemptId: over.attemptId ?? ATTEMPT,
-    legalNameReader: async () => null,
   });
 };
 const rowsOf = (r: Awaited<ReturnType<typeof view>>) => {
@@ -390,65 +393,64 @@ describe("HON-140 viewing a card payment receipt", () => {
   });
 });
 
-describe("C4: a portal card receipt comes from its frozen snapshot", () => {
-  const OTHER_CLIENT = "77777777-7777-4777-8777-777777777777";
-  const cardSnapshot = async (over: Record<string, unknown> = {}) => (await import("@/lib/billing/receipt-snapshot")).parseReceiptSnapshot({
-    v: "1", source: "charge_attempt", method: "card", currency: "cad", amount_paid_cents: 22500, waived_cents: null,
-    paid_at: "2026-11-30T22:09:00Z", tax_scope: "payment", bill: null, subtotal_cents: null, tax_cents: null, tax_date: null,
-    tax_registration: null, tax_lines: [], appointment_id: APPOINTMENT, appointment_starts_at: "2026-11-30T21:00:00Z", service_name: "Laser, underarms",
-    client_id: CLIENT, client_name: "Avery Tremblay", client_preferred_name: null,
-    studio: { name: "Maple Test Studio", legal_entity_name: null, address: null, postcare_contact_email: null, owner_email: null, timezone: "America/Toronto" },
-    ...over,
-  });
-  const portalCard = async () => (await import("@/lib/billing/payment-receipt-view")).loadPortalCardReceipt({ studioId: STUDIO, clientId: CLIENT }, ATTEMPT);
-  const rowsOf = (result: Awaited<ReturnType<typeof portalCard>>) => {
-    if (!result.ok) throw new Error(result.reason);
-    return Object.fromEntries(result.document.detailRows.map((row) => [row.label, row.value]));
-  };
-  afterEach(() => { frozen.snapshot = null; });
-
-  it("a card charge on a revised taxed visit bill shows the bill's frozen tax, with no live bill read", async () => {
-    seed({ attempt: { amount_cents: 6780, appointment_id: APPOINTMENT, visit_bill_id: BILL } });
-    frozen.snapshot = await cardSnapshot({ amount_paid_cents: 6780, tax_scope: "visit_bill", bill: { id: BILL, total_cents: 6780 },
-      subtotal_cents: 6000, tax_cents: 780, tax_date: "2026-11-30", tax_registration: "123456789RT0001" });
-    const r = rowsOf(await portalCard());
-    expect(r["Original visit total"]).toBe("$67.80 CAD");
-    expect(r["Visit subtotal"]).toBe("$60.00 CAD");
-    expect(r["Visit tax"]).toBe("$7.80 CAD");
-    expect(h.selects.filter((s) => s.table === "payment_charge_attempts").every((s) => !/visit_bills/.test(s.cols))).toBe(true);
-  });
-
-  it("the issued amount stands even when the live charge row later reads differently", async () => {
-    seed({ attempt: { amount_cents: 1 } });
-    frozen.snapshot = await cardSnapshot();
-    const result = await portalCard();
-    expect(JSON.stringify(result.ok && result.document)).toContain("$225.00");
-    expect(JSON.stringify(result.ok && result.document)).not.toContain("$0.01");
-  });
-
-  it("refuses a snapshot issued for another client", async () => {
-    frozen.snapshot = await cardSnapshot({ client_id: OTHER_CLIENT });
-    expect(await portalCard()).toEqual({ ok: false, reason: "not_found" });
-  });
-
-  it("refuses when no frozen snapshot was issued", async () => {
-    frozen.snapshot = null;
-    expect(await portalCard()).toEqual({ ok: false, reason: "not_viewable" });
-  });
-});
-
 describe("portal receipt download reads only what service_role may read", () => {
-  const portalView = async () => (await import("@/lib/billing/payment-receipt-view")).loadPortalCardReceipt({ studioId: STUDIO, clientId: CLIENT }, ATTEMPT);
-  beforeEach(() => { portal.active = true; });
-  afterEach(() => { frozen.snapshot = null; });
-  it("a card charge with no visit bill opens, and the admin read never embeds visit_bills", async () => {
-    frozen.snapshot = (await import("@/lib/billing/receipt-snapshot")).parseReceiptSnapshot({
+  const portalView = async () => (await import("@/lib/billing/payment-receipt-view")).loadPortalReceipt(ATTEMPT);
+  const cardSnapshot = async (over: Record<string, unknown> = {}) => {
+    const { parseReceiptSnapshot } = await import("@/lib/billing/receipt-snapshot");
+    return parseReceiptSnapshot({
       v: "1", source: "charge_attempt", method: "card", currency: "cad", amount_paid_cents: 22500, waived_cents: null,
-      paid_at: "2026-11-30T22:09:00Z", tax_scope: "payment", bill: null, subtotal_cents: null, tax_cents: null, tax_date: null,
-      tax_registration: null, tax_lines: [], appointment_id: null, appointment_starts_at: null, service_name: null,
-      client_id: CLIENT, client_name: "Avery Tremblay", client_preferred_name: null,
-      studio: { name: "Maple Test Studio", legal_entity_name: null, address: null, postcare_contact_email: null, owner_email: null, timezone: "America/Toronto" },
+      paid_at: "2026-11-30T15:00:00Z", tax_scope: "payment", bill: null, subtotal_cents: 20000, tax_cents: 2500, tax_date: "2026-11-30",
+      tax_registration: "123456789RT0001", tax_lines: [{ label: "hst", rate_milli_pct: 12500, tax_cents: 2500 }],
+      appointment_id: APPOINTMENT, appointment_starts_at: "2026-11-30T14:00:00Z", service_name: "Laser, underarms",
+      client_id: CLIENT, client_name: "Frozen Client", client_preferred_name: null,
+      studio: { name: "Frozen Studio", legal_entity_name: null, address: null, postcare_contact_email: null, owner_email: null, timezone: "America/Toronto" },
+      ...over,
     });
+  };
+  const noRefund = { refund_status: null, refund_amount_cents: null, stripe_refund_status: null, stripe_refund_id: null, stripe_charge_refund_event_id: null };
+  beforeEach(async () => {
+    portal.active = true;
+    seed({ attempt: noRefund });
+    Object.assign(refundRead, { calls: [], data: { refunds: [], under_review: false }, error: null });
+    frozen.snapshot = await cardSnapshot();
+  });
+  afterEach(() => { frozen.snapshot = null; });
+  it("shows the client the owner's frozen number, subtotal and named tax", async () => {
+    const result = await portalView();
+    if (!result.ok) throw new Error(result.reason);
+    expect(rowsOf(result)).toMatchObject({
+      "Receipt number": "000001", Amount: "$225.00 CAD", Subtotal: "$200.00 CAD", Tax: "$25.00 CAD", "HST (12.5%)": "$25.00 CAD",
+    });
+    expect(result.document.studioDisplayName).toBe("Frozen Studio");
+    expect(refundRead.calls).toEqual([{ fn: "client_card_receipt_refunds", args: { p_studio_id: STUDIO, p_client_id: CLIENT, p_attempt_id: ATTEMPT } }]);
+  });
+  it("a part payment on a visit bill opens with the frozen bill, never reading visit_bills", async () => {
+    seed({ attempt: { ...noRefund, amount_cents: 10000, appointment_id: APPOINTMENT, visit_bill_id: BILL } });
+    frozen.snapshot = await cardSnapshot({ amount_paid_cents: 10000, tax_scope: "visit_bill", bill: { id: BILL, total_cents: 22500 } });
+    const result = await portalView();
+    expect(rowsOf(result)).toMatchObject({
+      Amount: "$100.00 CAD", "Original visit total": "$225.00 CAD", "Visit subtotal": "$200.00 CAD", "Visit tax": "$25.00 CAD",
+    });
+    for (const read of h.selects) expect(read.cols).not.toMatch(/visit_bills/);
+  });
+  it("shows a refund and what was kept, and says so while a refund is under review", async () => {
+    refundRead.data = { refunds: [{ id: "77777777-7777-4777-8777-777777777777", currency: "cad", amount_cents: 5000, status: "succeeded" }], under_review: false };
+    expect(rowsOf(await portalView())).toMatchObject({
+      "Original card payment": "$225.00 CAD", "Confirmed refunds": "$50.00 CAD", "Net payment": "$175.00 CAD",
+    });
+    refundRead.data = { refunds: [], under_review: true };
+    expect(rowsOf(await portalView())).toMatchObject({ "Refund status": "Refund information is pending or under review." });
+  });
+  it.each([
+    ["the refund read fails", async () => { refundRead.error = { code: "57014" }; }],
+    ["the charge is not this client's in SQL", async () => { refundRead.data = null; }],
+    ["the frozen receipt belongs to another client", async () => { frozen.snapshot = await cardSnapshot({ client_id: OTHER_CLIENT }); }],
+    ["the frozen amount is not the charge's", async () => { frozen.snapshot = await cardSnapshot({ amount_paid_cents: 1, subtotal_cents: null, tax_cents: null, tax_lines: [] }); }],
+  ])("is refused when %s", async (_case, arrange) => {
+    await arrange();
+    expect(await portalView()).toEqual({ ok: false, reason: "not_viewable" });
+  });
+  it("a card charge with no visit bill opens, and the admin read never embeds visit_bills", async () => {
     const result = await portalView();
     expect(result.ok).toBe(true);
     const attemptReads = h.selects.filter((s) => s.table === "payment_charge_attempts");
@@ -456,9 +458,18 @@ describe("portal receipt download reads only what service_role may read", () => 
     for (const read of attemptReads) expect(read.cols).not.toMatch(/visit_bills|payment_refunds|payment_refund_reviews/);
     expect(h.eqs.some((e) => e.col === "receipt_bill.studio_id")).toBe(false);
   });
+  it("a bill-linked charge fails closed instead of showing a receipt without its bill", async () => {
+    seed({ attempt: { appointment_id: APPOINTMENT, visit_bill_id: BILL } });
+    expect(await portalView()).toEqual({ ok: false, reason: "not_viewable" });
+  });
   it("the owner path still reads the bill through the signed-in client", async () => {
     const { loadPaymentReceiptView } = await import("@/lib/billing/payment-receipt-view");
     await loadPaymentReceiptView({ viewer: { role: "owner" }, studioId: STUDIO, clientId: CLIENT, attemptId: ATTEMPT });
     expect(h.selects.some((s) => s.table === "payment_charge_attempts" && /visit_bills/.test(s.cols))).toBe(true);
+  });
+  it("without a portal session nothing is read", async () => {
+    portal.active = false;
+    expect(await portalView()).toEqual({ ok: false, reason: "not_authorized" });
+    expect(h.froms).toEqual([]);
   });
 });

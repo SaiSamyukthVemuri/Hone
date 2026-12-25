@@ -1,12 +1,12 @@
 "use client";
 
 import { emitCheckoutComplete } from "@/lib/sounds/checkout";
-import type { HistoryLine } from "@/lib/billing/visit-payments-core";
+import type { HistoryLine, VisitPaymentStatus } from "@/lib/billing/visit-payments-core";
 import { VisitMoneyBlock } from "@/components/visit-money-block";
 import type { VisitMoneySummary } from "@/lib/billing/visit-money";
 import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
-import { createContext, useContext, useEffect, useId, useRef, useState, useTransition } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { checkoutDraftAmount, useCheckoutFeeDraft, waivedVisitData, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
 import { waiveAppointmentFeeAction } from "@/app/(app)/appointment-settlement-actions";
@@ -51,6 +51,9 @@ import { ReceiptStatus } from "@/components/payment/receipt-status";
 import { TechnicalPaymentDetails } from "@/components/payment/technical-payment-details";
 import { AppointmentSettlementControls } from "@/components/appointment-settlement-controls";
 import { CheckoutTaxRows } from "@/components/checkout-tax-rows";
+import type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
+import { GuardedButton } from "@/components/guarded-button";
+import { usePressGuard } from "@/components/use-press-guard";
 import { savedCardLabel } from "@/lib/payment-methods/card-label";
 import { saleTaxBreakdown, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
@@ -156,13 +159,17 @@ export function SessionPaymentPrepareCard({
   settledAmountCents = null,
   settledQuotedCents = null,
   settledSubtotalCents = null,
+  settledFeeTax = null,
+  settledOtherCurrency = false,
   settlementQuotedAmountCents = null,
   saleTax = null,
   canRecordSettlement = true,
   canFinishAndWaive = false,
   visitBilled = false,
+  collectBalance = null,
   billedMoney = null,
   billedStillToCollectCents = null,
+  billedPaymentStatus = null,
   billedEntries,
   billedCurrency = null,
   onSettlementRecorded,
@@ -188,13 +195,17 @@ export function SessionPaymentPrepareCard({
   settledAmountCents?: number | null;
   settledQuotedCents?: number | null;
   settledSubtotalCents?: number | null;
+  settledFeeTax?: RecordedTax | null;
+  settledOtherCurrency?: boolean;
   settlementQuotedAmountCents?: number | null;
   saleTax?: AppointmentSaleTax | null;
   canRecordSettlement?: boolean;
   canFinishAndWaive?: boolean;
   visitBilled?: boolean;
+  collectBalance?: ReactNode;
   billedMoney?: VisitMoneySummary | null;
   billedStillToCollectCents?: number | null;
+  billedPaymentStatus?: VisitPaymentStatus | null;
   billedEntries?: ReadonlyArray<HistoryLine>;
   billedCurrency?: PaymentCurrency | null;
   onSettlementRecorded?: () => void | Promise<void>;
@@ -401,7 +412,7 @@ export function SessionPaymentPrepareCard({
         </p>
       </header>
 
-      {visitBilled && billedMoney && <VisitMoneyBlock summary={billedMoney} currency={billedCurrency} stillToCollectCents={billedStillToCollectCents} entries={billedEntries} />}
+      {visitBilled && billedMoney && <VisitMoneyBlock summary={billedMoney} currency={billedCurrency} stillToCollectCents={billedStillToCollectCents} status={billedPaymentStatus} entries={billedEntries} />}
       {!(visitBilled && billedMoney && activeAttempt?.status === "succeeded") && (<>
       {activeAttempt && (
         <AttemptStatusPanel
@@ -445,7 +456,7 @@ export function SessionPaymentPrepareCard({
         <AppointmentSettlementControls
           feeDraft={feeDraft}
           onFeeChange={changeFee}
-          initialMethod={offerFinishWaiver ? undefined : initialMethod ?? (isOwner && needsSavedCard ? "paid_e_transfer" : undefined)}
+          initialMethod={offerFinishWaiver ? undefined : initialMethod}
           finishVisit={offerFinishWaiver}
           onWaiverSelected={onWaiverSelected}
           currency={eligibility.jurisdiction?.currency ?? null}
@@ -460,12 +471,15 @@ export function SessionPaymentPrepareCard({
           settledAmountCents={settledAmountCents}
           settledQuotedCents={settledQuotedCents}
           settledSubtotalCents={settledSubtotalCents}
+          settledFeeTax={settledFeeTax}
+          settledOtherCurrency={settledOtherCurrency}
           saleTax={saleTax}
           defaultAmountCents={
             presentation.prepareFormAmount?.amountCents ??
             settlementQuotedAmountCents
           }
           onRecorded={onSettlementRecorded}
+          collectBalance={collectBalance}
         />
       )}
 
@@ -682,8 +696,6 @@ function AttemptStatusPanel({
   }
 }
 
-// Constraint: Confirm ignores clicks briefly after it appears, so a double click cannot charge.
-const CONFIRM_ARMING_DELAY_MS = 500;
 const LOST_ANSWER = "The connection dropped before Stripe's answer reached this page.";
 
 function ReadyPanel({
@@ -716,19 +728,12 @@ function ReadyPanel({
   const [changePending, startChangeTransition] = useTransition();
   const [changeError, setChangeError] = useState<string | null>(null);
   const [confirmExecute, setConfirmExecute] = useState(false);
-  const [confirmArmed, setConfirmArmed] = useState(false);
   const confirmLabelId = useId();
   const runChargeRef = useRef<HTMLButtonElement>(null);
   const cancelConfirmRef = useRef<HTMLButtonElement>(null);
   const returnFocusToRun = useRef(false);
   useEffect(() => {
-    if (!confirmExecute) {
-      setConfirmArmed(false);
-      return;
-    }
-    cancelConfirmRef.current?.focus();
-    const timer = window.setTimeout(() => setConfirmArmed(true), CONFIRM_ARMING_DELAY_MS);
-    return () => window.clearTimeout(timer);
+    if (confirmExecute) cancelConfirmRef.current?.focus();
   }, [confirmExecute]);
   const [executePending, startExecuteTransition] = useTransition();
   const [executeError, setExecuteError] = useState<string | null>(null);
@@ -902,13 +907,13 @@ function ReadyPanel({
                   Cancel
                 </button>
               )}
-              <button
-                type="button"
+              <GuardedButton
                 data-testid="ready-confirm-charge"
-                aria-disabled={!confirmArmed}
-                disabled={executePending || attempt.currency === null}
+                disabled={attempt.currency === null}
+                busy={executePending}
+                busyWords="Running charge..."
+                words={`Confirm card charge · ${charging}`}
                 onClick={() => {
-                  if (!confirmArmed) return;
                   setExecuteError(null);
                   setExecuteBlockingReasons([]);
                   setChangeError(null);
@@ -945,12 +950,8 @@ function ReadyPanel({
                     setConfirmExecute(false);
                   });
                 }}
-                className="rounded-md bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              >
-                {executePending
-                  ? "Running charge..."
-                  : `Confirm card charge · ${charging}`}
-              </button>
+                className="rounded-md bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+              />
             </div>
           </div>
         )}
@@ -1349,9 +1350,11 @@ function RefundSubPanel({
               </button>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={pending || attempt.currency === null}
+                <GuardedButton
+                  disabled={attempt.currency === null}
+                  busy={pending}
+                  busyWords="Refunding charge..."
+                  words={`Confirm: refund charge (${refundAmountFormatted})`}
                   onClick={() => {
                     setError(null);
                     const fd = new FormData();
@@ -1383,11 +1386,7 @@ function RefundSubPanel({
                     });
                   }}
                   className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
-                >
-                  {pending
-                    ? "Refunding charge..."
-                    : `Confirm: refund charge (${refundAmountFormatted})`}
-                </button>
+                />
                 <button
                   type="button"
                   disabled={pending}
@@ -1571,6 +1570,8 @@ function PrepareForm({
   useEffect(() => {
     if (focusAmountOnMount) amountInputRef.current?.focus();
   }, [focusAmountOnMount]);
+  const submitWords = confirmWaiver ? "Record waiver" : "Review card charge";
+  const press = usePressGuard(submitWords, pending);
   const parsed = parseCadAmountToCents(
     finalAmount,
     SESSION_PAYMENT_AMOUNT_CEILING_CENTS,
@@ -1671,7 +1672,7 @@ function PrepareForm({
           data-testid="final-charge-input"
           aria-label={`${feeLabel} in ${currencyName(eligibility.jurisdiction.currency)}`}
           value={finalAmount}
-          onChange={(e) => onAmountChange(e.target.value)}
+          onChange={(e) => { press.changedByPerson(); onAmountChange(e.target.value); }}
           inputMode="decimal"
           autoComplete="off"
           maxLength={16}
@@ -1781,10 +1782,13 @@ function PrepareForm({
       <button
         type="submit"
         disabled={pending}
-        className="inline-flex min-h-[44px] items-center justify-center self-start rounded-md bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
+        {...(confirmWaiver ? press.buttonProps : undefined)}
+        onClick={(e) => { if (confirmWaiver && !press.accepts()) e.preventDefault(); }}
+        className="inline-flex min-h-[44px] items-center justify-center self-start rounded-md bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 dark:bg-white dark:text-neutral-900"
       >
-        {pending ? (confirmWaiver ? "Recording..." : "Preparing...") : confirmWaiver ? "Record waiver" : "Review card charge"}
+        {pending ? (confirmWaiver ? "Recording..." : "Preparing...") : submitWords}
       </button>
+      {confirmWaiver && <span role="status" className="sr-only">{press.announcement}</span>}
     </form>
   );
 }

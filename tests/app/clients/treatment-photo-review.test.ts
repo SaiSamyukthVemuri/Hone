@@ -119,7 +119,7 @@ it("keeps the original opener focused when a pending preview note reaches the ga
   });
   act(() => dialog.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(saveDetails).toHaveBeenCalledWith({ clientId: "client-a", imageId: galleryPhoto.id,
-    details: { ...galleryPhoto.details, note: value } });
+    details: { ...galleryPhoto.details, note: value }, started: expect.objectContaining({ title: galleryPhoto.details.title }) });
   act(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
   expect(host.querySelector('[role="dialog"]')).toBeNull();
   expect(document.activeElement).toBe(opener);

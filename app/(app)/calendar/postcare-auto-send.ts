@@ -139,7 +139,7 @@ export async function autoSendPostcareOnComplete(
     }
     const claimToken = claim.claimed_at;
 
-    const current = await loadAftercareOverrides(admin, appointmentId, studioId);
+    const current = loaded.available ? await loadAftercareOverrides(admin, appointmentId, studioId) : loaded;
     const settled = current.ok
       ? resolveVisitAftercare(
           {

@@ -1,12 +1,13 @@
 "use client";
 
 import { useRef, useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
+import { actionFailureMessage } from "@/lib/actions/action-result";
 import { cx, FOCUS_RING, LEAF_CONTROL_PRESS } from "@/components/ui/control-base";
 import { Button } from "@/components/ui/button";
-import { updateTreatmentImageDetailsAction } from "./actions";
+import { updateTreatmentImageDetailsAction, type ImageDetailsResult } from "./actions";
 import { PhotoDetailsFields } from "./PhotoDetailsFields";
-import { PHOTO_TYPES, type HistoricalPhotoDetails, type PhotoDetails } from "./photo-details";
+import { PHOTO_TYPES, photoDetailsSummary, photoEditStart, type HistoricalPhotoDetails, type PhotoDetails } from "./photo-details";
 
 type EditorProps = {
   clientId: string;
@@ -57,20 +58,34 @@ export function PhotoCardEdit({ label, ...props }: EditorProps & { label: string
 
 export function PhotoDetailsEditor({ clientId, imageId, details, history, onDone }: EditorProps & { onDone?: () => void }) {
   const router = useRouter();
-  const [draft, setDraft] = useState<PhotoDetails | null>(() => onDone ? history?.annotation ?? details : null);
+  const stored = photoEditStart({ details, history });
+  const [draft, setDraft] = useState<PhotoDetails | null>(() => onDone ? stored : null);
+  const [started, setStarted] = useState<PhotoDetails>(stored);
+  const [latest, setLatest] = useState<{ details: PhotoDetails; loaded: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+
+  function startEdit() {
+    setStarted(stored);
+    setLatest(null);
+    setDraft(stored);
+  }
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft || pending) return;
     setError(null);
     startTransition(async () => {
-      const result = await updateTreatmentImageDetailsAction({ imageId, clientId, details: draft });
+      const result = await updateTreatmentImageDetailsAction({ imageId, clientId, details: draft, started }).catch((error: unknown): ImageDetailsResult => {
+        unstable_rethrow(error);
+        return { ok: false, error: actionFailureMessage(error, "The details did not save. Your text is still here. Check your connection and that you are signed in, then try again.") };
+      });
       if (!result.ok) {
         setError(result.error);
+        if ("code" in result) setLatest({ details: result.latest, loaded: false });
         return;
       }
+      setLatest(null);
       setDraft(null);
       router.refresh();
       onDone?.();
@@ -98,12 +113,21 @@ export function PhotoDetailsEditor({ clientId, imageId, details, history, onDone
             <PhotoDetailsFields value={draft} onChange={setDraft} />
           </fieldset>
           {error && <p role="alert" className="text-sm text-fg-muted">{error}</p>}
+          {latest && !latest.loaded && (
+            <Button type="button" variant="secondary" size="sm" onClick={() => { setStarted(latest.details); setLatest({ ...latest, loaded: true }); }}>Load latest</Button>
+          )}
+          {latest?.loaded && (
+            <div role="status" className="rounded-md border border-line bg-surface-sunken px-3 py-2 text-sm">
+              <p className="text-fg-muted">Latest saved details. Saving now replaces them with yours above.</p>
+              <p className="mt-1 whitespace-pre-wrap break-words">{photoDetailsSummary(latest.details) || "(empty)"}</p>
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="primary" pending={pending} busyLabel="Saving…">Save details</Button>
-            <Button type="button" variant="secondary" disabled={pending} onClick={() => { setDraft(null); setError(null); onDone?.(); }}>Cancel</Button>
+            <Button type="button" variant="secondary" disabled={pending} onClick={() => { setDraft(null); setLatest(null); setError(null); onDone?.(); }}>Cancel</Button>
           </div>
         </form>
-      ) : <Button className="self-start" variant="quiet" onClick={() => setDraft(history?.annotation ?? details)}>{editLabel}</Button>}
+      ) : <Button className="self-start" variant="quiet" onClick={startEdit}>{editLabel}</Button>}
     </div>
   );
 }

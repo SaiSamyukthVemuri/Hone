@@ -25,11 +25,11 @@ async function row(studioId: string, template: string, dedupe: string) {
 }
 
 describe("0514 claim_client_email_send / record_client_email_result", () => {
-  it("claims once; a second claim of the same key while in flight or after a send is a duplicate", async () => {
+  it("claims once; a second claim is told it is in flight, and after a send that it is a duplicate", async () => {
     const s = await seedStudio("ces-once");
     const key = `card_declined:${randomUUID()}`;
     expect(await claim(s.studioId, "card_declined", key)).toBe("claimed");
-    expect(await claim(s.studioId, "card_declined", key)).toBe("duplicate");
+    expect(await claim(s.studioId, "card_declined", key)).toBe("in_flight");
     expect(await record(s.studioId, "card_declined", key, true)).toBe(true);
     expect(await claim(s.studioId, "card_declined", key)).toBe("duplicate");
     expect(await row(s.studioId, "card_declined", key)).toMatchObject({ status: "sent", attempts: 1 });
@@ -40,6 +40,7 @@ describe("0514 claim_client_email_send / record_client_email_result", () => {
     const key = `card_declined:${randomUUID()}`;
     const results = await Promise.all(Array.from({ length: 6 }, () => claim(s.studioId, "card_declined", key)));
     expect(results.filter((r) => r === "claimed")).toHaveLength(1);
+    expect(results.filter((r) => r === "in_flight")).toHaveLength(5);
   });
 
   it("a failed send may be retried, at most three attempts in all", async () => {
@@ -80,6 +81,36 @@ describe("0514 claim_client_email_send / record_client_email_result", () => {
     const first = `card_declined:${randomUUID()}`;
     expect(await claim(s.studioId, "card_declined", first, card, WEEK)).toBe("claimed");
     expect(await record(s.studioId, "card_declined", first, false)).toBe(true);
+    expect(await claim(s.studioId, "card_declined", `card_declined:${randomUUID()}`, card, WEEK)).toBe("claimed");
+  });
+
+  it("never retries once the provider may have forgotten the first try, whether it failed or was never recorded", async () => {
+    const s = await seedStudio("ces-window");
+    for (const outcome of ["failed", "unrecorded"]) {
+      const key = `card_declined:${randomUUID()}`;
+      expect(await claim(s.studioId, "card_declined", key)).toBe("claimed");
+      if (outcome === "failed") await record(s.studioId, "card_declined", key, false);
+      const age = (hours: number) => adminQuery(
+        `update public.client_email_sends set first_claimed_at = now() - make_interval(hours => $3), claimed_at = now() - make_interval(hours => $3) where studio_id=$1 and dedupe_key=$2`,
+        [s.studioId, key, hours],
+      );
+      await age(22);
+      expect(await claim(s.studioId, "card_declined", key)).toBe("claimed");
+      expect((await adminQuery(`select first_claimed_at < now() - interval '21 hours' as kept from public.client_email_sends where dedupe_key=$1`, [key])).rows[0].kept).toBe(true);
+      await age(23);
+      expect(await claim(s.studioId, "card_declined", key)).toBe("duplicate");
+      expect(await row(s.studioId, "card_declined", key)).toMatchObject({ attempts: 2, sent_at: null });
+    }
+  });
+
+  it("a send whose result was never recorded still suppresses the next email about the card", async () => {
+    const s = await seedStudio("ces-unrecorded-suppress");
+    const card = `card:pm_${randomUUID()}`;
+    const first = `card_declined:${randomUUID()}`;
+    expect(await claim(s.studioId, "card_declined", first, card, WEEK)).toBe("claimed");
+    await adminQuery(`update public.client_email_sends set claimed_at = now() - interval '2 days' where studio_id=$1 and dedupe_key=$2`, [s.studioId, first]);
+    expect(await claim(s.studioId, "card_declined", `card_declined:${randomUUID()}`, card, WEEK)).toBe("suppressed");
+    await adminQuery(`update public.client_email_sends set claimed_at = now() - interval '8 days' where studio_id=$1 and dedupe_key=$2`, [s.studioId, first]);
     expect(await claim(s.studioId, "card_declined", `card_declined:${randomUUID()}`, card, WEEK)).toBe("claimed");
   });
 

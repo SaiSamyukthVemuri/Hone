@@ -340,14 +340,14 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
     }) => {
       const s = await seed("ceiling");
       await adminQuery(
-        `update public.services set price_cents = 500000 where studio_id = $1 and name = $2`,
+        `update public.services set price_cents = 100000000 where studio_id = $1 and name = $2`,
         [s.studioId, "AUTH ceiling"],
       );
       await loginAsOwner(page, s);
       const region = await openSession(page, s);
       await region.getByRole("button", { name: /review card charge/i }).click();
       // Blocked with the ceiling error; nothing prepared, and NOT reduced.
-      await expect(region.getByText(/above the supported session-payment limit/i).first()).toBeVisible({
+      await expect(region.getByText(/above \$999,999\.99, the most Stripe takes in one card payment/i).first()).toBeVisible({
         timeout: 20_000,
       });
       expect(await attempts(s.sessionId)).toHaveLength(0);

@@ -8,6 +8,7 @@ import { bookingClient, deskText, instant, validDeskId, type DeskBookingClient, 
 import { requireReceptionistWithStudio } from "@/lib/desk/guard";
 import { isUsableTimeZone } from "@/lib/desk/time";
 import { createClient } from "@/lib/supabase/server";
+import { checkDeskSameDay, SAME_DAY_FALLBACK_ERROR } from "@/lib/booking/same-day";
 
 const studioChanged = { ok: false, error: "Your selected studio changed. Reload the desk before continuing." } as const;
 const staleOpening = { ok: false, error: "That opening is no longer available. Search for another time." } as const;
@@ -114,7 +115,7 @@ const refusalMessages: Record<string, string> = {
 };
 
 export async function bookDeskOpeningAction(input: {
-  studioId: string; clientId: string; serviceId: string; practitionerId: string; start: string; end: string;
+  studioId: string; clientId: string; serviceId: string; practitionerId: string; start: string; end: string; sameDayAck?: string | null;
 }): Promise<DeskResult<object>> {
   const identity = await requireReceptionistWithStudio();
   const { studioId } = identity;
@@ -128,6 +129,11 @@ export async function bookDeskOpeningAction(input: {
     return { ok: false, error: "Could not verify an authorized card. Ask the client to check their card in the portal before booking." };
   }
   const db = await createClient();
+  const sameDay = await checkDeskSameDay(db, {
+    studioId, clientId: input.clientId, startsAt: input.start, endsAt: input.end,
+    ack: typeof input.sameDayAck === "string" ? input.sameDayAck : null,
+  });
+  if (sameDay.kind === "warn") return { ok: false, error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
   try {
     const command = db.rpc("receptionist_book_opening", {
       p_studio_id: studioId, p_client_id: input.clientId, p_service_id: input.serviceId, p_practitioner_id: input.practitionerId,

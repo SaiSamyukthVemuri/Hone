@@ -1,8 +1,10 @@
 import { escapeHtml } from "@/lib/email/escape-html";
 import { clientPreheader, preheaderBlock, withTextPreheader } from "@/lib/email/preheader";
+import { AA_TEXT, contrastRatio } from "./contrast";
 import { parseCareText } from "./care-text";
 import { BODY_FONT, type Theme } from "./designs";
 import { cancellationDeadline, clockTime, deadlineLabel, durationLabel, longDate, noticePeriodLabel, resolveField, timeZoneLabel } from "./fields";
+import { MANAGE_LABEL } from "./registry";
 import type { ActionKey, ButtonAction, EmailData, Inline, NoticeKey, RenderedEmail, RichText, Section, TemplateContent } from "./types";
 
 export class EmailRenderError extends Error {}
@@ -135,7 +137,7 @@ function row(html: string, pad = "0 0 6px 0"): string {
 
 function button(ctx: Ctx, href: string, label: string): string {
   const t = ctx.theme;
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px 0;"><tr><td align="center" style="border-radius:${t.radius}; background:${t.button};"><a href="${escapeHtml(href)}" style="display:block; padding:14px 18px; font-family:${BODY_FONT}; font-size:16px; font-weight:700; line-height:1.2; color:${t.onButton}; text-decoration:none; text-align:center; border-radius:${t.radius};">${escapeHtml(label)} &rarr;</a></td></tr></table>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px 0;"><tr><td class="hone-button" align="center" style="border-radius:${t.radius}; background:${t.button};"><a href="${escapeHtml(href)}" style="display:block; padding:14px 18px; font-family:${BODY_FONT}; font-size:16px; font-weight:700; line-height:1.2; color:${t.onButton}; text-decoration:none; text-align:center; border-radius:${t.radius};">${escapeHtml(label)} &rarr;</a></td></tr></table>`;
 }
 
 function consentFormsList(ctx: Ctx, forms: ReadonlyArray<{ title: string; updated: boolean }>): Out {
@@ -151,7 +153,7 @@ function consentFormsList(ctx: Ctx, forms: ReadonlyArray<{ title: string; update
 
 function secondaryButton(ctx: Ctx, href: string, label: string): string {
   const t = ctx.theme;
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px 0;"><tr><td align="center" style="border-radius:${t.radius}; border:2px solid ${t.ink}; background:#FFFFFF;"><a href="${escapeHtml(href)}" style="display:block; padding:12px 18px; font-family:${BODY_FONT}; font-size:16px; font-weight:700; line-height:1.2; color:${t.ink}; text-decoration:none; text-align:center; border-radius:${t.radius};">${escapeHtml(label)}</a></td></tr></table>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px 0;"><tr><td class="hone-light" align="center" style="border-radius:${t.radius}; border:2px solid ${t.ink}; background:#FFFFFF;"><a href="${escapeHtml(href)}" style="display:block; padding:12px 18px; font-family:${BODY_FONT}; font-size:16px; font-weight:700; line-height:1.2; color:${t.ink}; text-decoration:none; text-align:center; border-radius:${t.radius};">${escapeHtml(label)}</a></td></tr></table>`;
 }
 
 function link(ctx: Ctx, href: string, label: string, arrow = false): string {
@@ -161,6 +163,9 @@ function link(ctx: Ctx, href: string, label: string, arrow = false): string {
 function asset(ctx: Ctx, name: string): string | null {
   return ctx.assetOrigin ? `${ctx.assetOrigin}/email/${name}` : null;
 }
+
+// Constraint: the built-in confirmation and reminder colour, kept on light headers for parity.
+const TREATMENT_TIME_MUTED = "#6B6B6B";
 
 function hero(s: Extract<Section, { kind: "hero" }>, ctx: Ctx): Out {
   const t = ctx.theme;
@@ -184,13 +189,19 @@ function hero(s: Extract<Section, { kind: "hero" }>, ctx: Ctx): Out {
       lines.push(`<p style="margin:6px 0 0 0; font-family:${BODY_FONT}; font-size:16px; line-height:1.5; color:${t.heroText};">${who.map(escapeHtml).join(" &middot; ")}</p>`);
       textLines.push(who.join(" · "));
     }
+    const treatment = ctx.data.treatmentTimeLine?.trim();
+    if (treatment) {
+      const muted = t.heroStyle === "simple" || t.heroStyle === "soft" ? TREATMENT_TIME_MUTED : t.heroText;
+      lines.push(`<p style="margin:14px 0 0 0; font-size:16px; line-height:1.5; font-family:Georgia, serif; font-style:italic; color:${muted};">${escapeHtml(treatment)}</p>`);
+      textLines.push(`\n${treatment}`);
+    }
   }
   const leaves = t.heroStyle === "leaves" ? asset(ctx, "botanical-leaves.png") : null;
   const art = leaves ? `<td class="hone-art" width="150" valign="top" align="right" style="width:150px; padding:0;"><img src="${escapeHtml(leaves)}" width="150" alt="" style="display:block; width:150px; height:auto; border:0;" /></td>` : "";
   const inner = `${tag ? `<p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:11px; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:${t.heroText};">${tag.html}</p>` : ""}${heading ? `<h1 style="margin:10px 0 20px 0; font-family:${t.headingFont}; font-size:32px; font-weight:400; line-height:1.15; letter-spacing:-0.5px; color:${t.heroText};">${heading.html}</h1>` : ""}${lines.join("")}`;
   const align = t.heroStyle === "simple" ? "center" : "left";
   return {
-    html: `<tr><td class="hone-hero" style="background:${t.heroBackground}; padding:0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="hone-pad" align="${align}" style="padding:30px 40px; text-align:${align};">${inner}</td>${art}</tr></table></td></tr>`,
+    html: `<tr><td class="hone-hero${contrastRatio(DARK.text, t.heroBackground) < AA_TEXT ? " hone-light" : ""}" style="background:${t.heroBackground}; padding:0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="hone-pad" align="${align}" style="padding:30px 40px; text-align:${align};">${inner}</td>${art}</tr></table></td></tr>`,
     text: [tag?.text.toUpperCase(), heading?.text, ...textLines].filter(Boolean).join("\n"),
   };
 }
@@ -232,6 +243,18 @@ function careOut(source: string | null | undefined, ctx: Ctx): Out {
   return join(parts);
 }
 
+function returningClientNotice(ctx: Ctx): Out {
+  const url = actionHref(ctx.data, "openPortal");
+  if (!ctx.data.returningClient || !url) return EMPTY;
+  const ask = `Already a client of ${ctx.data.studio.name}?`;
+  const signIn = "Sign in to your client portal";
+  const result = "with this email and this visit moves to your account";
+  return block(ctx, null, {
+    html: P(ctx, `${escapeHtml(ask)} ${link(ctx, url, signIn)} ${result}.`),
+    text: `${ask} ${signIn} ${result}:\n${url}`,
+  });
+}
+
 const REVIEW_PROMPT = "If you had a good experience, reviews help small businesses.";
 
 function section(s: Section, ctx: Ctx): Out {
@@ -241,14 +264,15 @@ function section(s: Section, ctx: Ctx): Out {
     case "hero":
       return EMPTY;
     case "primaryAction": {
-      const label = plainInlines(s.label, data) ?? "Manage appointment";
+      const label = plainInlines(s.label, data) ?? MANAGE_LABEL;
       const manage = actionHref(data, "manage");
       if (manage) return { html: row(button(ctx, manage, label)), text: `${label}: ${manage}` };
       const re = actionHref(data, "reschedule");
       const cancel = actionHref(data, "cancel");
       if (re || cancel) {
-        const html = row([re ? button(ctx, re, "Reschedule") : "", cancel ? `<p style="margin:10px 0 0 0; text-align:center; font-family:${BODY_FONT}; font-size:15px;">${link(ctx, cancel, "Cancel appointment")}</p>` : ""].join(""));
-        return { html, text: [re ? `Reschedule: ${re}` : "", cancel ? `Cancel: ${cancel}` : ""].filter(Boolean).join("\n") };
+        const reLabel = label === MANAGE_LABEL ? "Reschedule" : label;
+        const html = row([re ? button(ctx, re, reLabel) : "", cancel ? `<p style="margin:10px 0 0 0; text-align:center; font-family:${BODY_FONT}; font-size:15px;">${link(ctx, cancel, "Cancel appointment")}</p>` : ""].join(""));
+        return { html, text: [re ? `${reLabel}: ${re}` : "", cancel ? `Cancel: ${cancel}` : ""].filter(Boolean).join("\n") };
       }
       const line = `To change or cancel this appointment, please contact ${data.studio.name} directly.`;
       return { html: row(P(ctx, escapeHtml(line))), text: line };
@@ -316,6 +340,7 @@ function section(s: Section, ctx: Ctx): Out {
     case "portal": {
       const url = actionHref(data, "openPortal");
       if (!url) return EMPTY;
+      if (data.returningClient) return returningClientNotice(ctx);
       const label = plainInlines(s.label, data) ?? "Open your client portal";
       const body = rich(s.body, ctx);
       return block(ctx, null, { html: `${body.html}${P(ctx, link(ctx, url, label))}`, text: `${body.text}\n${label}: ${url}` });
@@ -333,7 +358,9 @@ function section(s: Section, ctx: Ctx): Out {
         : by === "studio"
           ? `${data.studio.name} cancelled this appointment. If you have questions, please contact ${data.studio.name}.`
           : "This appointment is cancelled.";
-      return { html: row(P(ctx, escapeHtml(line))), text: line };
+      const reason = data.change?.reason?.trim();
+      if (!reason) return { html: row(P(ctx, escapeHtml(line))), text: line };
+      return { html: row(`${P(ctx, escapeHtml(line))}${P(ctx, escapeHtml(`Reason: ${reason}`))}`), text: `${line}\n\nReason: ${reason}` };
     }
     case "bookAgain": {
       const url = actionHref(data, "bookAgain");
@@ -432,13 +459,28 @@ function footer(ctx: Ctx, showContact: boolean): Out {
   };
 }
 
+const DARK = { page: "#121513", surface: "#1C201E", text: "#E8ECEA", muted: "#B4BBB7", link: "#CFE3DA" } as const;
+
+function darkRules(t: Theme): string {
+  const rules = (bg: string, fg: string) => [
+    `${bg}.hone-page { background: ${DARK.page} !important; }`,
+    `${bg}.hone-card, ${bg}.hone-header, ${bg}.hone-footer, ${bg}.hone-light { background: ${DARK.surface} !important; }`,
+    `${bg}.hone-button { background: ${t.button} !important; }`,
+    `${bg}.hone-light { border-color: ${DARK.link} !important; }`,
+    `${["p", "h3", "li"].map((x) => `${fg}.hone-card ${x}`).join(", ")}, ${fg}.hone-main h1, ${fg}.hone-light h1, ${fg}.hone-header span, ${fg}.hone-header div, ${fg}.hone-footer { color: ${DARK.text} !important; }`,
+    `${fg}.hone-footer span { color: ${DARK.muted} !important; }`,
+    `${fg}.hone-card a { color: ${DARK.link} !important; }`,
+    `${fg}.hone-card .hone-button a { color: ${t.onButton} !important; }`,
+  ].join(" ");
+  return `@media (prefers-color-scheme: dark) { ${rules("", "")} }\n${rules("[data-ogsb] ", "[data-ogsc] ")}`;
+}
+
 function documentHtml({ theme, subject, studioName, testBanner, rows }: { theme: Theme; subject: string; studioName: string; testBanner: string; rows: string }): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="color-scheme" content="light dark" /><meta name="supported-color-schemes" content="light dark" /><title>${escapeHtml(subject)}</title>
 <style>
 @media (max-width: 620px) { .hone-pad { padding-left: 22px !important; padding-right: 22px !important; } .hone-main { padding: 20px 22px !important; } .hone-outer { padding: 0 !important; } .hone-art { display: none !important; } h1 { font-size: 28px !important; } }
-@media (prefers-color-scheme: dark) { .hone-page { background: #121513 !important; } .hone-card, .hone-header, .hone-footer { background: #1C201E !important; } .hone-card p, .hone-card h3, .hone-card li, .hone-main h1, .hone-header span, .hone-header div, .hone-footer { color: #E8ECEA !important; } .hone-card a { color: #CFE3DA !important; } }
-[data-ogsb] .hone-page { background: #121513 !important; } [data-ogsb] .hone-card, [data-ogsb] .hone-header, [data-ogsb] .hone-footer { background: #1C201E !important; } [data-ogsc] .hone-card p, [data-ogsc] .hone-card h3, [data-ogsc] .hone-card li, [data-ogsc] .hone-main h1, [data-ogsc] .hone-header span, [data-ogsc] .hone-header div, [data-ogsc] .hone-footer { color: #E8ECEA !important; } [data-ogsc] .hone-card a { color: #CFE3DA !important; }
+${darkRules(theme)}
 </style></head>
 <body class="hone-page" style="margin:0; padding:0; background:${theme.page};">
 ${preheaderBlock(clientPreheader(studioName))}
@@ -495,7 +537,12 @@ export function renderEmail({ content, theme, data, now = new Date(), assetOrigi
   const visible = content.sections.filter((s) => !s.hidden);
   const heroSection = visible.find((s): s is Extract<Section, { kind: "hero" }> => s.kind === "hero");
   const top = heroSection ? hero(heroSection, ctx) : EMPTY;
-  const body = join(visible.map((s) => section(s, ctx)));
+  const parts = visible.map((s) => section(s, ctx));
+  if (!visible.some((s) => s.kind === "portal")) {
+    const closing = visible.findIndex((s) => s.kind === "closing");
+    parts.splice(closing < 0 ? parts.length : closing, 0, returningClientNotice(ctx));
+  }
+  const body = join(parts);
   if (!top.html && !body.html) throw new EmailRenderError("empty_body");
   const head = header(ctx);
   const foot = footer(ctx, content.footer.contact);

@@ -72,6 +72,13 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
+  // The bulk rows go first and with triggers off, as they were inserted: nothing refers to them, and removing 25,000 clients one by one through
+  // the studio's cascade reads the whole clients table twice for each (0495's two references have no index that serves them).
+  await adminTx(async (q) => {
+    await q(`set local session_replication_role = replica`);
+    await q(`delete from public.appointments where studio_id = $1 and starts_at >= '2026-05-01' and buffer_minutes_snapshot = 0 and duration_minutes = 5`, [b.studioId]);
+    await q(`delete from public.clients where studio_id = $1 and name like 'Bulk %'`, [b.studioId]);
+  });
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
   await closePool();
 }, 300_000);
@@ -114,14 +121,14 @@ describe("the Clients tab and finder reads through the real REST layer", () => {
     expect(r).toMatchObject({ access: "granted", ok: true });
     if (!(r.access === "granted" && r.ok)) return;
     const row = r.directory.rows.find((x) => x.clientId === a.clientId);
-    expect(row).toMatchObject({ visitCount: BULK, paidCents: 0, awaitingCount: BULK });
+    expect(row).toMatchObject({ visitCount: BULK, netCollectedCents: 0, awaitingCount: BULK });
     expect(r.directory.reconciliation.reconciled).toBe(true);
     expect(r.directory.rows.every((x) => x.clientId !== b.clientId)).toBe(true); // another studio's client never appears
   });
   it("the current month holds the recorded cash and reconciles to the studio total", async () => {
     const r = await loadStatementDirectory({ role: "owner" }, studioA(), "cad", currentMonth, NOW, restAs(a.practitionerUserId));
     if (!(r.access === "granted" && r.ok)) throw new Error("expected ok");
-    expect(r.directory.rows.find((x) => x.clientId === a.clientId)).toMatchObject({ paidCents: 4500 });
+    expect(r.directory.rows.find((x) => x.clientId === a.clientId)).toMatchObject({ netCollectedCents: 4500 });
     expect(r.directory.reconciliation).toMatchObject({ clientsSpendCents: 4500, studioCollectedCents: 4500, reconciled: true });
   });
   it("the month window is the studio's local month: an appointment just outside it is not read", async () => {

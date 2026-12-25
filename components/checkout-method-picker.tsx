@@ -8,6 +8,8 @@ import { PRACTITIONER_METHODS, SETTLEMENT_ACTION_LABEL, type SettlementMethod } 
 
 export type CheckoutMethod = "stripe" | SettlementMethod;
 
+export const CHOOSE_METHOD_FIRST = "Choose a payment method first.";
+
 export function CheckoutMethodPicker({
   method, onSelect, isOwner, disabled = false, showStripe = true, stripeUnavailable, waiverOnly = false, savedCard = null, omit = [],
 }: {

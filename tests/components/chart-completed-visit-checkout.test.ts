@@ -26,13 +26,14 @@ vi.mock("next/dynamic", async () => {
   return { default: () => mod.QuickCheckoutModal };
 });
 
+import { pressGuardRest } from "./helpers/press-guard";
 import { ChartingViewContext } from "@/components/charting-view-context";
 import { ChartCheckout, ChartCheckoutButton } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const HST = { kind: "taxed", label: "hst", rateMilliPct: 13000 } as const;
-type Settled = { settledMethod: string | null; settledId: string | null; settledAmountCents: number | null; settledSubtotalCents: number | null };
+type Settled = { settledMethod: string | null; settledId: string | null; settledAmountCents: number | null; settledSubtotalCents: number | null; settledFeeTax?: unknown };
 const UNSETTLED: Settled = { settledMethod: null, settledId: null, settledAmountCents: null, settledSubtotalCents: null };
 const OWES: Settled = { settledMethod: "still_owes", settledId: "st-1", settledAmountCents: 5650, settledSubtotalCents: 5000 };
 
@@ -77,6 +78,7 @@ async function openFromChart(ctx: unknown) {
     h(ChartCheckout, { entry: { kind: "checkout", appointmentId: "appt" }, children: h(ChartCheckoutButton) }))));
   await click(button("Checkout"));
   await settle();
+  await pressGuardRest();
 }
 
 describe("Checkout from the chart on a completed visit opens the one Checkout dialog", () => {
@@ -98,8 +100,9 @@ describe("Checkout from the chart on a completed visit opens the one Checkout di
   });
 
   it("collects a recorded Still owes balance as the taxed amount owed, keeping the original record", async () => {
-    await openFromChart(context(5000, OWES));
+    await openFromChart(context(5000, { ...OWES, settledFeeTax: { subtotalCents: 5000, taxCents: 650, lines: [{ label: "HST", taxCents: 650 }] } }));
     expect(dialog()?.textContent).toContain("$56.50 CAD");
+    expect(dialog()?.querySelector('[data-testid="checkout-owed-tax"]')?.textContent).toBe("Service $50.00 + HST $6.50");
     expect(button("Still owes")).toBeUndefined();
     expect(button("Waive fee")).toBeUndefined();
     for (const gone of ["Card total", "Record payment received"]) expect(host.textContent).not.toContain(gone);

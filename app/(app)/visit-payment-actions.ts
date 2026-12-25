@@ -4,7 +4,9 @@ import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { inferStripeLivemode } from "@/lib/stripe/server";
+import { CARD_PAYMENT_MINIMUM_CENTS } from "@/lib/billing/session-payment-types";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
+import { freezeReceiptOnceRecorded } from "@/lib/billing/freeze-receipt";
 import { callCommand, loadVisitLedger, readRefundRow, readSplitPaymentsSwitch, splitPaymentsEnabled } from "@/lib/billing/visit-payments";
 import {
   commandNote, parseDollarsToCents, visitBalance, type CommandNote, type ExternalMethod, type VisitBalance, type VisitLedger,
@@ -47,12 +49,20 @@ export async function getSplitStateAction(appointmentId: string): Promise<{ enab
   return { enabled, state };
 }
 
+// Constraint: a payment sends the balance its screen showed, so an outdated second device takes nothing.
+function shownBalance(payingCents: number, formData: FormData): { cents: number | null } | { refused: string } {
+  const seen = str(formData.get("balance_cents"));
+  if (seen === "") return { cents: null };
+  if (!/^\d{1,8}$/.test(seen)) return { refused: "invalid_input" };
+  return payingCents > Number(seen) ? { refused: "exceeds_balance" } : { cents: Number(seen) };
+}
+
 export async function startSplitBillAction(formData: FormData): Promise<SplitActionResult> {
   const who = await owner();
   if (!who) return refuse("not_owner");
   const appointmentId = str(formData.get("appointment_id"));
   if (!UUID.test(appointmentId)) return refuse("invalid_input");
-  const seen = /^\d{1,7}$/.test(str(formData.get("reference_fee_cents"))) ? Number(str(formData.get("reference_fee_cents"))) : 0;
+  const seen = /^\d{1,8}$/.test(str(formData.get("reference_fee_cents"))) ? Number(str(formData.get("reference_fee_cents"))) : 0;
   if (seen <= 0) return refuse("invalid_input");
   if ((await resolveAppointmentQuotedAmountCents(who.studioId, appointmentId, who.timezone, who.isOwner)) !== seen) return refuse("fee_changed");
   const finalRaw = str(formData.get("final_amount_dollars"));
@@ -77,10 +87,36 @@ export async function recordExternalPaymentAction(formData: FormData): Promise<S
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(submissionId) || !METHODS.includes(method) || cents === null) return refuse("invalid_input");
   await expireStalePreparedCharges(createAdminClient(), { studioId: who.studioId, appointmentId, chargeReason: "session_payment" });
-  const row = await callCommand("record_visit_external_payment", {
+  const shown = shownBalance(cents, formData);
+  if ("refused" in shown) return finish(who.studioId, appointmentId, shown.refused);
+  const payment = {
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_method: method, p_amount_cents: cents,
     p_submission_id: submissionId, p_note: str(formData.get("note")) || null,
+  };
+  const row = shown.cents === null
+    ? await callCommand("record_visit_external_payment", payment)
+    : await callCommand("record_balance_payment", { ...payment, p_expected_cents: shown.cents, p_livemode: inferStripeLivemode() });
+  if (row.result === "recorded" && method === "paid_cash" && row.id) freezeReceiptOnceRecorded(who.studioId, { source: "visit_external_payment", id: row.id });
+  return finish(who.studioId, appointmentId, row.result, row.id);
+}
+
+// Constraint: zero means the payment never happened; a card payment is refunded, never corrected.
+export async function correctPaymentAction(formData: FormData): Promise<SplitActionResult> {
+  const who = await owner();
+  if (!who) return refuse("not_owner");
+  const appointmentId = str(formData.get("appointment_id"));
+  const paymentId = str(formData.get("payment_id"));
+  const method = str(formData.get("method")) as ExternalMethod;
+  const submissionId = str(formData.get("submission_id"));
+  const reason = str(formData.get("reason"));
+  const never = str(formData.get("never_happened")) === "true";
+  const cents = never ? 0 : parseDollarsToCents(str(formData.get("amount_dollars")));
+  if (!UUID.test(appointmentId) || !UUID.test(paymentId) || !UUID.test(submissionId) || !METHODS.includes(method) || cents === null || reason === "" || reason.length > 500) return refuse("invalid_input");
+  await expireStalePreparedCharges(createAdminClient(), { studioId: who.studioId, appointmentId, chargeReason: "session_payment" });
+  const row = await callCommand("correct_visit_payment", {
+    p_studio_id: who.studioId, p_appointment_id: appointmentId, p_payment_id: paymentId, p_method: method, p_amount_cents: cents, p_reason: reason, p_submission_id: submissionId,
   });
+  if (row.result === "corrected" && row.id && cents > 0) freezeReceiptOnceRecorded(who.studioId, { source: row.source === "settlement" ? "settlement" : "visit_external_payment", id: row.id });
   return finish(who.studioId, appointmentId, row.result, row.id);
 }
 
@@ -91,6 +127,7 @@ export async function confirmTransferAction(formData: FormData): Promise<SplitAc
   const paymentId = str(formData.get("payment_id"));
   if (!UUID.test(appointmentId) || !UUID.test(paymentId)) return refuse("invalid_input");
   const row = await callCommand("confirm_visit_external_payment", { p_studio_id: who.studioId, p_payment_id: paymentId });
+  if (row.result === "confirmed") freezeReceiptOnceRecorded(who.studioId, { source: "visit_external_payment", id: paymentId });
   return finish(who.studioId, appointmentId, row.result, row.id);
 }
 
@@ -130,6 +167,12 @@ export async function refundExternalPaymentAction(formData: FormData): Promise<S
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_attempt_id: null, p_external_payment_id: paymentId,
     p_amount_cents: cents, p_kind: kind, p_reason: reason, p_submission_id: submissionId,
   });
+  if (row.id && (row.result === "recorded" || row.result === "requested" || row.result === "already_requested")) {
+    const confirmed = await notifyClientOfExternalRefundSafely({ studioId: who.studioId, refundId: row.id });
+    const out = await finish(who.studioId, appointmentId, row.result, row.id);
+    if (confirmed) return out;
+    return { ...out, note: { ...out.note, message: `${out.note.message} Hone couldn't confirm the refund email to the client, so please let them know.` } };
+  }
   return finish(who.studioId, appointmentId, row.result, row.id);
 }
 
@@ -157,12 +200,14 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
   const submissionId = str(formData.get("submission_id"));
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(submissionId) || cents === null) return splitFail(who.studioId, appointmentId, "invalid_input");
-  const splitSwitch = await readSplitPaymentsSwitch(who.studioId);
-  if (splitSwitch !== "on") return splitFail(who.studioId, appointmentId, splitSwitch === "off" ? "split_payments_off" : "unavailable");
-
+  if (cents < CARD_PAYMENT_MINIMUM_CENTS) return splitFail(who.studioId, appointmentId, "card_minimum");
   const load = await loadVisitLedger(who.studioId, appointmentId);
   if (!load.ok) return splitFail(who.studioId, appointmentId, "unavailable");
-  if (!load.ledger.bill) return splitFail(who.studioId, appointmentId, "no_bill");
+  if (!load.ledger.bill?.opening) {
+    const splitSwitch = await readSplitPaymentsSwitch(who.studioId);
+    if (splitSwitch !== "on") return splitFail(who.studioId, appointmentId, splitSwitch === "off" ? "split_payments_off" : "unavailable");
+  }
+  if (!load.ledger.bill || (load.ledger.bill.unsaved && str(formData.get("balance_cents")) === "")) return splitFail(who.studioId, appointmentId, "no_bill");
 
   const admin = createAdminClient();
   const prior = await admin.from("payment_charge_attempts").select("id, amount_cents, currency, appointment_id, status")
@@ -188,14 +233,23 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
     return splitFail(who.studioId, appointmentId, "currency_changed", CURRENCY_CHANGED);
   }
 
+  const shown = shownBalance(cents, formData);
+  if ("refused" in shown) return splitFail(who.studioId, appointmentId, shown.refused);
+  if (shown.cents !== null) {
+    const bill = await callCommand("ensure_visit_balance_bill", {
+      p_studio_id: who.studioId, p_appointment_id: appointmentId, p_expected_cents: shown.cents, p_livemode: inferStripeLivemode(), p_submission_id: submissionId,
+    });
+    if (bill.result !== "created" && bill.result !== "exists") return splitFail(who.studioId, appointmentId, bill.result);
+  }
   const { data: inserted, error } = await admin.from("payment_charge_attempts").insert({
     studio_id: who.studioId, charge_reason: "session_payment", client_id: eligibility.client.id, appointment_id: appointmentId, session_id: sessionId,
     created_by_practitioner_id: practitioner.id, amount_cents: cents, currency: eligibility.jurisdiction.currency, status: "ready",
     client_payment_method_id: eligibility.card.id, card_authorization_signature_id: eligibility.cardAuthorization.signatureId,
     stripe_account_id: eligibility.stripeAccountId, stripe_customer_id: eligibility.stripeCustomerId, stripe_payment_method_id: eligibility.stripePaymentMethodId,
-    stripe_livemode: inferStripeLivemode(), submission_id: submissionId,
+    stripe_livemode: inferStripeLivemode(), submission_id: submissionId, ...(shown.cents === null ? {} : { shown_balance_cents: shown.cents }),
   }).select("id").single();
   if (error) {
+    if (error.code === "PY005") return splitFail(who.studioId, appointmentId, "balance_changed");
     if (error.code === "PY001" || error.code === "PY002") return splitFail(who.studioId, appointmentId, error.code);
     if (error.code === "23505") {
       const again = await admin.from("payment_charge_attempts").select("id, amount_cents, currency, appointment_id, status").eq("studio_id", who.studioId).eq("submission_id", submissionId).maybeSingle();
@@ -230,9 +284,13 @@ export async function runSplitCardPaymentAction(formData: FormData): Promise<Spl
 
   if (row.data.status !== "pending_stripe") {
     const splitSwitch = await readSplitPaymentsSwitch(who.studioId);
-    if (splitSwitch === "off") return { outcome: "failed", message: commandNote("split_payments_off").message, state: await after() };
-    // Constraint: nothing was sent yet, so checkout keeps asking instead of dropping a prepared charge.
-    if (splitSwitch === "unknown") return { outcome: "unknown", state: await after() };
+    if (splitSwitch !== "on") {
+      const state = await after();
+      if (!state?.ledger.bill?.opening) {
+        // Constraint: nothing was sent yet, so checkout keeps asking instead of dropping a prepared charge.
+        return splitSwitch === "off" ? { outcome: "failed", message: commandNote("split_payments_off").message, state } : { outcome: "unknown", state };
+      }
+    }
   }
 
   const f = new FormData();
@@ -250,6 +308,7 @@ export async function runSplitCardPaymentAction(formData: FormData): Promise<Spl
 }
 
 import { refundCardPaymentPartial } from "@/lib/billing/payment-partial-refund";
+import { notifyClientOfExternalRefundSafely } from "@/lib/billing/refund-confirmation-email";
 
 export type CardRefundResult = SplitActionResult & { checking?: boolean; refundId?: string | null };
 

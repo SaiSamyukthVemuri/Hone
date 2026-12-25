@@ -8,15 +8,32 @@ import {
   TREATMENT_IMAGE_SIGNED_URL_TTL_SECONDS,
   validateTreatmentImagePath,
 } from "@/lib/images/treatment-images";
-import { treatmentPhotoAreaLabel, type SessionBlockAreaInput } from "../../images/photo-context";
+import { isMissingColumnError } from "@/lib/db/missing-column";
+import type { SessionBlockAreaInput } from "../../images/photo-context";
+import { photoAreaDescription, photoDetailsFromRow, type PhotoDetailsRow } from "../../images/photo-details";
+
+const PHOTO_COLUMNS =
+  "id, studio_id, client_id, storage_bucket, storage_path, session_block_id, practitioner_note, capture_stage, session_blocks ( primary_area, side, custom_area_detail )";
+const DETAIL_COLUMNS = "photo_title, photo_area, photo_side";
 
 export type SessionPhoto = {
   id: string;
   url: string;
   thumbUrl: string | null;
+  title: string | null;
   areaLabel: string | null;
   note: string | null;
   captureStage: "before" | "after" | null;
+};
+
+type SessionPhotoRow = PhotoDetailsRow & {
+  id: string;
+  studio_id: string;
+  client_id: string;
+  storage_bucket: string;
+  storage_path: string;
+  session_block_id: string | null;
+  session_blocks: SessionBlockAreaInput | SessionBlockAreaInput[];
 };
 
 export async function signedSessionPhotos(input: {
@@ -26,16 +43,18 @@ export async function signedSessionPhotos(input: {
 }): Promise<SessionPhoto[]> {
   try {
     const supabase = await createClient();
-    const { data: rows, error } = await supabase
+    const read = (columns: string) => supabase
       .from("treatment_images")
-      .select(
-        "id, studio_id, client_id, storage_bucket, storage_path, session_block_id, practitioner_note, capture_stage, session_blocks ( primary_area, side, custom_area_detail )",
-      )
+      .select(columns)
       .eq("studio_id", input.studioId)
       .eq("client_id", input.clientId)
       .eq("session_id", input.sessionId)
       .is("deleted_at", null)
-      .order("created_at", { ascending: true });
+      .order("created_at", { ascending: true })
+      .returns<SessionPhotoRow[]>();
+    let { data: rows, error } = await read(`${PHOTO_COLUMNS}, ${DETAIL_COLUMNS}`);
+    // Constraint: the visit's photos stay visible where 0490's columns do not exist.
+    if (isMissingColumnError(error, "photo_title")) ({ data: rows, error } = await read(PHOTO_COLUMNS));
     if (error || !rows || rows.length === 0) return [];
 
     const areasByBlock = await getSessionBlockAreasByBlockIds(
@@ -83,11 +102,13 @@ export async function signedSessionPhotos(input: {
                 }
               : null
           ) as SessionBlockAreaInput;
+          const details = photoDetailsFromRow(r);
           return {
             id: r.id,
             url: data.signedUrl,
             thumbUrl,
-            areaLabel: treatmentPhotoAreaLabel(r.session_block_id, block),
+            title: details.title || null,
+            areaLabel: photoAreaDescription(details, r.session_block_id, block, { includeScope: true }),
             note: r.practitioner_note ?? null,
             captureStage:
               r.capture_stage === "before" || r.capture_stage === "after" ? r.capture_stage : null,

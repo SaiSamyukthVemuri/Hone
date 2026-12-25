@@ -133,7 +133,7 @@ function datesLabel(from: string, to: string): string {
   return from === to ? formatLocalDateLabel(from) : `${formatLocalDateLabel(from)} to ${formatLocalDateLabel(to)}`;
 }
 
-export function FinancialSpine({ briefing, children }: { briefing: FinancialBriefing; children?: React.ReactNode }) {
+export function FinancialSpine({ briefing, showOutstanding = false, children }: { briefing: FinancialBriefing; showOutstanding?: boolean; children?: React.ReactNode }) {
   const { calendar, startLocal, todayLocal } = briefing;
   const throughLocal = briefing.endLocalInclusive < todayLocal ? briefing.endLocalInclusive : todayLocal;
   const analytics = `/financials/analytics?period=custom&from=${startLocal}&to=${throughLocal}`;
@@ -202,6 +202,15 @@ export function FinancialSpine({ briefing, children }: { briefing: FinancialBrie
         <h2 className="text-sm font-semibold">Where the completed work went</h2>
         <FigureLink href={`${analytics}#ov-value`} label="From service value to collected" detail={dates} />
       </section>
+
+      {showOutstanding ? (
+        <section className={PANEL}>
+          <h2 className="text-sm font-semibold">Outstanding balances</h2>
+          <Link href="/financials/outstanding" className="inline-flex min-h-[44px] items-center text-sm underline underline-offset-2">
+            See every client who owes for a finished visit
+          </Link>
+        </section>
+      ) : null}
 
       <section className={PANEL}>
         <h2 className="text-sm font-semibold">Money in this period</h2>

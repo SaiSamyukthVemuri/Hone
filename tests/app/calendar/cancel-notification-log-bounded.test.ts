@@ -19,7 +19,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => {
   const rows: Record<string, unknown> = {
-    appointments: { client_id: "c-1", starts_at: "2031-05-12T19:00:00Z", duration_minutes: 30, service_id: "sv-1" },
+    appointments: { client_id: "c-1", starts_at: "2031-05-12T19:00:00Z", duration_minutes: 30, service_id: "sv-1", practitioner: { display_name: "Synthetic Robin", email: "robin@example.test" } },
     clients: { name: "Synthetic Client", email: EMAIL },
     services: { name: "Synthetic Service" },
   };
@@ -127,6 +127,11 @@ describe("HON-48 cancellation: the client email never names the cancelling pract
       durationMinutes: 30, startsAt: new Date("2031-05-12T19:00:00Z"), timezone: "America/Los_Angeles",
       actorName: params.actorName as string, actorRole: "owner", reason: null, isClient: true, bookingReference: "REF1",
     } as Parameters<typeof buildCancellationEmail>[0]));
+  });
+  it("names the appointment's own practitioner, not the one who cancelled", async () => {
+    state.sendCancellationEmail.mockResolvedValue({ ok: true });
+    await cancelAppointmentAction(form());
+    expect(state.sendCancellationEmail.mock.calls[0][0].practitionerName).toBe("Synthetic Robin");
   });
   it("a set display name is still used", async () => {
     state.sendCancellationEmail.mockResolvedValue({ ok: true });

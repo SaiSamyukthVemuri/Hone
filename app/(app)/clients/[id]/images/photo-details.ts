@@ -96,6 +96,34 @@ export function photoDetailsArgs(raw: Record<keyof PhotoDetails, unknown>) {
   return { data: { p_title: title || null, p_note: note || null, p_area: area || null, p_side: side || null, p_taken_on: takenOn || null, p_kind: kind || null } };
 }
 
+export function photoEditStart({ details, history }: { details: PhotoDetails; history?: HistoricalPhotoDetails | null }): PhotoDetails {
+  return history?.annotation ?? details;
+}
+
+export function photoDetailsExpected(started: PhotoDetails) {
+  return {
+    title: started.title || null, note: started.note || null, area: started.area || null,
+    side: started.side || null, taken_on: started.takenOn || null, kind: started.kind || null,
+  };
+}
+
+export function photoDetailsSentBefore(raw: unknown) {
+  if (typeof raw !== "string") return null;
+  try {
+    const { data } = photoDetailsArgs(JSON.parse(raw));
+    return data ? { title: data.p_title, note: data.p_note, area: data.p_area, side: data.p_side, taken_on: data.p_taken_on, kind: data.p_kind } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function photoDetailsSummary(details: PhotoDetails): string {
+  return [
+    details.title, details.note, details.kind && PHOTO_TYPES[details.kind], details.takenOn,
+    details.area, details.side && PHOTO_SIDES[details.side],
+  ].filter(Boolean).join("\n");
+}
+
 export function photoAreaDescription(
   details: PhotoDetails,
   sessionBlockId: string | null,

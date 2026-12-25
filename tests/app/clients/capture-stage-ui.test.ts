@@ -8,6 +8,7 @@ const DIR = "app/(app)/clients/[id]/images";
 const read = (f: string) => readFileSync(join(ROOT, DIR, f), "utf8");
 let rpcResult: { data: unknown; error: unknown } = { data: "img-1", error: null };
 const rpcCalls: Array<{ name: string; params: Record<string, unknown> }> = [];
+let photoRow: Record<string, unknown> | null = null;
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: vi.fn(async () => undefined) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -40,7 +41,7 @@ vi.mock("@/lib/supabase/queries", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
     from: vi.fn((table: string) => {
-      const row = table === "clients" ? { id: CLIENT } : table === "sessions" ? { id: SESSION } : null;
+      const row = table === "clients" ? { id: CLIENT } : table === "sessions" ? { id: SESSION } : table === "treatment_images" ? photoRow : null;
       const chain: Record<string, unknown> = {};
       chain.select = vi.fn(() => chain);
       chain.eq = vi.fn(() => chain);
@@ -62,6 +63,7 @@ import {
 } from "@/app/(app)/clients/[id]/images/actions";
 import { captureStageRefocusTarget } from "@/app/(app)/clients/[id]/images/CaptureStageControl";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { CHANGED_ELSEWHERE_MESSAGE } from "@/lib/sessions/changed-elsewhere";
 function uploadForm(extra: Record<string, string>): FormData {
   const fd = new FormData();
   fd.set("clientId", CLIENT);
@@ -72,6 +74,7 @@ function uploadForm(extra: Record<string, string>): FormData {
 beforeEach(() => {
   rpcResult = { data: "img-1", error: null };
   rpcCalls.length = 0;
+  photoRow = null;
   vi.mocked(revalidatePath).mockClear();
 });
 describe("0232 action: setTreatmentImageCaptureStageAction", () => {
@@ -219,10 +222,22 @@ describe("photo details from upload and edit", () => {
   it("writes an existing photo's details without passing a studio, storage path or session change", async () => {
     expect(await updateTreatmentImageDetailsAction({
       imageId: "img-1", clientId: CLIENT, details: { title: "General view", note: "", area: "", side: "", takenOn: "", kind: "other" },
+      started: { title: "Old view", note: "", area: "", side: "left", takenOn: "2026-11-17", kind: "" },
     })).toEqual({ ok: true });
     expect(rpcCalls).toEqual([{ name: "set_treatment_image_details", params: {
       p_image_id: "img-1", p_client_id: CLIENT, p_title: "General view", p_note: null, p_area: null, p_side: null, p_taken_on: null, p_kind: "other",
+      p_expected: { title: "Old view", note: null, area: null, side: "left", taken_on: "2026-11-17", kind: null },
     } }]);
+  });
+
+  it("answers a stale save with the photo's current details and does not claim success", async () => {
+    rpcResult = { data: null, error: { code: "HN409" } };
+    photoRow = { practitioner_note: "Colleague note", photo_title: "Colleague title", capture_stage: "after", sessions: { record_status: null } };
+    const blank = { title: "", note: "", area: "", side: "", takenOn: "", kind: "" } as const;
+    expect(await updateTreatmentImageDetailsAction({ imageId: "img-1", clientId: CLIENT, details: { ...blank, title: "Mine" }, started: blank })).toEqual({
+      ok: false, code: "stale", error: CHANGED_ELSEWHERE_MESSAGE,
+      latest: { ...blank, title: "Colleague title", note: "Colleague note", kind: "after" },
+    });
   });
 });
 describe("0232 full-size phone photo labelling", () => {

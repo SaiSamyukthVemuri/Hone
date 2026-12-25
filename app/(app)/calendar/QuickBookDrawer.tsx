@@ -162,6 +162,8 @@ export function QuickBookDrawer({
   const [loadingSlots, startLoadingSlots] = useTransition();
   const [booking, startBooking] = useTransition();
   const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
+  // Constraint: Keep both books exactly what the warning describes, not what the form says by then.
+  const askedRef = useRef<FormData | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -180,6 +182,7 @@ export function QuickBookDrawer({
       setPickedSlot(null);
       setNotes("");
       setError(null);
+      setSameDay(null);
       setEligible([]);
       setEligibleError(null);
       setTarget(initialTarget);
@@ -268,13 +271,14 @@ export function QuickBookDrawer({
   }, [open, selectedClient?.id, rebook]);
 
   useEffect(() => {
-    if (!open || sameDay) return;
+    if (!open || sameDay || booking) return;
+
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose, sameDay]);
+  }, [open, onClose, sameDay, booking]);
 
   useEffect(() => {
     if (!open || !draft || !serviceId || (showSelector && !target)) {
@@ -413,7 +417,7 @@ export function QuickBookDrawer({
     });
   }
 
-  function handleSubmit(sameDayAck: string | null = null) {
+  function handleSubmit() {
     if (!selectedClient || !serviceId) return;
     if (showSelector && !eligible.some((p) => p.id === target)) return;
     if (overrideEnabled) {
@@ -444,11 +448,23 @@ export function QuickBookDrawer({
       fd.set("starts_at", pickedSlot!.start);
     }
     if (notes.trim().length > 0) fd.set("notes", notes);
-    if (sameDayAck) fd.set(SAME_DAY_ACK_FIELD, sameDayAck);
+    send(fd);
+  }
+
+  function keepBoth(ack: string) {
+    const fd = askedRef.current;
+    if (!fd) return;
+    setError(null);
+    fd.set(SAME_DAY_ACK_FIELD, ack);
+    send(fd);
+  }
+
+  function send(fd: FormData) {
     const targetDate = draft!.localDate;
     startBooking(async () => {
       const r = await bookAppointmentForClientAction(fd);
       if (!r.ok && "sameDay" in r) {
+        askedRef.current = fd;
         setSameDay(r.sameDay);
         return;
       }
@@ -491,6 +507,7 @@ export function QuickBookDrawer({
       <button
         type="button"
         aria-label="Close drawer"
+        disabled={booking}
         onClick={onClose}
         className="absolute inset-0 bg-black/30 backdrop-blur-[1px]"
       />
@@ -513,6 +530,7 @@ export function QuickBookDrawer({
           <button
             type="button"
             onClick={onClose}
+            disabled={booking}
             aria-label="Close"
             className={buttonClasses({ variant: "secondary", size: "sm" })}
           >
@@ -982,13 +1000,14 @@ export function QuickBookDrawer({
           <button
             type="button"
             onClick={onClose}
+            disabled={booking}
             className={buttonClasses({ variant: "secondary" })}
           >
             Cancel
           </button>
           <button
             type="button"
-            onClick={() => handleSubmit()}
+            onClick={handleSubmit}
             disabled={!canBook}
             className={buttonClasses({ variant: "primary" })}
           >
@@ -1000,7 +1019,7 @@ export function QuickBookDrawer({
         warning={sameDay}
         audience="staff"
         pending={booking}
-        onKeepBoth={(ack) => handleSubmit(ack)}
+        onKeepBoth={keepBoth}
         onChooseAnother={() => {
           setSameDay(null);
           setPickedSlot(null);

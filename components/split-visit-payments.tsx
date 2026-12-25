@@ -3,24 +3,31 @@
 import { emitCheckoutComplete } from "@/lib/sounds/checkout";
 import { CheckoutTaxRows } from "@/components/checkout-tax-rows";
 import { Fragment, useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { BALANCE_DUE_LABEL, moneyRows, refundStatusLabel, visitMoneySummary } from "@/lib/billing/visit-money";
+import { VisitPaymentStatusLine } from "@/components/visit-money-block";
+import { BALANCE_OWING_LABEL } from "@/lib/billing/part-paid";
+import { moneyRows, refundStatusLabel, visitMoneySummary } from "@/lib/billing/visit-money";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import { PendingLink } from "@/components/pending-link";
 import { Button, buttonClasses } from "@/components/ui/button";
+import { cx } from "@/components/ui/control-base";
 import { ErrorState, SuccessState } from "@/components/ui/feedback-state";
 import { Option } from "@/components/ui/option";
 import { Progress } from "@/components/ui/progress";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { SuccessCheck } from "@/components/ui/success-check";
+import { CARD_PAYMENT_MINIMUM_CENTS } from "@/lib/billing/session-payment-types";
+import { CorrectForm } from "@/components/correct-payment-form";
+import { GuardedButton } from "@/components/guarded-button";
+import { usePressGuard } from "@/components/use-press-guard";
 import { receiptViewHref } from "@/lib/billing/receipt-view-href";
 import {
-  canStartCharge, cardReduce, CHECKING_PAYMENT_STATUS, historyLines, historyStatusText, methodLabel, parseDollarsToCents, showCheckingStatus,
+  canStartCharge, correctablePayments, correctionBlocked, correctionFingerprint, visitPaymentStatus, cardReduce, CHECKING_PAYMENT_STATUS, historyLines, historyStatusText, methodLabel, parseDollarsToCents, showCheckingStatus,
   TEST_EXCLUDED_NOTE, unresolvedCardAttempt, chargeFingerprint, refundFingerprint, submissionFor, settleSubmission, idDisposition, awaitRefund, awaitFromAnswer, settleFromLedger, releaseRefund, bindAttempt, releaseCardAttempt, type Awaiting, type AttemptBindings, reconcileRefundSelection, refundSendable, type Submissions, type CardPhase, type ExternalMethod, type HistoryLine, type VisitCurrency,
 } from "@/lib/billing/visit-payments-core";
 import { formatPriceReduction, priceReductionBreakdown, type BillTax } from "@/lib/billing/tax/refund-breakdown";
 import {
   confirmTransferAction, sendSplitCardReceiptAction, prepareSplitCardPaymentAction, refundCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
-  voidTransferAction, cancelSplitCardAttemptAction, recheckCardRefundAction, resolveRefundReviewAction, markRefundReviewedAction, type SplitActionResult, type SplitState,
+  voidTransferAction, correctPaymentAction, cancelSplitCardAttemptAction, recheckCardRefundAction, resolveRefundReviewAction, markRefundReviewedAction, type SplitActionResult, type SplitState,
 } from "@/app/(app)/visit-payment-actions";
 
 const REASON_HELP = "No client or personal details.";
@@ -91,6 +98,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   const form = (extra: Record<string, string>) => {
     const f = new FormData();
     f.set("appointment_id", appointmentId);
+    if (ledger.bill?.opening) f.set("balance_cents", String(balance?.collectableCents ?? 0));
     for (const [k, v] of Object.entries(extra)) f.set(k, v);
     return f;
   };
@@ -179,6 +187,8 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
 
   const cents = parseDollarsToCents(amount);
   const unknown = showCheckingStatus(phase);
+  const belowCardMinimum = tender === "card" && cents !== null && cents < CARD_PAYMENT_MINIMUM_CENTS;
+  const correctable = correctablePayments(ledger);
   const transfers = ledger.externals.filter((e) => e.state === "pending_confirmation");
   const stillRefundable = (match: (r: (typeof ledger.refunds)[number]) => boolean, total: number) =>
     total - ledger.refunds.filter((r) => r.status !== "failed" && match(r)).reduce((n, r) => n + r.amountCents, 0);
@@ -188,13 +198,16 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   ].filter((r) => r.cents > 0 && !ledger.reviewOpen);
   const tenderLabel = tender === "card" ? "Charge card" : tender === "paid_cash" ? "Record cash received" : "Record transfer";
   const submitLabel = cents ? `${tenderLabel} ${fmt(cents)}` : tenderLabel;
+  const adding = !unknown && collectionEnabled && (ownCollectable > 0 || cardCollectable > 0);
+  const press = usePressGuard(submitLabel, busy || !adding);
 
   const summary = visitMoneySummary(ledger);
   const money = moneyRows(summary);
   const refundStatus = refundStatusLabel(summary);
+  const status = visitPaymentStatus(ledger);
   const totalCents = balance?.totalCents ?? 0;
   const owedCents = balance?.owedCents ?? 0;
-  const partPaid = !refundStatus && owedCents > 0 && owedCents < totalCents;
+  const partPaid = status.kind === "part";
   const paid = balance !== null && !refundStatus && summary.final && owedCents === 0 && summary.netCents > 0;
   return (
     <section aria-labelledby="split-title" data-testid="split-visit-payments" className="flex flex-col gap-4">
@@ -203,22 +216,22 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
       {balance && (
         <dl className="flex flex-col gap-3" data-testid="split-balance">
           <div className="flex flex-col gap-0.5">
-            <dt className="text-xs font-medium text-fg-muted">{BALANCE_DUE_LABEL}</dt>
+            {status.kind !== "not_confirmed" ? <dt className="text-xs font-medium text-fg-muted">{BALANCE_OWING_LABEL}</dt> : null}
             <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-2xl font-semibold tracking-tight tabular-nums" data-testid="split-collectable">{fmt(balance.owedCents)}</span>
+              {status.kind !== "not_confirmed" ? <span className="text-2xl font-semibold tracking-tight tabular-nums" data-testid="split-collectable">{fmt(balance.owedCents)}</span> : null}
               {paid ? <StatusPill tone="success"><SuccessCheck className="mr-1" still />Paid in full</StatusPill> : null}
-              {partPaid ? <StatusPill tone="warning">Part paid</StatusPill> : null}
               {refundStatus ? <StatusPill><span data-testid="money-refund-status">{refundStatus}</span></StatusPill> : null}
             </dd>
+            {status.kind !== "none" ? <dd><VisitPaymentStatusLine status={status} testId="split-status" /></dd> : null}
             {partPaid ? <dd className="pt-2"><Progress tone="positive" label="Share of the bill paid" shareBp={Math.round(((totalCents - owedCents) * 10000) / totalCents)} /></dd> : null}
           </div>
           <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm text-fg-muted [&_dd]:font-medium [&_dd]:text-fg [&_dd]:tabular-nums">
           {ledger.bill?.tax && (
-            <CheckoutTaxRows totalCents={balance.totalCents} taxCents={ledger.bill.tax.liveTaxCents}
+            <CheckoutTaxRows totalCents={balance.totalCents} taxCents={ledger.bill.tax.liveTaxCents + (ledger.bill.opening?.taxCents ?? 0)}
               label={ledger.bill.tax.label} currency={currency} />
           )}
-          <dt>Bill total</dt><dd className="text-right font-medium">{fmt(balance.totalCents)}</dd>
-          {money.rows.map((r) => (<Fragment key={r.key}><dt data-testid={`money-${r.key}-label`}>{r.label}</dt><dd className="text-right font-medium" data-testid={`money-${r.key}`}>{fmt(r.cents)}</dd></Fragment>))}
+          <dt>{ledger.bill?.opening ? "Treatment total" : "Bill total"}</dt><dd className="text-right font-medium">{fmt(balance.totalCents)}</dd>
+          {money.rows.filter((r) => !(ledger.bill?.opening && summary.refundedCents === 0 && (r.key === "refunded" || r.key === "net"))).map((r) => (<Fragment key={r.key}><dt data-testid={`money-${r.key}-label`}>{ledger.bill?.opening && r.key === "collected" ? "Already paid" : r.label}</dt><dd className="text-right font-medium" data-testid={`money-${r.key}`}>{fmt(r.cents)}</dd></Fragment>))}
           </div>
         </dl>
       )}
@@ -227,7 +240,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
       )}
       {balance && balance.pendingCents > 0 && (
         <p className="text-sm text-fg-muted">
-          {fmt(balance.pendingCents)} is awaiting confirmation (a pending transfer). It stays in Balance due until you confirm it.
+          {fmt(balance.pendingCents)} is awaiting confirmation (a pending transfer). It stays in {BALANCE_OWING_LABEL} until you confirm it.
         </p>
       )}
 
@@ -258,10 +271,8 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
               : "Stripe has not finished this refund yet. Until it does, this visit is not marked as settled and refunds for that payment are paused."}
           </p>
           {rv.settled && (
-            <button type="button" className={`${secondary} mt-2`} disabled={busy} data-testid="split-review-confirm"
-              onClick={async () => { setBusy(true); try { apply(await resolveRefundReviewAction(form({ review_id: rv.id }))); } finally { setBusy(false); } }}>
-              Confirm this refund
-            </button>
+            <GuardedButton className={`${secondary} mt-2`} busy={busy} data-testid="split-review-confirm" words="Confirm this refund"
+              onClick={async () => { setBusy(true); try { apply(await resolveRefundReviewAction(form({ review_id: rv.id }))); } finally { setBusy(false); } }} />
           )}
         </div>
       ))}
@@ -311,7 +322,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
                   Check refund status
                 </button>
               )}
-              <span className="font-medium whitespace-nowrap tabular-nums">{l.direction === "out" ? "−" : ""}{fmt(l.amountCents)}</span>
+              <span className={cx("whitespace-nowrap tabular-nums", l.status === "corrected" ? "text-fg-muted line-through" : "font-medium")}>{l.direction === "out" ? "−" : ""}{fmt(l.amountCents)}</span>
             </span>
           </li>
         ))}
@@ -320,31 +331,55 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
         )}
       </ul>
 
-      {!unknown && collectionEnabled && (ownCollectable > 0 || cardCollectable > 0) && (
+      {adding && (
         <fieldset id="split-add-payment" className="flex flex-col gap-3" disabled={busy}>
           <legend className="mb-3 text-sm font-semibold">Add a payment</legend>
           <div role="radiogroup" aria-label="How was it paid?" className="grid grid-cols-2 gap-2">
             {([["card", "Card"], ["paid_cash", "Cash"], [country === "US" ? "paid_other_external" : "paid_e_transfer", country === "US" ? "Transfer or other" : "E-transfer"]] as [Tender, string][]).map(([v, label]) => (
-              <Option key={v} kind="radio" name="tender" value={v} label={label} checked={tender === v} onChange={() => setTender(v)} className={v === "card" ? "col-span-2" : undefined} />
+              <Option key={v} kind="radio" name="tender" value={v} label={label} checked={tender === v} onChange={() => { press.changedByPerson(); setTender(v); }} className={v === "card" ? "col-span-2" : undefined} />
             ))}
           </div>
           <label className="text-sm font-medium">
             Amount ({currency.toUpperCase()})
-            <input inputMode="decimal" autoComplete="off" className={input} value={amount} onChange={(e) => setAmount(e.target.value)} aria-describedby="split-amount-help" />
+            <input inputMode="decimal" autoComplete="off" className={input} value={amount} onChange={(e) => { press.changedByPerson(); setAmount(e.target.value); }} aria-describedby="split-amount-help" />
           </label>
           <p id="split-amount-help" className="text-sm text-fg-muted">Up to {fmt(collectable)} can be collected now.</p>
-          <Button variant="primary" className="py-2" pending={phase.phase === "preparing" || phase.phase === "charging"} disabled={cents === null || cents > collectable || busy}
-            onClick={() => (tender === "card" ? void chargeCard() : void recordExternal())}>
+          <Button variant="primary" className="py-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-50" pending={phase.phase === "preparing" || phase.phase === "charging"} disabled={cents === null || cents > collectable || belowCardMinimum || busy}
+            {...press.buttonProps} onClick={() => { if (press.accepts()) void (tender === "card" ? chargeCard() : recordExternal()); }}>
             {submitLabel}
           </Button>
+          <span role="status" className="sr-only">{press.announcement}</span>
+          {cents !== null && cents <= collectable && balance && (
+            <p className="text-sm tabular-nums" data-testid="split-after">
+              Collecting {fmt(cents)} now. {BALANCE_OWING_LABEL} after this payment: {fmt(Math.max(0, collectable - cents))}.
+            </p>
+          )}
+          {cents !== null && cents > collectable && <p role="alert" className="text-sm text-danger-fg">That is more than the {fmt(collectable)} left to collect.</p>}
+          {belowCardMinimum && <p className="text-sm">A card payment must be at least {fmt(CARD_PAYMENT_MINIMUM_CENTS)}. Record cash or a transfer instead.</p>}
           {tender !== "card" && tender !== "paid_cash" && (
             <p className="text-sm text-fg-muted">A transfer is not counted as received until you confirm it. Its amount is reserved meanwhile.</p>
           )}
         </fieldset>
       )}
 
+      {correctable.length > 0 && !unknown && (
+        <CorrectForm payments={correctable} country={country} fmt={fmt} busy={busy} owedCents={balance?.owedCents ?? 0} pendingCents={balance?.pendingCents ?? 0} blocked={correctionBlocked(ledger)}
+          onSubmit={async (v) => {
+            setBusy(true);
+            const fp = correctionFingerprint({ paymentId: v.paymentId, cents: v.never ? 0 : parseDollarsToCents(v.amount), method: v.method, reason: v.reason });
+            try {
+              const r = await correctPaymentAction(form({ payment_id: v.paymentId, amount_dollars: v.amount, method: v.method, reason: v.reason, submission_id: subFor(fp), ...(v.never ? { never_happened: "true" } : {}) }));
+              apply(r, fp);
+              return r.ok;
+            } catch {
+              setNote({ tone: "blocked", message: "We could not tell if that was saved. Reload the page and check the payment history before trying again." });
+              return false;
+            } finally { setBusy(false); }
+          }} />
+      )}
+
       {refundable.length > 0 && !unknown && collectionEnabled && (
-        <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.owedCents : null} billTax={ledger.bill?.tax ?? null}
+        <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.owedCents : null} billTax={ledger.bill?.tax ?? null} opening={ledger.bill?.opening ?? null}
           onSubmit={async (v) => {
             setBusy(true);
             const fp = refundFingerprint({ paymentId: v.paymentId, cents: parseDollarsToCents(v.amount), kind: v.kind, reason: v.reason });
@@ -376,7 +411,7 @@ function PendingTransfer(props: { id: string; label: string; amount: string; bus
     <div className={notice} data-testid="split-pending-transfer">
       <p className="font-medium">{props.label} of {props.amount} is waiting for confirmation</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" className={primary} disabled={props.busy} onClick={() => void props.onConfirm()}>Confirm {props.amount} transfer received</button>
+        <GuardedButton className={primary} busy={props.busy} words={`Confirm ${props.amount} transfer received`} onClick={() => void props.onConfirm()} />
         <button type="button" className={secondary} disabled={props.busy} onClick={() => setVoiding((v) => !v)}>Cancel this transfer</button>
       </div>
       {voiding && (
@@ -397,26 +432,27 @@ function PendingTransfer(props: { id: string; label: string; amount: string; bus
 export function refundEffectCopy(v: { kind: "price_reduction" | "payment_reversal"; amount: string; card: boolean; method: string; balanceDue: string | null; settled: boolean }): string {
   const where = v.card ? "to the card" : `back to the client (${v.method.toLowerCase()})`;
   const verb = v.kind === "price_reduction" ? `Reduce the bill by ${v.amount} and refund ${v.amount}` : `Refund ${v.amount}`;
-  const tail = v.balanceDue === null ? "" : v.settled ? ` The visit stays paid: ${BALANCE_DUE_LABEL} stays ${v.balanceDue}.` : ` ${BALANCE_DUE_LABEL} stays ${v.balanceDue}.`;
+  const tail = v.balanceDue === null ? "" : v.settled ? ` The visit stays paid: ${BALANCE_OWING_LABEL} stays ${v.balanceDue}.` : ` ${BALANCE_OWING_LABEL} stays ${v.balanceDue}.`;
   return `${verb} ${where}.${tail}`;
 }
 
 export function taxedRefundLine(
-  kind: "price_reduction" | "payment_reversal", cents: number | null, tax: BillTax | null, fmt: (c: number) => string,
+  kind: "price_reduction" | "payment_reversal", cents: number | null, tax: BillTax | null, fmt: (c: number) => string, opening: { amountCents: number; taxCents: number } | null = null,
 ): { text: string; blocked: boolean } | null {
   if (!tax || !cents) return null;
   const name = tax.label ?? "tax";
   if (kind === "payment_reversal") {
-    return { text: `The price stays ${fmt(tax.liveTotalCents)}, including ${fmt(tax.liveTaxCents)} ${name}. No tax is reversed.`, blocked: false };
+    return { text: `The price stays ${fmt(tax.liveTotalCents + (opening?.amountCents ?? 0))}, including ${fmt(tax.liveTaxCents + (opening?.taxCents ?? 0))} ${name}. No tax is reversed.`, blocked: false };
   }
   const b = priceReductionBreakdown(tax, cents);
-  if (!b) return { text: `A price reduction can be at most ${fmt(tax.liveTotalCents)}, the bill including ${name}.`, blocked: true };
+  if (!b) return { text: `A price reduction can be at most ${fmt(tax.liveTotalCents)}, the ${opening ? "balance" : "bill"} including ${name}.`, blocked: true };
   return { text: formatPriceReduction(b, tax.label, fmt), blocked: false };
 }
 
 function RefundForm(props: {
   received: { key: string; label: string; cents: number; id: string; card: boolean }[]; fmt: (c: number) => string; busy: boolean; balanceDueCents: number | null;
   billTax?: BillTax | null;
+  opening?: { amountCents: number; taxCents: number } | null;
   onSubmit: (v: { paymentId: string; amount: string; kind: "price_reduction" | "payment_reversal"; reason: string; card: boolean }) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
@@ -428,10 +464,10 @@ function RefundForm(props: {
   const [reason, setReason] = useState("");
   if (props.received.length === 0) return null;
   const cents = parseDollarsToCents(amount);
-  const taxLine = taxedRefundLine(kind, cents, props.billTax ?? null, props.fmt);
+  const taxLine = taxedRefundLine(kind, cents, props.billTax ?? null, props.fmt, props.opening ?? null);
   return (
     <div>
-      <button type="button" className={secondary} aria-expanded={open} onClick={() => setOpen((o) => !o)}>Refund or reduce a payment</button>
+      <button type="button" className={secondary} aria-expanded={open} onClick={() => setOpen((o) => !o)}>Refund payment</button>
       {open && (
         <div className="mt-3 flex flex-col gap-3" data-testid="split-refund-form">
           <label className="text-sm font-medium">Payment to refund
@@ -453,6 +489,7 @@ function RefundForm(props: {
             <input className={input} value={reason} maxLength={500} aria-describedby="split-refund-reason-help" onChange={(e) => setReason(e.target.value)} />
             <span id="split-refund-reason-help" className="mt-1 block text-xs font-normal text-fg-muted">{REASON_HELP}</span>
           </label>
+          {props.opening && props.opening.amountCents > 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">The first payment, {props.fmt(props.opening.amountCents)}, cannot be refunded here.</p>}
           {cents ? <p className="text-sm font-medium" role="status" data-testid="split-refund-effect">{refundEffectCopy({ kind, amount: props.fmt(cents), card: selected?.card ?? false, method: selected?.label ?? "", balanceDue: props.balanceDueCents === null ? null : props.fmt(props.balanceDueCents), settled: props.balanceDueCents === 0 })}</p> : null}
           {taxLine ? <p className="text-sm" role="status" data-testid="split-refund-tax-breakdown">{taxLine.text}</p> : null}
           <button type="button" className={primary} disabled={props.busy || !refundSendable(selected, cents, reason) || taxLine?.blocked === true}

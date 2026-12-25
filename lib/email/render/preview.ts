@@ -3,6 +3,7 @@ import { renderEmail } from "./render";
 import { TEMPLATES, type TemplateKey } from "./registry";
 import { sampleEmailData, sampleForTemplate, sampleScenario, SAMPLE_SCENARIO_KEYS, type SampleScenarioKey } from "./sample-data";
 import type { BrandingOverrides, DesignKey, EmailData, PostcareFacts, RenderedEmail, TemplateContent } from "./types";
+import { treatmentTimeSoFarLine } from "@/lib/treatment-time/format";
 
 export const PREVIEW_SOURCES = ["studio", ...SAMPLE_SCENARIO_KEYS] as const;
 export type PreviewSource = (typeof PREVIEW_SOURCES)[number];
@@ -12,8 +13,12 @@ export type PreviewStudio = {
   timezone: string;
   address: string | null;
   contactEmail: string | null;
+  treatmentTime?: boolean;
   postcare?: PostcareFacts | null;
 };
+
+const TREATMENT_TIME_TEMPLATES: ReadonlySet<TemplateKey> = new Set(["booking_confirmation", "appointment_reminder"]);
+const SAMPLE_TREATMENT_TIME = treatmentTimeSoFarLine({ sessionCount: 3, totalMinutes: 95 });
 
 const blank = (v: string | null | undefined): string | null => (v?.trim() ? v : null);
 
@@ -61,7 +66,8 @@ export function renderPreview(input: {
 }): RenderedEmail & { senderName: string } {
   const now = input.now ?? new Date();
   const scenario = input.source === "studio" ? null : sampleScenario(input.source as SampleScenarioKey, now);
-  const data = sampleForTemplate(TEMPLATES[input.templateKey], scenario ? scenario.data : studioData(input.studio, now), now);
+  const shaped = sampleForTemplate(TEMPLATES[input.templateKey], scenario ? scenario.data : studioData(input.studio, now), now);
+  const data = !scenario && input.studio.treatmentTime === true && TREATMENT_TIME_TEMPLATES.has(input.templateKey) ? { ...shaped, treatmentTimeLine: SAMPLE_TREATMENT_TIME } : shaped;
   const theme = resolveTheme({
     studioName: data.studio.name,
     global: { ...(scenario?.branding ?? {}), designKey: input.designKey, ...(input.branding ?? {}), logoUrl: input.logoUrl ?? null },
@@ -70,9 +76,9 @@ export function renderPreview(input: {
   const email = renderEmail({
     content: input.content ?? TEMPLATES[input.templateKey].defaultContent(),
     theme,
-    data: { ...data, appointment: TEMPLATES[input.templateKey].fields.includes("appointment.date") ? data.appointment : null, test: input.test },
+    data: { ...data, policy: null, appointment: TEMPLATES[input.templateKey].fields.includes("appointment.date") ? data.appointment : null, test: input.test },
     now,
     assetOrigin: input.assetOrigin,
   });
-  return { ...email, senderName: theme.displayName };
+  return { ...email, senderName: data.studio.name };
 }

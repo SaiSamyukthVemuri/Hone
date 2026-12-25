@@ -58,6 +58,7 @@ export type AppointmentRowProps = {
   paymentState: AppointmentPaymentState;
   billed: boolean;
   refundReviewedNote: string | null;
+  isPartPaid: boolean;
   isOwner: boolean;
   prepSummary: DashboardPrepSummary;
   historyAsked: boolean;
@@ -119,7 +120,7 @@ export function todayRowOf({ appt, isCurrent, viewerId }: AppointmentRowProps, n
 }
 
 export function AppointmentRow(row: AppointmentRowProps) {
-  const { appt, viewerId, todayBirthdayIds, rebookHref, nextVisit, workflow, pinnedNotes, intakeStatus, linkedSession, paymentState, billed, refundReviewedNote, isOwner, prepSummary, cardOnFile, portalEnabled, namesPractitioner, hasEnded, canEdit, tz, timeFormat } = row;
+  const { appt, viewerId, todayBirthdayIds, rebookHref, nextVisit, workflow, pinnedNotes, intakeStatus, linkedSession, paymentState, billed, refundReviewedNote, isPartPaid, isOwner, prepSummary, cardOnFile, portalEnabled, namesPractitioner, hasEnded, canEdit, tz, timeFormat } = row;
   const nextAction = nextActionOf(row);
   const history = readableHistory(row);
   const intakeAction = resolveTodayIntakeAction({
@@ -152,6 +153,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
         paymentState={paymentState}
         billed={billed}
         refundReviewedNote={refundReviewedNote}
+        isPartPaid={isPartPaid}
         dashboardStartsAt={startsAt}
         dashboardVisitLabel={[clientLabel, serviceName, time].filter(Boolean).join(" · ")}
         dashboardCardOnFile={cardOnFile}

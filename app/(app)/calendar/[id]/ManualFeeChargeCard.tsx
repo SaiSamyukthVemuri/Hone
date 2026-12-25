@@ -6,6 +6,7 @@ import { useId, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckoutAmount } from "@/components/checkout-amount";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { GuardedButton } from "@/components/guarded-button";
 import { buttonClasses } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/feedback-state";
 import { fieldControlClass } from "@/components/ui/field";
@@ -468,16 +469,14 @@ function ReadyPanel({
       </p>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
+        <GuardedButton
           onClick={runCharge}
-          disabled={chargePending || cancelPending}
+          disabled={cancelPending}
+          busy={chargePending}
+          busyWords="Running…"
+          words={`Charge ${chargeTypeLabel(attempt.charge_type).toLowerCase()} (${formatCents(attempt.amount_cents, attempt.currency)})`}
           className={buttonClasses({ variant: "primary", className: "py-2" })}
-        >
-          {chargePending
-            ? "Running…"
-            : `Charge ${chargeTypeLabel(attempt.charge_type).toLowerCase()} (${formatCents(attempt.amount_cents, attempt.currency)})`}
-        </button>
+        />
         <button
           type="button"
           onClick={() => setCancelOpen((v) => !v)}
@@ -712,14 +711,12 @@ function FeeReceiptRefundControls({
           {refund.line && (
             <span data-testid="fee-refund-line" className="text-xs">{refund.line}</span>
           )}
-          <button
-            type="button"
-            disabled={pending}
+          <GuardedButton
+            words="Refund charge"
+            busy={pending}
             onClick={() => run(refundFeeAttemptAction)}
             className={buttonClasses({ size: "sm" })}
-          >
-            Refund charge
-          </button>
+          />
         </>
       ) : (
         refund.line && (

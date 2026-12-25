@@ -11,7 +11,7 @@ describe("parseClientListView: today's contract", () => {
     ["active", "active"],
     ["archived", "archived"],
     ["ARCHIVED", "active"],
-    ["paused", "active"],
+    ["paused", "paused"],
     ["archived; drop", "active"],
     [["archived", "active"], "archived"],
     [["bogus", "archived"], "active"],
@@ -21,9 +21,9 @@ describe("parseClientListView: today's contract", () => {
   });
 });
 describe("the view list the tabs are drawn from", () => {
-  it("has exactly active then archived, each with a label and its own href", () => {
-    expect(CLIENT_LIST_VIEWS.map((v) => v.value)).toEqual(["active", "archived"]);
-    expect(CLIENT_LIST_VIEWS.map((v) => v.label)).toEqual(["Active clients", "Archived clients"]);
+  it("has exactly active, paused then archived, each with a label and its own href", () => {
+    expect(CLIENT_LIST_VIEWS.map((v) => v.value)).toEqual(["active", "paused", "archived"]);
+    expect(CLIENT_LIST_VIEWS.map((v) => v.label)).toEqual(["Active clients", "Paused clients", "Archived clients"]);
     for (const v of CLIENT_LIST_VIEWS) expect(clientListViewHref(v.value)).toBe(`/clients?view=${v.value}`);
   });
   it("every listed view round-trips through the parser (no tab links to a view the page ignores)", () => {

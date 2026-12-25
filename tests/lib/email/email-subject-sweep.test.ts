@@ -17,6 +17,7 @@ import { buildIntakeRequestEmail } from "@/lib/email/templates/intake-request";
 import { buildPortalMagicLinkEmail } from "@/lib/email/templates/portal-magic-link";
 import { buildCardDeclinedEmail } from "@/lib/email/templates/card-declined";
 import { buildConsentRequestEmail } from "@/lib/email/templates/consent-request";
+import { buildRefundConfirmationEmail } from "@/lib/email/templates/refund-confirmation";
 import { buildPortalMessageNotificationEmail } from "@/lib/email/templates/portal-message-notification";
 import { buildPortalReplyNotificationEmail } from "@/lib/email/templates/portal-reply-notification";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
@@ -27,6 +28,7 @@ import { buildStudioWelcomeEmail } from "@/lib/email/templates/studio-welcome";
 import { buildTermsNoticeEmail } from "@/lib/email/templates/terms-notice";
 import { buildWaitlistRecipientProofEmail } from "@/lib/email/templates/waitlist-recipient-proof";
 import { buildWaitlistInvitationEmail } from "@/lib/email/templates/waitlist-invitation";
+import { buildWaitlistInvitationReminderEmail, buildWaitlistWithdrawnEmail } from "@/lib/email/templates/waitlist-client-notices";
 import { buildWaitlistDeclineOwnerEmail } from "@/lib/email/templates/waitlist-decline-owner";
 import {
   buildNewClientWaitlistClientEmail,
@@ -187,6 +189,17 @@ const DECISIONS: Record<string, Decision[]> = {
     kind: "PER_EVENT", event: "each invitation (an entry can be invited, expire, requeue and be invited again)",
     build: (s, ref) => buildWaitlistInvitationEmail({ studioName: s, invitationUrl: "https://hone.care/invitation/tokSYNTH", expiresAtLabel: "on Thursday, March 6, 2031 at 3:45 PM UTC", invitationReference: ref }),
   }],
+  buildWaitlistInvitationReminderEmail: [{
+    kind: "PER_EVENT", event: "one reminder per invitation, threaded with that invitation's email by sharing its reference",
+    build: (s, ref) => buildWaitlistInvitationReminderEmail({ studioName: s, expiresAtLabel: "on Thursday, March 6, 2031 at 3:45 PM UTC", sentOnLabel: "Monday, March 3", studioContactEmail: "studio@example.test", invitationReference: ref }),
+  }],
+  buildWaitlistWithdrawnEmail: [{
+    kind: "PER_EVENT", event: "each owner withdrawal of an invitation (its reference) or removal from the waitlist (the entry's reference)",
+    build: (s, ref) => buildWaitlistWithdrawnEmail({ studioName: s, kind: "invitation_withdrawn", studioContactEmail: "studio@example.test", reference: ref }),
+  }, {
+    kind: "PER_EVENT", event: "removal from the waitlist",
+    build: (s, ref) => buildWaitlistWithdrawnEmail({ studioName: s, kind: "removed_from_waitlist", studioContactEmail: null, reference: ref }),
+  }],
   buildNewClientWaitlistClientEmail: [{
     kind: "PER_EVENT", event: "each waitlist join (a removed person may rejoin)",
     build: (s, ref) => buildNewClientWaitlistClientEmail({ studioName: s, name: CLIENT, joinReference: ref }),
@@ -206,6 +219,10 @@ const DECISIONS: Record<string, Decision[]> = {
   buildConsentRequestEmail: [{
     kind: "PER_EVENT", event: "each distinct set of consent form versions a client is asked to sign (a reference derived from the send's dedupe key)",
     build: (s, ref) => buildConsentRequestEmail({ studioName: s, forms: [{ title: "Treatment consent", updated: true }], appointmentDateLabel: "Tuesday, March 4", actionUrl: "https://hone.care/intake/tok_SYNTH", action: "intake", studioContactEmail: "studio@example.test", reference: ref }),
+  }],
+  buildRefundConfirmationEmail: [{
+    kind: "PER_EVENT", event: "each settled refund (the visit's booking reference, or the payment reference)",
+    build: (s, ref) => buildRefundConfirmationEmail({ studioName: s, clientName: CLIENT, scope: "partial", refundAmountLabel: "$30.00 CAD", originalAmountLabel: "$90.00 CAD", method: "card", appointmentDateLabel: "Tuesday, March 4", studioContactEmail: "studio@example.test", reference: ref }),
   }],
   buildPaymentReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Lawyer-approved receipt strings (lib/billing/receipt-document.ts 'DO NOT PARAPHRASE'); proposal in privacy/PRIV-EMAIL-REST-END.json R1." }],
   renderReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Same document as buildPaymentReceiptEmail." }],
@@ -229,6 +246,7 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "lib/email/new-client-waitlist-send.ts": { inline: "transport wrapper: sends what its callers built" },
   "lib/waitlist/delivery/send.ts": ["buildWaitlistInvitationEmail", "buildWaitlistRecipientProofEmail"],
   "lib/waitlist/decline-owner-email.ts": ["buildWaitlistDeclineOwnerEmail"],
+  "lib/waitlist/client-notices.ts": ["buildWaitlistInvitationReminderEmail", "buildWaitlistWithdrawnEmail"],
   "app/book/[slug]/signup-actions.ts": ["buildPortalMagicLinkEmail"],
   "app/book/[slug]/waitlist-actions.ts": ["buildNewClientWaitlistClientEmail", "buildNewClientWaitlistStudioEmail"],
   "lib/portal/magic-link.ts": ["buildPortalMagicLinkEmail"],
