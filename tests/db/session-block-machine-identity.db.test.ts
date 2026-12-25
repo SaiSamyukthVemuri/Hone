@@ -10,13 +10,6 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
-// 0542 records who corrected an audited clinical field, so a fixture edit runs as a studio practitioner.
-const editAs = (userId: string, text: string, params: unknown[]) =>
-  adminTx(async (q) => {
-    await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: userId, role: "authenticated" })]);
-    return q(text, params);
-  });
 const PROFILE = "fixture:db-identity";
 const XCELL = "dectro-apilus:xcell";
 const VERSION = 1;
@@ -425,7 +418,7 @@ describe("0301: the block version token is checked and returned in the write tra
     const { sessionId, blockId } = await seedSession(studio);
     const machine = await register(studio);
     const t1 = await stamp(studio, sessionId, blockId, machine, await version(blockId));
-    await editAs(studio.userId, `update public.session_blocks set block_notes = 'edited in another tab' where id = $1`, [blockId]);
+    await adminQuery(`update public.session_blocks set block_notes = 'edited in another tab' where id = $1`, [blockId]);
     expect(await version(blockId)).not.toBe(t1);
     await expect(stamp(studio, sessionId, blockId, machine, t1)).rejects.toThrow(/stale_block_version/);
     const t2 = await stamp(studio, sessionId, blockId, machine, await version(blockId));
