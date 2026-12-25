@@ -1,6 +1,6 @@
 import { test, expect, type Frame, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import Stripe from "stripe";
 import { sql } from "./helpers/seed";
@@ -226,6 +226,8 @@ async function userId(email: string): Promise<string> {
   return row.id;
 }
 
+// Constraint: Kappa answers 404 to every cron call (middleware.ts), so there the webhook alone sends the emails.
+const SCHEDULER = readFileSync(path.join(__dirname, "../next.config.ts"), "utf8").includes('KAPPA_OWNER_ACCEPTANCE: "true"') ? 404 : 200;
 /** The welcome is sent by the webhook's own drain or, behind older queued welcomes, by the scheduler; either way once. */
 async function expectOneWelcome(mark: ResendLedgerMark, email: string) {
   const welcomes = () => readResendLedger(mark, { to: email }).filter((m) => m.subject.startsWith("Welcome to Hone"));
@@ -233,10 +235,10 @@ async function expectOneWelcome(mark: ResendLedgerMark, email: string) {
     fetch(`${E2E_APP_ORIGIN}/api/cron/subscription-emails`, { headers: { authorization: `Bearer ${E2E_WEB_SERVER_ENV.CRON_SECRET}` } });
   const deadline = Date.now() + 90_000;
   while (welcomes().length === 0 && Date.now() < deadline) {
-    expect((await runScheduler()).status).toBe(200);
+    expect((await runScheduler()).status).toBe(SCHEDULER);
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  expect((await runScheduler()).status).toBe(200);
+  expect((await runScheduler()).status).toBe(SCHEDULER);
   expect(welcomes().map((m) => m.mode)).toEqual(["success"]);
 }
 
@@ -274,7 +276,7 @@ for (const plan of PLANS) {
       await signUpWithEmailCode(page, email, plan);
       await expect(page.getByRole("heading", { name: "Start your studio" })).toBeVisible();
       const form = page.locator("form", { has: page.getByRole("button", { name: "Continue to Stripe" }) });
-      await expect(form.getByRole("radio", { name: new RegExp(`^${plan.label} ·`) })).toBeChecked();
+      await expect(form.getByRole("radio", { name: new RegExp(`^${plan.label}, \\$`) })).toBeChecked();
       await chooseCountry(form, country);
       await form.getByLabel(/I authorize Hone to charge my card/).check();
       await form.getByLabel(/I agree to the current/).check();
