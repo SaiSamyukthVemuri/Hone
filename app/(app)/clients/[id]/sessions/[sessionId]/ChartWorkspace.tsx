@@ -123,13 +123,16 @@ function LinkVisitForm({ sessionId, clientId, visit }: { sessionId: string; clie
       return { ok: false, error: actionFailureMessage(error, "Could not link this chart. Check your connection and that you are signed in, then try again.") };
     }
   }, null);
+  // Constraint: the hidden label keeps the button's width, so "Book a visit" does not move under a second press.
+  const label = visit.dateLabel ? `Link to the ${visit.timeLabel} visit on ${visit.dateLabel}` : `Link to today's ${visit.timeLabel} visit`;
   return (
     <form action={action} className="flex flex-col gap-1">
       <input type="hidden" name="session_id" value={sessionId} />
       <input type="hidden" name="client_id" value={clientId} />
       <input type="hidden" name="appointment_id" value={visit.id} />
-      <button type="submit" disabled={pending} className={cx(PANEL_BUTTON, "bg-neutral-900 text-white hover:bg-neutral-800 disabled:opacity-60 dark:bg-white dark:text-neutral-900", FOCUS_RING)}>
-        {pending ? "Linking…" : visit.dateLabel ? `Link to the ${visit.timeLabel} visit on ${visit.dateLabel}` : `Link to today's ${visit.timeLabel} visit`}
+      <button type="submit" disabled={pending} className={cx(PANEL_BUTTON, "relative bg-neutral-900 text-white hover:bg-neutral-800 disabled:opacity-60 dark:bg-white dark:text-neutral-900", FOCUS_RING)}>
+        <span className={pending ? "invisible" : undefined}>{label}</span>
+        {pending && <span className="absolute">Linking…</span>}
       </button>
       {state && !state.ok && <p role="alert" className="text-sm text-danger-fg">{state.error}</p>}
     </form>
