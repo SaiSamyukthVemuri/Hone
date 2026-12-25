@@ -46,33 +46,14 @@ describe("the header on a page a text links to", () => {
     expect(text(html)).not.toMatch(/from Hone|by Hone|Hone sends/);
   });
 });
-describe("each page renders it only where the token resolved to a studio", () => {
-  const read = (p: string) => readFileSync(p, "utf8");
-  it("/manage: in the manageable and the studio-managed states, from the summary's display name; never in the generic unavailable state", () => {
-    const src = read("app/manage/[token]/page.tsx");
-    expect((src.match(/<StudioLinkHeader studioName=\{result\.summary\.studioDisplayName\} purpose="appointment" \/>/g) ?? []).length).toBe(1);
-    expect(src).toMatch(/<StudioLinkHeader studioName=\{result\.studioDisplayName\} purpose="appointment" \/>/);
-    const generic = src.slice(src.indexOf("Generic collapsed surface"));
-    expect(generic).not.toContain("StudioLinkHeader");
-    const action = read("app/manage/[token]/actions.ts");
-    expect(action).toContain(
-      "const studioDisplayName = studio ? await resolveStudioSmsName(admin, { id: studio.id, name: studio.name }) : studioSmsDisplayName(null);",
-    );
-    expect((action.match(/^\s+studioDisplayName,$/gm) ?? []).length).toBe(2);
-  });
-  it("/intake: only when the intake loaded", () => {
-    const src = read("app/intake/[token]/page.tsx");
-    expect(src).toMatch(/\{result\.ok && <StudioLinkHeader studioName=\{result\.studioDisplayName\} purpose="intake" \/>\}/);
-    expect(src).toContain("const result = await loadIntakeForToken(token);");
-    expect(src).toContain('import { loadIntakeForToken } from "@/lib/intake/load-for-token";');
-    expect(read("lib/intake/load-for-token.ts")).toContain(
-      "studioDisplayName: await resolveStudioSmsName(admin, { id: headerRow.studio_id, name: studio?.name ?? null }),",
-    );
-  });
-  it("/invitation: only when the offer carries the studio's display name (never the rate-limit placeholder)", () => {
-    const src = read("app/invitation/[token]/page.tsx");
-    expect(src).toMatch(/studioDisplayNameOf\(initial\)/);
-    expect(read("app/invitation/[token]/actions.ts")).toContain("studioDisplayName: await resolveStudioSmsName(admin, { id: studioId, name: studio.name as string }),");
+describe("the pages take the name from studioTextingName", () => {
+  // What each page shows with a name and without one: tests/app/older-account-pages.test.ts.
+  it.each([
+    ["app/manage/[token]/actions.ts", "const textingName = await studioTextingName(admin, studio);"],
+    ["lib/intake/load-for-token.ts", "textingName: await studioTextingName(admin, { id: headerRow.studio_id, name: studio?.name ?? null }),"],
+    ["app/invitation/[token]/actions.ts", "textingName: await studioTextingName(admin, { id: studioId, name: studio.name as string }),"],
+  ])("%s", (path, line) => {
+    expect(readFileSync(path, "utf8")).toContain(line);
   });
 });
 describe("one name everywhere: the texts, the opt-in box and the stored wording use the display name", () => {

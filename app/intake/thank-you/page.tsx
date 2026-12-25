@@ -2,7 +2,8 @@ import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { DoneMark } from "@/components/booking/client-visit";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 
-export default function IntakeThankYouPage() {
+export default async function IntakeThankYouPage({ searchParams }: { searchParams: Promise<{ from?: string | string[] }> }) {
+  const { from } = await searchParams;
   return (
     <main
       style={{
@@ -27,7 +28,7 @@ export default function IntakeThankYouPage() {
           </p>
         </div>
       </section>
-      <MarketingFooter variant="studio-link" />
+      <MarketingFooter variant={from === "studio" ? "studio-link" : "default"} />
     </main>
   );
 }

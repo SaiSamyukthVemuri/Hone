@@ -185,7 +185,7 @@ export const PUBLIC_SMS_OPT_OUT_LINES: ReadonlyArray<string> = [
 ];
 
 export const SHARED_NUMBER_OPT_OUT_LINE =
-  `Hone's shared number counts only ${orList(OLDER_ACCOUNT_STOP_WORDS)}, in capital or small letters and with nothing after the word. ` +
+  `Exception: Hone's shared number counts only ${orList(OLDER_ACCOUNT_STOP_WORDS)}, in capital or small letters and with nothing after the word. ` +
   "A plain request sent to it is not read as an opt-out.";
 
 export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [

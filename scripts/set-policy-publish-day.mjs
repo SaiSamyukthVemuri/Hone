@@ -46,7 +46,7 @@ function main() {
   writeFileSync(file, next.migration);
   node("scripts/schema-snapshot.mjs", "--write");
   console.log(`Publish day ${day}: the pages, 0596 and the schema snapshot are set.`);
-  console.log(`In Vercel Production set HONE_SMS_SHARED_NUMBER_HOLD_UNTIL=${next.hold}. The production build refuses an earlier day.`);
+  console.log(`HONE_SMS_SHARED_NUMBER_HOLD_UNTIL stays empty in Vercel Production: its day is a later decision of the owner, ${next.hold} at the earliest.`);
   console.log("Commit the changed files, then build the 0596 package again: its files changed.");
 }
 

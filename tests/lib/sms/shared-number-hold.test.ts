@@ -21,6 +21,7 @@ import {
   smsWordingShown,
   startHasNoEffectYet,
   stopRecords,
+  studioTextingName,
 } from "@/lib/sms/shared-number-hold";
 
 const SHARED = "+16045550100";
@@ -192,10 +193,11 @@ describe("which words a client sees", () => {
   const missing = (fn: string) => ({ data: null, error: { code: "PGRST202", message: `Could not find the function public.${fn}(p_studio_id) in the schema cache`, hint: null } });
   const account = (owner: string | null) => ({ data: [{ studio_id: STUDIO, account_owner: owner, account_sid: owner === "hone" ? `AC${"5".repeat(32)}` : null, account_country: "CA", account_state: owner === "hone" ? "active" : null }], error: null });
   type Answers = { own: unknown; request: unknown; stored?: unknown };
+  const admin = (answers: Answers) =>
+    ({ rpc: async (fn: string) => (fn === "resolve_approved_studio_sms_sender" ? answers.own : fn === "studio_sms_sender_account" ? answers.stored ?? none : answers.request) }) as unknown as SupabaseClient;
   const shown = (answers: Answers, env: Record<string, string | undefined>, now = BEFORE) =>
     smsWordingShown(
-      { rpc: async (fn: string) => (fn === "resolve_approved_studio_sms_sender" ? answers.own : fn === "studio_sms_sender_account" ? answers.stored ?? none : answers.request) } as unknown as SupabaseClient,
-      STUDIO, "Glow Studio", { ...ENV, ...env }, now,
+      admin(answers), STUDIO, "Glow Studio", { ...ENV, ...env }, now,
     );
   const TODAY = { consent: heldConsentText("Glow Studio"), waitlistLines: HELD_WAITLIST_SMS_NOTICE_LINES };
   const NEW = { consent: appointmentSmsConsentText("Glow Studio"), waitlistLines: WAITLIST_SMS_NOTICE_LINES };
@@ -222,6 +224,20 @@ describe("which words a client sees", () => {
     const words = on === "new" ? NEW : TODAY;
     expect(await shown(answers, env)).toEqual({ ...words, held: on === "shared" });
     expect(await shown(answers, env, FROM_THE_DAY)).toEqual({ ...words, held: false });
+  });
+  // null: the pages a text links to stay the ones of production 0066ba594c (tests/app/older-account-pages.test.ts).
+  it.each<[string, Answers, Record<string, string | undefined>, string | null]>([
+    ["on the shared number", { own: none, request: notRequested }, listed, null],
+    ["its own number is on the older account", { own, request: notRequested, stored: account("legacy") }, {}, null],
+    ["nobody recorded the number's account", { own, request: notRequested, stored: account(null) }, {}, null],
+    ["the number's account cannot be read", { own, request: notRequested, stored: { data: null, error: { code: "57014", message: "timeout" } } }, {}, null],
+    ["its own number is on a new account", { own, request: notRequested, stored: account("hone") }, {}, "Glow Studio"],
+    ["a new studio whose number waits", { own: none, request: notRequested, stored: account("hone") }, {}, "Glow Studio"],
+    ["a new studio without a number", { own: none, request: notRequested }, { HONE_SMS_STUDIO_ALLOWLIST: OTHER }, "Glow Studio"],
+  ])("the name on pages a text links to: %s", async (_name, answers, env, name) => {
+    const db = admin(answers);
+    expect(await studioTextingName(db, { id: STUDIO, name: "Glow Studio" }, { ...ENV, ...env })).toBe(name);
+    expect(await studioTextingName(db, null, { ...ENV, ...env })).toBeNull();
   });
   it("today's words come with today's links, the new words with the texting terms", () => {
     const links = (text: SmsConsentText) => [...renderToStaticMarkup(createElement(AppointmentSmsConsent, { text, checked: false })).matchAll(/href="([^"]+)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]]);

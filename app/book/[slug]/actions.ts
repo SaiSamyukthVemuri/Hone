@@ -63,7 +63,7 @@ import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
 import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
 import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
 import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, smsConsentWording } from "@/lib/sms/appointment-sms-copy";
-import { smsConsentTextSeen } from "@/lib/sms/shared-number-hold";
+import { smsConsentTextSeen, studioTextingName } from "@/lib/sms/shared-number-hold";
 import { isTextablePhone, SMS_CA_US_ONLY } from "@/lib/sms/phone";
 import { normalizePhoneForMatch, normalizePhoneForSms } from "@/lib/sms/twilio";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
@@ -1287,7 +1287,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     appointmentId: createdId,
     manageUrl: clientManagePageAllowed(clientSelfService) ? manageUrl : null,
     confirmationEmailStatus,
-    smsConsentNotSaved: smsConsent && !smsConsentSaved,
+    smsConsentNotSaved:
+      smsConsent && !smsConsentSaved &&
+      (await postCommit("public_booking_sms_consent_line_threw", false, async () => (await studioTextingName(admin, studio)) !== null)),
     selfService: {
       cancellation: clientSelfService.cancellation,
       reschedule: clientSelfService.reschedule,

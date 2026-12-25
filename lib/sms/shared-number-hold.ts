@@ -15,6 +15,7 @@ import { normalizePhoneForSms } from "./phone";
 import { readStoredSenderAccount } from "./sender-account-read";
 import { readSharedNumberSetup } from "./shared-number-setup";
 import { rpcAcrossStackSignatures } from "./stack-objects";
+import { resolveStudioSmsName } from "./studio-display-name";
 import { sharedSenderPermission } from "./studio-allowlist";
 
 export const SHARED_NUMBER_HOLD_ENV = "HONE_SMS_SHARED_NUMBER_HOLD_UNTIL";
@@ -94,6 +95,12 @@ export async function smsWordingShown(
   return uses.olderAccount
     ? { consent: heldConsentText(name), waitlistLines: HELD_WAITLIST_SMS_NOTICE_LINES, held }
     : { consent: appointmentSmsConsentText(name), waitlistLines: WAITLIST_SMS_NOTICE_LINES, held };
+}
+
+// Constraint: null means the older account, whose pages stay as they were (owner, 25 Dec).
+export async function studioTextingName(admin: SupabaseClient, studio: { id: string; name?: string | null } | null, env: Env = process.env): Promise<string | null> {
+  if (!studio || (await olderAccountUse(admin, studio.id, env)).olderAccount) return null;
+  return resolveStudioSmsName(admin, studio);
 }
 
 // Constraint: an unreadable answer counts as the older account, so its clients never see the new words.

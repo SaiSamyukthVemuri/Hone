@@ -23,6 +23,7 @@ export default async function ManageAppointmentPage({
 }) {
   const { token } = await params;
   const result = await fetchAppointmentForManageAction(token);
+  const textingName = (result.ok ? result.summary.textingName : result.textingName) ?? null;
 
   return (
     <main
@@ -37,7 +38,7 @@ export default async function ManageAppointmentPage({
         <div className="mx-auto max-w-[640px] flex flex-col gap-6">
           {result.ok ? (
             <>
-              <StudioLinkHeader studioName={result.summary.studioDisplayName} purpose="appointment" />
+              {textingName && <StudioLinkHeader studioName={textingName} purpose="appointment" />}
               <div>
                 <h1
                   className="font-[var(--font-fraunces)] text-[30px] font-bold leading-tight md:text-[40px]"
@@ -122,7 +123,7 @@ export default async function ManageAppointmentPage({
             </>
           ) : result.code === "manage_disabled" ? (
             <>
-            {result.studioDisplayName && <StudioLinkHeader studioName={result.studioDisplayName} purpose="appointment" />}
+            {textingName && <StudioLinkHeader studioName={textingName} purpose="appointment" />}
             <UnavailableMessage
               eyebrow="Manage appointment"
               headline="Appointments are managed by the studio."
@@ -138,7 +139,7 @@ export default async function ManageAppointmentPage({
           )}
         </div>
       </section>
-      <MarketingFooter variant="studio-link" />
+      <MarketingFooter variant={textingName ? "studio-link" : "default"} />
     </main>
   );
 }

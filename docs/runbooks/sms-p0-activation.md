@@ -264,6 +264,26 @@ studios that have no approved number of their own. It is enabled per studio:
   | d | A text needs a consent in the ledger. `0409` copies the existing ones; consents the old application takes between the apply and the deploy are copied by the gap step (§6). | Part of the release; count before and after |
   | e | None while `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` is empty. From a day set there, STOP and START work per number. | A later decision of its own |
   | f | None on release day. Texts use a texting name only after the studio confirmed one; `0429` starts that table empty. | Part of the release |
+  | U1, U2 | None. The pages a text links to (manage, intake, thank-you, invitation) are byte for byte those of production `0066ba594c` (`tests/app/older-account-pages.test.ts`). The studio's name as a heading, "To stop texts from …" and the short footer appear only on a studio's own account. | Owner condition, 25 Dec 2026 |
+  | U3 | **Open.** A waitlist invitation is no longer texted to a person whose consent the owner recorded; it goes by email only. See below. | The owner |
+  | U4 | **Open.** After a client's phone number changes, the new number gets no text until that client agrees again. See below. | The owner |
+  | U5 | None. The line "your choice about texts could not be saved" after a booking appears only on a studio's own account. | Owner condition, 25 Dec 2026 |
+  | U6 | The public pages are the same for every studio, so `/privacy`, `/terms`, `/sms-terms` and `/sms-consent` change for all. Each sentence holds for both accounts; the shared number's exceptions are printed as exceptions. | The owner approves the pages |
+  | N1 | For the owner of the studio: "Text-message preferences" and "Text-message setup" are one page, "Text messages"; the old address leads there. | The owner approves the release |
+  | N2 | For staff: a client who gets no texts for want of a consent has a card "Texts paused" with "Request text consent" on the Messages tab. | The owner approves the release |
+  | N3 | For staff: a waitlist consent the owner recorded says "not used for texts: they need to opt in themselves". Follows U3. | With U3 |
+
+  **U3 and U4 are about who may be texted, so the owner decides.** Nothing of the second column is built.
+
+  | | U3: a consent the owner recorded | U4: a changed phone number |
+  |---|---|---|
+  | Today | The invitation is texted. Hone keeps who recorded the consent, when, and a note of the evidence, but not the words the person agreed to. | The consent stays on the client, so the new number is texted at once. |
+  | With this release | No invitation text; the email goes as today. The person can still choose texts on the waitlist form. | No text to the new number until the client ticks the box again or answers a consent request; emails go as today. On release day nobody loses texts by this: `0409` copies each consent to the number on file that day. |
+  | Why the new rule is safer | The person agreed to the words themselves, and Hone can show which words and when. | The new number may belong to somebody else, who never agreed, or be a typing mistake. |
+  | Keeping today's rule for this one account | A new migration that lets `claim_waitlist_invitation_sms` accept such a consent on the older account only, its tests in a real database, and an exception in `/privacy`, `/terms` and `/sms-consent`, which say that a consent somebody else records is not enough. | A new migration for the send check (`sms_send_permission_facts`) that falls back to the client's own row on the older account only, its tests, and an exception in the same pages. A STOP from the old number would not protect the new one. |
+
+  The counts for the decision are read only, on production, by the coordinator. Production keeps no history of phone numbers (the change logs
+  hold names and profile fields, not `phone`), so U4 cannot be counted exactly.
 
   The account whose key signed the text picks the rule, so a failed read cannot pick the wrong one. If the older account signs and the
   owner of the receiving number cannot be read, Hone gives no answer, as today, and still records a wider opt-out, so that nothing the
@@ -304,8 +324,8 @@ entry or an approval changes none of its texting switches. The US studio is not 
 1. **Immediately before the deploy, re-verify (read-only) that every studio that texts from the shared number has a
    `studio_payment_jurisdictions` row with `payment_country = 'CA'`.** A studio without one is refused from the shared number.
 2. **Set the environment first.** In the Vercel Production environment set `HONE_SMS_STUDIO_ALLOWLIST` to the id of the Canadian
-   studio that texts today (and `HONE_SMS_SHARED_SENDER_COUNTRIES` unset or `CA`). Set `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` to the day in the notice to the
-   studios on the shared number, written `YYYY-MM-DD`, never earlier. The public pages print that day. Read back the names and the id
+   studio that texts today (and `HONE_SMS_SHARED_SENDER_COUNTRIES` unset or `CA`). `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` stays
+   empty (row e above); a day is a later decision of the owner. Read back the names and the id
    count (never print the ids). The application before this release ignores these values, so setting them early changes nothing.
 3. **Apply the migrations of rows 10 to 21b** in the order under *One release* (§0), each verified.
 4. **Merge and deploy the application at once.** Its production build fails if step 2 was skipped (`shared-sms-number-env` in

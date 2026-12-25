@@ -241,6 +241,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       if (fn === "waitlist_invitation_booking_state") {
         return { data: bookingStateFixture.rows, error: null };
       }
+      // Which texting account the studio is on: read-only, and never the person's identity.
+      if (["resolve_approved_studio_sms_sender", "studio_sms_shared_number_state"].includes(fn)) return { data: null, error: null };
       identityRpcCalls.push({
         fn,
         token: String(args?.p_raw_token),

@@ -21,9 +21,9 @@ export default async function InvitationPage({
 }) {
   const { token } = await params;
   const initial = await loadInvitationAction(token);
-  const studio = studioDisplayNameOf(initial);
+  const textingName = textingNameOf(initial);
   return <>
-    {studio && <div className="mx-auto max-w-[640px] px-6 pt-8"><StudioLinkHeader studioName={studio} purpose="invitation" /></div>}
+    {textingName && <div className="mx-auto max-w-[640px] px-6 pt-8"><StudioLinkHeader studioName={textingName} purpose="invitation" /></div>}
     <InvitationContainer
       token={token}
       initial={initial}
@@ -33,7 +33,7 @@ export default async function InvitationPage({
   </>;
 }
 
-function studioDisplayNameOf(state: InvitationViewState): string | null {
-  const p = (state as { presentation?: { studioDisplayName?: string } | null }).presentation;
-  return p?.studioDisplayName ?? null;
+function textingNameOf(state: InvitationViewState): string | null {
+  const p = (state as { presentation?: { textingName?: string | null } | null }).presentation;
+  return p?.textingName ?? null;
 }

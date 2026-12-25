@@ -49,7 +49,7 @@ function harness() {
 
 const completeResponses = () => Object.fromEntries(INTAKE_STEPS.flatMap((step) => step.questions).filter((q) => q.required).map((question) => [question.key, fixtureAnswer(question)]));
 const intakeAt = (initialStep: number, initialResponses: Record<string, unknown>) => ({
-  ok: true as const, token: "synthetic-intake", studioName: "Test studio", studioDisplayName: "Test studio", initialStep,
+  ok: true as const, token: "synthetic-intake", studioName: "Test studio", textingName: "Test studio", initialStep,
   initialResponses, initialRevision: "original", questionnaireSnapshot: null, alreadySubmitted: false, consentForms: [],
 });
 

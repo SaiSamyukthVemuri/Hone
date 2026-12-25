@@ -167,6 +167,11 @@ vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
     })),
   };
 });
+let onOlderAccount = false;
+vi.mock("@/lib/sms/shared-number-hold", async (orig) => ({
+  ...(await orig<typeof import("@/lib/sms/shared-number-hold")>()),
+  studioTextingName: async () => (onOlderAccount ? null : "Waitlisted Studio"),
+}));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -414,6 +419,17 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(r.ok).toBe(true);
     expect(consentLedgerCalls).toHaveLength(1);
     expect(r.ok && r.smsConsentNotSaved).toBe(true);
+  });
+  it("a studio on the older account: the confirmation stays the one of production, with no line about texts", async () => {
+    admissionOverride = { ok: true, mode: "open", source: "persisted" };
+    scenario.consentWriteFails = true;
+    onOlderAccount = true;
+    try {
+      const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: CONSENT_SHOWN }));
+      expect(r.ok && r.smsConsentNotSaved).toBe(false);
+    } finally {
+      onOlderAccount = false;
+    }
   });
   it("deploy before apply: with 0409 not applied the row consent is today's record, so the confirmation does not say texts are off", async () => {
     admissionOverride = { ok: true, mode: "open", source: "persisted" };

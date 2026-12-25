@@ -88,12 +88,11 @@ describe("one name from agreement to text (Codex P2 4819041517)", () => {
 });
 describe("no consent path names the sender without the resolver (source guard)", () => {
   const read = (p: string) => readFileSync(p, "utf8");
-  it("only HELP's fallback and the manage page's dead-link case call studioSmsDisplayName directly; every consent path calls resolveStudioSmsName", () => {
+  it("only HELP's fallback calls studioSmsDisplayName directly; every consent path calls resolveStudioSmsName", () => {
     const callers = execSync("git grep -l -e 'studioSmsDisplayName(' -- 'app/**' 'lib/**' 'components/**' || true", { encoding: "utf8" })
       .trim().split("\n").filter(Boolean).filter((f) => f !== "lib/sms/studio-display-name.ts").sort();
-    expect(callers).toEqual(["app/manage/[token]/actions.ts", "lib/sms/help-reply-studio.ts"]);
-    expect(read("app/manage/[token]/actions.ts")).toContain(": studioSmsDisplayName(null);");
-    for (const f of ["app/book/[slug]/page.tsx", "app/book/[slug]/actions.ts", "lib/sms/consent-request.ts", "app/invitation/[token]/actions.ts"]) {
+    expect(callers).toEqual(["lib/sms/help-reply-studio.ts"]);
+    for (const f of ["app/book/[slug]/page.tsx", "app/book/[slug]/actions.ts", "lib/sms/consent-request.ts", "lib/sms/shared-number-hold.ts"]) {
       expect(read(f), f).toMatch(/\bresolveStudioSmsName\(/);
     }
   });

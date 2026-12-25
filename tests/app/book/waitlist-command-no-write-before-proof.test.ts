@@ -181,6 +181,7 @@ vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
     }),
   };
 });
+vi.mock("@/lib/sms/shared-number-hold", async (orig) => ({ ...(await orig<typeof import("@/lib/sms/shared-number-hold")>()), studioTextingName: async () => null }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));

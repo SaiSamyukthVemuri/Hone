@@ -6,7 +6,7 @@ import {
   UL,
   PolicyLayout,
 } from "@/app/_components/PolicyLayout";
-import { PUBLIC_SMS_STOP_SCOPE } from "@/lib/sms/appointment-sms-copy";
+import { PUBLIC_SMS_STOP_SCOPE, SHARED_NUMBER_OPT_OUT_LINE } from "@/lib/sms/appointment-sms-copy";
 import { SMS_TERMS_UPDATED } from "@/lib/sms/setup-consent";
 import { sharedNumberStopException } from "@/lib/sms/shared-number-hold";
 import { PolicyVersionNote } from "@/app/_components/PolicyVersionNote";
@@ -323,8 +323,8 @@ export default function PrivacyPolicyPage() {
         <li>
           <strong>Who decides and who sends:</strong> the studio is the
           sender. It decides whether to use text messages and which reminders
-          to turn on. A studio in the US texts only from its own verified
-          toll-free number, which Hone operates for it. A studio in Canada can
+          to turn on. A studio texts from its own verified
+          toll-free number, which Hone operates for it. A studio in Canada can instead
           text from Hone&rsquo;s shared number after Hone approves it; Hone
           sends those texts on the studio&rsquo;s behalf.
           Hone&rsquo;s software handles your reply. A studio with no number
@@ -339,7 +339,7 @@ export default function PrivacyPolicyPage() {
         </li>
         <li>
           <strong>Who handles them:</strong> we use Twilio, our service
-          provider, to deliver the texts. A US studio&rsquo;s own toll-free
+          provider, to deliver the texts. A studio&rsquo;s own toll-free
           number is verified by the carrier through Twilio, and the shared
           number is Hone&rsquo;s. We do not sell your mobile number or
           your text-message consent, and we do not share them with third
@@ -380,7 +380,7 @@ export default function PrivacyPolicyPage() {
         <li>Vercel (web hosting, and statistics on page visits and speed)</li>
         <li>Resend (transactional email delivery)</li>
         <li>Cloudflare (Turnstile, a check on our sign-up and sign-in pages that a person and not a program sends the form)</li>
-        <li>Twilio (SMS delivery, and verification of a US studio&rsquo;s own toll-free number, when enabled by practitioner). To verify a number, Twilio may use its identity partner, Persona, to check the studio owner&rsquo;s identity.</li>
+        <li>Twilio (SMS delivery, and verification of a studio&rsquo;s own toll-free number, when enabled by practitioner). To verify a number, Twilio may use its identity partner, Persona, to check the studio owner&rsquo;s identity.</li>
         <li>
           Stripe (your clients&rsquo; payments, when you turn them on, and your
           studio&rsquo;s Hone subscription). For a subscription, Stripe processes
@@ -706,7 +706,7 @@ export default function PrivacyPolicyPage() {
         honouring it: your phone number, the studio number you replied to (when
         we can tell which), whether you sent STOP or START, the time, and the
         text provider&rsquo;s message ID. We do not keep the words of your
-        reply. This record is not held in any one studio&rsquo;s or
+        reply. {SHARED_NUMBER_OPT_OUT_LINE} This record is not held in any one studio&rsquo;s or
         client&rsquo;s file. It stays when a studio archives or deletes a client
         record, when a client record is erased, and when a studio closes,
         because it is what stops texts to you again, including if your number
@@ -761,7 +761,7 @@ export default function PrivacyPolicyPage() {
         kept in the studio&rsquo;s activity log, showing the time.
       </P>
       <P>
-        Twilio keeps the verification details of a US studio&rsquo;s toll-free
+        Twilio keeps the verification details of a studio&rsquo;s toll-free
         number, such as the studio&rsquo;s business details and sample
         messages, under its own privacy policy, and Hone cannot promise to
         delete them there. See{" "}

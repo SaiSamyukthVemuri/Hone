@@ -17,6 +17,7 @@ export default async function IntakePage({
 }) {
   const { token } = await params;
   const result = await loadIntakeForToken(token);
+  const textingName = result.ok ? result.textingName : null;
 
   return (
     <main
@@ -29,7 +30,7 @@ export default async function IntakePage({
     >
       <section className="px-6 py-12 md:px-12 md:py-20 lg:px-16">
         <div className="mx-auto flex max-w-[640px] flex-col gap-10">
-          {result.ok && <StudioLinkHeader studioName={result.studioDisplayName} purpose="intake" />}
+          {textingName && <StudioLinkHeader studioName={textingName} purpose="intake" />}
           <div>
             <EyebrowCaption>Health intake</EyebrowCaption>
             {result.ok ? (
@@ -65,13 +66,14 @@ export default async function IntakePage({
                 initialRevision={result.initialRevision}
               alreadySubmitted={result.alreadySubmitted}
               consentForms={result.consentForms}
+              submittedHref={textingName ? "/intake/thank-you?from=studio" : undefined}
             />
           ) : (
             <p className="text-[16px] text-[#0A0A0A]">{result.error}</p>
           )}
         </div>
       </section>
-      <MarketingFooter variant="studio-link" />
+      <MarketingFooter variant={textingName ? "studio-link" : "default"} />
     </main>
   );
 }

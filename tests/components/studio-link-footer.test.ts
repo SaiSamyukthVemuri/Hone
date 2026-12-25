@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MarketingFooter } from "@/app/_components/MarketingFooter";
@@ -20,12 +19,8 @@ describe("the reduced footer on pages a text links to", () => {
     expect(t).not.toContain("©");
     expect(html).not.toContain('href="/login"');
   });
-  it("/manage and /intake (and the intake thank-you page) use it; the default footer is unchanged elsewhere", () => {
-    for (const f of ["app/manage/[token]/page.tsx", "app/intake/[token]/page.tsx", "app/intake/thank-you/page.tsx"]) {
-      const src = readFileSync(f, "utf8");
-      expect(src, f).toContain('<MarketingFooter variant="studio-link" />');
-      expect(src, f).not.toMatch(/<MarketingFooter \/>/);
-    }
+  // Which page shows it, and for whom: tests/app/older-account-pages.test.ts.
+  it("the default footer is unchanged", () => {
     expect(text(renderToStaticMarkup(createElement(MarketingFooter)))).toContain("Treatment memory, made carefully.");
   });
 });
