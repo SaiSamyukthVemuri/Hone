@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   calls: [] as { fn: string; args: Record<string, unknown> }[],
   answers: {} as Record<string, unknown>,
   rows: {} as Record<string, unknown>,
+  unread: "",
   log: vi.fn<(...args: unknown[]) => Promise<undefined>>(async () => undefined),
   send: vi.fn<(...args: unknown[]) => Promise<{ data: { id: string }; error: null }>>(async () => ({ data: { id: "re_1" }, error: null })),
 }));
@@ -21,8 +22,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const b: Args = {};
-      for (const key of ["select", "eq"]) b[key] = () => b;
-      b.maybeSingle = async () => ({ data: h.rows[table] ?? null, error: null });
+      for (const key of ["select", "eq", "order", "limit"]) b[key] = () => b;
+      b.maybeSingle = async () => (table === h.unread ? { data: null, error: { code: "57014" } } : { data: h.rows[table] ?? null, error: null });
       return b;
     },
     rpc: async (fn: string, args: Args) => {
@@ -56,6 +57,7 @@ const names = () => h.calls.map((c) => c.fn);
 beforeEach(() => {
   h.user = { id: "operator-1", email: "operator@example.test" };
   h.calls = [];
+  h.unread = "";
   h.answers = { create_studio_from_draft: { status: "created", studio_id: ID, agreement_id: OFFER, message_id: MSG } };
   h.rows = {
     studios: { name: "Example Studio", slug: "example-studio", timezone: "America/Vancouver", address: null, owner_email: "Owner@resend.dev" },
@@ -164,6 +166,33 @@ describe("an offer that exists", () => {
     h.answers.send_studio_offer = { status: "checkout_open" };
     expect(await sendOfferAction({ studioId: ID, agreementId: OFFER, after: MSG, secondStudio: false })).toEqual({ status: "checkout_open" });
     expect(h.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("a changed or longer offer names Hone's fee as it is for this studio, and is not made when that cannot be read", async () => {
+    h.answers.revise_studio_offer = { status: "revised", agreement_id: OFFER, message_id: null };
+    h.answers.extend_free_access = { status: "extended", agreement_id: OFFER };
+    const revise = () => reviseOfferAction({ studioId: ID, base: OFFER, form, send: false, secondStudio: false });
+    const extend = () => extendFreeAccessAction({ studioId: ID, base: OFFER, until: null, reason: "Agreed by phone" });
+    h.rows.studio_platform_fee_exemptions = { exempt: true };
+    await revise();
+    await extend();
+    expect(h.calls.map((c) => JSON.stringify(c.args.p_terms))).toEqual([expect.stringContaining("Your studio is exempt from"), expect.stringContaining("Your studio is exempt from")]);
+    h.calls = [];
+    h.unread = "studio_platform_fee_settings";
+    expect([await revise(), await extend()]).toEqual([{ status: "failed" }, { status: "failed" }]);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("sending an older offer again keeps the words it was saved with, whatever the fee is now", async () => {
+    const old = "Hone takes no fee on them today. Hone's fee of 0.5% can start only after you accept it in Hone.";
+    const row = h.rows.hone_studio_agreements as { statement: { sentences: string[] } };
+    row.statement = { ...row.statement, sentences: [old] };
+    h.rows.studio_platform_fee_exemptions = { exempt: true };
+    h.answers.send_studio_offer = { status: "queued", message_id: MSG };
+    await sendOfferAction({ studioId: ID, agreementId: OFFER, after: MSG, secondStudio: false });
+    const { text } = h.calls[0].args.p_message as { text: string };
+    expect(text).toContain(old);
+    expect(text).not.toContain("exempt");
   });
 
   it("free time only gets longer, with a reason, and keeps plan and seats", async () => {

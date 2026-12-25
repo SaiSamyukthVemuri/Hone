@@ -9,7 +9,7 @@ import { Option, OptionGroup } from "@/components/ui/option";
 import { SwitchRow } from "@/components/ui/switch";
 import { DURATIONS, INVITATION_DAYS, isPaid, lastFreeDay, parseOffer, parseStudioForm, type Duration, type FieldErrors, type StudioField, type StudioForm } from "@/lib/commercial/offer";
 import { REGIONS, regionLabel } from "@/lib/commercial/regions";
-import { buildStatement, longDate, teamLabel, type OfferReader } from "@/lib/commercial/statement";
+import { buildStatement, longDate, teamLabel, type ClientFee, type OfferReader } from "@/lib/commercial/statement";
 import { buildStudioInvitationEmail } from "@/lib/email/templates/studio-invitation";
 import { filterTimezoneOptions, type TimezoneOption } from "@/lib/studios/timezone-labels";
 import { parsePlanKey, PLAN_KEYS, PLANS, planAmountLabel, planPriceLabel } from "@/lib/subscriptions/plans";
@@ -313,8 +313,8 @@ function ReviewPart({ title, onEdit, children }: { title: string; onEdit: () => 
   );
 }
 
-type ReviewProps = Heading & { form: StudioForm; zones: WizardZones; studioId: string; origin: string; planPage: boolean; frontDesk: FrontDeskState; fixed: boolean; reader: OfferReader; go: (step: number) => void; reason: string; setReason: (reason: string) => void; reasonError: string | null };
-export function ReviewStep({ form, zones, studioId, origin, planPage, frontDesk, fixed, reader, go, heading, reason, setReason, reasonError }: ReviewProps) {
+type ReviewProps = Heading & { form: StudioForm; zones: WizardZones; studioId: string; origin: string; planPage: boolean; frontDesk: FrontDeskState; fixed: boolean; reader: OfferReader; clientFee: ClientFee; go: (step: number) => void; reason: string; setReason: (reason: string) => void; reasonError: string | null };
+export function ReviewStep({ form, zones, studioId, origin, planPage, frontDesk, fixed, reader, clientFee, go, heading, reason, setReason, reasonError }: ReviewProps) {
   const invited = reader === "new";
   const parsed = useMemo(() => {
     if (!invited) { const own = parseOffer(form, form.timezone, new Date()); return own.ok ? { offer: own.offer, details: null } : null; }
@@ -323,7 +323,7 @@ export function ReviewStep({ form, zones, studioId, origin, planPage, frontDesk,
   }, [form, invited]);
   if (!parsed) return <StepTitle heading={heading} about="Go back and complete the marked answers.">Something is missing</StepTitle>;
   const { details, offer } = parsed;
-  const statement = buildStatement(offer, planPage, reader);
+  const statement = buildStatement(offer, planPage, reader, clientFee);
   const terms = (
     <>
       <AgreementRows rows={[...statement.rows, { label: "Activation", value: details ? `The owner signs in with ${details.owner_email} and accepts within ${INVITATION_DAYS} days` : "The owner accepts in Settings, Subscription" }]} />

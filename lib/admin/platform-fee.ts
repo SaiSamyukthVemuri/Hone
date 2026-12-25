@@ -2,6 +2,7 @@ import "server-only";
 import { fetchAllRows } from "@/lib/export/paginate";
 import type { createAdminClient } from "@/lib/supabase/admin-server";
 import { platformFeeNotInstalled, platformFeeOn } from "@/lib/billing/platform-fee";
+import type { ClientFee } from "@/lib/commercial/statement";
 
 export type FeeExemptionEntry = { id: string; exempt: boolean; reason: string; actor: string; recordedAt: string };
 export type FeeTotals = { currency: string; payments: number; feeCents: number; returnedCents: number; returnedForDisputesCents: number; uncheckedPayments: number; uncheckedFeeCents: number };
@@ -34,6 +35,23 @@ export async function loadExemptStudios(admin: ReturnType<typeof createAdminClie
       .map((row) => ({ studioId: row.studio_id, name: row.studios?.name ?? "Name unknown", reason: row.reason, actor: row.actor, since: row.recorded_at }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   };
+}
+
+// Security: the caller has checked the platform admin.
+// Constraint: null means not readable. An offer keeps its words for good, so it is then not made.
+export async function readStudioClientFee(admin: ReturnType<typeof createAdminClient>, studioId: string): Promise<ClientFee | null> {
+  try {
+    const [exemption, setting] = await Promise.all([
+      admin.from("studio_platform_fee_exemptions").select("exempt").eq("studio_id", studioId).order("position", { ascending: false }).limit(1).maybeSingle(),
+      admin.from("studio_platform_fee_settings").select("enabled").eq("studio_id", studioId).maybeSingle(),
+    ]);
+    if (platformFeeNotInstalled(exemption.error) || platformFeeNotInstalled(setting.error)) return "after_acceptance";
+    if (exemption.error || setting.error) return null;
+    if (exemption.data?.exempt === true) return "exempt";
+    return setting.data?.enabled === true && platformFeeOn() ? "running" : "after_acceptance";
+  } catch {
+    return null;
+  }
 }
 
 // Security: the caller has checked the platform admin. Totals only, never a client's payment.

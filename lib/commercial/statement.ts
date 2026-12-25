@@ -4,7 +4,7 @@ import { RECORDS_KEPT } from "@/lib/subscriptions/lock-message";
 import { GRACE_DAYS, isPaid, type Offer } from "./offer";
 
 // Constraint: raise this with every change to the words below. Each agreement stores its own.
-export const STATEMENT_VERSION = "2026-12-25.1";
+export const STATEMENT_VERSION = "2026-12-25.2";
 export const HONE_CONTACT = "hello@hone.care";
 const CLOSE_CONTACT = "privacy@hone.care";
 
@@ -29,11 +29,18 @@ export const FREE_LABEL = {
 // Constraint: new has not joined, current uses Hone without paying, and subscriber already pays by card.
 export type OfferReader = "new" | "current" | "subscriber";
 
-const CLIENT_PAYMENTS = "If your studio takes card payments from its own clients, Stripe's processing fees apply. Hone takes no fee on them today. Hone's fee of 0.5% can start only after you accept it in Hone.";
+// Constraint: the fee on client payments as it is for this studio now. The words follow section 8 of the Terms.
+export type ClientFee = "after_acceptance" | "running" | "exempt";
+const CLIENT_FEE: Record<ClientFee, string> = {
+  after_acceptance: "Hone's platform fee of 0.5% on eligible client payments starts for your studio only after its owner accepts it in Hone and Hone switches it on. Until then, Hone does not charge your studio this fee.",
+  running: "Your studio also pays Hone's platform fee of 0.5% on eligible client payments, which its owner accepted. This offer does not change that fee.",
+  exempt: "Your studio is exempt from Hone's platform fee of 0.5%. It neither accepts nor pays the fee, and can still take card payments.",
+};
+const clientPayments = (fee: ClientFee) => `If your studio takes card payments from its own clients, Stripe's processing fees apply. ${CLIENT_FEE[fee]}`;
 const CLOSING = `To close your account, email ${CLOSE_CONTACT}. Export your records first. After closing, you have 30 days to ask for a copy.`;
 const ORDINAL = { 1: "second", 3: "fourth" } as const;
 
-function paidStatement(offer: Offer, reader: OfferReader): Statement {
+function paidStatement(offer: Offer, reader: OfferReader, fee: ClientFee): Statement {
   const plan = PLANS[offer.plan];
   const list = planPriceLabel(offer.plan).replace("/month", " per month");
   const dollar = offer.arrangement === "one_dollar";
@@ -63,15 +70,15 @@ function paidStatement(offer: Offer, reader: OfferReader): Statement {
       ...(span ? [`By accepting, you agree that the price becomes ${list} after ${span}. You can cancel before that.`] : []),
       ...(dollar ? ["The $1 price is for this plan. If you change to another plan, it ends and you pay the standard price of the new plan."] : []),
       "You can cancel at any time in Settings, Subscription, and keep full access until the end of the month you paid for.",
-      CLIENT_PAYMENTS,
+      clientPayments(fee),
       CLOSING,
     ],
   };
 }
 
 // Constraint: planPage says whether owners can choose a plan in Settings. The words name that page only then.
-export function buildStatement(offer: Offer, planPage: boolean, reader: OfferReader = "new"): Statement {
-  if (isPaid(offer.arrangement)) return paidStatement(offer, reader);
+export function buildStatement(offer: Offer, planPage: boolean, reader: OfferReader = "new", fee: ClientFee = "after_acceptance"): Statement {
+  if (isPaid(offer.arrangement)) return paidStatement(offer, reader, fee);
   const plan = PLANS[offer.plan];
   const until = offer.arrangement === "free_until" && offer.freeThrough ? offer.freeThrough : null;
   const price = planPriceLabel(offer.plan).replace("/month", " per month");
@@ -94,7 +101,7 @@ export function buildStatement(offer: Offer, planPage: boolean, reader: OfferRea
       sentences: [
         "Hone will not ask for a card and will not charge you for this plan.",
         "Hone will not change it to a paid subscription unless you expressly agree to the subscription and its billing terms. If Hone ever ends this arrangement, you get at least 90 days' written notice first.",
-        CLIENT_PAYMENTS,
+        clientPayments(fee),
         closing,
       ],
     };
@@ -106,7 +113,7 @@ export function buildStatement(offer: Offer, planPage: boolean, reader: OfferRea
       "Hone will not charge you when the free time ends. A paid subscription starts only if you expressly agree to it and its billing terms.",
       `To continue after ${longDate(until)}, ${planPage ? "choose a plan in Settings, Subscription, or " : ""}write to ${HONE_CONTACT}.`,
       `If nothing is agreed, you have ${GRACE_DAYS} more days, through ${longDate(addDays(until, GRACE_DAYS))}. After that, new bookings and new charts pause. ${RECORDS_KEPT} Nothing is deleted.`,
-      CLIENT_PAYMENTS,
+      clientPayments(fee),
       closing,
     ],
   };
@@ -120,7 +127,7 @@ export function readStatement(raw: unknown): Statement | null {
   return { headline, rows: rows.map(({ label, value }) => ({ label, value })), sentences };
 }
 
-export function agreementTerms(offer: Offer, planPage: boolean, reader: OfferReader = "new") {
+export function agreementTerms(offer: Offer, planPage: boolean, reader: OfferReader = "new", fee: ClientFee = "after_acceptance") {
   return {
     plan: offer.plan,
     practitioner_limit: offer.practitioners,
@@ -130,7 +137,7 @@ export function agreementTerms(offer: Offer, planPage: boolean, reader: OfferRea
     offer_months: offer.months ?? null,
     grace_days: isPaid(offer.arrangement) && reader === "new" ? 0 : GRACE_DAYS,
     list_price_minor: PLANS[offer.plan].unitAmount,
-    statement: buildStatement(offer, planPage, reader),
+    statement: buildStatement(offer, planPage, reader, fee),
     text_version: STATEMENT_VERSION,
   };
 }
