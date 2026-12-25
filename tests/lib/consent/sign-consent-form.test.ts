@@ -273,10 +273,28 @@ describe("one signing is stored once", () => {
     expect(db.client_consent_signatures.map((r) => r.response)).toEqual(["accepted", "denied", "accepted"]);
   });
 
-  it("another typed name for the same form version keeps the first signature", async () => {
+  it("another typed name is another signature, and the newest row is the one just given", async () => {
     seed("treatment_consent");
-    const first = await call();
-    expect(await call({ interaction: { typedName: "Other Name" } })).toEqual(first);
+    const names = ["Jane Client", "Parent Client", "Jane Client"];
+    for (const typedName of names) {
+      const given = await call({ interaction: { typedName } });
+      expect(db.client_consent_signatures.at(-1)).toMatchObject({ id: id(given), signature_name: typedName });
+    }
+    expect(db.client_consent_signatures.map((r) => r.signature_name)).toEqual(names);
+  });
+
+  it("two people signing at the same moment are both stored", async () => {
+    seed("treatment_consent");
+    const both = await Promise.all([call(), call({ interaction: { typedName: "Parent Client" } })]);
+    expect(new Set(both.map(id)).size).toBe(2);
+    expect(db.client_consent_signatures).toHaveLength(2);
+  });
+
+  it("the same name with other capitals or spaces at the ends is the same signature", async () => {
+    seed("treatment_consent");
+    const both = await Promise.all([call(), call({ interaction: { typedName: "  jane CLIENT " } })]);
+    const later = await call({ interaction: { typedName: "JANE CLIENT " } });
+    expect(new Set([...both, later].map(id)).size).toBe(1);
     expect(db.client_consent_signatures.map((r) => r.signature_name)).toEqual(["Jane Client"]);
   });
 

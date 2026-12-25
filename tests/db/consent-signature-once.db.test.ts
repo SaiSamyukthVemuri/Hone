@@ -33,7 +33,7 @@ async function form(formType: string) {
       userAgentHash: null,
     });
   const rows = async () =>
-    (await adminQuery("select id, response from public.client_consent_signatures where client_id = $1 order by signed_at", [s.clientId])).rows as { id: string; response: string }[];
+    (await adminQuery("select id, response, signature_name from public.client_consent_signatures where client_id = $1 order by signed_at", [s.clientId])).rows as { id: string; response: string; signature_name: string }[];
   return { sign, rows };
 }
 
@@ -51,4 +51,20 @@ it("a changed photo answer is stored each time, and repeating the newest one is 
   const f = await form("photo_consent");
   for (const response of ["accepted", "denied", "denied", "accepted"]) expect((await f.sign(response)).ok).toBe(true);
   expect((await f.rows()).map((r) => r.response)).toEqual(["accepted", "denied", "accepted"]);
+});
+
+it("two people signing at once are both stored, and each repeat gives back its own signature", async () => {
+  const f = await form("treatment_consent");
+  const names = ["Synthetic Client", "Synthetic Parent"];
+  const answers = await Promise.all(names.map((name) => f.sign(null, name)));
+  const rows = await f.rows();
+  expect(rows.map((r) => r.signature_name).sort()).toEqual(names);
+  for (const [n, name] of names.entries()) {
+    const answer = answers[n];
+    expect(answer.ok && rows.find((r) => r.id === answer.signatureId)?.signature_name).toBe(name);
+  }
+  const newest = rows[rows.length - 1];
+  const again = await f.sign(null, ` ${newest.signature_name.toUpperCase()} `);
+  expect(again.ok && again.signatureId).toBe(newest.id);
+  expect(await f.rows()).toHaveLength(2);
 });

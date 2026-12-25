@@ -80,6 +80,11 @@ function reject(
   return { ok: false, error, reason };
 }
 
+// Constraint: another typed name can be another person signing, so it is never treated as a repeat.
+function sameSigner(name: string): string {
+  return name.trim().toLowerCase();
+}
+
 // Constraint: two requests for one signing get the same id, so the primary key stores it once.
 function signatureIdFor(parts: readonly string[]): string {
   const hex = createHash("sha256").update(JSON.stringify(["consent-signature", ...parts])).digest("hex");
@@ -187,7 +192,7 @@ export async function recordConsentSignature(
 
   const { data: latest, error: latestErr } = await admin
     .from("client_consent_signatures")
-    .select("id, template_hash, response")
+    .select("id, template_hash, response, signature_name")
     .eq("studio_id", identity.studioId)
     .eq("client_id", identity.clientId)
     .eq("template_id", template.id)
@@ -217,7 +222,8 @@ export async function recordConsentSignature(
   if (
     latest &&
     latest.template_hash === snapshot.templateHash &&
-    latest.response === response
+    latest.response === response &&
+    sameSigner(latest.signature_name) === sameSigner(signatureName)
   ) {
     return stored(latest.id);
   }
@@ -228,6 +234,7 @@ export async function recordConsentSignature(
     template.id,
     snapshot.templateHash,
     response,
+    sameSigner(signatureName),
     latest?.id ?? "first",
   ]);
   const { data: created, error: insertErr } = await admin
