@@ -83,5 +83,6 @@ The purchase of `HONE_BILLING_TEST_RECIPIENT` gets its own Stripe test clock and
 3. `renew`: the renewal is paid, and the owner gets a receipt.
 4. `fail-renewal`: a test card that Stripe declines, then the next renewal. The owner gets the notice about the missed payment.
 5. `recover`: a good test card, and the open invoice is paid. The owner gets the email that the payment went through.
+6. `end`: after the owner cancelled in Hone, the paid time runs out. The owner can restart in Hone.
 
 Every step is a dry run until `--apply` is added, and refuses a customer without the mark or without a clock. The owner cancels and undoes it in Hone, Settings, Subscription. The pause after seven days follows the real calendar, not the test clock. The sandbox's own setting for upcoming renewals decides the 7 days (Stripe, Settings, Billing, Automatic collection).

@@ -13,6 +13,7 @@ export const STEPS = {
   renew: "moves the clock past the renewal with the card it has",
   "fail-renewal": "puts in a card that Stripe declines, then moves the clock past the renewal",
   recover: "puts in a good card and pays the open invoice",
+  end: "after a cancellation in Hone: moves the clock past the last paid day, so the subscription ends",
 };
 const USAGE = [
   "usage: test-subscription.mjs <step> --subscription sub_... [--apply]",
@@ -57,6 +58,7 @@ export function planStep(step, state) {
   if (step === "recover") {
     return state.openInvoice ? { actions: [["card", "pm_card_visa"], ["pay", state.openInvoice]] } : { refused: "no invoice is open" };
   }
+  if (step === "end") return state.ending ? { actions: [["clock", state.renewsAt + 2 * HOUR]] } : { refused: "no cancellation is planned; cancel in Hone first" };
   if (state.status !== "active" || state.ending) return { refused: "the subscription does not renew" };
   if (step === "renewal-notice") {
     const to = state.renewsAt - 7 * DAY + HOUR;

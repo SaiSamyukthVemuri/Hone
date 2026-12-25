@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 
 const inbox = vi.hoisted(() => vi.fn(async () => ({ error: null })));
-vi.mock("@/lib/email/kappa-inbox", () => ({ inboxTransport: { emails: { send: inbox } } }));
+vi.mock("@/lib/email/kappa-inbox", () => ({ inboxTransport: { emails: { send: inbox } }, isSubscriptionTestMail: () => false }));
 
 afterEach(() => {
   vi.unstubAllEnvs();

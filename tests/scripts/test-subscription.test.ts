@@ -61,6 +61,11 @@ describe("one marked test subscription", () => {
     expect((await go("recover")).code).toBe(2);
   });
 
+  it("the end of the paid time needs a cancellation that is planned", async () => {
+    expect((await go("end", { sub: { cancel_at_period_end: true } })).calls).toEqual([["advance", "clock_1", { frozen_time: RENEWS + 7200 }]]);
+    expect(await go("end")).toMatchObject({ code: 2, calls: [] });
+  });
+
   it.each([
     ["a customer without the mark", { customer: { metadata: {} } }],
     ["a customer without a clock", { customer: { test_clock: null } }],

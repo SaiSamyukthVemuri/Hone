@@ -111,6 +111,9 @@ describe("0602: owner emails about tax", () => {
     const inTransaction = (path: string) => readFileSync(path, "utf8").replace(/^(begin|commit);$/gm, "");
     const UP = inTransaction("supabase/migrations/0602_subscription_tax_and_consent.sql");
     const DOWN = inTransaction("supabase/rollbacks/0602_subscription_tax_and_consent.down.sql");
+    // 0652 changed the same list later, so it goes back first and comes again last.
+    const LATER = inTransaction("supabase/migrations/0652_billing_emails_at_once.sql");
+    const LATER_DOWN = inTransaction("supabase/rollbacks/0652_billing_emails_at_once.down.sql");
     const state = async (q: UserQuery) => ({
       view: (await q("select pg_get_viewdef('public.hone_due_subscription_notices'::regclass) as v")).rows[0].v,
       viewGrants: (await q("select grantee, privilege_type from information_schema.role_table_grants where table_schema='public' and table_name='hone_due_subscription_notices' order by 1,2")).rows,
@@ -127,12 +130,14 @@ describe("0602: owner emails about tax", () => {
       await q("rollback to savepoint before_down");
       await q("delete from public.hone_subscription_notices where renews_at is not null");
       const before = await state(q);
+      await q(LATER_DOWN);
       await q(DOWN);
       const down = await state(q);
       expect(down.commands).toEqual([]);
       expect(down.view).not.toContain("renews_at");
       expect(down.viewGrants).toEqual(before.viewGrants);
       await q(UP);
+      await q(LATER);
       expect(await state(q)).toEqual(before);
       throw undone;
     })).rejects.toBe(undone);

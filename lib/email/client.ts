@@ -26,7 +26,13 @@ export function getResendTransport(): MinimalEmailTransport | null {
     ) {
       return createFakeResendTransport();
     }
-    return { emails: { send: async (args) => (await import("./kappa-inbox")).inboxTransport.emails.send(args) } };
+    return { emails: { send: async (args, options) => {
+      const kappa = await import("./kappa-inbox");
+      const key = process.env.RESEND_API_KEY;
+      return key && kappa.isSubscriptionTestMail(args.to, args.subject)
+        ? (new Resend(key) as unknown as MinimalEmailTransport).emails.send(args, options)
+        : kappa.inboxTransport.emails.send(args);
+    } } };
   }
   if (isE2eFakeResendEnabled()) {
     return createFakeResendTransport();
