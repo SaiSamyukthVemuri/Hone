@@ -84,7 +84,7 @@ describe("owner-only pages and surfaces refuse before any read", () => {
     const page = read("app/(app)/dashboard/page.tsx");
     expect(read("app/(app)/dashboard/secondary-stack.tsx").match(/<PracticeSnapshot/g)).toHaveLength(1);
     expect(page.match(/<SecondaryStack\s/g)).toHaveLength(1);
-    expect(page).toMatch(/\{!isOwner \? birthdaysCard : !overviewOpen \? <SecondaryStackSkeleton \/> : \(\s*<Suspense[^>]*\s*fallback=\{<SecondaryStackSkeleton \/>\}\s*>\s*<SecondaryStack\s/);
+    expect(page).toMatch(/\{!isOwner \? null : !overviewOpen \? <SecondaryStackSkeleton \/> : \(\s*<Suspense[^>]*\s*fallback=\{<SecondaryStackSkeleton \/>\}\s*>\s*<SecondaryStack\s/);
     expect(page).toMatch(/practiceMetricsPromise = settleLater\(\s*isOwner && overviewOpen\s*\? timed\("dashboard\.practice-metrics"/);
   });
   it("Practice Capacity keeps its owner check before the capacity read", () => {
