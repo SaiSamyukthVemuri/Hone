@@ -21,7 +21,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
   rpc, auth: { admin: { getUserById: async () => ({ data: { user: { email: "owner@example.test", email_confirmed_at: "2026-01-01" } }, error: null }) } },
   from: (table: string) => { const b: Record<string, unknown> = {}; for (const k of ["select", "eq", "is", "in", "not", "order", "limit"]) b[k] = () => b; b.maybeSingle = async () => ({ data: h.rows[table] ?? null, error: null }); b.then = (ok: (v: unknown) => unknown) => ok({ data: h.rows[table] ?? [], error: null }); return b; },
 }) }));
-vi.mock("stripe", async (real) => { const S = (await real<{ default: object }>()).default; return { default: Object.assign(function () { return { subscriptions: { retrieve: h.retrieve, update: h.update } }; }, S) }; });
+vi.mock("stripe", async (real) => { const S = (await real<{ default: object }>()).default; return { default: Object.assign(function () { return { on: () => undefined, subscriptions: { retrieve: h.retrieve, update: h.update } }; }, S) }; });
 
 import { acceptNewOfferAction } from "@/app/(app)/settings/subscription/offer-actions";
 import { offerToCurrentOwnerAction, withdrawCurrentOfferAction } from "@/app/admin/studios/[id]/agreement-actions";
@@ -33,7 +33,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 const statement = buildStatement({ plan: "studio", practitioners: 3, receptionists: 1, arrangement: "one_dollar", freeThrough: null, months: 3 }, true, "current");
 const waiting = { offer: { agreement_id: OFFER, statement, plan: "studio", paid: true }, agreed: null, running: false };
 const yes = () => { const f = new FormData(); f.set("consent", "on"); return f; };
-const price = (over: object = {}) => ({ agreement_id: OFFER, subscription_id: "sub_1", hone_studio_agreements: { plan: "studio", arrangement: "one_dollar", offer_months: 3, state: "accepted", ...over } });
+const price = (over: object = {}, asked = new Date()) => ({ agreement_id: OFFER, asked_at: asked.toISOString(), subscription_id: "sub_1", hone_studio_agreements: { plan: "studio", arrangement: "one_dollar", offer_months: 3, state: "accepted", ...over } });
 
 beforeEach(() => {
   vi.unstubAllEnvs(); vi.clearAllMocks(); vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -62,9 +62,9 @@ describe("the owner accepts a new offer", () => {
     h.answers.accept_current_offer = { status: "accepted", plan: "studio", subscription: "sub_1" };
     h.rows.hone_offer_prices = price();
     h.retrieve.mockResolvedValue({ discounts: [] });
-    h.update.mockResolvedValue({ discounts: ["di_1"] });
+    h.update.mockResolvedValue({ discounts: [{ id: "di_1", source: { coupon: "hone_1usd_studio_3m" } }] });
     await expect(acceptNewOfferAction(S, OFFER, null, yes())).rejects.toThrow("REDIRECT:/settings/subscription?notice=offer");
-    expect(h.update).toHaveBeenCalledExactlyOnceWith("sub_1", { discounts: [{ coupon: "hone_1usd_studio_3m" }] }, { idempotencyKey: "hone-offer-price-" + OFFER });
+    expect(h.update).toHaveBeenCalledExactlyOnceWith("sub_1", { discounts: [{ coupon: "hone_1usd_studio_3m" }], expand: ["discounts"] }, { idempotencyKey: "hone-offer-price-" + OFFER });
     h.update.mockRejectedValue(new Error("socket"));
     h.calls = [];
     await expect(acceptNewOfferAction(S, OFFER, null, yes())).rejects.toThrow("notice=offer-waiting");
@@ -89,7 +89,17 @@ describe("the price at Stripe", () => {
     h.rows.hone_offer_prices = price({ arrangement: "standard", offer_months: null });
     h.update.mockResolvedValue({ discounts: [] });
     expect(await apply()).toBe("applied");
-    expect(h.update.mock.calls[0]![1]).toEqual({ discounts: "" });
+    expect(h.update.mock.calls[0]![1]).toEqual({ discounts: "", expand: ["discounts"] });
+  });
+  it("more than a day later a price for some months is left to a person, because its months may be over", async () => {
+    vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_fixture");
+    const old = new Date(Date.now() - 24 * 3_600_000);
+    h.rows.hone_offer_prices = price({}, old);
+    expect(await apply()).toBe("late");
+    expect(h.retrieve).not.toHaveBeenCalled();
+    h.retrieve.mockResolvedValue({ discounts: [{ id: "di_1", source: { coupon: "hone_1usd_studio_ongoing" } }] });
+    h.rows.hone_offer_prices = price({ offer_months: null }, old);
+    expect(await apply()).toBe("applied");
   });
 });
 

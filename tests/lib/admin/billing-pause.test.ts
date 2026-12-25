@@ -3,18 +3,15 @@ import type { Operator } from "@/lib/commercial/server";
 
 const H = vi.hoisted(() => ({ calls: [] as unknown[][], updates: [] as unknown[][], stripe: "ok" as "ok" | "refused" | "silent", open: null as null | Record<string, unknown>, subs: [{ subscription: "sub_1", canceledAt: null }] as unknown[] | null }));
 vi.mock("server-only", () => ({}));
-vi.mock("stripe", () => {
-  class StripeInvalidRequestError extends Error {}
-  class Stripe {
-    static errors = { StripeInvalidRequestError };
-    subscriptions = { update: async (...args: unknown[]) => {
-      H.updates.push(args);
-      if (H.stripe === "refused") throw new StripeInvalidRequestError("no");
-      if (H.stripe === "silent") throw new Error("socket");
-      return { pause_collection: (args[1] as { pause_collection: unknown }).pause_collection || null };
-    } };
-  }
-  return { default: Stripe };
+vi.mock("stripe", () => { class StripeInvalidRequestError extends Error {} return { default: class { static errors = { StripeInvalidRequestError }; } }; });
+vi.mock("@/lib/subscriptions/billing-client", async () => {
+  const { StripeInvalidRequestError } = (await import("stripe")).default.errors;
+  return { createBillingStripeClient: () => ({ setPause: async (...args: unknown[]) => {
+    H.updates.push(args);
+    if (H.stripe === "refused") throw new (StripeInvalidRequestError as unknown as ErrorConstructor)("no");
+    if (H.stripe === "silent") throw new Error("socket");
+    return args[1];
+  } }) };
 });
 vi.mock("@/lib/admin/console-reads", () => ({ readSubscriptions: async () => H.subs }));
 vi.mock("@/lib/commercial/server", () => ({ runCommand: async (_o: unknown, name: string, args: { p_result?: string }) => { H.calls.push([name, args.p_result ?? null]); return name === "ask_billing_pause" ? { status: "asked", pause: "p1" } : { status: args.p_result }; } }));
@@ -29,9 +26,9 @@ describe("pausing the billing of a studio", () => {
     expect([await pauseBilling(operator, "s", "why"), await resumeBilling(operator, "s", "why")]).toEqual(["not_here", "not_here"]);
     expect([H.calls, H.updates]).toEqual([[], []]);
   });
-  it("writes the wish down, asks Stripe to void what comes, then settles", async () => {
+  it("writes the wish down, asks Stripe, then settles", async () => {
     expect(await pauseBilling(operator, "s", "why")).toBe("paused");
-    expect(H.updates).toEqual([["sub_1", { pause_collection: { behavior: "void" } }, { idempotencyKey: "hone-pause-p1" }]]);
+    expect(H.updates).toEqual([["sub_1", true, "hone-pause-p1"]]);
     expect(H.calls).toEqual([["ask_billing_pause", null], ["settle_billing_pause", "paused"]]);
   });
   it("no answer stays open for a second try with the same key, a refusal does not", async () => {
@@ -53,6 +50,6 @@ describe("pausing the billing of a studio", () => {
     expect(H.calls).toEqual([["settle_billing_pause", "resuming"]]);
     H.stripe = "ok";
     expect(await resumeBilling(operator, "s", "why")).toBe("resumed");
-    expect(H.updates.at(-1)).toEqual(["sub_1", { pause_collection: "" }, { idempotencyKey: "hone-resume-p1" }]);
+    expect(H.updates.at(-1)).toEqual(["sub_1", false, "hone-resume-p1"]);
   });
 });

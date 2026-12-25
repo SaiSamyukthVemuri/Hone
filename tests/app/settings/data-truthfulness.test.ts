@@ -188,6 +188,8 @@ describe("#8 — the Terms describe the Hone subscription (statements pinned in 
       "lib/commercial/owner-offers.ts",
       "lib/commercial/server.ts",
       "lib/commercial/statement.ts",
+      "lib/commercial/stripe-test-mode.ts",
+      "lib/email/kappa-inbox.ts",
       "lib/email/send-studio-invitation.ts",
       "lib/email/send-studio-welcome.ts",
       "lib/email/send-welcome.ts",

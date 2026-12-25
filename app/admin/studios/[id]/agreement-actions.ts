@@ -8,7 +8,8 @@ import { logAdminAction } from "@/lib/audit/admin-actions";
 import { AGREEMENT_COLUMNS, agreementFromRow } from "@/lib/commercial/agreement";
 import { CANNOT_PAY, isPaid, parseOffer, parseStudioForm, readForm, type FieldErrors, type Offer, type StudioForm } from "@/lib/commercial/offer";
 import { cannotPay, commercialOperator, endingTarget, invitationMessage, ownersChoosePlans, runCommand, sendQueued, type Admin, type Operator } from "@/lib/commercial/server";
-import { applyOfferPrice, canSetOfferPrice, type OfferPriceResult } from "@/lib/commercial/offer-price";
+import { applyOfferPrice, type OfferPriceResult } from "@/lib/commercial/offer-price";
+import { changesSubscriptions } from "@/lib/commercial/stripe-test-mode";
 import { agreementTerms } from "@/lib/commercial/statement";
 import type { InvitationMailResult } from "@/lib/email/send-studio-invitation";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
@@ -125,7 +126,7 @@ export async function offerToCurrentOwnerAction(input: { studioId: string; form:
   const parsed = parseOffer(readForm(input.form), owner.timezone, new Date());
   if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
   const runs = ((subscriptions.data ?? []) as { canceled_at: string | null }[]).some((row) => !row.canceled_at);
-  if (runs && isPaid(parsed.offer.arrangement) && !canSetOfferPrice()) return { status: "not_here" };
+  if (runs && isPaid(parsed.offer.arrangement) && !changesSubscriptions()) return { status: "not_here" };
   if (!runs && cannotPay(parsed.offer, owner.ownerEmail)) return { status: "invalid", errors: { arrangement: CANNOT_PAY } };
   const answer = await runCommand(operator, "offer_to_current_owner", {
     p_studio: input.studioId, p_terms: agreementTerms(parsed.offer, ownersChoosePlans(), runs ? "subscriber" : "current"), p_reason: reason,

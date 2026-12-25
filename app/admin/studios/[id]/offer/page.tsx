@@ -5,7 +5,7 @@ import { isSampleStudio, sampleOfferForm } from "@/lib/admin/studio-page";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { EMPTY_FORM, offerFields, type StudioForm } from "@/lib/commercial/offer";
-import { canSetOfferPrice } from "@/lib/commercial/offer-price";
+import { changesSubscriptions } from "@/lib/commercial/stripe-test-mode";
 import { loadStudioCommercial, ownersChoosePlans, paidOffersOpen } from "@/lib/commercial/server";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -51,5 +51,5 @@ export default async function ChangeOfferPage({ params }: { params: Promise<{ id
   const initial = paidPlan
     ? { ...known, plan: paidPlan, arrangement: "one_dollar", duration: "ongoing", ...(waiting?.plan === paidPlan ? offerFields(waiting) : {}) }
     : { ...known, ...(start ? offerFields(start) : {}) };
-  return <OfferWizard {...shared} mode={mode} initial={initial} payable={paidPlan ? (canSetOfferPrice() ? ALL : { standard: false, dollar: false }) : paidOffersOpen()} frontDesk={frontDesk} />;
+  return <OfferWizard {...shared} mode={mode} initial={initial} payable={paidPlan ? (changesSubscriptions() ? ALL : { standard: false, dollar: false }) : paidOffersOpen()} frontDesk={frontDesk} />;
 }

@@ -12,7 +12,7 @@ import { loadOverview } from "./attention-reads";
 import { loadSample } from "./business/book-reads";
 import { moneyText } from "./business/format";
 import { dayOf, shortDay } from "./business/period";
-import { canPauseBilling } from "./billing-pause";
+import { changesSubscriptions } from "@/lib/commercial/stripe-test-mode";
 import { LIFECYCLES } from "./lifecycle";
 import { readStripeBilling } from "./renewals";
 import { accessLabel, isSampleStudio, sampleStudioPage, type Closure, type Deletion, type Fact, type Impact, type Label, type Pause, type StudioPage, type TeamMember } from "./studio-page";
@@ -95,6 +95,6 @@ export async function loadStudioPage(id: string): Promise<StudioPage | null> {
     payments: running ? billing && billing.invoices.map((i) => ({ id: i.id, at: new Date(i.date * 1000).toISOString(), text: subscriptionMoney(i.total, i.currency), status: INVOICE[i.status] })) : [],
     issues: overview.attention.filter((a) => a.href === "/admin/studios/" + id).map((a) => ({ key: a.key, title: a.facts[0]?.text ?? a.title, detail: a.facts.map((f) => (f.at ? `${f.text} ${shortDay(dayOf(f.at))}` : f.text)).slice(1).join(", ") || (a.facts[0]?.at ? shortDay(dayOf(a.facts[0].at)) : ""), href: running ? "/admin/studios/" + id + "#subscription" : "/admin/studios/" + id + "#agreement" })),
     offer: commercial?.waiting ? { id: commercial.waiting.id, headline: commercial.waiting.statement.headline, at: commercial.waiting.sentAt ?? commercial.waiting.createdAt } : null, priceWaiting: Boolean(running && priceRow),
-    canPause: Boolean(running) && canPauseBilling(), approvers: approvers(), unread: [...new Set([...unread, ...overview.unread])],
+    canPause: Boolean(running) && changesSubscriptions(), approvers: approvers(), unread: [...new Set([...unread, ...overview.unread])],
   };
 }

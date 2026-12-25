@@ -15,7 +15,7 @@ vi.mock("@/lib/auth/require-platform-admin", () => ({ requirePlatformAdmin: asyn
 vi.mock("@/lib/audit/admin-actions", () => ({ logAdminAction: async (row: Record<string, unknown>) => { H.audit.push(row); } }));
 vi.mock("@/lib/auth/recent-sign-in", () => ({ signedInRecently: async () => H.recent }));
 vi.mock("@/lib/admin/business/book-reads", () => ({ loadSample: async () => H.sample }));
-vi.mock("@/lib/admin/billing-pause", () => ({ pauseBilling: async (...args: unknown[]) => { H.calls.push(["PAUSE", { studio: args[1] }]); return H.pause; }, resumeBilling: async () => "resumed", canPauseBilling: () => true }));
+vi.mock("@/lib/admin/billing-pause", () => ({ pauseBilling: async (...args: unknown[]) => { H.calls.push(["PAUSE", { studio: args[1] }]); return H.pause; }, resumeBilling: async () => "resumed" }));
 vi.mock("@/lib/commercial/server", () => ({
   commercialOperator: async () => {
     if (H.refuse) throw new Error("NOT_FOUND");

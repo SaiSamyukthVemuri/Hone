@@ -43,7 +43,7 @@ export function PriceWaiting({ studioId }: { studioId: string }) {
   const retry = () => start(async () => {
     const { status } = await retryOfferPriceAction(studioId).catch(() => ({ status: "lost" as const }));
     if (status === "applied" || status === "none") return router.refresh();
-    setSaid(status === "lost" ? LOST : status === "not_here" ? "This works in Stripe test mode only for now." : "Stripe did not confirm it. Try again. A second try cannot do it twice.");
+    setSaid(status === "lost" ? LOST : status === "late" ? "The owner accepted this more than a day ago, so Hone no longer sets it by itself. Look at the subscription in Stripe. If the price is not there, make the offer again." : status === "not_here" ? "This works in Stripe test mode only for now." : "Stripe did not confirm it. Try again. A second try cannot do it twice.");
   });
   return (
     <Box title="The agreed price is not in Stripe yet" action={<button type="button" onClick={retry} disabled={pending} className={actionClass("light", "px-5")}>{pending ? "Asking Stripe" : "Try again"}</button>}>
