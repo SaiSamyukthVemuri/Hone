@@ -271,16 +271,20 @@ test("Stripe's fees and Hone's fee: from the first month on, each cost once, and
     const link = await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen });
     await expect(admin.getByText("Check your email.")).toBeVisible({ timeout: 20_000 });
     await admin.goto(link);
+    // Admin counts the money of the site it runs on: test payments on this one. So it gets its own payment that is not compared yet, next to the compared one.
+    const unchecked = await pay(5, day(17), false);
     await admin.goto(`/admin/revenue?period=last-month&currency=CAD&q=${encodeURIComponent(s.studioName)}`);
     const own = admin.getByRole("table", { name: "Revenue by studio" }).getByRole("row", { name: new RegExp(`^${s.studioName}`) });
     await expect(own).toContainText("1 not complete");
     await expect(own.getByRole("cell").last()).toHaveText("$1.00");
+    await expect(admin.getByText("Stripe test money").first()).toBeVisible();
     for (const width of [1280, 390]) {
       await admin.setViewportSize({ width, height: 900 });
       await noHorizontalScroll(admin, "Hone revenue");
       await admin.screenshot({ path: `${SHOTS}/${projectName()}/fees-admin-${width}.png`, fullPage: true });
     }
     await context.close();
+    await compared(unchecked);
   }
 
   const first = `${before.slice(0, 8)}01`;

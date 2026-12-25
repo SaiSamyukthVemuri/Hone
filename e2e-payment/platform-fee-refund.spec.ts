@@ -42,7 +42,7 @@ test("a refunded payment gives the studio the same share of Hone's fee back, and
 
   const refund = async (cents: number) => {
     const form = panel.getByTestId("split-refund-form");
-    if (!(await form.isVisible())) await panel.getByRole("button", { name: "Refund or reduce a payment" }).click();
+    if (!(await form.isVisible())) await panel.getByRole("button", { name: "Refund payment" }).click();
     await form.getByRole("combobox").selectOption({ index: 0 });
     await form.getByLabel("Refund amount").fill((cents / 100).toFixed(2));
     await form.getByLabel("Reason").fill("Part of the visit was not done");
