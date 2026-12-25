@@ -471,8 +471,13 @@ export default function PrivacyPolicyPage() {
         form, Stripe may set its own cookies to prevent fraud.
       </P>
       <P>
-        We also keep a few display choices, such as your calendar view, in your
-        browser&rsquo;s own storage.
+        We also keep a few display choices, such as your calendar view, and a list of
+        the notices you have already seen, in your browser&rsquo;s own storage.
+      </P>
+      <P>
+        While a practitioner writes a treatment entry, the entry that is not saved yet
+        is kept in that browser tab, so that it is not lost. It is health information.
+        Saving the entry, or signing out in that tab, removes it.
       </P>
       <P>
         Hone does not enable advertising or cross-site behavioral tracking by default, and
