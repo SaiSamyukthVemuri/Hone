@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useBotCheck } from "@/components/auth/useBotCheck";
 import { startOwnerSignIn, confirmOwnerCode } from "./actions";
+import { PLUS_TAX } from "@/lib/marketing/content";
 import { PLAN_KEYS, planPriceLabel, PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
 
 export const RESEND_WAIT_SECONDS = 60;
@@ -78,7 +79,7 @@ export function SignupForm({
           <strong>
             {PLANS[plan].label}, {planPriceLabel(plan)}
           </strong>
-          <p>{teamAllowance(plan)}</p>
+          <p>{PLUS_TAX}. {teamAllowance(plan)}</p>
           <button
             type="button"
             className="underline"
@@ -110,7 +111,7 @@ export function SignupForm({
                 <strong>
                   {PLANS[key].label}, {planPriceLabel(key)}
                 </strong>
-                <span className="block text-sm">{teamAllowance(key)}</span>
+                <span className="block text-sm">{PLUS_TAX}. {teamAllowance(key)}</span>
               </span>
             </label>
           ))}

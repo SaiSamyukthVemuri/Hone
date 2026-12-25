@@ -36,7 +36,7 @@ describe("pricing page: flag OFF is untouched, flag ON adds account CTAs", () =>
     ).toEqual([]);
     const page = strip(read("app/pricing/page.tsx")).replace(/\s+/g, " ");
     expect(page).toContain(
-      "Prices are in US dollars (USD). Setup and payment activation happen during guided onboarding; there is no self-service checkout.",
+      "All prices are in US dollars. Any tax that applies is added at checkout. Sign-up is by invitation for now, and we set up your studio with you. An invitation does not start a paid plan.",
     );
     expect(page).toMatch(/planChoices\.length === 0 \?/);
   });

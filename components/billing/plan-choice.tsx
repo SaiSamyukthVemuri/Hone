@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChargeConsentCheckbox } from "@/components/billing/charge-consent";
 import { agreedPriceLabel, type AgreedPrice } from "@/lib/subscriptions/agreed-price";
+import { PLUS_TAX } from "@/lib/marketing/content";
 import { parsePlanKey, PLAN_KEYS, planPriceLabel, PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
 
 export function PlanChoice({ plan, children, offer = null }: { plan: PlanKey | null; children: ReactNode; offer?: AgreedPrice | null }) {
@@ -31,7 +32,7 @@ export function PlanChoice({ plan, children, offer = null }: { plan: PlanKey | n
               <strong>
                 {PLANS[key].label}, {offer?.plan === key ? agreedPriceLabel(offer) : planPriceLabel(key)}
               </strong>
-              <span className="block text-sm">{teamAllowance(key)}</span>
+              <span className="block text-sm">{PLUS_TAX}. {teamAllowance(key)}</span>
             </span>
           </label>
         ))}

@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { SummaryStrip } from "./summary-strip";
 import { dashboardRebookCalendarHref } from "@/lib/calendar/dashboard-rebook";
+import { chosenName } from "@/lib/onboarding/starter-names";
 import { getNextVisitsForRoster } from "@/lib/dashboard/next-visit-for-roster";
 import { computeTimeInsights, formatInsightHours, insightPeriod } from "@/lib/calendar/time-insights";
 import { getBoundaryCrossingAppointments } from "@/lib/calendar/boundary-appointments";
@@ -590,8 +591,8 @@ export default async function DashboardPage({
           <OnboardingSurface
             model={onboarding.model}
             initialOpen={onboarding.initialOpen}
-            studioName={studio.name}
-            ownerName={practitioner.display_name ?? ""}
+            studioName={chosenName(studio.name, practitioner.email)}
+            ownerName={chosenName(practitioner.display_name, practitioner.email)}
           />
         </div>
       )}
