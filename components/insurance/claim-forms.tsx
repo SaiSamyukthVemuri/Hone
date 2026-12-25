@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
-import { claimStepAction, editClaimAction, prepareClaimAction, prepareClaimsAction, recordInsurancePaymentAction, reviewCreditAction, takeBackPaymentAction } from "@/app/(app)/insurance/claim-actions";
+import { claimStepAction, editClaimAction, playInsurerAction, prepareClaimAction, prepareClaimsAction, recordInsurancePaymentAction, reviewCreditAction, takeBackPaymentAction } from "@/app/(app)/insurance/claim-actions";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { STEP_WORDS, type ClaimLine, type Step } from "@/lib/insurance/claims";
@@ -39,6 +39,8 @@ export function PrepareClaim({ visit, day, caseId, label = "Prepare claim" }: { 
 export function PrepareAll({ from, to, count }: { from: string; to: string; count: number }) {
   return <Act label={count === 1 ? "Prepare 1 claim" : `Prepare ${count} claims`} run={async () => { const r = await prepareClaimsAction({ from, to }); return r.ok ? { ok: true, note: r.left > 0 ? `${r.made} prepared, ${r.left} to go.` : `${r.made} prepared.` } : r; }} />;
 }
+
+export const PlayInsurer = ({ id, sent }: { id: string; sent: boolean }) => <Act variant="quiet" label={sent ? "Test: play the insurer's answer" : "Test: send to a made-up insurer"} run={async () => { const r = await playInsurerAction(id); return r.ok ? { ok: true, note: "Done. Every step is marked as a test." } : r; }} />;
 
 export type ClaimHead = { id: string; revision: number };
 export function LinesForm({ claim, lines, charge, expected, currency }: { claim: ClaimHead; lines: ClaimLine[]; charge: number; expected: number | null; currency: string }) {

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { ClaimSteps, LinesForm, PaymentForm, PrepareClaim, ReviewCredit, TakeBack } from "@/components/insurance/claim-forms";
+import { ClaimSteps, LinesForm, PaymentForm, PlayInsurer, PrepareClaim, ReviewCredit, TakeBack } from "@/components/insurance/claim-forms";
 import { Facts, MoneyFacts, Section } from "@/components/insurance/parts";
 import { More } from "@/components/insurance/save-form";
 import { PageHeader } from "@/components/ui/page-header";
@@ -9,6 +9,7 @@ import { StatusPill } from "@/components/ui/status-pill";
 import { formatLocalDateLabel, formatTimeForStudio, localDateString, resolveTimeFormat } from "@/lib/booking/tz";
 import { canPay, claimLabel, claimName, EVENT_WORDS, lineText, MISSING, STEPS, type Claim, type Step } from "@/lib/insurance/claims";
 import { loadClaim } from "@/lib/insurance/claims-server";
+import { simulatorOn } from "@/lib/insurance/clearinghouse/server";
 import { isUuid, moneyLabel } from "@/lib/insurance/input";
 import { loadClientNames } from "@/lib/insurance/names";
 import { loadPractitionerNames, ownerInsurance } from "@/lib/insurance/page";
@@ -50,6 +51,7 @@ export default async function ClaimPage({ params }: { params: Promise<{ id: stri
         )}
         {c.status === "submitted" && <p className="text-fg-muted">{[`Sent ${formatLocalDateLabel(c.submitted_on!)}`, c.submitted_by ? SUBMIT_BY[c.submitted_by as SubmitBy].toLowerCase() : null, c.reference].filter(Boolean).join(", ")}. Hone doesn&apos;t send claims itself.</p>}
         {c.status !== "corrected" && <ClaimSteps key={c.revision} claim={head} steps={STEPS[c.status].filter((x) => x !== "ready" || c.missing.length === 0)} main={c.status === "draft" && c.missing.length === 0 ? "ready" : MAIN[c.status]} today={today} submitBy={settings?.submit_by ?? "office_ally"} share={c.client_minor} />}
+        {simulatorOn() && ["ready", "submitted", "pending"].includes(c.status) && <PlayInsurer id={c.id} sent={c.status !== "ready"} />}
       </Section>
 
       <Section title="Money for this visit" testId="claim-money">

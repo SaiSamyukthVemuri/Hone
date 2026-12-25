@@ -4,10 +4,14 @@ import { revalidatePath } from "next/cache";
 
 import { command, insuranceStudio, refusal, type Outcome } from "@/lib/insurance/commands";
 import { STEPS, type ClaimLine, type Step } from "@/lib/insurance/claims";
-import { loadUnclaimed } from "@/lib/insurance/claims-server";
+import { loadClaim, loadUnclaimed } from "@/lib/insurance/claims-server";
+import { commandFor, packetOf, requestIdFor } from "@/lib/insurance/clearinghouse/apply";
+import { simulatorOn } from "@/lib/insurance/clearinghouse/server";
+import { simulatedClearinghouse } from "@/lib/insurance/clearinghouse/simulated";
 import { isDay, isUuid } from "@/lib/insurance/input";
 import { suggestedLines } from "@/lib/insurance/prepare";
 import { loadSettings, loadVisits } from "@/lib/insurance/server";
+import { todayInTz } from "@/lib/booking/tz";
 import { addDays } from "@/lib/insurance/status";
 import { SUBMIT_BY } from "@/lib/insurance/words";
 import { inferStripeLivemode } from "@/lib/stripe/server";
@@ -144,4 +148,37 @@ export async function listSentAction(input: { id: string; request: string; on: s
   const r = await command((db) => db.rpc("insurance_batch_sent", { p_studio_id: studio.id, p_id: input.id, p_request_id: input.request, p_data: { on: input.on, by: input.by, reference: input.reference.slice(0, 120) } }));
   if (r.ok) changed();
   return r.ok ? { ok: true } : r;
+}
+
+// Constraint: test studios only. It moves a claim through the same commands a person uses, and marks each step as a test.
+export async function playInsurerAction(claim: string): Promise<Outcome<{ steps: number }>> {
+  const who = await getCurrentPractitionerWithStudio();
+  if (who.practitioner.role !== "owner") return { ok: false, error: refusal("not_authorized") };
+  const studio = await insuranceStudio(who, "owner");
+  if ("error" in studio) return { ok: false, error: studio.error };
+  if (!simulatorOn()) return { ok: false, error: refusal("not_available") };
+  const service = simulatedClearinghouse, page = isUuid(claim) ? await loadClaim(studio.id, claim) : null;
+  if (!page) return INVALID;
+  const packet = packetOf(page.claim, requestIdFor(service.name, `${claim}:send`));
+  let revision = page.claim.revision, steps = 0;
+  const run = async (c: { name: string; args: Record<string, unknown> }) => command((db) => db.rpc(c.name as never, { ...c.args, ...("p_revision" in c.args ? { p_revision: revision } : {}) } as never));
+  if (page.claim.status === "ready") {
+    const sent = await service.submitClaim(packet);
+    if (sent.kind !== "accepted") return { ok: false, error: sent.kind === "refused" ? sent.reason : "The test insurer didn't answer. Nothing was changed. Please try again." };
+    const r = await run({ name: "insurance_claim_act", args: { p_studio_id: studio.id, p_claim_id: claim, p_revision: revision, p_action: "submitted", p_request_id: packet.requestId, p_data: { on: todayInTz(who.studio.timezone), by: "other", reference: sent.reference, simulated: true } } });
+    if (!r.ok) return r;
+    changed();
+    return { ok: true, steps: 1 };
+  }
+  for (const e of await service.eventsFor(claim, packet)) {
+    const next = commandFor(service.name, studio.id, { ...page.claim, revision }, e, { simulated: true, livemode: false });
+    if ("refused" in next) return { ok: false, error: next.refused };
+    if (e.type === "pending" && page.claim.status !== "submitted") continue;
+    const r = await run(next);
+    if (!r.ok) return r;
+    steps += 1;
+    revision = (await loadClaim(studio.id, claim))?.claim.revision ?? revision;
+  }
+  changed("/dashboard");
+  return steps === 0 ? { ok: false, error: "The test insurer has no answer. Use one of the SIM member numbers." } : { ok: true, steps };
 }

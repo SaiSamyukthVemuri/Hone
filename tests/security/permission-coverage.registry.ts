@@ -961,6 +961,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     editClaimAction: "owner(self)",
     listSentAction: "owner(self)",
     makeListAction: "owner(self)",
+    playInsurerAction: "owner(self)",
     prepareClaimAction: "owner(self)",
     prepareClaimsAction: "owner(self)",
     recordInsurancePaymentAction: "owner(self)",
