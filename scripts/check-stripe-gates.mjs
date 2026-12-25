@@ -101,11 +101,19 @@ const RULES = [
     name: "checkout.sessions reads",
     pattern: /checkout\.sessions\.(?:list|retrieve)\s*\(/g,
     allowlist: ["lib/subscriptions/billing-client.ts"],
+    exactly: 3,
+  },
+  {
+    // Constraint: closes a payment page that is still open at an old price; it can never charge.
+    name: "checkout.sessions.expire",
+    pattern: /checkout\.sessions\.expire\s*\(/g,
+    allowlist: ["lib/subscriptions/billing-client.ts"],
     exactly: 2,
+    stripComments: true,
   },
   {
     name: "checkout.sessions",
-    pattern: /checkout\.sessions(?!\.(?:list|retrieve)\s*\()/g,
+    pattern: /checkout\.sessions(?!\.(?:list|retrieve|expire)\s*\()/g,
     allowlist: [
       "lib/subscriptions/billing-client.ts",
     ],
@@ -355,6 +363,7 @@ const CLASSIFIED_WRITE_PATTERNS = [
   /^stripe\.applicationFees\.createRefund$/,
   /charges\.create/,
   /checkout\.sessions\.create/,
+  /^stripe\.checkout\.sessions\.expire$/,
   /^stripe\.billingPortal\.sessions\.create$/,
   /^stripe\.testHelpers\.testClocks\.create$/,
   /customers\.create/,
