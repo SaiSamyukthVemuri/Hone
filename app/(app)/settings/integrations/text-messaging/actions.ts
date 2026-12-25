@@ -165,7 +165,8 @@ async function choiceRefused(admin: ReturnType<typeof createAdminClient>, studio
 export async function saveTextChoiceAction(_prev: { ok: boolean; message: string | null }, form: FormData): Promise<{ ok: boolean; message: string | null }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   const choice = textChoiceFrom(form);
-  if (practitioner.role !== "owner" || !choice) return { ok: false, message: CHOICE_NOT_SAVED };
+  if (practitioner.role !== "owner") return { ok: false, message: "Only the studio owner can choose the texts." };
+  if (!choice) return { ok: false, message: CHOICE_NOT_SAVED };
   const saved = await saveTextChoice(createAdminClient(), studio.id, choice);
   if (saved === "failed") return { ok: false, message: CHOICE_NOT_SAVED };
   revalidatePath("/settings/integrations/text-messaging");

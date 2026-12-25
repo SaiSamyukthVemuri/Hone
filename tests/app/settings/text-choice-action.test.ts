@@ -19,7 +19,7 @@ describe("changing the chosen texts before the approval", () => {
   });
   it.each(["practitioner", "receptionist"])("a %s changes nothing", async (role) => {
     h.role = role;
-    expect((await send()).ok).toBe(false);
+    expect(await send()).toEqual({ ok: false, message: "Only the studio owner can choose the texts." });
     expect(h.calls).toEqual([]);
   });
   it.each<[string, unknown, unknown]>([["a failed write", null, { code: "XX000" }], ["an approval that came first", "not_open", null]])("%s is not shown as saved", async (_name, data, error) => {
