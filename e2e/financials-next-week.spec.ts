@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
+import { showOverview } from "./helpers/overview";
 import { seedE2eMember, seedE2eStudio, seedStudioWideDefault, sql, type E2eSeed } from "./helpers/seed";
 
 let seed: E2eSeed;
@@ -47,11 +48,13 @@ test("the owner sees next week on the Business overview, opens a day and an appo
   await page.goto("/financials");
   await expect(page.getByRole("heading", { level: 1, name: "Financials" })).toBeVisible();
   await expect(page.getByTestId("booked-ahead")).toHaveCount(0);
+  console.log("Financials content starts at", Math.round((await page.getByRole("navigation", { name: "Reporting period" }).boundingBox())!.y));
   await page.screenshot({ path: info.outputPath("financials-1440.png") });
 
   await page.goto("/financials/overview");
-  const section = page.getByTestId("booked-ahead");
-  await expect(section).toContainText("$335.00 CAD");
+  // While the page streams in, the arriving card waits hidden outside the page body.
+  const section = page.getByTestId("app-main").getByTestId("booked-ahead");
+  await expect(section).toContainText("$335 CAD");
   await expect(section).toContainText("4 appointments, 1 no price");
   await expect(section).toContainText("4% booked");
   await expect(section).toContainText("4 h booked, 92 h open");
@@ -101,25 +104,26 @@ test("the owner sees next week on the Business overview, opens a day and an appo
   for (const [width, tall] of [[820, 1180], [390, 844]] as const) {
     const touch = await browser.newContext({ storageState, baseURL: info.project.use.baseURL, viewport: { width, height: tall }, hasTouch: true, isMobile: true });
     const small = await touch.newPage();
-    const inside = small.getByTestId("booked-ahead");
+    const inside = small.getByTestId("app-main").getByTestId("booked-ahead");
     const fits = async (name: string) => {
       expect(await small.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), name + " sideways").toBeLessThanOrEqual(0);
       await small.screenshot({ path: info.outputPath(name + "-" + width + ".png") });
     };
     await small.goto("/financials/overview");
-    await expect(inside).toContainText("$335.00 CAD");
+    await expect(inside).toContainText("$335 CAD");
     await fits("overview");
     await inside.getByRole("button", { name: /^Monday/ }).tap();
     await expect(inside.getByRole("link", { name: /Theo Okafor/ })).toBeVisible();
     for (const control of await inside.locator("a, button").all()) expect((await control.boundingBox())!.height, String(width)).toBeGreaterThanOrEqual(44);
     await fits("overview-day");
     await small.goto("/dashboard");
-    const covered = small.getByTestId("dashboard-projected-revenue");
+    await showOverview(small);
+    const covered = small.getByTestId("app-main").getByTestId("dashboard-projected-revenue");
     await covered.scrollIntoViewIfNeeded();
     await expect(covered).toContainText("4 appointments, 4% booked");
     await fits("dashboard-covered");
     await covered.getByRole("button", { name: "Show" }).tap();
-    await expect(covered).toContainText("$335.00 CAD");
+    await expect(covered).toContainText("$335 CAD");
     await fits("dashboard-shown");
     await touch.close();
   }
@@ -129,31 +133,32 @@ test("the dashboard keeps the amount covered until the owner presses Show, and c
   await page.setViewportSize({ width: 1440, height: 900 });
   await loginAsOwner(page, seed);
   await page.goto("/dashboard");
-  const row = page.getByTestId("dashboard-projected-revenue");
+  await showOverview(page);
+  const row = page.getByTestId("app-main").getByTestId("dashboard-projected-revenue");
   await expect(row).toContainText("4 appointments, 4% booked");
   await expect(row).toContainText("Amounts are covered, because clients can see this screen.");
-  expect(await page.content()).not.toMatch(/335\.00|33500/);
+  expect(await page.content()).not.toMatch(/\$335|33500/);
   await row.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("dashboard-covered-1440.png") });
   const answer = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/dashboard"));
   await row.getByRole("button", { name: "Show" }).click();
-  await expect(row).toContainText("$335.00 CAD");
+  await expect(row).toContainText("$335 CAD");
   expect(await (await answer).text()).not.toMatch(/Mara Lindqvist|Theo Okafor/);
   await expect(row.getByRole("listitem")).toHaveCount(7);
   await page.screenshot({ path: info.outputPath("dashboard-shown-1440.png") });
   await row.getByRole("button", { name: "Hide" }).click();
-  await expect(row).not.toContainText("$335.00");
+  await expect(row).not.toContainText("$335");
   await row.getByRole("button", { name: "Show" }).click();
-  await expect(row).toContainText("$335.00 CAD");
+  await expect(row).toContainText("$335 CAD");
   await page.reload();
   await expect(row).toContainText("Amounts are covered");
   await row.getByRole("button", { name: "Show" }).click();
-  await expect(row).toContainText("$335.00 CAD");
+  await expect(row).toContainText("$335 CAD");
   await row.getByRole("link", { name: "Open" }).click();
   await expect(page).toHaveURL(/\/financials\/overview/);
   await page.goBack();
   await expect(row).toContainText("Amounts are covered");
-  await expect(row).not.toContainText("$335.00");
+  await expect(row).not.toContainText("$335");
 });
 
 test("a practitioner who is not the owner sees none of it", async ({ page }) => {
@@ -163,7 +168,7 @@ test("a practitioner who is not the owner sees none of it", async ({ page }) => 
   await expect(page.getByTestId("booked-ahead")).toHaveCount(0);
   expect(await page.content()).not.toContain("Theo Okafor");
   await page.goto("/dashboard");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await showOverview(page);
   await expect(page.getByTestId("dashboard-projected-revenue")).toHaveCount(0);
   await expect(page.getByText("Projected revenue")).toHaveCount(0);
 });
