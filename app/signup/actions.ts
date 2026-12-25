@@ -15,7 +15,7 @@ import { INVITE_ONLY_MESSAGE } from "@/lib/auth/invite-only-copy";
 import { invitationDestination } from "@/lib/supabase/invitation-destination";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
 import { RATE_LIMIT_MESSAGE, limitPractitionerSignInCode, limitPractitionerSignInLink } from "@/lib/rate-limit/public";
-import { isProviderEmailLimit, reportProviderEmailLimit } from "@/lib/auth/provider-email-limit";
+import { isProviderEmailLimit, reportNewAccountRefused, reportProviderEmailLimit } from "@/lib/auth/provider-email-limit";
 import { SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie, signInBrowserId } from "@/lib/auth/sign-in-browser";
 
 type Result = { ok: true; destination?: string } | { ok: false; error: string };
@@ -69,7 +69,10 @@ export async function startOwnerSignIn(
     });
     if (!error) return { ok: true };
     // Security: an unknown address or a send limit must answer like a sent code (AUD1878-02).
-    if (/signups not allowed/i.test(error.message)) return { ok: true };
+    if (/signups not allowed/i.test(error.message)) {
+      if (!returning) reportNewAccountRefused("/signup");
+      return { ok: true };
+    }
     if (isProviderEmailLimit(error)) {
       reportProviderEmailLimit(error, "/signup");
       return { ok: true };

@@ -8,6 +8,7 @@ export type ProviderEmailLimitKind = "address_cooldown" | "project_email_cap" | 
 export const PROVIDER_EMAIL_LIMIT_EVENT = "auth_provider_email_limited";
 export const PROVIDER_EMAIL_CAP_ALERT_EVENT = "auth_email_send_cap_reached";
 export const PROVIDER_REQUEST_RATE_ALERT_EVENT = "auth_provider_request_rate_limited";
+export const NEW_ACCOUNT_REFUSED_ALERT_EVENT = "signup_new_account_refused";
 export const PROVIDER_EMAIL_CAP_ALERT_INTERVAL_MS = 5 * 60_000;
 
 const ALERTS: Record<Exclude<ProviderEmailLimitKind, "address_cooldown">, { event: string; message: string }> = {
@@ -23,11 +24,12 @@ const ALERTS: Record<Exclude<ProviderEmailLimitKind, "address_cooldown">, { even
   },
 };
 
-const lastAlertAt: Record<keyof typeof ALERTS, number> = { project_email_cap: 0, provider_request_rate: 0 };
+const lastAlertAt = { project_email_cap: 0, provider_request_rate: 0, new_account_refused: 0 };
 
 export function resetProviderEmailCapAlertThrottle(): void {
   lastAlertAt.project_email_cap = 0;
   lastAlertAt.provider_request_rate = 0;
+  lastAlertAt.new_account_refused = 0;
 }
 
 export function isProviderEmailLimit(error: ProviderAuthError): boolean {
@@ -43,6 +45,23 @@ export function providerEmailLimitKind(error: ProviderAuthError): ProviderEmailL
   if (/only request this after|for security purposes/i.test(error.message)) return "address_cooldown";
   if (error.code === "over_email_send_rate_limit" || /email rate limit/i.test(error.message)) return "project_email_cap";
   return "provider_request_rate";
+}
+
+// Constraint: the buyer is told a code was sent, so only this alert shows that Supabase refuses new accounts.
+export function reportNewAccountRefused(route: string): void {
+  safeLog.error(JSON.stringify({ event: NEW_ACCOUNT_REFUSED_ALERT_EVENT, route, timestamp: new Date().toISOString() }));
+  const now = Date.now();
+  if (now - lastAlertAt.new_account_refused < PROVIDER_EMAIL_CAP_ALERT_INTERVAL_MS) return;
+  lastAlertAt.new_account_refused = now;
+  after(() =>
+    recordOpsAlert({
+      severity: "critical",
+      event: NEW_ACCOUNT_REFUSED_ALERT_EVENT,
+      message:
+        "Somebody who may buy a Hone plan asked for a sign-in code, and Supabase refused to make the account. They were told to check their email but receive nothing. In Supabase look at Authentication, Hooks (before user created) and at \"Allow new users to sign up\".",
+      route,
+    }).catch(() => undefined),
+  );
 }
 
 export function reportProviderEmailLimit(error: ProviderAuthError, route: string): ProviderEmailLimitKind {

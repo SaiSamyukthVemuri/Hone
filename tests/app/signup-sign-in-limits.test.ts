@@ -16,6 +16,12 @@ const S = vi.hoisted(() => ({
   set: [] as Array<{ name: string; value: string }>,
   floodedAddress: false,
   reported: [] as string[],
+  alerts: [] as Array<Record<string, unknown>>,
+}));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (work: () => unknown) => void work() }));
+vi.mock("@/lib/ops/alerts", async (orig) => ({
+  ...(await orig<typeof import("@/lib/ops/alerts")>()),
+  recordOpsAlert: async (alert: Record<string, unknown>) => void S.alerts.push(alert),
 }));
 
 vi.mock("next/headers", () => ({
@@ -78,6 +84,7 @@ beforeEach(() => {
   S.linkArgs = [];
   S.codeArgs = [];
   S.reported = [];
+  S.alerts = [];
   S.jar = new Map();
   S.set = [];
   S.floodedAddress = false;
@@ -128,6 +135,19 @@ describe("/signup email code: one answer whether or not the address has an accou
     S.otpError = { message: "Signups not allowed for otp", status: 422 };
     const { startOwnerSignIn } = await actions();
     expect(await startOwnerSignIn("signin", "nobody@example.test")).toEqual({ ok: true });
+  });
+
+  it("a buyer whom Supabase refuses an account gets the same answer, and the operator hears of it once without the address", async () => {
+    const logs = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    S.otpError = { message: "Signups not allowed for this instance", status: 403 };
+    const { startOwnerSignIn } = await actions();
+    expect(await startOwnerSignIn("signin", "nobody@example.test")).toEqual({ ok: true });
+    expect(S.alerts).toEqual([]);
+    expect(await startOwnerSignIn("solo", "buyer@example.test")).toEqual({ ok: true });
+    expect(await startOwnerSignIn("studio", "buyer@example.test")).toEqual({ ok: true });
+    expect(S.alerts.map((a) => [a.event, a.severity])).toEqual([["signup_new_account_refused", "critical"]]);
+    expect(JSON.stringify([S.alerts, logs.mock.calls])).not.toContain("example.test");
+    logs.mockRestore();
   });
 
   it.each([
