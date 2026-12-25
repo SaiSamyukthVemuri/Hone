@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedMember, type SeededStudio } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
+import { useTaxPilot } from "./helpers/tax-pilot";
 
 // Rows from pg are untyped; the assertions below pin their shape.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -9,8 +10,11 @@ type Row = Record<string, any>;
 type Q = (t: string, p?: unknown[]) => Promise<{ rows: Row[] }>;
 const created: string[] = [];
 
+let restoreTaxMode: () => Promise<void>;
+beforeAll(async () => { restoreTaxMode = await useTaxPilot(); });
 afterAll(async () => {
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
+  await restoreTaxMode();
   await closePool();
 });
 
