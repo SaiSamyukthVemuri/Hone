@@ -1,19 +1,25 @@
+import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/admin";
+import { adminMono, adminSans } from "@/app/_fonts/admin-fonts";
 import { SafeAnalytics } from "@/app/_components/SafeAnalytics";
+import { AdminShell } from "./admin-shell";
+import { FOCUS_RING, NAV_ROW_FEEDBACK, cx } from "@/components/ui/control-base";
+import { sampleState } from "@/lib/admin/business/sample-switch";
+import { onSyntheticKappa } from "@/lib/sms/kappa-simulation";
 import { signOut } from "../(app)/dashboard/actions";
-import { buttonClasses } from "@/components/ui/button";
-import { NAV_ROW_FEEDBACK, cx } from "@/components/ui/control-base";
-import { AdminNav } from "./admin-nav";
+import { AttentionBadge } from "./attention-badge";
+import { SampleSwitch } from "./sample-controls";
+import "./admin.css";
 
-const FOOT_ROW = cx("flex min-h-[44px] w-full cursor-pointer items-center rounded-md px-3 text-left text-sm text-fg-muted pointer-fine:min-h-9", NAV_ROW_FEEDBACK);
+const FOOT_ROW = cx("flex min-h-[44px] w-full cursor-pointer items-center rounded-md px-3 text-left text-sm text-fg-muted pointer-fine:min-h-8", NAV_ROW_FEEDBACK);
 
 export default async function AdminLayout({
   children,
 }: {
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   const supabase = await createClient();
   const {
@@ -21,36 +27,38 @@ export default async function AdminLayout({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
   if (!isAdmin(user)) redirect("/dashboard");
+  const kappa = onSyntheticKappa();
+  const sample = await sampleState();
+  const fullName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
 
   return (
-    <div className="min-h-screen bg-canvas text-fg lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]">
-      <header className="border-b border-line bg-surface lg:border-b-0 lg:border-r">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 lg:sticky lg:top-0 lg:h-screen lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-4 lg:px-3 lg:py-4">
-          <p className="flex items-center gap-2 px-1 text-base font-semibold tracking-tight lg:px-3">
-            Hone
-            <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium leading-4 text-on-accent">Admin</span>
-          </p>
-          <Link href="/admin/studios/new" className={buttonClasses({ size: "sm", className: "order-last w-full sm:order-none sm:w-auto lg:w-full" })}>
-            New studio
+    <div className={cx("admin", adminSans.variable, adminMono.variable)}>
+      <AdminShell
+        place={kappa ? "Kappa test site" : null}
+        aside={sample.offered ? <SampleSwitch on={sample.on} /> : null}
+        name={fullName || user.email!.split("@")[0]!}
+        email={user.email!}
+        newStudio={
+          <Link href="/admin/studios/new" className={cx("flex h-[2.625rem] items-center justify-center gap-3.5 rounded-md bg-accent text-sm font-bold text-on-accent hover:bg-accent-hover active:bg-accent-active", FOCUS_RING)}>
+            <span aria-hidden="true">+</span>New studio
           </Link>
-          <AdminNav>
-            <div className="mt-2 flex flex-col gap-0.5 border-t border-line pt-2 lg:mt-auto">
-              <p className="truncate px-3 py-1 text-xs text-fg-muted" title={user.email}>{user.email}</p>
-              <Link href="/dashboard" className={FOOT_ROW}>
-                Exit to app
-              </Link>
-              <form action={signOut}>
-                <button type="submit" className={FOOT_ROW}>
-                  Sign out
-                </button>
-              </form>
-            </div>
-          </AdminNav>
-        </div>
-      </header>
-      <main className="mx-auto w-full min-w-0 max-w-6xl px-4 py-6 md:px-8 md:py-8">
+        }
+        badge={<Suspense fallback={null}><AttentionBadge /></Suspense>}
+        foot={
+          <>
+            <Link href="/dashboard" className={FOOT_ROW}>
+              Exit to Hone
+            </Link>
+            <form action={signOut}>
+              <button type="submit" className={FOOT_ROW}>
+                Sign out
+              </button>
+            </form>
+          </>
+        }
+      >
         {children}
-      </main>
+      </AdminShell>
       <SafeAnalytics />
     </div>
   );

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { after } from "next/server";
 import Stripe from "stripe";
+import { ownBillingEvent, recordBillingEvent } from "@/lib/admin/business/record";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { acceptBillingInvoice, type PaidInvoiceCommand } from "@/lib/subscriptions/paid-signup";
@@ -54,6 +56,16 @@ function recordBillingOperatorAlert(alert: BillingOperatorAlert): Promise<boolea
   });
 }
 
+// Constraint: runs after Stripe has its answer, so a payment never waits or fails for the Admin figures.
+function keepMoneyRecord(raw: string, signature: string, billing: ReturnType<typeof createBillingStripeClient>): void {
+  try {
+    const event = ownBillingEvent(billing, raw, signature, process.env);
+    if (event) after(() => recordBillingEvent(createAdminClient, billing, event));
+  } catch {
+    console.error(JSON.stringify({ event: "admin_money_record_not_planned", timestamp: new Date().toISOString() }));
+  }
+}
+
 export async function POST(request: Request): Promise<Response> {
   if (!billingRuntimeEnabled(process.env))
     return new Response(null, { status: 404 });
@@ -93,8 +105,9 @@ export async function POST(request: Request): Promise<Response> {
         }),
       });
     };
+    const raw = await request.text();
     const status = await acceptBillingInvoice(
-      await request.text(),
+      raw,
       signature,
       billing,
       process.env,
@@ -158,6 +171,7 @@ export async function POST(request: Request): Promise<Response> {
         },
       },
     );
+    if (status === 200) keepMoneyRecord(raw, signature, billing);
     return new Response(null, { status });
   } catch (error) {
     const missingAtStripe =

@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { studioClass, type StudioClass } from "@/lib/commercial/agreement";
 import { loadStudioClasses } from "@/lib/commercial/server";
@@ -45,7 +46,7 @@ function must<T>(result: { data: T[] | null; error: unknown }): T[] {
 const latest = (rows: InviteRow[]) => rows.map((row) => row.expires_at ?? null).filter((at) => at !== null).sort().at(-1) ?? null;
 
 // Constraint: studios and invitations throw when unread; other facts are named in `unread`.
-export async function loadStudios(): Promise<StudioRecords> {
+export const loadStudios = cache(async (): Promise<StudioRecords> => {
   await requirePlatformAdmin();
   const admin = createAdminClient();
   const [studioRows, inviteRows, classOf, subscriptions, facts] = await Promise.all([
@@ -86,4 +87,4 @@ export async function loadStudios(): Promise<StudioRecords> {
     };
   });
   return { studios, unread: [...(classOf ? [] : ["plans"]), ...(paid ? [] : ["subscriptions"]), ...(facts ? [] : ["last work and the end of access"])] };
-}
+});

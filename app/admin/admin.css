@@ -1,0 +1,39 @@
+/* The look of Hone Admin (approved design, 24 Dec 2026). Only Hone's own tokens change, and only inside .admin. */
+.admin {
+  --color-canvas: #f8f8f4;
+  --color-surface: #fff;
+  --color-surface-sunken: #f0f2ed;
+  --color-line: #d6dbd6;
+  --color-line-strong: #c4ccc5;
+  --color-fg: #18221f;
+  --color-fg-muted: #59635f;
+  --color-accent: #18221f;
+  --color-focus-ring: #18221f;
+  --color-info-surface: #e9efff;
+  --color-info-fg: #1c44b8;
+  --color-success-surface: #ddf6ea;
+  --color-success-fg: #07674a;
+  --color-warning-surface: #fff0cf;
+  --color-warning-fg: #884115;
+  --color-danger-surface: #ffe9e3;
+  --color-danger-fg: #a53123;
+  --color-data-positive: #0fa578;
+  --color-data-positive-fg: #07674a;
+  --color-data-attention: #ff8a3d;
+  --color-data-attention-fg: #884115;
+  --color-data-result: #2454de;
+  --color-data-result-fg: #2454de;
+  --color-data-comparison: #bd9beb;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.5rem;
+  --admin-panel: #182620;
+  --admin-panel-line: #46554d;
+  --admin-panel-muted: #c4d2c9;
+  --admin-lime: #c9ed75;
+  font-family: var(--font-admin), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.admin-mono {
+  font-family: var(--font-admin-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}

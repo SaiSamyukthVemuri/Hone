@@ -623,6 +623,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     markDemoContactedAction: "not_staff(platform_admin)+admin",
     retryLeadAlertAction: "not_staff(platform_admin)+admin",
   },
+  "app/admin/business-actions.ts": {
+    showSampleAction: "not_staff(platform_admin)",
+    loadSampleAction: "not_staff(platform_admin)",
+    removeSampleAction: "not_staff(platform_admin)",
+    compareWithStripeAction: "not_staff(platform_admin)+admin",
+  },
   "app/admin/ops-alerts/actions.ts": {
     sendTestCriticalAlertAction: "not_staff(platform_admin)",
     resolveOpsAlertAction: "not_staff(platform_admin)+admin",
@@ -638,6 +644,16 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/admin/subscriptions/actions.ts": {
     settleHeldAction: "not_staff(platform_admin)",
     recordHeldAgainAction: "not_staff(platform_admin)",
+  },
+  "app/admin/revenue/export.csv/route.ts": {
+    GET: "not_staff(platform_admin)",
+  },
+  "app/admin/taxes/export.csv/route.ts": {
+    GET: "not_staff(platform_admin)",
+  },
+  "app/admin/taxes/review-actions.ts": {
+    reviewInvoiceAction: "not_staff(platform_admin)+admin",
+    reviewRegistrationAction: "not_staff(platform_admin)+admin",
   },
   "app/admin/taxes/actions.ts": {
     startTaxAction: "not_staff(platform_admin)",
@@ -1314,6 +1330,16 @@ export const RPC_NAMES: readonly string[] = [
   "my_access_ending",
   "my_hone_agreement",
   "my_studio_offers",
+  // 0630 and 0631: Hone's own money, the history of its subscriptions, and the sample of the test site. Service-role only.
+  "record_hone_money",
+  "sync_hone_subscription_changes",
+  "hone_business_money",
+  "hone_business_paid_until",
+  "hone_business_people",
+  "hone_invoices_without_tax",
+  "load_hone_sample",
+  "keep_hone_sample_review",
+  "remove_hone_sample",
   // 0607: the email about new Terms. queue_terms_notices and choose_terms_notice run through runCommand like the commands of 0599.
   "record_terms_notice_delivery",
   "terms_notice_studios",
@@ -1698,6 +1724,16 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   my_access_ending: "-u-D",
   my_hone_agreement: "-u-D",
   my_studio_offers: "-u-D",
+  // 0630 and 0631: service-role only.
+  record_hone_money: "--sD",
+  sync_hone_subscription_changes: "--sD",
+  hone_business_money: "--sD",
+  hone_business_paid_until: "--sD",
+  hone_business_people: "--sD",
+  hone_invoices_without_tax: "--sD",
+  load_hone_sample: "--sD",
+  keep_hone_sample_review: "--sD",
+  remove_hone_sample: "--sD",
   // 0607: service-role only.
   record_terms_notice_delivery: "--sD",
   terms_notice_studios: "--sD",

@@ -22,7 +22,8 @@ describe("admin-only access", () => {
   it("the admin layout guards every /admin route including ops-alerts", () => {
     expect(LAYOUT).toMatch(/if \(!user\) redirect\("\/login"\);/);
     expect(LAYOUT).toMatch(/if \(!isAdmin\(user\)\) redirect\("\/dashboard"\);/);
-    expect(LAYOUT).toMatch(/<AdminNav>/);
+    expect(LAYOUT).toContain("<AdminShell");
+    expect(readFileSync(path.join(ROOT, "app/admin/admin-shell.tsx"), "utf8")).toContain("<AdminNav");
     expect(readFileSync(path.join(ROOT, "app/admin/admin-nav.tsx"), "utf8")).toContain('href: "/admin/ops-alerts"');
   });
   it("the resolve action re-checks isAdmin server-side (non-admin refused)", () => {

@@ -607,9 +607,33 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAdmin",
   },
   {
+    path: "app/admin/business-actions.ts",
+    purpose: "Operator-only: load or remove the sample of the Kappa test site, and compare Hone's money record with Stripe.",
+    why: "No practitioner session; the tables have no client grant. Each action calls requirePlatformAdmin before the service client exists. The sample actions are also refused unless the server runs as the Kappa test site, and touch only hone_sample_rows. The comparison reads Hone's own Stripe account and only adds facts. All are written to the operator audit log.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/business/book-reads.ts",
+    purpose: "Operator-only figures of Hone's own business: subscription money and tax, Hone's fee, the history of subscriptions, and how many people use Hone.",
+    why: "Cross-studio by design. It calls the platform admin check before the service client exists. It selects the fee and never the treatment amount, counts people by id without a name or an address, reads no client and no visit, and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/business/tax-review-reads.ts",
+    purpose: "Operator-only: paid subscription invoices without tax, and what the operator recorded about them and about Hone's own tax registrations.",
+    why: "Hone's own billing records, which have no client grant. It calls the platform admin check before the service client exists, reads no client of a studio, and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/taxes/review-actions.ts",
+    purpose: "Operator-only: record what the operator found about an invoice without tax or about a tax registration of Hone.",
+    why: "The review tables have no client grant. Each action calls requirePlatformAdmin first, accepts only an invoice of the list or a known place, adds one row and an operator audit line without the registration number, and never calls Stripe. In the sample it writes only to hone_sample_rows.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
     path: "app/admin/revenue/page.tsx",
-    purpose: "Admin: the Hone transaction fee taken and returned, by currency, studio and month.",
-    why: "No practitioner session; gated by the requirePlatformAdmin operator check before any read. Cross-studio access is the point, so service-role is required. It selects the fee, never the treatment amount, and writes nothing.",
+    purpose: "Admin: who is exempt from Hone's platform fee. The figures come from lib/admin/business.",
+    why: "No practitioner session; gated by the requirePlatformAdmin operator check before any read. Cross-studio access is the point, so service-role is required. It writes nothing.",
     scopeGuard: "requirePlatformAdmin",
   },
   {

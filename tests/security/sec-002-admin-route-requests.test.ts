@@ -44,8 +44,9 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@supabase/ssr", () => ({ createServerClient: h.createServerClient }));
 vi.mock("next/headers", () => ({ cookies: h.cookies }));
-// Only the client router is stubbed (buttons on the pages ask for it); redirect and notFound, the refusals under test, stay real.
-vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({}) }));
+vi.mock("next/font/local", () => ({ default: () => ({ variable: "" }) }));
+// Only the client router and its path are stubbed (buttons and filters on the pages ask for them); redirect and notFound, the refusals under test, stay real.
+vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({}), usePathname: () => "/admin" }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     h.adminConstructions += 1;
@@ -106,6 +107,15 @@ function privilegedRow(table: string): Record<string, unknown> {
     safe_details: {},
     metadata: {},
     resolved_at: null,
+    ok: true,
+    covers_from: now,
+    finished_at: now,
+    changed_at: now,
+    reviewed_at: now,
+    country: "CA",
+    region: null,
+    registration_number: PRIVILEGED,
+    effective_on: "2026-10-24",
     sms_display_name: PRIVILEGED,
     sms_help_contact: PRIVILEGED,
     ...own,
@@ -222,7 +232,7 @@ const PAGES: PageCase[] = [
   {
     path: "/admin",
     load: () => import("@/app/admin/page") as never,
-    props: () => ({}),
+    props: () => ({ searchParams: Promise.resolve({}) }),
     refusal: "not-found",
   },
   {
@@ -240,7 +250,7 @@ const PAGES: PageCase[] = [
   {
     path: "/admin/subscriptions",
     load: () => import("@/app/admin/subscriptions/page") as never,
-    props: () => ({}),
+    props: () => ({ searchParams: Promise.resolve({}) }),
     refusal: "not-found",
   },
   {
@@ -264,7 +274,7 @@ const PAGES: PageCase[] = [
   {
     path: "/admin/revenue",
     load: () => import("@/app/admin/revenue/page") as never,
-    props: () => ({}),
+    props: () => ({ searchParams: Promise.resolve({}) }),
     refusal: "not-found",
   },
   {
@@ -336,7 +346,25 @@ const PAGES: PageCase[] = [
   {
     path: "/admin/taxes",
     load: () => import("@/app/admin/taxes/page") as never,
+    props: () => ({ searchParams: Promise.resolve({}) }),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/taxes/invoices",
+    load: () => import("@/app/admin/taxes/invoices/page") as never,
     props: () => ({}),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/taxes/registration",
+    load: () => import("@/app/admin/taxes/registration/page") as never,
+    props: () => ({ searchParams: Promise.resolve({}) }),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/users",
+    load: () => import("@/app/admin/users/page") as never,
+    props: () => ({ searchParams: Promise.resolve({}) }),
     refusal: "not-found",
   },
   {
