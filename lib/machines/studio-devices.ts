@@ -1,4 +1,5 @@
 import { listStudioMachines, type MachineDb } from "./machine-queries";
+import { NO_MACHINE_READY } from "./enabled-machines";
 import type { StudioDevice } from "./selection";
 
 export type InventorySource =
@@ -40,8 +41,7 @@ export async function listStudioDevices(
       source: "unreadable",
       reason:
         "Your machines could not be read just now, so none can be offered. " +
-        "This is not the same as having none registered - do not add a " +
-        "duplicate until the list loads.",
+        "Reload the page to try again.",
     };
   }
 
@@ -49,7 +49,7 @@ export async function listStudioDevices(
     return {
       devices: [],
       source: "empty-for-studio",
-      reason: "This studio has no machine registered yet.",
+      reason: NO_MACHINE_READY,
     };
   }
 

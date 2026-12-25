@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
-import { OWNER_INPUT_REQUEST } from "@/lib/machines/owner-input-copy";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import type { StudioDevice } from "@/lib/machines/selection";
 
@@ -200,7 +199,7 @@ describe("with a synthetic studio machine, selection is offered", () => {
       catalogue: CAT,
     });
     expect(other).not.toContain("Room 9 unit");
-    expect(other).toContain("has no registered machine on a reviewed profile");
+    expect(other).toContain("This studio has no machine ready for charting yet.");
   });
 });
 
@@ -1234,28 +1233,27 @@ describe("a reopened visit restores its last saved machine", () => {
   });
 });
 
-describe("the owner hint says what to send for an unlisted model", () => {
-  const owner = renderToStaticMarkup(
-    createElement(MachineFirstSetupPanel, {
-      scope: SCOPE,
-      devices: [],
-      catalogue: CAT,
-      canManageMachines: true,
-    } as never),
-  );
+describe("a studio with no machine to chart is sent to the switches, never to a registration", () => {
+  const empty = (over: Record<string, unknown>) =>
+    renderToStaticMarkup(createElement(MachineFirstSetupPanel, { scope: SCOPE, devices: [], catalogue: CAT, ...over } as never));
 
-  it("renders EXACTLY the shared owner-input wording after the ownership sentence", () => {
-    const inner = owner.match(/data-testid="machine-owner-hint"[^>]*>([\s\S]*?)<\/p>/);
-    expect(inner, "the owner hint is not rendered").toBeTruthy();
-    let text = inner![1]!;
-    for (let markup = ""; markup !== text; ) {
-      markup = text;
-      text = markup.replace(/<!--[\s\S]*?--!?>/g, "");
-    }
-    text = text.replace(/\s+/g, " ").trim();
-    expect(text).toBe(`You own this studio, so you can register its machines. ${OWNER_INPUT_REQUEST}`);
+  it("the owner gets the link, a practitioner is told whom to ask", () => {
+    const owner = empty({ canManageMachines: true });
+    expect(owner).toContain("Turn on a machine in");
+    expect(owner).toMatch(/<a [^>]*href="\/settings\/machines"[^>]*>Settings, Machines<\/a>/);
+    const practitioner = empty({ canManageMachines: false });
+    expect(practitioner).toContain("Ask the studio owner to turn on a machine in Settings, Machines.");
+    expect(practitioner).not.toContain('href="/settings/machines"');
+    for (const out of [owner, practitioner]) expect(out).not.toMatch(/regist/i);
   });
 
+  it("machines that could not be read are not machines that are off, so nobody is sent to Settings", () => {
+    expect(empty({ canManageMachines: true, inventoryReason: "Your machines could not be read just now." })).not.toContain("machine-turn-on-hint");
+  });
+
+  it("CONTROL: a studio with a machine gets no hint", () => {
+    expect(empty({ canManageMachines: true, devices: [DEVICE] })).not.toContain("machine-turn-on-hint");
+  });
 });
 
 describe("a recorded mode the unit does not offer is never shown as another mode", () => {

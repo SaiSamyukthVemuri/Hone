@@ -84,7 +84,6 @@ export type MachineOutcome<T> =
   | {
       ok: false;
       error: string;
-      dbCode?: string;
       unresolved?: boolean;
       refused?: "access" | "unavailable";
     };
@@ -203,29 +202,6 @@ export async function listStudioMachines(
       retiredAt: r.retired_at,
     })),
   };
-}
-
-export async function registerStudioMachine(
-  db: MachineDb,
-  input: {
-    studioId: string;
-    profileId: string;
-    profileVersion: number;
-    displayName: string;
-    installedOptions?: string[];
-  },
-): Promise<MachineOutcome<string>> {
-  const { data, error } = await db.rpc("register_studio_machine", {
-    p_studio_id: input.studioId,
-    p_machine_profile_id: input.profileId,
-    p_machine_profile_version: input.profileVersion,
-    p_display_name: input.displayName,
-    p_installed_options: input.installedOptions ?? [],
-  });
-  if (error) {
-    return { ok: false, error: fail(error, "Could not register the machine."), ...(error.code ? { dbCode: String(error.code) } : {}) };
-  }
-  return { ok: true, value: String(data) };
 }
 
 export async function retireStudioMachine(
