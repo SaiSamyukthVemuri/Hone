@@ -1325,6 +1325,7 @@ export const RPC_NAMES: readonly string[] = [
   "resolve_held_hone_signup",
   "claim_hone_another_studio",
   "claim_hone_studio_plan",
+  "hone_accepted_offer",
   // 0601: a first purchase that now pays for another studio, and why a payment is held. Service-role only.
   "use_hone_checkout_for_another_studio",
   "hone_held_purchase",
@@ -1744,6 +1745,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_hone_renewal_invoice_written_off: "--sD",
   claim_hone_another_studio: "--sD",
   claim_hone_studio_plan: "--sD",
+  hone_accepted_offer: "--sD",
   use_hone_checkout_for_another_studio: "--sD",
   hone_held_purchase: "--sD",
   freeze_studio_welcome_email: "--sD",

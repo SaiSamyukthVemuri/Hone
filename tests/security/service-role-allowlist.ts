@@ -50,6 +50,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "read_hone_billing_provider_ids",
   },
   {
+    path: "lib/subscriptions/studio-offer.ts",
+    purpose: "Read the $1 price an owner accepted, so the plan page and the restart show it.",
+    why: "The agreement tables have no browser access. The page and the restart action pass the studio id they resolved from the session after the owner check; it reads one row and writes nothing.",
+    scopeGuard: ".eq(\"studio_id\", studioId)",
+  },
+  {
     path: "lib/subscriptions/subscription-change.ts",
     purpose: "Finish an owner’s persisted tier change or cancellation.",
     why: "Only the service worker can claim a pending decision. It uses the customer, studio purchase and subscription from that decision and checks the Stripe result before applying it.",

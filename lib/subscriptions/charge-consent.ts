@@ -1,8 +1,10 @@
+import { AGREED_CENTS, agreedChargeLabel, agreedCoupon, termsOfCoupon, type AgreedPrice } from "./agreed-price";
 import { planAmountLabel, PLANS, type PlanKey } from "./plans";
 import { requireCurrentPolicySaved, type ConsentRows } from "./policy-consent";
 
 // Constraint: new words here need a new version; saved authorizations name the version they were given for.
 export const CHARGE_CONSENT_VERSION = "checkout 2026-12-24";
+export const OFFER_CONSENT_VERSION = "checkout offer 2026-12-25";
 export const PLAN_CHANGE_CONSENT_VERSION = "plan change 2026-12-24";
 
 export const CHARGE_CONSENT_REQUIRED = "Please confirm the monthly charge for your plan.";
@@ -14,11 +16,17 @@ export const CHARGE_CONSENT_DETAILS =
   "Any tax that applies is added at checkout. Your subscription renews automatically every month, and we charge your card each time, until you cancel. " +
   RENEWAL_AND_CANCELLATION;
 
+export const OFFER_CONSENT_DETAILS =
+  CHARGE_CONSENT_DETAILS + " The $1 price ends if you change your plan or your subscription ends.";
+
 export const PLAN_CHANGE_DETAILS =
   "There is no charge or credit today. Your subscription renews automatically every month, and we charge your card each time, until you cancel. " +
   RENEWAL_AND_CANCELLATION;
 
-export function chargeConsentLabel(plan: PlanKey): string {
+type Agreed = Pick<AgreedPrice, "plan" | "months"> | null;
+
+export function chargeConsentLabel(plan: PlanKey, offer: Agreed = null): string {
+  if (offer) return agreedChargeLabel(offer);
   return `I authorize Hone to charge my card ${planAmountLabel(plan)} every month for the ${PLANS[plan].label} plan, plus any tax that applies, until I cancel.`;
 }
 
@@ -33,7 +41,8 @@ export function planChangeConsentLabel(from: PlanKey, to: PlanKey, startsOn: str
   return `${authorize} Hone to charge ${card} ${planAmountLabel(to)} every month for the ${PLANS[to].label} plan, plus any tax that applies, starting ${startsOn}, until ${until}.`;
 }
 
-export function chargeConsentValue(plan: PlanKey): string {
+export function chargeConsentValue(plan: PlanKey, offer: Agreed = null): string {
+  if (offer) return OFFER_CONSENT_VERSION + "." + agreedCoupon(offer);
   return CHARGE_CONSENT_VERSION + "." + plan;
 }
 
@@ -41,8 +50,14 @@ export function planChangeConsentValue(plan: PlanKey, startsOn: string): string 
   return PLAN_CHANGE_CONSENT_VERSION + "." + plan + "." + startsOn;
 }
 
-export function chargeConsentGiven(value: FormDataEntryValue | null, plan: PlanKey): boolean {
-  return value === chargeConsentValue(plan);
+export function chargeConsentGiven(value: FormDataEntryValue | null, plan: PlanKey, offer: Agreed = null): boolean {
+  return value === chargeConsentValue(plan, offer);
+}
+
+export function chargeConsentAnswered(value: FormDataEntryValue | null, plan: PlanKey): boolean {
+  if (chargeConsentGiven(value, plan)) return true;
+  const offer = typeof value === "string" ? termsOfCoupon(value.split(".").at(-1)) : null;
+  return offer?.plan === plan && chargeConsentGiven(value, plan, offer);
 }
 
 type Answer = { data: unknown; error?: unknown };
@@ -59,9 +74,12 @@ function requireSaved({ data, error }: Answer): void {
 
 export async function recordCheckoutConsents(
   db: ConsentRpc & ConsentRows,
-  { attempt, user, restart = null, plan }: { attempt: string; user: string; restart?: string | null; plan: PlanKey },
+  { attempt, user, restart = null, plan, offer = null }: { attempt: string; user: string; restart?: string | null; plan: PlanKey; offer?: AgreedPrice | null },
 ): Promise<void> {
-  const terms = charge(plan, CHARGE_CONSENT_VERSION, chargeConsentLabel(plan) + " " + CHARGE_CONSENT_DETAILS);
+  const standard = charge(plan, offer ? OFFER_CONSENT_VERSION : CHARGE_CONSENT_VERSION,
+    chargeConsentLabel(plan, offer) + " " + (offer ? OFFER_CONSENT_DETAILS : CHARGE_CONSENT_DETAILS));
+  // Constraint: the amount is what recurs without an end. The words name the first months too.
+  const terms = offer?.months === null ? { ...standard, p_price_minor: AGREED_CENTS } : standard;
   requireSaved(await db.rpc("record_hone_checkout_consents", { p_attempt: attempt, p_user: user, p_restart: restart, ...terms }));
   await requireCurrentPolicySaved(db, { attempt, user, restart });
 }

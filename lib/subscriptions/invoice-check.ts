@@ -14,6 +14,7 @@ export type BillingInvoice = {
   price: string | null;
   subtotal: number;
   discount: number;
+  coupon?: string | null;
   taxes: InvoiceTaxLine[];
   total: number;
   automaticTax: { enabled: boolean; status: string | null };

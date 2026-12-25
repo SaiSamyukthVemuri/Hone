@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { restartSubscription } from "@/app/(app)/settings/subscription/actions";
 import { chargeConsentValue } from "@/lib/subscriptions/charge-consent";
 import { ENV_ON, fakeBilling, price, STUDIO_PRICE } from "./helpers/fake-billing-client";
@@ -7,7 +7,7 @@ import { savedPolicy } from "./helpers/saved-policy";
 // Codex P2 (settings/subscription/actions.ts:134, raised on #1820 against code it carries from #1878): a restart retry
 // more than a minute after the intent was claimed reused the claim time as "now", so the session's expiry fell under
 // Stripe's 30-minute minimum. The retry must never send such an expiry, and must keep ONE live checkout per restart.
-const h = vi.hoisted(() => ({ admin: vi.fn(), consents: vi.fn(), billing: vi.fn() }));
+const h = vi.hoisted(() => ({ offer: vi.fn(), admin: vi.fn(), consents: vi.fn(), billing: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/navigation", () => ({
@@ -19,7 +19,7 @@ vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({ studio: { id: "studio-1" }, practitioner: { role: "owner" } }),
 }));
 vi.mock("@/lib/subscriptions/owner-billing", () => ({
-  readOwnerBilling: async () => ({ billing: { plan: "studio", status: "canceled" }, error: null }),
+  readOwnerBilling: async () => ({ billing: { plan: "studio", status: "canceled", canceled_at: "2026-12-20T00:00:00Z" }, error: null }),
   readOwnerProviderIds: async () => ({ customer: "cus_1", subscription: "sub_1", invoice: null }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -28,6 +28,7 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ ...savedPolicy(), rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? h.consents(args) : h.admin(fn, args)) }),
 }));
+vi.mock("@/lib/subscriptions/studio-offer", () => ({ readStudioOffer: h.offer }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: h.billing }));
 
@@ -59,6 +60,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   for (const [key, value] of Object.entries(ENV_ON)) vi.stubEnv(key, value);
   h.consents.mockResolvedValue({ data: true, error: null });
+  h.offer.mockResolvedValue(null);
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -191,4 +193,42 @@ it("a plan that is no longer the one shown opens no Checkout", async () => {
   await expect(restart()).rejects.toThrow("error=restart");
   expect(h.consents).not.toHaveBeenCalled();
   expect(s.calls.createCheckoutSession).toHaveLength(0);
+});
+
+describe("a restart and the $1 price", () => {
+  const terms = { plan: "studio", months: 3 } as const;
+  const words = { ...agreed, charge_consent: chargeConsentValue("studio", terms) };
+  const coupon = { id: "hone_1usd_studio_3m", valid: true, livemode: false, amount_off: 9800, currency: "usd", duration: "repeating", duration_in_months: 3 };
+  const open = (prior: Prior | (NonNullable<Prior> & { metadata: Record<string, string> }) = null) => {
+    const s = fakeBilling({ prices: { [STUDIO_PRICE]: price({ id: STUDIO_PRICE, unit_amount: 9900 }) }, checkoutUrl, prior, coupon });
+    h.billing.mockReturnValue(s);
+    return s;
+  };
+
+  it("an offer accepted after the subscription ended is used", async () => {
+    h.offer.mockResolvedValue({ ...terms, acceptedAt: "2026-12-21T00:00:00Z" });
+    const s = open();
+    database(intent("restart-1", 0));
+    await expect(restart(words)).rejects.toThrow("redirect " + checkoutUrl);
+    expect(s.calls.createCheckoutSession).toEqual([expect.objectContaining({ coupon: coupon.id })]);
+    await expect(restart()).rejects.toThrow("error=charge");
+  });
+
+  it("an offer from before it ended is over: the standard price, no coupon", async () => {
+    h.offer.mockResolvedValue({ ...terms, acceptedAt: "2026-12-19T00:00:00Z" });
+    const s = open();
+    database(intent("restart-1", 0));
+    await expect(restart(words)).rejects.toThrow("error=charge");
+    await expect(restart()).rejects.toThrow("redirect " + checkoutUrl);
+    expect(s.calls.createCheckoutSession).toHaveLength(1);
+    expect(s.calls.createCheckoutSession[0]).not.toHaveProperty("coupon");
+  });
+
+  it("an open Checkout at the standard price is not opened for the offer", async () => {
+    h.offer.mockResolvedValue({ ...terms, acceptedAt: "2026-12-21T00:00:00Z" });
+    const s = open({ id: "cs_prior", status: "open", url: "https://checkout.stripe.test/c/standard", expires_at: nowS() + 20 * 60, metadata: {} });
+    database(intent("restart-1", 5 * 60));
+    await expect(restart(words)).rejects.toThrow(/^redirect (?!.*standard)/);
+    expect(s.calls.createCheckoutSession).toHaveLength(0);
+  });
 });

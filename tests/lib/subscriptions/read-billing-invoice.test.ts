@@ -63,6 +63,20 @@ it("a renewal with a coupon", async () => {
     automatic_tax: { enabled: true, status: "complete", disabled_reason: null }, amount_paid: 2769, payments: paid(2769),
   }));
   const read = await client.readInvoice("in_a");
-  expect(read.discount).toBe(2450);
+  expect(read).toMatchObject({ discount: 2450, coupon: null });
   expect(checkInvoice(read, expected)).toEqual({ ok: false, reason: "unrecognized_discount" });
+});
+
+const untaxed = { total_taxes: [], customer_address: null, automatic_tax: { enabled: true, status: "complete", disabled_reason: null } };
+it("asks for the coupon only when there is a discount, and reads its id", async () => {
+  invoice.mockResolvedValue(body({ total: 4900, amount_paid: 4900, payments: paid(4900), ...untaxed }));
+  expect((await client.readInvoice("in_a")).coupon).toBeNull();
+  expect(invoice).toHaveBeenCalledTimes(1);
+  for (const coupon of ["hone_1usd_solo_3m", { id: "hone_1usd_solo_3m" }]) {
+    invoice.mockImplementation(async (_id: string, { expand }: { expand: string[] }) => body({
+      total: 100, amount_paid: 100, payments: paid(100), ...untaxed,
+      total_discount_amounts: [{ amount: 4800, discount: expand.includes("total_discount_amounts.discount") ? { id: "di_a", source: { type: "coupon", coupon } } : "di_a" }],
+    }));
+    expect(await client.readInvoice("in_a")).toMatchObject({ discount: 4800, coupon: "hone_1usd_solo_3m" });
+  }
 });

@@ -51,6 +51,9 @@ function date(value: Date, zone: string) {
   }).format(value);
 }
 
+const discountLine = (discount: number | undefined, money: (cents: number) => string): string[] =>
+  discount ? ["Your agreed discount: " + money(-discount)] : [];
+
 export function subscriptionEmail(
   notice: Notice,
   invoice: Invoice | null,
@@ -98,6 +101,7 @@ export function subscriptionEmail(
         " – " +
         date(new Date(invoice.period.end * 1000), zone),
       "Subtotal: " + money(invoice.subtotal),
+      ...discountLine(invoice.discount, money),
       "Tax: " + money(invoice.tax),
       "Total: " + money(invoice.total),
       ...(invoice.credit === 0 ? [] : [(invoice.credit > 0 ? "Credit used: " : "Earlier balance: ") + money(Math.abs(invoice.credit))]),
@@ -193,6 +197,7 @@ export function renewalEmail(notice: Notice, next: NextInvoice, card: SavedCard,
   const replace = endsBefore(card, notice.deadline!);
   const details = [
     "Subtotal: " + money(next.subtotal),
+    ...discountLine(next.discount, money),
     "Expected tax: " + money(next.taxes.reduce((sum, line) => sum + line.amount, 0)),
     "Expected total: " + money(next.total),
     ...(next.due === next.total ? [] : ["Expected payment after your balance with Hone: " + money(next.due)]),
@@ -218,6 +223,7 @@ export function firstTaxEmail(notice: Notice, next: NextInvoice, card: SavedCard
   const details = [
     "The price of your plan stays the same. The tax comes from the billing address on your account.",
     "Subtotal: " + money(next.subtotal),
+    ...discountLine(next.discount, money),
     ...taxes.map((tax) => "Expected " + taxName(tax) + ": " + money(amountOf(tax))),
     "Expected total: " + money(next.total),
     "Your receipt will show the final amounts. If your billing address is wrong or you have a tax ID, please correct it before " + day + ".",
@@ -316,7 +322,7 @@ export async function deliverSubscriptionNotice(
       : firstTaxEmail(notice, value, saved, input.env, input.billingUrl, input.from) ?? renewal(value, saved);
     mail = email(next, card);
     // Constraint: Stripe works the amounts out again for a second try, so the hash leaves them out as well.
-    compared = email({ ...next, subtotal: 0, total: 1, due: 1, taxes: announcedIn(notice.invoice_id).map((tax) => ({ amount: 1, tax })) }, null);
+    compared = email({ ...next, subtotal: 0, discount: 0, total: 1, due: 1, taxes: announcedIn(notice.invoice_id).map((tax) => ({ amount: 1, tax })) }, null);
   } else {
     const invoice = WITHOUT_INVOICE.has(notice.kind) ? null : await input.readInvoice(notice.invoice_id);
     const email = (value: Invoice | null, of = notice) => subscriptionEmail(of, value, input.env, input.billingUrl, input.from);

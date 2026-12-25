@@ -4,7 +4,7 @@ import { savedPolicy } from "./helpers/saved-policy";
 
 // An owner without a subscription chooses a plan for the studio they have. The database decides (0601, proved in
 // tests/db/existing-studio-plan-0601.db.test.ts). Here: what the app sends, and that no other open Checkout is shown as this one.
-const hooks = vi.hoisted(() => ({ rpc: vi.fn(), consents: vi.fn(), user: vi.fn(), billing: vi.fn() }));
+const hooks = vi.hoisted(() => ({ rpc: vi.fn(), consents: vi.fn(), offer: vi.fn(), user: vi.fn(), billing: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error("redirect " + to); } }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -14,7 +14,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ ...savedPolicy(), rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args)) }),
+  createAdminClient: () => ({ ...savedPolicy(), rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : fn === "hone_accepted_offer" ? hooks.offer(args) : hooks.rpc(fn, args)) }),
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: hooks.billing }));
@@ -43,6 +43,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   for (const [key, value] of Object.entries(ENV_ON)) vi.stubEnv(key, value);
   hooks.consents.mockResolvedValue({ data: true, error: null });
+  hooks.offer.mockResolvedValue({ data: null, error: { code: "PGRST202" } });
   hooks.user.mockResolvedValue({ data: { user } });
   stripe = fakeBilling({ prices: { [SOLO_PRICE]: price(), [STUDIO_PRICE]: price({ id: STUDIO_PRICE, unit_amount: 9900 }) }, checkoutUrl: url });
   hooks.billing.mockReturnValue(stripe);
@@ -96,6 +97,66 @@ describe("a plan for the studio the owner has", () => {
     hooks.rpc.mockResolvedValueOnce({ data: attempt({ state: "expired" }) });
     await expect(choose()).rejects.toThrow(back + "checkout-expired");
     expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+  });
+
+  describe("with an accepted $1 price", () => {
+    const offer = { plan: "studio", months: 3 } as const;
+    const row = { agreement_id: "a1", plan: "studio", coupon: "hone_1usd_studio_3m", discount_minor: 9800, months: 3, after: "standard", accepted_at: "2026-12-25T00:00:00Z" };
+    const coupon = { id: row.coupon, valid: true, livemode: false, amount_off: 9800, currency: "usd", duration: "repeating", duration_in_months: 3 };
+    const yes = { charge_consent: chargeConsentValue("studio", offer) };
+    const withCoupon = (over = {}, prior: Parameters<typeof fakeBilling>[0] = {}) => {
+      stripe = fakeBilling({ prices: { [STUDIO_PRICE]: price({ id: STUDIO_PRICE, unit_amount: 9900 }) }, checkoutUrl: url, coupon: { ...coupon, ...over }, ...prior });
+      hooks.billing.mockReturnValue(stripe);
+    };
+    beforeEach(() => {
+      hooks.offer.mockResolvedValue({ data: row, error: null });
+      hooks.rpc.mockResolvedValueOnce({ data: attempt() }).mockResolvedValueOnce({ data: 1 }).mockResolvedValueOnce({ data: true });
+      withCoupon();
+    });
+
+    it("saves the words of the offer and opens Checkout with its coupon", async () => {
+      await expect(choose(yes)).rejects.toThrow("redirect " + url);
+      expect(hooks.offer).toHaveBeenCalledWith({ p_attempt: attempt().id });
+      expect(hooks.consents).toHaveBeenCalledWith(expect.objectContaining({
+        p_price_minor: 9900, p_charge_text: expect.stringContaining("$1 USD every month for the first 3 months of the Studio plan, and then $99 USD every month"),
+      }));
+      expect(stripe.calls.createCheckoutSession).toEqual([expect.objectContaining({ coupon: row.coupon, metadata: expect.objectContaining({ hone_offer: row.coupon }) })]);
+    });
+
+    it.each([["the standard price", {}], ["another length", { charge_consent: chargeConsentValue("studio", { plan: "studio", months: null }) }]])(
+      "an owner who confirmed %s is asked again, and nothing is saved", async (_what, fields) => {
+        await expect(choose(fields)).rejects.toThrow(back + "checkout-price");
+        expect(hooks.consents).not.toHaveBeenCalled();
+        expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+      });
+
+    it("the words of an offer do not open a purchase without one", async () => {
+      hooks.offer.mockResolvedValue({ data: null, error: null });
+      await expect(choose(yes)).rejects.toThrow(back + "checkout-price");
+      expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+    });
+
+    it.each([
+      ["the offer cannot be read", () => hooks.offer.mockResolvedValue({ data: null, error: { code: "57014" } })],
+      ["the offer names another discount", () => hooks.offer.mockResolvedValue({ data: { ...row, discount_minor: 4800 }, error: null })],
+      ["Stripe has no such coupon", () => withCoupon({ id: "other" })],
+      ["the coupon takes off another amount", () => withCoupon({ amount_off: 9900 })],
+      ["the coupon lasts another time", () => withCoupon({ duration_in_months: 4 })],
+      ["the coupon is no longer valid", () => withCoupon({ valid: false })],
+    ])("%s: no Checkout opens at any price", async (_what, change) => {
+      change();
+      await expect(choose(yes)).rejects.toThrow(back + "checkout-unavailable");
+      expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+    });
+
+    it("an open Checkout at the other price is not shown as this one", async () => {
+      const open = { id: "cs_open", status: "open", url: "https://checkout.stripe.com/c/pay/open", expires_at: Math.floor(Date.now() / 1000) + 3600 };
+      for (const [metadata, answer] of [[{ hone_offer: row.coupon }, "redirect " + open.url], [{}, back + "checkout-open"]] as const) {
+        withCoupon({}, { prior: { ...open, metadata } });
+        hooks.rpc.mockReset().mockResolvedValueOnce({ data: attempt({ session: "cs_open", url: open.url }) });
+        await expect(choose(yes)).rejects.toThrow(answer);
+      }
+    });
   });
 
   it("without the consent, the plan or a real studio id nothing is claimed", async () => {

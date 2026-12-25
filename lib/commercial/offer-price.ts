@@ -1,12 +1,10 @@
 import "server-only";
 import { dbErrorCode, stripeErrorFields } from "@/lib/logging/error-class";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
-import { parsePlanKey, type PlanKey } from "@/lib/subscriptions/plans";
+import { agreedCoupon, parseOfferMonths } from "@/lib/subscriptions/agreed-price";
+import { parsePlanKey } from "@/lib/subscriptions/plans";
 import type { Admin } from "./server";
 import { changesSubscriptions } from "./stripe-test-mode";
-
-// Constraint: these are the names that hone_accepted_offer in 0633 gives to the checkout.
-export const offerCoupon = (plan: PlanKey, months: number | null) => `hone_1usd_${plan}_${months ? months + "m" : "ongoing"}`;
 
 export type OfferPriceResult = "applied" | "none" | "not_here" | "unsure" | "late";
 
@@ -34,9 +32,11 @@ export async function applyOfferPrice(admin: Admin, studioId: string): Promise<O
   const plan = parsePlanKey(row?.hone_studio_agreements?.plan);
   if (!row || !plan || row.hone_studio_agreements?.state !== "accepted") return "none";
   if (!changesSubscriptions()) return "not_here";
-  const { arrangement, offer_months: months } = row.hone_studio_agreements;
+  const { arrangement } = row.hone_studio_agreements;
+  const months = parseOfferMonths(row.hone_studio_agreements.offer_months);
+  if (arrangement === "one_dollar" && months === undefined) return "unsure";
   if (arrangement === "one_dollar" && months && !(Date.now() - Date.parse(row.asked_at) < RETRY_MS)) return "late";
-  if (!(await tellStripe(row.subscription_id, arrangement === "one_dollar" ? offerCoupon(plan, months) : null, "hone-offer-price-" + row.agreement_id))) return "unsure";
+  if (!(await tellStripe(row.subscription_id, arrangement === "one_dollar" && months !== undefined ? agreedCoupon({ plan, months }) : null, "hone-offer-price-" + row.agreement_id))) return "unsure";
   const noted = await admin.rpc("note_offer_price", { p_agreement: row.agreement_id });
   return noted.error ? "unsure" : "applied";
 }

@@ -25,6 +25,16 @@ export interface BillingPrice {
   product_tax_code: string | null;
 }
 
+export interface BillingCoupon {
+  id: string;
+  valid: boolean;
+  livemode: boolean;
+  amount_off: number | null;
+  currency: string | null;
+  duration: string;
+  duration_in_months: number | null;
+}
+
 // Constraint: Stripe's default price read hides currency_options and the product, so every price read expands both.
 const PRICE_READ = { expand: ["currency_options", "product"] };
 
@@ -128,6 +138,7 @@ export interface BillingEventObject {
 
 export interface CreateCheckoutSessionParams {
   priceId: string;
+  coupon?: string;
   clientReferenceId: string;
   customerEmail: string | null;
   customer?: string;
@@ -142,6 +153,7 @@ export interface CreateCheckoutSessionParams {
 
 export interface BillingStripeClient {
   retrievePrice(priceId: string): Promise<BillingPrice>;
+  retrieveCoupon(id: string): Promise<BillingCoupon>;
   retrieveSubscription(subscriptionId: string): Promise<BillingSubscription>;
   createCheckoutSession(
     params: CreateCheckoutSessionParams,
@@ -172,6 +184,9 @@ function stringMap(value: unknown): Record<string, string> {
   }
   return out;
 }
+
+const discountTotal = (invoice: Pick<Stripe.Invoice, "total_discount_amounts">): number =>
+  (invoice.total_discount_amounts ?? []).reduce((sum, part) => sum + part.amount, 0);
 
 function creditFromBalance(invoice: Stripe.Invoice): number {
   return (invoice.ending_balance ?? invoice.starting_balance) - invoice.starting_balance;
@@ -251,6 +266,14 @@ export function createBillingStripeClient(
     return stripe.subscriptions.update(id, params, key ? { idempotencyKey: key } : undefined);
   }
 
+  // Constraint: read only when there is a discount, so a normal invoice needs no extra right on the key.
+  async function couponOfInvoice(invoice: Stripe.Invoice): Promise<string | null> {
+    if (discountTotal(invoice) === 0) return null;
+    const { total_discount_amounts: parts } = await stripe.invoices.retrieve(invoice.id, { expand: ["total_discount_amounts.discount"] });
+    const discount = parts?.length === 1 ? parts[0].discount : null;
+    return discount && typeof discount !== "string" ? idOf(discount.source?.coupon) : null;
+  }
+
   // Security: a pause and an agreed price are for Stripe test mode only.
   function requireTestKey() {
     if (live) throw new Error("Only in Stripe test mode");
@@ -301,6 +324,8 @@ export function createBillingStripeClient(
         items: [{ id: item.id, price: priceId, quantity: 1 }],
         proration_behavior: "none", payment_behavior: "error_if_incomplete",
         metadata: { hone_plan: target },
+        // Constraint: an agreed price is for one plan, so it ends with the change.
+        ...(sub.discounts?.length ? { discounts: "" as const } : {}),
       }, "hone-tier-" + change.id);
       if (updated.id !== sub.id || updated.metadata.hone_plan !== target || updated.items.data[0]?.price.id !== priceId) {
         throw new Error("Tier change unconfirmed");
@@ -349,7 +374,8 @@ export function createBillingStripeClient(
         periodStart: inv.lines.data[0]?.period?.start ?? null,
         currency: inv.currency,
         subtotal: inv.subtotal,
-        discount: (inv.total_discount_amounts ?? []).reduce((sum, part) => sum + part.amount, 0),
+        discount: discountTotal(inv),
+        coupon: await couponOfInvoice(inv),
         taxes: taxLines(inv),
         total: inv.total,
         automaticTax: { enabled: inv.automatic_tax.enabled, status: inv.automatic_tax.status },
@@ -388,6 +414,7 @@ export function createBillingStripeClient(
         amountRemaining: invoice.amount_remaining,
         total: invoice.total,
         subtotal: invoice.subtotal,
+        discount: discountTotal(invoice),
         tax: (invoice.total_taxes ?? []).reduce((sum, part) => sum + part.amount, 0),
         paidAt: invoice.status_transitions.paid_at,
         price: idOf(line?.pricing?.price_details?.price),
@@ -447,6 +474,11 @@ export function createBillingStripeClient(
 
     retrievePrice: readPrice,
 
+    async retrieveCoupon(id: string): Promise<BillingCoupon> {
+      const { valid, livemode, amount_off, currency, duration, duration_in_months, ...coupon } = await stripe.coupons.retrieve(id);
+      return { id: coupon.id, valid, livemode, amount_off, currency, duration, duration_in_months };
+    },
+
     async retrieveSubscription(subscriptionId: string) {
       return billingSubscription(await stripe.subscriptions.retrieve(subscriptionId));
     },
@@ -505,6 +537,7 @@ export function createBillingStripeClient(
         subscription: idOf(next.parent?.subscription_details?.subscription),
         currency: next.currency,
         subtotal: next.subtotal,
+        discount: discountTotal(next),
         taxes: taxLines(next),
         total: next.total,
         due: next.amount_due,
@@ -552,6 +585,7 @@ export function createBillingStripeClient(
         {
           mode: "subscription",
           line_items: [{ price: params.priceId, quantity: 1 }],
+          ...(params.coupon ? { discounts: [{ coupon: params.coupon }] } : {}),
           client_reference_id: params.clientReferenceId,
           ...(customer ? { customer } : params.customerEmail
             ? { customer_email: params.customerEmail }

@@ -42,7 +42,7 @@ export function ownersChoosePlans(): boolean {
 }
 
 // Constraint: true only once the checkout reads hone_accepted_offer. Before that it would charge the full price.
-export const CHECKOUT_KNOWS_OFFERS = false;
+export const CHECKOUT_KNOWS_OFFERS = true;
 export type Payable = { standard: boolean; dollar: boolean };
 const payable = (open: boolean): Payable => ({ standard: open, dollar: open && CHECKOUT_KNOWS_OFFERS });
 export const paidOffersOpen = (): Payable => payable(billingRuntimeEnabled(process.env) && (ownersChoosePlans() || acceptanceListActive(process.env)));

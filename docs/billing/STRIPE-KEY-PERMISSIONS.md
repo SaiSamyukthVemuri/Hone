@@ -15,6 +15,7 @@ Source of the names: https://docs.stripe.com/keys/permissions-reference (read 25
 | `invoice` | Read | `invoices.retrieve`, `invoices.list`, `invoices.createPreview`, `invoicePayments.list` | check what was paid, receipts, renewal emails |
 | `customer` | Read | `customers.retrieve` | billing page, tax address and tax ID |
 | `plan` | Read | `prices.retrieve` | check the price before a purchase |
+| `coupon` | Read | `coupons.retrieve` | check the coupon of an agreed $1 price before its Checkout opens |
 | `product` | Read | expanded in `prices.retrieve` | check the product's tax code |
 | `tax_rate` | Read | expanded in `invoices.retrieve`, `invoices.list`, `invoices.createPreview` | name the tax in the email |
 | `payment_method` | Read | expanded in `customers.retrieve`, `subscriptions.retrieve` | show the last four digits of the card |

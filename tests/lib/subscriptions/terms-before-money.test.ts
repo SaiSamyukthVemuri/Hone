@@ -22,6 +22,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: h.rpc, from: (table: string) => h.saved().from(table) }) }));
+vi.mock("@/lib/subscriptions/studio-offer", () => ({ readStudioOffer: async () => null }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: h.billing }));
 vi.mock("@/lib/legal/policy-dates", async (original) => {
@@ -73,6 +74,7 @@ beforeEach(() => {
       const about = name === "claim_hone_signup" ? {} : name === "claim_hone_studio_plan" ? { intent: "existing", target: STUDIO, held: false, request: TOKEN } : { intent: "another", request: TOKEN, studio: null };
       return { data: { id: "00000000-0000-4000-8000-000000000009", state: "open", plan: "solo", country: "US", email: user.email, created, session: null, url: null, ...about }, error: null };
     }
+    if (name === "hone_accepted_offer") return { data: null, error: null };
     return { data: true, error: null };
   });
 });

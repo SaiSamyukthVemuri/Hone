@@ -16,6 +16,8 @@ import { readNextChargeDate } from "@/lib/subscriptions/next-charge-date";
 import {
   chargeConsentGiven, costsMore, planChangeConsentValue, recordCheckoutConsents, recordPlanChangeConsent,
 } from "@/lib/subscriptions/charge-consent";
+import { agreedCoupon, offerForRestart } from "@/lib/subscriptions/agreed-price";
+import { readStudioOffer } from "@/lib/subscriptions/studio-offer";
 import { policyConsentGiven, policyInForce, PolicyVersionNotSaved } from "@/lib/subscriptions/policy-consent";
 
 const billingPath = "/settings/subscription";
@@ -126,7 +128,8 @@ export async function restartSubscription(studioId: string, form: FormData) {
   const billing = await requireOwnerBilling(studioId);
   if (!restartCheckoutAllowed(process.env)) redirect(billingPath + "?error=restart");
   const plan = parsePlanKey(billing.plan);
-  if (!plan || !chargeConsentGiven(form.get("charge_consent"), plan)) redirect(billingPath + "?error=charge");
+  const offer = plan && offerForRestart(await readStudioOffer(studioId), plan, billing.canceled_at);
+  if (!plan || !chargeConsentGiven(form.get("charge_consent"), plan, offer)) redirect(billingPath + "?error=charge");
   if (!policyConsentGiven(form.get("consent"))) redirect(billingPath + "?error=consent");
   if (!policyInForce(process.env)) redirect(billingPath + "?error=terms");
   const db = await createClient();
@@ -139,7 +142,7 @@ export async function restartSubscription(studioId: string, form: FormData) {
       p_studio: studioId, p_user: user!.id, p_expired: expired,
     });
     if (error || !data || data.plan !== plan) throw new Error("restart_unavailable");
-    await recordCheckoutConsents(admin, { attempt: data.attempt, user: user!.id, restart: data.id, plan: plan! });
+    await recordCheckoutConsents(admin, { attempt: data.attempt, user: user!.id, restart: data.id, plan: plan!, offer });
     return data;
   }
   let destination = billingPath + "?error=restart";
@@ -151,7 +154,7 @@ export async function restartSubscription(studioId: string, form: FormData) {
       const result = await createSubscriptionCheckout({
         env: process.env, client, origin: getRequiredAppOrigin(), user,
         plan: fresh.plan, attemptId: fresh.attempt, nowSeconds: fresh.created,
-        restart: { id: fresh.id, customer: fresh.customer },
+        restart: { id: fresh.id, customer: fresh.customer }, offer,
       });
       if (result.ok) destination = result.url;
     };
@@ -162,7 +165,8 @@ export async function restartSubscription(studioId: string, form: FormData) {
       const session = await client.findAttemptSession({ ...intent, session: null });
       if (session?.status === "complete" && !session.purchaseEnded) destination = billingPath + "?notice=restarting";
       else if (session?.status === "open") {
-        if (session.url && (session.expires_at ?? 0) > now + 60) destination = session.url;
+        const samePrice = (session.metadata?.hone_offer ?? null) === (offer && agreedCoupon(offer));
+        if (samePrice && session.url && (session.expires_at ?? 0) > now + 60) destination = session.url;
       } else if (now - intent.created >= 120) {
         const fresh = await claim(intent.id);
         if (fresh.id !== intent.id) await create(fresh);

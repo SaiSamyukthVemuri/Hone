@@ -1,5 +1,7 @@
 import { stripeErrorFields } from "@/lib/logging/error-class";
-import type { BillingPrice, BillingStripeClient } from "./billing-client";
+import { isMissingFunction } from "@/lib/auth/invitation-choices";
+import { agreedCoupon, agreedDiscount, parseOfferMonths, type AgreedPrice } from "./agreed-price";
+import type { BillingCoupon, BillingPrice, BillingStripeClient } from "./billing-client";
 import { isBillingLive } from "./billing-mode";
 import {
   PLANS,
@@ -32,7 +34,8 @@ export type CheckoutRefusal =
   | "price_mode_mismatch"
   | "price_currency_options"
   | "price_tax_behavior"
-  | "product_tax_code";
+  | "product_tax_code"
+  | "offer_coupon";
 
 export type CheckoutResult =
   | { ok: true; sessionId: string; url: string; reused: boolean }
@@ -67,6 +70,30 @@ export interface CheckoutRequest {
   generation?: number;
   restart?: { id: string; customer: string };
   returnPaths?: { success: string; cancel: string };
+  offer?: AgreedPrice | null;
+}
+
+type OfferRpc = { rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error?: unknown }> };
+
+// Constraint: any doubt throws, so an owner who accepted $1 is never sent to pay the full price.
+export async function readAcceptedOffer(db: OfferRpc, attempt: string): Promise<AgreedPrice | null> {
+  const { data, error } = await db.rpc("hone_accepted_offer", { p_attempt: attempt });
+  if (error && isMissingFunction(error)) return null;
+  if (error) throw new Error("offer_unreadable");
+  if (data === null || data === undefined) return null;
+  const row = data as Record<string, unknown>;
+  const plan = parsePlanKey(row.plan);
+  const months = parseOfferMonths(row.months);
+  if (!plan || months === undefined || typeof row.accepted_at !== "string" ||
+      row.coupon !== agreedCoupon({ plan, months }) || row.discount_minor !== agreedDiscount(plan)) throw new Error("offer_unreadable");
+  return { plan, months, acceptedAt: row.accepted_at };
+}
+
+function couponFits(coupon: BillingCoupon, offer: AgreedPrice, live: boolean): boolean {
+  const lasts = offer.months === null ? coupon.duration === "forever"
+    : (offer.months === 1 && coupon.duration === "once") || (coupon.duration === "repeating" && coupon.duration_in_months === offer.months);
+  return lasts && coupon.id === agreedCoupon(offer) && coupon.valid && coupon.livemode === live &&
+    coupon.currency === PLANS[offer.plan].currency && coupon.amount_off === agreedDiscount(offer.plan);
 }
 
 export function priceRefusal(
@@ -160,11 +187,22 @@ export async function createSubscriptionCheckout(
   const refusal = priceRefusal(price, priceId, plan, live);
   if (refusal) return refused(refusal);
 
-  const metadata = { hone_user_id: req.user.id, hone_plan: planKey, ...(req.restart ? { hone_restart_id: req.restart.id } : {}), ...(req.attemptId ? { hone_attempt_id: req.attemptId } : {}), ...(req.country ? { hone_payment_country: req.country } : {}) };
+  const offer = req.offer ?? null;
+  if (offer) {
+    if (offer.plan !== planKey) return refused("offer_coupon");
+    try {
+      if (!couponFits(await req.client.retrieveCoupon(agreedCoupon(offer)), offer, live)) return refused("offer_coupon");
+    } catch (error) {
+      return refused("offer_coupon", stripeErrorFields(error));
+    }
+  }
+
+  const metadata = { hone_user_id: req.user.id, hone_plan: planKey, ...(req.restart ? { hone_restart_id: req.restart.id } : {}), ...(req.attemptId ? { hone_attempt_id: req.attemptId } : {}), ...(req.country ? { hone_payment_country: req.country } : {}), ...(offer ? { hone_offer: agreedCoupon(offer) } : {}) };
   let session: { id: string; url: string | null };
   try {
     session = await req.client.createCheckoutSession({
       priceId,
+      ...(offer ? { coupon: agreedCoupon(offer) } : {}),
       clientReferenceId: req.user.id,
       customerEmail: req.restart ? null : req.user.email ?? null,
       ...(req.restart ? { customer: req.restart.customer } : {}),

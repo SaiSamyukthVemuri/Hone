@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
+  offer: null as unknown,
   role: "owner", billing: { billing: null as unknown, error: false }, answers: {} as Record<string, unknown>, email: "owner@example.test",
   country: { ok: true, jurisdiction: {} } as { ok: boolean; reason?: string },
 }));
@@ -8,6 +9,8 @@ vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("not found
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: async () => ({ practitioner: { role: h.role }, studio: { id: "s1", name: "Glow", timezone: "UTC" } }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: async (fn: string) => ({ data: h.answers[fn] ?? null, error: null }), auth: { getUser: async () => ({ data: { user: { email: h.email } } }) } }) }));
 vi.mock("@/lib/subscriptions/owner-billing", () => ({ readOwnerBilling: async () => h.billing, readOwnerProviderIds: async () => null, readSoloImpact: async () => null }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from: () => { const q = { select: () => q, eq: () => q, maybeSingle: async () => h.offer }; return q; } }) }));
+vi.mock("server-only", () => ({}));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: async () => h.country }));
 vi.mock("@/app/(auth)/no-access/checkout-action", () => ({ beginStudioPlanCheckout: async () => {} }));
 vi.mock("@/app/(app)/settings/subscription/actions", () => ({}));
@@ -20,7 +23,7 @@ const ended = { last_day: "2026-10-01", ends_at: "2026-10-02T04:00:00Z" };
 
 beforeEach(() => {
   vi.unstubAllEnvs();
-  Object.assign(h, { role: "owner", billing: { billing: null, error: false }, answers: {}, email: "owner@example.test", country: { ok: true } });
+  Object.assign(h, { offer: { data: null, error: null }, role: "owner", billing: { billing: null, error: false }, answers: {}, email: "owner@example.test", country: { ok: true } });
 });
 const openFor = (email: string) => {
   vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", email);
@@ -47,6 +50,22 @@ describe("Settings, Subscription for a studio without one", () => {
     expect(html).toContain("new bookings and chart entries pause at the end of the paid month");
     expect(html).not.toContain('name="country"');
     expect(html.match(/type="submit"/g)).toHaveLength(1);
+  });
+
+  it("shows the $1 price the owner accepted, on its plan only", async () => {
+    openFor(h.email);
+    h.offer = { data: { plan: "solo", offer_months: 3, accepted_at: "2026-12-25T00:00:00Z" }, error: null };
+    const html = await page();
+    expect(html).toContain("Solo, $1 USD/month for 3 months, then $49 USD/month");
+    expect(html).toContain("$1 USD every month for the first 3 months of the Solo plan, and then $49 USD every month");
+    expect(html).toContain("Studio, $99 USD/month");
+    expect(await page({ plan: "studio" })).toContain("$99 USD every month for the Studio plan");
+  });
+
+  it("a database without offers yet shows the plans as before", async () => {
+    openFor(h.email);
+    h.offer = { data: null, error: { code: "42703" } };
+    expect(await page()).toContain("Solo, $49 USD/month");
   });
 
   it("asks where the studio is only when Hone does not know", async () => {

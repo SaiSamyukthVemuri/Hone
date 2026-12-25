@@ -2,6 +2,7 @@
 // test using it cannot reach Stripe even by mistake.
 
 import type {
+  BillingCoupon,
   BillingEvent,
   BillingPrice,
   BillingStripeClient,
@@ -134,8 +135,9 @@ export function fakeBilling(opts: {
   checkoutUrl?: string | null;
   /** When set, createCheckoutSession throws this. */
   createError?: Error;
+  coupon?: BillingCoupon;
   /** What a lookup of the attempt's earlier Stripe session returns (default: none). */
-  prior?: { id: string; status: string; url: string | null; expires_at: number } | null;
+  prior?: { id: string; status: string; url: string | null; expires_at: number; metadata?: Record<string, string> } | null;
 } = {}): FakeBilling {
   const calls: FakeBilling["calls"] = {
     retrievePrice: [],
@@ -150,6 +152,10 @@ export function fakeBilling(opts: {
       const p = opts.prices?.[id];
       if (!p) throw new Error("no such price");
       return p;
+    },
+    async retrieveCoupon(id) {
+      if (opts.coupon?.id !== id) throw new Error("no such coupon");
+      return opts.coupon;
     },
     async retrieveSubscription(id) {
       calls.retrieveSubscription.push(id);

@@ -35,6 +35,7 @@ const invoice = {
   credit: 0,
   total: 4900,
   subtotal: 4900,
+  discount: 0,
   tax: 0,
   amountRemaining: 0,
   paidAt: 1795611600,
@@ -53,7 +54,7 @@ const unpaid = {
   amountPaid: 0,
 };
 const taxLine = (amount: number, tax: string) => ({ amount, behavior: "exclusive", reason: "standard_rated", tax });
-const next = { live: false, customer: "cus_1", subscription: "sub_1", currency: "usd", subtotal: 4900, taxes: [taxLine(245, "CA/gst"), taxLine(343, "CA-BC/pst")], total: 5488, due: 5488 };
+const next = { live: false, customer: "cus_1", subscription: "sub_1", currency: "usd", subtotal: 4900, discount: 0, taxes: [taxLine(245, "CA/gst"), taxLine(343, "CA-BC/pst")], total: 5488, due: 5488 };
 const inputs = () => ({
   env: ENV_ON,
   readInvoice: vi.fn(async () => invoice),
@@ -74,6 +75,12 @@ const database = () => {
 };
 
 describe("owner subscription email", () => {
+  it("a receipt shows the agreed discount", () => {
+    const text = subscriptionEmail(notice, { ...invoice, discount: 4800, total: 100, amountPaid: 100 }, ENV_ON, billingUrl, from)!.text;
+    expect(text).toContain("Subtotal: $49.00 USD\nYour agreed discount: -$48.00 USD");
+    expect(text).toContain("$1.00 USD");
+  });
+
   it.each([
     [SOLO_PRICE, "Solo", 4900],
     [STUDIO_PRICE, "Studio", 9900],
@@ -584,6 +591,11 @@ describe("the email before a renewal", () => {
       "Manage subscription: " + billingUrl,
     ]));
     expect(mail.text).not.toMatch(/card ending|balance/);
+  });
+
+  it("shows an agreed discount, and no such line without one", () => {
+    expect(write(null, { discount: 9800, taxes: [], total: 100, due: 100 }).text).toContain("Subtotal: $99.00 USD\nYour agreed discount: -$98.00 USD\nExpected tax: $0.00 USD\nExpected total: $1.00 USD");
+    expect(write(null).text).not.toContain("discount");
   });
 
   it("shows no tax as zero, and what a balance leaves to pay", () => {
