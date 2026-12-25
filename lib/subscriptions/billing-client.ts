@@ -1,4 +1,5 @@
 import Stripe from "stripe";
+import { stripeErrorFields } from "@/lib/logging/error-class";
 import type { CancelChange, TierChange } from "./subscription-change";
 import { parsePlanKey, PLANS, resolvePlanPriceId } from "./plans";
 import { priceRefusal } from "./checkout-session";
@@ -214,6 +215,18 @@ export function createBillingStripeClient(
     maxNetworkRetries: BILLING_STRIPE_MAX_NETWORK_RETRIES,
   });
 
+  // Constraint: a price without its own setting follows the account default, and only tax on top is accepted.
+  async function readPrice(id: string): Promise<BillingPrice> {
+    const price = billingPrice(await stripe.prices.retrieve(id, PRICE_READ));
+    if (price.tax_behavior !== "unspecified") return price;
+    const { behavior } = await readTaxSettings(stripe, live).catch((error: unknown) => {
+      console.error(JSON.stringify({ event: "billing_tax_default_unreadable", ...stripeErrorFields(error), timestamp: new Date().toISOString() }));
+      return { behavior: null };
+    });
+    const onTop = behavior === "exclusive" || (behavior === "inferred_by_currency" && price.currency === "usd");
+    return onTop ? { ...price, tax_behavior: "exclusive" } : price;
+  }
+
   function updateSubscription(id: string, params: Stripe.SubscriptionUpdateParams, key?: string) {
     return stripe.subscriptions.update(id, params, key ? { idempotencyKey: key } : undefined);
   }
@@ -257,7 +270,7 @@ export function createBillingStripeClient(
       if (current === target) return "applied";
       if (sub.status !== "active" || sub.cancel_at || sub.cancel_at_period_end || sub.pending_update || sub.schedule ||
           current !== change.plan) return "refused";
-      const price = billingPrice(await stripe.prices.retrieve(priceId, PRICE_READ));
+      const price = await readPrice(priceId);
       if (priceRefusal(price, priceId, PLANS[target], live)) throw new Error("Unexpected tier price");
       const updated = await updateSubscription(sub.id, {
         items: [{ id: item.id, price: priceId, quantity: 1 }],
@@ -405,9 +418,7 @@ export function createBillingStripeClient(
       ).url;
     },
 
-    async retrievePrice(priceId: string) {
-      return billingPrice(await stripe.prices.retrieve(priceId, PRICE_READ));
-    },
+    retrievePrice: readPrice,
 
     async retrieveSubscription(subscriptionId: string) {
       return billingSubscription(await stripe.subscriptions.retrieve(subscriptionId));
