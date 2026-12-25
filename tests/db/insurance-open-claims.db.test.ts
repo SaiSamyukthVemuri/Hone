@@ -55,14 +55,14 @@ describe.each(Object.entries(OFF))("0672: after %s", (_, off) => {
   }, 60_000);
 
   it("a visit with an open claim is still insured at checkout and is paid in parts", async () => {
-    for (const name of ["sent", "draft", "answered", "undecided", "closedShare"]) expect([name, await covered(s, v[name]), await inParts(s, v[name])]).toEqual([name, true, true]);
+    for (const name of ["sent", "draft", "answered", "undecided", "closed", "closedShare"]) expect([name, await covered(s, v[name]), await inParts(s, v[name])]).toEqual([name, true, true]);
   });
   it("nothing is asked of the client while a claim waits, and only the rest of the share after it", async () => {
-    expect([await parts(s, v.sent), await parts(s, v.draft), await parts(s, v.undecided)]).toEqual(["waiting", "waiting", "waiting"]);
+    for (const name of ["sent", "draft", "undecided", "closed"]) expect([name, await parts(s, v[name])]).toEqual([name, "waiting"]);
     expect([await parts(s, v.answered), await parts(s, v.closedShare)]).toEqual([2000, 3000]);
   });
-  it("a visit without a claim, or whose claim was closed without a share, is an ordinary visit", async () => {
-    for (const name of ["none", "closed"]) expect([await covered(s, v[name]), await parts(s, v[name])]).toEqual([false, undefined]);
+  it("a visit without a claim is an ordinary visit", async () => {
+    expect([await covered(s, v.none), await parts(s, v.none)]).toEqual([false, undefined]);
   });
   it("an insurer's payment is still told apart from the client's own", async () => {
     const ext = (await adminQuery(`select external_payment_id as id from public.insurance_payments where appointment_id = $1`, [v.answered])).rows[0].id as string;
@@ -83,10 +83,11 @@ describe.each(Object.entries(OFF))("0672: after %s", (_, off) => {
 });
 
 describe("0672: with insurance on", () => {
-  it("a visit that is changed to self-pay after its claim was closed is the client's own", async () => {
+  it.each([["with a share", 3000], ["without a share", null]])("a visit whose claim was closed %s is the client's own only once it is changed to self-pay", async (_, share) => {
     const s = await studio("usd"), k = await insure(s), v = await visit(s, on(-1)), c = await sent(s, v, k);
-    await pay(s, c, { paid: 10000, share: 3000 });
+    if (share) await pay(s, c, { paid: 10000, share });
     await act(s, c, "closed", { reason: "Done" });
+    expect([await covered(s, v), await parts(s, v)]).toEqual([true, share ?? "waiting"]);
     const row = await server<{ revision: number }>(`select revision from public.insurance_visits where appointment_id = $1`, [v]);
     expect((await call<{ result: string }>(s.ownerUser, "insurance_set_visit", { p_studio_id: s.id, p_appointment_id: v, p_revision: row.revision, p_data: { coverage: "self_pay" } })).result).toBe("saved");
     expect([await covered(s, v), await parts(s, v)]).toEqual([false, undefined]);

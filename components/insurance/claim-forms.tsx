@@ -89,6 +89,7 @@ function StepForm({ claim, step, today, submitBy, share, onClose }: { claim: Cla
       return r;
     }}>
       {words.reason && <FieldLabel label={words.reason}><textarea rows={2} maxLength={500} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} className={fieldControlClass()} /></FieldLabel>}
+      {words.note && <p className="text-fg-muted">{words.note}</p>}
       {step === "submitted" && (
         <div className="grid gap-4 sm:grid-cols-3">
           <FieldLabel label="Sent on"><input type="date" max={today} value={f.on} onChange={(e) => setF({ ...f, on: e.target.value })} className={fieldControlClass()} /></FieldLabel>

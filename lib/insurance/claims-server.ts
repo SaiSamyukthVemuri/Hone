@@ -28,17 +28,19 @@ export async function loadVisitMoney(db: Db, studioId: string, ids: readonly str
 }
 export const NOTHING: VisitMoney = { total: null, received: 0, open: 0 };
 
-export type ClaimWithMoney = Claim & { split: VisitSplit; payments: InsurancePayment[] };
+export type ClaimWithMoney = Claim & { split: VisitSplit; payments: InsurancePayment[]; selfPay: boolean };
 async function withMoney(db: Db, studioId: string, claims: Claim[]): Promise<ClaimWithMoney[]> {
   const visits = [...new Set(claims.map((c) => c.appointment_id))];
-  const [money, payments, siblings] = await Promise.all([
+  const [money, payments, siblings, choices] = await Promise.all([
     loadVisitMoney(db, studioId, visits),
     chunks<InsurancePayment>(visits, 100, (part) => db.from("insurance_payments").select(PAYMENT).eq("studio_id", studioId).in("appointment_id", part).order("recorded_at").limit(PAGE), "insurance payments"),
     chunks<Claim>(visits, 100, (part) => db.from("insurance_claims").select(CLAIM).eq("studio_id", studioId).in("appointment_id", part).limit(PAGE), "claims"),
+    chunks<{ appointment_id: string }>(claims.filter((c) => c.status === "closed").map((c) => c.appointment_id), 100, (part) => db.from("insurance_visits").select("appointment_id").eq("studio_id", studioId).eq("coverage", "self_pay").in("appointment_id", part), "visit choices"),
   ]);
+  const selfPay = new Set(choices.map((v) => v.appointment_id));
   return claims.map((c) => {
     const mine = payments.filter((p) => p.appointment_id === c.appointment_id);
-    return { ...c, payments: mine, split: splitVisit(siblings.filter((x) => x.appointment_id === c.appointment_id), mine, money.get(c.appointment_id) ?? NOTHING) };
+    return { ...c, payments: mine, selfPay: selfPay.has(c.appointment_id), split: splitVisit(siblings.filter((x) => x.appointment_id === c.appointment_id), mine, money.get(c.appointment_id) ?? NOTHING) };
   });
 }
 

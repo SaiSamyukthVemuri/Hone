@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusPill } from "@/components/ui/status-pill";
 import { formatLocalDateLabel } from "@/lib/booking/tz";
-import { claimLabel, claimName } from "@/lib/insurance/claims";
+import { claimGroup, claimLabel, claimName } from "@/lib/insurance/claims";
 import { loadClaims, loadUnclaimed, type ClaimWithMoney } from "@/lib/insurance/claims-server";
 import { moneyLabel } from "@/lib/insurance/input";
 import { loadClientNames } from "@/lib/insurance/names";
@@ -23,19 +23,13 @@ type Show = keyof typeof SHOW;
 const PREPARE_DAYS = 90;
 const KEEP_DAYS = 730;
 
-function groupOf(c: ClaimWithMoney): Exclude<Show, "all"> {
-  if (c.split.credit > 0) return "you";
-  if (c.status === "submitted" || c.status === "pending") return "waiting";
-  if (c.status === "closed") return "done";
-  if (c.status === "answered") return c.split.unassigned > 0 ? "you" : "done";
-  return "you";
-}
+const groupOf = (c: ClaimWithMoney) => claimGroup(c, c.split, c.selfPay);
 function next(c: ClaimWithMoney): string {
   if (c.split.credit > 0) return "The insurer paid more than this visit owed.";
   if (c.status === "draft") return c.missing.length > 0 ? `${c.missing.length} ${c.missing.length === 1 ? "thing is" : "things are"} missing.` : "Check it, then mark it ready.";
   if (c.status === "ready") return "Send it, then record it as sent.";
   if (c.status === "rejected" || c.status === "denied") return c.reason ?? "Correct it or close it.";
-  if (c.split.unassigned > 0) return `${moneyLabel(c.split.unassigned, c.money_currency)} isn't assigned to anyone.`;
+  if (c.split.unassigned > 0 && !c.selfPay) return `${moneyLabel(c.split.unassigned, c.money_currency)} isn't assigned to anyone.`;
   if (c.split.clientOwes > 0) return `The client owes ${moneyLabel(c.split.clientOwes, c.money_currency)}.`;
   return c.submitted_on ? `Sent ${formatLocalDateLabel(c.submitted_on)}.` : "";
 }

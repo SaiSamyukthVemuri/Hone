@@ -16,7 +16,7 @@
 begin;
 set local lock_timeout = '5s';
 
--- A closed claim counts only where it left a share for the client and the visit was not changed to self-pay since.
+-- A closed claim counts, with or without a client's share, until the visit is changed to self-pay.
 create function public.insurance_claim_holds(p_studio_id uuid, p_appointment_id uuid) returns boolean
 language sql stable security definer set search_path = pg_catalog, pg_temp
 as $$
@@ -24,7 +24,7 @@ as $$
     select 1 from public.insurance_claims c
      where c.studio_id = p_studio_id and c.appointment_id = p_appointment_id
        and (c.status not in ('corrected', 'closed')
-         or (c.status = 'closed' and c.client_minor is not null
+         or (c.status = 'closed'
              and not exists (select 1 from public.insurance_visits v where v.appointment_id = c.appointment_id and v.coverage = 'self_pay'))))
 $$;
 revoke execute on function public.insurance_claim_holds(uuid, uuid) from public, anon, authenticated, service_role;

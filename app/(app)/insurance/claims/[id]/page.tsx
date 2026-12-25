@@ -57,7 +57,7 @@ export default async function ClaimPage({ params }: { params: Promise<{ id: stri
       <Section title="Money for this visit" testId="claim-money">
         <MoneyFacts split={c.split} currency={c.money_currency} />
         {c.expected_minor !== null && c.split.insurer === 0 && <p className="text-fg-muted">You expect {m(c.expected_minor)} from the insurer. It isn&apos;t counted until it arrives.</p>}
-        {c.split.unassigned > 0 && <p>{m(c.split.unassigned)} has no owner yet. Set the client&apos;s share, record a write-off, or correct the claim.</p>}
+        {c.split.unassigned > 0 && !c.selfPay && <p>{m(c.split.unassigned)} has no owner yet. {c.status === "closed" ? "Open the claim again to record the client's share, or change the visit to self-pay." : "Set the client's share, record a write-off, or correct the claim."}</p>}
         {c.payments.length > 0 && (
           <ul className="divide-y divide-line border-t border-line" data-testid="insurance-payments">
             {c.payments.map((p) => (

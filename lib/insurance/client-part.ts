@@ -26,11 +26,11 @@ async function standing(db: Db, studioId: string, ids: readonly string[]): Promi
   if (!waiting) return null;
   const claims = (await rows<Claim>(db, "insurance_claims", "appointment_id, status, charge_minor, client_minor", studioId, ids)).filter((c) => c.status !== "corrected");
   const of = Map.groupBy(claims, (c) => c.appointment_id);
-  const closedWithShare = ids.filter((id) => of.get(id)?.every((c) => c.status === "closed") && of.get(id)!.some((c) => c.client_minor !== null));
-  const selfPay = new Set((closedWithShare.length === 0 ? [] : await rows<{ appointment_id: string; coverage: string }>(db, "insurance_visits", "appointment_id, coverage", studioId, closedWithShare)).filter((v) => v.coverage === "self_pay").map((v) => v.appointment_id));
+  const allClosed = ids.filter((id) => of.get(id)?.every((c) => c.status === "closed"));
+  const selfPay = new Set((allClosed.length === 0 ? [] : await rows<{ appointment_id: string; coverage: string }>(db, "insurance_visits", "appointment_id, coverage", studioId, allClosed)).filter((v) => v.coverage === "self_pay").map((v) => v.appointment_id));
   const held: string[] = [], answered: string[] = [];
   for (const id of ids) {
-    const mine = of.get(id) ?? [], decided = mine.filter((c) => c.status === "answered" || c.status === "denied" || (c.status === "closed" && c.client_minor !== null && !selfPay.has(id)));
+    const mine = of.get(id) ?? [], decided = mine.filter((c) => c.status === "answered" || c.status === "denied" || (c.status === "closed" && !selfPay.has(id)));
     if (waiting.has(id) || mine.some((c) => OPEN.has(c.status)) || (decided.length > 0 && decided.every((c) => c.client_minor === null))) held.push(id);
     else if (decided.length > 0) answered.push(id);
   }

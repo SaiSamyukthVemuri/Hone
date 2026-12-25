@@ -62,8 +62,17 @@ describe("what may be asked of the client on an insured visit", () => {
     S.claims = [claim("closed", 3000)]; S.visits = [{ appointment_id: "v1", coverage: "self_pay" }];
     expect(await read()).toEqual(new Map());
   });
-  it("is not limited once the claim is closed without a share, or without a claim", async () => {
+  it("still waits after the claim is closed without a share, until the visit is self-pay", async () => {
     S.claims = [claim("closed", null)];
+    expect(await read()).toEqual(new Map([["v1", "waiting"]]));
+    S.visits = [{ appointment_id: "v1", coverage: "self_pay" }];
+    expect(await read()).toEqual(new Map());
+  });
+  it("is the recorded share when another claim of the visit was closed without one", async () => {
+    S.claims = [claim("closed", null), claim("answered", 3000)]; S.money = money(0);
+    expect(await read()).toEqual(new Map([["v1", 3000]]));
+  });
+  it("is not limited without a claim", async () => {
     expect(await read()).toEqual(new Map());
   });
   it.each(["insurance_waiting_visits", "insurance_claims", "insurance_payments", "insurance_visit_money"])("is unknown, never the whole amount, when %s cannot be read", async (fail) => {
@@ -84,6 +93,8 @@ describe("the whole share, before anything was paid", () => {
     S.claims = [claim("answered", null)];
     expect(await share()).toBe("waiting");
     S.claims = [claim("closed", null)];
+    expect(await share()).toBe("waiting");
+    S.visits = [{ appointment_id: "v1", coverage: "self_pay" }];
     expect(await share()).toBe("none");
     S.fail = "insurance_claims";
     expect(await share()).toBeNull();
@@ -98,7 +109,7 @@ describe("the most that may still be charged to the client of an insured visit",
     expect(clientLimit(0, "waiting", visit)).toBe(0);
     expect(clientLimit(null, "waiting", visit)).toBe(18999);
   });
-  it("is not set once the claim is closed without a share", () => expect(clientLimit(3000, "none", visit)).toBeNull());
+  it("is not set without a claim, or once the visit is self-pay", () => expect(clientLimit(3000, "none", visit)).toBeNull());
 });
 
 describe("a visit on the client's statement", () => {

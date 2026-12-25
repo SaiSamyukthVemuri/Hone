@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { insuranceReport, visitNet } from "@/lib/insurance/report";
-import { claimLabel, splitVisit, STEPS, STEP_WORDS, type Claim, type ClaimStatus, type InsurancePayment, type VisitMoney } from "@/lib/insurance/claims";
+import { claimGroup, claimLabel, splitVisit, STEPS, STEP_WORDS, type Claim, type ClaimStatus, type InsurancePayment, type VisitMoney } from "@/lib/insurance/claims";
 import type { ClaimWithMoney } from "@/lib/insurance/claims-server";
 import { suggestedLines } from "@/lib/insurance/prepare";
 import { filterQuery, monthEndFilter } from "@/lib/insurance/range";
@@ -77,6 +77,17 @@ describe("the word for a claim", () => {
   });
 });
 
+describe("where a claim stands in the list", () => {
+  const group = (status: ClaimStatus, unassigned: number, selfPay = false, credit = 0) => claimGroup({ status }, { unassigned, credit }, selfPay);
+  it("a closed claim needs the owner while its money has no owner, unless the visit is self-pay", () => {
+    expect([group("closed", 5000), group("closed", 0), group("closed", 5000, true)]).toEqual(["you", "done", "done"]);
+  });
+  it("the other claims stand where they stood", () => {
+    expect([group("submitted", 0), group("pending", 0), group("answered", 5000), group("answered", 0), group("draft", 0), group("denied", 0), group("closed", 0, true, 100)]).toEqual(["waiting", "waiting", "you", "done", "you", "you", "you"]);
+  });
+  it("closing says that the open money stays without an owner", () => expect(STEP_WORDS.closed.note).toMatch(/without an owner until someone records the client's share/));
+});
+
 describe("codes from the owner's own list", () => {
   const codes = [{ code: "A", minutes: "15", service_id: "s" }, { code: "B", minutes: "15" }, { text: "no code" }];
   it("uses the service's codes, and units only when the charted minutes divide exactly", () => {
@@ -102,7 +113,7 @@ describe("month end", () => {
   });
 });
 
-const withSplit = (c: Claim, payments: InsurancePayment[], m: VisitMoney): ClaimWithMoney => ({ ...c, payments, split: splitVisit([c], payments, m) });
+const withSplit = (c: Claim, payments: InsurancePayment[], m: VisitMoney): ClaimWithMoney => ({ ...c, payments, selfPay: false, split: splitVisit([c], payments, m) });
 describe("superbills", () => {
   it("keeps practitioners, insurances and currencies apart, and never repeats a visit for the second insurance", () => {
     const a = withSplit(claim({ service_on: "2027-02-10" }), [paid()], money(20000, 18000)), b = withSplit(claim({ service_on: "2027-02-03", appointment_id: "v2" }), [], money(20000, 0));
