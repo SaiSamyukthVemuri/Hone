@@ -72,10 +72,10 @@ export function externalIncomeCsv(income: readonly ExternalIncome[], start: stri
 }
 
 export function paymentFeesCsv(book: StripeFeeBook, start: string, end: string): string {
-  return rowsToCsv(["Date", "Type", "Stripe fee", "Hone transaction fee", "Tax on fee", "Currency", "Stripe record"], book.rows
+  return rowsToCsv(["Date", "Type", "Stripe fee", "Hone platform fee", "Tax on fee", "Currency", "Stripe record"], book.rows
     .filter((r) => r.date >= start && r.date <= end)
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
-    .map((r) => ({ Date: r.date, Type: FEE_ROW_TITLE[r.kind], "Stripe fee": decimal(r.stripeCents), "Hone transaction fee": decimal(r.honeCents), "Tax on fee": decimal(r.taxCents), Currency: r.currency, "Stripe record": r.id })));
+    .map((r) => ({ Date: r.date, Type: FEE_ROW_TITLE[r.kind], "Stripe fee": decimal(r.stripeCents), "Hone platform fee": decimal(r.honeCents), "Tax on fee": decimal(r.taxCents), Currency: r.currency, "Stripe record": r.id })));
 }
 
 export function profitAndLossCsv(pnl: ProfitAndLoss): string {
@@ -194,12 +194,12 @@ export function buildAccountantExport(input: AccountantExportInput): AccountantE
     { Item: bottom, Amount: decimal(t.bottomLineCents) },
     { Item: "Equipment purchases (not depreciated)", Amount: decimal(t.equipmentCents) },
     { Item: "Refundable deposits paid (not an expense)", Amount: decimal(t.depositsCents) },
-    ...(withFees ? [{ Item: `Hone transaction fee on card payments${apartDates}, less what Hone returned (not taken off above)`, Amount: feeReturnsUnknown > 0 ? "not known for every payment" : decimal(platformFeeKeptCents) }] : []),
+    ...(withFees ? [{ Item: `Hone platform fee on card payments${apartDates}, less what Hone returned (not taken off above)`, Amount: feeReturnsUnknown > 0 ? "not known for every payment" : decimal(platformFeeKeptCents) }] : []),
   ]);
   const checks = rowsToCsv(["Part", "Status", "Detail"], [
     { Part: "Revenue", Status: "Included", Detail: `Exact dates ${start} to ${end}` },
     { Part: "Payments", Status: "Included", Detail: `${input.payments.length} rows; totals match revenue` },
-    ...(withFees ? [{ Part: `Hone transaction fee${apartDates}`, Status: "Listed", Detail: `${feeReturnsUnknown > 0 ? `What Hone returned is not known yet for ${feeReturnsUnknown} payment${feeReturnsUnknown === 1 ? "" : "s"}: that cell is blank and there is no total. ` : ""}Per payment in payments.csv. The returned column covers refunds and lost payment disputes; the disputed money itself is not taken off. Not taken off any total: it lowers profit only once it is recorded as an expense.${fees ? "" : " Stripe's own processing fees are not in this export."}` }] : []),
+    ...(withFees ? [{ Part: `Hone platform fee${apartDates}`, Status: "Listed", Detail: `${feeReturnsUnknown > 0 ? `What Hone returned is not known yet for ${feeReturnsUnknown} payment${feeReturnsUnknown === 1 ? "" : "s"}: that cell is blank and there is no total. ` : ""}Per payment in payments.csv. The returned column covers refunds and lost payment disputes; the disputed money itself is not taken off. Not taken off any total: it lowers profit only once it is recorded as an expense.${fees ? "" : " Stripe's own processing fees are not in this export."}` }] : []),
     { Part: "Expenses", Status: "Included", Detail: `${inPeriod.filter(isLive).length} expenses` },
     ...(fees && book ? [
       { Part: "Payment fees", Status: "Included", Detail: `From Stripe's own records from ${book.from} on, dated by the visit. Before that date, only costs the owner recorded.` },
@@ -222,7 +222,7 @@ export function buildAccountantExport(input: AccountantExportInput): AccountantE
       "payments.csv: every treatment payment and refund, matching Hone Statements. Client names are left out.",
       "income-outside-hone.csv: income the owner recorded that didn't go through Hone, such as retail sales.",
       ...(book ? ["payment-fees.csv: each fee as Stripe recorded it, dated by the visit it belongs to."] : []),
-      ...(fees && fees.honeCount > 0 ? [`If payments.csv also shows the Hone transaction fee, ${apartDates ? `from ${book?.from} on ` : ""}it is the same money. Count it once.`] : []),
+      ...(fees && fees.honeCount > 0 ? [`If payments.csv also shows the Hone platform fee, ${apartDates ? `from ${book?.from} on ` : ""}it is the same money. Count it once.`] : []),
       "tax-summary.csv: tax collected as recorded on payments, and tax paid on purchases. No tax is estimated.",
       input.outstanding.status === "included" ? "outstanding.csv: balances still owed at export time, without client names." : `Outstanding balances are not included: ${input.outstanding.reason}`,
       "",

@@ -24,6 +24,11 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: h.rpc, from: (table: string) => h.saved().from(table) }) }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: h.billing }));
+vi.mock("@/lib/legal/policy-dates", async (original) => {
+  const real = await original<typeof import("@/lib/legal/policy-dates")>();
+  const day = "2027-03-01";
+  return { ...real, POLICY_PUBLISHED_ON: day, policyPublished: (at: Date, publishedOn = day) => real.policyPublished(at, publishedOn) };
+});
 
 import { restartSubscription } from "@/app/(app)/settings/subscription/actions";
 import { beginAnotherStudioCheckout, beginStudioCheckout, beginStudioPlanCheckout } from "@/app/(auth)/no-access/checkout-action";
@@ -114,6 +119,6 @@ describe.each(PATHS)("%s", (_name, buy, refusal) => {
 it("the publish day starts at midnight in Toronto, and a date that is not a day never arrives", () => {
   expect(policyPublished(new Date("2027-03-01T04:59:59Z"), "2027-03-01")).toBe(false);
   expect(policyPublished(new Date("2027-03-01T05:00:00Z"), "2027-03-01")).toBe(true);
-  for (const day of ["", "soon", "2027-13-01"]) expect(policyPublished(new Date("2030-01-01"), day)).toBe(false);
+  for (const day of ["", "soon", "2027-13-01", "draft-2026-12-25"]) expect(policyPublished(new Date("2030-01-01"), day)).toBe(false);
   expect(policyInForce({ HONE_BILLING_STRIPE_SECRET_KEY: "pk_live_x" }, new Date("2030-01-01"))).toBe(false);
 });

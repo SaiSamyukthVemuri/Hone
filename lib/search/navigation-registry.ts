@@ -1067,7 +1067,7 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   },
   {
     route: "/admin/revenue",
-    reason: "Hone transaction fee revenue, cross-studio.",
+    reason: "Hone platform fee revenue, cross-studio.",
   },
   {
     route: "/admin/rollouts",

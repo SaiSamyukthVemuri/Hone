@@ -248,10 +248,10 @@ test("Stripe's fees and Hone's fee: from the first month on, each cost once, and
   await expect(card.getByText(/^Fees from Stripe since/)).toBeVisible({ timeout: 30_000 });
   await expect(card.getByText("Test payments are not counted.")).toBeVisible();
   await expect(line("Stripe processing fees")).toContainText("24.60");
-  await expect(line("Hone transaction fee")).toContainText("1.00 (1 to check)");
+  await expect(line("Hone platform fee")).toContainText("1.00 (1 to check)");
   await expect(line("Processing fees you recorded")).toHaveCount(0);
   await expect(line("Net after payment fees")).toContainText("274.40");
-  await expect(card.getByText("Hone hasn't checked its transaction fee with Stripe for 1 card payment yet. The fee is in the totals and may still change. Press Check Stripe now. If it stays, contact Hone.")).toBeVisible();
+  await expect(card.getByText("Hone hasn't checked its platform fee with Stripe for 1 card payment yet. The fee is in the totals and may still change. Press Check Stripe now. If it stays, contact Hone.")).toBeVisible();
   await expect(card.getByText(/doesn't show which fee/)).toHaveCount(0);
   await noHorizontalScroll(page, "Stripe's fees");
   await shot("2-after");
@@ -272,7 +272,7 @@ test("Stripe's fees and Hone's fee: from the first month on, each cost once, and
     await expect(admin.getByText("Check your email.")).toBeVisible({ timeout: 20_000 });
     await admin.goto(link);
     await admin.goto("/admin/revenue");
-    const own = admin.getByRole("table", { name: "Hone transaction fee by studio" }).getByRole("row", { name: new RegExp(`^${s.studioName} Canada CAD 4 2.00`) });
+    const own = admin.getByRole("table", { name: "Hone platform fee by studio" }).getByRole("row", { name: new RegExp(`^${s.studioName} Canada CAD 4 2.00`) });
     await expect(own).toContainText("Not known for 1 payment");
     for (const width of [1280, 390]) {
       await admin.setViewportSize({ width, height: 900 });
@@ -286,10 +286,10 @@ test("Stripe's fees and Hone's fee: from the first month on, each cost once, and
   const exported = () => page.request.get(`/financials/books/export.zip?from=${first}&to=${last}`);
   const refused = await exported();
   expect(refused.status()).toBe(409);
-  expect((await refused.json()).problems).toEqual(["1 card payment is waiting for Hone to check its transaction fee with Stripe. Press Check Stripe now in Profit and loss, then export again. If it stays, contact Hone."]);
+  expect((await refused.json()).problems).toEqual(["1 card payment is waiting for Hone to check its platform fee with Stripe. Press Check Stripe now in Profit and loss, then export again. If it stays, contact Hone."]);
   await compared(open);
   await openLastMonth();
-  await expect(line("Hone transaction fee")).toContainText("1.00");
+  await expect(line("Hone platform fee")).toContainText("1.00");
   await expect(page.getByText("to check")).toHaveCount(0);
   await expect(line("Net after payment fees")).toContainText("274.40");
   await shot("3-checked");
@@ -299,7 +299,7 @@ test("Stripe's fees and Hone's fee: from the first month on, each cost once, and
   const text = async (name: string) => (await zip.file(name)!.async("string"));
   const summary = await text("summary.csv");
   expect(summary).toContain("Stripe processing fees,24.60");
-  expect(summary).toContain("Hone transaction fee,1.00");
+  expect(summary).toContain("Hone platform fee,1.00");
   expect(summary).toMatch(new RegExp(`from ${first} to ${before}, less what Hone returned \\(not taken off above\\)"?,0\\.50`));
   expect(await text("export-checks.csv")).not.toContain("processing fees are not in this export");
 });

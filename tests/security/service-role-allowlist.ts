@@ -614,7 +614,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "app/admin/revenue/page.tsx",
-    purpose: "Admin: the Hone transaction fee taken and returned, by currency, studio and month.",
+    purpose: "Admin: the Hone platform fee taken and returned, by currency, studio and month.",
     why: "No practitioner session; gated by the requirePlatformAdmin operator check before any read. Cross-studio access is the point, so service-role is required. It selects the fee, never the treatment amount, and writes nothing.",
     scopeGuard: "requirePlatformAdmin",
   },

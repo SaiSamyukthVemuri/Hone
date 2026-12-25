@@ -66,16 +66,16 @@ describe("the owner's statement and exports show the platform fee and change no 
     expect(st.all.collectedCents).toBe(10000);
     expect(st.visits[0].lines.find((l) => l.platformFee)?.platformFee).toEqual({ cents: 50, returnedCents: 50, returnedForDisputesCents: 30 });
     const html = screen(st);
-    expect(html).toMatch(/Hone transaction fee: \$0\.50, \$0\.50 returned to you, \$0\.30 of it after a lost payment dispute/);
+    expect(html).toMatch(/Hone platform fee: \$0\.50, \$0\.50 returned to you, \$0\.30 of it after a lost payment dispute/);
     expect(html).toContain("Money lost in a payment dispute is not taken off here. See it in Stripe.");
   });
   it("QuickBooks and accountant files get their columns on the payment row only", async () => {
     const rows = quickbooksRows((await statement([card()])).st, visits);
     const csv = quickbooksCsv(rows, "usd", "MM/DD/YYYY").trim().split("\r\n");
-    expect(csv[0]).toBe([...QUICKBOOKS_COLUMNS, "Hone transaction fee", "Hone transaction fee returned", "Hone transaction fee note"].join(","));
+    expect(csv[0]).toBe([...QUICKBOOKS_COLUMNS, "Hone platform fee", "Hone platform fee returned", "Hone platform fee note"].join(","));
     expect(csv[1]).toMatch(/,100\.00,.*,USD,0\.50,0\.20,$/);
     expect(csv[2]).toMatch(/,-40\.00,.*,USD,,,$/);
-    expect(paymentsCsv(rows, "usd")).toMatch(/Hone transaction fee,Hone transaction fee returned/);
+    expect(paymentsCsv(rows, "usd")).toMatch(/Hone platform fee,Hone platform fee returned/);
   });
   it("a Canadian studio with the fee gets the same columns, in CAD", async () => {
     const rows = quickbooksRows((await statement([card({ currency: "cad" })], "cad")).st, visits);
@@ -86,8 +86,8 @@ describe("the owner's statement and exports show the platform fee and change no 
     it.each([null, 20])("recorded before: %s", async (before) => {
       const { st } = await statement([card({ platform_fee_refunded_cents: before, platform_fee_checked_at: null })]);
       const html = screen(st);
-      expect(html).toMatch(/Hone transaction fee: \$0\.50\. What was returned to you is not known yet/);
-      expect(html).toContain("Hone transaction fee, before anything returned: $0.50. What was returned is not known yet for 1 payment.");
+      expect(html).toMatch(/Hone platform fee: \$0\.50\. What was returned to you is not known yet/);
+      expect(html).toContain("Hone platform fee, before anything returned: $0.50. What was returned is not known yet for 1 payment.");
       expect(html).not.toContain("less what was returned");
       const rows = quickbooksRows(st, visits);
       expect(quickbooksCsv(rows, "usd", "MM/DD/YYYY").split("\r\n")[1]).toMatch(/,0\.50,,What Hone returned is not known yet$/);
@@ -129,8 +129,8 @@ describe("the owner's statement and exports show the platform fee and change no 
     const { st } = await statement([card()]);
     const html = screen(st);
     expect(html).not.toContain("payment dispute");
-    expect(html).toMatch(/Hone transaction fee: \$0\.50, \$0\.20 returned to you/);
-    expect(html).toMatch(/Hone transaction fee, less what was returned: \$0\.30\./);
+    expect(html).toMatch(/Hone platform fee: \$0\.50, \$0\.20 returned to you/);
+    expect(html).toMatch(/Hone platform fee, less what was returned: \$0\.30\./);
     expect(html).toContain("Your studio pays this fee, not your clients");
   });
 });
