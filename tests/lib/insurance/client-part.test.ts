@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-import { clientParts } from "@/lib/insurance/client-part";
-import { insuredCardRefusal, INSURANCE_UNREADABLE_ERROR, ONLY_WHAT_IS_OWED_ERROR, TAKE_CLIENT_PART_ERROR } from "@/lib/insurance/visit-insurance";
+import { clientParts, clientShare } from "@/lib/insurance/client-part";
+import { clientLimit } from "@/lib/insurance/visit-insurance";
 import { classifyVisit } from "@/lib/finance/statement-document";
 
 type Row = Record<string, unknown>;
@@ -26,6 +26,7 @@ describe("what may be asked of the client on an insured visit", () => {
     S.waiting = ["v1"];
     expect(await read()).toEqual(new Map([["v1", "waiting"]]));
   });
+  // That the claim can still be read once insurance is off is proved in tests/db/insurance-open-claims.db.test.ts.
   it("is nothing while a sent claim is open, even after insurance was turned off", async () => {
     S.claims = [claim("submitted", null)];
     expect(await read()).toEqual(new Map([["v1", "waiting"]]));
@@ -71,22 +72,33 @@ describe("what may be asked of the client on an insured visit", () => {
   });
 });
 
-describe("a card charge outside the visit's bill", () => {
-  const full = { cents: 20000, bookedCents: 20000, stillOwed: false };
-  it("is refused for an insured visit, except a smaller amount that is recorded as still owed", () => {
-    expect(insuredCardRefusal({ copayCents: 3000 }, full)).toBe(TAKE_CLIENT_PART_ERROR);
-    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, cents: 3000 })).toBe(TAKE_CLIENT_PART_ERROR);
-    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, stillOwed: true })).toBe(ONLY_WHAT_IS_OWED_ERROR);
-    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, cents: 3000, stillOwed: true })).toBeNull();
+describe("the whole share, before anything was paid", () => {
+  const share = () => clientShare(db as never, "s1", "v1");
+  it("is what the claim says, whatever is open or already paid", async () => {
+    S.claims = [claim("answered", 3000)]; S.money = [{ appointment_id: "v1", total: 20000, received: 13000, open: 0 }];
+    expect(await share()).toBe(3000);
+    S.claims = [claim("closed", 3000)];
+    expect(await share()).toBe(3000);
   });
-  it("may be the full price once the claim says that the client owes it", () => {
-    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, stillOwed: true, clientOwes: 20000 })).toBeNull();
-    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, stillOwed: true, clientOwes: 3000 })).toBe(ONLY_WHAT_IS_OWED_ERROR);
+  it("waits, is not set, or is unknown exactly as above", async () => {
+    S.claims = [claim("answered", null)];
+    expect(await share()).toBe("waiting");
+    S.claims = [claim("closed", null)];
+    expect(await share()).toBe("none");
+    S.fail = "insurance_claims";
+    expect(await share()).toBeNull();
   });
-  it("is refused when insurance could not be read, and untouched without insurance", () => {
-    expect(insuredCardRefusal("unreadable", { ...full, cents: 1, stillOwed: true })).toBe(INSURANCE_UNREADABLE_ERROR);
-    expect(insuredCardRefusal(null, full)).toBeNull();
+});
+
+describe("the most that may still be charged to the client of an insured visit", () => {
+  const visit = { priceCents: 20000, paidCents: 1000 };
+  it("is the share on the claim, or the copay on file, less what the client paid; with neither, never the whole price", () => {
+    expect(clientLimit(3000, 4500, visit)).toBe(3500);
+    expect(clientLimit(3000, "waiting", visit)).toBe(2000);
+    expect(clientLimit(0, "waiting", visit)).toBe(0);
+    expect(clientLimit(null, "waiting", visit)).toBe(18999);
   });
+  it("is not set once the claim is closed without a share", () => expect(clientLimit(3000, "none", visit)).toBeNull());
 });
 
 describe("a visit on the client's statement", () => {

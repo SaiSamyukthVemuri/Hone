@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 430,
-    "last": "0671_insurance_claims.sql",
-    "sha256": "36ea73d5ec4b1f0c3595eaaeb039de28832b8952edff1fd239db5573352ae446"
+    "count": 431,
+    "last": "0672_insurance_open_claims.sql",
+    "sha256": "014be743a0557182f625dd3826700aba7024e0e8876e7335efbdecfd0a530623"
   },
   "public": {
     "tables": [
@@ -726,6 +726,7 @@
       "insurance_bill_restore",
       "insurance_claim_act",
       "insurance_claim_facts",
+      "insurance_claim_holds",
       "insurance_claim_missing",
       "insurance_codes_valid",
       "insurance_covers",

@@ -256,6 +256,7 @@ describe("0671: undo", () => {
       const before = (await q(NOW)).rows[0], money = `select count(*)::int as n, coalesce(sum(amount_cents), 0)::int as cents from public.visit_external_payments`;
       const paid = (await q(money)).rows[0];
       expect(paid.n).toBeGreaterThan(0);
+      await q(inTransaction("supabase/rollbacks/0672_insurance_open_claims.down.sql"));
       await q("savepoint a");
       await expect(q(inTransaction("supabase/rollbacks/0671_insurance_claims.down.sql"))).rejects.toThrow(/insurance claims exist/);
       await q("rollback to savepoint a");
@@ -265,6 +266,7 @@ describe("0671: undo", () => {
       expect((await q(money)).rows[0]).toEqual(paid);
       expect((await q(`select prosrc like '%platform_rollout_enabled_for(''split_payments''%' as old from pg_proc where proname = 'ensure_visit_bill'`)).rows).toEqual([{ old: true }]);
       await q(inTransaction("supabase/migrations/0671_insurance_claims.sql"));
+      await q(inTransaction("supabase/migrations/0672_insurance_open_claims.sql"));
       expect((await q(NOW)).rows[0]).toEqual(before);
       throw undone;
     })).rejects.toBe(undone);
