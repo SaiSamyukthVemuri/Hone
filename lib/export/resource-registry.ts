@@ -2642,6 +2642,38 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Introduced by migration 0435 (machine switches). An append-only audit log of changes to a studio's machine choices: which model or default changed, the new value, the practitioner account that did it and when, and the creation of a Senior 3G or Junior 3G unit when the owner switches that model on. It carries a user id and a free-form value object, so it must be reviewed field by field before it is dumped raw, which is why it is not exported yet.",
   },
+  insurance_batches: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Month-end lists of claims: dates, and when the owner sent them outside Hone. (migration 0671). NOT included in this CSV export yet: insurance details need a field and privacy review first.",
+  },
+  insurance_claims: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Claims prepared for insurers, with a copy of the client, insurance, diagnosis and provider details as they were on the day. (migration 0671). NOT included in this CSV export yet: insurance details need a field and privacy review first.",
+  },
+  insurance_claim_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Everything that happened to a claim. Append-only. (migration 0671). NOT included in this CSV export yet: insurance details need a field and privacy review first.",
+  },
+  insurance_payments: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "What an insurer answered for a claim. The money itself is the visit's own recorded payment, which has its own export decision. (migration 0671). NOT included in this CSV export yet: insurance details need a field and privacy review first.",
+  },
   insurance_settings: {
     kind: "pending",
     ticket: "TRUTH-01B",

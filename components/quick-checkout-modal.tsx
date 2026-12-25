@@ -20,6 +20,7 @@ import {
   openCheckoutChartAction,
   type QuickCheckoutContextResult,
 } from "@/app/(app)/quick-checkout-actions";
+import { InsuredVisitNote } from "@/components/insured-visit-note";
 import { SplitVisitPayments } from "@/components/split-visit-payments";
 import { ChargeAgainOffer } from "@/components/charge-again-offer";
 import { splitOfferFor } from "@/lib/billing/charge-again";
@@ -53,7 +54,7 @@ export function QuickCheckoutModal({
   const [ctx, setCtx] = useState<QuickCheckoutContextResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [split, setSplit] = useState<{ enabled: boolean; state: SplitState | null } | null>(null);
+  const [split, setSplit] = useState<Awaited<ReturnType<typeof getSplitStateAction>> | null>(null);
   const [splitNote, setSplitNote] = useState<string | null>(null);
   const [waiverSelected, setWaiverSelected] = useState(false);
   const titleId = useId();
@@ -82,7 +83,7 @@ export function QuickCheckoutModal({
       }
       return Promise.all([
         getQuickCheckoutContextAction(appointmentId),
-        getSplitStateAction(appointmentId).catch(() => ({ enabled: false, state: null as SplitState | null })),
+        getSplitStateAction(appointmentId).catch(() => ({ enabled: false, state: null as SplitState | null, insurance: "unreadable" as const })),
       ])
         .then(([result, splitResult]) => {
           if (seq !== requestSeq.current || !openRef.current) return;
@@ -168,6 +169,33 @@ export function QuickCheckoutModal({
     quotedAmountCents: ctx.settlement?.quotedAmountCents ?? null,
     attempts: "eligibility" in ctx ? ctx.eligibility.existingAttempts : null,
   });
+  const insurance = split?.insurance ?? null;
+  const insured = insurance !== null && insurance !== "unreadable";
+  const settledInFull = !!ctx?.settlement?.settledMethod && ctx.settlement.settledMethod !== "still_owes";
+  const cardTaken = !!ctx && "eligibility" in ctx && ctx.eligibility.existingAttempts.some((a) => ["pending_stripe", "succeeded"].includes(a.status));
+  const unverified = insurance === "unreadable" && !settledInFull && !cardTaken;
+  const partButton = splitOffer !== "split" ? null : (
+    <>
+      <button
+        type="button"
+        className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+        onClick={() => {
+          const fee = splitBillFeeFields(feeDraftRef.current ?? initialFeeDraft, ctx?.settlement?.quotedAmountCents ?? 0);
+          if (!fee.ok) { setSplitNote(fee.message); return; }
+          const f = new FormData();
+          f.set("appointment_id", appointmentId);
+          for (const [k, v] of Object.entries(fee.fields)) f.set(k, v);
+          void startSplitBillAction(f).then((r) => {
+            setSplitNote(r.ok ? null : r.note.message);
+            if (r.state) setSplit((prev) => ({ ...prev, enabled: true, state: r.state }));
+          }).catch(() => setSplitNote("That did not go through. Reload the page and try again."));
+        }}
+      >
+        {insured ? "Take the client's part" : "Split this payment"}
+      </button>
+      {splitNote && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{splitNote}</p>}
+    </>
+  );
   const chartHref = ctx?.ok === false && ctx.clientId && ctx.settlement?.canRecord
     && ctx.settlement.quotedAmountCents !== null && ctx.settlement.quotedAmountCents > 0
     && (!ctx.settlement.settledMethod || ctx.settlement.settledMethod === "still_owes")
@@ -228,12 +256,17 @@ export function QuickCheckoutModal({
           </p>
         )}
 
-        {!loading && !chartPending && !splitActive && ctx && ctx.ok === false && (
+        {insurance && !loading && !splitActive && !settledInFull && !cardTaken && (
+          <InsuredVisitNote insurance={insurance} currency={ctx?.settlement?.currency ?? null} className="mt-3" onRetry={() => void fetchContext()}>{partButton}</InsuredVisitNote>
+        )}
+
+        {!loading && !chartPending && !splitActive && !unverified && ctx && ctx.ok === false && (
           <div className="mt-4 flex flex-col gap-3" data-testid="quick-checkout-ineligible">
 
             {ctx.settlement?.canRecord && (ctx.settlement.quotedAmountCents !== 0 || ctx.settlement.settledMethod) && (
               <AppointmentSettlementControls
                 initialFeeDraft={initialFeeDraft}
+                startEmpty={insurance !== null}
                 onWaiverSelected={setWaiverSelected}
                 onDraftObserved={(d) => { feeDraftRef.current = d; }}
                 initialMethod={initialMethod ?? (ctx.isOwner ? "paid_e_transfer" : undefined)}
@@ -282,7 +315,7 @@ export function QuickCheckoutModal({
         {!loading && ctx?.settlement && initialFeeDraft && ctx.settlement.quotedAmountCents !== initialFeeDraft.referenceCents && (
           <p role="status" className="mt-3 text-sm">The booked fee changed. Review the current fee before confirming.</p>
         )}
-        {!loading && !splitActive && ctx && ctx.ok === true && (
+        {!loading && !splitActive && !unverified && ctx && ctx.ok === true && (
           <div className="mt-3 flex flex-col gap-3">
             <div className="text-xs text-neutral-500 dark:text-neutral-400">
               <span className="font-medium text-neutral-700 dark:text-neutral-200">
@@ -300,6 +333,7 @@ export function QuickCheckoutModal({
             <SessionPaymentPrepareCard
               receiptHrefFor={receiptHrefFor ?? staffReceiptHrefFor(ctx)}
               initialFeeDraft={initialFeeDraft}
+              insurance={insurance}
               onWaiverSelected={setWaiverSelected}
               onDraftObserved={(d) => { feeDraftRef.current = d; }}
               initialMethod={initialMethod}
@@ -337,31 +371,14 @@ export function QuickCheckoutModal({
             appointmentId={appointmentId}
             quotedCents={ctx.settlement.quotedAmountCents ?? 0}
             currency={ctx.settlement.currency ?? null}
-            onStarted={(state) => setSplit({ enabled: true, state })}
+            onStarted={(state) => setSplit((prev) => ({ ...prev, enabled: true, state }))}
           />
         )}
 
-        {splitOffer === "split" && (
+        {!insurance && partButton && (
           <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800" data-testid="split-offer">
             <p className="text-sm text-neutral-700 dark:text-neutral-300">Taking part of the payment now and the rest later?</p>
-            <button
-              type="button"
-              className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
-              onClick={() => {
-                const fee = splitBillFeeFields(feeDraftRef.current ?? initialFeeDraft, ctx?.settlement?.quotedAmountCents ?? 0);
-                if (!fee.ok) { setSplitNote(fee.message); return; }
-                const f = new FormData();
-                f.set("appointment_id", appointmentId);
-                for (const [k, v] of Object.entries(fee.fields)) f.set(k, v);
-                void startSplitBillAction(f).then((r) => {
-                  setSplitNote(r.ok ? null : r.note.message);
-                  if (r.state) setSplit({ enabled: true, state: r.state });
-                }).catch(() => setSplitNote("That did not go through. Reload the page and try again."));
-              }}
-            >
-              Split this payment
-            </button>
-            {splitNote && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{splitNote}</p>}
+            {partButton}
           </div>
         )}
 
@@ -373,8 +390,10 @@ export function QuickCheckoutModal({
               country={splitBill.currency === "usd" ? "US" : "CA"}
               state={split.state}
               collectionEnabled={!!split.enabled}
+              insurance={split.insurance ?? null}
+              onRetry={() => void fetchContext()}
               clientId={ctx?.clientId ?? null}
-              onChanged={(next) => setSplit((prev) => ({ enabled: prev?.enabled ?? true, state: next ?? prev?.state ?? null }))}
+              onChanged={(next) => setSplit((prev) => ({ ...prev, enabled: prev?.enabled ?? true, state: next ?? prev?.state ?? null }))}
             />
           </div>
         )}

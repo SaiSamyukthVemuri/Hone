@@ -1534,4 +1534,16 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     why: "A file is hidden from everyone, its uploader included, until the server has read it and confirmed its real type and size. The bucket is service-role only, as for client photos (0093): an upload is signed only for the path insurance_document_start just returned, and a viewing link only after insurance_note_use allowed and noted it for this person. The caller has passed the insurance role check for the studio, and the path is built from that studio id and the document id.",
     scopeGuard: "checkedStudioId",
   },
+  {
+    path: "lib/insurance/visit-copay.ts",
+    purpose: "Read whether an insurer covers one visit, and the client's part of it.",
+    why: "insurance_visit_copay is service-role only (0671), so a browser can never ask about a visit's insurance directly. It only reads, for one visit of one studio, and the studio id is always the signed-in person's own, never browser input. A failed read is logged with its error code alone and comes back as unreadable, which stops the payment.",
+    scopeGuard: "p_studio_id: studioId",
+  },
+  {
+    path: "lib/insurance/prepared-charge.ts",
+    purpose: "Check a prepared card charge against the visit's insurance again before the card is charged.",
+    why: "Only an owner's session can read payment_charge_attempts (0254), and for anyone else a missing row would look like nothing to refuse. This reads one attempt's status, visit and amounts by its id and the signed-in person's own studio id, changes nothing, and can only refuse the charge: a failed read refuses too.",
+    scopeGuard: ".eq(\"studio_id\", studioId)",
+  },
 ];

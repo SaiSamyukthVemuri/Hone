@@ -65,6 +65,12 @@ const ALLOWED: Record<string, Allowed[]> = {
         "`error: err` is an argument to releaseAfterPdfFailure, which only logs thrownErrorClass(args.error) and puts a sanitised copy in an ops-alert detail bag; an internal call, not a returned value (payment path, deliberately not edited here)",
     },
   ],
+  "app/(app)/insurance/claim-actions.ts": [
+    {
+      text: "r.error",
+      reason: "`r` is what command() in lib/insurance/commands.ts returned: one of the fixed sentences written there, never a database error",
+    },
+  ],
   "app/(app)/insurance/actions.ts": [
     {
       text: "r.error",

@@ -8,7 +8,7 @@ import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { SwitchRow } from "@/components/ui/switch";
 import { texts } from "@/lib/insurance/input";
 import type { Code, InsuranceSettings, Payer } from "@/lib/insurance/server";
-import { practiceFields, practitionerFields, type Country, type SubmitBy } from "@/lib/insurance/words";
+import { SUBMIT_BY, practiceFields, practitionerFields, type Country, type SubmitBy } from "@/lib/insurance/words";
 import { More, SaveForm, TextFields } from "./save-form";
 
 export function InsuranceSettingsForm({ initial, country, services }: { initial: InsuranceSettings | null; country: Country; services: { id: string; name: string }[] }) {
@@ -29,10 +29,13 @@ export function InsuranceSettingsForm({ initial, country, services }: { initial:
       <SwitchRow label="Use insurance in this studio" description="Off hides every insurance screen. Nothing is deleted." checked={f.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
       {(f.enabled || initial) && (
         <>
-          <SwitchRow label="Practitioners can see and add client insurance" description="These settings stay with you." checked={f.practitioner_access} onChange={(e) => set({ practitioner_access: e.target.checked })} />
+          <SwitchRow label="Practitioners can see and add client insurance" description="Claims, payments and these settings stay with you." checked={f.practitioner_access} onChange={(e) => set({ practitioner_access: e.target.checked })} />
           <SwitchRow label="Track approvals" description="Warn when approved visits run out or an approval ends." checked={f.track_approvals} onChange={(e) => set({ track_approvals: e.target.checked })} />
           <div className="grid gap-4 sm:grid-cols-2">
             <FieldLabel label="Check eligibility again after (days)"><input inputMode="numeric" value={f.check_every_days} onChange={(e) => set({ check_every_days: e.target.value })} className={fieldControlClass()} /></FieldLabel>
+            <FieldLabel label="How you usually send claims" hint="Hone prepares claims. It doesn't send them.">
+              <select value={f.submit_by} onChange={(e) => set({ submit_by: e.target.value as SubmitBy })} className={fieldControlClass()}>{Object.entries(SUBMIT_BY).filter(([k]) => country === "US" || k !== "office_ally" || f.submit_by === k).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+            </FieldLabel>
           </div>
           <More label="Billing details" open={!initial}><TextFields fields={practiceFields(country)} value={f.practice} onChange={(practice) => set({ practice })} /></More>
           <More label="Procedure codes" open={f.codes.length > 0}>

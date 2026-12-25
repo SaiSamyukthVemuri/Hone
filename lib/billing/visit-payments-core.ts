@@ -1,3 +1,4 @@
+import { INSURANCE_UNREADABLE_ERROR, OVER_CLIENT_PART_ERROR } from "@/lib/insurance/visit-insurance";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import type { BillTax } from "@/lib/billing/tax/refund-breakdown";
 import { TAX_REDUCTION_UNSUPPORTED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
@@ -26,7 +27,7 @@ export type LedgerCard = {
   expired?: boolean;
 };
 export type LedgerExternal = {
-  kind: "external"; id: string; method: ExternalMethod; amountCents: number; state: "confirmed" | "pending_confirmation" | "voided"; at: string; note: string | null;
+  kind: "external"; id: string; method: ExternalMethod; amountCents: number; state: "confirmed" | "pending_confirmation" | "voided"; at: string; note: string | null; insurer?: boolean;
 };
 export type LedgerRefund = {
   id: string; amountCents: number; kind: "price_reduction" | "payment_reversal"; status: "pending_stripe" | "succeeded" | "failed";
@@ -85,6 +86,19 @@ function positionOf(l: VisitLedger, studioLive: boolean): (Omit<VisitBalance, "c
   return { totalCents: l.bill.totalCents, confirmedCents, pendingCents, cardCents: liveCardCents, refundedCents, collectableCents, testCardRoomCents, owedCents };
 }
 
+// Constraint: the client's own money, also what is prepared or on its way, never the insurer's.
+export function clientCommittedOnBill(l: VisitLedger, exceptAttemptId?: string): number {
+  const sum = (xs: readonly { amountCents: number }[]) => xs.reduce((a, x) => a + x.amountCents, 0);
+  const counts = (x: { test?: boolean }) => !(l.studioLive === true && x.test === true);
+  const own = l.externals.filter((e) => !e.insurer && e.state !== "voided");
+  const cards = l.cards.filter((c) => ["ready", "pending_stripe", "succeeded"].includes(c.status) && c.expired !== true && c.id !== exceptAttemptId && counts(c));
+  const ids = new Set([...own, ...cards].map((x) => x.id));
+  const back = l.refunds.filter((r) => r.status === "succeeded" && ids.has(r.attemptId ?? r.externalPaymentId ?? ""));
+  const earlier = (l.earlier ?? []).filter(counts).reduce((n, c) => n + c.amountCents - (c.refundStatus === "succeeded" ? c.refundAmountCents ?? c.amountCents : 0), 0);
+  return Math.max(0, sum(own) + sum(cards) - sum(back) + earlier);
+}
+
+export const INSURER_PAYMENT_LABEL = "Insurer payment";
 export type HistoryLine = {
   key: string;
   label: string;
@@ -139,7 +153,7 @@ export function historyLines(l: VisitLedger): HistoryLine[] {
   }
   for (const e of l.externals) {
     lines.push({
-      key: `ext:${e.id}`, label: methodLabel(e.method), amountCents: e.amountCents, direction: "in", at: e.at,
+      key: `ext:${e.id}`, label: e.insurer ? INSURER_PAYMENT_LABEL : methodLabel(e.method), amountCents: e.amountCents, direction: "in", at: e.at,
       status: e.state === "confirmed" ? "received" : e.state === "pending_confirmation" ? "pending" : "voided",
     });
   }
@@ -147,7 +161,7 @@ export function historyLines(l: VisitLedger): HistoryLine[] {
   const reviewed = refundsReviewed(l.refunds, (r) => r.test !== true);
   for (const r of l.refunds) {
     const what = r.observed ? OBSERVED_REFUND_LABEL : r.kind === "price_reduction" ? "Price reduced, money returned" : "Payment returned";
-    const from = r.attemptId ? "card" : "cash or transfer";
+    const from = r.attemptId ? "card" : l.externals.some((e) => e.insurer && e.id === r.externalPaymentId) ? "insurer payment" : "cash or transfer";
     lines.push({
       key: `refund:${r.id}`, label: r.test ? TEST_REFUND_LABEL : r.observed ? `${what} (card)` : `${what} (${from})`, test: r.test === true, amountCents: r.amountCents, direction: "out", at: r.at,
       status: r.status === "succeeded" ? "received" : r.status === "pending_stripe" ? "refund_in_progress" : needsReview.has(r) ? "refund_needs_review" : reviewed.has(r) ? "refund_reviewed" : "failed",
@@ -197,6 +211,8 @@ export function commandNote(code: string, ctx: { collectableCents?: number; curr
     case "not_cancellable": return { tone: "blocked", message: "That card payment has already been sent, so it cannot be cancelled. Reload the page to see where it stands." };
     case "card_payment_exists": return { tone: "blocked", message: "This visit already has a card payment, so it cannot be split." };
     case "price_missing": return { tone: "blocked", message: "Check the fee for this visit first: it has no price." };
+    case "insurance_unreadable": return { tone: "blocked", message: INSURANCE_UNREADABLE_ERROR };
+    case "over_client_part": return { tone: "blocked", message: OVER_CLIENT_PART_ERROR };
     case "no_bill": return { tone: "blocked", message: "This visit has no bill yet. Reload the page and try again." };
     case "split_payments_off": return { tone: "blocked", message: "Split payments are not switched on for this studio." };
     case "not_owner": return { tone: "blocked", message: "Only the studio owner can do that." };
@@ -290,7 +306,7 @@ export const KEEP_CODES = [
   "unavailable", "not_owner", "not_found", "split_payments_off", "invalid_input", "no_bill", "method_unavailable", "reserved_for_pending_transfer", "PY001",
   "exceeds_balance", "PY002", "exceeds_refundable", "exceeds_bill", "confirmed_is_final", "payment_not_refundable", "not_completed", "already_settled",
   "card_attempt_prepared", "not_cancellable", "card_payment_exists", "price_missing", "fee_changed", "payment_mode_mismatch", "review_open", "not_settled", "refund_pending", "over_capacity", "not_failed",
-  "tax_timezone_missing", "tax_unavailable", "tax_reduction_unsupported",
+  "tax_timezone_missing", "tax_unavailable", "tax_reduction_unsupported", "insurance_unreadable", "over_client_part",
 ] as const;
 export type KnownCommandCode = (typeof SUCCESS_CODES)[number] | (typeof RELEASE_ANY_CODES)[number] | (typeof KEEP_CODES)[number];
 const KNOWN = new Set<string>([...SUCCESS_CODES, ...RELEASE_ANY_CODES, ...KEEP_CODES]);
@@ -308,7 +324,7 @@ function dispositionOfKnown(code: KnownCommandCode, ok: boolean): "release" | "k
     case "payment_not_refundable": case "not_completed": case "already_settled": case "card_attempt_prepared": case "not_cancellable": case "card_payment_exists":
     case "price_missing": case "fee_changed": case "payment_mode_mismatch": case "review_open": case "not_settled": case "refund_pending": case "over_capacity":
     case "not_failed":
-    case "tax_timezone_missing": case "tax_unavailable": case "tax_reduction_unsupported":
+    case "tax_timezone_missing": case "tax_unavailable": case "tax_reduction_unsupported": case "insurance_unreadable": case "over_client_part":
       return "keep";
     default: { const unlisted: never = code; void unlisted; return "keep"; }
   }

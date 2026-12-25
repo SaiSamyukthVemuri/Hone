@@ -30,8 +30,8 @@ describe("header fit", () => {
   it("Business is an OWNER-ONLY menu on both breakpoints, listing Statements and Analytics", () => {
     const MOBILE = read("app/(app)/MobileMenu.tsx");
     const LIST = read("lib/nav/business-menu.ts");
-    expect(LAYOUT).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu commissions=\{commissions === "studio"\} \/>\}/);
-    expect(MOBILE).toMatch(/role === "owner" && \(\s*<div role="group"[\s\S]*?businessMenuItems\(commissions === "studio"\)\.map/);
+    expect(LAYOUT).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu commissions=\{commissions === "studio"\} insurance=\{insurance\?\.enabled === true\} \/>\}/);
+    expect(MOBILE).toMatch(/role === "owner" && \(\s*<div role="group"[\s\S]*?businessMenuItems\(commissions === "studio", insurance\)\.map/);
     expect(LIST).not.toContain('href: "/dashboard/capacity", label: "Capacity"');
     expect(LIST).toContain('href: "/financials/statement", label: "Statements"');
     expect(LIST).toContain('href: "/financials/analytics", label: "Analytics"');

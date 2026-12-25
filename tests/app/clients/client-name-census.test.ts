@@ -51,6 +51,8 @@ const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
   ["lib/billing/payment-receipt-view.ts", 2, "helper"],
   ["lib/clients/identity.ts", 2, "helper"],
   ["lib/finance/statement-csv.ts", 1, "fine"],
+  ["lib/insurance/superbill.ts", 1, "fine"],
+  ["lib/insurance/worksheet.ts", 1, "fine"],
   ["lib/intake/booking-prefill.ts", 1, "fine"],
   ["lib/clients/name-search.ts", 2, "fine"],
   ["lib/clinical-records/insurer-field-gaps.ts", 1, "fine"],
@@ -75,6 +77,8 @@ const FINE_REASON: Record<string, string> = {
   "lib/email/send-appointment.ts": "the client-facing sites (the treatment-time line, the trusted-render path) take the loader's communication name and fall back to the stored name; the stored-name reads left are those fallbacks. The practitioner and cancellation emails it sends take the same loader's name (pinned by their rendered output in tests/lib/email/client-email-names.test.ts)",
   "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx": "the one remaining read feeds the postcare PREVIEW, which is pinned to the stored name so it matches the send; the page's screen wording uses clientDisplayName",
   "lib/clinical-records/insurer-field-gaps.ts": "the insurer packet prints the stored name under the clients.name label; the legal identity is listed in the same file as a field the packet does not include yet",
+  "lib/insurance/superbill.ts": "prints the name frozen on the claim, which 0671 takes from the client's recorded legal name and only then from the stored name: an insurer needs the legal one",
+  "lib/insurance/worksheet.ts": "writes the same frozen legal name into the billing worksheet for the claim service",
   "lib/clients/name-search.ts": "search deliberately matches BOTH the stored and the preferred name (tests/lib/clients/name-search.test.ts)",
 };
 

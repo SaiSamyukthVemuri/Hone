@@ -26,6 +26,9 @@ import {
   OWNER_ONLY_AMOUNT_ERROR,
 } from "@/lib/billing/checkout-final-amount";
 import { getAppointmentSettlements } from "@/lib/billing/appointment-settlement";
+import { insuredChargeRefusal, preparedChargeRefusal } from "@/lib/insurance/prepared-charge";
+import { visitCopay } from "@/lib/insurance/visit-copay";
+import { INSURANCE_UNREADABLE_ERROR } from "@/lib/insurance/visit-insurance";
 import {
   runSessionPaymentCharge,
   type SessionPaymentChargeResult,
@@ -43,7 +46,7 @@ import {
   type PaymentRefundResult,
 } from "@/lib/billing/payment-refund";
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
-import { loadAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
+import { loadAppointmentSaleTax, taxedTotalCents } from "@/lib/billing/tax/sale-tax-rate";
 import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 
 export type PrepareSessionPaymentResult =
@@ -156,12 +159,16 @@ export async function prepareSessionPaymentChargeAction(
 
   const clientId = eligibility.client.id;
   const appointmentId = eligibility.appointment.id ?? null;
+  const insurance = appointmentId ? await visitCopay(studioId, appointmentId) : null;
+  if (insurance === "unreadable") return { ok: false, error: INSURANCE_UNREADABLE_ERROR };
+  let stillOwedCents: number | null = null;
 
   if (appointmentId) {
     const settlements = await getAppointmentSettlements(studioId, [appointmentId], actorIsOwner);
     const live = settlements.ok
       ? settlements.byAppointmentId.get(appointmentId)
       : undefined;
+    stillOwedCents = live?.method === "still_owes" ? live.amountCents : null;
     if (live && live.method !== "still_owes") {
       return {
         ok: false,
@@ -228,6 +235,8 @@ export async function prepareSessionPaymentChargeAction(
   if (saleTax.kind === "refused") {
     return { ok: false, error: saleTax.message };
   }
+  const insuredRefusal = !appointmentId ? null : await insuredChargeRefusal(studioId, appointmentId, insurance, { cents: taxedTotalCents(decision.amountCents, saleTax), stillOwedCents });
+  if (insuredRefusal) return { ok: false, error: insuredRefusal };
   if (saleTax.kind === "taxed") {
     const { data: taxedRows, error: taxedErr } = await admin.rpc("create_taxed_session_charge_attempt", {
       p_studio_id: studioId,
@@ -495,19 +504,20 @@ export async function executeSessionPaymentChargeAction(
         return { ok: false, outcome: "blocked", error: CURRENCY_CHANGED_ERROR };
       }
     }
-    const permission = decideExecutionPricingPermission(
-      attemptRowError || !attemptSessionId
-        ? null
-        : await getAuthoritativeSessionPaymentAmount({
-            studioId,
-            sessionId: attemptSessionId,
-            studioTimezone,
-            viewerIsOwner,
-          }),
-    );
+    const priced = attemptRowError || !attemptSessionId
+      ? null
+      : await getAuthoritativeSessionPaymentAmount({
+          studioId,
+          sessionId: attemptSessionId,
+          studioTimezone,
+          viewerIsOwner,
+        });
+    const permission = decideExecutionPricingPermission(priced);
     if (!permission.allow) {
       return { ok: false, outcome: "blocked", error: permission.error };
     }
+    const insuredRefusal = await preparedChargeRefusal(studioId, attemptId, priced, viewerIsOwner);
+    if (insuredRefusal) return { ok: false, outcome: "blocked", error: insuredRefusal };
   }
 
   const result: SessionPaymentChargeResult = await runSessionPaymentCharge({

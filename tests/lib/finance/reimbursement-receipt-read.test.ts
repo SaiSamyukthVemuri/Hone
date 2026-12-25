@@ -22,6 +22,7 @@ const healthy = (): Record<string, Reply | Reply[]> => ({
     ok([{ id: "a1", practitioner_id: "p1", service: { name: "Electrolysis" }, sessions: [] }]),
   ],
   sessions: ok([]), payment_charge_attempts: ok([]), manual_fee_charge_attempts: ok([]), visit_bills: ok([]), visit_external_payments: ok([]), payment_refunds: ok([]), payment_refund_reviews: ok([]),
+  insurance_payments: ok([]),
   appointment_settlements: ok([{ id: "x1", appointment_id: "a1", method: "paid_cash", amount_cents: 11300, currency: "cad", quoted_amount_cents: 10000, tax_cents: 1300, tax_settings_id: "t1", receipt_settings: { id: "t1", studio_id: "s1", registration_number: "TX-871" } }]),
   services: ok([{ id: "v1", name: "Electrolysis" }]),
   practitioners: ok([{ id: "p1", display_name: "Practitioner One" }, { id: "p2", display_name: " Practitioner Two " }, { id: "p3", display_name: null }]),
@@ -92,6 +93,9 @@ describe("loading an insurer receipt", () => {
       expect(await load(db({ appointment_settlements: ok([{ ...settled[0], receipt_settings }]) }).client)).toMatchObject({ ok: true, receipt: { visits: [{ taxCents: 1300, taxRegistration: null }] } });
     }
   });
+  it("leaves out a visit an insurer already paid part of, and says to use the superbill", async () => {
+    expect(await load(db({ insurance_payments: ok([{ appointment_id: "a1", posted_minor: 5000 }]) }).client)).toMatchObject({ ok: true, receipt: { visits: [], leftOut: [{ appointmentId: "a1", why: "An insurer already paid part of this visit. Use the superbill" }] } });
+  });
   it("lists a card payment's tax with its registration", async () => {
     const card = { id: "x2", charge_reason: "session_payment", status: "succeeded", amount_cents: 11300, currency: "cad", refund_status: null, refund_amount_cents: null, stripe_refund_status: null, stripe_refund_id: null, stripe_charge_refund_event_id: null, stripe_livemode: true, appointment_id: "a1", session_id: null, visit_bill_id: null, stripe_payment_intent_id: "pi_1", tax_cents: 1300, tax_settings_id: "t1", receipt_settings: { id: "t1", studio_id: "s1", registration_number: "TX-871" } };
     const r = await load(db({ appointment_settlements: ok([]), payment_charge_attempts: [ok([]), ok([card]), ok([card])] }).client);
@@ -126,7 +130,7 @@ describe("loading an insurer receipt", () => {
     expect(calls.some((c) => c.table === "appointments" || c.table === "client_legal_identities")).toBe(false);
   });
   it("shows nothing when any record it depends on cannot be read", async () => {
-    for (const table of ["appointments", "client_legal_identities", "appointment_settlements", "payment_charge_attempts", "visit_bills", "payment_refunds", "practitioners"]) {
+    for (const table of ["appointments", "client_legal_identities", "appointment_settlements", "payment_charge_attempts", "visit_bills", "payment_refunds", "practitioners", "insurance_payments"]) {
       expect(await load(db({ [table]: failed }).client), table).toEqual({ ok: false, refusal: "unavailable" });
     }
     const first = healthy().appointment_settlements as Reply;
