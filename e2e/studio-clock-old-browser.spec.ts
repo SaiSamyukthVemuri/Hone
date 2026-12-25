@@ -134,9 +134,9 @@ test("the last public booking step names both visits of one day at the studio's 
   await page.context().addCookies([{ name: "hone_portal_session", value: raw, domain: "localhost", path: "/", httpOnly: true, secure: false, sameSite: "Lax" }]);
 
   await page.goto(`/book/${seed.slug}/visit`);
-  const firstTime = page.locator("button[aria-pressed]").filter({ hasText: /\d:\d\d/ }).first();
-  await expect(firstTime).toBeVisible({ timeout: 20_000 });
-  await firstTime.click();
+  const noon = page.locator("button[aria-pressed]").filter({ hasText: /^12:00/ }).first();
+  await expect(noon).toBeVisible({ timeout: 20_000 });
+  await noon.click();
   await page.getByRole("button", { name: "Reserve this time" }).click();
   await expect(page).toHaveURL(/\/visit\/finish\?hold=/, { timeout: 20_000 });
   const [held] = await sql<{ starts_at: string }>("select starts_at from public.public_booking_holds where client_id = $1 and released_at is null", [clientId]);

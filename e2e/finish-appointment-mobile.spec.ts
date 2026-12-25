@@ -76,7 +76,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await test.step("Cancel in the confirmation sends NO request", async () => {
         await page.getByTestId("mark-appointment-complete").click();
         await expect(page.getByTestId("confirm-dialog")).toBeVisible({ timeout: T });
-        await page.getByRole("button", { name: "Cancel" }).first().click();
+        await page.getByTestId("confirm-dialog-cancel").click();
         expect((await getAppointmentPostcareState(s.appointmentId)).status).toBe(
           "confirmed",
         );

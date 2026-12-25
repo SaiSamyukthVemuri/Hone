@@ -66,7 +66,7 @@ test.describe("destructive actions ask first", () => {
     await trigger.click();
     await expectUsableDialog(page);
     await expect(dialog(page)).toContainText(`Remove ${member.displayName} from the team?`);
-    await expect(dialog(page)).toContainText("appointments and records are kept");
+    await expect(dialog(page)).toContainText("Past appointments and treatment records keep their name.");
     await cancel(page).click();
     await expect(trigger).toBeFocused();
     expect(await active()).toBe(true);

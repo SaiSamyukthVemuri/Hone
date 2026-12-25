@@ -206,7 +206,7 @@ test.describe("live consent forms in the intake", () => {
     await expect(agree).toBeChecked();
 
     await page.getByRole("button", { name: "Submit intake" }).click();
-    await page.waitForURL("**/intake/thank-you");
+    await page.waitForURL("**/intake/thank-you*");
 
     // --- a live photo template did NOT block the submission
     const row = await getIntakeRow(intakeId);
@@ -282,7 +282,7 @@ test.describe("live consent forms in the intake", () => {
 
     // --- submission succeeds with no further consent input
     await page.getByRole("button", { name: "Submit intake" }).click();
-    await page.waitForURL("**/intake/thank-you");
+    await page.waitForURL("**/intake/thank-you*");
 
     const row = await getIntakeRow(intakeId);
     expect(row?.status).toBe("submitted");
@@ -339,7 +339,7 @@ test.describe("live consent forms in the intake", () => {
     await expect(page.getByText(TREATMENT_BODY)).toBeVisible();
     await page.getByTestId("intake-consent-agree").check();
     await page.getByRole("button", { name: "Submit intake" }).click();
-    await page.waitForURL("**/intake/thank-you");
+    await page.waitForURL("**/intake/thank-you*");
 
     // --- DB oracle: submitted, NO legacy keys, and the #529 record present
     const row = await getIntakeRow(intakeId);
@@ -402,7 +402,7 @@ test.describe("live consent forms in the intake", () => {
 
     await page.getByTestId("intake-consent-agree").check();
     await page.getByRole("button", { name: "Submit intake" }).click();
-    await page.waitForURL("**/intake/thank-you");
+    await page.waitForURL("**/intake/thank-you*");
 
     row = await getIntakeRow(intakeId);
     expect(row?.status).toBe("submitted");

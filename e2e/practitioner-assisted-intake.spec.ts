@@ -270,7 +270,7 @@ test.describe("practitioner-assisted intake", () => {
       await page.locator(`#${q.key}`).check();
     }
     await page.getByRole("button", { name: "Submit intake" }).click();
-    await page.waitForURL("**/intake/thank-you");
+    await page.waitForURL("**/intake/thank-you*");
 
     // --- the row is submitted, by the CLIENT path, provenance intact
     row = await getIntakeRow(intakeId);
@@ -463,7 +463,7 @@ test.describe("practitioner-assisted intake", () => {
     await expect(agree, "must start unticked for the client").not.toBeChecked();
     await agree.check();
     await page.getByRole("button", { name: "Submit intake" }).click();
-    await page.waitForURL("**/intake/thank-you");
+    await page.waitForURL("**/intake/thank-you*");
 
     row = await getIntakeRow(intakeId);
     expect(row?.status).toBe("submitted");

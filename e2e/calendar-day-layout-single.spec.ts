@@ -22,9 +22,11 @@ const KINDS = {
 } as const;
 type Kind = keyof typeof KINDS;
 type S = { seed: E2eSeed; day: string; ownerId: string; serviceId: string; clientId: string; clientName: string };
-const cache = new Map<Kind, Promise<S>>();
-function getStudio(kind: Kind): Promise<S> {
-  if (!cache.has(kind)) cache.set(kind, (async () => {
+// One studio per screen size: a booking of one size must not change what the other is offered or warned about.
+const cache = new Map<string, Promise<S>>();
+function getStudio(kind: Kind, vpName: string): Promise<S> {
+  const key = kind + vpName;
+  if (!cache.has(key)) cache.set(key, (async () => {
     const k = KINDS[kind];
     const seed = await seedE2eStudio();
     await setStudioTimezone(seed.studioId, TZ);
@@ -53,7 +55,7 @@ function getStudio(kind: Kind): Promise<S> {
     const clientName = (await sql<{ name: string }>("select name from public.clients where studio_id=$1 and id=$2", [seed.studioId, clientId]))[0].name;
     return { seed, day: d.day, ownerId, serviceId, clientId, clientName };
   })());
-  return cache.get(kind)!;
+  return cache.get(key)!;
 }
 async function shot(page: Page, vp: string, kind: string, state: string): Promise<void> {
   mkdirSync(SHOTS, { recursive: true });
@@ -101,8 +103,8 @@ for (const vpName of ["desktop", "mobile"] as const) {
       test.use({ viewport: vp.viewport, hasTouch: vp.hasTouch, isMobile: vp.isMobile });
       test.setTimeout(240_000);
       test(`${kind}: where ?view=day lands, that the grid has slot lines, that it scrolls, and that a later time can be booked`, async ({ page }) => {
-        const s = await getStudio(kind);
-        const tg = kind === "B6" ? { target: vpName === "desktop" ? "15:00" : "15:30", label: vpName === "desktop" ? "3:00 PM" : "3:30 PM", rx: /^(3\s?PM|15:00)$/i } : { target: vp.target, label: vpName === "desktop" ? "4:00 PM" : "5:00 PM", rx: vp.rx };
+        const s = await getStudio(kind, vpName);
+        const tg = kind === "B6" ? { target: "15:00", label: "3:00 PM", rx: /^(3\s?PM|15:00)$/i } : { target: vp.target, label: vpName === "desktop" ? "4:00 PM" : "5:00 PM", rx: vp.rx };
         await loginAsOwner(page, s.seed);
         await page.goto(`/calendar?view=day&day=${s.day}`);
         await page.waitForLoadState("networkidle");
@@ -136,7 +138,7 @@ for (const vpName of ["desktop", "mobile"] as const) {
         expect(lineCount, "the grid draws its slot lines").toBeGreaterThan(0);
         expect(moved, `${vp.hasTouch ? "touch" : "wheel"} scrolling moves the ${kindOfScroller}`).toBeGreaterThan(100);
         await expect(page.getByText(tg.rx).locator("visible=true").first(), `the ${tg.target} time label becomes visible`).toBeInViewport();
-        if (kind === "B6") await expect(page.getByTestId("team-day-column").first().getByText(/lunch/i), "a dormant scoped block is not drawn").toHaveCount(0);
+        if (kind === "B6") await expect(page.getByTestId("team-day-column").first().getByTestId("team-day-unenforced-block"), "a dormant scoped block says that it does not block booking").toContainText("Does not block booking");
         if (vpName === "desktop") {
           const col = present.teamDayView ? page.getByTestId("team-day-column").first() : page.locator(`[data-testid="week-day-column"][data-date="${s.day}"]`);
           const btn = col.getByRole("button", { name: /Open quick-book draft for/ });

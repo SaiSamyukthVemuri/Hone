@@ -5,6 +5,9 @@ import { carrierAnswers, getOwnNumber, liveSenders, setStudioCountry, TEXTING_SE
 import { markTwilioEgress, readTwilioEgress, type TwilioEgressRecord } from "./helpers/twilio-egress";
 import { E2E_US_TOLL_FREE_STUDIO_ID } from "./helpers/local-env";
 import { displayTextNumber } from "@/lib/sms/texting-overview";
+import { onKappaBuild } from "./helpers/kappa-build";
+
+test.skip(onKappaBuild, "The test site simulates the approval, so the stand-in for Twilio that this file answers with is never asked.");
 
 const TOLL_FREE = /^\+1(800|833|844|855|866|877|888)\d{7}$/;
 

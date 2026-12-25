@@ -6,6 +6,9 @@ import { markTwilioEgress, readTwilioEgress, type TwilioEgressRecord } from "./h
 import { TWILIO_FAKE_ACCEPT_LAST4, TWILIO_FAKE_AMBIGUOUS_503_LAST4 } from "./helpers/twilio-egress-config";
 import { E2E_APP_ORIGIN, E2E_SMS_STUDIO_IDS, E2E_WEB_SERVER_ENV } from "./helpers/local-env";
 import { randomNanpTestNumber } from "./helpers/nanp-test-number";
+import { onKappaBuild } from "./helpers/kappa-build";
+
+test.skip(onKappaBuild, "The test site simulates every text, so nothing reaches the stand-in for Twilio that this file reads.");
 // A studio on the older account shows its clients the words they have always read; every other studio shows the new ones.
 const OLDER_WORDS = /^text me appointment confirmations/i;
 const NEW_WORDS = /^i agree to receive appointment confirmations/i;

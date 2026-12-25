@@ -78,7 +78,7 @@ test("owner custom-time move works across mobile, tablet, desktop; non-owner can
   await test.step("seed + book one confirmed appointment", async () => {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
-    seed = await seedE2eStudio();
+    seed = await seedE2eStudio(undefined, { booking: "legacy" });
     await bookAppointment(page, seed);
     clientId = (await getClientIdByEmail(seed.studioId, seed.clientEmail))!;
     const appts = await getAppointmentsForClient(seed.studioId, clientId);
@@ -153,7 +153,7 @@ type Fixture = {
   serviceId: string;
 };
 async function capacityFixture(): Promise<Fixture> {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { booking: "legacy" });
   const tz = await getStudioTimezone(seed.studioId);
   const { clientId } = await seedE2eClient(seed);
   const A = await seedE2eMember(seed);
