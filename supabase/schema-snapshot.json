@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 359,
+    "count": 360,
     "last": "0595_cancel_schedule_binding_lock.sql",
-    "sha256": "b692140eaac7c61dcf81e384c022b5095aa9857ecfe7724b0fb9e96c961930d9"
+    "sha256": "0ec80b5c2b22c6d1b652f05b2909eae107ae7cfb6d3cbcf0d38dd077dcf5bf23"
   },
   "public": {
     "tables": [
@@ -765,6 +765,7 @@
       "resolve_waitlist_invitation_recipient_identity",
       "restore_attention_item",
       "restore_attention_item_if_latest",
+      "retire_multiplex_legacy_area",
       "retire_practitioner_capacity",
       "retire_ready_card_attempts",
       "retire_studio_machine",

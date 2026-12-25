@@ -325,12 +325,12 @@ describe("saved areas", () => {
     expect(Array.from(select().options, (option) => option.value)).toEqual(["", "Picoflash", "Meloflash", "Multiplex", "Synchro", saved]);
     await choose(saved);
   });
-  it("an area already holding xCell values never offers MultiPlex (today's refusal stands)", async () => {
+  it("an area that carries the default machine's name and no unit switches in the form, and nothing is written before Save", async () => {
     await mount({ ...BLOCK, mode: "thermo", machine_profile_id: "dectro-apilus:xcell" });
     await openPanel();
-    expect(await pressGivesNative(), "an area already holding xCell values: MultiPlex never becomes native").toBe(false);
-    expect(pillLabels()).toEqual(["Thermolysis", "Blend", "Galvanic"]);
-    expect(legacyFieldsShown()).toBe(true);
+    expect(await pressGivesNative()).toBe(true);
+    expect(legacyFieldsShown()).toBe(false);
+    expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
   });
   it("P2: after the machine of a saved MultiPlex area is changed and written, MultiPlex is no longer treated as saved", async () => {
     actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: true, identity: { profileId: "dectro-apilus:senior-3g", deviceId: "unit-senior", modeKey: "standard" } } as never);
@@ -364,7 +364,7 @@ describe("MultiPlex under Thermolysis: reopening what was saved", () => {
     expect(host!.querySelector('[data-testid="machine-setting-draft"]')).toBeNull();
     expect(actions.loadMachineSetupContext).not.toHaveBeenCalled();
   });
-  it("the same label with NO route offered is the plain label it has always been", async () => {
+  it("with NO route offered a new area does not take the label alone: Save says why and writes nothing", async () => {
     ctxBox.ctx = { ...CTX, multiplexRoute: null };
     await mount(null);
     await openPanel();
@@ -372,9 +372,13 @@ describe("MultiPlex under Thermolysis: reopening what was saved", () => {
     const sel = modalitySelect(host!)!;
     expect(Array.from(sel.options).find((o) => o.value === "Multiplex")!.textContent).toBe("MultiPlex");
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(sel, "Multiplex"); sel.dispatchEvent(new Event("change", { bubbles: true })); });
-    expect(sel.value).toBe("Multiplex");
+    for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); });
+    expect(sel.value).toBe("");
     expect(legacyFieldsShown(), "still the legacy form, nothing native started").toBe(true);
     expect(host!.querySelector('[data-testid="machine-setting-draft"]')).toBeNull();
+    await act(async () => { host!.querySelector<HTMLButtonElement>('[data-testid="save-treatment-area"]')!.click(); });
+    expect(host!.textContent).toContain("MultiPlex could not be loaded");
+    expect((await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions")).createTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
   });
   it("a saved NATIVE area (stored unit + mode key, no modality label at all) reopens as Thermolysis -> MultiPlex, frozen, with no standalone pill", async () => {
     await mount({ ...BLOCK, studio_machine_id: "unit-pur", machine_mode_key: "multiplex" });

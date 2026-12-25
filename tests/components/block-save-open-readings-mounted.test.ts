@@ -26,6 +26,8 @@ const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sess
 const { ChartingVisitSaveProvider, VisitSaveControl } = await import("@/components/charting-visit-save");
 const { ChartingVisitDraftProvider } = await import("@/components/charting-visit-draft");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// jsdom has no scrollIntoView; the form scrolls to the button that the message names.
+Element.prototype.scrollIntoView = vi.fn();
 
 const REFUSED = "This area has typed machine settings that are not saved. Press Save these settings, or clear the fields, then save the block.";
 const STUDIO = "studio-synthetic";

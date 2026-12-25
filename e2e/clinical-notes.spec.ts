@@ -42,7 +42,8 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
     await consultCard.getByRole("button", { name: /add note/i }).click();
     await consultCard.getByPlaceholder(/goals set|plan discussed|next steps/i).fill(consultBody);
     await consultCard.getByRole("button", { name: /save note/i }).click();
-    await expect(page.getByText(consultBody)).toBeVisible({ timeout: 20_000 });
+    await expect(consultCard.getByPlaceholder(/goals set|plan discussed|next steps/i), "the form closes once the note is saved").toHaveCount(0, { timeout: 20_000 });
+    await expect(page.getByText(consultBody)).toBeVisible();
   });
   await test.step("DB ground truth: exactly one consultation note", async () => {
     expect(await getClinicalNoteCount(clientId, "consultation")).toBe(1);
@@ -53,7 +54,8 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
     await skinCard.getByPlaceholder(/hair type|growth pattern|area-specific/i).fill(skinBody);
     await skinCard.getByPlaceholder(/chin, upper lip/i).fill("chin, upper lip");
     await skinCard.getByRole("button", { name: /save note/i }).click();
-    await expect(page.getByText(skinBody)).toBeVisible({ timeout: 20_000 });
+    await expect(skinCard.getByPlaceholder(/hair type|growth pattern|area-specific/i), "the form closes once the note is saved").toHaveCount(0, { timeout: 20_000 });
+    await expect(page.getByText(skinBody)).toBeVisible();
     await expect(page.getByText("chin", { exact: true })).toBeVisible();
   });
   await test.step("DB ground truth: one skin/hair note carrying the area tags", async () => {
@@ -150,7 +152,7 @@ test("legacy skin notes are read-only and the canonical record outranks them", a
   await expect(page.locator(`textarea:has-text("${legacyText}")`)).toHaveCount(0);
   const helper = page.getByText(/Historical profile text, kept for reference/i);
   await expect(helper).toBeVisible();
-  await expect(helper).toContainText(/Consultation tab/i);
+  await expect(helper).toContainText(/Use Add skin & hair analysis above/i);
   await expect(helper).not.toContainText(/\bbelow\b/i);
   await expect(
     page.getByPlaceholder(/hair type|growth pattern|area-specific/i),

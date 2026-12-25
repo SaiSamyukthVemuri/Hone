@@ -164,7 +164,7 @@ test("SimplifiedEntryForm CREATE: select 3 → persist (no dupes); reload shows 
   await test.step("add a pass with 3 chips → exactly those three persist (no dupes)", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     const form = await openAddPass();
-    await form.getByRole("button", { name: "Chin", exact: true }).first().click(); // required area
+    await expect(form.locator("[data-pass-area]"), "the pass takes the area of its treatment").toContainText("Chin");
     for (const c of [A, B, C]) {
       await chip(form, c).click();
       await expect(chip(form, c)).toHaveAttribute("aria-pressed", "true");
@@ -187,7 +187,6 @@ test("SimplifiedEntryForm CREATE: select 3 → persist (no dupes); reload shows 
 
   await test.step("second pass: select A, deselect A, select B → only B persists (deselection + no dupes)", async () => {
     const form = await openAddPass();
-    await form.getByRole("button", { name: "Chin", exact: true }).first().click();
     await chip(form, A).click(); // select A
     await chip(form, A).click(); // deselect A
     await expect(chip(form, A)).toHaveAttribute("aria-pressed", "false");

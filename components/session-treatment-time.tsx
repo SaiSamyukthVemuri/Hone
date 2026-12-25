@@ -42,7 +42,7 @@ export function SessionTreatmentTime({
           </span>
         </p>
       )}
-      <p className="text-xs text-neutral-500">
+      <p data-intro="" className="text-xs text-neutral-500">
         The sum of minutes recorded on each area. It is not the visit&apos;s
         length, is not split by practitioner, and is not a billing total.
       </p>

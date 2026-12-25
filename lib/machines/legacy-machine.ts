@@ -21,6 +21,11 @@ export function legacyMachineOffer(
   };
 }
 
+// Constraint: the legacy xCell name is only a label; recorded readings are checked at the switch.
+export function isLegacyArea(area: { machine_profile_id?: string | null; studio_machine_id?: string | null }): boolean {
+  return (area.machine_profile_id == null || area.machine_profile_id === LEGACY_MACHINE_PROFILE_ID) && area.studio_machine_id == null;
+}
+
 export function isNativeMachineBlock(
   block:
     | {

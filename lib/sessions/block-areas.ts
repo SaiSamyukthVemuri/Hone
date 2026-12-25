@@ -1,4 +1,5 @@
 import { displayArea } from "@/lib/sessions/display-area";
+import { BILATERAL_LABEL } from "@/lib/sessions/side-labels";
 import type { SessionBlockSide } from "@/lib/types/database";
 
 export type Laterality =
@@ -19,7 +20,7 @@ export const LATERALITY_VALUES: ReadonlyArray<Laterality> = [
 export const LATERALITY_LABELS: Record<Laterality, string> = {
   left: "Left",
   right: "Right",
-  bilateral: "Both sides",
+  bilateral: BILATERAL_LABEL,
   midline: "Midline",
   not_applicable: "N/A",
 };

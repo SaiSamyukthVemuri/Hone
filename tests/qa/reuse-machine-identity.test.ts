@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChartingViewContext } from "@/components/charting-view-context";
 import { SessionBlocksView } from "@/app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view";
 import { ChartRailProvider } from "@/app/(app)/clients/[id]/sessions/[sessionId]/chart-rail";
-import { FocusActionRow } from "@/app/(app)/clients/[id]/sessions/[sessionId]/FocusActionRow";
 import type { MachineSetupContext } from "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { LEGACY_MACHINE_PROFILE_ID } from "@/lib/machines/legacy-machine";
@@ -95,7 +94,6 @@ afterEach(async () => {
 async function reuseFrom(block: SessionBlockWithEntries, sourceReadings: RecordedReading[] = []) {
   await act(async () => root.render(h(ChartingViewContext.Provider, { value: { view: "new", setView: vi.fn(), notice: null } },
     h(ChartRailProvider, null,
-      h(FocusActionRow, { copy: null, previous: null, reuseBlockId: block.id, canAdd: true }),
       h(SessionBlocksView, {
         sessionId: "s1", clientId: "c1", blocks: [block], orphanEntries: [],
         nativeReadings: { [block.id]: { readings: sourceReadings, unavailable: false } },
@@ -103,8 +101,9 @@ async function reuseFrom(block: SessionBlockWithEntries, sourceReadings: Recorde
       }),
     ),
   )));
-  await press("Reuse for another area");
-  expect(host.textContent).toContain("Reusing settings from Chin");
+  await press("Reuse settings");
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="reuse-choice"]')!.click());
+  expect(host.textContent).toContain("Settings copied from");
 }
 
 describe("Focus reuse retains the source setup", () => {

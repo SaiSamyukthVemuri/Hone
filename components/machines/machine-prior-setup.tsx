@@ -149,8 +149,9 @@ export function MachinePriorSetup({
             </span>
           )}
 
+          <div className="flex flex-wrap gap-x-8 gap-y-2">
           {[...byStage(readingsInContractOrder(rows, mode)).entries()].map(([stageKey, stageRows]) => (
-          <div key={stageKey ?? ""} className="flex flex-col gap-0.5">
+          <div key={stageKey ?? ""} className={stageKey === null ? "flex w-full flex-col gap-0.5" : "flex flex-col gap-0.5"}>
           {stageKey !== null && (
             <span
               className="text-xs font-medium text-neutral-500"
@@ -166,6 +167,7 @@ export function MachinePriorSetup({
                 <li
                   key={`${groupKey}:${r.stageKey ?? ""}:${r.fieldKey}`}
                   className="text-sm text-neutral-700 dark:text-neutral-300"
+                  data-absent={r.value.kind === "absent" ? "" : undefined}
                   data-testid={
                     r.stageKey
                       ? `prior-setup-${groupKey}-${r.stageKey}-${r.fieldKey}`
@@ -195,10 +197,11 @@ export function MachinePriorSetup({
           </ul>
           </div>
           ))}
+          </div>
         </div>
       ))}
 
-      <p className="text-xs text-neutral-500">
+      <p data-field-help={historical ? undefined : ""} className="text-xs text-neutral-500">
         {recordedIso ? (
           <>
             Recorded <FormattedDateTime iso={recordedIso} format="date" />

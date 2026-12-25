@@ -7,7 +7,7 @@ const EDITOR = read("components/multi-area-editor.tsx");
 const MULTI_PICKER = read("components/multi-area-picker.tsx");
 const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
 const COPY_DRAFT = read("components/copy-draft-card.tsx");
-const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts");
+const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts") + read("lib/sessions/area-normalize.ts");
 describe("AreaPicker custom text is draft-only in explicit-commit mode", () => {
   it("typing NEVER notifies the parent when customCommit is explicit", () => {
     expect(PICKER).toMatch(/function setCustom\(next: string\) \{[\s\S]*?setCustomValue\(next\);[\s\S]*?if \(explicit\) return;[\s\S]*?onChange\(next\);/);

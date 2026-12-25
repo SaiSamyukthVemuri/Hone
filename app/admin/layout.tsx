@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/admin";
+import { EndIdentityForm } from "@/components/end-identity-form";
 import { SafeAnalytics } from "@/app/_components/SafeAnalytics";
 import { signOut } from "../(app)/dashboard/actions";
 import { CONTROL_MIN_TOUCH, NAV_ROW_FEEDBACK_ON_DARK, cx } from "@/components/ui/control-base";
@@ -55,14 +56,14 @@ export default async function AdminLayout({
             >
               Exit to app
             </Link>
-            <form action={signOut}>
+            <EndIdentityForm action={signOut}>
               <button
                 type="submit"
                 className={ADMIN_NAV_ROW}
               >
                 Sign out
               </button>
-            </form>
+            </EndIdentityForm>
           </div>
         </div>
       </div>

@@ -33,7 +33,7 @@ describe("2. Last Session carries cautions + next-visit context", () => {
 });
 describe("3. charting order + chips", () => {
   it("order: readings ... Client tolerance -> Treatment observations & skin response (PR #199: area-level For next visit is gone)", () => {
-    const tol = FORM.indexOf(">Client tolerance<");
+    const tol = FORM.indexOf('{isNewView ? "Tolerance" : "Client tolerance"}');
     const obs = FORM.indexOf("{OBSERVATIONS_RESPONSE_HEADING}");
     expect(tol).toBeGreaterThan(-1);
     expect(obs).toBeGreaterThan(tol);
