@@ -75,6 +75,22 @@ async function addService(page: Page, name: string, modality: string, price: str
   await expect(page.getByTestId("service-menu-notice")).toHaveText(`Added ${name} to your booking menu.`, { timeout: T });
 }
 
+// The month view offers only days with an open time, so the walk does not depend on the day it runs on.
+async function pickFirstTime(page: Page): Promise<{ clock: string; half: string }> {
+  await page.getByRole("button", { name: "Month", exact: true }).click();
+  const openDays = page.locator('button[role="gridcell"]:enabled');
+  const noneThisMonth = page.getByText("No times are open this month. Try the next month.");
+  await expect(openDays.or(noneThisMonth).first()).toBeVisible({ timeout: T });
+  if ((await openDays.count()) === 0) await page.getByRole("button", { name: "Next month" }).click();
+  await openDays.first().click({ timeout: T });
+  const time = page.getByRole("group", { name: "Available times" }).getByRole("button").first();
+  await expect(time).toBeVisible({ timeout: T });
+  const [, clock, half] = /^(\d{1,2}:\d{2})\s*([AP]M)$/.exec((await time.innerText()).trim())!;
+  await time.click();
+  await expect(time).toHaveAttribute("aria-pressed", "true");
+  return { clock, half };
+}
+
 // The page asks for what is missing with an alert beside the question, so each round answers what it named.
 async function answerIntake(page: Page) {
   const review = page.getByRole("heading", { name: "Review & sign" });
@@ -221,15 +237,17 @@ test("a new studio goes from sign-up to a repeat client and money in the books",
     sharedLink = `http://${shown}`;
   });
 
+  const { booking_steps_v6_enabled: steps } = await one<{ booking_steps_v6_enabled: boolean }>("select booking_steps_v6_enabled from public.studios where id = $1", [studioId]);
+  console.log(`new studio's booking page, as the database set it: ${steps ? "step by step" : "earlier form"}`);
+  expect(steps, "a new studio starts with the step by step booking page").toBe(true);
+
   await test.step("a new client reserves a time from that link", async () => {
     const page = client.page;
     await page.goto(sharedLink);
     await expect(page.getByText(STUDIO).first()).toBeVisible();
     await page.getByRole("button", { name: /new client/i }).click();
-    const slot = page.getByRole("button", { name: /^\d{1,2}:\d{2}\s*[AP]M$/i }).first();
-    await expect(slot).toBeVisible({ timeout: T });
-    clock = (await slot.innerText()).trim();
-    await slot.click();
+    const time = await pickFirstTime(page);
+    clock = `${time.clock} ${time.half}`;
     await page.locator("#first-visit-name").fill(CLIENT_NAME);
     await page.locator("#first-visit-email").fill(CLIENT_EMAIL);
     await page.locator("#first-visit-phone").fill("+1 555 555 0123");

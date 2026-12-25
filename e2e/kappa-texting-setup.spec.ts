@@ -33,7 +33,7 @@ for (const country of ["US", "CA"] as const) {
     await expect(verification.getByText("Changes needed")).toBeVisible({ timeout: 20_000 });
     await expect(verification.getByText(/30498/).first()).toBeVisible();
     await verification.getByRole("button", { name: "Review and resubmit" }).click();
-    await simulation.getByRole("button", { name: "Simulate resubmission" }).click();
+    await simulation.getByRole("button", { name: "Simulate submission" }).click();
     await expect(reviewed).toBeVisible({ timeout: 20_000 });
     await simulation.getByRole("button", { name: "Simulate approval" }).click();
 
