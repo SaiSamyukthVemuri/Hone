@@ -19,13 +19,14 @@ const STATES: Record<TextingState, readonly [TextingGroup, string]> = {
   paused: ["trouble", "Paused by Hone"],
   unavailable: ["trouble", "Could not be read"],
 };
+const AT_LIMIT = { day: ["trouble", "Stopped at today's limit"], month: ["trouble", "Stopped at this month's limit"] } as const;
 export const TONES: Record<TextingGroup, StatusTone> = { ready: "success", waiting: "warning", trouble: "danger", off: "neutral" };
 const COUNTRY = { CA: "Canada", US: "United States", missing: "Not known", read_failed: "Not known" } as const;
 
 export type TextingRow = { studioId: string; studio: string; country: "CA" | "US" | null; place: string; number: string | null; own: boolean; group: TextingGroup; label: string; reason: string | null };
 export function textingRow(studioId: string, studio: string, facts: TextingFacts): TextingRow {
   const standing = textingOverview(facts);
-  const [group, label] = STATES[standing.state];
+  const [group, label] = standing.state === "active" && facts.limit ? AT_LIMIT[facts.limit] : STATES[standing.state];
   const phone = standing.sendingFrom?.phone ?? (facts.sender !== "unreadable" ? facts.sender?.phoneNumber : null) ?? null;
   const reason = standing.state === "declined" && facts.shared.kind === "declined" ? facts.shared.reason : standing.state === "changes_needed" ? facts.carrierReason : null;
   return {

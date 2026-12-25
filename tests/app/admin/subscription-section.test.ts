@@ -14,7 +14,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) })
 const html = async (page: Promise<React.ReactNode>) => (await new Response(await renderToReadableStream(await page)).text()).replaceAll("<!-- -->", "");
 beforeEach(() => {
   vi.mocked(readSubscriptions).mockResolvedValue([subscription()]);
-  vi.mocked(readStripeBilling).mockResolvedValue({ live: false, answer: { renewsAt: inDays(12), hasCard: true, invoices: [{ id: "in_1", date: 1_790_000_000, total: 5537, tax: 637, credited: 0, currency: "usd", status: "paid", pdf: null, hosted: null, payable: false }] } });
+  vi.mocked(readStripeBilling).mockResolvedValue({ live: false, answer: { renewsAt: inDays(12), hasCard: true, invoices: [{ id: "in_1", date: 1_790_000_000, total: 5537, tax: 637, credited: 0, currency: "usd", status: "paid", pdf: null, hosted: null, payable: false, former: false }] } });
 });
 
 describe("the subscription of one studio", () => {

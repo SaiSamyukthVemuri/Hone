@@ -24,7 +24,7 @@ import { TextingRecordsView } from "@/app/admin/texting-requests/texting-records
 import { loadTextingRecords } from "@/lib/admin/texting-reads";
 
 const facts = (more: Partial<TextingFacts>): TextingFacts => ({
-  country: "CA", sender: null, approval: "not_filed", carrierReason: null, shared: { kind: "approved" }, route: { kind: "shared", phone: "+16045550123" }, pause: "not_paused", delivery: "live",
+  country: "CA", sender: null, approval: "not_filed", carrierReason: null, shared: { kind: "approved" }, route: { kind: "shared", phone: "+16045550123" }, pause: "not_paused", limit: null, delivery: "live",
   switches: { send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true }, ...more,
 });
 const sender = { studio_id: "b", status: "active", country: "US", phone_number: "+12125550142" };
@@ -51,6 +51,10 @@ describe("texting over all studios", () => {
     expect(records.answered.map((row) => row.studio)).toEqual(["Alder"]);
     const html = renderToStaticMarkup(TextingRecordsView({ records }));
     for (const text of ["Ready in Canada", "Of 2 studios that started", "Show the opt-in text.", "Hone&#x27;s shared number", "Its own number", "Approved"]) expect(html, text).toContain(text);
+  });
+  it("a studio stopped at a texting limit is a problem, not a sending one", async () => {
+    h.facts.a = facts({ limit: "month" });
+    expect((await loadTextingRecords())!.rows.find((row) => row.studio === "Alder")).toMatchObject({ group: "trouble", label: "Stopped at this month's limit" });
   });
   it("also shows a studio that Hone's own list lets send", async () => {
     h.listed = ["never"];

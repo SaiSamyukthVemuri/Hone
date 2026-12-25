@@ -63,7 +63,7 @@ const PAGES: Record<string, () => ReactNode> = {
   },
   "/admin/texting-requests": () => {
     const at = (h: number) => new Date(Date.parse(book.now) - h * 3_600_000).toISOString();
-    const base: TextingFacts = { country: "CA", sender: null, approval: "not_filed", carrierReason: null, shared: { kind: "approved" }, route: { kind: "shared", phone: "+16045550123" }, pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: false } };
+    const base: TextingFacts = { country: "CA", sender: null, approval: "not_filed", carrierReason: null, shared: { kind: "approved" }, route: { kind: "shared", phone: "+16045550123" }, pause: "not_paused", limit: null, delivery: "live", switches: { send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: false } };
     const own = (approval: TextingFacts["approval"], more: Partial<TextingFacts> = {}): Partial<TextingFacts> => ({ country: "US", shared: { kind: "not_requested" }, approval, sender: { status: "active", phoneNumber: "+12125550142" }, route: { kind: "none" }, ...more });
     const facts: Partial<TextingFacts>[] = [{}, own("pending"), own("approved", { route: { kind: "own", phone: "+12125550142" } }), own("needs_changes", { carrierReason: "The website does not show the opt-in text." }), { route: { kind: "none" }, shared: { kind: "awaiting_approval", requestId: "r", requestedAt: at(5) } as TextingFacts["shared"] }];
     const rows = sortRows(facts.map((more, i) => textingRow(book.studios[i]!.id, book.studios[i]!.name, { ...base, ...more })));
