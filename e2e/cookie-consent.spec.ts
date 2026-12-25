@@ -175,3 +175,31 @@ for (const [size, viewport] of [
     await page.screenshot({ path: info.outputPath(`${size}-preferences.png`) });
   });
 }
+
+for (const path of ["/privacy", "/terms"]) {
+  test(`${path}: signed out, the version before and every other link on the page open`, async ({ page, request }) => {
+    await page.goto(path);
+    await page.getByRole("link", { name: "here", exact: true }).click();
+    await expect(page).toHaveURL(`${E2E_APP_ORIGIN}${path}/2026-11-22`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+    for (const from of [path, `${path}/2026-11-22`]) {
+      await page.goto(from);
+      const links = await page.locator("a[href]").evaluateAll((all) => [...new Set(all.map((a) => (a as HTMLAnchorElement).href))]);
+      const own = links.map((href) => new URL(href)).filter((url) => url.origin === new URL(E2E_APP_ORIGIN).origin);
+      const pages = new Map<string, string>();
+      for (const { pathname } of own.filter((url) => !pages.has(url.pathname))) {
+        const answer = await request.get(pathname, { maxRedirects: 0 });
+        expect(answer.status(), `${from} links to ${pathname}`).toBe(200);
+        pages.set(pathname, await answer.text());
+      }
+      expect(pages.size).toBeGreaterThan(5);
+      expect(own.filter((url) => url.hash && !pages.get(url.pathname)!.includes(`id="${url.hash.slice(1)}"`)).map(String)).toEqual([]);
+    }
+  });
+
+  test(`${path}/anything still asks a signed-out visitor to sign in`, async ({ page }) => {
+    await page.goto(`${path}/anything`);
+    await expect(page).toHaveURL(`${E2E_APP_ORIGIN}/login`);
+  });
+}
