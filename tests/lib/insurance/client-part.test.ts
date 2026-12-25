@@ -62,10 +62,22 @@ describe("what may be asked of the client on an insured visit", () => {
     S.claims = [claim("closed", 3000)]; S.visits = [{ appointment_id: "v1", coverage: "self_pay" }];
     expect(await read()).toEqual(new Map());
   });
-  it("is not limited once the claim is closed without a share, or without a claim", async () => {
-    S.claims = [claim("closed", null)];
+  it("is nothing once the claim is closed without a share, until the visit is changed to self-pay", async () => {
+    S.claims = [claim("closed", null)]; S.money = money(13000);
+    expect(await read()).toEqual(new Map([["v1", "waiting"]]));
+    S.visits = [{ appointment_id: "v1", coverage: "self_pay" }];
     expect(await read()).toEqual(new Map());
   });
+  it("is unknown when it can't be read whether a visit with a closed claim is self-pay", async () => {
+    S.claims = [claim("closed", null)]; S.fail = "insurance_visits";
+    expect(await read()).toBeNull();
+  });
+  it("is the first insurer's share when the second claim is closed without one", async () => {
+    S.claims = [claim("answered", 3000), claim("closed", null)]; S.money = money(11000);
+    S.payments = [{ appointment_id: "v1", posted_minor: 10000, credit_minor: 0, written_off_minor: 0, reversed_at: null, credit_reviewed_at: null }];
+    expect(await read()).toEqual(new Map([["v1", 2000]]));
+  });
+  it("is not limited without a claim", async () => expect(await read()).toEqual(new Map()));
   it.each(["insurance_waiting_visits", "insurance_claims", "insurance_payments", "insurance_visit_money"])("is unknown, never the whole amount, when %s cannot be read", async (fail) => {
     S.claims = [claim("answered", 3000)]; S.money = money(3000); S.fail = fail;
     expect(await read()).toBeNull();
@@ -84,6 +96,8 @@ describe("the whole share, before anything was paid", () => {
     S.claims = [claim("answered", null)];
     expect(await share()).toBe("waiting");
     S.claims = [claim("closed", null)];
+    expect(await share()).toBe("waiting");
+    S.visits = [{ appointment_id: "v1", coverage: "self_pay" }];
     expect(await share()).toBe("none");
     S.fail = "insurance_claims";
     expect(await share()).toBeNull();
@@ -98,7 +112,7 @@ describe("the most that may still be charged to the client of an insured visit",
     expect(clientLimit(0, "waiting", visit)).toBe(0);
     expect(clientLimit(null, "waiting", visit)).toBe(18999);
   });
-  it("is not set once the claim is closed without a share", () => expect(clientLimit(3000, "none", visit)).toBeNull());
+  it("is not set once the visit is the client's own", () => expect(clientLimit(3000, "none", visit)).toBeNull());
 });
 
 describe("a visit on the client's statement", () => {

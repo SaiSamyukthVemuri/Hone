@@ -52,6 +52,15 @@ export function splitVisit(claims: readonly Claim[], payments: readonly Insuranc
   };
 }
 
+export type ClaimGroup = "you" | "waiting" | "done";
+export function claimGroup(c: Pick<Claim, "status"> & { split: Pick<VisitSplit, "credit" | "unassigned"> }, selfPay: boolean): ClaimGroup {
+  if (c.split.credit > 0) return "you";
+  if (c.status === "submitted" || c.status === "pending") return "waiting";
+  if (c.status === "closed" && selfPay) return "done";
+  if (c.status === "closed" || c.status === "answered") return c.split.unassigned > 0 ? "you" : "done";
+  return "you";
+}
+
 export type ClaimLabel = "Draft" | "Missing information" | "Ready to submit" | "Submitted externally" | "Resubmitted" | "Pending" | "Rejected" | "Denied" | "Partially paid" | "Paid" | "Closed" | "Corrected";
 export type Tone = "neutral" | "success" | "warning" | "danger";
 export function claimLabel(c: Pick<Claim, "status" | "missing" | "version">, split: Pick<VisitSplit, "open">): { word: ClaimLabel; tone: Tone } {

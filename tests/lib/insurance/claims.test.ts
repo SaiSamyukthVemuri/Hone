@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { insuranceReport, visitNet } from "@/lib/insurance/report";
-import { claimLabel, splitVisit, STEPS, STEP_WORDS, type Claim, type ClaimStatus, type InsurancePayment, type VisitMoney } from "@/lib/insurance/claims";
+import { claimGroup, claimLabel, splitVisit, STEPS, STEP_WORDS, type Claim, type ClaimStatus, type InsurancePayment, type VisitMoney } from "@/lib/insurance/claims";
 import type { ClaimWithMoney } from "@/lib/insurance/claims-server";
 import { suggestedLines } from "@/lib/insurance/prepare";
 import { filterQuery, monthEndFilter } from "@/lib/insurance/range";
@@ -22,6 +22,14 @@ const claim = (x: Partial<Claim> = {}): Claim => ({
 const paid = (x: Partial<InsurancePayment> = {}): InsurancePayment => ({ id: `p${++n}`, claim_id: "c", root_id: "c", appointment_id: "v1", reference: "R1", received_on: "2027-03-01", paid_minor: 15000, posted_minor: 15000, credit_minor: 0, written_off_minor: 0, recorded_at: "", reversed_at: null, reverse_reason: null, credit_reviewed_at: null, credit_note: null, ...x });
 const money = (total: number, received: number): VisitMoney => ({ total, received, open: total - received });
 const whole = (s: ReturnType<typeof splitVisit>) => s.client + s.insurer + s.writtenOff + s.open;
+
+describe("the list a claim stands in", () => {
+  const at = (status: ClaimStatus, unassigned: number, selfPay = false, credit = 0) => claimGroup({ status, split: { unassigned, credit } }, selfPay);
+  it("a closed claim needs the owner while money has no owner, unless the visit is self-pay", () => {
+    expect([at("closed", 7000), at("closed", 0), at("closed", 7000, true), at("closed", 0, true, 500)]).toEqual(["you", "done", "done", "you"]);
+    expect([at("answered", 7000), at("answered", 0), at("submitted", 0), at("denied", 0)]).toEqual(["you", "done", "waiting", "you"]);
+  });
+});
 
 describe("who owes what for one visit", () => {
   it("A: $200 with a $30 copay, $150 from the insurer and $20 written off leaves nothing", () => {

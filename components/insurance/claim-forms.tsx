@@ -88,7 +88,7 @@ function StepForm({ claim, step, today, submitBy, share, onClose }: { claim: Cla
       if (r.ok) { if (r.claim !== claim.id) router.push(`/insurance/claims/${r.claim}`); else onClose(); }
       return r;
     }}>
-      {words.reason && <FieldLabel label={words.reason}><textarea rows={2} maxLength={500} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} className={fieldControlClass()} /></FieldLabel>}
+      {words.reason && <FieldLabel label={words.reason} hint={step === "closed" ? "Money still open stays without an owner until someone records the client's share." : undefined}><textarea rows={2} maxLength={500} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} className={fieldControlClass()} /></FieldLabel>}
       {step === "submitted" && (
         <div className="grid gap-4 sm:grid-cols-3">
           <FieldLabel label="Sent on"><input type="date" max={today} value={f.on} onChange={(e) => setF({ ...f, on: e.target.value })} className={fieldControlClass()} /></FieldLabel>

@@ -198,6 +198,16 @@ describe("way 3: the visit's own bill", () => {
   });
 });
 
+describe("a claim closed without the client's share", () => {
+  it("leaves the server's limit in place: no more than the copay, by cash or card", async () => {
+    Object.assign(S, { waiting: false, claims: [claim("closed", null)], ledger: bill({ externals: [cash(3000)] }) });
+    const pay = { appointment_id: VISIT, submission_id: FORM, amount_dollars: "1.00" };
+    expect((await prepareSplitCardPaymentAction(form({ ...pay, expected_currency: "usd" }))).ok).toBe(false);
+    expect((await recordExternalPaymentAction(form({ ...pay, method: "paid_cash" }))).ok).toBe(false);
+    expect([S.inserted, S.recorded]).toEqual([[], []]);
+  });
+});
+
 describe("a correction of a recorded payment on the bill of an insured visit", () => {
   const PAID = "44444444-4444-4444-8444-444444444444";
   const correct = (dollars: string) => correctPaymentAction(form({ appointment_id: VISIT, payment_id: PAID, submission_id: FORM, method: "paid_cash", reason: "Typed wrong", amount_dollars: dollars }));

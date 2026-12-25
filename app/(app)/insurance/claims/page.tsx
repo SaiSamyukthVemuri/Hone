@@ -7,13 +7,15 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusPill } from "@/components/ui/status-pill";
 import { formatLocalDateLabel } from "@/lib/booking/tz";
-import { claimLabel, claimName } from "@/lib/insurance/claims";
+import { claimGroup, claimLabel, claimName } from "@/lib/insurance/claims";
 import { loadClaims, loadUnclaimed, type ClaimWithMoney } from "@/lib/insurance/claims-server";
+import { clientParts } from "@/lib/insurance/client-part";
 import { moneyLabel } from "@/lib/insurance/input";
 import { loadClientNames } from "@/lib/insurance/names";
 import { ownerInsurance } from "@/lib/insurance/page";
 import { addDays } from "@/lib/insurance/status";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Claims" };
@@ -23,13 +25,6 @@ type Show = keyof typeof SHOW;
 const PREPARE_DAYS = 90;
 const KEEP_DAYS = 730;
 
-function groupOf(c: ClaimWithMoney): Exclude<Show, "all"> {
-  if (c.split.credit > 0) return "you";
-  if (c.status === "submitted" || c.status === "pending") return "waiting";
-  if (c.status === "closed") return "done";
-  if (c.status === "answered") return c.split.unassigned > 0 ? "you" : "done";
-  return "you";
-}
 function next(c: ClaimWithMoney): string {
   if (c.split.credit > 0) return "The insurer paid more than this visit owed.";
   if (c.status === "draft") return c.missing.length > 0 ? `${c.missing.length} ${c.missing.length === 1 ? "thing is" : "things are"} missing.` : "Check it, then mark it ready.";
@@ -45,6 +40,8 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
   const asked = (await searchParams).show ?? "";
   const show: Show = asked in SHOW ? (asked as Show) : "you";
   const claims = await loadClaims(studio.id, { from: addDays(today, -KEEP_DAYS), to: today });
+  const parts = await clientParts(await createClient(), studio.id, claims.filter((c) => c.status === "closed" && c.split.unassigned > 0).map((c) => c.appointment_id));
+  const groupOf = (c: ClaimWithMoney) => claimGroup(c, parts !== null && !parts.has(c.appointment_id));
   const from = addDays(today, -PREPARE_DAYS);
   const unclaimed = await loadUnclaimed(studio.id, { from, to: today });
   const shown = show === "all" ? claims : claims.filter((c) => groupOf(c) === show);
