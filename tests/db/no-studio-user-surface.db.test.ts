@@ -809,6 +809,31 @@ describe("no-studio authenticated user: what can be reached", () => {
 // refused or admitted. No other table showed a visible or writable row in the seeded local fixture. Storage is deferred to the
 // hosted catalog read. A NEW entry fails this test and must be reviewed.
 const PINNED: string[] = [
+  // 0670 insurance: every command and policy asks insurance_role(), which needs an active practitioner of the named studio, so a no-studio user gets nothing.
+  "fn public.insurance_access(p_studio_id uuid)",
+  "fn public.insurance_document_remove(p_studio_id uuid, p_id uuid, p_reason text)",
+  "fn public.insurance_document_start(p_studio_id uuid, p_id uuid, p_data jsonb)",
+  "fn public.insurance_file_allowed(p_path text, p_state text)",
+  "fn public.insurance_note_use(p_studio_id uuid, p_subject text, p_id uuid, p_action text)",
+  "fn public.insurance_offered(p_studio_id uuid)",
+  "fn public.insurance_record_check(p_studio_id uuid, p_case_id uuid, p_request_id uuid, p_data jsonb)",
+  "fn public.insurance_role(p_studio_id uuid)",
+  "fn public.insurance_save(p_studio_id uuid, p_kind text, p_id uuid, p_revision integer, p_data jsonb)",
+  "fn public.insurance_set_visit(p_studio_id uuid, p_appointment_id uuid, p_revision integer, p_data jsonb)",
+  "fn public.insurance_visit_facts(p_studio_id uuid, p_from date, p_to date, p_client_id uuid, p_appointment_id uuid)",
+  "nohelper public.insurance_authorizations insurance_authorizations_read [SELECT]",
+  "nohelper public.insurance_cases insurance_cases_read [SELECT]",
+  "nohelper public.insurance_checks insurance_checks_read [SELECT]",
+  "nohelper public.insurance_documents insurance_documents_read [SELECT]",
+  "nohelper public.insurance_history insurance_history_read [SELECT]",
+  "nohelper public.insurance_payers insurance_payers_read [SELECT]",
+  "nohelper public.insurance_practitioners insurance_practitioners_read [SELECT]",
+  "nohelper public.insurance_settings insurance_settings_read [SELECT]",
+  "nohelper public.insurance_visits insurance_visits_read [SELECT]",
+  "nohelper storage.objects insurance_documents_file_read [SELECT]",
+  "nohelper storage.objects insurance_documents_file_write [INSERT]",
+  "nonmember storage.objects insurance_documents_file_read [SELECT] qual=((bucket_id = 'insurance-documents'::text) AND insurance_file_allowed(name, 'rea",
+  "nonmember storage.objects insurance_documents_file_write [INSERT] qual=null",
   "fn graphql_public.graphql(\"operationName\" text, query text, variables jsonb, extensions jsonb)",
   "fn public.appointment_transition_allowed(p_old_status text, p_new_status text)",
   // 0519 (HON-306 staff name at the time). appointment_audit_actor_names: GATED READ, CONSTANT EMPTY ANSWER. It returns before any

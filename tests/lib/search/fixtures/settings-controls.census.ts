@@ -27,6 +27,14 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
       "Per-row link into the email editor, repeated once per message, so it has no single destination; the editor itself is advertised as Email templates. The row's inline email switches write the same columns as the Email notifications toggles, which carry the searchable entries.",
   },
   {
+    page: "/settings/insurance",
+    label: "Insurance",
+    role: "owner",
+    decision: "excluded",
+    reason:
+      "The page exists only for studios in the insurance rollout, which Global Search cannot check, so neither it nor its controls are advertised (NON_SEARCHABLE_ROUTES).",
+  },
+  {
     page: "/settings/waitlist",
     label: "Remove",
     role: "owner",

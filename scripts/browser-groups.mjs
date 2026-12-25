@@ -334,6 +334,7 @@ const PATH_TO_GROUP = [
   { group: "sessions", patterns: [/sessions?\//i, /charting/i, /electrolysis/i, /laser/i, /session[-_]?block/i, /probe/i, /observation[-_]?chip/i, /treatment[-_]?memory/i, /clinical[-_]?note/i, /appointment[-_]?prep[-_]?memory[-_]?card/i] },
   { group: "sessions", patterns: [/^lib\/machines\/(?!legacy-machine\.ts$|profile-contract\.ts$|apilus-3g\.ts$|capture-chronology\.ts$|catalogue\.ts$|charting\.ts$|display-name\.ts$|entry-policy\.ts$|machine-queries\.ts$|profile-machine-setups\.ts$|recorded-summary\.ts$|save-attempt\.ts$|selection\.ts$|slice-gate\.ts$|validate-reading\.ts$|xcell-pur\.ts$)/, /^components\/machines\//, /^app\/\(app\)\/settings\/machines\//] },
   { group: "owner_admin", patterns: [/^app\/\(app\)\/financials\/analytics\//] },
+  { group: "owner_admin", patterns: [/^app\/\(app\)\/(insurance|settings\/insurance)\//, /^(lib|components)\/insurance\//] },
   { group: "calendar", patterns: [/^app\/\(desk\)\//] },
   { group: "booking", patterns: [/^app\/\(desk\)\//] },
   { group: "calendar", patterns: [/calendar/i, /\bservices?\b/i, /disinfectant/i] },

@@ -4,6 +4,8 @@ import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell"
 import { PaymentBadge } from "@/components/payment-badge";
 import { PendingContainerLink, PendingLink } from "@/components/pending-link";
 import { cx } from "@/components/ui/control-base";
+import { StatusPill } from "@/components/ui/status-pill";
+import type { Badge } from "@/lib/insurance/server";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 import { formatTimeForStudio, localLongDate, type TimeFormat } from "@/lib/booking/tz";
@@ -45,7 +47,13 @@ async function BirthdayTodayBadge({ clientId, ids }: { clientId: string; ids: Pr
   return <span className="rounded-full bg-rose-50 px-2 py-1 font-medium text-rose-900 dark:bg-rose-950/50 dark:text-rose-200">Birthday today</span>;
 }
 
+async function InsuranceMark({ visitId, badges }: { visitId: string; badges: Promise<ReadonlyMap<string, Badge>> }) {
+  const badge = (await badges).get(visitId);
+  return badge ? <span data-testid="today-row-insurance"><StatusPill tone={badge.tone}><span className="sr-only">Insurance: </span>{badge.word}</StatusPill></span> : null;
+}
+
 export type AppointmentRowProps = {
+  insuranceBadges?: Promise<ReadonlyMap<string, Badge>>;
   appt: TodayAppointment;
   viewerId: string;
   todayBirthdayIds: Promise<Set<string>> | null;
@@ -195,6 +203,11 @@ export function AppointmentRow(row: AppointmentRowProps) {
               {todayBirthdayIds && (
                 <Suspense fallback={null}>
                   <BirthdayTodayBadge clientId={appt.client_id} ids={todayBirthdayIds} />
+                </Suspense>
+              )}
+              {row.insuranceBadges && (
+                <Suspense fallback={null}>
+                  <InsuranceMark visitId={appt.id} badges={row.insuranceBadges} />
                 </Suspense>
               )}
               <LiveTimePill />

@@ -1,3 +1,5 @@
+import { loadBadges } from "@/lib/insurance/server";
+import { InsuranceNotice } from "@/components/insurance/notice";
 import { StaffWelcome } from "@/components/onboarding/staff-welcome";
 import { Suspense } from "react";
 import { cookies } from "next/headers";
@@ -226,6 +228,7 @@ export default async function DashboardPage({
     rows => new Set(rows.filter(row => row.day === Number(todayLocal.slice(8))).map(row => row.id)),
     () => new Set<string>(),
   ) : null;
+  const insuranceBadges = loadBadges(studio.id, selectedDayLocal, selectedDayLocal);
   const attentionSourcesPromise = settleLater(
     timed("dashboard.attention-sources", () => Promise.all([
       getIntakesAwaitingReview(supabase, studio.id).catch(() => CHECK_UNAVAILABLE),
@@ -582,6 +585,8 @@ export default async function DashboardPage({
 
       <BirthdaysPlace birthdays={birthdayRows} later={birthdays} today={todayLocal} accentColor={studio.birthday_reminder_color} />
 
+      <InsuranceNotice studioId={studio.id} timezone={studio.timezone} />
+
       {practitioner.role === "practitioner" && <StaffWelcome role="practitioner" membershipId={practitioner.id} />}
 
       {onboarding && (
@@ -617,6 +622,7 @@ export default async function DashboardPage({
           appt,
           rebookHref: dashboardRebookCalendarHref(appt.id, selectedDayLocal, period),
           todayBirthdayIds,
+          insuranceBadges,
           viewerId: practitioner.id,
           nextVisit: nextVisits === null ? "unavailable" : nextVisits.get(appt.id) ?? null,
           workflow: workflowByAppointment.get(appt.id) ?? null,

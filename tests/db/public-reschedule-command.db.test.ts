@@ -1106,6 +1106,8 @@ describe("0171 — the financial census is complete", () => {
         // 0393 split payments (HON-123): a bill and its cash/transfer payments are appointment-bound money. They are met by the SAME structural
         // argument as the settlement above: ensure_visit_bill (0394) refuses anything that is not `completed`, and a payment can only be written
         // onto a live bill, so neither can exist on a `confirmed` appointment, the only status the reschedule command acts on.
+        // 0670: which insurance a visit used. Ids and a count of approved units, no amount. A moved visit takes its insurance from the client's record.
+        "insurance_visits",
         "visit_bills",
         "visit_external_payments",
       ].sort(),
