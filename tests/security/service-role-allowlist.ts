@@ -739,6 +739,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
+    path: "lib/admin/texting-reads.ts",
+    purpose: "Operator-only texting state of each studio that started: its number, carrier state and answered requests.",
+    why: "Cross-studio by design. The platform admin check runs before the service client exists. The sender rows come from a service-role-only read command without provider ids. No client, consent or message is selected, and nothing is written.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/support-reads.ts",
+    purpose: "Operator-only list of support access over all studios.",
+    why: "Cross-studio by design. The platform admin check runs before the service client exists. The support tables have no grant, so a service-role-only read command answers. It opens no part of a studio and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
     path: "lib/admin/issue-reads.ts",
     purpose: "Operator-only Operations: open and closed alerts, the history of closed groups, and the state of a receipt email.",
     why: "Cross-studio by design. Every read calls the platform admin check before the service client exists. No client, amount or card is selected, and nothing is written.",

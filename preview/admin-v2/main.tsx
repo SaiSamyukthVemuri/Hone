@@ -17,6 +17,14 @@ import { LeadsView } from "@/app/admin/leads/leads-view";
 import { findLeads, leadList, leadQuery } from "@/lib/admin/leads";
 import { AuditView } from "@/app/admin/audit/audit-view";
 import { auditQuery } from "@/lib/admin/audit-list";
+import { SupportView } from "@/app/admin/support-access/support-view";
+import { supportQuery, type SupportRow } from "@/lib/admin/support-list";
+import { TextingView } from "@/app/admin/texting-requests/texting-view";
+import { TextingRecordsView } from "@/app/admin/texting-requests/texting-records";
+import { sortRows, textingRow } from "@/lib/admin/texting-list";
+import type { TextingFacts } from "@/lib/sms/texting-overview";
+import { TermsNoticeView } from "@/app/admin/terms-notice/terms-notice-view";
+import { planTermsNotice, type EarlierNotice } from "@/lib/legal/terms-notice";
 import { currenciesOf } from "@/lib/admin/business/definitions";
 import { dayOf, readFilters, readView } from "@/lib/admin/business/period";
 import { buildSample, SAMPLE_NOW } from "@/lib/admin/business/sample";
@@ -48,6 +56,26 @@ const PAGES: Record<string, () => ReactNode> = {
     return <LeadsView query={query} leads={leads} found={findLeads(leads.lists[query.view], query)} studiosRead alerts={{ loadError: false, failedPage: 1, byDemoRequest: new Map([["1", alert]]), byWaitlist: new Map(), counts: { pending: 0, sending: 0, accepted: 1, failed: 0 }, failed: [], failedLeadNames: new Map() }} config={{ state: "ready", maskedRecipients: ["h•••@example.test"] }} retryNotice={null} sample={false} />;
   },
   "/admin/audit": () => <AuditView query={auditQuery(params)} found={{ total: 128, page: 1, names: new Map(book.studios.map((x) => [x.id, x.name])), rows: ["studio_suspended", "issue_resolved", "support_access_allowed", "invoice_tax_reviewed", "studio_offer_made", "receipt_sent_again", "studio_created", "hone_business_exported"].map((action, i) => ({ id: "00000000-0000-4000-8000-00000000000" + i, createdAt: new Date(Date.parse(book.now) - i * 5_400_000).toISOString(), actorEmail: "admin@example.test", actorUserId: null, actorRole: action === "support_access_allowed" ? "owner" : "admin", studioId: i % 4 === 1 ? null : book.studios[i]!.id, targetType: "studio", targetId: null, action, outcome: i === 5 ? "failed" : i === 4 ? "blocked" : "succeeded", source: "admin", metadata: i === 5 ? { reason: "command_failed" } : {} })) }} sample={false} />,
+  "/admin/support-access": () => {
+    const at = (h: number) => new Date(Date.parse(book.now) - h * 3_600_000).toISOString();
+    const row = (id: number, more: Partial<SupportRow>): SupportRow => ({ studioId: book.studios[id]!.id, studio: book.studios[id]!.name, id: String(id), operator: "admin@example.test", reason: "The booking page shows no free times", parts: ["schedule", "messages"], minutes: 30, state: "open", askedAt: at(3), answerBy: at(-165), answeredAt: at(0.2), answeredBy: "owner@example.test", endsAt: at(-0.3), stoppedAt: null, stoppedSide: null, stoppedBy: null, views: [{ part: "schedule", at: at(0.1) }], ...more });
+    return <SupportView query={supportQuery(params)} found={{ counts: { open: 1, waiting: 2, ended: 14, stopped: 1, not_allowed: 3 }, rows: [row(0, {}), row(1, { state: "waiting", answeredAt: null, answeredBy: null, endsAt: null, views: [] }), row(2, { state: "stopped", askedAt: at(80), answeredAt: at(79), endsAt: at(78.5), stoppedAt: at(78.8), stoppedSide: "studio", stoppedBy: "owner@example.test", views: [] })] }} sample={false} />;
+  },
+  "/admin/texting-requests": () => {
+    const at = (h: number) => new Date(Date.parse(book.now) - h * 3_600_000).toISOString();
+    const base: TextingFacts = { country: "CA", sender: null, approval: "not_filed", carrierReason: null, shared: { kind: "approved" }, route: { kind: "shared", phone: "+16045550123" }, pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: false } };
+    const own = (approval: TextingFacts["approval"], more: Partial<TextingFacts> = {}): Partial<TextingFacts> => ({ country: "US", shared: { kind: "not_requested" }, approval, sender: { status: "active", phoneNumber: "+12125550142" }, route: { kind: "none" }, ...more });
+    const facts: Partial<TextingFacts>[] = [{}, own("pending"), own("approved", { route: { kind: "own", phone: "+12125550142" } }), own("needs_changes", { carrierReason: "The website does not show the opt-in text." }), { route: { kind: "none" }, shared: { kind: "awaiting_approval", requestId: "r", requestedAt: at(5) } as TextingFacts["shared"] }];
+    const rows = sortRows(facts.map((more, i) => textingRow(book.studios[i]!.id, book.studios[i]!.name, { ...base, ...more })));
+    return <TextingView notice={null} sample={false} list={{ kind: "ok", unreadable: 0, truncated: false, requests: [{ requestId: "r", studioId: "s", studioName: book.studios[4]!.name, textName: book.studios[4]!.name, supportContact: "owner@example.test", requestedAt: at(5) }] }}
+      records={<TextingRecordsView records={{ rows, left: 0, answered: [{ id: "1", studioId: "a", studio: book.studios[0]!.name, approved: true, at: at(300), reason: null }, { id: "2", studioId: "b", studio: book.studios[6]!.name, approved: false, at: at(600), reason: "The support address did not work." }] }} />} />;
+  },
+  "/admin/terms-notice": () => {
+    const owner = (email: string) => ({ user_id: "u-" + email, email, active: true, confirmed: true, blocked: false, first_name: "Ana", display_name: "Ana", accepted_on: "2026-05-01", left_out: null });
+    const people = ["ana", "bea", "cal", "dee"].map((name, i) => ({ id: name, name: book.studios[i]!.name, arrangement: i === 3 ? "internal" : null, invited: false, owners: [owner(name + "@example.test")] }));
+    const sent = (name: string, state: EarlierNotice["state"]): EarlierNotice => ({ id: name, version: "2026-12-24", userId: "u-" + name + "@example.test", recipient: name + "@example.test", state, errorCode: null, providerId: "x" });
+    return <TermsNoticeView plan={planTermsNotice(people, [sent("ana", "delivered"), sent("bea", "bounced")], { live: false, staff: [], allowed: () => true }, "2026-12-24")} stop="off" sample={false} />;
+  },
   "/admin/users": () => <UsersView {...common} query={readUsersQuery(params)} />,
 };
 

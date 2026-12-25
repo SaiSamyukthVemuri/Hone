@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 404,
-    "last": "0634_issue_history.sql",
-    "sha256": "42e3a0288227809f5402c8f8200cd1ebc2085eb61d568cc2e9148ec8f6082535"
+    "count": 405,
+    "last": "0635_admin_support_and_texting_lists.sql",
+    "sha256": "b700a59b9f0d23d75ec43dfbce2e708d43bbc7fabcb9391aa16d126591ecde4e"
   },
   "public": {
     "tables": [
@@ -641,6 +641,7 @@
       "hone_subscription_decides",
       "hone_support_history",
       "hone_support_my_email",
+      "hone_support_overview",
       "hone_support_owner_audit",
       "hone_support_sessions_guard",
       "hone_support_state",
@@ -650,6 +651,7 @@
       "hone_tax_start_was_sent",
       "hone_taxes_announced",
       "hone_team_seat_counts",
+      "hone_texting_records",
       "import_legacy_waitlist_entry",
       "imported_treatment_memory_audit_row",
       "initialize_studio_payment_jurisdiction_from_history",

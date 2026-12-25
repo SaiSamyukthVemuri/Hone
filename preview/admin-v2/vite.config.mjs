@@ -16,6 +16,7 @@ export default defineConfig({
   resolve: { alias: [
     { find: "next/navigation", replacement: path.join(here, "next-navigation.ts") },
     { find: "next/link", replacement: path.join(here, "next-link.tsx") },
+    { find: "node:crypto", replacement: path.join(here, "node-crypto.ts") },
     { find: "@", replacement: root },
   ] },
   oxc: { jsx: { runtime: "automatic" } },

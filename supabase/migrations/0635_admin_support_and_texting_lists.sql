@@ -1,0 +1,56 @@
+-- ORDER: apply this BEFORE the application change ships
+-- 0635: two lists for Admin. It adds two read commands, no table, and changes nothing that exists.
+-- 1. hone_support_overview: support access over all studios, by group, 20 at a time. Until now Admin could only ask per studio.
+--    The same facts as hone_support_history (0606), with the studio's name. Opening a part still goes only through open_support_part.
+-- 2. hone_texting_records: each studio's newest texting number (status, country and number, as its owner sees them) and every
+--    request for the shared number with its answer. No claim, no provider id, no client and no message.
+-- Both are for the server only; the app checks the platform administrator before it calls them. Neither writes.
+-- Needs 0606 and 0576. Rollback: supabase/rollbacks/0635_admin_support_and_texting_lists.down.sql.
+-- Proved in tests/db/admin-lists-0635.db.test.ts.
+begin;
+set local lock_timeout = '5s';
+
+create function public.hone_support_overview(p_group text, p_page integer) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  answer jsonb;
+begin
+  if p_group is null or p_group not in ('open', 'waiting', 'ended', 'stopped', 'not_allowed') then
+    raise exception using errcode = '22023', message = 'not_a_group';
+  end if;
+  with known as (
+    select x.id, case public.hone_support_state(x) when 'refused' then 'not_allowed' when 'withdrawn' then 'not_allowed' when 'unanswered' then 'not_allowed'
+      else public.hone_support_state(x) end as grp from public.hone_support_sessions x
+  ), shown as (
+    select s.* from public.hone_support_sessions s join known k on k.id = s.id where k.grp = p_group
+     order by s.asked_at desc, s.id limit 20 offset 20 * (least(greatest(coalesce(p_page, 1), 1), 10000) - 1)
+  )
+  select jsonb_build_object(
+    'counts', (select coalesce(jsonb_object_agg(c.grp, c.n), '{}'::jsonb) from (select k.grp, count(*) as n from known k group by k.grp) c),
+    'rows', (select coalesce(jsonb_agg(jsonb_build_object(
+        'studio_id', s.studio_id, 'studio', t.name, 'timezone', t.timezone,
+        'id', s.id, 'operator', s.operator_email, 'reason', s.reason, 'parts', to_jsonb(s.parts), 'minutes', s.minutes,
+        'state', public.hone_support_state(s), 'asked_at', s.asked_at, 'answer_by', s.answer_by, 'answered_at', s.answered_at,
+        'answered_by', s.answered_by_email, 'ends_at', s.ends_at, 'stopped_at', s.stopped_at, 'stopped_side', s.stopped_side,
+        'stopped_by', s.stopped_by_email,
+        'views', (select coalesce(jsonb_agg(jsonb_build_object('part', w.part, 'at', w.viewed_at) order by w.viewed_at, w.id), '[]'::jsonb)
+          from public.hone_support_views w where w.session_id = s.id)) order by s.asked_at desc, s.id), '[]'::jsonb)
+      from public.hone_support_sessions s join shown on shown.id = s.id join public.studios t on t.id = s.studio_id)) into answer;
+  return answer;
+end $$;
+
+create function public.hone_texting_records() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'senders', (select coalesce(jsonb_agg(to_jsonb(r) order by r.studio_id), '[]'::jsonb) from (
+      select distinct on (s.studio_id) s.studio_id, s.status, s.country, s.phone_number
+        from public.studio_sms_senders s order by s.studio_id, s.released_at desc nulls first, s.created_at desc) r),
+    'requests', (select coalesce(jsonb_agg(to_jsonb(r) order by r.requested_at desc, r.id), '[]'::jsonb) from (
+      select q.id, q.studio_id, q.status, q.requested_at, q.decided_at, q.decline_reason from public.studio_sms_shared_number_requests q) r));
+$$;
+
+revoke all on function public.hone_support_overview(text, integer) from public, anon, authenticated, service_role;
+revoke all on function public.hone_texting_records() from public, anon, authenticated, service_role;
+grant execute on function public.hone_support_overview(text, integer) to service_role;
+grant execute on function public.hone_texting_records() to service_role;
+commit;

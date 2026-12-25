@@ -36,7 +36,7 @@ describe("the page", () => {
   it("asks who it is first, then shows the words, the version, the day, both lists and the reasons", async () => {
     const body = await page();
     expect(h.gate).toHaveBeenCalledTimes(1);
-    for (const words of ["Updates to Hone’s Terms and Privacy Policy", "December 24, 2026", "January 24, 2027", "Can get the email (2)", "count as one person", "ana@studio.ca", "demo@studio.ca", "Left out by Hone (1)", "us@studio.ca", "Internal: its agreement with Hone says internal."]) expect(body.textContent + body.innerHTML, words).toContain(words);
+    for (const words of ["Updates to Hone’s Terms and Privacy Policy", "Dec 24, 2026", "January 24, 2027", "Can get the email (2)", "count as one person", "ana@studio.ca", "demo@studio.ca", "Left out by Hone (1)", "us@studio.ca", "Internal: its agreement with Hone says internal."]) expect(body.textContent + body.innerHTML, words).toContain(words);
     expect(body.querySelector("pre")?.textContent).toContain("What this email is not.");
   });
   it("shows apart who joined on the publish day, the second address of one mailbox, and an email for another day", async () => {

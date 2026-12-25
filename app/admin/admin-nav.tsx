@@ -21,8 +21,9 @@ const GROUPS: readonly { label: string; items: readonly Item[] }[] = [
 ];
 const MORE: readonly Item[] = [
   { href: "/admin/leads", label: "Leads" },
-  { href: "/admin/texting-requests", label: "Texting requests" },
+  { href: "/admin/texting-requests", label: "Texting" },
   { href: "/admin/terms-notice", label: "Terms notice" },
+  { href: "/admin/support-access", label: "Support access" },
   { href: "/admin/audit", label: "Audit history" },
   { href: "/admin/rollouts", label: "Feature rollouts" },
 ];
@@ -32,6 +33,7 @@ const KEPT = ["period", "from", "to", "currency"];
 export function currentAdminPage(pathname: string): string {
   if (pathname.startsWith("/admin/studios/new") || /^\/admin\/studios\/[^/]+\/offer/.test(pathname)) return "/admin/onboarding";
   if (pathname.startsWith("/admin/payments") || pathname.startsWith("/admin/job-health")) return "/admin/ops-alerts";
+  if (/^\/admin\/studios\/[^/]+\/support/.test(pathname)) return "/admin/support-access";
   return PAGES.findLast((page) => pathname === page.href || pathname.startsWith(page.href + "/"))?.href ?? "/admin";
 }
 

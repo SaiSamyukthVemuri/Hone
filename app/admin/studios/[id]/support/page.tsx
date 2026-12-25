@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AdminHeader, SectionHead } from "@/components/admin/kit";
 import { SupportRecord } from "@/components/support-access/support-record";
 import { buttonClasses } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/feedback-state";
-import { PageHeader } from "@/components/ui/page-header";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
@@ -35,8 +35,9 @@ export default async function SupportPage({ params, searchParams }: { params: Pr
   return (
     <div className="flex max-w-3xl flex-col gap-8">
       <div>
-        <Link href={`/admin/studios/${id}`} className="text-sm text-fg-muted hover:text-fg">{name}</Link>
-        <PageHeader className="mt-2" title="Support access" description={`Look at parts of this studio after its owner says yes. You can only look, never change anything, and you see no client records. ${TYPED_NAMES} The owner sees what you open.`} />
+        <Link href={`/admin/studios/${id}`} className="inline-flex min-h-[44px] items-center text-sm text-fg-muted hover:text-fg">Back to {name}</Link>
+        <AdminHeader title="Support access" facts={[name, "Only after its owner says yes"]} />
+        <p className="mt-3 max-w-[65ch] text-sm text-fg-muted">You can only look, never change anything, and you see no client records. {TYPED_NAMES} The owner sees what you open.</p>
       </div>
       {history === null || (before && newest === null) ? <ErrorState title="Support access could not be read" description="Reload the page to try again." /> : (
         <>
@@ -54,8 +55,8 @@ export default async function SupportPage({ params, searchParams }: { params: Pr
             </ul>
           ) : <SupportRequestForm studioId={id} />}
           <section>
-            <h2 className="mb-3 text-lg font-semibold tracking-tight">History</h2>
-            {past.length === 0 ? <p className="text-sm text-fg-muted">{before ? "Nothing older." : "Nobody has asked before."}</p>
+            <SectionHead title="History" />
+            {past.length === 0 ? <p className="py-4 text-sm text-fg-muted">{before ? "Nothing older." : "Nobody has asked before."}</p>
               : <ul className={LIST}>{past.map((session) => <SupportRecord key={session.id} session={session} timeZone={timezone} />)}</ul>}
             {history.more ? <Link href={`/admin/studios/${id}/support?before=${encodeURIComponent(history.sessions.at(-1)!.askedAt)}`} className={buttonClasses({ className: "mt-3" })}>Show older</Link> : null}
           </section>

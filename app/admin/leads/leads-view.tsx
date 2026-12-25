@@ -69,7 +69,7 @@ function Row({ lead, view, alerts, studiosRead }: { lead: Lead; view: LeadView; 
       <th scope="row" className={cx(TD, "text-left font-normal")}>
         <span className="block break-words font-bold">{lead.name ?? lead.email}</span>
         {lead.name ? <a href={`mailto:${lead.email}`} className={cx("rounded-sm text-sm text-fg-muted hover:text-fg hover:underline", FOCUS_RING)}>{lead.email}</a> : null}
-        {view === "open" ? <form action={markDemoContactedAction} className="pt-1.5"><input type="hidden" name="id" value={lead.id} /><PendingButton busyLabel="Saving…">Mark contacted</PendingButton></form> : null}
+        {view === "open" ? <form action={markDemoContactedAction} className="whitespace-nowrap pt-1.5"><input type="hidden" name="id" value={lead.id} /><PendingButton busyLabel="Saving…">Mark contacted</PendingButton></form> : null}
       </th>
       <td className={cx(TD, "wrap-anywhere")}>{lead.practice || (lead.about ? null : <span className="text-fg-muted">Not given</span>)}{lead.about ? <span className="block text-sm text-fg-muted">{lead.about}</span> : null}</td>
       <td className={cx(TD, "text-sm")}><FormattedDateTime iso={lead.at} format="date" />{view === "open" ? <span className="block pt-1">{lead.days >= LATE_DAYS ? <Tag tone="warning">Waiting {lead.days} days</Tag> : <Tag tone="info">New</Tag>}</span> : null}</td>

@@ -94,6 +94,7 @@ function privilegedRow(table: string): Record<string, unknown> {
     name: PRIVILEGED,
     slug: PRIVILEGED,
     owner_email: `${PRIVILEGED}@studio.test`,
+    email: `${PRIVILEGED}@lead.test`,
     actor_email: `${PRIVILEGED}@platform.test`,
     target_type: PRIVILEGED,
     action: PRIVILEGED,
@@ -146,7 +147,7 @@ function privilegedClient() {
   const waiting = { state: "awaiting_approval", request_id: `${PRIVILEGED}-request`, requested_at: "2026-10-24T00:00:00Z" };
   const schedule = { status: "open", ends_at: "2099-01-01T00:00:00Z", timezone: "UTC", data: { rows: [{ starts_at: "2026-10-24T00:00:00Z", ends_at: "2026-10-24T01:00:00Z", status: "confirmed", practitioner: PRIVILEGED, service: PRIVILEGED }] } };
   const studios = [{ id: STUDIO_B, name: PRIVILEGED, arrangement: null, invited: false, owners: [] }];
-  const answers: Record<string, unknown> = { studio_sms_shared_number_state: waiting, hone_support_history: [], open_support_part: schedule, terms_notice_studios: studios };
+  const answers: Record<string, unknown> = { studio_sms_shared_number_state: waiting, hone_support_history: [], hone_support_overview: { counts: {}, rows: [] }, hone_texting_records: { senders: [], requests: [] }, open_support_part: schedule, terms_notice_studios: studios };
   return { from, rpc: (fn: string) => (h.tables.push("rpc:" + fn), Promise.resolve({ data: answers[fn] ?? null, error: null })) };
 }
 
@@ -286,6 +287,12 @@ const PAGES: PageCase[] = [
   {
     path: "/admin/terms-notice",
     load: () => import("@/app/admin/terms-notice/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/support-access",
+    load: () => import("@/app/admin/support-access/page") as never,
     props: () => ({}),
     refusal: "not-found",
   },

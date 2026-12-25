@@ -3,7 +3,7 @@ import { insertBareStudio, seedOperatorAuthUser, sql } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
 import { settled } from "./helpers/settled";
-const NAMES = ["Overview", "Studios", "Onboarding", "Subscriptions", "Revenue", "Taxes", "Operations", "Texting requests", "Terms notice", "Leads", "Feature rollouts", "Audit history", "Exit to Hone", "Sign out"] as const;
+const NAMES = ["Overview", "Studios", "Onboarding", "Subscriptions", "Revenue", "Taxes", "Operations", "Texting", "Terms notice", "Leads", "Support access", "Feature rollouts", "Audit history", "Exit to Hone", "Sign out"] as const;
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
 async function loginOperator(page: Page): Promise<void> {
