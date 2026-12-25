@@ -39,7 +39,7 @@ export async function readSplitPaymentsSwitch(studioId: string, appointmentId?: 
 async function visitTakesParts(studioId: string, appointmentId: string): Promise<SplitPaymentsSwitch> {
   const { data, error } = await createAdminClient().rpc("visit_takes_bill_payments", { p_studio_id: studioId, p_appointment_id: appointmentId });
   if (!error) return data === true ? "on" : "off";
-  const missing = error.code === "PGRST202" || error.code === "42883";
+  const missing = ["PGRST202", "42883", "42501"].includes(error.code);
   if (!missing) throw error;
   return "off";
 }

@@ -1,0 +1,10 @@
+{
+  "pr": 2478,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0671_insurance_claims.sql"
+  ],
+  "release_receipt": "01-ops/2478-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The claims, month-end and superbill pages call the commands of 0671, and an insured visit's checkout asks visit_takes_bill_payments with the server key. Studios without insurance keep their ordinary checkout either way."
+}
