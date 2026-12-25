@@ -278,6 +278,36 @@ describe("the forwarded flag actually OPENS the gate in the e2e server", () => {
   });
 });
 
+describe("the US toll-free studio is its own studio, with its number setup open", () => {
+  async function lane() {
+    vi.resetModules();
+    for (const [k, v] of Object.entries(LOCAL_GUARD_ENV)) vi.stubEnv(k, v);
+    return import("@/e2e/helpers/local-env");
+  }
+
+  it("shares its id with no studio another texting spec seeds", async () => {
+    // Specs share one database: a reused id opened the US journey on the Canadian studio twilio-egress-fake.spec.ts had seeded.
+    const { E2E_SMS_STUDIO_IDS, E2E_US_TOLL_FREE_STUDIO_ID } = await lane();
+    const ids = [...E2E_SMS_STUDIO_IDS, E2E_US_TOLL_FREE_STUDIO_ID];
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("of the studios from before, only that one may set up a number, on the fake provider, with the approval form open", async () => {
+    const { E2E_SMS_STUDIO_IDS, E2E_US_TOLL_FREE_STUDIO_ID, E2E_WEB_SERVER_ENV } = await lane();
+    vi.stubEnv("HONE_SMS_CANADIAN_OWN_NUMBERS", "");
+    vi.stubEnv("VERCEL_ENV", "");
+    for (const [k, v] of Object.entries(E2E_WEB_SERVER_ENV)) if (/^(HONE_SMS_|TWILIO_)/.test(k)) vi.stubEnv(k, v);
+    vi.doUnmock("@/lib/sms/studio-allowlist");
+    const { ownNumberSetupOpen, tollFreeFormOpen } = await import("@/lib/sms/setup-availability");
+    const { pickerProviderKind } = await import("@/lib/sms/sender-picker");
+    expect(pickerProviderKind(process.env, "us")).toBe("fake");
+    const before = (studioId: string) => ({ studioId, studioCreatedAt: "2026-12-22T23:59:59.999Z" });
+    expect(ownNumberSetupOpen(before(E2E_US_TOLL_FREE_STUDIO_ID), "toll_free", "us")).toBe(true);
+    expect(tollFreeFormOpen()).toBe(true);
+    for (const id of E2E_SMS_STUDIO_IDS) expect(ownNumberSetupOpen(before(id), "toll_free", "us"), id).toBe(false);
+  });
+});
+
 describe("the source keeps the precedent and the unconditional markers", () => {
   it("matches the precedent it was modelled on", () => {
     // HONE_PERF_TIMING is the established pattern for exactly this problem and

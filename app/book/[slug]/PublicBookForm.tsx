@@ -24,11 +24,11 @@ import {
 import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
 import { BookingMarketingConsent } from "@/components/booking/BookingMarketingConsent";
-import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
+import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, appointmentSmsConsentText, smsConsentShown, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
+import { SuccessCheck } from "@/components/ui/success-check";
 import { CLIENT_PANEL, CLIENT_PRIMARY, CLIENT_SECONDARY, DoneMark, StepBar, VisitFact, VisitFacts } from "@/components/booking/client-visit";
 import { FOCUS_RING, INTERACTIVE_CARD, UI_TRANSITION, cx } from "@/components/ui/control-base";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SuccessCheck } from "@/components/ui/success-check";
 import { REFERRAL_SOURCE_OPTIONS } from "@/lib/booking/referral-source";
 import {
   buildBookingConfirmationCopy,
@@ -55,7 +55,8 @@ type Slot = { start: string; end: string; startLabel: string };
 type Props = {
   slug: string;
   studioName: string;
-  smsStudioName?: string;
+  smsConsentText?: SmsConsentText;
+  waitlistSmsLines?: ReadonlyArray<string>;
   studioAddress: string | null;
   services: Service[];
   defaultDate: string;
@@ -135,7 +136,8 @@ function formatLocalDate(localDate: string): string {
 export function PublicBookForm({
   slug,
   studioName,
-  smsStudioName,
+  smsConsentText = appointmentSmsConsentText(studioName),
+  waitlistSmsLines,
   studioAddress,
   services,
   defaultDate,
@@ -340,7 +342,7 @@ export function PublicBookForm({
       return;
     }
     fd.set("sms_consent", smsConsent ? "true" : "false");
-    fd.set(APPOINTMENT_SMS_CONSENT_VERSION_FIELD, APPOINTMENT_SMS_CONSENT_VERSION);
+    fd.set(APPOINTMENT_SMS_CONSENT_VERSION_FIELD, smsConsentShown(smsConsentText));
     fd.set(MARKETING_CONSENT_FIELD, marketingConsent ? "true" : "false");
     fd.set("referral_source", referralSource);
     fd.set("notes", isNewClient ? combineAreasAndNotes(areasWanted, notes) : notes.trim());
@@ -588,6 +590,7 @@ export function PublicBookForm({
       <NewClientWaitlistForm
         slug={slug}
         studioName={studioName}
+        smsLines={waitlistSmsLines}
         onContinueAsExistingClient={() => setClientType("existing")}
       />
     );
@@ -870,7 +873,7 @@ export function PublicBookForm({
 
       {!verifyFirst && (
         <>
-          <AppointmentSmsConsent studioName={smsStudioName ?? studioName} checked={smsConsent} onChange={setSmsConsent} />
+          <AppointmentSmsConsent text={smsConsentText} checked={smsConsent} onChange={setSmsConsent} />
           <BookingMarketingConsent checked={marketingConsent} onChange={setMarketingConsent} />
         </>
       )}

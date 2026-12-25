@@ -26,13 +26,13 @@ export type CardStatus = "on" | "test_site" | "not_live" | "paused" | "suspended
 const NOT_SENDING: Record<Exclude<CardStatus, "on" | "test_site">, string> = {
   not_live: "Texting isn't live yet",
   paused: "Texting is paused. Contact Hone support.",
-  suspended: "Your number is suspended. Contact Hone support.",
+  suspended: "Your number can't send texts right now. Hone is looking into it.",
   unreadable: "Texting couldn't be checked. Reload to try again.",
 };
 const OWN_NUMBER: Record<OwnNumberProgress["state"], string> = {
   setting_up: "is still being set up.",
   waiting: "is waiting for approval.",
-  needs_changes: "needs changes. Contact Hone support.",
+  needs_changes: "isn't ready yet. Hone is looking into it.",
 };
 const SAVE_FAILED = "That didn't save. Try again.";
 
@@ -43,14 +43,10 @@ const learnMore = (shared: boolean) => [
   "Emails have their own settings and don't change here.",
 ];
 
-function save(key: Key, next: TextSwitches): Promise<{ ok: true } | { ok: false; error: string }> {
+function save(key: Key, on: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
   const form = new FormData();
-  if (key === WAITLIST_TEXTS.key) {
-    form.set(key, String(next[key]));
-    return setWaitlistTextsAction(form);
-  }
-  for (const text of STUDIO_TEXTS) form.set(text.key, String(next[text.key]));
-  return setStudioSmsSettingsAction(form);
+  form.set(key, String(on));
+  return key === WAITLIST_TEXTS.key ? setWaitlistTextsAction(form) : setStudioSmsSettingsAction(form);
 }
 
 export function TextingSettingsCard({ status, number, initial, ownNumber = null }: { status: CardStatus; number: TextNumber | null; initial: TextSwitches; ownNumber?: OwnNumberProgress | null }) {
@@ -69,7 +65,7 @@ export function TextingSettingsCard({ status, number, initial, ownNumber = null 
     setError(null);
     setSaved("");
     start(async () => {
-      const out = await save(key, next).catch(() => ({ ok: false as const, error: SAVE_FAILED }));
+      const out = await save(key, next[key]).catch(() => ({ ok: false as const, error: SAVE_FAILED }));
       if (out.ok) {
         setSaved(`${TOGGLES.find((t) => t.key === key)?.label} ${next[key] ? "on" : "off"}. Saved.`);
         return;
@@ -116,7 +112,7 @@ export function TextingSettingsCard({ status, number, initial, ownNumber = null 
           </li>
         ))}
       </ul>
-      <p role="status" className="sr-only">{saved}</p>
+      <p role="status" className="min-h-5 text-sm">{saved}</p>
       {error ? <p role="alert" className="text-sm text-danger-fg">{error}</p> : null}
       <LearnMore items={learnMore(number?.kind === "shared")} />
     </Card>

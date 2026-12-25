@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import type { SendSmsResult } from "./twilio";
+import type { TwilioAccount, TwilioCredentials } from "./twilio-account";
 
 export type SimulatedCarrier = "accepts" | "unreachable";
-export type SimulatedText = { to: string; from: string; body: string; messageSid: string; ledgerId: string | null };
+export type SimulatedText = { to: string; from: string; body: string; messageSid: string; ledgerId: string | null; account: TwilioAccount };
 type Simulation = { carrier: SimulatedCarrier; texts: SimulatedText[] };
 
 const active = new AsyncLocalStorage<Simulation>();
@@ -39,32 +40,38 @@ export function simulatedMessageSid(): string {
 }
 
 // Constraint: outside an explicit simulation this answers null, so every other Kappa send stays fenced.
-export function simulatedSend(params: { to: string; from: string | null; body: string; statusCallbackUrl?: string | null }): SendSmsResult | null {
+export function simulatedSend(params: { to: string; from: string | null; body: string; statusCallbackUrl?: string | null; account: TwilioAccount }): SendSmsResult | null {
   const simulation = active.getStore();
   if (!onSyntheticKappa() || !simulation || !isSyntheticSender(params.from)) return null;
   if (simulation.carrier === "unreachable") return { ok: false, error: "twilio_unreachable", retryable: true, attempt: "refused" };
   const messageSid = simulatedMessageSid();
   const ledgerId = params.statusCallbackUrl ? new URL(params.statusCallbackUrl).searchParams.get("m") : null;
-  simulation.texts.push({ to: params.to, from: params.from, body: params.body, messageSid, ledgerId });
+  simulation.texts.push({ to: params.to, from: params.from, body: params.body, messageSid, ledgerId, account: params.account });
   return { ok: true, messageSid };
 }
 
-// Security: a random key per process, never stored or shown, so only this server can sign a simulated webhook.
-const webhookKey = crypto.randomBytes(32).toString("hex");
+// Security: a random key per process and account, never stored or shown.
+const SYNTHETIC_ACCOUNTS: Record<TwilioAccount, TwilioCredentials> = {
+  ca: { accountSid: `AC${"c".repeat(32)}`, authToken: crypto.randomBytes(32).toString("hex") },
+  us: { accountSid: `AC${"5".repeat(32)}`, authToken: crypto.randomBytes(32).toString("hex") },
+};
 
-export function twilioWebhookKey(): string | undefined {
-  return onSyntheticKappa() ? webhookKey : process.env.TWILIO_AUTH_TOKEN;
+// Security: for webhook signatures only; the provider and sending code never receive these made-up credentials.
+export function syntheticWebhookAccounts(): Record<TwilioAccount, TwilioCredentials> | null {
+  return onSyntheticKappa() ? SYNTHETIC_ACCOUNTS : null;
 }
 
-export function simulatedWebhookRequest(pathAndQuery: string, form: Record<string, string>): Request {
+export function simulatedWebhookRequest(account: TwilioAccount, pathAndQuery: string, message: Record<string, string>): Request {
   if (!onSyntheticKappa()) throw new Error("Webhooks are simulated on synthetic Kappa only.");
+  const { accountSid, authToken } = SYNTHETIC_ACCOUNTS[account];
+  const form = { ...message, AccountSid: accountSid };
   const url = `${(process.env.TWILIO_WEBHOOK_BASE_URL ?? WEBHOOK_ORIGIN).replace(/\/+$/, "")}${pathAndQuery}`;
-  const payload = Object.keys(form).sort().reduce((signed, key) => signed + key + form[key], url);
+  const payload = Object.keys(form).sort().reduce((signed, key) => signed + key + form[key as keyof typeof form], url);
   return new Request(url, {
     method: "POST",
     headers: {
       "content-type": "application/x-www-form-urlencoded",
-      "x-twilio-signature": crypto.createHmac("sha1", webhookKey).update(payload).digest("base64"),
+      "x-twilio-signature": crypto.createHmac("sha1", authToken).update(payload).digest("base64"),
     },
     body: new URLSearchParams(form).toString(),
   });

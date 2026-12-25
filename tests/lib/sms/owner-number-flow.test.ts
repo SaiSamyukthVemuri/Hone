@@ -29,7 +29,7 @@ beforeEach(() => {
   verifications = new InMemoryTestVerificationStore([{ userId: OWNER, studioId: STUDIO }]);
 });
 const ctx = (provider: FakeSmsProvisioningProvider): PickerContext => ({
-  actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioName: "Willow" },
+  actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioCreatedAt: "2026-12-23T00:00:00Z", studioName: "Maple" },
   env: ENV,
   provider,
   store,
@@ -57,16 +57,16 @@ const screen = (row: Row | undefined, resolution: StudioSenderResolution = NO_SE
     country: "CA", sender: row ? { status: row.status, phoneNumber: row.phoneNumber } : null, approval: senderApproval(resolution, row?.phoneNumber ?? null, campaign), carrierReason: null,
     shared: { kind: "not_requested" }, route: routeOf(resolution), pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true },
   };
-  return { delivers: textingOverview(facts).delivers, view: textingSetupView(facts, { ownNumberOpen: true, carrierFormOpen: true, resume: null }) };
+  return { delivers: textingOverview(facts).delivers, view: textingSetupView(facts, { sharedNumberOpen: true, ownNumberOpen: true, carrierFormOpen: true, resume: null }) };
 };
 async function chooseAndProvision(script: FakeProviderScript = {}) {
   const provider = new FakeSmsProvisioningProvider(script);
   const found = await pickerSearch(ctx(provider), { country: "CA", areaCode: "416" });
   return { provider, found, select: async (phoneNumber: string) => pickerSelect(ctx(provider), { country: "CA", areaCode: "416", phoneNumber, testDestination: OWNER_PHONE, testVerificationId: await verified(), identity: IDENTITY, consent: CONSENT }) };
 }
-describe("before anything: no sender, the number choices are offered", () => {
-  it("no sender: step 1 with both choices, and nothing is sending", () => {
-    expect(screen(undefined)).toEqual({ delivers: false, view: { kind: "setup", step: 1, options: ["shared", "dedicated"] } });
+describe("before anything: no sender, only the shared number is offered in Canada", () => {
+  it("no sender: step 1 with the shared number alone, and nothing is sending", () => {
+    expect(screen(undefined)).toEqual({ delivers: false, view: { kind: "setup", step: 1, options: ["shared"] } });
   });
 });
 describe("search, choose, provision (fake provider), then the page through every approval state", () => {
@@ -80,9 +80,9 @@ describe("search, choose, provision (fake provider), then the page through every
     expect(flow.provider.calls.purchase).toBe(1);
     expect(flow.provider.calls.testSend).toBe(1);
     expect(screen(row, NO_SENDER, "pending")).toEqual({ delivers: false, view: { kind: "waiting", path: "dedicated" } });
-    const approved: StudioSenderResolution = { ok: true, source: "studio", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: chosen };
+    const approved: StudioSenderResolution = { ok: true, source: "studio", account: "us", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: chosen };
     expect(screen(row, approved, "verified")).toEqual({ delivers: true, view: { kind: "ready", texting: "on", number: { kind: "own", phone: chosen }, unfinished: null, ownNumber: null } });
-    expect(screen(row, NO_SENDER, "failed")).toMatchObject({ delivers: false, view: { kind: "changes_needed", path: "dedicated", fix: "support" } });
+    expect(screen(row, NO_SENDER, "failed")).toMatchObject({ delivers: false, view: { kind: "changes_needed", path: "dedicated", refusal: { correction: { kind: "with_hone" } } } });
     expect(screen(row, NO_SENDER, "suspended")).toEqual({ delivers: false, view: { kind: "stopped", reason: "suspended", phone: chosen } });
     expect(screen(row, { ok: false, reason: "read_failed" }, "failed")).toEqual({ delivers: false, view: { kind: "stopped", reason: "unreadable", phone: chosen } });
   });

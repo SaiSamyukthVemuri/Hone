@@ -1,5 +1,6 @@
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording } from "./appointment-sms-copy";
+import { smsConsentWording } from "./appointment-sms-copy";
+import { smsConsentTextSeen } from "./shared-number-hold";
 import { SMS_CONSENT_PURPOSES } from "./consent-ledger";
 import type { recordSmsConsent } from "./consent-ledger-store";
 import { generateSmsConsentRequestToken, SMS_CONSENT_REQUEST_TTL_DAYS, verifySmsConsentRequestToken } from "./consent-request-token";
@@ -204,23 +205,22 @@ async function resolveRequest(db: Db, token: string, now: Date): Promise<Resolve
 export async function confirmSmsConsentRequest(
   db: Db,
   token: string,
-  input: { ticked: boolean; renderedVersion: unknown },
+  input: { ticked: boolean; shown: unknown },
   now: Date,
   record: typeof recordSmsConsent,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!input.ticked) return { ok: false, error: "Tick the box to agree, or close this page to leave things as they are." };
-  if (input.renderedVersion !== APPOINTMENT_SMS_CONSENT_VERSION) {
-    return { ok: false, error: "This page is out of date. Reload it and try again." };
-  }
   const loaded = await resolveRequest(db, token, now);
   if (!loaded.ok) return { ok: false, error: "This link can't be used any more. Ask your studio to send a new one." };
+  const seen = smsConsentTextSeen(input.shown, loaded.studioDisplayName);
+  if (!seen) return { ok: false, error: "This page is out of date. Reload it and try again." };
   const r = await record(db as never, {
     studioId: loaded.studioId,
     clientId: loaded.clientId,
     agreedPhone: loaded.phone,
     purposes: SMS_CONSENT_PURPOSES,
-    wordingText: appointmentSmsConsentWording(loaded.studioDisplayName),
-    wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
+    wordingText: smsConsentWording(seen),
+    wordingVersion: seen.version,
     source: "practitioner_requested",
   });
   if (!r.ok || r.rows === 0) return { ok: false, error: "We couldn't record that. Please try again, or ask your studio for a new link." };

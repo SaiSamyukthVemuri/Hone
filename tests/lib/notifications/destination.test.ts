@@ -20,6 +20,7 @@ const TABLE: Record<PractitionerNotificationEventType, [Partial<StoredNotificati
   waitlist_withdrawal_requested: [{ dedupe_key: `waitlist-withdrawal:${X}` }, { kind: "waitlist_reply", invitationId: null, followUpId: X }],
   texting_ready: [{ href: TEXTING_HREF }, { kind: "page", href: TEXTING_HREF }],
   texting_needs_changes: [{ href: TEXTING_HREF }, { kind: "page", href: TEXTING_HREF }],
+  texting_update: [{ href: TEXTING_HREF }, { kind: "page", href: TEXTING_HREF }],
 };
 
 describe("every notification type has a destination", () => {

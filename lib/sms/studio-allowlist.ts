@@ -1,3 +1,4 @@
+import { TEXTS_WAIT_FROM } from "./new-studio-texts";
 
 export const SMS_STUDIO_ALLOWLIST_ENV = "HONE_SMS_STUDIO_ALLOWLIST";
 
@@ -33,17 +34,15 @@ export function studioMaySendSms(
   return list.ok && list.studioIds.has(studioId.trim().toLowerCase());
 }
 
-// Constraint: setting up an own number never grants the shared number; unset, empty or malformed adds nobody.
-export function studioMaySetUpOwnNumber(
-  studioId: unknown,
-  env: Record<string, string | undefined> = process.env,
-): boolean {
-  if (studioMaySendSms(studioId, env)) return true;
-  if (typeof studioId !== "string") return false;
-  const raw = env[SMS_OWN_NUMBER_STUDIOS_ENV];
-  if (raw?.trim() === "all") return true;
-  const list = parseSmsStudioAllowlist(raw);
-  return list.ok && list.studioIds.has(studioId.trim().toLowerCase());
+export type SetupStudio = { studioId: string; studioCreatedAt: string };
+
+// Constraint: the shared-number list never opens setup; unset, empty or malformed names no earlier studio.
+export function studioMaySetUpTexts(studio: SetupStudio, env: Record<string, string | undefined> = process.env): boolean {
+  // Constraint: every studio on synthetic Kappa is made up, so all of them may walk the setup.
+  if (process.env.KAPPA_OWNER_ACCEPTANCE === "true") return true;
+  if (Date.parse(studio.studioCreatedAt) >= TEXTS_WAIT_FROM) return true;
+  const named = parseSmsStudioAllowlist(env[SMS_OWN_NUMBER_STUDIOS_ENV]);
+  return named.ok && named.studioIds.has(studio.studioId.trim().toLowerCase());
 }
 
 export type SharedSenderPermission = "allowed" | "not_listed" | "malformed" | "unset";

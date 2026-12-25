@@ -3,6 +3,7 @@ import { PortalLoginForm } from "@/app/portal/login/LoginForm";
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
+import { smsWordingShown } from "@/lib/sms/shared-number-hold";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { clientSelfServicePolicyFromStudio, studioManagesAppointments, clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
@@ -82,7 +83,7 @@ export default async function PublicBookingPage({
   ).length;
 
   const publicAdmission = await getNewClientAdmissionMode(studio);
-  const smsStudioName = await resolveStudioSmsName(admin, studio);
+  const smsWording = await smsWordingShown(admin, studio.id, resolveStudioSmsName(admin, studio));
 
   const bookable = isPubliclyBookable({
     activeServicesCount: services.length,
@@ -159,7 +160,8 @@ export default async function PublicBookingPage({
             <PublicBookForm
               slug={studio.slug}
               studioName={studio.name}
-              smsStudioName={smsStudioName}
+              smsConsentText={smsWording.consent}
+              waitlistSmsLines={smsWording.waitlistLines}
               structurallyBookable={bookable}
               newClientAdmission={admissionMode}
               clientPortalEnabled={portalEnabled}

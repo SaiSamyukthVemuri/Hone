@@ -1,5 +1,8 @@
 import "server-only";
 import { outboundSmsFence } from "@/lib/sms/twilio";
+import { readStudioSmsCountry } from "@/lib/sms/studio-country";
+import { accountForCountry, twilioCredentials } from "@/lib/sms/twilio-account";
+import { createAdminClient } from "@/lib/supabase/admin-server";
 import { liveMobileVerificationArmed } from "./arming";
 import { isSupportedSmsDestination } from "@/lib/sms/phone";
 import type {
@@ -22,13 +25,21 @@ type Config = {
   serviceSid: string;
 };
 
-function readConfig(): Config | null {
+async function isCanadianStudio(studioId: string): Promise<boolean> {
+  try {
+    return accountForCountry(await readStudioSmsCountry(createAdminClient(), studioId)) === "ca";
+  } catch {
+    return false;
+  }
+}
+
+// Security: codes leave the Canadian account only, so a US studio, or an unreadable country, gets none.
+async function readConfig(studioId: string): Promise<Config | null> {
   if (!liveMobileVerificationArmed()) return null;
-  const accountSid = process.env.TWILIO_ACCOUNT_SID;
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
+  const credentials = twilioCredentials("ca");
   const serviceSid = process.env.TWILIO_VERIFY_SERVICE_SID;
-  if (!accountSid || !authToken || !serviceSid) return null;
-  return { accountSid, authToken, serviceSid };
+  if (!credentials || !serviceSid || !(await isCanadianStudio(studioId))) return null;
+  return { ...credentials, serviceSid };
 }
 
 type RawResponse = { status: number; json: unknown };
@@ -85,7 +96,7 @@ const CHECK_REJECTION_CODES = new Set<number>([60202]);
 export class TwilioVerifyProvider implements MobileVerificationProvider {
   async start(destination: VerificationDestination): Promise<VerificationStartOutcome> {
     if (!outboundSmsFence().allowed) return "unavailable";
-    const config = readConfig();
+    const config = await readConfig(destination.studioId);
     if (!config) return "unavailable";
     if (!isSupportedSmsDestination(destination.e164)) return "refused";
 
@@ -120,7 +131,7 @@ export class TwilioVerifyProvider implements MobileVerificationProvider {
     destination: VerificationDestination,
     code: string,
   ): Promise<VerificationCheckOutcome> {
-    const config = readConfig();
+    const config = await readConfig(destination.studioId);
     if (!config) return "unavailable";
 
     const form = new URLSearchParams();

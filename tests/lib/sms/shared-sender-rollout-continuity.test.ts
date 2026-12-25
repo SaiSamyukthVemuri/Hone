@@ -13,7 +13,8 @@ vi.mock("@/lib/sms/consent-ledger-store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sms/consent-ledger-store")>()),
   noteProviderOptOut: () => Promise.resolve(),
 }));
-vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
+const alerts = vi.hoisted(() => [] as { event: string }[]);
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: (a: { event: string }) => Promise.resolve(void alerts.push(a)) }));
 import { SMS_STUDIO_ALLOWLIST_ENV } from "@/lib/sms/studio-allowlist";
 import { SMS_SHARED_SENDER_COUNTRIES_ENV } from "@/lib/sms/shared-sender-countries";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
@@ -47,6 +48,7 @@ let pauseRead: Read;
 let fallbackRead: Read;
 let legacyRead: Read;
 const posts: URLSearchParams[] = [];
+const claims: string[] = [];
 
 function from(table: string) {
   let studioId = "";
@@ -71,6 +73,7 @@ const admin = {
     if (fn === "sms_legacy_stop_sender") return Promise.resolve(legacyRead);
     const permission = permissionRpc(fn, args);
     if (permission) return Promise.resolve(permission);
+    if (/claim/.test(fn)) claims.push(fn);
     if (fn === "claim_appointment_reminder_v2") return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" })], error: null });
     if (fn === "appointment_reminder_claim_is_current") return Promise.resolve({ data: true, error: null });
     if (fn === "claim_sms_send") return Promise.resolve({ data: true, error: null });
@@ -94,7 +97,8 @@ let errors: ReturnType<typeof vi.spyOn>;
 // the active Canadian studio's production shape: listed with SECOND_CA, countries unset, paid in Canada, E.164 shared From,
 // readable unpaused pause state, no fallback refusal, no legacy STOP sender.
 beforeEach(() => {
-  posts.length = 0;
+  posts.length = claims.length = alerts.length = 0;
+  client.phone = "604-555-0199";
   jurisdictions = { [ACTIVE_CA]: CA, [SECOND_CA]: CA, [US_STUDIO]: US };
   pauseRead = { data: { paused: false }, error: null };
   fallbackRead = { data: false, error: null };
@@ -208,7 +212,7 @@ describe("B. each single change that would silence the active Canadian studio (t
   });
 
   it("control: with no change the active Canadian studio is admitted, so every row above is refused by its own change", async () => {
-    expect(await resolveStudioSmsSender(admin, ACTIVE_CA)).toEqual({ ok: true, source: "shared", messagingServiceSid: null, senderE164: SHARED_FROM });
+    expect(await resolveStudioSmsSender(admin, ACTIVE_CA)).toEqual({ ok: true, source: "shared", account: "ca", messagingServiceSid: null, senderE164: SHARED_FROM });
   });
 });
 
@@ -226,5 +230,17 @@ describe("C. the US studio (a US studio) is never routed through the shared Cana
     expect(posts).toEqual([]);
     expect(await sends["24h reminder"](ACTIVE_CA)).toMatchObject({ ok: true });
     expect(postedFrom().map((p) => p.from)).toEqual([SHARED_FROM]);
+  });
+});
+
+describe("D. a client of the active Canadian studio whose phone the shared number never texts", () => {
+  it.each(Object.entries(sends))("the %s is skipped before the claim: nothing POSTed, no attempt spent, no failure alert", async (_name, send) => {
+    client.phone = "206-555-0199";
+    expect(await send(ACTIVE_CA)).toEqual({ ok: false, skipped: true, reason: "outside_sender_scope" });
+    await new Promise((done) => setTimeout(done, 0));
+    expect({ posts, claims, alerts }).toEqual({ posts: [], claims: [], alerts: [] });
+    client.phone = "604-555-0199";
+    expect(await send(ACTIVE_CA)).toMatchObject({ ok: true });
+    expect(claims).toHaveLength(1);
   });
 });

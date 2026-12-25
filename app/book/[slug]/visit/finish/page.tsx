@@ -15,6 +15,8 @@ import { Suspense } from "react";
 import { PortalNotifications } from "@/app/portal/PortalNotifications";
 import { cityFromTimeZone } from "@/lib/booking/visit-display";
 import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
+import { smsWordingShown } from "@/lib/sms/shared-number-hold";
 import { clientDisplayName, type ClientIdentityFields } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { VisitShell, StepCard } from "../VisitShell";
@@ -85,10 +87,11 @@ export default async function FinishPage({
   }
   const hold = held.hold;
   const firstBooking = client?.awaiting_first_booking === true;
-  const [quote, steps, smsFingerprint] = await Promise.all([
+  const [quote, steps, smsFingerprint, smsWording] = await Promise.all([
     getPortalBookingQuote(admin, { studioId: studio.id, clientId, serviceId: hold.serviceId, studioTimezone: studio.timezone }),
     loadPendingBookingSteps(studio.id, clientId),
     firstBooking ? firstBookingSmsFingerprint(admin, client) : Promise.resolve(null),
+    firstBooking ? smsWordingShown(admin, studio.id, resolveStudioSmsName(admin, studio)) : Promise.resolve(null),
   ]);
   if (!quote.ok) throw new Error("portal_finish_service_read_failed");
   if (!steps.ok) throw new Error("portal_finish_steps_read_failed");
@@ -145,7 +148,7 @@ export default async function FinishPage({
         policyHash={finishPolicyHash({ scoped, policy: policy || null, currentHash: policyHash, carriedHash: carriedPolicyHash })}
         clientName={signaturePlaceholder}
         dueLine={quote.dueLine}
-        firstBooking={firstBooking ? { studioName: studio.name, smsFingerprint } : null}
+        firstBooking={smsWording ? { smsText: smsWording.consent, smsFingerprint } : null}
         scopedFirstVisit={scoped}
         hiddenIntakeKeys={prefill?.hiddenKeys}
         askReferral={prefill ? prefill.askReferral : firstBooking}

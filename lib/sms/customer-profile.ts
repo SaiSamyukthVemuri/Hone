@@ -6,6 +6,7 @@ import {
   type CustomerProfileStatus,
 } from "@/lib/sms/provider/types";
 import { verifiableTollFreeNumber } from "@/lib/sms/toll-free-verification";
+import { usNotificationEmail, usPrimaryProfileSid } from "@/lib/sms/twilio-account";
 
 export type StudioCustomerProfile = { updatedAt: string; customerProfileSid: string; customerId: string; status: CustomerProfileStatus };
 
@@ -53,10 +54,9 @@ export type CustomerProfileRefusal =
   | "record_failed";
 
 type Env = Readonly<Record<string, string | undefined>>;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function businessFormConfigured(env: Env): boolean {
-  return PROFILE_SID.test(env.HONE_TWILIO_PRIMARY_PROFILE_SID?.trim() ?? "") && EMAIL.test(env.HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?.trim() ?? "");
+  return usPrimaryProfileSid(env) !== null && usNotificationEmail(env) !== null;
 }
 
 export async function startCustomerProfile(input: {
@@ -69,11 +69,13 @@ export async function startCustomerProfile(input: {
   if (input.actor.role !== "owner") return { ok: false, reason: "not_owner" };
   if (!verifiableTollFreeNumber(input.sender)) return { ok: false, reason: "no_waiting_number" };
   if (!input.provider) return { ok: false, reason: "provisioning_off" };
-  const primaryProfileSid = input.env.HONE_TWILIO_PRIMARY_PROFILE_SID?.trim() ?? "";
-  const notificationEmail = input.env.HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?.trim() ?? "";
-  if (!businessFormConfigured(input.env)) return { ok: false, reason: "not_configured" };
+  const primaryProfileSid = usPrimaryProfileSid(input.env);
+  const notificationEmail = usNotificationEmail(input.env);
+  if (!primaryProfileSid || !notificationEmail) return { ok: false, reason: "not_configured" };
   const existing = await input.store.read(input.actor.studioId);
   if (existing === "error") return { ok: false, reason: "unavailable" };
+  // Security: Hone's own primary profile is never opened, resumed or recorded as a studio's.
+  if (existing?.customerProfileSid === primaryProfileSid) return { ok: false, reason: "not_configured" };
   if (existing?.status === "approved") return { ok: false, reason: "already_approved" };
   if (existing?.status === "pending_review" || existing?.status === "in_review") return { ok: false, reason: "in_review" };
   const out = await input.provider.startCustomerProfileInquiry({
@@ -81,7 +83,7 @@ export async function startCustomerProfile(input: {
     notificationEmail,
     resumeCustomerId: existing ? existing.customerId : null,
   });
-  if (!out.ok) return { ok: false, reason: "unavailable" };
+  if (!out.ok || out.session.customerId.endsWith(`.${primaryProfileSid}`)) return { ok: false, reason: "unavailable" };
   if (!existing) {
     const written = await input.store.record(input.actor.studioId, out.session.customerId, "draft", null);
     if (written !== "recorded" && written !== "unchanged") return { ok: false, reason: "record_failed" };

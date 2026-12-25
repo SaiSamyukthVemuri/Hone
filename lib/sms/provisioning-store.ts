@@ -1,5 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { accountAgrees, checkSenderAccount } from "./sender-account";
+import type { TwilioAccount } from "./twilio-account";
 import type {
   ClaimResult,
   ClaimRow,
@@ -81,6 +83,7 @@ function firstRow(data: unknown): Record<string, unknown> | null {
 
 export function createProvisioningStore(
   admin: SupabaseClient,
+  account: TwilioAccount,
 ): ProvisioningStore {
   return {
     async claim(input): Promise<ClaimRow> {
@@ -112,7 +115,7 @@ export function createProvisioningStore(
         return refused;
       }
 
-      return {
+      const claim: ClaimRow = {
         result: result as ClaimResult,
         senderId: asNullableString(row.sender_id),
         claimKey: asNullableString(row.claim_key),
@@ -120,6 +123,14 @@ export function createProvisioningStore(
         leaseGeneration:
           typeof row.lease_generation === "number" ? row.lease_generation : null,
       };
+      if (claim.result !== "claimed") return claim;
+      const stored = await checkSenderAccount(admin, account, { studioId: input.studioId });
+      if (accountAgrees(stored)) return claim;
+      // Security: a claim not proved to be this account's ends here; only a failed read may be tried again.
+      if (claim.claimKey && claim.leaseGeneration !== null) {
+        await this.fail({ studioId: input.studioId, claimKey: claim.claimKey, leaseGeneration: claim.leaseGeneration, errorCode: stored === "unreadable" ? "provider_unavailable" : "sender_account_mismatch" });
+      }
+      return { ...refused, result: "not_claimable", senderId: claim.senderId, senderStatus: claim.senderStatus };
     },
 
     async finalize(input): Promise<FinalizeResult> {

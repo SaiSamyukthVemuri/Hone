@@ -2,16 +2,23 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import PrivacyPolicyPage from "@/app/privacy/page";
+import { SMS_TERMS_UPDATED } from "@/lib/sms/setup-consent";
 
 vi.mock("next/font/local", () => ({ default: () => ({ className: "", variable: "" }) }));
 
-it("qualifies opt-out retention and booking consent separately before describing the new records", () => {
+it("says what is kept after a STOP and with an agreement, in that order, and nothing about replies saved the old way", () => {
   const text = renderToStaticMarkup(createElement(PrivacyPolicyPage))
     .replace(/<[^>]*>/g, " ")
     .replace(/\s+/g, " ");
-  expect(text).toContain("If all matching records are permanently deleted, the block can be lost.");
-  expect(text).toContain("Before Hone saves replies separately, replying START does not restore texts in Hone.");
-  expect(text).toContain("The following opt-out rules apply only to replies saved in a separate record. Text-message opt-outs.");
-  expect(text).toContain("Your client record shows when you agreed to texts. It does not include the exact wording or version of the question.");
-  expect(text).toContain("The following description applies only when Hone saves the wording with your agreement. Text-message consent.");
+  const said = [
+    "It stays when a studio archives or deletes a client record, when a client record is erased, and when a studio closes",
+    "Section 4 says which numbers a STOP covers.",
+    "We keep this record for as long as Hone sends text messages and do not set a fixed deletion date.",
+    "Because this record is what keeps us from texting you again, we keep it even when you ask us to delete your information.",
+    `or on a consent page the studio sent you by email, on or after ${SMS_TERMS_UPDATED}, we keep a record of your agreement for that studio`,
+  ];
+  const at = said.map((sentence) => text.indexOf(sentence));
+  expect(at).not.toContain(-1);
+  expect(at).toEqual([...at].sort((a, b) => a - b));
+  expect(text).not.toMatch(/Before Hone saves|only when Hone saves|the block can be lost/);
 });

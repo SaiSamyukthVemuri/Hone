@@ -72,7 +72,8 @@ import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
 import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
 import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
-import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
+import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, smsConsentWording, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
+import { smsConsentTextSeen } from "@/lib/sms/shared-number-hold";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { MARKETING_CONSENT_FIELD, parseMarketingConsent } from "@/lib/booking/marketing-consent";
@@ -566,6 +567,7 @@ export async function bookAnotherAppointmentAction(
   let referralSource: ReferralSourceValue | null = null;
   let marketingConsent: boolean | null = null;
   let smsPhone: string | null = null;
+  let smsTextSeen: SmsConsentText | null = null;
   if (stepsRequired && resolved.ctx.firstVisit) {
     try {
       referralSource = parseReferralSource(formData.get("referral_source"));
@@ -577,12 +579,14 @@ export async function bookAnotherAppointmentAction(
       marketingConsent = parseMarketingConsent(marketing);
     }
     const smsFingerprint = formData.get("sms_phone_fingerprint");
-    // Security: consent counts only for the wording shown now; another version records nothing.
-    const smsWordingShown = formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD) === APPOINTMENT_SMS_CONSENT_VERSION;
-    if (smsFingerprint !== null && !smsWordingShown) {
+    // Security: consent counts only for a wording Hone shows; another version records nothing.
+    if (smsFingerprint !== null) {
+      smsTextSeen = smsConsentTextSeen(formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio));
+    }
+    if (smsFingerprint !== null && !smsTextSeen) {
       logRebookError("portal_rebook_sms_consent_version_mismatch", { studioId: studio.id });
     }
-    if (smsFingerprint !== null && smsWordingShown) {
+    if (smsFingerprint !== null && smsTextSeen) {
       const currentFingerprint = await firstBookingSmsFingerprint(admin, {
         phone: clientPhone,
         sms_consent_at: clientSmsConsentAt,
@@ -885,16 +889,17 @@ export async function bookAnotherAppointmentAction(
   };
 
   const firstVisitSmsConsentAt = (commandRow?.first_visit_sms_consent_at as string | null | undefined) ?? null;
-  if (smsPhone && firstVisitSmsConsentAt) {
+  if (smsPhone && smsTextSeen && firstVisitSmsConsentAt) {
     const agreedPhone = smsPhone;
+    const agreedText = smsTextSeen;
     await postCommit("portal_rebook_sms_consent_ledger_threw", undefined, async () => {
       const recorded = await recordSmsConsent(admin, {
         studioId: studio.id,
         clientId,
         agreedPhone: normalizePhoneForSms(agreedPhone) ?? "",
         purposes: SMS_CONSENT_PURPOSES,
-        wordingText: appointmentSmsConsentWording(await resolveStudioSmsName(admin, studio)),
-        wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
+        wordingText: smsConsentWording(agreedText),
+        wordingVersion: agreedText.version,
         source: "public_booking",
       });
       // Constraint: before 0409 is applied the stamped client row is the consent record, as on the booking page.

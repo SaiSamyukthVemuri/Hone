@@ -87,6 +87,7 @@ export type TollfreeVerificationReading = {
   verificationSid: string | null;
   status: string | null;
   editAllowed: boolean;
+  editExpiration: string | null;
   errorCodes: number[];
   numberOwned: boolean;
 };
@@ -100,13 +101,16 @@ export type TollfreeBusinessType = "sole_proprietor" | "business";
 
 export type TollfreeInquirySession = { inquiryId: string; sessionToken: string; registrationId: string | null };
 
+// Constraint: Twilio's 409 is an answer, not an outage: this request takes no changes now, so it is never retried.
+export type TollfreeRequestClosed = { ok: false; code: "tollfree_request_closed"; retryable: false };
+
 export interface TollfreeInquiryStarter {
   startTollfreeInquiry(input: {
     phoneNumber: string;
     notificationEmail: string;
-    businessType: TollfreeBusinessType;
+    businessType: TollfreeBusinessType | null;
     customerProfileSid?: string | null;
-  }): Promise<ProviderResult<{ session: TollfreeInquirySession }>>;
+  }): Promise<ProviderResult<{ session: TollfreeInquirySession }> | TollfreeRequestClosed>;
 }
 
 export const CUSTOMER_ID = /^[A-Za-z0-9._-]{1,160}\.customer\.BU[0-9a-fA-F]{32}$/;
@@ -208,6 +212,11 @@ export interface SmsProvisioningProvider {
 
 export function asString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+export function asInstant(value: unknown): string | null {
+  const at = Date.parse(asString(value) ?? "");
+  return Number.isNaN(at) ? null : new Date(at).toISOString();
 }
 
 export function asBoolean(value: unknown): boolean {

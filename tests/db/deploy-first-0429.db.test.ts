@@ -116,7 +116,7 @@ describe.runIf(chainHas0429)("new_app_old_schema: the picker deployed before 042
       expect(await ownerConsent(q)).toEqual({ ok: false });
       const store = createTestVerificationStore(admin);
       expect(await store.start({ studioId: S.studioId, ownerUserId: S.userId, phoneHash: "a".repeat(64), hashKeyId: "k1" })).toEqual({ result: "error" });
-      const summary = await syncCampaignBindings({ admin, provider: {} as never });
+      const summary = await syncCampaignBindings({ admin, readerFor: () => ({}) as never });
       expect(summary).toMatchObject({ read_failed: true, checked: 0, recorded: 0 });
       const phone = await activeSender(q);
       expect(await resolveHelpReplyStudio(rpcOver(q), phone)).toEqual({ studioName: await studioName(q), contact: null });

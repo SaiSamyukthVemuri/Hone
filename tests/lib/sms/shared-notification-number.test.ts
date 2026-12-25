@@ -1,3 +1,4 @@
+import { US_OPEN_ENV } from "../../fixtures/us-twilio-account";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 vi.unmock("@/lib/sms/studio-allowlist");
@@ -20,6 +21,7 @@ const CA_STUDIO_2 = "33333333-3333-4333-8333-333333333333";
 const US_STUDIO = "22222222-2222-4222-8222-222222222222";
 const SHARED_FROM = "+16045550100";
 const OWN = { messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+16045550111" };
+const OWN_US = { messaging_service_sid: OWN.messaging_service_sid, phone_number: "+18445550111" };
 const CA_PHONE = "+16045550199";
 const US_PHONE = "+12065550199";
 
@@ -55,7 +57,7 @@ const US = { data: { payment_country: "US", payment_currency: "usd" }, error: nu
 const BOTH = { [CA_STUDIO]: CA, [CA_STUDIO_2]: CA, [US_STUDIO]: US };
 const env = (extra: Record<string, string> = {}) => ({ TWILIO_FROM_NUMBER: SHARED_FROM, ...extra });
 const listed = (extra: Record<string, string> = {}) => env({ [SMS_STUDIO_ALLOWLIST_ENV]: `${CA_STUDIO},${CA_STUDIO_2}`, ...extra });
-const SHARED = { ok: true, source: "shared", messagingServiceSid: null, senderE164: SHARED_FROM };
+const SHARED = { ok: true, source: "shared", account: "ca", messagingServiceSid: null, senderE164: SHARED_FROM };
 
 beforeEach(() => {
   alerts.length = 0;
@@ -103,11 +105,11 @@ describe("the shared notification number serves only configured studios in its c
     const odd = { [CA_STUDIO]: { data: { payment_country: "CA", payment_currency: "usd" }, error: null } };
     expect(await resolveStudioSmsSender(admin({ jurisdictions: odd }).client, CA_STUDIO, listed())).toEqual({ ok: false, reason: "read_failed" });
   });
-  it("a studio's own approved sender wins over the shared number, for a US studio too, without reading the country", async () => {
-    const a = admin({ approved: [OWN], jurisdictions: BOTH });
-    const r = await resolveStudioSmsSender(a.client, US_STUDIO, env({ [SMS_STUDIO_ALLOWLIST_ENV]: CA_STUDIO }));
-    expect(r).toEqual({ ok: true, source: "studio", messagingServiceSid: OWN.messaging_service_sid, senderE164: OWN.phone_number });
-    expect(a.fromCalls).toEqual([]);
+  it("a studio's own approved sender wins over the shared number, for a US studio too, on that studio's own account", async () => {
+    const a = admin({ approved: [OWN_US], jurisdictions: BOTH });
+    const r = await resolveStudioSmsSender(a.client, US_STUDIO, env({ [SMS_STUDIO_ALLOWLIST_ENV]: CA_STUDIO, ...US_OPEN_ENV }));
+    expect(r).toEqual({ ok: true, source: "studio", account: "us", messagingServiceSid: OWN_US.messaging_service_sid, senderE164: OWN_US.phone_number });
+    expect(a.fromCalls).toEqual(["studio_payment_jurisdictions"]);
     if (r.ok) expect([...smsDestinationScope(r)].sort()).toEqual(["CA", "US"]);
   });
   it("a malformed allowlist refuses every studio and raises the alert", async () => {
@@ -158,7 +160,7 @@ describe("the shared number's countries are configuration, Canada by default", (
     expect([...smsDestinationScope(SHARED as never, bad)]).toEqual([]);
   });
   it("a malformed country list does not touch a studio's own approved sender", async () => {
-    const r = await resolveStudioSmsSender(admin({ approved: [OWN] }).client, US_STUDIO, env({ [SMS_SHARED_SENDER_COUNTRIES_ENV]: "nope" }));
+    const r = await resolveStudioSmsSender(admin({ approved: [OWN_US], jurisdictions: BOTH }).client, US_STUDIO, env({ [SMS_SHARED_SENDER_COUNTRIES_ENV]: "nope", ...US_OPEN_ENV }));
     expect(r.ok && r.source).toBe("studio");
   });
 });
@@ -195,7 +197,7 @@ describe("the shared Canadian number sends only for a Canadian studio, whatever 
     }
   });
   it("a studio's own approved number is not affected", async () => {
-    const r = await resolveStudioSmsSender(admin({ approved: [OWN], jurisdictions: { [US_STUDIO]: US } }).client, US_STUDIO, env(allListed));
+    const r = await resolveStudioSmsSender(admin({ approved: [OWN_US], jurisdictions: { [US_STUDIO]: US } }).client, US_STUDIO, env({ ...allListed, ...US_OPEN_ENV }));
     expect(r.ok && r.source).toBe("studio");
   });
 });
@@ -212,7 +214,7 @@ describe("the provider call enforces the destination scope", () => {
   });
   it("refuses a US phone from the Canada-only shared number before any provider call", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const r = await sendSmsSafely({ to: US_PHONE, body: "x", messagingServiceSid: null, from: SHARED_FROM, destinations: new Set(["CA"] as const) });
+    const r = await sendSmsSafely({ account: "ca", to: US_PHONE, body: "x", messagingServiceSid: null, from: SHARED_FROM, destinations: new Set(["CA"] as const) });
     expect(r).toEqual({ ok: false, error: "sms_destination_outside_sender_scope", retryable: false, attempt: "refused" });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -220,21 +222,21 @@ describe("the provider call enforces the destination scope", () => {
     process.env.VERCEL_ENV = "preview";
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const CA_ONLY = new Set(["CA"] as const);
-    expect((await sendSmsSafely({ to: US_PHONE, body: "x", messagingServiceSid: null, from: SHARED_FROM, destinations: CA_ONLY })).ok === false).toBe(true);
-    expect(await sendSmsSafely({ to: US_PHONE, body: "x", messagingServiceSid: null, from: SHARED_FROM, destinations: CA_ONLY })).toMatchObject({ error: "sms_destination_outside_sender_scope" });
-    expect(await sendSmsSafely({ to: CA_PHONE, body: "x", messagingServiceSid: null, from: SHARED_FROM, destinations: CA_ONLY })).toMatchObject({ error: "sms_fenced_non_production", attempt: "none" });
+    expect((await sendSmsSafely({ account: "ca", to: US_PHONE, body: "x", messagingServiceSid: null, from: SHARED_FROM, destinations: CA_ONLY })).ok === false).toBe(true);
+    expect(await sendSmsSafely({ account: "ca", to: US_PHONE, body: "x", messagingServiceSid: null, from: SHARED_FROM, destinations: CA_ONLY })).toMatchObject({ error: "sms_destination_outside_sender_scope" });
+    expect(await sendSmsSafely({ account: "ca", to: CA_PHONE, body: "x", messagingServiceSid: null, from: SHARED_FROM, destinations: CA_ONLY })).toMatchObject({ error: "sms_fenced_non_production", attempt: "none" });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
   it("a call without a destination scope is refused", async () => {
-    const r = await sendSmsSafely({ to: CA_PHONE, body: "x", messagingServiceSid: null, from: SHARED_FROM } as unknown as Parameters<typeof sendSmsSafely>[0]);
+    const r = await sendSmsSafely({ account: "ca", to: CA_PHONE, body: "x", messagingServiceSid: null, from: SHARED_FROM } as unknown as Parameters<typeof sendSmsSafely>[0]);
     expect(r).toMatchObject({ ok: false, error: "sms_destination_outside_sender_scope" });
   });
   it("sends a Canadian phone from the shared number, and a US phone from a studio's own number", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() =>
       Promise.resolve(new Response(JSON.stringify({ sid: `SM${"ab".repeat(16)}` }), { status: 201 })),
     );
-    expect((await sendSmsSafely({ to: CA_PHONE, body: "x", messagingServiceSid: null, from: SHARED_FROM, destinations: new Set(["CA"] as const) })).ok).toBe(true);
-    expect((await sendSmsSafely({ to: US_PHONE, body: "x", messagingServiceSid: OWN.messaging_service_sid, from: OWN.phone_number, destinations: new Set(["CA", "US"] as const) })).ok).toBe(true);
+    expect((await sendSmsSafely({ account: "ca", to: CA_PHONE, body: "x", messagingServiceSid: null, from: SHARED_FROM, destinations: new Set(["CA"] as const) })).ok).toBe(true);
+    expect((await sendSmsSafely({ account: "ca", to: US_PHONE, body: "x", messagingServiceSid: OWN.messaging_service_sid, from: OWN.phone_number, destinations: new Set(["CA", "US"] as const) })).ok).toBe(true);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 });

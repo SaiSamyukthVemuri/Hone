@@ -81,7 +81,7 @@ describe("authority is the database's, not this module's", () => {
     expect(page.match(/createAdminClient\(/g) ?? []).toHaveLength(1);
     expect(page).toMatch(/const admin = createAdminClient\(\)/);
     expect(page).toMatch(/readOwnSenderRecovery\(admin, smsRead, studio\.id, practitioner\.user_id\)/);
-    expect(page).toContain("showsApprovalForm(view) && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id)");
+    expect(page).toContain('view.kind === "setup" && view.step === 3 && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id)');
     expect(page.indexOf("createAdminClient()")).toBeGreaterThan(page.indexOf('practitioner.role !== "owner"'));
     expect(page).not.toMatch(/createAdminClient\(\)\s*\.(from|rpc)\(/);
   });
@@ -133,7 +133,7 @@ describe("the number picker: owner-only, one provider gate, no send of its own",
     const code = codeOnly(read(ACTIONS));
     expect(code).toMatch(/^"use server";/m);
     expect(code).toMatch(/practitioner\.role !== "owner"/);
-    expect(code).toContain("pickerProviderKind(process.env)");
+    expect(code).toContain("pickerProviderKind(process.env, account)");
     expect(code).not.toContain("resolveProvisioningProvider");
     expect(code).not.toContain("liveProvisioningArmed");
     expect(code).not.toContain("provisionStudioSmsSender");

@@ -60,10 +60,12 @@ export function NewClientWaitlistJoinedPanel({ studioName }: { studioName: strin
 export function NewClientWaitlistForm({
   slug,
   studioName,
+  smsLines,
   onContinueAsExistingClient,
 }: {
   slug: string;
   studioName: string;
+  smsLines?: ReadonlyArray<string>;
   onContinueAsExistingClient: () => void;
 }) {
   const nameId = useId();
@@ -232,7 +234,7 @@ export function NewClientWaitlistForm({
           )}
         </div>
 
-        <WaitlistSmsConsentFieldset questionId={smsQuestionId} answer={smsAnswer} onChange={setSmsAnswer} />
+        <WaitlistSmsConsentFieldset questionId={smsQuestionId} answer={smsAnswer} onChange={setSmsAnswer} lines={smsLines} />
 
         <div className="flex flex-col gap-3">
           <button

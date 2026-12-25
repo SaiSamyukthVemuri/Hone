@@ -100,7 +100,6 @@ describe("the public waitlist STOP and START wording follows the gate that decid
     expect(PUBLIC_SMS_START_LINES.join(" ")).toContain("appointment and waitlist texts alike");
     expect(PUBLIC_SMS_STOP_SCOPE).toContain("appointment and waitlist texts alike");
     expect(WAITLIST_SMS_NOTICE_LINES.join(" ")).toContain("A START to that same number turns them back on.");
-    expect(studioLinkStopLine("Glow Studio")).toContain("waitlist texts included; a START to the same number turns them back on.");
   });
 
   it("Verify stays phone-wide (owner, Option A): any past STOP means no code even after a START, and /privacy says so", async () => {

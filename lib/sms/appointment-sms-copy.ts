@@ -32,9 +32,10 @@ export const SMS_TERMS_PATH = "/sms-terms";
 
 export const WAITLIST_SMS_FREQUENCY = "usually one text when you join and one for each invitation to book";
 export const APPOINTMENT_SMS_AUDIENCE =
-  "Appointment texts go to clients who opted in on that studio's booking form; they then cover that client's appointments at that studio, including ones the studio books for them.";
+  "Appointment texts go to clients who opted in on that studio's booking form or on a consent page the studio sent them by email; they then cover that client's appointments at that studio, including ones the studio books for them.";
 export const WAITLIST_SMS_AUDIENCE =
-  "Waitlist texts are sent only to people who answered Yes on the studio's waitlist form themselves. A consent a studio records on someone's behalf is not enough on its own.";
+  "Waitlist texts are sent only to people who agreed themselves, on the studio's waitlist form or on the page a waitlist email from that studio links to. " +
+  "A consent a studio records on someone's behalf is not enough on its own.";
 
 export const WAITLIST_SMS_NOTICE_LINES: ReadonlyArray<string> = [
   `Texts come from the studio you are joining, about this waitlist only: ${WAITLIST_SMS_FREQUENCY}. Sent using Hone, the studio's booking software.`,
@@ -58,8 +59,23 @@ export const APPOINTMENT_SMS_CONSENT_DISCLOSURE: ReadonlyArray<string> = [
   "Sent using Hone, the studio's booking software.",
 ];
 
+export type SmsConsentText = { version: string; label: string; lines: ReadonlyArray<string> };
+
+export function appointmentSmsConsentText(studioName: string): SmsConsentText {
+  return { version: APPOINTMENT_SMS_CONSENT_VERSION, label: appointmentSmsConsentLabel(studioName), lines: APPOINTMENT_SMS_CONSENT_DISCLOSURE };
+}
+
+// Security: the page sends back the sentence it showed, so a studio renamed since then is not taken as seen.
+export function smsConsentShown(text: SmsConsentText): string {
+  return `${text.version} ${text.label}`;
+}
+
+export function smsConsentWording(text: SmsConsentText): string {
+  return [text.label, ...text.lines].join("\n");
+}
+
 export function appointmentSmsConsentWording(studioName: string): string {
-  return [appointmentSmsConsentLabel(studioName), ...APPOINTMENT_SMS_CONSENT_DISCLOSURE].join("\n");
+  return smsConsentWording(appointmentSmsConsentText(studioName));
 }
 
 export const FREE_TEXT_STOP_REPLY = "You won't get more texts from this number. Reply START to resubscribe.";
@@ -68,7 +84,7 @@ export function freeTextStopReply(startNumber: string | null): string {
   return startNumber ? `You won't get more texts from this number. Reply START to ${startNumber} to resubscribe.` : FREE_TEXT_STOP_REPLY;
 }
 
-export const FREE_TEXT_STOP_EMAIL_REPLY = "You won't get more texts from this number. Appointment reminders will come by email.";
+export const FREE_TEXT_STOP_EMAIL_REPLY = "You won't get more texts from this number. Appointment reminders may still come by email.";
 
 export const START_RESUMED_REPLY = "Texting is back on for appointment messages from this number.";
 
@@ -140,29 +156,28 @@ export const PUBLIC_SMS_STOP_SCOPE =
   "already queued; texts from other numbers continue. A START to the same number turns that number's texts back on. If we cannot " +
   "tell which number a STOP went to, it stops texts from every number and START cannot undo it.";
 
+export const PUBLIC_SMS_EMAIL_CONTINUES = "Email may still be used for appointment messages.";
+
 export const PUBLIC_SMS_SHARED_NUMBER_LINE =
-  "Some studios that have no approved number of their own send their texts from a shared notification number that Hone " +
-  "operates; each text from it names the studio it is from. For that number, the lines above work the same way: a STOP to it stops " +
-  "texts from it, appointment and waitlist texts alike, for every studio that uses it; a START to it turns them back on; and HELP to it is answered with " +
-  "Hone's support address.";
+  "Some Canadian studios text from a shared notification number that Hone operates. Each text from it names the studio it is from. " +
+  "It texts Canadian mobile numbers only; other clients get email, if the studio has an address for them. HELP to it is answered with Hone's support address.";
 
 export function studioLinkStopLine(studioName: string): string {
-  return (
-    `To stop texts from ${studioName}, reply STOP to any text from ${studioName}. ` +
-    "A STOP stops texts from that number only, waitlist texts included; a START to the same number turns them back on."
-  );
+  return `To stop texts from ${studioName}, reply STOP to any text from ${studioName}.`;
 }
 
-export const PUBLIC_SMS_STOP_SUMMARY =
-  `Reply STOP at any time to opt out. ${PUBLIC_SMS_STOP_SCOPE} Email may still be used for appointment messages. The other opt-out ` +
-  `words and plain requests that count as an opt-out, and START, are described at ${SMS_TERMS_PATH}.`;
+export const PUBLIC_SMS_STOP_SUMMARY = `Reply STOP at any time to opt out. ${PUBLIC_SMS_STOP_SCOPE}`;
+
+export const PUBLIC_SMS_STOP_MORE =
+  `${PUBLIC_SMS_EMAIL_CONTINUES} The other opt-out words and plain requests that count as an opt-out, and START, are described at ` +
+  `${SMS_TERMS_PATH}.`;
 
 export const PUBLIC_SMS_OPT_OUT_LINES: ReadonlyArray<string> = [
   `Reply ${PUBLIC_SMS_OPT_OUT_WORDS} to opt out. The message must be just that word; capital letters and punctuation at the end do ` +
     "not matter.",
   `These plain requests also count as an opt-out when they are the whole message, or the part before its first ` +
     `${PUBLIC_SMS_CLAUSE_BREAKS}: ${PUBLIC_SMS_PLAIN_OPT_OUTS}. Capital letters, punctuation and apostrophes do not matter.`,
-  `${PUBLIC_SMS_STOP_SCOPE} Email may still be used for appointment messages.`,
+  PUBLIC_SMS_STOP_SCOPE,
 ];
 
 export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [
@@ -173,8 +188,6 @@ export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [
 ];
 
 export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
-  "Before Hone saves replies separately, replying START does not restore texts in Hone. " +
-    "A carrier confirmation alone does not mean texts have resumed. The following rules apply only when Hone saves replies separately.",
   `Reply ${PUBLIC_SMS_START_WORDS} to the same studio number to ask for texts from it to resume. It turns back on only texts from ` +
     "that number that you had already agreed to, appointment and waitlist texts alike, except that studio's waitlist texts if you " +
     "chose email only for its waitlist. It never signs you up for anything new. " +
@@ -183,12 +196,11 @@ export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
     `waitlist texts: "${startWaitlistResumedReply("[studio]")}" Both: "${startBothResumedReply("[studio]")}" If you chose email only ` +
     `for that studio's waitlist, the reply says: "${startEmailOnlyKeptReply("[studio]")}" If nothing could be turned back on, ` +
     `it replies: "${START_STILL_BLOCKED_REPLY}" A START with no opt-out to lift gets no reply unless another opt-out still stands, ` +
-    "and if we cannot check, no reply is sent. Your carrier or Twilio may also send a standard confirmation.",
+    "and if we cannot check, no reply is sent. Your carrier or Twilio may also send a standard confirmation. That confirmation alone does " +
+    "not mean texts are back on.",
 ];
 
 export const PUBLIC_SMS_HELP_LINE =
-  `Reply ${PUBLIC_SMS_HELP_WORDS} and the studio's number replies with the studio's name, the rates, how to opt out and the contact ` +
-  `the studio confirmed for its texts (an email address or a phone number), for example: ` +
-  `"${appointmentSmsHelpReply({ studioName: "Glow Studio", contact: "hello@glow.example" })}" A studio ` +
-  `that has not confirmed a texting contact points you to Hone's support address instead: ` +
-  `"${appointmentSmsHelpReply({ studioName: "Glow Studio", contact: null })}"`;
+  `Reply ${PUBLIC_SMS_HELP_WORDS} for help. The reply says how to opt out and where to get help. From a studio's own number it may name the ` +
+  "studio and its contact. From Hone's shared number it gives Hone's support address. Our provider, Twilio, may send its own standard reply " +
+  `instead. You can always email ${APPOINTMENT_SMS_SUPPORT_EMAIL}.`;

@@ -141,7 +141,7 @@ const sentFrom = () => posts.map((p) => ({ from: p.get("From"), service: p.get("
 describe("review P1 consequence: a studio whose own number has a keyword row never falls back to the shared number (STOP is per number)", () => {
   it("own number never used (no keyword row): a listed studio keeps the shared sender while its approval is pending", async () => {
     process.env[SMS_STUDIO_ALLOWLIST_ENV] = LISTED;
-    expect(await resolveStudioSmsSender(admin, LISTED)).toMatchObject({ ok: true, source: "shared", senderE164: SHARED_FROM });
+    expect(await resolveStudioSmsSender(admin, LISTED)).toMatchObject({ ok: true, source: "shared", account: "ca", senderE164: SHARED_FROM });
   });
   it("own number has a keyword row (it sent, a STOP was carried to it or sent to it): no shared fallback in either allowlist mode, and nothing is posted", async () => {
     fallbackRead = { data: true, error: null };
@@ -167,7 +167,7 @@ describe("(a) an allowlisted studio with no sender row keeps texting from the sh
   it("the resolver answers with the shared From number and no Messaging Service", async () => {
     expect(await resolveStudioSmsSender(admin, LISTED)).toEqual({
       ok: true,
-      source: "shared",
+      source: "shared", account: "ca",
       messagingServiceSid: null,
       senderE164: SHARED_FROM,
     });
@@ -273,7 +273,7 @@ describe("(e) a Messaging Service keeps the exact shared sender throughout conse
     process.env.TWILIO_MESSAGING_SERVICE_SID = ENV_SERVICE;
   });
   it("posts the configured From alongside the service so the provider cannot select another number", async () => {
-    expect(await resolveStudioSmsSender(admin, LISTED)).toEqual({ ok: true, source: "shared", messagingServiceSid: ENV_SERVICE, senderE164: SHARED_FROM });
+    expect(await resolveStudioSmsSender(admin, LISTED)).toEqual({ ok: true, source: "shared", account: "ca", messagingServiceSid: ENV_SERVICE, senderE164: SHARED_FROM });
     expect(await reminder(LISTED)).toMatchObject({ ok: true });
     expect(await invitation(LISTED)).toMatchObject({ state: "accepted" });
     expect(sentFrom()).toEqual([

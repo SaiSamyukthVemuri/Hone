@@ -1,6 +1,8 @@
+import type { TwilioAccount } from "@/lib/sms/twilio-account";
+
 export type SimulatedTextKind = "confirmation" | "reminder_24h" | "reminder_2h";
 export type SimulatedDelivery = "delivered" | "undelivered" | "carrier_blocked";
-export type SimulatorResult = { ok: boolean; message: string; body?: string; note?: string; receipt?: string; consentPath?: string };
+export type SimulatorResult = { ok: boolean; message: string; body?: string; note?: string; receipt?: string; account?: TwilioAccount; consentPath?: string };
 
 export const SIMULATED_TEXT_LABELS: Record<SimulatedTextKind, string> = {
   confirmation: "Booking confirmation",

@@ -72,7 +72,7 @@ describe("a reload resumes a setup whose number was bought but did not finish", 
   it("the setup page reads the held attempt, and resumes it only when setup can be finished", () => {
     const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");
     expect(page).toMatch(/readOwnSenderRecovery\(admin, smsRead, studio\.id, practitioner\.user_id\)/);
-    expect(page).toContain("const resumable = recovery !== null && ownNumberSetupOpen(studio.id, pathForNumber(recovery.attempt.phoneNumber));");
+    expect(page).toContain("const resumable = recovery !== null && ownNumberSetupOpen(setupStudio, pathForNumber(recovery.attempt.phoneNumber), account);");
     expect(page).toContain("resume: resumable ? recovery.attempt : null,");
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hashPhoneUnderKey, ledgerPhoneArgs } from "@/lib/sms/phone-hash";
 import { contractGate, planBackfill, verifyBackfill, type HashedLedgerRow } from "@/lib/sms/phone-hash-backfill";
 import { SMS_HASH_TEST_ENV, SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
-const ENV = SMS_HASH_TEST_ENV;
+const ENV: Record<string, string> = SMS_HASH_TEST_ENV;
 const ROTATED = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: SMS_HASH_TEST_KEY_1, k2: SMS_HASH_TEST_KEY_2 }), SMS_PHONE_HASH_ACTIVE_KEY: "k2" };
 const P1 = "+16475551234";
 const P2 = "+16045550100";

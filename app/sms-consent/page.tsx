@@ -11,17 +11,30 @@ import {
   WAITLIST_SMS_AUDIENCE,
   APPOINTMENT_SMS_CONSENT_VERSION,
   APPOINTMENT_SMS_CONSENT_VERSION_V1,
-  PUBLIC_SMS_HELP_LINE,
+  PUBLIC_SMS_EMAIL_CONTINUES,
+  APPOINTMENT_SMS_HELP_REPLY,
   APPOINTMENT_SMS_CONSENT_VERSION_V2,
+  appointmentSmsHelpReply,
+  appointmentSmsConsentText,
   APPOINTMENT_SMS_PROGRAM_NAME,
   APPOINTMENT_SMS_SUPPORT_EMAIL,
   PUBLIC_SMS_OPT_OUT_LINES,
   PUBLIC_SMS_OPT_OUT_REPLY_LINES,
   PUBLIC_SMS_OPT_OUT_WORDS,
+  PUBLIC_SMS_SHARED_NUMBER_LINE,
   PUBLIC_SMS_START_LINES,
   PUBLIC_SMS_START_WORDS,
   PUBLIC_SMS_STOP_SCOPE,
 } from "@/lib/sms/appointment-sms-copy";
+import { SMS_TERMS_UPDATED } from "@/lib/sms/setup-consent";
+import {
+  HELD_WAITLIST_SMS_NOTICE_LINES,
+  heldConsentText,
+  sharedNumberStartException,
+  sharedNumberStopException,
+  sharedNumberVersionNote,
+  sharedNumberWordingNote,
+} from "@/lib/sms/shared-number-hold";
 import {
   build24hReminderSms,
   build2hReminderSms,
@@ -94,8 +107,8 @@ export default function SmsConsentPage() {
   return (
     <PolicyLayout
       title="Studio appointment text messages sent using Hone: how people opt in"
-      effectiveDate={`From the release of ${APPOINTMENT_SMS_CONSENT_VERSION}`}
-      lastUpdated="December 12, 2026"
+      effectiveDate={SMS_TERMS_UPDATED}
+      lastUpdated={SMS_TERMS_UPDATED}
     >
       <P>
         Hone is software, operated by Hone Care, Inc., a Delaware corporation, that studios use to manage appointments. When a client books online with a studio, they can choose to receive
@@ -106,9 +119,9 @@ export default function SmsConsentPage() {
       <H2 id="program">The program</H2>
       <UL>
         <li>
-          <strong>Name:</strong> {APPOINTMENT_SMS_PROGRAM_NAME}. Each studio is the sender of its own texts: they leave from that
-          studio&rsquo;s own approved number, or from Hone&rsquo;s shared notification number for a studio without one, and name the
-          studio, using Hone, the studio&rsquo;s booking software.
+          <strong>Name:</strong> {APPOINTMENT_SMS_PROGRAM_NAME}. Each studio is the sender of its own texts and is named in each
+          one. They leave from that studio&rsquo;s own approved number, or from Hone&rsquo;s shared notification number for a Canadian studio
+          Hone has approved for it. Studios send them using Hone, their booking software.
         </li>
         <li>
           <strong>Purpose:</strong> appointment confirmations and reminders, and waitlist updates from a studio. No marketing or promotional texts.
@@ -124,8 +137,8 @@ export default function SmsConsentPage() {
           <strong>Rates:</strong> message and data rates may apply.
         </li>
         <li>
-          <strong>Help and opt-out:</strong> reply HELP for help, or STOP to opt out. {PUBLIC_SMS_STOP_SCOPE} Reply START to a studio&rsquo;s
-          number to ask for the texts you agreed to from it, appointment and waitlist, to resume.
+          <strong>Help and opt-out:</strong> reply HELP for help, or STOP to opt out. {PUBLIC_SMS_STOP_SCOPE}{" "}
+          {sharedNumberStopException()}
         </li>
         <li>
           <strong>Studio-specific consent:</strong> saying Yes on one studio&rsquo;s waitlist covers that studio&rsquo;s waitlist only; it does
@@ -146,25 +159,36 @@ export default function SmsConsentPage() {
         they enter. It is never pre-ticked, it is not required, and the client can book without it. This is the real form component, shown
         here read-only with a made-up studio name.
       </P>
+      <P>A studio with its own approved number:</P>
       <div
         role="img"
         aria-label="The appointment text-message opt-in box exactly as shown on the booking form, unticked"
         className="rounded-md border p-4"
         style={{ borderColor: "var(--color-hairline-strong)" }}
       >
-        <AppointmentSmsConsent studioName={SYNTHETIC_STUDIO} checked={false} preview />
+        <AppointmentSmsConsent text={appointmentSmsConsentText(SYNTHETIC_STUDIO)} checked={false} preview />
+      </div>
+      <P>{sharedNumberWordingNote()}</P>
+      <div
+        role="img"
+        aria-label="The appointment text-message opt-in box for a studio on Hone's shared number, unticked"
+        className="rounded-md border p-4"
+        style={{ borderColor: "var(--color-hairline-strong)" }}
+      >
+        <AppointmentSmsConsent text={heldConsentText(SYNTHETIC_STUDIO)} checked={false} preview />
       </div>
       <P>
-        Consent wording version: <strong>{APPOINTMENT_SMS_CONSENT_VERSION}</strong>. It applies to consents given from that release onward.
+        Consent wording version: <strong>{APPOINTMENT_SMS_CONSENT_VERSION}</strong> for a studio&rsquo;s own number.{" "}
+        {sharedNumberVersionNote()} Each applies to consents given under it.
       </P>
 
       <H3 id="earlier-wording">Wording shown before this version</H3>
       <P>
-        Consent given before this version was given under <strong>{APPOINTMENT_SMS_CONSENT_VERSION_V1}</strong>, which read: &ldquo;
-        {APPOINTMENT_SMS_CONSENT_V1.label}&rdquo; with the note &ldquo;{APPOINTMENT_SMS_CONSENT_V1.helper}&rdquo; That earlier consent is
-        not widened by the newer wording. Consent given under <strong>{APPOINTMENT_SMS_CONSENT_VERSION_V2}</strong> read &ldquo;Text me
-        appointment confirmations and reminders from Hone on behalf of [studio].&rdquo; It is kept exactly as given and stays valid for
-        the appointment texts it named.
+        Earlier consent was given under <strong>{APPOINTMENT_SMS_CONSENT_VERSION_V1}</strong>, which read: &ldquo;
+        {APPOINTMENT_SMS_CONSENT_V1.label}&rdquo; with the note &ldquo;{APPOINTMENT_SMS_CONSENT_V1.helper}&rdquo;, or under{" "}
+        <strong>{APPOINTMENT_SMS_CONSENT_VERSION_V2}</strong>, which read &ldquo;Text me appointment confirmations and reminders from Hone on
+        behalf of [studio].&rdquo; Each is kept exactly as given, stays valid for the appointment texts it named, and is not widened by the
+        newer wording.
       </P>
 
       <H2 id="waitlist-opt-in">Where and how a person opts in: waitlist texts</H2>
@@ -181,6 +205,15 @@ export default function SmsConsentPage() {
       >
         <WaitlistSmsConsentFieldset questionId="sms-consent-preview-question" answer={null} preview />
       </div>
+      <P>{sharedNumberWordingNote()}</P>
+      <div
+        role="img"
+        aria-label="The waitlist text-message question for a studio on Hone's shared number, with no answer selected"
+        className="rounded-md border p-4"
+        style={{ borderColor: "var(--color-hairline-strong)" }}
+      >
+        <WaitlistSmsConsentFieldset questionId="sms-consent-preview-shared" answer={null} lines={HELD_WAITLIST_SMS_NOTICE_LINES} preview />
+      </div>
       <P>
         The consent text that is stored with a Yes is <strong>{SMS_JOIN_CONSENT_TEXT_VERSION}</strong>: the question above. The notice under the
         question (sender, frequency, rates, HELP and STOP, and the links) sits next to that stored text; it does not change it. Earlier waitlist
@@ -191,8 +224,8 @@ export default function SmsConsentPage() {
       <P>
         A person can also tell a studio, outside Hone, that they agree to waitlist texts, and a studio owner can note that on the person&rsquo;s
         waitlist entry. Such a note is <strong>not</strong> a basis for texts: it carries no record of the wording the person agreed to, so Hone
-        does not text on it. Hone texts a waitlist entry only after the person answers Yes on the studio&rsquo;s waitlist form themselves;
-        until then, the waitlist reaches them by email.
+        does not text on it. Hone texts a waitlist entry only after the person agrees themselves, on the studio&rsquo;s waitlist form
+        or on the page a waitlist email links to; until then, the waitlist reaches them by email.
       </P>
 
       <H2 id="screenshots">Screenshots of the real screens</H2>
@@ -236,7 +269,12 @@ export default function SmsConsentPage() {
       <H3 id="reply-help">A person replies HELP (or INFO)</H3>
       <P>
         <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
-          {PUBLIC_SMS_HELP_LINE}
+          From a studio&rsquo;s own number, for example: {appointmentSmsHelpReply({ studioName: "Glow Studio", contact: "hello@glow.example" })}
+        </span>
+      </P>
+      <P>
+        <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
+          From Hone&rsquo;s shared number: {APPOINTMENT_SMS_HELP_REPLY}
         </span>
       </P>
       <P>
@@ -244,11 +282,11 @@ export default function SmsConsentPage() {
         where HELP reaches Hone.
       </P>
       <H3 id="reply-stop">A person replies {PUBLIC_SMS_OPT_OUT_WORDS}, or a plain request to stop</H3>
-      {[...PUBLIC_SMS_OPT_OUT_LINES, ...PUBLIC_SMS_OPT_OUT_REPLY_LINES].map((line) => (
+      {[...PUBLIC_SMS_OPT_OUT_LINES, sharedNumberStopException(), PUBLIC_SMS_EMAIL_CONTINUES, ...PUBLIC_SMS_OPT_OUT_REPLY_LINES].map((line) => (
         <P key={line}>{line}</P>
       ))}
       <H3 id="reply-start">A person replies {PUBLIC_SMS_START_WORDS}</H3>
-      {PUBLIC_SMS_START_LINES.map((line) => (
+      {[...PUBLIC_SMS_START_LINES, `${PUBLIC_SMS_SHARED_NUMBER_LINE} ${sharedNumberStartException()}`].map((line) => (
         <P key={line}>{line}</P>
       ))}
       <P>

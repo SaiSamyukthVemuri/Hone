@@ -21,7 +21,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 const saved: Record<string, string | undefined> = {};
 const ENV_KEYS = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID", "HONE_SMS_STUDIO_ALLOWLIST"];
 const ctx = (): PickerContext => ({
-  actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioName: "Willow" },
+  actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioCreatedAt: "2026-12-23T00:00:00Z", studioName: "Maple" },
   env: PICKER_ENV,
   provider,
   store,

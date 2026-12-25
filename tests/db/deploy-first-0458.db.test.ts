@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { US_OPEN_ENV } from "../fixtures/us-twilio-account";
+const studioCountry = vi.hoisted(() => ({ now: "US" as "CA" | "US" }));
+vi.mock("@/lib/sms/studio-country", () => ({ readStudioSmsCountry: async () => studioCountry.now }));
 import { checkAppointmentSmsPermission, recordSmsConsent } from "@/lib/sms/consent-ledger-store";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { adminQuery, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
@@ -75,8 +78,11 @@ const verify = (q: UserQuery, sender: { id: string; phone: string }, status: str
      on conflict (sender_id, phone_number, kind) do update set status = excluded.status`,
     [S.studioId, sender.id, sender.phone, status],
   );
-const resolve = (q: UserQuery, allowlist: string | undefined) =>
-  resolveStudioSmsSender(rpcOver(q) as never, S.studioId, { TWILIO_FROM_NUMBER: SHARED, ...(allowlist ? { HONE_SMS_STUDIO_ALLOWLIST: allowlist } : {}) });
+// The shared number is asked for as a listed Canadian studio, the toll-free one as a US studio with the US account open.
+const resolve = (q: UserQuery, allowlist: string | undefined) => {
+  studioCountry.now = allowlist ? "CA" : "US";
+  return resolveStudioSmsSender(rpcOver(q) as never, S.studioId, { TWILIO_FROM_NUMBER: SHARED, ...US_OPEN_ENV, ...(allowlist ? { HONE_SMS_STUDIO_ALLOWLIST: allowlist } : {}) });
+};
 const approvedRows = (q: UserQuery) =>
   rpcOver(q)
     .rpc("resolve_approved_studio_sms_sender", { p_studio_id: S.studioId })
@@ -109,7 +115,7 @@ describe.runIf(chainHas0458)("old_app_new_schema: #2012's app (and main) on a ch
       expect((await approvedRows(q)).data).toEqual([]);
       await verify(q, tf, "approved");
       expect((await approvedRows(q)).data).toEqual([{ messaging_service_sid: tf.service, phone_number: tf.phone }]);
-      expect(await resolve(q, undefined)).toEqual({ ok: true, source: "studio", messagingServiceSid: tf.service, senderE164: tf.phone });
+      expect(await resolve(q, undefined)).toEqual({ ok: true, source: "studio", account: "us", messagingServiceSid: tf.service, senderE164: tf.phone });
     });
   });
   it("#2012's sweep write of a rejection with no reason (0217's shape) is still recorded", async () => {
@@ -132,7 +138,7 @@ describe.runIf(chainHas0458)("new_app_old_schema: this branch deployed before 04
       const tf = await tollFreeSender(q);
       await verify(q, tf, "approved");
       expect((await approvedRows(q)).data).toEqual([]);
-      expect(await resolve(q, S.studioId)).toEqual({ ok: true, source: "shared", messagingServiceSid: null, senderE164: SHARED });
+      expect(await resolve(q, S.studioId)).toEqual({ ok: true, source: "shared", account: "ca", messagingServiceSid: null, senderE164: SHARED });
     });
   });
   it("the sweep's rejection-with-reason write is refused by 0217's writer (invalid_input, which the sweep counts as refused) and changes nothing", async () => {
@@ -172,7 +178,7 @@ describe.runIf(chainHas0458)("app_rollback_after_apply: #2012's app back over th
       await listSharedNumber(q);
       const tf = await tollFreeSender(q);
       await verify(q, tf, "approved");
-      expect(await resolve(q, undefined)).toMatchObject({ ok: true, source: "studio", senderE164: tf.phone });
+      expect(await resolve(q, undefined)).toMatchObject({ ok: true, source: "studio", account: "us", senderE164: tf.phone });
       const c = await booked(q);
       expect(await verdict(q, c, tf.phone, null)).toEqual({ ok: true });
       await stopOn(q, tf.phone, c.e164);
@@ -191,7 +197,7 @@ describe.runIf(chainHas0458)("consent and stop_suppression: with and without 045
         else await listSharedNumber(q);
         const tf = await tollFreeSender(q);
         await verify(q, tf, "approved");
-        const r = await resolve(q, S.studioId);
+        const r = await resolve(q, applied ? undefined : S.studioId);
         expect(r.ok).toBe(true);
         const from = r.ok ? (r.senderE164 as string) : "";
         expect(from).toBe(applied ? tf.phone : SHARED);

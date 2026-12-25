@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.stubEnv("TWILIO_ACCOUNT_SID", "AC-test");
   vi.stubEnv("TWILIO_AUTH_TOKEN", "token-test");
   m.sender.mockResolvedValue({ ok: true, sender: { status: "active", phone_number: NUMBER } });
-  m.resolve.mockResolvedValue({ ok: true, source: "studio", senderE164: NUMBER, messagingServiceSid: "MG-test" });
+  m.resolve.mockResolvedValue({ ok: true, source: "studio", account: "ca", senderE164: NUMBER, messagingServiceSid: "MG-test" });
   m.pause.mockResolvedValue("not_paused");
   m.country.mockResolvedValue("CA");
   m.reading.mockResolvedValue({ approval: "approved", texting: "none", reason: null });
@@ -81,10 +81,10 @@ describe("readTextingFacts", () => {
   });
   it("the carrier's reason for a refusal reaches the owner", async () => {
     m.resolve.mockResolvedValue({ ok: false, reason: "no_active_sender" });
-    m.reading.mockResolvedValue({ approval: "rejected", texting: "none", reason: "Carrier code 30499" });
+    m.reading.mockResolvedValue({ approval: "rejected", texting: "none", reason: "Carrier codes: 30499" });
     const facts = await read();
-    expect(facts.carrierReason).toBe("Carrier code 30499");
-    expect(textingSetupView(facts, { ownNumberOpen: true, carrierFormOpen: true, resume: null })).toMatchObject({ kind: "changes_needed", reason: expect.stringContaining("30499") });
+    expect(facts.carrierReason).toBe("Carrier codes: 30499");
+    expect(textingSetupView(facts, { sharedNumberOpen: true, ownNumberOpen: true, carrierFormOpen: true, resume: null })).toMatchObject({ kind: "changes_needed", refusal: { summary: { codes: [30499], unexplained: false } } });
   });
   it("a read that throws is reported as not checked", async () => {
     m.pause.mockRejectedValue(new Error("down"));

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CampaignStatusReader } from "@/lib/sms/provider/types";
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
+vi.mock("@/lib/sms/studio-country", () => ({ readStudioSmsCountry: async () => "US" }));
 const sync = await import("@/lib/sms/campaign-binding-sync");
 const types = await import("@/lib/sms/provider/types");
 const read = (f: string) => readFileSync(path.join(process.cwd(), f), "utf8");
@@ -60,10 +61,10 @@ describe("the campaign sweep's worst case fits the cron's maxDuration", () => {
       },
       async readTollfreeVerification() {
         now += 2 * types.PROVIDER_REQUEST_TIMEOUT_MS;
-        return { ok: true, verification: { verificationSid: null, status: "IN_REVIEW", editAllowed: false, errorCodes: [], numberOwned: true } };
+        return { ok: true, verification: { verificationSid: null, status: "IN_REVIEW", editAllowed: false, editExpiration: null, errorCodes: [], numberOwned: true } };
       },
     };
-    const out = await sync.syncCampaignBindings({ admin, provider, now: () => now });
+    const out = await sync.syncCampaignBindings({ admin, readerFor: () => provider, now: () => now });
     expect(out.checked).toBe(2);
     expect(now + sync.SWEEP_DATABASE_RESERVE_MS).toBeLessThanOrEqual(sync.SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000);
   });
@@ -108,7 +109,7 @@ describe("review P2: a toll-free number still holding an A2P binding needs three
       async readTollfreeVerification() {
         reads.push("toll-free");
         now += 2 * types.PROVIDER_REQUEST_TIMEOUT_MS;
-        return { ok: true, verification: { verificationSid: null, status: "IN_REVIEW", editAllowed: false, errorCodes: [], numberOwned: true } };
+        return { ok: true, verification: { verificationSid: null, status: "IN_REVIEW", editAllowed: false, editExpiration: null, errorCodes: [], numberOwned: true } };
       },
     };
     return { admin, provider, reads, now: () => now };
@@ -116,25 +117,25 @@ describe("review P2: a toll-free number still holding an A2P binding needs three
 
   it("claimed 1 ms before the cut-off with every request timing out, it still finishes inside maxDuration with the reserve to spare", async () => {
     const m = model((budget) => budget - 1);
-    const out = await sync.syncCampaignBindings({ admin: m.admin, provider: m.provider, now: m.now });
+    const out = await sync.syncCampaignBindings({ admin: m.admin, readerFor: () => m.provider, now: m.now });
     expect(out.checked).toBe(2);
     expect(m.now() + sync.SWEEP_DATABASE_RESERVE_MS).toBeLessThanOrEqual(sync.SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000);
     expect(m.reads).toEqual([`campaign:${mg("a")}`, `campaign:${mg("b")}`, "toll-free"]);
     expect(out.deferred).toBe(0);
   });
 
-  it("a six-second local read leaves the next binding unclaimed for the next sweep", async () => {
-    const m = model(() => 6_000);
-    const first = await sync.syncCampaignBindings({ admin: m.admin, provider: m.provider, now: m.now });
+  it("a local read that uses up the budget leaves the next binding unclaimed for the next sweep", async () => {
+    const m = model((budget) => budget);
+    const first = await sync.syncCampaignBindings({ admin: m.admin, readerFor: () => m.provider, now: m.now });
     expect(first).toMatchObject({ checked: 1, stopped_early: true, deferred: 0 });
-    const second = await sync.syncCampaignBindings({ admin: m.admin, provider: m.provider, now: m.now });
+    const second = await sync.syncCampaignBindings({ admin: m.admin, readerFor: () => m.provider, now: m.now });
     expect(second).toMatchObject({ checked: 1, deferred: 0 });
     expect(m.reads).toEqual([`campaign:${mg("a")}`, `campaign:${mg("b")}`, "toll-free"]);
   });
 
   it("control: claimed at the start of the run, the old binding is refreshed as well", async () => {
     const m = model(() => 0);
-    const out = await sync.syncCampaignBindings({ admin: m.admin, provider: m.provider, now: m.now });
+    const out = await sync.syncCampaignBindings({ admin: m.admin, readerFor: () => m.provider, now: m.now });
     expect(m.reads).toEqual([`campaign:${mg("a")}`, `campaign:${mg("b")}`, "toll-free"]);
     expect(out.deferred).toBe(0);
     expect(m.now() + sync.SWEEP_DATABASE_RESERVE_MS).toBeLessThanOrEqual(sync.SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000);

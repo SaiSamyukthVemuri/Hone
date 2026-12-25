@@ -38,21 +38,31 @@ describe("every sendSmsSafely caller sends only from the sender the resolver app
     for (const f of ["lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
       const src = read(f);
       const resolve = src.indexOf("await resolveStudioSmsSender(args.admin, args.studio.id)");
+      const retry = src.indexOf("await sendWithOneRetry({");
       expect(resolve, f).toBeGreaterThan(-1);
-      expect(resolve, f).toBeLessThan(src.indexOf("await sendSmsSafely("));
+      expect(resolve, f).toBeLessThan(retry);
+      // One provider call per file, and only inside the helper that reads the studio's permission again before a second try.
+      const calls = [...src.matchAll(/\bsendSmsSafely\(/g)].map((m) => m.index ?? 0);
+      expect(calls, f).toHaveLength(1);
+      expect(calls[0], f).toBeGreaterThan(retry);
+      expect(calls[0], f).toBeLessThan(src.indexOf("\n  });", retry));
     }
   });
   it("the allowlist and the shared From number are read only by the resolver's fallback, never by a send path", () => {
     const readers = (pattern: RegExp) =>
       [...walk("app"), ...walk("lib"), ...walk("components")].filter((f) => pattern.test(read(f))).sort();
-    expect(readers(/\bcurrentSmsSender\s*\(/)).toEqual([path.join("lib", "sms", "consent-ledger.ts"), path.join("lib", "sms", "studio-sender.ts")]);
-    expect(readers(/TWILIO_FROM_NUMBER/)).toEqual([path.join("lib", "sms", "consent-ledger.ts"), path.join("lib", "sms", "studio-sender.ts")]);
+    // The hold reads which number is the shared one, to record a STOP for it and to choose the consent words. It chooses no sender.
+    expect(readers(/\bcurrentSmsSender\s*\(/)).toEqual([path.join("lib", "sms", "consent-ledger.ts"), path.join("lib", "sms", "shared-number-hold.ts"), path.join("lib", "sms", "studio-sender.ts")]);
+    expect(read("lib/sms/shared-number-hold.ts")).not.toMatch(/sendSmsSafely|resolveStudioSmsSender|SMS_STUDIO_ALLOWLIST/);
+    // The account module reads it only to know that the shared number is always the Canadian account's.
+    expect(readers(/TWILIO_FROM_NUMBER/)).toEqual([path.join("lib", "sms", "consent-ledger.ts"), path.join("lib", "sms", "studio-sender.ts"), path.join("lib", "sms", "twilio-account.ts")]);
+    expect(read("lib/sms/twilio-account.ts")).not.toMatch(/sendSmsSafely|resolveStudioSmsSender|SMS_STUDIO_ALLOWLIST/);
     for (const f of [...CALLERS, "lib/sms/consent-gate.ts"]) {
       expect(read(f), f).not.toContain("studioMaySendSms");
       expect(read(f), f).not.toContain("sharedSenderPermission");
     }
     expect(readers(/\bsharedSenderPermission\s*\(/)).toEqual(
-      [path.join("lib", "sms", "allowlist-alarm.ts"), path.join("lib", "sms", "studio-allowlist.ts"), path.join("lib", "sms", "studio-sender.ts"), path.join("lib", "waitlist", "mobile-verification-flow.ts")].sort(),
+      [path.join("lib", "sms", "allowlist-alarm.ts"), path.join("lib", "sms", "shared-number-hold.ts"), path.join("lib", "sms", "studio-allowlist.ts"), path.join("lib", "sms", "studio-sender.ts"), path.join("lib", "waitlist", "mobile-verification-flow.ts")].sort(),
     );
     expect(read("tests/setup/sms-studio-allowlist-open.ts")).not.toContain("sharedSenderPermission");
     const resolver = read("lib/sms/studio-sender.ts");

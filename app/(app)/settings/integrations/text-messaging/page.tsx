@@ -10,14 +10,20 @@ import { createCustomerProfileStore } from "@/lib/sms/customer-profile";
 import { realFormState } from "@/lib/sms/kappa-real-form";
 import { isSyntheticSender, onSyntheticKappa } from "@/lib/sms/kappa-simulation";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
+import { ownNumberPath } from "@/lib/sms/own-number-countries";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
 import { businessFormOpen, ownNumberSetupOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
 import { readStudioSmsIdentity } from "@/lib/sms/sms-identity";
+import { correctByLabel } from "@/lib/sms/carrier-answer";
+import { studioMaySetUpTexts } from "@/lib/sms/studio-allowlist";
+import { startedSender, type TextingFacts } from "@/lib/sms/texting-overview";
 import { readTextingFacts } from "@/lib/sms/texting-overview-read";
-import { pathForNumber, textingSetupView, type TextingSetupView } from "@/lib/sms/texting-setup-view";
+import { accountForCountry, statusReadsOpen } from "@/lib/sms/twilio-account";
+import { pathForNumber, textingSetupView, type Refusal } from "@/lib/sms/texting-setup-view";
+import { CheckForAnswer } from "./CheckForAnswer";
+import { NotApprovedYet, RequestSubmitted } from "./SetupNotices";
 import { KappaRealForm } from "./KappaRealForm";
-import { ChangesNeeded, RequestSubmitted } from "./SetupNotices";
 import { SetupFlow } from "./SetupFlow";
 import { SetupProgress } from "./SetupProgress";
 import { SharedNumberReview } from "./SharedNumberReview";
@@ -25,14 +31,20 @@ import { readSimulatorVisits } from "./simulator-visits";
 import { SyntheticVerification } from "./SyntheticVerification";
 import { TextingSettingsCard } from "./TextingSettingsCard";
 import { TextSimulator } from "./TextSimulator";
-import { TollFreeVerification, type BusinessDetails } from "./TollFreeVerification";
+import { TollFreeVerification, type BusinessDetails, type CorrectionToSend } from "./TollFreeVerification";
 
 const SETUP_NOTICE = {
   setting_up: "Your number is still being set up. Check back in a few minutes.",
-  setup_failed: "Setup stopped. Contact Hone support.",
+  setup_failed: "Setup stopped, and Hone has to finish it. You don't need to do anything. Email reminders still go out.",
 } as const;
 
-const showsApprovalForm = (view: TextingSetupView) => (view.kind === "setup" && view.step === 3) || (view.kind === "changes_needed" && view.path === "toll_free" && view.fix === "approval");
+const CHECKED_STATUSES: ReadonlySet<string> = new Set(["awaiting_verification", "active"]);
+
+function waitsForAnswer(facts: TextingFacts): boolean {
+  const own = startedSender(facts);
+  const account = accountForCountry(facts.country);
+  return own !== null && CHECKED_STATUSES.has(own.status) && facts.approval !== "approved" && account !== null && statusReadsOpen(account);
+}
 
 export default async function TextMessagingSetupPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
@@ -45,18 +57,22 @@ export default async function TextMessagingSetupPage() {
   const admin = createAdminClient();
   const [facts, recovery, identity] = await Promise.all([
     readTextingFacts({ session, admin, studio }),
-    pickerProviderKind(process.env) && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
+    (pickerProviderKind(process.env, "us") ?? pickerProviderKind(process.env, "ca")) && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
     readStudioSmsIdentity(admin, studio.id),
   ]);
-  const resumable = recovery !== null && ownNumberSetupOpen(studio.id, pathForNumber(recovery.attempt.phoneNumber));
+  const setupStudio = { studioId: studio.id, studioCreatedAt: studio.created_at };
+  const account = accountForCountry(facts.country);
+  const ownPath = ownNumberPath(facts.country);
+  const country = facts.country === "US" ? "US" : "CA";
+  const resumable = recovery !== null && ownNumberSetupOpen(setupStudio, pathForNumber(recovery.attempt.phoneNumber), account);
   const view = textingSetupView(facts, {
-    ownNumberOpen: ownNumberSetupOpen(studio.id, facts.country === "US" ? "toll_free" : "dedicated"),
+    sharedNumberOpen: studioMaySetUpTexts(setupStudio),
+    ownNumberOpen: ownPath !== null && ownNumberSetupOpen(setupStudio, ownPath, account),
     carrierFormOpen: tollFreeFormOpen(),
     resume: resumable ? recovery.attempt : null,
   });
 
-  const country = facts.country === "US" ? "US" : "CA";
-  const profile = showsApprovalForm(view) && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id) : "error";
+  const profile = view.kind === "setup" && view.step === 3 && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id) : "error";
   const business: BusinessDetails | null = profile === "error" ? null : { status: profile?.status ?? null };
   const synthetic = onSyntheticKappa();
   const simulated = synthetic && smsRead.ok && isSyntheticSender(smsRead.sender?.phone_number ?? null);
@@ -108,14 +124,15 @@ export default async function TextMessagingSetupPage() {
         if (view.path === "shared") {
           return <SetupFlow key={studio.id} options={view.options} step={2} country={country} prefill={prefill} changes={{ reason: view.reason }} />;
         }
-        if (view.fix === "approval") return <ApprovalForm business={business} simulated={simulated} changes={{ reason: view.reason }} />;
-        return (
-          <>
-            <SetupProgress step={3} />
-            <Card><ChangesNeeded reason={view.reason} support /></Card>
-            {simulated ? <SyntheticVerification form="number" recorded="Needs changes" /> : null}
-          </>
-        );
+        if (view.refusal.correction.kind === "with_hone") {
+          return (
+            <>
+              <NotApprovedYet refusal={view.refusal} />
+              {simulated ? <SyntheticVerification form="number" recorded="Needs changes" /> : null}
+            </>
+          );
+        }
+        return <ApprovalForm business={null} simulated={simulated} changes={{ refusal: view.refusal, sendBy: sendBy(view.refusal, studio.timezone) }} />;
       case "ready":
         return (
           <>
@@ -140,12 +157,17 @@ export default async function TextMessagingSetupPage() {
     <section className="flex flex-col gap-10" data-setup-view={view.kind}>
       <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE} />
       <div className="flex flex-col gap-5">{content()}</div>
+      {waitsForAnswer(facts) ? <CheckForAnswer /> : null}
       {showsRealForm ? <KappaRealForm state={realForm.kind === "ready" ? { kind: "ready" } : realForm} /> : null}
     </section>
   );
 }
 
-function ApprovalForm(props: { business: BusinessDetails | null; simulated: boolean; changes?: { reason: string | null } }) {
+function sendBy({ correction }: Refusal, timeZone: string | null): string | null {
+  return correction.kind === "open" && correction.by ? correctByLabel(correction.by, timeZone) : null;
+}
+
+function ApprovalForm(props: { business: BusinessDetails | null; simulated: boolean; changes?: CorrectionToSend }) {
   return (
     <>
       <SetupProgress step={3} />

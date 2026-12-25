@@ -30,12 +30,12 @@ afterEach(() => vi.unstubAllEnvs());
 const start = (over: { suppressed?: boolean; allowed?: boolean } = {}) =>
   startOwnerTestVerification({
     ...who, store, env: ENV, phone: PHONE,
-    provider: pickerVerificationProvider("fake")!,
+    provider: pickerVerificationProvider("fake", "ca")!,
     studioMaySend: () => over.allowed ?? true,
     phoneSuppression: async () => ({ ok: true, suppressed: over.suppressed ?? false }),
   });
 const check = (verificationId: string, code: string, phone = PHONE) =>
-  checkOwnerTestVerification({ ...who, store, env: ENV, phone, verificationId, code, provider: pickerVerificationProvider("fake")! });
+  checkOwnerTestVerification({ ...who, store, env: ENV, phone, verificationId, code, provider: pickerVerificationProvider("fake", "ca")! });
 
 describe("the owner's test number on synthetic Kappa", () => {
   it("is proved when the check runs in another process from the start", async () => {
@@ -43,7 +43,7 @@ describe("the owner's test number on synthetic Kappa", () => {
     if (!started.ok) throw new Error(started.reason);
     vi.resetModules();
     const elsewhere = await import("@/lib/sms/test-phone-verification");
-    const provider = elsewhere.pickerVerificationProvider("fake");
+    const provider = elsewhere.pickerVerificationProvider("fake", "ca");
     expect(provider).not.toBeNull();
     const checked = await elsewhere.checkOwnerTestVerification({ ...who, store, env: ENV, phone: PHONE, verificationId: started.verificationId, code: "000000", provider: provider! });
     expect(checked).toEqual({ ok: true });
@@ -59,12 +59,12 @@ describe("the owner's test number on synthetic Kappa", () => {
     expect(store.rows).toHaveLength(1);
   });
   it("exists only on Kappa, and stops approving when the flag is gone", async () => {
-    const held = pickerVerificationProvider("fake")!;
+    const held = pickerVerificationProvider("fake", "ca")!;
     vi.stubEnv(KEY, "");
-    expect(pickerVerificationProvider("fake")).toBeNull();
-    expect(pickerVerificationProvider(null)).toBeNull();
-    expect(await held.start({ e164: PHONE })).toBe("unavailable");
-    expect(await held.check({ e164: PHONE }, "000000")).toBe("unavailable");
+    expect(pickerVerificationProvider("fake", "ca")).toBeNull();
+    expect(pickerVerificationProvider(null, "ca")).toBeNull();
+    expect(await held.start({ e164: PHONE, studioId: STUDIO })).toBe("unavailable");
+    expect(await held.check({ e164: PHONE, studioId: STUDIO }, "000000")).toBe("unavailable");
   });
 });
 

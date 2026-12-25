@@ -1028,7 +1028,8 @@ export type PractitionerNotificationEventType =
   | "waitlist_offer_declined"
   | "waitlist_withdrawal_requested"
   | "texting_ready"
-  | "texting_needs_changes";
+  | "texting_needs_changes"
+  | "texting_update";
 
 export type PractitionerNotification = {
   id: string;

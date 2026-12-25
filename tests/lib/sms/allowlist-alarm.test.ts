@@ -5,8 +5,9 @@ vi.unmock("@/lib/sms/studio-allowlist");
 vi.unmock("@/lib/sms/allowlist-alarm");
 
 type Row = Record<string, unknown>;
-const db: { sms_outbound_messages: Row[]; ops_alerts: Row[]; failRead: boolean; pause: "paused" | "not_paused" | "fails" } = {
-  sms_outbound_messages: [], ops_alerts: [], failRead: false, pause: "not_paused",
+type Table = "appointments" | "ops_alerts";
+const db: { appointments: Row[]; ops_alerts: Row[]; refused: Partial<Record<Table, string>>; pause: "paused" | "not_paused" | "fails" } = {
+  appointments: [], ops_alerts: [], refused: {}, pause: "not_paused",
 };
 const recorded: Row[] = [];
 let clock = new Date("2026-12-16T15:00:00.000Z");
@@ -15,18 +16,22 @@ function column(row: Row, name: string): unknown {
   if (name.startsWith("safe_details->>")) return (row.safe_details as Row | undefined)?.[name.slice("safe_details->>".length)];
   return row[name];
 }
-function table(name: "sms_outbound_messages" | "ops_alerts") {
+function table(name: Table) {
   const filters: Array<(r: Row) => boolean> = [];
   let max = Infinity;
   const q = {
     select: () => q,
     eq: (c: string, v: unknown) => (filters.push((r) => column(r, c) === v), q),
-    in: (c: string, vs: unknown[]) => (filters.push((r) => vs.includes(column(r, c))), q),
+    or: (list: string) => {
+      const any = list.split(",").map((part) => /^(\w+)\.gte\."([^"]+)"$/.exec(part)!.slice(1) as [string, string]);
+      filters.push((r) => any.some(([c, v]) => typeof r[c] === "string" && r[c] >= v));
+      return q;
+    },
     gte: (c: string, v: string) => (filters.push((r) => String(column(r, c)) >= v), q),
     limit: (n: number) => ((max = n), q),
     then: (resolve: (v: unknown) => unknown) =>
       Promise.resolve(
-        db.failRead ? { data: null, error: { code: "08006" } } : { data: db[name].filter((r) => filters.every((f) => f(r))).slice(0, max), error: null },
+        db.refused[name] ? { data: null, error: { code: db.refused[name] } } : { data: db[name].filter((r) => filters.every((f) => f(r))).slice(0, max), error: null },
       ).then(resolve),
   };
   return q;
@@ -60,7 +65,7 @@ import { send24hReminderSmsToClient, sendBookingConfirmationSmsToClient } from "
 const ACTIVE_CA = "a1111111-1111-4111-8111-111111111111";
 const OTHER = "b2222222-2222-4222-8222-222222222222";
 const daysAgo = (d: number) => new Date(clock.getTime() - d * 86_400_000).toISOString();
-const sentRow = (status: string, createdAt: string, studio = ACTIVE_CA) => ({ studio_id: studio, status, created_at: createdAt });
+const texted = (column: string, at: string | null, studio = ACTIVE_CA) => ({ studio_id: studio, [column]: at });
 
 const studio = (toggles: boolean = true) => ({
   id: ACTIVE_CA,
@@ -111,9 +116,9 @@ beforeEach(() => {
   clock = new Date("2026-12-16T15:00:00.000Z");
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(clock);
-  db.sms_outbound_messages = [sentRow("delivered", daysAgo(10))];
+  db.appointments = [texted("sms_reminder_24h_sent_at", daysAgo(10))];
   db.ops_alerts = [];
-  db.failRead = false;
+  db.refused = {};
   db.pause = "not_paused";
   recorded.length = 0;
   process.env[SMS_STUDIO_ALLOWLIST_ENV] = OTHER;
@@ -180,20 +185,18 @@ describe("a texting studio refused only because the allowlist leaves it out rais
     expect(db.ops_alerts).toHaveLength(1);
   });
 
-  it("no alert when the studio has not reached the provider in the last 30 days (old, skipped, refused or claimed rows only)", async () => {
-    db.sms_outbound_messages = [
-      sentRow("delivered", daysAgo(31)),
-      sentRow("skipped", daysAgo(1)),
-      sentRow("refused", daysAgo(1)),
-      sentRow("claimed", daysAgo(1)),
-      sentRow("delivered", daysAgo(1), OTHER),
+  it("no alert when the studio has not reached the provider in the last 30 days (old texts, or an appointment never texted)", async () => {
+    db.appointments = [
+      texted("sms_reminder_24h_sent_at", daysAgo(31)),
+      texted("sms_confirmation_sent_at", null),
+      texted("sms_reminder_24h_sent_at", daysAgo(1), OTHER),
     ];
     expect(await confirm()).toEqual(REFUSED);
     expect(recorded).toEqual([]);
   });
 
-  it("control: a send that reached the provider 29 days ago counts", async () => {
-    db.sms_outbound_messages = [sentRow("sent", daysAgo(29))];
+  it.each(["sms_confirmation_sent_at", "sms_reminder_24h_sent_at", "sms_reminder_2h_sent_at"])("control: a text 29 days ago counts (%s)", async (column_) => {
+    db.appointments = [texted(column_, daysAgo(29))];
     expect(await confirm()).toEqual(REFUSED);
     expect(recorded).toHaveLength(1);
   });
@@ -221,10 +224,29 @@ describe("a texting studio refused only because the allowlist leaves it out rais
     expect(recorded).toEqual([]);
   });
 
-  it("no alert, and still refused, when the database cannot be read", async () => {
-    db.failRead = true;
+  it.each([
+    ["the database role may not read the table", "42501"],
+    ["the database cannot be reached", "08006"],
+  ])("a refused read is told, once that day, and never counts as nothing to report: %s", async (_name, code) => {
+    db.refused = { appointments: code, ops_alerts: code };
+    db.appointments = [];
     expect(await confirm()).toEqual(REFUSED);
-    expect(recorded).toEqual([]);
+    expect(await remind()).toEqual(REFUSED);
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        severity: "critical",
+        event: "sms_active_studio_not_allowlisted",
+        message: expect.stringMatching(/^Hone could not check whether a studio .* sent texts in the last 30 days/),
+        studioId: null,
+        safeDetails: { studio_id: ACTIVE_CA, reason: "recent_texts_unreadable", code },
+      }),
+    ]);
+  });
+  it("when only today's earlier alerts cannot be read, the alert still goes out, and once", async () => {
+    db.refused = { ops_alerts: "42501" };
+    expect(await confirm()).toEqual(REFUSED);
+    expect(await confirm()).toEqual(REFUSED);
+    expect(recorded.map((r) => r.safeDetails)).toEqual([{ studio_id: ACTIVE_CA, reason: "studio_not_allowlisted" }]);
   });
 
   it("an unset allowlist refuses every studio, and the texting studio still raises its alert", async () => {

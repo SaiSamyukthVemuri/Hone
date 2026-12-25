@@ -22,7 +22,7 @@ const inner = (sql: string) => sql.replace(/^begin;$/m, "").replace(/^commit;$/m
 const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 
 const SHARED_FROM = "+16045550163";
-const SHARED = { ok: true, source: "shared", messagingServiceSid: null, senderE164: SHARED_FROM };
+const SHARED = { ok: true, source: "shared", account: "ca", messagingServiceSid: null, senderE164: SHARED_FROM };
 const NO_SENDER = { ok: false, reason: "no_active_sender" };
 const LISTED_ELSEWHERE = { TWILIO_FROM_NUMBER: SHARED_FROM, HONE_SMS_STUDIO_ALLOWLIST: "33333333-3333-4333-8333-333333333333" };
 const TABLE = "studio_sms_shared_number_requests";
@@ -167,9 +167,10 @@ describe("0576: the listed studio's texting does not change (continuity)", () =>
       const db = inTx(q);
       expect(await resolveStudioSmsSender(db, C.studioId, { ...listed(), HONE_SMS_STUDIO_ALLOWLIST: C.studioId })).toEqual(SHARED);
       expect(await resolveStudioSmsSender(db, C.studioId, LISTED_ELSEWHERE)).toEqual(NO_SENDER);
-      expect(await readSharedNumberSetup(db, C.studioId)).toEqual({ kind: "not_requested" });
+      expect(await readSharedNumberSetup(db, C.studioId)).toEqual({ kind: "not_available" });
       expect(await ask(C, {}, db)).toBe("not_available");
       await q(inner(UP));
+      expect(await readSharedNumberSetup(db, C.studioId)).toEqual({ kind: "not_requested" });
       expect(await ask(C, {}, db)).toBe("requested");
     });
   });

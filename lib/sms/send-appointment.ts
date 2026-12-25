@@ -25,6 +25,7 @@ import {
   settleSmsMessage,
   smsStatusCallbackUrl,
   type AppointmentSmsPurpose,
+  type SmsSkipReason,
 } from "./delivery-ledger";
 import {
   passesConsentGate,
@@ -32,7 +33,8 @@ import {
 } from "./consent-gate";
 import { textSimulationActive } from "./kappa-simulation";
 import { checkAppointmentSmsPermission, noteProviderOptOut, type AppointmentSmsPermission } from "./consent-ledger-store";
-import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderRefusal, type StudioSenderResolution } from "./studio-sender";
+import { isSmsDestinationInScope } from "./phone";
+import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderResolution } from "./studio-sender";
 
 type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
@@ -43,6 +45,7 @@ import {
   reminderClaimIsCurrent,
   type HeldReminderClaim,
 } from "@/lib/reminders/appointment-reminder-claim";
+import { readStudioSmsPauseState } from "./studio-pause";
 
 type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
 
@@ -60,8 +63,8 @@ async function phoneWideStopSkip(
 
 
 // Constraint: the alarm never changes the refusal; the consent gate already passed, so texting is on.
-async function alarmIfAllowlistRefused(studioId: string, refusal: StudioSenderRefusal): Promise<void> {
-  if (refusal !== "no_active_sender") return;
+async function alarmIfAllowlistRefused(studioId: string, refusal: Extract<StudioSenderResolution, { ok: false }>): Promise<void> {
+  if (refusal.reason !== "no_active_sender" || refusal.usSendingClosed) return;
   try {
     const { alarmActiveStudioNotAllowlisted } = await import("./allowlist-alarm");
     await alarmActiveStudioNotAllowlisted({ studioId, textingEnabled: true });
@@ -99,6 +102,7 @@ const SMS_LOG_FAILURES = new Set([
   "twilio_not_configured", "twilio_missing_sender", "twilio_invalid_sender",
   "sms_fenced_non_production", "sms_destination_unsupported", "sms_destination_outside_sender_scope", "sms_render_failed", "reminder_claim_unavailable",
   "sms_send_unknown", "sms_send_exception",
+  "permission_read_failed", "sender_read_failed",
 ]);
 function smsFailureForLog(value: unknown): string {
   if (typeof value !== "string") return "provider_or_transport";
@@ -118,12 +122,16 @@ export async function claimSmsSend(
   admin: SupabaseClient,
   appointmentId: string,
   smsType: SmsType,
-): Promise<boolean> {
-  const { data, error } = await admin.rpc("claim_sms_send", {
-    p_appointment_id: appointmentId,
-    p_sms_type: smsType,
-  });
-  if (error) {
+): Promise<"claimed" | "not_claimed" | "unavailable"> {
+  let answer: unknown;
+  try {
+    const { data, error } = await admin.rpc("claim_sms_send", {
+      p_appointment_id: appointmentId,
+      p_sms_type: smsType,
+    });
+    answer = error ? undefined : data;
+  } catch { }
+  if (typeof answer !== "boolean") {
     logSmsDiagnostic(
       JSON.stringify({
         event: "claim_sms_send_failed",
@@ -131,9 +139,9 @@ export async function claimSmsSend(
         timestamp: new Date().toISOString(),
       }),
     );
-    return false;
+    return "unavailable";
   }
-  return data === true;
+  return answer ? "claimed" : "not_claimed";
 }
 
 export async function recordSmsResult(
@@ -378,8 +386,12 @@ async function sendReminder(
 
   const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
   if (!sender.ok) {
-    await alarmIfAllowlistRefused(args.studio.id, sender.reason);
+    await alarmIfAllowlistRefused(args.studio.id, sender);
     return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
+  }
+  // Constraint: before the claim, so a phone this sender never texts spends nothing and is no failure alert.
+  if (!isSmsDestinationInScope(gate.normalizedPhone, smsDestinationScope(sender))) {
+    return { ok: false, skipped: true, reason: "outside_sender_scope" };
   }
 
   const readPermission = () => checkAppointmentSmsPermission(args.admin, {
@@ -443,11 +455,7 @@ async function sendReminder(
       body,
       sender,
       budget: args.ledgerBudget,
-      recheckPermission: async () => {
-        const latest = await readPermission();
-        if (!latest.ok) return latest.reason;
-        return latest.notApplied && !permission.notApplied ? "permission_read_failed" : null;
-      },
+      recheckPermission: () => recheckBeforeSend(args.admin, args.studio.id, permission, readPermission),
       checkClaim: () => reminderClaimIsCurrent(args.admin, held),
       mayDispatch: args.dispatchAllowed ? (nowMs) => args.dispatchAllowed!(nowMs, startsAt) : undefined,
     });
@@ -464,7 +472,20 @@ async function sendReminder(
 
   await settleLedgerRow(args.admin, attempt, args.ledgerBudget);
 
-  if (attempt.permissionSkip) return { ok: false, skipped: true, reason: attempt.permissionSkip };
+  if (attempt.permissionSkip) {
+    // Constraint: the claim was spent, so the last allowed try that ends on an unread answer is a give-up.
+    if (databaseGaveNoAnswer(attempt.permissionSkip)) {
+      logSmsFailure({
+        appointmentId: args.appointmentId,
+        smsType,
+        error: attempt.permissionSkip,
+        retryable: true,
+        attemptNumber: await readUnsentReminderAttemptNumber(args.admin, args.studio.id, args.appointmentId, smsType),
+        studioId: args.studio.id,
+      });
+    }
+    return { ok: false, skipped: true, reason: attempt.permissionSkip };
+  }
   if (attempt.claimSkip) return { ok: false, skipped: true, reason: attempt.claimSkip };
   if (!result.ok && result.error === SMS_QUIET_HOURS_DEFERRED) {
     safeLog.info(JSON.stringify({
@@ -511,9 +532,38 @@ const LEDGER_PURPOSE: Record<SmsType, AppointmentSmsPurpose> = {
   reminder_2h: "appointment_reminder_2h",
 };
 
-type PermissionSkip = Extract<AppointmentSmsPermission, { ok: false }>["reason"];
+type PermissionSkip = Extract<AppointmentSmsPermission, { ok: false }>["reason"] | "no_approved_sender" | "sender_read_failed";
 type ReminderClaimSkip = "reminder_superseded" | "reminder_claim_unavailable" | "opted_out" | "suppression_check_failed" | "invalid_phone" | "no_consent";
 type LedgeredAttempt = { result: SendSmsResult; messageId: string | null; claimSkip?: ReminderClaimSkip; permissionSkip?: PermissionSkip };
+
+const LEDGER_SKIP_REASON: Record<PermissionSkip, SmsSkipReason> = {
+  stopped: "opted_out",
+  permission_read_failed: "suppression_check_failed",
+  invalid_phone: "invalid_phone",
+  needs_fresh_consent: "no_consent",
+  needs_renewed_consent: "no_consent",
+  no_consent_for_purpose: "no_consent",
+  no_approved_sender: "no_approved_sender",
+  sender_read_failed: "sender_read_failed",
+};
+
+type UnansweredRead = "permission_read_failed" | "sender_read_failed";
+const databaseGaveNoAnswer = (reason: string): reason is UnansweredRead =>
+  reason === "permission_read_failed" || reason === "sender_read_failed";
+
+// Constraint: a paused studio is recorded as the sender lookup records it, no approved sender.
+async function recheckBeforeSend(
+  admin: SupabaseClient,
+  studioId: string,
+  first: Extract<AppointmentSmsPermission, { ok: true }>,
+  readPermission: () => Promise<AppointmentSmsPermission>,
+): Promise<PermissionSkip | null> {
+  const [latest, pause] = await Promise.all([readPermission(), readStudioSmsPauseState(admin, studioId)]);
+  if (!latest.ok) return latest.reason;
+  if (latest.notApplied && !first.notApplied) return "permission_read_failed";
+  if (pause === "not_paused") return null;
+  return pause === "paused" ? "no_approved_sender" : "sender_read_failed";
+}
 
 export const LEDGER_STEP_BOUND_MS = 5_000;
 
@@ -581,7 +631,7 @@ async function sendWithLedgerRow(args: {
   body: string;
   sender: ApprovedSender;
   budget?: LedgerBudget;
-  recheckPermission?: () => Promise<PermissionSkip | null>;
+  recheckPermission: () => Promise<PermissionSkip | null>;
   checkClaim?: () => ReturnType<typeof reminderClaimIsCurrent>;
   mayDispatch?: (nowMs: number) => boolean;
 }): Promise<LedgeredAttempt> {
@@ -597,12 +647,12 @@ async function sendWithLedgerRow(args: {
     args.budget,
   );
   if (messageId) await noteSmsSendDestination(args.admin, { messageId, to: args.to, sender: args.sender });
-  // Constraint: recheck for STOP after ledger I/O, then guard against moves during the read.
-  const permissionSkip = await args.recheckPermission?.();
+  // Security: a STOP or a studio pause can land during ledger I/O, so both are read again before the provider.
+  const permissionSkip = await args.recheckPermission();
   if (permissionSkip) {
     const unavailable = permissionSkip === "permission_read_failed";
     return {
-      result: { ok: false, error: permissionSkip, retryable: unavailable, attempt: "none" },
+      result: { ok: false, error: permissionSkip, retryable: databaseGaveNoAnswer(permissionSkip), attempt: "none" },
       messageId,
       permissionSkip,
       claimSkip: unavailable ? "suppression_check_failed"
@@ -625,6 +675,7 @@ async function sendWithLedgerRow(args: {
     return { result: { ok: false, error: SMS_QUIET_HOURS_DEFERRED, retryable: true, attempt: "none" }, messageId };
   }
   const result = await sendSmsSafely({
+    account: args.sender.account,
     to: args.to,
     body: args.body,
     messagingServiceSid: args.sender.messagingServiceSid,
@@ -666,6 +717,38 @@ type SendOneArgs = {
   phoneSuppression?: PhoneSuppressionRead;
 };
 
+const CLAIM_RETRY_DELAY_MS = 500;
+
+// Constraint: a claim with a lost answer may have been written, so "not_claimed" after it proves no send.
+async function claimSmsSendWithRetry(args: SendOneArgs): Promise<"claimed" | "not_claimed" | "unavailable"> {
+  const first = await claimSmsSend(args.admin, args.appointmentId, args.smsType);
+  if (first !== "unavailable") return first;
+  await new Promise((resolve) => setTimeout(resolve, CLAIM_RETRY_DELAY_MS));
+  const second = await claimSmsSend(args.admin, args.appointmentId, args.smsType);
+  return second === "claimed" ? "claimed" : "unavailable";
+}
+
+const NOT_SENT_ALERT_BOUND_MS = 3_000;
+
+// Constraint: nothing sends this text later, so the alert is awaited, not left running past the response.
+async function alertDatabaseKeptTextBack(
+  args: SendOneArgs,
+  reason: "claim_unavailable" | "suppression_check_failed" | UnansweredRead,
+): Promise<void> {
+  try {
+    const { recordOpsAlert } = await import("@/lib/ops/alerts");
+    await recordOpsAlert({
+      severity: "warning",
+      event: "sms_send_failed",
+      message: `SMS ${smsTypeForLog(args.smsType)} was not sent by this run: the database gave no usable answer before the send. It is not retried.`,
+      studioId: args.studio.id ?? null,
+      appointmentId: args.appointmentId,
+      route: "lib/sms/send-appointment",
+      safeDetails: { sms_type: smsTypeForLog(args.smsType), reason },
+    }, { signal: AbortSignal.timeout(NOT_SENT_ALERT_BOUND_MS) });
+  } catch { }
+}
+
 async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   const gate = passesConsentGate({
     studio: args.studio,
@@ -683,11 +766,17 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
 
   const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
   if (!sender.ok) {
-    await alarmIfAllowlistRefused(args.studio.id, sender.reason);
-    return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
+    await alarmIfAllowlistRefused(args.studio.id, sender);
+    const reason = skipReasonForSenderRefusal(sender.reason);
+    if (reason === "sender_read_failed") await alertDatabaseKeptTextBack(args, reason);
+    return { ok: false, skipped: true, reason };
+  }
+  // Constraint: before the claim, so a phone this sender never texts spends nothing and is no failure alert.
+  if (!isSmsDestinationInScope(gate.normalizedPhone, smsDestinationScope(sender))) {
+    return { ok: false, skipped: true, reason: "outside_sender_scope" };
   }
 
-  const permission = await checkAppointmentSmsPermission(args.admin, {
+  const readPermission = () => checkAppointmentSmsPermission(args.admin, {
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
     sender: sender.senderE164,
@@ -696,12 +785,15 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     smsType: args.smsType,
     appointmentId: args.appointmentId,
   });
+  const permission = await readPermission();
   if (!permission.ok) {
+    if (permission.reason === "permission_read_failed") await alertDatabaseKeptTextBack(args, permission.reason);
     return { ok: false, skipped: true, reason: permission.reason };
   }
 
   const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, sender.senderE164, args.phoneSuppression);
   if (stopSkip) {
+    if (stopSkip === "suppression_check_failed") await alertDatabaseKeptTextBack(args, stopSkip);
     return { ok: false, skipped: true, reason: stopSkip };
   }
 
@@ -709,8 +801,12 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     return { ok: false, skipped: true, reason: "destination_blocked" };
   }
 
-  const claimed = await claimSmsSend(args.admin, args.appointmentId, args.smsType);
-  if (!claimed) {
+  const claim = await claimSmsSendWithRetry(args);
+  if (claim === "unavailable") {
+    await alertDatabaseKeptTextBack(args, "claim_unavailable");
+    return { ok: false, skipped: true, reason: "claim_unavailable" };
+  }
+  if (claim !== "claimed") {
     return { ok: false, skipped: true, reason: "not_claimed" };
   }
 
@@ -733,11 +829,14 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
       to,
       body,
       sender,
+      recheckPermission: () => recheckBeforeSend(args.admin, args.studio.id, permission, readPermission),
     });
     const result = attempt.result;
     success = result.ok;
     if (result.ok) {
       outcome = { ok: true, messageSid: result.messageSid };
+    } else if (attempt.permissionSkip) {
+      outcome = { ok: false, skipped: true, reason: attempt.permissionSkip };
     } else {
       outcome = {
         ok: false,
@@ -776,6 +875,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     );
   }
   if (attempt) await settleLedgerRow(args.admin, attempt);
+  if (attempt?.permissionSkip && databaseGaveNoAnswer(attempt.permissionSkip)) await alertDatabaseKeptTextBack(args, attempt.permissionSkip);
 
   if (success && outcome.ok) {
     safeLog.info(

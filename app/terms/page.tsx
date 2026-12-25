@@ -6,7 +6,12 @@ import {
   UL,
   PolicyLayout,
 } from "@/app/_components/PolicyLayout";
-import { PUBLIC_SMS_STOP_SUMMARY } from "@/lib/sms/appointment-sms-copy";
+import { PUBLIC_SMS_STOP_MORE, PUBLIC_SMS_STOP_SUMMARY } from "@/lib/sms/appointment-sms-copy";
+import { sharedNumberStopException } from "@/lib/sms/shared-number-hold";
+import { PolicyVersionNote } from "@/app/_components/PolicyVersionNote";
+import { policyDates } from "@/lib/legal/policy-dates";
+
+export const dynamic = "error";
 
 export const metadata: Metadata = {
   title: { absolute: "Terms of Service | Hone" },
@@ -18,9 +23,11 @@ export default function TermsOfServicePage() {
   return (
     <PolicyLayout
       title="Hone Terms of Service"
-      effectiveDate="May 22, 2026"
-      lastUpdated="November 22, 2026"
+      effectiveDate={policyDates().effective}
+      lastUpdated={policyDates().published}
     >
+      <PolicyVersionNote name="Terms" />
+
       <H2 id="acceptance">1. Acceptance of these terms</H2>
       <P>
         These Terms of Service (&ldquo;Terms&rdquo;) govern your use of Hone, a
@@ -55,14 +62,19 @@ export default function TermsOfServicePage() {
       <H3 id="appointment-text-messages">Appointment text messages</H3>
       <P>
         Where a studio has turned this on and a client has opted in on the
-        studio&rsquo;s booking page, the studio sends that client appointment
+        studio&rsquo;s booking page, or on a consent page the studio sent by
+        email, the studio sends that client appointment
         confirmations and reminders by text message, using Hone, from the
         studio&rsquo;s own approved number, or from Hone&rsquo;s shared notification number for a
-        studio without one; each text names the studio. Usually this is up to 3 messages per booking (a confirmation
+        Canadian studio Hone has approved for it; each text names the studio. Usually this is up to 3 messages per booking (a confirmation
         and two reminders); a rescheduled booking starts again, and the
         number depends on a person&rsquo;s appointments and waitlist activity. Message and data rates
         may apply. Reply HELP for help (or email support@hone.care).{" "}
-        {PUBLIC_SMS_STOP_SUMMARY}{" "}
+        {PUBLIC_SMS_STOP_SUMMARY}
+      </P>
+      <P>{sharedNumberStopException()}</P>
+      <P>
+        {PUBLIC_SMS_STOP_MORE}{" "}
         Consent is not a condition of booking. Hone does not use these texts
         for marketing, and does not sell or share mobile numbers or text-message
         consent for marketing. See the{" "}
@@ -70,10 +82,12 @@ export default function TermsOfServicePage() {
           Privacy Policy
         </a>
         . Appointment texts go to clients who opted in on that studio&rsquo;s
-        booking form, and cover that client&rsquo;s appointments at that
+        booking form or on a consent page the studio sent them by email, and
+        cover that client&rsquo;s appointments at that
         studio, including ones the studio books for them. Waitlist texts are
-        sent only to people who agreed by answering Yes on the
-        studio&rsquo;s waitlist form themselves; a consent a studio records on
+        sent only to people who agreed themselves, on the studio&rsquo;s
+        waitlist form or on the page a waitlist email from that studio links
+        to. A consent a studio records on
         someone&rsquo;s behalf is not enough on its own. See the{" "}
         <a className="underline" href="/sms-terms">
           SMS Terms

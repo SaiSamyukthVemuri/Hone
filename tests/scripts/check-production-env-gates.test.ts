@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { existingAccountsDay, POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import {
   isNewClientWaitlistDurableEnabled,
   NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV,
@@ -50,6 +51,7 @@ const PRODUCTION_BASELINE = {
   UPSTASH_REDIS_REST_TOKEN: TOKEN_SENTINEL,
   OPS_ALERT_EMAILS: OPS_EMAIL_SENTINEL,
   HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
+  TWILIO_FROM_NUMBER: "+16045550177",
 };
 
 function run(env: Record<string, string>) {
@@ -103,7 +105,8 @@ describe("check-production-env-gates script (PR #262)", () => {
       UPSTASH_REDIS_REST_URL: URL_SENTINEL,
       UPSTASH_REDIS_REST_TOKEN: TOKEN_SENTINEL,
       OPS_ALERT_EMAILS: OPS_EMAIL_SENTINEL,
-  HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
+      HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
+      TWILIO_FROM_NUMBER: "+16045550177",
     });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^PASS public-rate-limit-env/m);
@@ -172,6 +175,7 @@ describe("check-production-env-gates script (PR #262)", () => {
       UPSTASH_REDIS_REST_TOKEN: TOKEN_SENTINEL,
       OPS_ALERT_EMAILS: `${OPS_EMAIL_SENTINEL}, second-secret@example.invalid`,
       HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
+      TWILIO_FROM_NUMBER: "+16045550177",
     });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^PASS ops-alert-delivery-env/m);
@@ -897,6 +901,11 @@ describe("HON-93: the shared notification number's allowlist must be set and wel
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/HONE_SMS_SHARED_SENDER_COUNTRIES \(malformed/);
   });
+  it.each(["US", " us ", "US,US"])("FAILS a production build when the country list is %j, which would silence the shared number", (countries) => {
+    const r = run({ ...PRODUCTION_BASELINE, HONE_SMS_SHARED_SENDER_COUNTRIES: countries });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/HONE_SMS_SHARED_SENDER_COUNTRIES \(without CA/);
+  });
   it("PASSES with the two Canadian studios listed, the country list default or CA,US, and never prints an id", () => {
     const two = `${SMS_STUDIO_SENTINEL},6e6e6e6e-0000-4000-8000-00000000c0de`;
     for (const countries of [undefined, "CA", "CA,US"]) {
@@ -925,13 +934,73 @@ describe("HON-93: the shared notification number's allowlist must be set and wel
       expect(r.stdout + r.stderr, JSON.stringify(value)).not.toMatch(/0177/);
     }
   });
-  it("PASSES with a literal +1 E.164 TWILIO_FROM_NUMBER, or with it unset (the runtime refuses an unset From)", () => {
-    for (const value of ["+16045550177", undefined]) {
-      const env: Record<string, string> = { ...PRODUCTION_BASELINE };
-      if (value !== undefined) env.TWILIO_FROM_NUMBER = value;
-      const r = run(env);
-      expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout + r.stderr).not.toMatch(/0177/);
-    }
+  it("FAILS a production build when TWILIO_FROM_NUMBER is unset, since every number would count as the shared one", () => {
+    const { TWILIO_FROM_NUMBER: _unset, ...env } = PRODUCTION_BASELINE;
+    const r = run(env);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^FAIL shared-sms-number-env: TWILIO_FROM_NUMBER \(unset/m);
+  });
+  it("PASSES with a literal +1 E.164 TWILIO_FROM_NUMBER, and never prints it", () => {
+    const r = run(PRODUCTION_BASELINE);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout + r.stderr).not.toMatch(/0177/);
+  });
+});
+
+describe("the day the shared number's older rules end", () => {
+  const withDay = (day?: string) => run({ ...PRODUCTION_BASELINE, ...(day === undefined ? {} : { HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: day }) });
+  const FIRST = existingAccountsDay()!;
+  const DAY_BEFORE = new Date(Date.parse(FIRST) - 86_400_000).toISOString().slice(0, 10);
+  it.each([undefined, "", FIRST, "2048-02-29"])("PASSES with %s", (day) => {
+    const r = withDay(day);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toMatch(day ? /^PASS shared-sms-number-hold-env: .* is a usable day/m : /^PASS shared-sms-number-hold-env: .* is unset, so today's rules .* stay on/m);
+  });
+  it.each([DAY_BEFORE, POLICY_PUBLISHED_ON, "24/01/2027", "2027-02-30", "2027-1-24", "soon"])("FAILS with %s", (day) => {
+    const r = withDay(day);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^FAIL shared-sms-number-hold-env: HONE_SMS_SHARED_NUMBER_HOLD_UNTIL is /m);
+  });
+});
+
+describe("the phone-hash keys must be both unset, or both set and usable by the runtime", () => {
+  const KEY = Buffer.alloc(32, 0x5a).toString("base64");
+  const SHORT = Buffer.alloc(16, 0x5a).toString("base64");
+  const keyed = (keys: string | undefined, active: string | undefined) => {
+    const env: Record<string, string> = { ...PRODUCTION_BASELINE };
+    if (keys !== undefined) env.SMS_PHONE_HASH_KEYS = keys;
+    if (active !== undefined) env.SMS_PHONE_HASH_ACTIVE_KEY = active;
+    return run(env);
+  };
+  it.each<[string, string | undefined, string | undefined, string]>([
+    ["both unset", undefined, undefined, "both unset"],
+    ["both empty, which the runtime reads as unset", "", "", "both unset"],
+    ["one key", JSON.stringify({ idsentinel: KEY }), "idsentinel", "set and usable"],
+    ["a second key kept beside the active one", JSON.stringify({ old: Buffer.alloc(32, 0x5b).toString("base64"), idsentinel: KEY }), "idsentinel", "set and usable"],
+  ])("PASSES with %s", (_name, keys, active, said) => {
+    const r = keyed(keys, active);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toMatch(new RegExp(`^PASS sms-phone-hash-env: .*${said}`, "m"));
+    for (const secret of [KEY, "idsentinel"]) expect(r.stdout + r.stderr).not.toContain(secret);
+  });
+  it.each<[string, string | undefined, string | undefined, string]>([
+    ["only the keys", JSON.stringify({ idsentinel: KEY }), undefined, "SMS_PHONE_HASH_ACTIVE_KEY is unset while the other is set"],
+    ["only the active key", undefined, "idsentinel", "SMS_PHONE_HASH_KEYS is unset while the other is set"],
+    ["a blank active key", JSON.stringify({ idsentinel: KEY }), "  ", "one of the two holds only spaces"],
+    ["an active key that is not in the list", JSON.stringify({ idsentinel: KEY }), "othersentinel", "SMS_PHONE_HASH_ACTIVE_KEY is not a key id"],
+    ["a short key", JSON.stringify({ idsentinel: SHORT }), "idsentinel", "32 random bytes in base64"],
+    ["a short key beside a good active one", JSON.stringify({ idsentinel: KEY, old: SHORT }), "idsentinel", "32 random bytes in base64"],
+    ["a list that is not JSON", `idsentinel=${KEY}`, "idsentinel", "32 random bytes in base64"],
+    ["an empty list", "{}", "idsentinel", "32 random bytes in base64"],
+    ["a published test key", JSON.stringify({ idsentinel: Buffer.alloc(32, 0x11).toString("base64") }), "idsentinel", "published test key"],
+  ])("FAILS with %s, and prints no value", (_name, keys, active, problem) => {
+    const r = keyed(keys, active);
+    expect(r.status, r.stdout + r.stderr).toBe(1);
+    expect(r.stderr).toMatch(/^FAIL sms-phone-hash-env: /m);
+    expect(r.stderr).toContain(problem);
+    for (const secret of [KEY, SHORT, "idsentinel", "othersentinel"]) expect(r.stdout + r.stderr).not.toContain(secret);
+  });
+  it("is not checked off production", () => {
+    expect(run({ VERCEL_ENV: "preview", SMS_PHONE_HASH_ACTIVE_KEY: "idsentinel" }).status).toBe(0);
   });
 });

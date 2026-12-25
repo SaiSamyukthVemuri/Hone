@@ -62,20 +62,23 @@ describe("the Verify provider: the fenced live adapter only when live Verify is 
     try { fn(); } finally { vi.unstubAllEnvs(); }
   };
   it("unarmed, or armed without any one piece: null, so nothing is stored or sent", () => {
-    withEnv({}, () => expect(pickerVerificationProvider("live")).toBeNull());
+    withEnv({}, () => expect(pickerVerificationProvider("live", "ca")).toBeNull());
     for (const drop of Object.keys(ARMED)) {
       const env: Record<string, string> = { ...ARMED };
       delete env[drop];
-      withEnv(env, () => expect(pickerVerificationProvider("live"), drop).toBeNull());
+      withEnv(env, () => expect(pickerVerificationProvider("live", "ca"), drop).toBeNull());
     }
   });
   it("armed: the live Twilio Verify adapter (which fences every request), never the fake", () => {
-    withEnv(ARMED, () => expect(pickerVerificationProvider("live")).toBeInstanceOf(TwilioVerifyProvider));
+    withEnv(ARMED, () => expect(pickerVerificationProvider("live", "ca")).toBeInstanceOf(TwilioVerifyProvider));
   });
-  it("armed Verify but provisioning fake or off (HONE_SMS_PROVISIONING_LIVE unset): null, so no real code text goes out", () => {
+  it("a US studio starts no code text, because code texts go out from the Canadian account", () => {
+    withEnv(ARMED, () => expect(pickerVerificationProvider("live", "us")).toBeNull());
+  });
+  it("armed Verify but provisioning fake or off (HONE_SMS_CANADIAN_OWN_NUMBERS unset): null, so no real code text goes out", () => {
     withEnv(ARMED, () => {
-      expect(pickerVerificationProvider("fake")).toBeNull();
-      expect(pickerVerificationProvider(null)).toBeNull();
+      expect(pickerVerificationProvider("fake", "ca")).toBeNull();
+      expect(pickerVerificationProvider(null, "ca")).toBeNull();
     });
   });
 });

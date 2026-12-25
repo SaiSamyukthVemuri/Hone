@@ -33,7 +33,7 @@ describe("the header on a page a text links to", () => {
     expect(t).toContain("Your appointment with Northside Electro");
     expect(t).toContain(studioLinkStopLine("Northside Electro"));
     expect(studioLinkStopLine("Northside Electro")).toBe(
-      "To stop texts from Northside Electro, reply STOP to any text from Northside Electro. A STOP stops texts from that number only, waitlist texts included; a START to the same number turns them back on.",
+      "To stop texts from Northside Electro, reply STOP to any text from Northside Electro.",
     );
     expect(t).not.toContain("Northside Electrolysis");
     expect(header({ name: "Northside Electrolysis" }, "intake")).toContain("Your intake form for Northside Electrolysis");
@@ -89,9 +89,11 @@ describe("one name everywhere: the texts, the opt-in box and the stored wording 
     }
   });
   it("the booking page passes the display name to the box, and the action stores the wording with the same name", () => {
-    expect(read("app/book/[slug]/page.tsx")).toContain("smsStudioName={smsStudioName}");
-    expect(read("app/book/[slug]/PublicBookForm.tsx")).toContain("studioName={smsStudioName ?? studioName}");
-    expect(read("app/book/[slug]/actions.ts")).toContain("wordingText: appointmentSmsConsentWording(await resolveStudioSmsName(admin, studio)),");
+    expect(read("app/book/[slug]/page.tsx")).toContain("smsWordingShown(admin, studio.id, resolveStudioSmsName(admin, studio))");
+    expect(read("app/book/[slug]/page.tsx")).toContain("smsConsentText={smsWording.consent}");
+    const action = read("app/book/[slug]/actions.ts");
+    expect(action).toContain("smsConsentTextSeen(formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio))");
+    expect(action).toContain("wordingText: smsConsentWording(smsTextSeen),");
   });
 });
 describe("resolveStudioSmsName (#2012: the owner-confirmed name from studio_sms_identities)", () => {

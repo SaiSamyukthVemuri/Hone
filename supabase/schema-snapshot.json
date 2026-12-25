@@ -3,7 +3,7 @@
   "migrations": {
     "count": 400,
     "last": "0607_terms_notice.sql",
-    "sha256": "319698d72372de3d9e5d8e99edb7acff6b8f4eba2e79d79ebcec5740ca8cbbbb"
+    "sha256": "91c581eb7f11fb743df1d3c40c2b02fd7eb104f6b7734b8ae78a40b42b9bee22"
   },
   "public": {
     "tables": [

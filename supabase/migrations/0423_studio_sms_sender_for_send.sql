@@ -42,7 +42,6 @@ set local lock_timeout = '5s';
 -- only compares them. This migration is the EXPAND step: it adds the hash columns and teaches every command to write hash-only rows and to match
 -- a number under every key in the keyring. Plaintext stays on pre-existing rows (0410's legacy backfill writes some) until the operator backfill
 -- has filled their hashes AND a verification pass has passed; dropping the plaintext column is a SEPARATE later migration, not this one.
--- hon93/KEYED-HASH-PLAN.md is the plan Privacy approved.
 alter table public.sms_keyword_events add column if not exists phone_hash bytea;
 alter table public.sms_keyword_events add column if not exists hash_key_id text;
 alter table public.sms_keyword_events alter column phone_e164 drop not null;

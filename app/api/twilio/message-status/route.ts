@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { twilioWebhookKey } from "@/lib/sms/kappa-simulation";
 import { validateTwilioFormRequest } from "@/lib/sms/twilio";
 import {
   isFailedDeliveryStatus,
@@ -14,6 +13,8 @@ import {
   US_CARRIER_BLOCK_ERROR_CODE,
   recordSmsDestinationBlock,
 } from "@/lib/sms/destination-block";
+import { checkSenderAccount } from "@/lib/sms/sender-account";
+import { isSharedNumber, numberIsOnOtherAccount, webhookAccount } from "@/lib/sms/twilio-account";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,12 +38,6 @@ function errorCodeOf(raw: string | undefined): number | null {
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const authToken = twilioWebhookKey();
-  if (!authToken) {
-    logError("twilio_status_missing_auth_token", {});
-    return NextResponse.json({ ok: false }, { status: 500 });
-  }
-
   let rawBody: string;
   try {
     rawBody = await req.text();
@@ -62,6 +57,12 @@ export async function POST(req: Request): Promise<Response> {
     formParams[key] = value;
   }
 
+  const { account, authToken } = webhookAccount(formParams.AccountSid);
+  if (!authToken) {
+    logError("twilio_status_missing_auth_token", { account });
+    return NextResponse.json({ ok: false }, { status: 500 });
+  }
+
   const requestUrl = new URL(req.url);
   const baseOverride = process.env.TWILIO_WEBHOOK_BASE_URL;
   const signedUrl = baseOverride
@@ -71,6 +72,13 @@ export async function POST(req: Request): Promise<Response> {
   if (!validateTwilioFormRequest({ authToken, signature, url: signedUrl, formParams })) {
     logError("twilio_status_invalid_signature", {});
     return NextResponse.json({ ok: false }, { status: 403 });
+  }
+
+  // Security: one account's report never changes a text that the other account's number sent.
+  const from = formParams.From ?? null;
+  if (numberIsOnOtherAccount(from, account)) {
+    logError("twilio_status_number_on_other_account", { account });
+    return acknowledged();
   }
 
   const messageId = requestUrl.searchParams.get("m");
@@ -91,8 +99,16 @@ export async function POST(req: Request): Promise<Response> {
     return acknowledged();
   }
 
+  const admin = createAdminClient();
+  const stored = from && !isSharedNumber(from) ? await checkSenderAccount(admin, account, { phoneNumber: from }) : "no_sender";
+  if (stored === "different") {
+    logError("twilio_status_number_on_other_account", { account });
+    return acknowledged();
+  }
+  if (stored === "unreadable") return NextResponse.json({ ok: false }, { status: 500 });
+
   const providerErrorCode = errorCodeOf(formParams.ErrorCode);
-  const recorded = await recordSmsDeliveryStatus(createAdminClient(), {
+  const recorded = await recordSmsDeliveryStatus(admin, {
     messageId,
     providerMessageSid: sid,
     status,

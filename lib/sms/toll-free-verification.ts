@@ -1,4 +1,5 @@
 import { TOLL_FREE_E164, type TollfreeBusinessType, type TollfreeInquiryStarter } from "@/lib/sms/provider/types";
+import { usNotificationEmail, usPrimaryProfileSid } from "@/lib/sms/twilio-account";
 
 export type TollFreeVerificationRefusal =
   | "not_owner"
@@ -6,15 +7,18 @@ export type TollFreeVerificationRefusal =
   | "invalid_input"
   | "provisioning_off"
   | "not_configured"
+  | "rate_limited"
+  | "in_review"
+  | "approved"
+  | "with_hone"
   | "unavailable";
 
 export type StartTollFreeVerificationResult =
   | { ok: true; sessionId: string; sessionToken: string }
-  | { ok: false; reason: TollFreeVerificationRefusal };
+  | { ok: false; reason: Exclude<TollFreeVerificationRefusal, "rate_limited" | "in_review" | "approved" | "with_hone"> | "closed_by_twilio" };
 
 const BUSINESS_TYPES: readonly TollfreeBusinessType[] = ["sole_proprietor", "business"];
 const VERIFIABLE_STATUSES = new Set(["awaiting_verification", "active"]);
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function verifiableTollFreeNumber(sender: { status: string; phone_number: string | null } | null): string | null {
   const phone = sender?.phone_number ?? null;
@@ -22,7 +26,7 @@ export function verifiableTollFreeNumber(sender: { status: string; phone_number:
 }
 
 export function tollFreeFormConfigured(env: Readonly<Record<string, string | undefined>>): boolean {
-  return EMAIL.test(env.HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?.trim() ?? "");
+  return usNotificationEmail(env) !== null;
 }
 
 export async function startTollFreeVerification(input: {
@@ -31,24 +35,28 @@ export async function startTollFreeVerification(input: {
   starter: TollfreeInquiryStarter | null;
   env: Readonly<Record<string, string | undefined>>;
   businessType: unknown;
+  correction?: boolean;
   approvedCustomerProfileSid?: string | null;
 }): Promise<StartTollFreeVerificationResult> {
   if (input.actor.role !== "owner") return { ok: false, reason: "not_owner" };
   const phone = verifiableTollFreeNumber(input.sender);
   if (!phone) return { ok: false, reason: "no_waiting_number" };
-  const businessType = BUSINESS_TYPES.find((t) => t === input.businessType);
-  if (!businessType) return { ok: false, reason: "invalid_input" };
+  // Constraint: a correction names no business type, so the answer already in Twilio's form is never replaced.
+  const businessType = input.correction ? null : BUSINESS_TYPES.find((t) => t === input.businessType);
+  if (businessType === undefined) return { ok: false, reason: "invalid_input" };
   if (!input.starter) return { ok: false, reason: "provisioning_off" };
-  const notificationEmail = input.env.HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?.trim() ?? "";
-  if (!tollFreeFormConfigured(input.env)) return { ok: false, reason: "not_configured" };
-  const profile = businessType === "business" ? (input.approvedCustomerProfileSid ?? null) : null;
+  const notificationEmail = usNotificationEmail(input.env);
+  if (!notificationEmail) return { ok: false, reason: "not_configured" };
+  const profile = businessType === "sole_proprietor" ? null : (input.approvedCustomerProfileSid ?? null);
+  // Security: Twilio takes only the studio's own approved profile, never Hone's primary one.
+  if (profile && profile === usPrimaryProfileSid(input.env)) return { ok: false, reason: "not_configured" };
   const out = await input.starter.startTollfreeInquiry({
     phoneNumber: phone,
     notificationEmail,
     businessType,
     ...(profile ? { customerProfileSid: profile } : {}),
   });
-  if (!out.ok) return { ok: false, reason: "unavailable" };
+  if (!out.ok) return { ok: false, reason: out.code === "tollfree_request_closed" ? "closed_by_twilio" : "unavailable" };
   return { ok: true, sessionId: out.session.inquiryId, sessionToken: out.session.sessionToken };
 }
 
@@ -63,6 +71,14 @@ export function verificationStartMessage(reason: TollFreeVerificationRefusal): s
     case "provisioning_off":
     case "not_configured":
       return "Number verification is not available yet. Email reminders still go out as usual.";
+    case "rate_limited":
+      return "Too many tries for now. Wait a few minutes, then try again.";
+    case "in_review":
+      return "Twilio is already reviewing this request. There is nothing more to send.";
+    case "approved":
+      return "Your number is already approved.";
+    case "with_hone":
+      return "This request can't be corrected here. Hone has been told and is looking into it.";
     case "unavailable":
       return "The verification form could not be opened just now. Try again in a few minutes; email reminders still go out as usual.";
   }

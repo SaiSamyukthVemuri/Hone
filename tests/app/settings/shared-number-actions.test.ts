@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.unmock("@/lib/sms/studio-allowlist");
 
 const m = vi.hoisted(() => ({ current: vi.fn(), admin: vi.fn(), rpc: vi.fn(), limit: vi.fn(), alert: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -10,6 +11,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { m.adm
 import { requestSharedNumberAction } from "@/app/(app)/settings/integrations/text-messaging/shared-number-actions";
 import { SHARED_NUMBER_CONSENT_VERSION, SHARED_NUMBER_CONSENT_WORDING } from "@/lib/sms/shared-number-setup";
 
+const STUDIO = { id: "11111111-1111-4111-8111-111111111111", created_at: "2026-12-23T00:00:00Z" };
+const EXISTING = { ...STUDIO, created_at: "2026-12-22T23:59:59.999Z" };
+
 const GOOD = { smsDisplayName: " Maple  Studio ", helpContact: "help@example.test", consentClientsOptIn: "yes", consentSharedNumber: "yes" };
 const send = (over: Record<string, string | null> = {}) => {
   const form = new FormData();
@@ -18,23 +22,32 @@ const send = (over: Record<string, string | null> = {}) => {
 };
 beforeEach(() => {
   vi.clearAllMocks();
-  m.current.mockResolvedValue({ practitioner: { role: "owner", user_id: "user-1" }, studio: { id: "studio-1" } });
+  vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", "");
+  m.current.mockResolvedValue({ practitioner: { role: "owner", user_id: "user-1" }, studio: STUDIO });
   m.limit.mockResolvedValue({ allowed: true });
   m.rpc.mockResolvedValue({ data: "requested", error: null });
 });
+afterEach(() => vi.unstubAllEnvs());
 
 describe("asking for Hone's shared number", () => {
+  it("a studio from before that moment is refused before anything is read or written, unless Hone names it", async () => {
+    m.current.mockResolvedValue({ practitioner: { role: "owner", user_id: "user-1" }, studio: EXISTING });
+    expect(await send()).toEqual({ ok: false, message: "Text setup isn't open for your studio yet. Nothing was sent." });
+    expect(m.admin).not.toHaveBeenCalled();
+    vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", EXISTING.id);
+    expect((await send()).ok).toBe(true);
+  });
   it("sends the session's studio and owner with the exact wording, and tells Hone", async () => {
     expect(await send()).toEqual({ ok: true, message: "Your request is with Hone. Texts start once Hone approves it." });
     expect(m.rpc).toHaveBeenCalledExactlyOnceWith("request_studio_sms_shared_number", {
-      p_studio_id: "studio-1", p_owner_user_id: "user-1", p_consent_version: SHARED_NUMBER_CONSENT_VERSION,
+      p_studio_id: STUDIO.id, p_owner_user_id: "user-1", p_consent_version: SHARED_NUMBER_CONSENT_VERSION,
       p_text_shared_number: SHARED_NUMBER_CONSENT_WORDING.sharedNumber, p_text_clients_opt_in: SHARED_NUMBER_CONSENT_WORDING.clientsOptIn,
       p_accepted_shared_number: true, p_accepted_clients_opt_in: true, p_sms_display_name: expect.stringMatching(/^Maple +Studio$/), p_help_contact: "help@example.test",
     });
-    expect(m.alert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ event: "sms_shared_number_requested", safeDetails: { studio_id: "studio-1" } }));
+    expect(m.alert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ event: "sms_shared_number_requested", safeDetails: { studio_id: STUDIO.id } }));
   });
   it.each([[{ role: "practitioner", user_id: "user-2" }], [{ role: "owner", user_id: null }]])("refuses %j before any service-role client exists", async (practitioner) => {
-    m.current.mockResolvedValue({ practitioner, studio: { id: "studio-1" } });
+    m.current.mockResolvedValue({ practitioner, studio: STUDIO });
     expect((await send()).ok).toBe(false);
     expect(m.admin).not.toHaveBeenCalled();
   });

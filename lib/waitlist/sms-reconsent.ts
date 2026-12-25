@@ -28,6 +28,12 @@ type StudioReader = (studioId: string) => Promise<{ id: string; name?: string | 
 
 export const WAITLIST_RECONSENT_OFFER_TIMEOUT_MS = 1500;
 
+// Constraint: an own number only (0428), never a US studio's: the code leaves the Canadian account.
+async function reconsentSenderE164(db: Db, studioId: string): Promise<string | null> {
+  const sender = await resolveStudioSmsSender(db as unknown as Parameters<typeof resolveStudioSmsSender>[0], studioId);
+  return sender.ok && sender.source === "studio" && sender.account === "ca" ? sender.senderE164 : null;
+}
+
 type Resolved = { studioId: string; entryId: string; storedPhone: string; studioName: string; senderNumber: string; nonceHash: Buffer };
 
 async function resolveLink(db: Db, readStudio: StudioReader, token: string, now: Date): Promise<Resolved | null> {
@@ -38,9 +44,8 @@ async function resolveLink(db: Db, readStudio: StudioReader, token: string, now:
   if (!entry || !e164 || !v.phoneMatches(e164)) return null;
   const studio = await readStudio(v.studioId);
   if (!studio) return null;
-  const sender = await resolveStudioSmsSender(db as unknown as Parameters<typeof resolveStudioSmsSender>[0], v.studioId);
-  // Constraint: 0428 records a choice only for a studio's own number, so the shared sender offers no page.
-  const senderNumber = sender.ok && sender.source === "studio" && sender.senderE164 ? formatSmsSenderNumber(sender.senderE164) : null;
+  const senderE164 = await reconsentSenderE164(db, v.studioId);
+  const senderNumber = senderE164 && formatSmsSenderNumber(senderE164);
   if (!senderNumber) return null;
   return {
     studioId: v.studioId,
@@ -117,8 +122,7 @@ export async function offerWaitlistReconsentLink(
   timeoutMs: number = WAITLIST_RECONSENT_OFFER_TIMEOUT_MS,
 ): Promise<string | null> {
   const work = (async (): Promise<string | null> => {
-    const sender = await resolveStudioSmsSender(db as unknown as Parameters<typeof resolveStudioSmsSender>[0], scope.studioId);
-    if (!sender.ok || sender.source !== "studio" || !sender.senderE164) return null;
+    if (!(await reconsentSenderE164(db, scope.studioId))) return null;
     const entry = await readReconsentEntry(db, scope);
     const e164 = entry ? normalizePhoneForSms(entry.phone) : null;
     if (!entry || !e164) return null;

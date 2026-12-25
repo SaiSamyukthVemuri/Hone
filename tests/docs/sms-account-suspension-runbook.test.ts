@@ -16,16 +16,17 @@ describe("the suspension runbook's shared-number stop", () => {
     expect(flat).toContain(`set \`HONE_SMS_STUDIO_ALLOWLIST\` to \`${ALL_ZERO}\``);
     expect(flat).toContain("Never empty or unset `HONE_SMS_STUDIO_ALLOWLIST` to stop texts.");
   });
-  it("the all-zero value it names is a well-formed list that stops every studio's shared-number texts, Verify and test texts", () => {
+  it("the all-zero value it names is a well-formed list that stops the listed studios, and it says an approved request needs a pause", () => {
     const env = { HONE_SMS_STUDIO_ALLOWLIST: ALL_ZERO };
     expect(parseSmsStudioAllowlist(ALL_ZERO)).toMatchObject({ ok: true });
     expect(sharedSenderPermission(STUDIO, env)).toBe("not_listed");
     expect(studioMaySendSms(STUDIO, env)).toBe(false);
+    expect(RUNBOOK.replace(/\s+/g, " ")).toContain("a studio approved at `/admin/texting-requests` keeps texting until it is paused (2a).");
   });
-  it("says what unset means for each gate: with the shared-sender change (HON-93) unset refuses every studio for the shared number", () => {
+  it("says what unset means for each gate: with the shared-sender change (HON-93) unset refuses every studio without an approved request", () => {
     const flat = RUNBOOK.replace(/\s+/g, " ");
     expect(flat).not.toMatch(/unset or malformed means no studio is on the list/i);
-    expect(flat).toContain("since the shared-sender change (HON-93), unset, empty or malformed refuses every studio.");
+    expect(flat).toContain("since the shared-sender change (HON-93), malformed refuses every studio; unset or empty refuses every studio except one approved at `/admin/texting-requests`, which only a pause (2a) stops.");
     expect(flat).toContain("unset, empty or malformed means no studio is on the list");
   });
   it("waitlist STOP is per number, like every other text", () => {

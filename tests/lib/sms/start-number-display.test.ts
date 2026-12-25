@@ -24,9 +24,9 @@ describe("Sam, 7 Dec 2026: 'text START to' shows the studio's approved number as
     expect(freeTextStopReply(null)).toBe(FREE_TEXT_STOP_REPLY);
   });
   it("the text-consent page names the approved number, and falls back to 'that studio's number' without one", () => {
-    const withNumber = renderToStaticMarkup(createElement(TextConsentDone, { studioName: "Glow Studio", startNumber: "(416) 555-0123" }));
+    const withNumber = renderToStaticMarkup(createElement(TextConsentDone, { studioName: "Glow Studio", startHelps: true, startNumber: "(416) 555-0123" }));
     expect(withNumber).toContain("reply START to (416) 555-0123.");
-    const without = renderToStaticMarkup(createElement(TextConsentDone, { studioName: "Glow Studio", startNumber: null }));
+    const without = renderToStaticMarkup(createElement(TextConsentDone, { studioName: "Glow Studio", startHelps: true, startNumber: null }));
     expect(without).toContain("reply START to that studio’s number.");
     expect(without).not.toMatch(NUMBER_SHAPE);
   });

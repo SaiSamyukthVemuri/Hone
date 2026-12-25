@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { dbErrorCode } from "@/lib/logging/error-class";
 import { claimOpsAlertOnce } from "@/lib/ops/alerts";
 import { STUDIO_NOT_ALLOWLISTED, sharedSenderPermission } from "./studio-allowlist";
 import { readStudioSmsPauseState } from "./studio-pause";
@@ -8,10 +9,14 @@ export const ALLOWLIST_ALARM_EVENT = "sms_active_studio_not_allowlisted";
 export const ALLOWLIST_ALARM_MESSAGE =
   "A studio that sent texts in the last 30 days is refused only because it is missing from HONE_SMS_STUDIO_ALLOWLIST, so its texts are not sending. " +
   "Add the studio named in this alert's details back to the allowlist, or confirm it should stop texting.";
+export const RECENT_TEXTS_UNREADABLE = "recent_texts_unreadable";
+export const ALLOWLIST_ALARM_UNREADABLE_MESSAGE =
+  "Hone could not check whether a studio that is missing from HONE_SMS_STUDIO_ALLOWLIST sent texts in the last 30 days, because the read failed. " +
+  "Its texts are not sending. Repair the read (the error code is in this alert's details), and add the studio back to the allowlist if it should text.";
 
 const RECENT_SEND_DAYS = 30;
-// Constraint: "reached" is the provider-holds-it set that sms_outbound_messages_sid_when_reached_ck names.
-const REACHED_STATUSES = ["accepted", "queued", "sending", "sent", "delivered", "undelivered", "failed"] as const;
+// Constraint: read here, not from sms_outbound_messages: 0206 lets no application role read that table.
+const SENT_COLUMNS = ["sms_confirmation_sent_at", "sms_reminder_24h_sent_at", "sms_reminder_2h_sent_at"] as const;
 
 export type AllowlistAlarmOutcome =
   | "alerted"
@@ -21,7 +26,7 @@ export type AllowlistAlarmOutcome =
   | "texting_disabled"
   | "studio_paused"
   | "no_recent_sends"
-  | "unreadable";
+  | "unrecorded";
 
 // Constraint: one alert per studio per UTC day, claimed on ops_alerts so cold starts cannot repeat it.
 export async function alarmActiveStudioNotAllowlisted(
@@ -33,19 +38,20 @@ export async function alarmActiveStudioNotAllowlisted(
   // Security: previews share the production database; only production may raise this.
   if (env.VERCEL_ENV !== "production") return "not_production";
   if (!input.textingEnabled) return "texting_disabled";
+  let reason: Record<string, string> = { reason: STUDIO_NOT_ALLOWLISTED };
   try {
     const admin = createAdminClient();
     if ((await readStudioSmsPauseState(admin, input.studioId)) === "paused") return "studio_paused";
     const since = new Date(now.getTime() - RECENT_SEND_DAYS * 86_400_000).toISOString();
     const sent = await admin
-      .from("sms_outbound_messages")
+      .from("appointments")
       .select("id")
       .eq("studio_id", input.studioId)
-      .in("status", [...REACHED_STATUSES])
-      .gte("created_at", since)
+      .or(SENT_COLUMNS.map((c) => `${c}.gte."${since}"`).join(","))
       .limit(1);
-    if (sent.error || !Array.isArray(sent.data)) return "unreadable";
-    if (sent.data.length === 0) return "no_recent_sends";
+    // Constraint: a refused read is never "nothing to report"; the alarm goes out and says the check failed.
+    if (sent.error || !Array.isArray(sent.data)) reason = { reason: RECENT_TEXTS_UNREADABLE, code: dbErrorCode(sent.error) };
+    else if (sent.data.length === 0) return "no_recent_sends";
     const dayStart = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
     const prior = await admin
       .from("ops_alerts")
@@ -54,19 +60,18 @@ export async function alarmActiveStudioNotAllowlisted(
       .eq("safe_details->>studio_id", input.studioId)
       .gte("created_at", dayStart)
       .limit(1);
-    if (prior.error || !Array.isArray(prior.data)) return "unreadable";
-    if (prior.data.length > 0) return "already_alerted_today";
-    // Constraint: 0513's unique index makes the insert the claim; a concurrent loser gets 23505 and sends nothing.
-    const claim = await claimOpsAlertOnce({
-      severity: "critical",
-      event: ALLOWLIST_ALARM_EVENT,
-      message: ALLOWLIST_ALARM_MESSAGE,
-      studioId: null,
-      route: "lib/sms/allowlist-alarm",
-      safeDetails: { studio_id: input.studioId, reason: STUDIO_NOT_ALLOWLISTED },
-    });
-    return claim === "claimed" ? "alerted" : claim === "already_claimed" ? "already_alerted_today" : "unreadable";
+    if (prior.data && prior.data.length > 0) return "already_alerted_today";
   } catch {
-    return "unreadable";
+    reason = { reason: RECENT_TEXTS_UNREADABLE };
   }
+  // Constraint: 0513's unique index makes the insert the claim; a concurrent loser gets 23505 and sends nothing.
+  const claim = await claimOpsAlertOnce({
+    severity: "critical",
+    event: ALLOWLIST_ALARM_EVENT,
+    message: reason.reason === STUDIO_NOT_ALLOWLISTED ? ALLOWLIST_ALARM_MESSAGE : ALLOWLIST_ALARM_UNREADABLE_MESSAGE,
+    studioId: null,
+    route: "lib/sms/allowlist-alarm",
+    safeDetails: { studio_id: input.studioId, ...reason },
+  });
+  return claim === "claimed" ? "alerted" : claim === "already_claimed" ? "already_alerted_today" : "unrecorded";
 }

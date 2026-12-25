@@ -244,6 +244,7 @@ const TOKEN_LIMITS = {
   intake_submit: { limit: 5, window: "5 m" },
   sms_number_refresh: { limit: 20, window: "10 m" },
   sms_number_submit: { limit: 5, window: "10 m" },
+  sms_answer_check: { limit: 1, window: "10 m" },
 } as const;
 
 export type TokenRouteClass = keyof typeof TOKEN_LIMITS;

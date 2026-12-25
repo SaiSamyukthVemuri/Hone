@@ -1,8 +1,9 @@
 # Runbook: Twilio account suspension, and pausing one studio's texts
 
-Hone sends every studio's texts through **one Hone Twilio account**. Each studio has its own Messaging Service and approved number
-(HON-93). If one studio's traffic draws carrier filtering or a Twilio compliance action, Twilio may suspend the **whole account**. That
-stops every studio's texts, including STOP and HELP replies.
+Hone uses **two Twilio accounts**: the Canadian one (Hone's shared number) and the US one (each US studio's own toll-free number, with its
+own Messaging Service). If one studio's traffic draws carrier filtering or a Twilio compliance action, Twilio may suspend the **whole
+account** it is on. That stops the texts of every studio on that account, including STOP and HELP replies. The other account goes on, and
+Hone never sends one account's texts through the other (§9).
 
 This runbook covers how to:
 
@@ -16,7 +17,7 @@ them out of anything you write while following it.
 
 Authority:
 
-- Production writes (the pause command, env changes, deploys) need Sam's per-change authorization.
+- Production writes (the pause command, env changes, deploys) need the owner's per-change authorization.
 - Read-only checks do not.
 
 ## 1. Detection
@@ -46,7 +47,8 @@ Authority:
 **Signals from Twilio:**
 
 - Email or console notices of a compliance review, a campaign suspension, or an account suspension.
-- An account suspension shows up in Hone as every send failing at once with an authentication or account error, across all studios.
+- An account suspension shows up in Hone as every send failing at once with an authentication or account error, across all studios of
+  that account.
 
 ## 2. Immediate actions
 
@@ -76,26 +78,23 @@ unset HONE_OPS_DB_URL
 The command prints the result (`paused`, or `already_paused`) and the state it read back. The reason is stored verbatim, so never put a
 client name, a phone number or message text in it.
 
-The pause does **not** cover:
-
-- the owner's sender-setup test text;
-- waitlist phone verification (Twilio Verify).
-
-For those, remove the studio from the allowlist (2b), which gates both for every studio.
-
-**Known gap:** the Verify start and the provisioning test text do not read the pause state yet. They will once the allowlist change (#1998) and this change meet. Until then, use the allowlist for those two.
+The pause also refuses the owner's sender-setup test text and new waitlist phone checks (Twilio Verify) for that studio
+(`lib/sms/provisioning.ts`, `lib/waitlist/mobile-verification-flow.ts`).
 
 ### 2b. Narrow the allowlist (needs a redeploy)
 
 `HONE_SMS_STUDIO_ALLOWLIST` (`lib/sms/studio-allowlist.ts`) is a strict, comma-separated list of studio UUIDs. What unset means
 depends on what it gates:
 
-- **Texts from Hone's shared number:** since the shared-sender change (HON-93), unset, empty or malformed refuses every studio.
+- **Texts from Hone's shared number:** since the shared-sender change (HON-93), malformed refuses every studio; unset or empty
+  refuses every studio except one approved at `/admin/texting-requests`, which only a pause (2a) stops.
   Before it, unset or empty kept every studio on the shared number. Either way, never empty or unset it to stop texts: use the
   all-zero value in 2c. A malformed value refuses every studio and raises a critical alert.
-- **Verify starts and provisioning test texts:** unset, empty or malformed means no studio is on the list.
+- **Verify starts:** unset, empty or malformed means no studio is on the list.
+- **Text setup and its test text** are not on this list. A studio created from 23 December 2026 on may start the setup by itself; an
+  earlier one only when `HONE_SMS_OWN_NUMBER_STUDIOS` names it (unset names nobody).
 
-It ships with the studio allowlist change (#1998). Until that change is deployed, this lever does not exist.
+It ships with the texting release. Until that release is deployed, this lever does not exist.
 
 What the list decides depends on the kind of studio:
 
@@ -107,9 +106,9 @@ What the list decides depends on the kind of studio:
   phones only (`docs/runbooks/sms-p0-activation.md` §2b). Removing it from the list stops those texts after a redeploy; to
   stop them for every such studio, see the table in 2c. Its emails are
   unaffected. A pause (2a) also stops them, without a deploy.
-- **Every studio**: the list still gates provisioning test texts (`adoptExistingStudioSmsSender`, `provisionStudioSmsSender`), and
+- **Every studio**: the list still gates
   Twilio Verify starts (`runStartMobileVerification`) for a studio without its own approved number. A studio with its own approved
-  number starts Verify without being listed (Sam, 11 Dec 2026); pause it (2a) to stop that.
+  number starts Verify without being listed (owner decision, 11 Dec 2026); pause it (2a) to stop that.
 
 To use it:
 
@@ -125,16 +124,19 @@ The global stop is a pause of every studio with an approved row (2a, no deploy),
 
 | Stops | Change |
 |---|---|
-| Texts from Hone's shared number for studios with no approved row, Verify, test texts | set `HONE_SMS_STUDIO_ALLOWLIST` to `00000000-0000-0000-0000-000000000000` (a list naming no real studio) and redeploy, or pause each of those studios (2a, no deploy) |
+| Texts from Hone's shared number for the studios on the list, Verify | set `HONE_SMS_STUDIO_ALLOWLIST` to `00000000-0000-0000-0000-000000000000` (a list naming no real studio) and redeploy, or pause each of those studios (2a, no deploy) |
+| Texts from Hone's shared number for a studio approved at `/admin/texting-requests` | pause that studio (2a); the list does not stop it |
 | Texts from a studio's own approved number | pause that studio (2a); the allowlist does not stop them |
+| Texts from every US studio's own number | unset `TWILIO_US_SENDING_ENABLED` and redeploy; STOP requests are still received. Keep the US account and token set |
 | Waitlist phone verification | unset `HONE_MOBILE_VERIFICATION_LIVE` |
-| Owner sender setup (number purchase and adoption, test texts) | unset `HONE_SMS_PROVISIONING_LIVE` |
+| Owner sender setup (number purchase and adoption, test texts) | unset `TWILIO_US_REGISTRATION_ENABLED` (and `HONE_SMS_CANADIAN_OWN_NUMBERS`, if it was set) and redeploy. Removing a name from `HONE_SMS_OWN_NUMBER_STUDIOS` only stops a studio from before 23 December 2026 |
 
 **Never empty or unset `HONE_SMS_STUDIO_ALLOWLIST` to stop texts.** Before the shared-sender change (HON-93) is deployed, unset or
-empty keeps every studio on the shared number. After it, unset or empty refuses every studio, but the production build gate
+empty keeps every studio on the shared number. After it, unset or empty refuses every studio without an approved request, but the production build gate
 (`shared-sms-number-env` in `scripts/check-production-env-gates.mjs`) then fails the next production build, and an unset value
 raises a critical ops alert at run time. The all-zero value is a well-formed list that names no studio, so it stops shared-number
-texts both before and after that change, with no alert and a passing build.
+texts both before and after that change, with no alert and a passing build. After it, a studio approved at
+`/admin/texting-requests` keeps texting until it is paused (2a).
 
 **Do not unset `TWILIO_AUTH_TOKEN` or `TWILIO_ACCOUNT_SID` to stop sending.**
 
@@ -143,7 +145,7 @@ texts both before and after that change, with no alert and a passing build.
 - Without it, STOP webhooks are refused and STOPs stop being recorded.
 
 Preview deployments never send. `outboundSmsFence` in `lib/sms/twilio.ts` blocks sends on any Vercel environment other than production,
-unless an operator sets `HONE_SMS_NON_PRODUCTION_SENDS=allow`. Its coverage of Verify and test texts ships with #1998. It covers:
+unless an operator sets `HONE_SMS_NON_PRODUCTION_SENDS=allow`. It covers:
 
 - appointment and waitlist texts;
 - Verify challenges;
@@ -169,7 +171,10 @@ The list is append-only.
 
 ### 2e. STOP and START are per number
 
-A STOP blocks texts to that phone from the number it was sent to, and a START to the same number lifts it (Sam, 11 Dec 2026). A STOP
+Until the day in `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` Hone's shared number is an exception: a STOP to it blocks every number for good, a START to
+it does nothing, and a STOP to a studio's own number blocks the shared number too (`docs/runbooks/sms-p0-activation.md` §2b).
+
+A STOP blocks texts to that phone from the number it was sent to, and a START to the same number lifts it (owner decision, 11 Dec 2026). A STOP
 to Hone's shared number does not block a studio's own number, and a STOP to one studio's number does not block another studio.
 Waitlist texts follow the same rule: a STOP stops them from that number only, and a START to the same number turns them back on. A STOP whose number is unknown blocks every number and
 no START lifts it. When a studio is deleted, a STOP sent to its former number stays keyed to that number and blocks nothing else.
@@ -178,7 +183,7 @@ no START lifts it. When a studio is deleted, a STOP sent to its former number st
 
 - **Clients.**
   - Paused or allowlist-removed studio: no texts. Email confirmations and reminders keep going.
-  - Account-wide suspension: no texts from any studio. STOP replies may not be answered by Twilio, but the inbound route still records
+  - Account-wide suspension: no texts from any studio on that account. STOP replies may not be answered by Twilio, but the inbound route still records
     every STOP it receives.
   - Waitlist sign-ups that need phone verification cannot verify while Verify is stopped.
 - **Studios.**
@@ -187,7 +192,7 @@ no START lifts it. When a studio is deleted, a STOP sent to its former number st
 
 ## 4. Communication
 
-- Tell Sam first, with:
+- Tell the owner first, with:
   - the signal;
   - the affected studio, by internal reference only;
   - the action taken and when.
@@ -220,7 +225,8 @@ Pause the studio (2a) as soon as one studio clearly stands out. Investigate afte
 1. Twilio confirms the account, or campaign, is reinstated.
 2. Confirm inbound STOP handling works (the inbound route answers and records), before any outbound text resumes.
 3. Restore `HONE_SMS_STUDIO_ALLOWLIST` for the unaffected studios, then redeploy and verify.
-4. Re-arm `HONE_MOBILE_VERIFICATION_LIVE` and `HONE_SMS_PROVISIONING_LIVE` if they were unset, then redeploy.
+4. Re-arm `HONE_MOBILE_VERIFICATION_LIVE` if it was unset, then redeploy. The US switches are separate, see
+   `sms-p0-activation.md` §2d.
 5. Resume the offending studio last, and only after its campaign is `verified` again and its content issue is fixed:
 
    ```bash
@@ -231,7 +237,7 @@ Pause the studio (2a) as soon as one studio clearly stands out. Investigate afte
 
 ## 8. When to move to per-studio subaccounts
 
-This is a product decision for Sam (Privacy review, 6 Dec, §3.4). These are the criteria to bring him:
+This is a product decision for the owner. These are the criteria to bring them:
 
 - Any account-level suspension, or a credible threat of one, caused by a single studio.
 - The number of studios grows to the point where one studio's mistake affecting everyone is no longer acceptable.
@@ -242,3 +248,38 @@ The cost of moving:
 - Twilio credentials per subaccount.
 - Inbound STOP/HELP signature validation must use the right subaccount's token and fail closed. This is not yet confirmed.
 - Number and Messaging Service migration per studio.
+
+## 9. The US account is suspended
+
+- **What Hone does by itself:** Twilio answers every request on that account with an error (for an account that is not active, HTTP 403 and
+  code 20005, https://www.twilio.com/docs/api/errors/20005). Hone records each US text as not sent and raises `sms_send_failed`. It asks the
+  Canadian account for nothing in its place. Emails go on, and so do all Canadian texts. The daily check records nothing for the US numbers.
+- **What to do:** turn `TWILIO_US_SENDING_ENABLED` and `TWILIO_US_REGISTRATION_ENABLED` off and redeploy, so Hone stops asking. Keep the US
+  account id and token set, so a STOP that Twilio still passes on can be verified. Then §6 with the US account.
+- **Not known:** whether Twilio still passes on an incoming STOP while an account is suspended. Its public pages do not say. Before
+  sending opens again, compare the US account's message log with Hone's records.
+
+## 10. A studio closes
+
+Hone has no command that closes a studio's texting or gives a number back to Twilio. Nothing happens by itself: until somebody pauses the
+studio, reminders of appointments that are still booked go on, and a US number goes on costing its monthly fee.
+
+1. **Pause the studio (2a).** From then on no text goes out for it, from its own number or the shared one. Do this for every studio that closes.
+2. **Canadian studio on Hone's shared number:** done. Never release the shared number: other studios text from it.
+3. **US studio with its own toll-free number:** wait until no STOP or START for its texts can still matter, at the earliest the day after its
+   last text, and agree the day with the owner. Then release the number by hand, below.
+
+### Give a US number back (Twilio Console, the US account)
+
+Needs the owner's yes. Source: https://www.twilio.com/docs/usage/manage-unused-resources.
+
+1. Check at the top of the Console that you are in the **US** account. Compare its account id with `TWILIO_US_ACCOUNT_SID`.
+2. Check the pause: `node scripts/sms-studio-pause.mjs --studio <studio uuid> --state` says paused.
+3. Open Communications, then Phone numbers & senders, then Buy and manage. Find the studio's number under My inventory. Compare all its digits,
+   and write down the Messaging Service it belongs to.
+4. Open the menu next to it, choose Release Number, type the number, and confirm. Twilio stops the monthly charge at once. The number can be
+   restored for 10 days, then it can go to somebody else.
+5. Leave the number's Messaging Service until those 10 days are over. Deleting one cannot be undone. Then open Communications, Messaging,
+   Services, find the service you wrote down, check that it has no number, and delete it.
+6. Keep the studio paused. Hone still shows the number on the studio's row. The next daily check sees that the number is not on the account,
+   records it as suspended and tells Hone once. The studio cannot choose another number until an engineer has ended that row.

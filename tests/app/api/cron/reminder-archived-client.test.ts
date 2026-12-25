@@ -144,7 +144,7 @@ const h = vi.hoisted(() => {
       if (state.discovered && state.stopAfterDiscovery) {
         state.client.sms_opted_out_at = "2026-10-08T16:59:00Z";
         state.client.sms_opt_out_source = "twilio_stop";
-        state.keywords = [{ sender: "+15550001111", last_stop_at: "2026-10-08T16:59:00Z", last_start_at: null }];
+        state.keywords = [{ sender: "+16475550111", last_stop_at: "2026-10-08T16:59:00Z", last_start_at: null }];
         state.stopAfterDiscovery = false;
       }
       if (table === "clients" || table === "studios") {
@@ -262,7 +262,7 @@ beforeEach(() => {
   process.env.APPOINTMENT_SIGNING_SECRET = "s".repeat(48);
   process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
   process.env.TWILIO_AUTH_TOKEN = "token";
-  process.env.TWILIO_FROM_NUMBER = "+15550001111";
+  process.env.TWILIO_FROM_NUMBER = "+16475550111";
   const s = h.state;
   s.client = s.freshClient();
   s.keywords = null;
@@ -382,7 +382,7 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     await run();
     expect(h.state.emailSends).toEqual(["client@example.test"]);
   });
-  const SENDER = "+15550001111";
+  const SENDER = "+16475550111";
   const twilioStop = (lastStartAt: string | null = null, sender: string | null = SENDER) => {
     h.state.client.sms_opted_out_at = "2026-09-20T00:00:00Z";
     h.state.client.sms_opt_out_source = "twilio_stop";

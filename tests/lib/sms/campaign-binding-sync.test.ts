@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
+import { US_OPEN_ENV } from "../../fixtures/us-twilio-account";
+vi.mock("@/lib/sms/studio-country", () => ({ readStudioSmsCountry: async () => "US" }));
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (a: Record<string, unknown>) => {
@@ -129,7 +131,7 @@ describe("status mapping to 0229's vocabulary", () => {
 describe("recording a check", () => {
   it("records the provider's status for the live active sender, with the expected sender, phone, service and context 'evidence'", async () => {
     const d = db();
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
     expect(d.writes).toEqual([
       {
         p_studio_id: STUDIO,
@@ -155,14 +157,18 @@ describe("recording a check", () => {
       }
       return original(fn, args);
     }) as typeof original;
-    const out = await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO });
+    const out = await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO });
     expect(d.writes[0]!.p_expected_checked_at).toBe(T1);
     expect(out).toEqual({ result: "refused", reason: "binding_changed" });
     expect(d.binding()!.campaign_status).toBe("suspended");
   });
 });
 describe("telling the owner texting is ready", () => {
-  const sync = (d: ReturnType<typeof db>) => syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO });
+  beforeEach(() => {
+    for (const [name, value] of Object.entries(US_OPEN_ENV)) vi.stubEnv(name, value);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+  const sync = (d: ReturnType<typeof db>) => syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO });
   it("writes one notice when the carrier's approval is first recorded, and none on later checks", async () => {
     const d = db();
     provider.script.campaigns = { [MG]: { campaignSid: QE, status: "PENDING" } };
@@ -173,7 +179,7 @@ describe("telling the owner texting is ready", () => {
     await sync(d);
     expect(notices).toEqual([expect.objectContaining({ studioId: STUDIO, eventType: "texting_ready", dedupeKey: `texting_ready:${SENDER_ID}` })]);
   });
-  it("a refused number says texting needs changes once per refusal, and again only for the next one", async () => {
+  it("a refused local number, which only Hone can correct, is told to the owner and to Hone once per refusal, and again only for the next one", async () => {
     const d = db();
     const answer = async (status: string) => {
       provider.script.campaigns = { [MG]: { campaignSid: QE, status } };
@@ -182,11 +188,22 @@ describe("telling the owner texting is ready", () => {
     await answer("PENDING");
     await answer("FAILED");
     await answer("FAILED");
-    expect(notices).toEqual([expect.objectContaining({ studioId: STUDIO, eventType: "texting_needs_changes", title: "Texting needs changes", href: "/settings/integrations/text-messaging" })]);
+    expect(notices).toEqual([expect.objectContaining({ studioId: STUDIO, eventType: "texting_needs_changes", title: "Your texting number needs attention", href: "/settings/integrations/text-messaging" })]);
     await answer("PENDING");
     await answer("FAILED");
     expect(notices.map((n) => n.eventType)).toEqual(["texting_needs_changes", "texting_needs_changes"]);
     expect(new Set(notices.map((n) => n.dedupeKey)).size).toBe(2);
+    expect(alerts.map((a) => a.event)).toEqual(["sms_number_needs_hone", "sms_number_needs_hone"]);
+  });
+  it("a working number the carrier suspends is told once, as stopped", async () => {
+    const d = db();
+    await sync(d);
+    notices.length = 0;
+    provider.script.campaigns = { [MG]: { campaignSid: QE, status: "SUSPENDED" } };
+    await sync(d);
+    await sync(d);
+    expect(notices).toEqual([expect.objectContaining({ eventType: "texting_needs_changes", body: expect.stringMatching(/^Texts from your number have stopped\. Hone has been told/) })]);
+    expect(alerts).toHaveLength(1);
   });
   it("a failed or refused record writes no notice", async () => {
     await sync(db({ writeFails: true }));
@@ -199,7 +216,7 @@ describe("a read error writes nothing, so it can never write verified", () => {
   it("the provider read fails: no write, and an ops alert", async () => {
     provider = new FakeSmsProvisioningProvider({ campaigns: { [MG]: { campaignSid: QE, status: "VERIFIED" } }, campaignReadFails: "provider_unavailable" });
     const d = db();
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "failed", reason: "provider_read_failed" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "failed", reason: "provider_read_failed" });
     expect(d.writes).toEqual([]);
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({ event: "sms_campaign_binding_check_failed", studioId: STUDIO });
@@ -208,19 +225,19 @@ describe("a read error writes nothing, so it can never write verified", () => {
   it("an answer 0229 would not accept: no write", async () => {
     provider = new FakeSmsProvisioningProvider({ campaigns: { [MG]: { campaignSid: "QE-not-a-sid", status: "VERIFIED" } } });
     const d = db();
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "failed", reason: "provider_read_failed" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "failed", reason: "provider_read_failed" });
     expect(d.writes).toEqual([]);
   });
   it("the state read fails: no provider call and no write", async () => {
     const d = db({ stateFails: true });
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "failed", reason: "state_read_failed" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "failed", reason: "state_read_failed" });
     expect(provider.calls.campaignRead).toBe(0);
     expect(d.writes).toEqual([]);
   });
   it("no live sender, or one that is not active: nothing to check", async () => {
-    expect(await syncStudioCampaignBinding({ admin: db({ senders: [] }).admin, provider, studioId: STUDIO })).toEqual({ result: "skipped", reason: "no_active_sender" });
+    expect(await syncStudioCampaignBinding({ admin: db({ senders: [] }).admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "skipped", reason: "no_active_sender" });
     const notActive = db({ senders: [{ id: SENDER_ID, status: "provisioning", phone_number: PHONE, messaging_service_sid: MG }] });
-    expect(await syncStudioCampaignBinding({ admin: notActive.admin, provider, studioId: STUDIO })).toEqual({ result: "skipped", reason: "no_active_sender" });
+    expect(await syncStudioCampaignBinding({ admin: notActive.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "skipped", reason: "no_active_sender" });
     expect(provider.calls.campaignRead).toBe(0);
     expect(notActive.writes).toEqual([]);
   });
@@ -231,16 +248,17 @@ describe("a read error writes nothing, so it can never write verified", () => {
         { id: "33333333-3333-4333-8333-333333333333", status: "active", phone_number: "+12125550456", messaging_service_sid: `MG${"c".repeat(32)}` },
       ],
     });
-    expect(await syncStudioCampaignBinding({ admin: two.admin, provider, studioId: STUDIO })).toEqual({ result: "failed", reason: "state_read_failed" });
+    expect(await syncStudioCampaignBinding({ admin: two.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "failed", reason: "state_read_failed" });
     expect(two.writes).toEqual([]);
   });
 });
 describe("a downgrade stops sends through 0423", () => {
-  const ENV = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"] as const;
+  const ENV = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_US_ACCOUNT_SID", "TWILIO_US_AUTH_TOKEN", "TWILIO_US_REGISTRATION_ENABLED", "TWILIO_US_SENDING_ENABLED"] as const;
   const saved: Record<string, string | undefined> = {};
   let fetchMock: ReturnType<typeof vi.fn>;
   beforeEach(() => {
     for (const k of ENV) saved[k] = process.env[k];
+    Object.assign(process.env, US_OPEN_ENV);
     process.env.VERCEL_ENV = "production";
     process.env.SMS_PHONE_HASH_KEYS = JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") });
     process.env.SMS_PHONE_HASH_ACTIVE_KEY = "k1";
@@ -269,19 +287,19 @@ describe("a downgrade stops sends through 0423", () => {
     } as never);
   it("verified sends; the carrier suspends the campaign; once a STOP stands on the studio's own number, the next text is not sent", async () => {
     const d = db({ ownNumberKeyword: true });
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
     expect((await send(d.admin)).ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     provider.script.campaigns = { [MG]: { campaignSid: QE, status: "SUSPENDED" } };
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "suspended" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "recorded", status: "suspended" });
     expect(await send(d.admin)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });  it("verified sends; the carrier suspends the campaign; with no studio on the shared-number allowlist nothing more is sent, never from its suspended number", async () => {
     const d = db();
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
     expect((await send(d.admin)).ok).toBe(true);
     provider.script.campaigns = { [MG]: { campaignSid: QE, status: "SUSPENDED" } };
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "suspended" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "recorded", status: "suspended" });
     expect(await send(d.admin)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -290,7 +308,7 @@ describe("a downgrade stops sends through 0423", () => {
 describe("the sweep", () => {
   it("checks each studio with an active sender and counts outcomes", async () => {
     const d = db();
-    expect(await syncCampaignBindings({ admin: d.admin, provider })).toEqual({ checked: 1, recorded: 1, refused: 0, skipped: 0, failed: 0, read_failed: false, stopped_early: false, deferred: 0 });
+    expect(await syncCampaignBindings({ admin: d.admin, readerFor: () => provider })).toEqual({ checked: 1, recorded: 1, refused: 0, skipped: 0, failed: 0, read_failed: false, stopped_early: false, deferred: 0 });
   });
   it("lists studios through 0429's definer only (0191 revoked the senders table from service_role); a failed list is read_failed", async () => {
     const calls: Array<[string, Record<string, unknown>]> = [];
@@ -303,7 +321,7 @@ describe("the sweep", () => {
         throw new Error(`no direct table read (${t})`);
       },
     } as unknown as SupabaseClient;
-    expect(await syncCampaignBindings({ admin, provider })).toEqual({ checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: true, stopped_early: false, deferred: 0 });
+    expect(await syncCampaignBindings({ admin, readerFor: () => provider })).toEqual({ checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: true, stopped_early: false, deferred: 0 });
     expect(calls).toEqual([["studio_sms_campaign_sweep_batch", { p_limit: 1 }]]);
   });
   it("rotates by last ATTEMPT (never attempted first, ties by studio id): 250 permanently failing and 200 healthy senders are all attempted in three runs", async () => {
@@ -358,7 +376,7 @@ describe("the sweep", () => {
       ),
     });
     const runs = [];
-    for (let r = 0; r < 3; r++) runs.push(await syncCampaignBindings({ admin, provider: many }));
+    for (let r = 0; r < 3; r++) runs.push(await syncCampaignBindings({ admin, readerFor: () => many }));
     expect(runs.map((x) => x.checked)).toEqual([200, 200, 200]);
     expect(runs.reduce((n, x) => n + x.failed, 0)).toBeGreaterThanOrEqual(250);
     expect(seen.size).toBe(450);
@@ -366,7 +384,7 @@ describe("the sweep", () => {
     expect([...failing].some((id) => recorded.has(id))).toBe(false);
   });
 });
-describe("the sweep fits the cron's 60 s budget (maxDuration)", () => {
+describe("the sweep fits the cron's time budget (maxDuration)", () => {
   const ids = Array.from({ length: 12 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
   const mg = (i: number) => `MG${i.toString(16).padStart(32, "0")}`;
   function rotation(stepMs: number) {
@@ -408,7 +426,7 @@ describe("the sweep fits the cron's 60 s budget (maxDuration)", () => {
   }
   it("a run that reaches its time budget stops, and the senders it did not reach are left unmarked", async () => {
     const r = rotation(10_000);
-    const out = await syncCampaignBindings({ admin: r.admin, provider: r.many, now: r.now });
+    const out = await syncCampaignBindings({ admin: r.admin, readerFor: () => r.many, now: r.now });
     expect(out.stopped_early).toBe(true);
     expect(out.checked).toBe(r.processed.length);
     expect(r.processed.length).toBeLessThan(ids.length);
@@ -417,17 +435,17 @@ describe("the sweep fits the cron's 60 s budget (maxDuration)", () => {
   });
   it("the next run checks the senders the cut-off left, before any it already checked", async () => {
     const r = rotation(10_000);
-    await syncCampaignBindings({ admin: r.admin, provider: r.many, now: r.now });
+    await syncCampaignBindings({ admin: r.admin, readerFor: () => r.many, now: r.now });
     const first = new Set(r.processed);
     r.processed.length = 0;
     const later = r.now();
-    await syncCampaignBindings({ admin: r.admin, provider: r.many, now: () => r.now() - later });
+    await syncCampaignBindings({ admin: r.admin, readerFor: () => r.many, now: () => r.now() - later });
     const left = ids.filter((id) => !first.has(id));
     expect(r.processed.slice(0, Math.min(left.length, r.processed.length))).toEqual(left.slice(0, r.processed.length));
   });
   it("with time to spare it checks every sender once and stops when the rotation comes back round", async () => {
     const r = rotation(1);
-    const out = await syncCampaignBindings({ admin: r.admin, provider: r.many, now: r.now });
+    const out = await syncCampaignBindings({ admin: r.admin, readerFor: () => r.many, now: r.now });
     expect(out).toMatchObject({ checked: ids.length, recorded: ids.length, stopped_early: false });
     expect(new Set(r.processed).size).toBe(ids.length);
   });
@@ -437,8 +455,8 @@ describe("right after the picker sets up a number", () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync("app/(app)/settings/integrations/text-messaging/actions.ts", "utf8");
     const hook = src.match(/async function checkCampaignAfterSetup[\s\S]*?\n}\n/)?.[0] ?? "";
-    expect(hook).toMatch(/pickerProviderKind\(process\.env\) !== "live"\) return;/);
-    expect(hook).toMatch(/syncStudioCampaignBinding\(\{ admin: createAdminClient\(\), provider: twilioCampaignStatusReader, studioId \}\)/);
+    expect(src).toContain("const provider = account && campaignStatusReaderFor(account);");
+    expect(hook).toContain("await (await answerCheck(createAdminClient(), studioId))?.();");
     expect(hook).toMatch(/catch/);
     expect(src.match(/if \(out\.ok\) await checkCampaignAfterSetup\(ctx\.actor\.studioId\);/g)).toHaveLength(2);
   });

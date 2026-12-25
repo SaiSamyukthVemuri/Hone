@@ -73,6 +73,6 @@ describe("which studio a HELP reply names", () => {
     const { readFileSync } = await import("node:fs");
     const route = readFileSync("app/api/twilio/inbound-sms/route.ts", "utf8");
     const help = route.slice(route.indexOf("if (isHelpKeyword(body))"), route.indexOf("if (isStartKeyword(body))"));
-    expect(help).toContain("studio = await resolveHelpReplyStudio(createAdminClient(), to);");
+    expect(help).toContain('studio = crossed || stored === "unreadable" ? null : await resolveHelpReplyStudio(createAdminClient(), to);');
   });
 });

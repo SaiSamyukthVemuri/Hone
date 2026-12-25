@@ -71,12 +71,16 @@ const STAYS_STUDIO_READABLE = [
   "app/api/cron/appointment-reminders/route.ts::reminder_email_accounting_failed",
   "app/api/twilio/message-status/route.ts::sms_delivery_failed",
   "app/book/[slug]/waitlist-actions.ts::sms_send_failed",
+  "lib/sms/send-appointment.ts::sms_send_failed",
   "app/cancel/[token]/actions.ts::cancellation_email_unconfirmed",
   "app/cancel/[token]/actions.ts::client_cancel_confirmation_unconfirmed",
   "lib/email/notify-appointment-moved.ts::appointment_move_notification_failed",
   "lib/google-calendar/sync/reconcile-heartbeat.ts::DEAD_ROW_EVENT",
   "lib/notifications/practitioner-notifications.ts::input.event",
   "lib/sms/campaign-binding-sync.ts::sms_campaign_binding_check_failed",
+  "lib/sms/campaign-binding-sync.ts::sms_number_needs_hone",
+  "lib/sms/sender-account.ts::sms_sender_account_mismatch",
+  "lib/sms/studio-sender.ts::sms_sender_country_mismatch",
   "lib/waitlist/invite-to-book-adapter.ts::sms_send_failed",
 ];
 const DYNAMIC_STUDIO_DETAILS = [

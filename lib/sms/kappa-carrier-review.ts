@@ -7,6 +7,7 @@ import { isSyntheticSender, onSyntheticKappa } from "./kappa-simulation";
 import { FakeSmsProvisioningProvider } from "./provider";
 import type { CampaignStatusReader } from "./provider/types";
 import { campaignStatusForSender } from "./sender-status";
+import { accountForNumber } from "./twilio-account";
 
 export type SimulatedReview = "Pending" | "Needs changes" | "Approved";
 export type SimulatedReviewForm = "number" | "business_profile";
@@ -38,7 +39,7 @@ function simulatedCarrier(review: SimulatedReview): CampaignStatusReader {
     async readTollfreeVerification({ phoneNumber }) {
       const reference = crypto.createHash("sha256").update(`verification:${phoneNumber}`).digest("hex").slice(0, 32);
       const { status, editAllowed, errorCodes } = TOLL_FREE_ANSWER[review];
-      return { ok: true, verification: { verificationSid: `HH${reference}`, status, editAllowed, errorCodes: [...errorCodes], numberOwned: true } };
+      return { ok: true, verification: { verificationSid: `HH${reference}`, status, editAllowed, editExpiration: null, errorCodes: [...errorCodes], numberOwned: true } };
     },
   };
 }
@@ -53,8 +54,10 @@ export async function recordSimulatedReview(input: {
 }): Promise<boolean> {
   const { admin, studioId, form, review } = input;
   if (!onSyntheticKappa() || !isSyntheticSender(input.senderPhone)) return false;
+  const account = accountForNumber(input.senderPhone);
   if (form === "number") {
-    return (await syncStudioCampaignBinding({ admin, provider: simulatedCarrier(review), studioId })).result === "recorded";
+    if (!account) return false;
+    return (await syncStudioCampaignBinding({ admin, provider: simulatedCarrier(review), account, studioId })).result === "recorded";
   }
   const store = createCustomerProfileStore(admin);
   const profile = await store.read(studioId);

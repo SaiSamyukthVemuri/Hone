@@ -123,8 +123,8 @@ export async function openSimulatedConsentAction(appointmentId: string): Promise
   return { ok: true, message: "Open the page a client would see, tick the box and save.", consentPath: `/text-consent/${token}` };
 }
 
-function sentText(studioId: string, text: SimulatedText | undefined): Pick<SimulatorResult, "message" | "body" | "receipt"> {
-  return { message: "Simulated. No real text was sent.", body: text?.body, receipt: text && sealDeliveryReceipt(studioId, text) };
+function sentText(studioId: string, text: SimulatedText | undefined): Pick<SimulatorResult, "message" | "body" | "receipt" | "account"> {
+  return { message: "Simulated. No real text was sent.", account: text?.account, body: text?.body, receipt: text && sealDeliveryReceipt(studioId, text) };
 }
 
 export async function sendSimulatedTextAction(input: {
@@ -172,7 +172,7 @@ export async function simulateDeliveryAction(receipt: string, delivery: Simulate
   const text = openDeliveryReceipt(receipt, owner.studio.id);
   if (!text) return { ok: false, message: "That simulated text could not be found." };
   const response = await receiveDeliveryStatus(
-    simulatedWebhookRequest(`/api/twilio/message-status?m=${text.ledgerId}`, {
+    simulatedWebhookRequest(text.account, `/api/twilio/message-status?m=${text.ledgerId}`, {
       MessageSid: text.messageSid,
       MessageStatus: answer.status,
       ...(answer.errorCode ? { ErrorCode: answer.errorCode } : {}),
@@ -199,7 +199,7 @@ export async function simulateReplyAction(appointmentId: string, reply: (typeof 
     return { ok: false, message: "This needs a client with a mobile number and an approved test number." };
   }
   const response = await receiveInboundText(
-    simulatedWebhookRequest("/api/twilio/inbound-sms", { From: from, To: sender.senderE164, Body: reply, MessageSid: simulatedMessageSid() }),
+    simulatedWebhookRequest(sender.account, "/api/twilio/inbound-sms", { From: from, To: sender.senderE164, Body: reply, MessageSid: simulatedMessageSid() }),
   );
   if (!response.ok) return { ok: false, message: "The reply was not recorded. Try again." };
   return { ok: true, message: `Recorded: the client replied ${reply}.`, body: twimlReply(await response.text()) ?? undefined };

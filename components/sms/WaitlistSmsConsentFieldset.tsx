@@ -18,11 +18,13 @@ export function WaitlistSmsConsentFieldset({
   questionId,
   answer,
   onChange,
+  lines = WAITLIST_SMS_NOTICE_LINES,
   preview = false,
 }: {
   questionId: string;
   answer: WaitlistSmsAnswer;
   onChange?: (next: Exclude<WaitlistSmsAnswer, null>) => void;
+  lines?: ReadonlyArray<string>;
   preview?: boolean;
 }) {
   const radio = (value: typeof SMS_CONSENT_ANSWER_YES | typeof SMS_CONSENT_ANSWER_NO, label: string) => (
@@ -53,7 +55,7 @@ export function WaitlistSmsConsentFieldset({
         {radio(SMS_CONSENT_ANSWER_NO, "No")}
       </div>
       <div className="text-[13px] leading-[1.6]" style={{ color: MUTED }} data-testid="waitlist-sms-notice">
-        {WAITLIST_SMS_NOTICE_LINES.map((line) => (
+        {lines.map((line) => (
           <p key={line}>{line}</p>
         ))}
         <p>

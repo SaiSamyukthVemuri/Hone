@@ -2,21 +2,24 @@ import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
+import { US_OPEN_ENV } from "../../fixtures/us-twilio-account";
 import type { TollfreeVerificationReading } from "@/lib/sms/provider/types";
 import { verificationForSender, senderApproval } from "@/lib/sms/sender-status";
 import { checkOwnerTestVerification, startOwnerTestVerification } from "@/lib/sms/test-phone-verification";
 import { pickerConsentFor } from "@/lib/sms/sender-picker-copy";
 import type { TextingFacts } from "@/lib/sms/texting-overview";
 import { startTollFreeVerification } from "@/lib/sms/toll-free-verification";
+import { noticesTable, type Notice } from "./helpers/notices-table";
 import { InMemoryProvisioningStore, type Row } from "./helpers/in-memory-provisioning-store";
 import { InMemoryTestVerificationStore } from "./helpers/in-memory-test-verification-store";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
 
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
-const notices: Array<{ eventType: string; dedupeKey: string }> = [];
+vi.mock("@/lib/sms/studio-country", () => ({ readStudioSmsCountry: async () => "US" }));
+const notices: Notice[] = [];
 vi.mock("@/lib/notifications/practitioner-notifications", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  recordPractitionerNotificationAndWait: async (n: { eventType: string; dedupeKey: string }) => void notices.push(n),
+  recordPractitionerNotificationAndWait: async (n: Notice) => void (notices.some((x) => x.dedupeKey === n.dedupeKey) || notices.push(n)),
 }));
 const { pickerConnect, pickerSearch, pickerSelect, pickerWebhookUrls } = await import("@/lib/sms/sender-picker");
 const { syncStudioCampaignBinding } = await import("@/lib/sms/campaign-binding-sync");
@@ -24,6 +27,7 @@ const { sendBookingConfirmationSmsToClient } = await import("@/lib/sms/send-appo
 const { resolveStudioSmsSender } = await import("@/lib/sms/studio-sender");
 const { textingOverview } = await import("@/lib/sms/texting-overview");
 const { textingSetupView } = await import("@/lib/sms/texting-setup-view");
+const { openTollFreeForm } = await import("@/lib/sms/toll-free-form");
 
 // A US studio, owned by OWNER. CANADIAN is the only studio on the shared-sender allowlist, as production is set before the stack deploys.
 const STUDIO = "11111111-1111-4111-8111-111111111111";
@@ -40,10 +44,12 @@ const ENV = {
 const APPROVING_VERIFY = { start: async () => "started" as const, check: async () => "approved" as const };
 const IDENTITY = { displayName: "Maple Studio", helpContact: "help@maple.example", confirmed: true };
 const CONSENT = { testText: true, clientsOptIn: true };
+const LAST_DAY = new Date(Date.now() + 6 * 86_400_000).toISOString();
 const reading = (status: string | null, errorCodes: number[] = [], editAllowed = false): TollfreeVerificationReading => ({
   verificationSid: `HH${"c".repeat(32)}`,
   status,
   editAllowed,
+  editExpiration: editAllowed ? LAST_DAY : null,
   errorCodes,
   numberOwned: true,
 });
@@ -60,6 +66,7 @@ let activations: number;
 const blockReads: Array<Record<string, unknown>> = [];
 const sendNotes: Array<Record<string, unknown>> = [];
 const carrierBlocked = new Set<string>();
+let noticesError: { code: string } | null = null;
 
 function liveState() {
   const row = store.live(STUDIO);
@@ -123,6 +130,7 @@ const admin = {
   },
   from(table: string) {
     if (table === "clients") return noOptOuts();
+    if (table === "practitioner_notifications") return noticesTable(notices, noticesError);
     throw new Error(`no direct table read (${table})`);
   },
 } as unknown as SupabaseClient;
@@ -132,7 +140,7 @@ function noOptOuts() {
 }
 
 const ctx = () => ({
-  actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioName: "Maple" },
+  actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioCreatedAt: "2026-12-23T00:00:00Z", studioName: "Maple" },
   env: ENV,
   provider,
   store,
@@ -162,7 +170,7 @@ async function screen(row: Row | undefined) {
     shared: { kind: "not_requested" }, route: resolution.ok ? { kind: resolution.source === "studio" ? "own" : "shared", phone: resolution.senderE164 } : { kind: "none" },
     pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true },
   };
-  return { delivers: textingOverview(facts).delivers, view: textingSetupView(facts, { ownNumberOpen: true, carrierFormOpen: true, resume: null }) };
+  return { delivers: textingOverview(facts).delivers, view: textingSetupView(facts, { sharedNumberOpen: true, ownNumberOpen: true, carrierFormOpen: true, resume: null }) };
 }
 
 const sendToClient = (textingOn = true) =>
@@ -177,7 +185,7 @@ const sendToClient = (textingOn = true) =>
     manageUrl: null,
   } as never);
 
-const PROCESS_ENV = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "HONE_SMS_STUDIO_ALLOWLIST"] as const;
+const PROCESS_ENV = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "HONE_SMS_STUDIO_ALLOWLIST", "TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL", "TWILIO_US_ACCOUNT_SID", "TWILIO_US_AUTH_TOKEN", "TWILIO_US_REGISTRATION_ENABLED", "TWILIO_US_SENDING_ENABLED"] as const;
 const saved: Record<string, string | undefined> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
@@ -187,12 +195,15 @@ beforeEach(() => {
   consents = new InMemoryOwnerConsentRecorder();
   registration = null;
   notices.length = 0;
+  noticesError = null;
   clock = 0;
   activations = 0;
   blockReads.length = 0;
   sendNotes.length = 0;
   carrierBlocked.clear();
   for (const k of PROCESS_ENV) saved[k] = process.env[k];
+  Object.assign(process.env, US_OPEN_ENV);
+  process.env.TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL = FORM_ENV.TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL;
   process.env.VERCEL_ENV = "production";
   process.env.SMS_PHONE_HASH_KEYS = ENV.SMS_PHONE_HASH_KEYS;
   process.env.SMS_PHONE_HASH_ACTIVE_KEY = "k1";
@@ -223,7 +234,22 @@ async function provisionTollFree(): Promise<string> {
   return chosen;
 }
 
-const sweep = () => syncStudioCampaignBinding({ admin, provider, studioId: STUDIO });
+const FORM_ENV = { TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" };
+const reviewAndResubmit = () => {
+  const row = store.live(STUDIO)!;
+  return openTollFreeForm({
+    admin,
+    actor: { role: "owner", studioId: STUDIO },
+    sender: { status: row.status, phone_number: row.phoneNumber },
+    starter: provider,
+    reader: provider,
+    env: FORM_ENV,
+    businessType: "",
+    approvedCustomerProfileSid: async () => null,
+    rateLimit: async () => ({ allowed: true }),
+  });
+};
+const sweep = () => syncStudioCampaignBinding({ admin, provider, account: "us", studioId: STUDIO });
 const sentFrom = (call: number) => new URLSearchParams(String((fetchMock.mock.calls[call] as unknown as [string, RequestInit])[1].body)).get("From");
 
 describe("a US studio owner gets the studio's own toll-free number inside Hone, and texts start only once it is approved", () => {
@@ -252,6 +278,16 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     });
     expect(pickerConsentFor(true).wording.testText).toMatch(/no test text/);
     expect(provider.calls.testSend).toBe(0);
+  });
+
+  it("a double click, and a click again afterwards, buy one number and open one service", async () => {
+    const found = await pickerSearch(ctx(), { country: "US", areaCode: null });
+    if (!found.ok) throw new Error(found.reason);
+    const click = () => pickerSelect(ctx(), { country: "US", areaCode: null, phoneNumber: found.candidates[0]!.phoneNumber, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT });
+    const both = await Promise.all([click(), click()]);
+    expect(both.map((r) => r.result).sort()).toEqual(["awaiting_verification", "in_progress"]);
+    expect(await click()).toMatchObject({ ok: true, result: "awaiting_verification" });
+    expect([provider.calls.purchase, provider.calls.createService, provider.calls.testSend, store.rows.length]).toEqual([1, 1, 0, 1]);
   });
 
   it("connect an existing toll-free number: it waits for verification like a new one, with no test text", async () => {
@@ -372,7 +408,7 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
       actor: { role: "owner", studioId: STUDIO },
       sender: { status: row.status, phone_number: row.phoneNumber },
       starter: provider,
-      env: { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" },
+      env: { TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" },
       businessType,
     });
     expect(out).toMatchObject({ ok: true, sessionId: expect.any(String), sessionToken: expect.any(String) });
@@ -391,17 +427,9 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
 
   it("resubmission after a rejection reuses the same number: the verification reopens for it and nothing new is bought (Sam, 16 Dec)", async () => {
     const chosen = await provisionTollFree();
-    provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499]) };
-    expect(await sweep()).toMatchObject({ result: "recorded", status: "rejected" });
-    const row = store.live(STUDIO)!;
-    const resubmit = await startTollFreeVerification({
-      actor: { role: "owner", studioId: STUDIO },
-      sender: { status: row.status, phone_number: row.phoneNumber },
-      starter: provider,
-      env: { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" },
-      businessType: "sole_proprietor",
-    });
-    expect(resubmit).toMatchObject({ ok: true });
+    provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499], true) };
+    expect(await sweep()).toMatchObject({ result: "recorded", status: "requires_information" });
+    expect(await reviewAndResubmit()).toMatchObject({ ok: true });
     expect(provider.inquiries.map((i) => i.phoneNumber)).toEqual([chosen]);
     const again = await pickerSelect(ctx(), { country: "US", areaCode: null, phoneNumber: chosen, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT });
     expect(again).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: chosen });
@@ -409,13 +437,30 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(store.live(STUDIO)!.phoneNumber).toBe(chosen);
   });
 
-  it("rejected: the status keeps the carrier's codes, the card asks for a correction, texting cannot be turned on, and client texts stay skipped", async () => {
+  it("refused for good: the owner reads what went wrong and that Hone has it, is offered nothing Twilio would refuse, and client texts stay skipped", async () => {
     const chosen = await provisionTollFree();
-    provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499]) };
+    provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30524]) };
     expect(await sweep()).toMatchObject({ result: "recorded", status: "rejected" });
+    expect(await screen(store.live(STUDIO))).toMatchObject({ view: { kind: "changes_needed", refusal: { correction: { kind: "with_hone" } } } });
+    expect(await reviewAndResubmit()).toEqual({ ok: false, reason: "with_hone", changed: true });
+    expect(provider.inquiries).toEqual([]);
+    expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+  });
+
+  it("rejected: the card asks for the correction until Twilio's last day, texting cannot be turned on, and client texts stay skipped", async () => {
+    const chosen = await provisionTollFree();
+    provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499], true) };
+    expect(await sweep()).toMatchObject({ result: "recorded", status: "requires_information" });
     expect(await screen(store.live(STUDIO))).toEqual({
       delivers: false,
-      view: { kind: "changes_needed", path: "toll_free", reason: "The phone carrier needs corrected details. Code 30499.", fix: "approval" },
+      view: {
+        kind: "changes_needed",
+        path: "toll_free",
+        refusal: {
+          correction: { kind: "open", by: LAST_DAY },
+          summary: expect.objectContaining({ codes: [30499], reasons: [{ codes: [30499], text: expect.stringMatching(/^Your sample text does not fit/) }] }),
+        },
+      },
     });
     expect(store.live(STUDIO)!.status).toBe("awaiting_verification");
     expect(activations).toBe(0);
@@ -434,6 +479,30 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sentFrom(0)).toBe(chosen);
     expect(await sweep()).toEqual({ result: "recorded", status: "approved" });
+  });
+
+  it("approved before Hone opened US sending: the owner hears it is approved, then once that texting is ready when sending opens", async () => {
+    const number = await provisionTollFree();
+    provider.script = { tollfreeVerifications: { [number]: reading("TWILIO_APPROVED") } };
+    process.env.TWILIO_US_SENDING_ENABLED = "";
+    for (let day = 0; day < 2; day += 1) await sweep();
+    expect(notices.map((n) => n.title)).toEqual(["Your number is approved"]);
+    process.env.TWILIO_US_SENDING_ENABLED = "true";
+    noticesError = { code: "57014" };
+    expect(await sweep()).toMatchObject({ result: "recorded" });
+    expect(notices).toHaveLength(1);
+    noticesError = null;
+    for (let day = 0; day < 3; day += 1) await sweep();
+    expect(notices.map((n) => n.title)).toEqual(["Your number is approved", "Texting is ready"]);
+    // The key of any other "ready" notice for this approval, so the two can never both reach the owner.
+    expect(notices[1]!.dedupeKey).toBe(notices[0]!.dedupeKey.replace("texting_update:", "texting_ready:").replace(":not_sending_yet", ""));
+  });
+
+  it("approved while US sending is open: one notice, and no second one on later days", async () => {
+    const number = await provisionTollFree();
+    provider.script = { tollfreeVerifications: { [number]: reading("TWILIO_APPROVED") } };
+    for (let day = 0; day < 3; day += 1) await sweep();
+    expect(notices.map((n) => n.title)).toEqual(["Texting is ready"]);
   });
 
   it("approved but the studio has texting turned off: nothing is sent", async () => {
@@ -460,20 +529,12 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
 describe("recovering a rejected toll-free verification", () => {
   it("rejected, resubmitted, pending, then approved: texting turns on only at approval, and nothing is sent before it", async () => {
     const chosen = await provisionTollFree();
-    provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499]) };
-    expect(await sweep()).toMatchObject({ result: "recorded", status: "rejected" });
-    expect(await screen(store.live(STUDIO))).toMatchObject({ delivers: false, view: { kind: "changes_needed", fix: "approval" } });
+    provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499], true) };
+    expect(await sweep()).toMatchObject({ result: "recorded", status: "requires_information" });
+    expect(await screen(store.live(STUDIO))).toMatchObject({ delivers: false, view: { kind: "changes_needed", refusal: { correction: { kind: "open" } } } });
     expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
 
-    const row = store.live(STUDIO)!;
-    const resubmit = await startTollFreeVerification({
-      actor: { role: "owner", studioId: STUDIO },
-      sender: { status: row.status, phone_number: row.phoneNumber },
-      starter: provider,
-      env: { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" },
-      businessType: "sole_proprietor",
-    });
-    expect(resubmit).toMatchObject({ ok: true });
+    expect(await reviewAndResubmit()).toMatchObject({ ok: true });
 
     provider.script.tollfreeVerifications = { [chosen]: reading("PENDING_REVIEW") };
     expect(await sweep()).toEqual({ result: "recorded", status: "pending" });
@@ -481,7 +542,10 @@ describe("recovering a rejected toll-free verification", () => {
     expect(await screen(store.live(STUDIO))).toEqual({ delivers: false, view: { kind: "waiting", path: "toll_free" } });
     expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(activations).toBe(0);
-    expect(notices).toEqual([expect.objectContaining({ eventType: "texting_needs_changes", studioId: STUDIO })]);
+    expect(notices).toEqual([
+      expect.objectContaining({ eventType: "texting_needs_changes", title: "Texting needs changes", studioId: STUDIO }),
+      expect.objectContaining({ eventType: "texting_update", title: "Corrected request sent", studioId: STUDIO }),
+    ]);
     notices.length = 0;
     expect(fetchMock).not.toHaveBeenCalled();
 
@@ -489,7 +553,7 @@ describe("recovering a rejected toll-free verification", () => {
     expect(await sweep()).toEqual({ result: "recorded", status: "approved", activated: true });
     expect(activations).toBe(1);
     await sweep();
-    expect(notices).toEqual([expect.objectContaining({ eventType: "texting_ready", dedupeKey: `texting_ready:${store.live(STUDIO)!.id}` })]);
+    expect(notices).toEqual([expect.objectContaining({ eventType: "texting_ready", dedupeKey: expect.stringMatching(new RegExp(`^texting_ready:${store.live(STUDIO)!.id}:`)) })]);
     expect(store.live(STUDIO)!.status).toBe("active");
     expect(await screen(store.live(STUDIO))).toEqual({ delivers: true, view: { kind: "ready", texting: "on", number: { kind: "own", phone: chosen }, unfinished: null, ownNumber: null } });
     expect((await sendToClient()).ok).toBe(true);

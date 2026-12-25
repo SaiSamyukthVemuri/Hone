@@ -43,18 +43,24 @@ Related: [migration-first-process.md](./migration-first-process.md) · [../08_EM
 | 7 | **SMS-CLAIM-RECOVERY-01**, definitive unpurchased-claim release and number reservation | **`0226`** | **Migration first:** after `0225`, apply and verify the exact reviewed source before recovery callers deploy. Preserve owner-only release, definitive pre-purchase refusal and provider-resource reconciliation; unknown purchase outcomes are not releasable. Live-number reservation must precede competing claims. | Pending-ness is derived below. No release, purchase, adoption or provisioning is authorized by this row. |
 | 8 | **SMS-CAMPAIGN-BINDING-01 (HON-50 G4a)**, recorded Messaging Service/campaign binding | **`0229`** | **Migration first:** after `0228` and the `0217` registration foundation, apply and verify the exact reviewed source before binding/readiness callers deploy. Preserve the sender/number compare-and-set and `0217` snapshot keys; evidence does not activate messaging. | Pending-ness is derived below. Provider observation, campaign configuration and cutover remain separately held. |
 | 9 | **SMS-STOP-PREFLIGHT-RECORD-01 (HON-50 G6)**, complete recorded inbound STOP checklist | **`0230`** | **Migration first:** after `0229`, apply and verify the exact reviewed source before recorded-preflight callers deploy. Preserve every prior snapshot key, exact checklist/version and stale-observation refusal. A stored record is not proof of a live provider check unless that check was actually performed. | Pending-ness is derived below. Live inbound/provider checks, sender activation and real messages remain separately held. |
-| 10 | **Texting self-serve PR1**, consent per studio + phone + purpose, STOP/START keyed (sender number, phone) | **`0409`**, **`0410`** | **Deploy first, then apply** (owner precondition: this PR and #1997 ship together, and the application deploys before the `0409` apply): merge and deploy, then apply and verify `0409` then `0410` from the exact reviewed head. Until they are applied, the deployed code reads the missing stack objects as not applied and keeps today's send rules, row STOP stamps and phone-wide suppression; the inbound route keeps today's STOP handling. After the apply, every STOP and START is recorded through `record_sms_keyword` and every appointment SMS asks `sms_send_permission_facts`. On apply, `0409` carries over existing valid recorded consent (a client row consented through the booking form, with no STOP or withdrawal for that phone anywhere) as a legacy ledger consent with no expiry, so those clients keep receiving texts; any other row-only consent needs a fresh opt-in. Owner-recorded waitlist attestations (`0208`) are not sendable after `0410` (decided 12 Dec: kept as built; production held none). No environment variable is needed. Email is unaffected. | Pending-ness is derived below. Hosted apply is a separate operator approval. |
-| 11 | **HON-93, per-studio sender for every appointment and waitlist text** | **`0423`** | **Deploy first, then apply** (ships with row 10, same precondition): merge and deploy, then, after `0410` and the `0229` campaign binding, apply and verify `0423` (the approved-sender lookup, `service_role` only) from the exact reviewed head. Before it is applied, the deployed send path reads the missing lookup as not applied and uses Hone's shared sender as today; a sender read that FAILS (not merely absent) still sends nothing. After it, a studio with its own sender that is `active` with a `verified` campaign binding for the same number and Messaging Service texts from that sender, whether or not it is on the allowlist. A studio with no such sender texts from Hone's shared `TWILIO_FROM_NUMBER` only if it is listed in `HONE_SMS_STUDIO_ALLOWLIST` and not paused; otherwise it sends no SMS and its email is unaffected. STOP and START are read for the number the text is sent from. | Pending. |
-| 12 | **HON-93, consent renewal read and practitioner-requested source** | **`0426`** | **Deploy first, then apply** (same precondition): after `0423`, apply and verify `0426` from the exact reviewed head. Before it is applied the deployed code reads consent without `last_version` and decides no renewal. It redefines `sms_send_permission_facts` (adds `last_version` per consent) and adds `record_sms_consent`'s 7-argument form carrying the consent source; the 6-argument form stays as a wrapper that records `public_booking`, so a booking on the earlier code still records consent while `0426` is applied ahead of the deploy. | Pending. |
-| 13 | **HON-93, studio SMS pause and Hone's platform numbers** | **`0427`** | **Deploy first, then apply** (same precondition): after `0426`, apply and verify `0427` from the exact reviewed head. Before it is applied the deployed code reads the missing pause and legacy-sender functions as not paused and no legacy sender. It adds the operator pause (`set_studio_sms_pause`, `studio_sms_pause_state`, `service_role` only; history in `studio_sms_pause_events`), makes `resolve_approved_studio_sms_sender` return no sender for a paused studio, and adds the platform-number list (`sms_platform_numbers`) whose trigger refuses Hone's own number or Messaging Service as a studio sender. STOP and START are per sending number (Sam, 11 Dec 2026): a STOP to the shared number blocks the shared number only. Apply it BEFORE any studio moves from the shared number to its own. Then pass the **launch gate (§2a)** before the first studio is provisioned. See `docs/runbooks/sms-account-suspension.md`. | Pending. |
-| 14 | **HON-93, a waitlist client chooses texts or email only** | **`0428`**, **`0476`** | **Apply first.** After `0427`, apply and verify `0428`, then apply and verify `0476` before merging #2015. Use the approved out-of-order package and signed evidence for both versions on the exact head. Verify the service-only sender lookup. A different sender must leave that invitation email only. Keep the choice page and studio sender changes on hold until both reads pass. Sam, 7 Dec 2026: a STOP stays suppressed; only the client's own START to the studio's number lifts it for that number, and a Verify code is never sent to a suppressed number. `0428` records the client's choice from an emailed link (`waitlist_sms_reconsent_attempts`, `waitlist_sms_reconsent_events`, append-only; `service_role`-only functions): texts (START, then a code) or email only. The page and its answers are the same whether or not the number sent STOP. Email only skips that entry's waitlist texts; the invitation email always goes. **Rollback limit:** an application older than #2015 does not read the choice, so it would text an entry that chose email only. Before rolling the application back past #2015 after `0428` is applied, count `waitlist_sms_reconsent_events` rows whose choice is email only (read-only); if any exist, pause each of those studios with the operator pause (`set_studio_sms_pause`) first. The studio's own waitlist text setting is not enough: its owner can turn it back on. Rolling `0428` itself back is refused (55000) until those studios are paused. The wording is a placeholder pending copy approval. | Pending. |
-| 15 | **HON-93, owner number setup: consent record, confirmed texting identity and test-number result** | **`0429`** | **Deploy first, then apply** (same precondition): merge and deploy the picker, then, after `0427`, apply and verify `0429` from the exact reviewed head. It adds the append-only owner-consent record and its writer, the studio's confirmed texting name and HELP contact that writer sets, and the short-lived record of a Twilio Verify result for the owner's test number (no code is stored), all `service_role` only. It redefines `sms_help_studio_for_number` so a HELP reply names the confirmed texting name and gives only a confirmed HELP contact. Deploying first makes the picker refuse every setup (the consent write and the verification record fail), which is the safe direction. | Pending. |
-| 16 | **HON-219, a toll-free number is approved by its toll-free verification** | **`0458`** | **Deploy first, then apply** (same precondition): merge and deploy, then, after `0429`, apply and verify `0458` from the exact reviewed head. It redefines `resolve_approved_studio_sms_sender` with one added branch: an active sender whose number is toll-free is approved once its `0217` `toll_free_verification` row for that sender and that number is `approved` (the campaign branch and the pause are unchanged). It lets a `rejected` registration carry its carrier codes, and restates `0217`'s writer with only that input check changed, `service_role` only. The campaign sweep then records each toll-free sender's verification. Deploying first leaves every toll-free sender unapproved (those studios send email only) and the sweep's write of a rejection with codes is refused, which is the safe direction. | Pending. |
+| 10 | **Texting self-serve PR1**, consent per studio + phone + purpose, STOP/START keyed (sender number, phone) | **`0409`**, **`0410`** | **Apply first**, with rows 11 to 20 (one release, see *One release* below): apply and verify `0409` then `0410` from the exact reviewed head. Until they are applied, the deployed code reads the missing stack objects as not applied and keeps today's send rules, row STOP stamps and phone-wide suppression; the inbound route keeps today's STOP handling. After the apply, every STOP and START is recorded through `record_sms_keyword` and every appointment SMS asks `sms_send_permission_facts`. On apply, `0409` carries over existing valid recorded consent (a client row consented through the booking form, with no STOP or withdrawal for that phone anywhere) as a legacy ledger consent with no expiry, so those clients keep receiving texts; any other row-only consent needs a fresh opt-in. Owner-recorded waitlist attestations (`0208`) are not sendable after `0410` (decided 12 Dec: kept as built; production held none). No environment variable is needed. Email is unaffected. | Pending-ness is derived below. Hosted apply is a separate operator approval. |
+| 11 | **HON-93, per-studio sender for every appointment and waitlist text** | **`0423`** | **Apply first** (same release): after `0410` and the `0229` campaign binding, apply and verify `0423` (the approved-sender lookup, `service_role` only) from the exact reviewed head. Before it is applied, the deployed send path reads the missing lookup as not applied and uses Hone's shared sender as today; a sender read that FAILS (not merely absent) still sends nothing. After it, a studio with its own sender that is `active` with a `verified` campaign binding for the same number and Messaging Service texts from that sender, whether or not it is on the allowlist. A studio with no such sender texts from Hone's shared `TWILIO_FROM_NUMBER` only if it is listed in `HONE_SMS_STUDIO_ALLOWLIST` and not paused; otherwise it sends no SMS and its email is unaffected. STOP and START are read for the number the text is sent from. | Pending. |
+| 12 | **HON-93, consent renewal read and practitioner-requested source** | **`0426`** | **Apply first** (same release): after `0423`, apply and verify `0426` from the exact reviewed head. Before it is applied the deployed code reads consent without `last_version` and decides no renewal. It redefines `sms_send_permission_facts` (adds `last_version` per consent) and adds `record_sms_consent`'s 7-argument form carrying the consent source; the 6-argument form stays as a wrapper that records `public_booking`, so a booking on the earlier code still records consent while `0426` is applied ahead of the deploy. | Pending. |
+| 13 | **HON-93, studio SMS pause and Hone's platform numbers** | **`0427`** | **Apply first** (same release): after `0426`, apply and verify `0427` from the exact reviewed head. Before it is applied the deployed code reads the missing pause and legacy-sender functions as not paused and no legacy sender. It adds the operator pause (`set_studio_sms_pause`, `studio_sms_pause_state`, `service_role` only; history in `studio_sms_pause_events`), makes `resolve_approved_studio_sms_sender` return no sender for a paused studio, and adds the platform-number list (`sms_platform_numbers`) whose trigger refuses Hone's own number or Messaging Service as a studio sender. STOP and START are per sending number (owner decision, 11 Dec 2026): a STOP to the shared number blocks the shared number only. Apply it BEFORE any studio moves from the shared number to its own. Then pass the **launch gate (§2a)** before the first studio is provisioned. See `docs/runbooks/sms-account-suspension.md`. | Pending. |
+| 14 | **HON-93, a waitlist client chooses texts or email only** | **`0428`**, **`0476`** | **Apply first.** After `0427`, apply and verify `0428`, then apply and verify `0476` before merging. Use the approved out-of-order package and signed evidence for both versions on the exact head. Verify the service-only sender lookup. A different sender must leave that invitation email only. Keep the choice page and studio sender changes on hold until both reads pass. Owner decision, 7 Dec 2026: a STOP stays suppressed; only the client's own START to the studio's number lifts it for that number, and a Verify code is never sent to a suppressed number. `0428` records the client's choice from an emailed link (`waitlist_sms_reconsent_attempts`, `waitlist_sms_reconsent_events`, append-only; `service_role`-only functions): texts (START, then a code) or email only. The page and its answers are the same whether or not the number sent STOP. Email only skips that entry's waitlist texts; the invitation email always goes. **Rollback limit:** an application older than this release does not read the choice, so it would text an entry that chose email only. Before rolling the application back past this release after `0428` is applied, count `waitlist_sms_reconsent_events` rows whose choice is email only (read-only); if any exist, pause each of those studios with the operator pause (`set_studio_sms_pause`) first. The studio's own waitlist text setting is not enough: its owner can turn it back on. Rolling `0428` itself back is refused (55000) until those studios are paused. The wording is a placeholder pending copy approval. | Pending. |
+| 15 | **HON-93, owner number setup: consent record, confirmed texting identity and test-number result** | **`0429`** | **Apply first** (same release): after `0427`, apply and verify `0429` from the exact reviewed head. It adds the append-only owner-consent record and its writer, the studio's confirmed texting name and HELP contact that writer sets, and the short-lived record of a Twilio Verify result for the owner's test number (no code is stored), all `service_role` only. It redefines `sms_help_studio_for_number` so a HELP reply names the confirmed texting name and gives only a confirmed HELP contact. Deploying without it makes the picker refuse every setup (the consent write and the verification record fail), which is the safe direction. | Pending. |
+| 16 | **HON-219, a toll-free number is approved by its toll-free verification** | **`0458`** | **Apply first** (same release): after `0429`, apply and verify `0458` from the exact reviewed head. It redefines `resolve_approved_studio_sms_sender` with one added branch: an active sender whose number is toll-free is approved once its `0217` `toll_free_verification` row for that sender and that number is `approved` (the campaign branch and the pause are unchanged). It lets a `rejected` registration carry its carrier codes, and restates `0217`'s writer with only that input check changed, `service_role` only. The campaign sweep then records each toll-free sender's verification. Deploying without it leaves every toll-free sender unapproved (those studios send email only) and the sweep's write of a rejection with codes is refused, which is the safe direction. | Pending. |
 | 17 | **HON-219, a toll-free number waits for its verification, then starts on its approval** | **`0463`** | **Migration first:** after `0458`, apply and verify `0463` from the exact reviewed head, then merge and deploy. It adds the sender status `awaiting_verification` (a bought toll-free number, in the studio's own Messaging Service, with no lease and no test text) and `carrier_verified_at`, which 0191's readiness check accepts as the proof for a toll-free number only; `park_studio_sms_toll_free_for_verification` and `activate_verified_studio_sms_sender`, `service_role` only; and the sweep batch also picks waiting senders. The application uses what it adds, so it is apply-first. Applying it before the application ships changes nothing for the current application: no sender is ever parked in the new status, and the sweep batch returns the same senders. | Pending. |
 | 18 | **HON-219, a registered business verifies its own business profile** | **`0464`** | **Migration first:** after `0463`, apply and verify `0464` from the exact reviewed head, then merge and deploy. It adds `studio_sms_customer_profiles` (one Twilio secondary customer profile per studio; `service_role` select only) and its one writer `record_studio_sms_customer_profile`, `service_role` only, which never replaces a studio's profile with another. The application uses what it adds, so it is apply-first. Applying it before the application ships changes nothing for the current application, which never reads the table. | Pending. |
 | 19 | **Allowlist alarm daily claim (HON-93)**, one operator alert per studio per UTC day | **`0513`** | **Migration first:** apply and verify the unique index on `ops_alerts` before the alarm change deploys. Until then the alarm keeps its read-then-insert check. The apply refuses if two alarms for one studio already exist on one UTC day. No row changes. | Pending-ness is derived below. Hosted apply is a separate operator approval. |
-| 20 | **SMS-US-CARRIER-BLOCK (HON-214)**, stop texting a destination after Twilio 30034 | **`0449`** | **Either order.** The application reads a missing block command as "not blocked" and still acknowledges the callback, so deploying before `0449` behaves exactly as before. Blocks start with the first 30034 callback after both are live; nothing is backfilled. | Pending-ness is derived below. Held for operator sign-off. A block is not an opt-out and sends nothing. |
-| 21 | **HON-93, a Canadian studio asks for Hone's shared number** | **`0576`** | **Migration first:** apply and verify `0576` from the exact reviewed head, then merge and deploy. Until it is applied, the application reads the missing command as "no request", so only studios on the existing list use the shared number and nobody can ask for it. Hone answers a request at `/admin/texting-requests`, which calls `decide_studio_sms_shared_number` (`service_role` only), records the answer in the admin audit log and tells the owner. | Pending-ness is derived below. Hosted apply is a separate owner approval. An approval lets one studio use the number; it changes no provider setting and sends nothing. |
+| 20 | **HON-93, a Canadian studio asks for Hone's shared number** | **`0576`** | **Migration first:** apply and verify `0576` from the exact reviewed head, then merge and deploy. Until it is applied, the application reads the missing command as "no request", so only studios on the existing list use the shared number and nobody can ask for it. Hone answers a request at `/admin/texting-requests`, which calls `decide_studio_sms_shared_number` (`service_role` only), records the answer in the admin audit log and tells the owner. | Pending-ness is derived below. Hosted apply is a separate owner approval. An approval lets one studio text from the number at once, without a deployment; it changes no provider setting and sends nothing by itself. |
+| 21 | **HON-93, the Twilio account that owns each sender is stored** | **`0650`** | **Migration first:** after `0576`, apply and verify `0650` from the exact reviewed head, then merge and deploy. It adds `studio_sms_senders.twilio_account` (`ca` or `us`), which the database fills from the studio's verified country when a sender is made and never changes again, and `studio_sms_sender_account` (`service_role` only), which the application reads. The application before this release never reads the column and goes on as before; a studio on the shared number has no sender row and is not touched. Until it is applied, the application works the account out from the number and the country, as before. Its way back is refused while a sender in the US account is in use. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
+
+**One release (rows 10 to 21).** These rows ship together from one head, so the strictest order in them governs: apply `0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0429`, `0458`, `0463`, `0464`, `0476`, `0513`, `0576` and `0650` in that (numeric) order, then merge and deploy at once. The application before this release keeps working on the new schema. The gap has one cost: a client who agrees to texts on the old booking form after `0409` is applied and before the new application is live has consent on the client row only, so the new application texts them nothing until that consent is copied into the ledger (their email is unaffected). Run the release outside booking hours, and count and copy those consents straight after the deploy: §6, *Consents the older application took*.
+
+After the same deploy, also count the STOPs that the older application took and the ledger does not have: §6, *STOPs the older application took*.
+
+**For the owner to decide before the apply: consent follows the phone a client has today.** `0409` copies a client's recorded consent to the phone number on the client row when it is applied. Hone keeps no history of phone changes. If a client agreed with an earlier number and the number was changed since, the copied consent sits on the new number, and nothing in the data can show it. A client who texts STOP to it is stopped as usual.
 
 **Whether a migration is still pending is DERIVED, never restated:** run `npm run migration:state` on the head. A unit's migration-first gate holds while it reads **MIGRATION-FIRST PENDING** for that unit's migration.
 
@@ -164,14 +170,16 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
 
 - **Production must have:**
   - `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`;
-  - `TWILIO_FROM_NUMBER` is the approved shared number. When `TWILIO_MESSAGING_SERVICE_SID` is set, verify before deploying that its Twilio Sender Pool contains the exact number Willow currently uses. Run `node scripts/sms-sender-preflight.mjs` with the four `TWILIO_*` values in its environment: it only reads (GET) the Messaging Service's numbers and prints PASS or FAIL with the last 4 digits. `TWILIO_FROM_NUMBER` must be written exactly as `+1` and ten digits; the production build fails on any other form. Supply both on the same target. Messages carry both values, and Hone checks STOP against that number. Keep the existing deployment if the number, membership or historical STOP sender differs. A missing usable number refuses shared sending;
-  - **`HONE_SMS_STUDIO_ALLOWLIST`** is **required** once HON-93's shared-number change is deployed: it fails closed (unset, empty or malformed means no studio uses the shared number), and a production build without a well-formed value fails. Set it BEFORE that deploy, as in §2b. **`HONE_SMS_SHARED_SENDER_COUNTRIES`** is optional (default `CA`);
-    - **Value:** only the studio ids approved for the shared number (the two Canadian studios' ids, §2b), and nothing else, on the Production target. Every other studio with no approved number of its own then sends no text and cannot silently share the shared number.
+  - `TWILIO_FROM_NUMBER` is the approved shared number. When `TWILIO_MESSAGING_SERVICE_SID` is set, verify before deploying that its Twilio Sender Pool contains the exact number the studio already texting currently uses. Run `node scripts/sms-sender-preflight.mjs` with the four `TWILIO_*` values in its environment: it only reads (GET) the Messaging Service's numbers and prints PASS or FAIL with the last 4 digits. `TWILIO_FROM_NUMBER` must be written exactly as `+1` and ten digits; the production build fails on any other form. Supply both on the same target. Messages carry both values, and Hone checks STOP against that number. Keep the existing deployment if the number, membership or historical STOP sender differs. A missing usable number refuses shared sending;
+  - **`HONE_SMS_STUDIO_ALLOWLIST`** is **required** once HON-93's shared-number change is deployed: it fails closed (malformed means no studio uses the shared number; unset or empty means only one a Hone admin approved on request, 0576), and a production build without a well-formed value fails. Set it BEFORE that deploy, as in §2b. **`HONE_SMS_SHARED_SENDER_COUNTRIES`** is optional (default `CA`);
+    - **Value:** only the studio ids approved for the shared number (today one, §2b), and nothing else, on the Production target. Every other studio with no approved number of its own and no approved request (0576) then sends no text and cannot silently share the shared number.
     - **Read-back after setting it:** the value is non-empty; every comma-separated entry is a 36-character UUID; no quotes, spaces, trailing comma or other characters; it is on Production only (Preview stays unset); and the listed ids match the studios approved for the shared number, including every studio a read-only query shows texting in the last 30 days. One bad entry refuses every studio. Then confirm one reminder from the texting studio is recorded sent, not skipped `no_approved_sender`;
-  - **`SMS_PHONE_HASH_KEYS` and `SMS_PHONE_HASH_ACTIVE_KEY`** (0423): both unset is plaintext mode, which keeps texting and STOP working until hashed rows exist. Set both together, as a sensitive variable, before the backfill below. One without the other, or a malformed value, skips every text and answers every inbound STOP with 500. A different key in Production and in Preview; the operator generates them (`openssl rand -base64 32`), and the escrow copy is held by Sam only. After 0423 is applied, and with Sam's authorization for the target database, run `scripts/sms-keyword-hash-backfill.mjs` (dry run, then `--apply`, then `--verify`). **The database URL is a credential and never goes on the command line** (the script refuses `--db-url`): Sam types it with `read -rs HONE_BACKFILL_DB_URL`, runs `export HONE_BACKFILL_DB_URL`, runs the one command, then `unset HONE_BACKFILL_DB_URL`. The same goes for the keys: set only in that one shell; the contract migration that drops the plaintext column is proposed only when `--verify` reports `contract_allowed: true`.
+  - **`SMS_PHONE_HASH_KEYS` and `SMS_PHONE_HASH_ACTIVE_KEY`** (0423): both unset is plaintext mode, which keeps texting and STOP working until hashed rows exist. Set both together, as a sensitive variable, before the backfill below. One without the other, or a malformed value, fails the production build (`sms-phone-hash-env`); at run time it would skip every text and answer every inbound STOP with 500. A different key in Production and in Preview; the operator generates them (`openssl rand -base64 32`), and the escrow copy is held by the owner only. After 0423 is applied, and with the owner's authorization for the target database, run `scripts/sms-keyword-hash-backfill.mjs` (dry run, then `--apply`, then `--verify`). **The database URL is a credential and never goes on the command line** (the script refuses `--db-url`): the owner types it with `read -rs HONE_BACKFILL_DB_URL`, runs `export HONE_BACKFILL_DB_URL`, runs the one command, then `unset HONE_BACKFILL_DB_URL`. The same goes for the keys: set only in that one shell; the contract migration that drops the plaintext column is proposed only when `--verify` reports `contract_allowed: true`.
   - **`TWILIO_WEBHOOK_BASE_URL`** = `https://hone.care`. Without it no delivery reports are requested: sends still work, but outcomes stop at `accepted` / `unknown`.
-- **US toll-free verification (HON-219), only when per-studio US numbers are activated:** `HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL`, a Hone-owned address that receives Twilio's verification updates. Without it the owner's verification form does not open, and email reminders go out as usual.
-- **Registered businesses' profiles (HON-219), only when per-studio US numbers are activated:** `HONE_TWILIO_PRIMARY_PROFILE_SID`, Hone's approved primary customer profile (ISV or Reseller). Without it the business profile step does not open; sole proprietors are unaffected.
+- **Who may start the setup:** every studio created from 23 December 2026 on, and an earlier one only when `HONE_SMS_OWN_NUMBER_STUDIOS` names it. In the setup the owner ticks that they accept the SMS Terms; Hone saves the account, the time, the wording version, both exact texts and the date of the SMS Terms page (`lib/sms/setup-consent.ts`). A studio that already texts keeps its texts and is asked nothing.
+- **A studio's own number is US toll-free only for now.** The page offers a Canadian studio the shared number alone, and the server refuses own-number search, selection, connection, a saved retry and the mobile code for it, whatever `HONE_SMS_OWN_NUMBER_STUDIOS` says (`lib/sms/own-number-countries.ts`). The approval check reads only the US campaign for a local number, so a new Canadian one would wait forever. A Canadian studio that already has its own approved number keeps it.
+- **US numbers use a second Twilio account** with its own settings, §2d. `HONE_SMS_PROVISIONING_LIVE`, `HONE_TWILIO_PRIMARY_PROFILE_SID` and `HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL` are read no more. Leave them unset: an application rolled back to the release before this one reads them again, and would buy US numbers on the Canadian account.
+- **A Canadian studio's own number stays closed.** `HONE_SMS_CANADIAN_OWN_NUMBERS` set to `true` opens it on the page and the server alike; unset closes both. A Canadian studio that already has its own approved number keeps it.
 - **`HONE_SMS_NON_PRODUCTION_SENDS` must be unset everywhere**, previews especially: they run against the production database.
 - **No Twilio Console change is needed.** The StatusCallback is set per message. `/api/twilio/message-status` verifies the signature with the existing Auth Token.
 
@@ -180,7 +188,7 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
 **After `0427` is applied and before the first studio is provisioned**, list Hone's shared number AND its Messaging Service in
 `sms_platform_numbers`. Until both are listed, a studio could claim, adopt or activate the shared number or service as its own sender,
 and a STOP or START sent to the shared number would then act on that studio's sender too. Use E.164 exactly (`+` and country code, no spaces), copied from the
-Twilio Console, never typed from memory. This is a production write: it needs Sam's per-change authorization.
+Twilio Console, never typed from memory. This is a production write: it needs the owner's per-change authorization.
 
 1. Confirm `supabase/.temp/project-ref` names the production project.
 2. Register both identities in one call (the database URL is typed, never put on the command line):
@@ -204,10 +212,14 @@ Twilio Console, never typed from memory. This is a production write: it needs Sa
 
    The number must equal the Twilio Console's shared number exactly, and the Messaging Service id must equal its `MG…` id exactly.
    **If either is missing or differs, do not provision any studio.** The list is append-only: a wrong entry is reported, not edited.
-4. Name the shared number as the sender of every pre-stack STOP (Sam, 11 Dec 2026, decision 2b). Before this stack the shared number
-   was Hone's only sender, so 0410's backfilled STOPs (sender unknown) were all sent to it. Until this step they block every number and
-   no START lifts them; after it they block the shared number only, and a START to it restores those clients. Use exactly the value of
-   `TWILIO_FROM_NUMBER`: the shared fallback refuses to send from any other number once one is named, and the name cannot be changed.
+4. Name the shared number as the sender of every pre-stack STOP. Before this stack the shared number was Hone's only sender, so 0410's
+   backfilled STOPs (sender unknown) were all sent to it. The database refuses to approve any studio's own number until this is done.
+   In the same transaction the command first records each of those STOPs once more with no sender. They therefore still block every
+   number and no START lifts them, which is what the SMS Terms say about a STOP sent to the shared number before the day in §2b. When
+   `SMS_PHONE_HASH_KEYS` is set, run the hash backfill first: the command refuses with `hash_the_old_stops_first` while an old STOP has
+   no hash beside newer ones that have. Use
+   exactly the value of `TWILIO_FROM_NUMBER`: the shared fallback refuses to send from any other number once one is named, and the name
+   cannot be changed.
 
    ```bash
    read -rs HONE_OPS_DB_URL && export HONE_OPS_DB_URL
@@ -215,20 +227,24 @@ Twilio Console, never typed from memory. This is a production write: it needs Sa
    unset HONE_OPS_DB_URL
    ```
 
-   Expect `{"result":"attributed","rows":<n>}` the first time and `already_attributed` on a repeat. Anything else stops here.
+   Expect `{"result":"attributed","rows":<n>,"kept":<n>}` the first time, with the two counts equal, and `already_attributed` with two
+   zeros on a repeat. Anything else changed nothing and stops here.
    Read it back with `select public.sms_legacy_stop_sender();` through `db query --linked`.
 
 ## 2b. The shared Canadian notification number (HON-93, 12 Dec 2026)
 
 Hone's shared number (`TWILIO_FROM_NUMBER`, with `TWILIO_MESSAGING_SERVICE_SID` when configured) is a **notification-only** sender for
-studios that have no approved number of their own. It is enabled per studio by configuration only:
+studios that have no approved number of their own. It is enabled per studio:
 
-- **Studio eligibility:** the studio is listed in `HONE_SMS_STUDIO_ALLOWLIST`.
+- **Studio eligibility:** the studio is listed in `HONE_SMS_STUDIO_ALLOWLIST`, or a Hone admin approved its request at
+  `/admin/texting-requests` (0576). **Approve is the switch:** the studio can text from the shared number at once, with no list entry and
+  no deployment. To stop it, pause the studio (`docs/runbooks/sms-account-suspension.md`, 2a).
 - **Country eligibility:** the studio's verified payment country (`studio_payment_jurisdictions.payment_country`, the authority 0214
   defines; never the timezone) is in `HONE_SMS_SHARED_SENDER_COUNTRIES` (default `CA`). A studio with no verified jurisdiction row
   is refused. The recipient is bounded too: a text from the shared number goes only to a phone with a Canadian area code
   (`lib/sms/ca-us-area-codes.json`), and only while `CA` is listed. Any other phone is refused before the provider call
-  (`sms_destination_outside_sender_scope`).
+  (`sms_destination_outside_sender_scope`). An appointment text to one is skipped earlier still (`outside_sender_scope`): no ledger
+  row, no attempt spent, no alert.
 - A studio must pass **both**, and the code refuses every studio whose verified payment country is not Canada, whatever either
   setting says: a US studio, a studio with no or an unreadable jurisdiction never texts from the shared number (its email
   continues). The shared number texts Canadian phones only, whatever the list says (owner decision, 13 Dec 2026); a US phone is
@@ -236,37 +252,99 @@ studios that have no approved number of their own. It is enabled per studio by c
   needs its own approved number.
 - **An approved per-studio sender always wins** (toll-free or 10DLC, US or Canada); it is never subject to either list.
 - **Notification only:** an inbound reply other than STOP, START or HELP is dropped, as before.
-- **STOP and START are per number (0427).** A STOP to the shared number stops texts to that phone from **every** studio that uses the
-  shared number; a START to it restores them. A STOP to a studio's own number never touches the shared number.
+- **Until the day in `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL`, today's rules stay on for the shared number** (`lib/sms/shared-number-hold.ts`; unset keeps
+  them on). A STOP to it stops texts to that phone from every studio for good: it is recorded with no sender, and no START lifts it, also
+  after that day. A START to it changes nothing and gets no answer. A STOP to a studio's own number is recorded for the shared number too,
+  and a START to that own number turns only that number back on.
+- **From that day STOP and START are per number (0427).** A STOP to the shared number stops texts to that phone from **every** studio that
+  uses the shared number; a START to it restores them. A STOP to a studio's own number never touches the shared number.
 - **The carry (0427, 0458):** a STOP still standing on the shared number is copied onto a studio's own number when that number is
   approved (10DLC or toll-free), so the phone stays stopped after the studio moves off the shared number; a START to the new number
   lifts it for that number only. Once the studio's own number has a keyword row or a carry marker, the studio never falls back to
   the shared number.
 - **HELP** to the shared number names Hone support (`support@hone.care`): the number belongs to no studio. Every outbound
   template names the studio.
-- **Consent wording** names the studio and says the texts are "Sent using Hone, the studio's booking software"; it never claims a
-  studio-owned number, so it stays truthful for a studio on the shared number.
+- **Consent wording:** until that day a client of a studio on the shared number sees the box they see today (version 2). Everyone else sees
+  version 3, which names the studio and says the texts are "Sent using Hone, the studio's booking software"; it never claims a
+  studio-owned number, so it stays truthful for a studio on the shared number. The record keeps the words and version the page showed. If
+  the studio's name changed while the page was open, the tick records nothing and the client gets email.
 
-**Production value (operator; never in git or public text):** `HONE_SMS_STUDIO_ALLOWLIST` = the two Canadian studios' ids
-(the studio that texts today and the second Canadian studio), comma-separated. `HONE_SMS_SHARED_SENDER_COUNTRIES` unset (= `CA`)
-or `CA`. Listing the second studio prepares it only: its texting switches stay as they are, and turning them on is a separate owner
-step after provider verification. The US studio is not listed, and would be refused if it were.
+**Production value (operator; never in git or public text):** `HONE_SMS_STUDIO_ALLOWLIST` = the id of the Canadian studio
+that texts today. One id is a complete value; more ids are separated by commas. `HONE_SMS_SHARED_SENDER_COUNTRIES` unset (= `CA`)
+or `CA`. Another Canadian studio needs no entry: it asks in Settings, and Approve at `/admin/texting-requests` lets it text at once. A list
+entry or an approval changes none of its texting switches. The US studio is not listed, and would be refused if it were.
 
 **Deployment sequence that keeps the studio texting today (in this order):**
 
 1. **Immediately before the deploy, re-verify (read-only) that every studio that texts from the shared number has a
    `studio_payment_jurisdictions` row with `payment_country = 'CA'`.** A studio without one is refused from the shared number.
-2. **Set the environment first.** In the Vercel Production environment set `HONE_SMS_STUDIO_ALLOWLIST` to the two Canadian studios'
-   ids (and `HONE_SMS_SHARED_SENDER_COUNTRIES` unset or `CA`). Read back the names and the id count (never print the values). Main
-   and the stack's #1997 tolerate the value early: #1997 narrows the shared sender to the listed ids, which include the texting
-   studio.
-3. **Deploy the texting stack** (#1941 → #1995 → #1996 → #1997 → #2015 → #2012 → #2213) as its own runbook says.
-4. **Deploy HON-93's shared-number change.** Its production build fails if step 2 was skipped (`shared-sms-number-env` in
+2. **Set the environment first.** In the Vercel Production environment set `HONE_SMS_STUDIO_ALLOWLIST` to the id of the Canadian
+   studio that texts today (and `HONE_SMS_SHARED_SENDER_COUNTRIES` unset or `CA`). Set `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` to the day in the notice to the
+   studios on the shared number, written `YYYY-MM-DD`, never earlier. The public pages print that day. Read back the names and the id
+   count (never print the ids). The application before this release ignores these values, so setting them early changes nothing.
+3. **Apply the migrations of rows 10 to 21** in the order under *One release* (§0), each verified.
+4. **Merge and deploy the application at once.** Its production build fails if step 2 was skipped (`shared-sms-number-env` in
    `scripts/check-production-env-gates.mjs`), and at run time an unset list raises the critical `sms_studio_allowlist_unset` alert.
 5. **Verify:** the next text from the texting studio leaves from the shared number (`sms_outbound_messages` row `accepted`), and no
    `sms_studio_allowlist_*` or `sms_shared_sender_countries_malformed` alert exists.
 
 Rollback: revert the deploy. Do not unset the allowlist to "restore" the old rule: on this change, unset means nobody.
+
+## 2d. The US Twilio account (toll-free numbers of US studios)
+
+Hone uses two Twilio accounts. The `TWILIO_*` names are the Canadian one: Hone's shared number and the waitlist phone check. The
+`TWILIO_US_*` names are the US one: every US studio's own toll-free number. The studio's verified country picks the account, never the
+client's phone, and one account is never tried in place of the other. Only `lib/sms/twilio-account.ts` reads either set.
+
+| Name | What it does | Without it |
+|---|---|---|
+| `TWILIO_US_ACCOUNT_SID`, `TWILIO_US_AUTH_TOKEN` | the US account | US texting is closed; STOP and delivery reports from US numbers cannot be verified |
+| `TWILIO_US_PRIMARY_PROFILE_SID` | Hone's approved primary business profile on the US account | a registered business cannot open its profile; sole proprietors are not affected |
+| `TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL` | a Hone address that receives Twilio's verification updates | the verification form does not open |
+| `TWILIO_US_REGISTRATION_ENABLED` | exactly `true`: US studios can choose a number and send their request. **Each number chosen costs money from then on** | closed |
+| `TWILIO_US_SENDING_ENABLED` | exactly `true`: approved US numbers send | closed; the owner sees an approved number that is not sending yet |
+
+- All are optional and never fail a build. A missing or malformed value closes the US side only; Canadian texts, booking, sign-in and
+  payments do not read them. If the US account is the same as the Canadian one, the US side closes and Hone raises
+  `sms_us_account_same_as_canadian`.
+- **When `TWILIO_US_SENDING_ENABLED` opens,** a studio approved earlier is told "Texting is ready" by the next check
+  (`sms-campaign-binding-sync`, three a day), once, however often the check runs. Nobody has to tell them by hand.
+- **A new auth token in Twilio must reach Vercel and be deployed at once.** Until then every STOP from a US number is refused, because Hone
+  checks it with the old token. Twilio's own STOP block still holds. The same is true of the Canadian token and its number.
+- **Known limit:** each check starts new studios for 20 seconds. A US account that answers slowly, without failing, can use that time up.
+  The studios after it, Canadian ones too, wait for the next of the day's three checks, where they come first. The job does not know a studio's country before it takes it from the queue, so the fix
+  needs a change to `studio_sms_campaign_sweep_batch` (a migration). Until then, look at `stopped_early` in the job's answer.
+- **To stop the US side, turn the two switches off. Never remove the account and token while a US number is alive:** Twilio would keep
+  posting STOP requests for that number, and Hone could no longer verify them. With both switches off, STOP, START, HELP, delivery
+  reports and the check of Twilio's answers keep working.
+- **Not settings, on purpose:** a US sender number or Messaging Service (each studio has its own, and a global one could replace it), a US
+  webhook address (both accounts post to the same two addresses, and the posted account picks the token), and US Verify: codes leave
+  the Canadian account only, so the waitlist page that sends one is closed for US studios. Their waitlist emails carry no link to it, the
+  page answers that the link can't be used, and the code sender itself refuses a studio that is not Canadian. Their clients get waitlist
+  texts by saying Yes on the join form, and email otherwise.
+- **Webhook addresses, the same for both accounts:** `https://hone.care/api/twilio/inbound-sms` and
+  `https://hone.care/api/twilio/message-status`. Hone sets both on each studio's Messaging Service, and names the second again on each message.
+- **Check what is set, names only:** `node scripts/sms-us-account-readiness.mjs` prints present or absent and whether the form is right,
+  never a value. It needs `TWILIO_ACCOUNT_SID` as well, to see that the two accounts differ. The controlled check of the real account is `node scripts/sms-us-account-check.mjs`; every step that costs money or
+  submits something refuses to run without the owner's exact words.
+- **Alerts:** `sms_sender_country_mismatch` (a studio's own number is not from its verified country, so none of its texts go out),
+  `sms_sender_account_mismatch` (the account stored on a sender is not the one about to be used, or none is stored; Hone stopped before asking
+  Twilio for anything) and `twilio_inbound_number_on_other_account` (a text arrived from one account for a number of the other).
+- **When `sms_sender_account_mismatch` arrives:** compare the sender's `twilio_account` with the studio's verified country. Never change the
+  value by hand: the database refuses it. An empty one is filled by the studio's next claim, once its country is verified and while no
+  number was bought on the row. A number released before `0650` has no value and never gets one: a late delivery report or a START for it
+  raises this alert, is not recorded and needs nothing. A STOP for it counts.
+- **When `twilio_inbound_number_on_other_account` arrives:** a STOP in that text was recorded and needs nothing. A START was **not** recorded:
+  the client stays stopped, and got no reply.
+  1. The alert names the account that posted and the message id. Look the message up in that account's Twilio Console to see the number and
+     whether the text was START.
+  2. Find why that account holds the number: a number bought or moved by hand, or `TWILIO_US_ACCOUNT_SID` naming the wrong account. Put
+     the number or the setting right first, or the next text is refused in the same way.
+  3. **Never record the START for the client.** Once it is right, the studio may ask the client, in person, by phone or by email, to send
+     START to the number again if they still want texts. Until then nothing is sent to them.
+- **Rollback:** the release before this one knows one account only. Turn both switches off first. Its US numbers would then be asked for
+  on the Canadian account, which refuses them, so US texts stop and Canadian ones go on. Each refused text raises `sms_send_failed`. That release also cannot verify a STOP sent to a
+  US number: keep the rollback short, and compare the US account's message log with Hone's records before US sending opens again.
 
 ## 3. Controlled live test (operator's own phone, explicit approval)
 
@@ -323,7 +401,7 @@ Since Roadmap v1.25 (operator decision D4(2), 2026-10-08), `prospectMayReceiveSm
 
 **What still protects the prospect:**
 - **Consent bound to one number.** Consent is recorded only beside a phone, and a stored phone can never be replaced or cleared (0202/0203). The claim reads both from one locked row, so the text goes to the number the consent was given with.
-- **STOP.** It is phone-wide and terminal, and reaches prospect rows through the inbound route. Since 0208 the sender also re-reads it phone-wide just before texting, so a row created after the STOP is covered; a failed read is `skipped` / `suppression_check_failed`.
+- **STOP.** It is phone-wide and terminal, and reaches prospect rows through the inbound route. Since 0208 the sender also re-reads it phone-wide just before texting, so a row created after the STOP is covered; a failed read is `skipped` / `suppression_check_failed`. The invitation text and the join text read it again before their one retry.
 - **Phone validation.** A number that does not normalise is recorded `skipped` / `invalid_phone` and never tried.
 - **The production fence.** Previews and other non-production deployments record `skipped` / `non_production_deployment`.
 - **Quiet hours (owner decision, 13 Dec 2026).** Texts leave only between 8 AM and 9 PM in the studio's own timezone.
@@ -425,6 +503,139 @@ select waitlist_entry_id, count(*) from public.sms_outbound_messages
   URL in the Twilio console. A studio sender the picker provisions gets it automatically (`lib/sms/sender-picker.ts`), and adopting
   an existing Messaging Service requires its inbound URL to carry it.
 
+### STOPs the older application took (after the deploy, and after any rollback)
+
+The application before this release stamps the matching client and waitlist rows on a STOP. It never writes the ledger. So the ledger
+misses each STOP that arrived between the apply of `0410` and the deploy, or while a rollback was live. The row stamp still blocks that
+row on every number. Two things go wrong until the STOP is recorded. The client's later START cannot lift the stamp. A phone with no
+row at the time, or with a row already stamped by an earlier STOP, has no trace of the new STOP.
+
+**Count them, read-only, straight after the deploy.** The output is two counts, with no client details:
+
+```sql
+with stamped as (
+  select 'client' as row_kind, public.sms_normalized_phone(c.phone) as phone, c.sms_opted_out_at as stamped_at
+    from public.clients c where c.sms_opt_out_source = 'twilio_stop' and c.sms_opted_out_at is not null
+  union all
+  select 'waitlist entry', public.sms_normalized_phone(w.phone), w.sms_opted_out_at
+    from public.new_client_waitlist_entries w where w.sms_opt_out_source = 'twilio_stop' and w.sms_opted_out_at is not null
+)
+select k.row_kind,
+       count(s.row_kind) filter (where s.phone is not null) as stamps_with_no_ledger_stop,
+       count(s.row_kind) filter (where s.phone is null) as stamps_with_no_usable_phone
+  from (values ('client'), ('waitlist entry')) k(row_kind)
+  left join stamped s on s.row_kind = k.row_kind and not exists (
+    select 1 from public.sms_keyword_events e
+     where e.kind = 'stop' and e.phone_e164 = s.phone
+       and (date_trunc('milliseconds', e.occurred_at) = date_trunc('milliseconds', s.stamped_at)
+            or exists (select 1 from public.sms_stop_holds h
+                        where h.message_sid = e.message_sid
+                          and date_trunc('milliseconds', h.held_at) = date_trunc('milliseconds', s.stamped_at))))
+ group by k.row_kind order by k.row_kind;
+```
+
+This is the rule the send check uses (`stamp_explained` in `0426`). It matches plain phone numbers, so it is exact only while
+`select count(*) from public.sms_keyword_events where phone_hash is not null;` is 0. Hashed rows would be counted as missing.
+A stamp with no usable phone needs nothing: that row cannot be texted.
+
+**Find their message ids, read-only.** The older application wrote each one in the audit log. Set the start to when `0410` was applied, or
+to when the rollback began. The output is message ids and times only. An empty list while the count above is not 0 means the start is too late:
+
+```sql
+select a.metadata->>'twilio_message_sid' as message_sid, min(a.created_at) as received_about
+  from public.audit_logs a
+ where a.action = 'sms_opt_out' and a.metadata->>'source' = 'twilio_stop' and a.created_at >= '<start>'
+   and not exists (select 1 from public.sms_inbound_receipts r where r.message_sid = a.metadata->>'twilio_message_sid')
+ group by 1 order by 2;
+```
+
+The audit log lists only STOPs that stamped a row. Twilio's inbound log is the full list, and after a rollback it is the one to use (§7).
+
+**Record each one, oldest first.** No script does this. The writer is `public.record_sms_keyword`, the function the inbound route calls.
+Each write needs the owner's per-change approval. For each message id:
+
+1. Open the message in the Twilio console (Monitor → Messaging logs). Read its From (the client) and its To (the number they texted).
+   Keep both out of tickets, chats and command lines. Put the SQL in a file only you can read, run it with `--file`, then delete it.
+2. Tie the row stamps to the message, so that they do not outlast it. This prints a count only, and 0 or empty means no row was stamped:
+
+   ```sql
+   select sum(public.record_sms_stop_holds('<MessageSid>', x.stamped_at, x.client_ids, x.entry_ids)) as rows_held
+     from (
+       select s.stamped_at,
+              array_agg(s.id) filter (where s.row_kind = 'client') as client_ids,
+              array_agg(s.id) filter (where s.row_kind = 'new_client_waitlist_entry') as entry_ids
+         from (
+           select 'client' as row_kind, c.id, c.sms_opted_out_at as stamped_at
+             from public.clients c where c.sms_opt_out_source = 'twilio_stop'
+           union all
+           select 'new_client_waitlist_entry', w.id, w.sms_opted_out_at
+             from public.new_client_waitlist_entries w where w.sms_opt_out_source = 'twilio_stop'
+         ) s
+        where exists (
+          select 1 from public.audit_logs a
+           where a.action = 'sms_opt_out' and a.entity_type = s.row_kind and a.entity_id = s.id
+             and a.metadata->>'twilio_message_sid' = '<MessageSid>'
+             and a.created_at between s.stamped_at - interval '10 minutes' and s.stamped_at + interval '10 minutes')
+        group by s.stamped_at
+     ) x;
+   ```
+
+3. Record the STOP:
+
+   ```sql
+   select public.record_sms_keyword(null, '<From>', 'stop', '<MessageSid>') as recorded;
+   ```
+
+   No sender is right for a STOP sent to the shared number before the day in §2b: it blocks every number, and no START lifts it. For one
+   sent to a studio's own number, write that number in place of `null`. Before that day, first run it once more with the shared number and
+   the message id followed by `shared`. For one sent to the shared number from that day on, write the shared number.
+
+   The answer is `recorded`, or `duplicate` when that message id is already there. Repeating it is safe.
+   Once the ledger holds hashed rows this call is refused (55000). Once `SMS_PHONE_HASH_KEYS` is set, do not use it even if it would
+   work, because it stores the plain number. Pass the hashes the application makes (`ledgerPhoneArgs` in `lib/sms/phone-hash-core.ts`)
+   as `p_phone_hashes`, `p_active_key_id` and `p_key_ids`. No script prints them for a real number, so that case needs a small reviewed tool first.
+4. Run the count again. A stamp that still has no ledger STOP keeps blocking its row. Leave it, and report how many are left.
+
+A client who sent STOP to the shared number before the day in §2b stays on email, from every studio. No START and no new yes brings their
+texts back, and nobody at the studio can. That is the rule in production before this release too, and the SMS Terms say it.
+
+A STOP sent to a studio's own number, or to the shared number from that day on, is undone by a START to the same number. A STOP recorded
+late counts from the moment it is recorded. If that client has already texted START, the STOP blocks them again until they send START once
+more. That is the safe direction.
+
+### Consents the older application took (after the deploy, and after any rollback)
+
+A client who agrees on the booking form of the application before this release is recorded on the client row only. `0409` copied the
+consents that were there when it was applied. One given after that, or while a rollback was live, is not in the ledger, so this release
+sends that client no text. Copy them for each studio on the allowlist, straight after the deploy and before the next reminder run:
+
+```bash
+node scripts/sms-consent-gap.mjs --studio <uuid> --from <when 0409 was applied, or the rollback began> --to <when this release went live>
+```
+
+It prints counts only and changes nothing. With the owner's approval for the write, run it again with `--apply`. It copies the client's own
+consent with its own time, under the same rule as `0409`, and leaves out anyone who has sent STOP. Running it twice copies nothing twice.
+A reminder that was due in between has not been spent: the next run sends it if its window is still open. A booking confirmation is not sent later.
+
+`--to` matters. This release also writes the client row when its ledger write fails (`public_booking_sms_consent_ledger_failed` in the
+logs), and tells that client they get email only. A later `--to` would copy that consent too.
+
+### Compare texting before and after
+
+For each studio that already texts, take one time and use it for both runs:
+
+```bash
+node scripts/sms-continuity-check.mjs sql --studio <uuid> --phase before --at <time>
+node scripts/sms-continuity-check.mjs sql --studio <uuid> --phase after --at <time>
+node scripts/sms-continuity-check.mjs compare before.json after.json
+```
+
+The first two print one read-only statement each. Run the first before `0409` is applied and the second after the deploy and the two
+recoveries above, with `supabase db query --linked`, and keep each result as JSON. They hold counts and switches, no client details.
+The third prints one line for each value and exits 1 on any change that is not on its list. A `STOP` line means do not go on.
+Bookings, cancellations and new consents after `--at` do not count. A client who sent STOP, changed phone, was archived or was moved to
+another time between the two runs still changes a count: find that change before accepting it.
+
 ## 7. Rollback
 
 - **Per studio, immediate:** turn the switches off (§4 with `false`). The next cron fire, or the next invitation, sends nothing.
@@ -436,15 +647,21 @@ select waitlist_entry_id, count(*) from public.sms_outbound_messages
   Rolling the application back after `0208` is safe: the earlier application calls neither command. The ledger holds no body or phone number. The consent backfill's records are a separate, approved write, and consent evidence is write-once.
 - **`0210` writes no data either.** Rolling the SMS-04 application back is safe: the earlier application calls `0208`'s signup command, which `0210` leaves in place, and never calls the join-text claim. Turning the waitlist switch off stops join texts at once.
 
-### Rolling the application back over the texting stack (HON-93, deploy first)
+### Rolling the application back over the texting stack (HON-93)
 
-Every STOP keeps working in every direction: the stack's inbound route stamps every matching client row on every STOP, exactly as main does, so an older application refuses those clients. These limits remain. Each one leaves texting stricter, or needs the operator check named here before the rollback:
+A STOP taken by this release keeps working after a rollback: its inbound route stamps every matching client row on every STOP, so an older application refuses those clients. A STOP taken by the older application during the rollback is not in the ledger, so it must be recorded before rolling forward (next step). These limits remain. Each one leaves texting stricter, or needs the operator check named here before the rollback:
 
-- **Back to main (below #1941) after `0409`/`0410` are applied: row-consent rules return** (documented, not changed). Main reads only the client row: row consent and no row stamp means texts. Consent recorded only in the ledger (per purpose, per wording version) is not read. Before this rollback, the operator counts (read-only) the clients whose row shows consent but whose latest ledger consent covers fewer purposes than main would text. If any exist, turn the confirmation and reminder switches off for their studios first.
-- **START does not clear row stamps** (documented, fails closed). A START lifts the STOP in the ledger only. After a rollback to main, a client who sent START stays stopped there until they opt in again.
-- **Bookings taken by main during a rollback need a fresh opt-in afterwards** (documented, fails closed). Main records consent on the row only. Rolled forward, the stack reads such a consent as needing renewal, so those clients get email until they agree again on the renewal page.
-- **Below #1997 after `0427` is applied: the operator pause is not read** (documented, not changed). The older application does not call `studio_sms_pause_state`. Before this rollback, turn off every switch (§4) for each paused studio; a paused studio's switches stay off until it is unpaused.
-- **Below #2015 after `0428` is applied: an email-only choice is not read** (documented, not changed). The older application would text an entry that chose email only. Before this rollback, count (read-only) the `waitlist_sms_reconsent_events` rows with choice `email_only`; if any exist, pause each of those studios with the operator pause (`set_studio_sms_pause`) first; it stops all of that studio's texts until resumed. The studio's own waitlist text setting is not enough: its owner can turn it back on. Rolling `0428` itself back is refused (55000) until those studios are paused, and resuming one after either rollback texts its email-only clients again. Before removing the `0476` lookup or deploying a version that ignores it, pause every studio with sender-bound choices using `set_studio_sms_pause`. Removing the lookup discards the number restriction even though the records remain. Prefer keeping both migrations. Before any separately approved `0428` reversal, export the complete choice history under restricted access. Reapplying the migration cannot restore deleted choices. Keep sends paused until both the choices and sender restrictions have been restored and verified.
+- **After any rollback, before rolling forward: record the STOPs that arrived meanwhile.** The older application writes no ledger row. It leaves nothing at all for a phone with no client or waitlist row, or for a row that an earlier STOP already stamped, even if the client has since sent START. It also does not read a plain request such as "stop texting me".
+  1. Read-only first. In the Twilio console (Monitor → Messaging logs), list the inbound messages to every number Hone sends from (the shared number and each studio's own), from the moment the rollback went live. Note the MessageSid of each message that is an opt-out word or a plain request to stop (`SMS_OPT_OUT_KEYWORDS` and `FREE_TEXT_STOP_PHRASES` in `lib/sms/keywords.ts`). Keep no phone number and no message text.
+  2. Drop the ones the ledger already has: `select m.sid from (values ('<MessageSid>'), ('<MessageSid>')) m(sid) where not exists (select 1 from public.sms_inbound_receipts r where r.message_sid = m.sid);`
+  3. Record the rest oldest first with `public.record_sms_keyword`, as in §6, *STOPs the older application took*. Record the STOPs only, never a START: a client who sent both stays stopped.
+  4. Roll forward. Then list once more from step 1 up to the moment the deploy went live, and record any that arrived in between.
+- **Back to the application before this release after `0409`/`0410` are applied: row-consent rules return** (documented, not changed). Main reads only the client row: row consent and no row stamp means texts. Consent recorded only in the ledger (per purpose, per wording version) is not read. Before this rollback, the operator counts (read-only) the clients whose row shows consent but whose latest ledger consent covers fewer purposes than main would text. If any exist, turn the confirmation and reminder switches off for their studios first.
+- **The older application sends what this release held back, if it is still due:** reminders to a US phone (the carrier refuses them) and to a phone the studio changed after `0409`. Nothing already sent goes again.
+- **START does not clear row stamps** (documented, fails closed). A START lifts the STOP in the ledger only. After a rollback to main, a client who sent START stays stopped there and gets email. A new yes does not lift the stamp either.
+- **Bookings taken by main during a rollback: copy their consents when you roll forward** (§6, *Consents the older application took*). Main records consent on the row only. Rolled forward, the stack reads such a consent as needing renewal, so those clients get email until it is copied.
+- **Below this release after `0427` is applied: the operator pause is not read** (documented, not changed). The older application does not call `studio_sms_pause_state`. Before this rollback, turn off every switch (§4) for each paused studio; a paused studio's switches stay off until it is unpaused.
+- **Below this release after `0428` is applied: an email-only choice is not read** (documented, not changed). The older application would text an entry that chose email only. Before this rollback, count (read-only) the `waitlist_sms_reconsent_events` rows with choice `email_only`; if any exist, pause each of those studios with the operator pause (`set_studio_sms_pause`) first; it stops all of that studio's texts in this release until resumed. The application before this release does not read the pause (above), so also turn every texting switch of that studio off, and check them while the older application is live. The studio's own waitlist text setting is not enough: its owner can turn it back on. Rolling `0428` itself back is refused (55000) until those studios are paused, and resuming one after either rollback texts its email-only clients again. Before removing the `0476` lookup or deploying a version that ignores it, pause every studio with sender-bound choices using `set_studio_sms_pause`. Removing the lookup discards the number restriction even though the records remain. Prefer keeping both migrations. Before any separately approved `0428` reversal, export the complete choice history under restricted access. Reapplying the migration cannot restore deleted choices. Keep sends paused until both the choices and sender restrictions have been restored and verified.
 
 ## 8. Willow acceptance (real device, the Willow owner)
 
@@ -455,6 +672,19 @@ Every STOP keeps working in every direction: the stack's inbound route stamps ev
 - [ ] (SMS-04) A NEW joiner who answers Yes receives exactly one join text. A resubmission and a No receive none, and nobody already waiting receives one.
 - [ ] No duplicate text in any of the above (ledger: one `accepted` per message).
 - [ ] An undelivered text appears as an `sms_delivery_failed` alert.
+
+## 9. Rehearse the release for a studio that already texts (local stack only)
+
+```bash
+E2E_SUPABASE_URL=... HONE_LOCAL_DB_URL=... node scripts/rehearse-texting-continuity.mjs --today <checkout of the live application> --out <new folder>
+```
+
+The database must have the migrations production has and none of this release's. The run seeds one Canadian studio on the shared number,
+drives both applications against a fake Twilio, and stops at the first difference from `tests/db/rehearsal/texting-continuity/expected.ts`.
+`REHEARSAL_TWO_HOUR_TEXTS=off` gives that studio no two-hour texts; `REHEARSAL_HOLD_UNTIL=YYYY-MM-DD` sets the shared number's day.
+It also runs that studio beside a US studio with its own approved number while the US account is present, on, and failing.
+`--previous <checkout of the release before this one>` ends the run by going back to that release.
+It runs the recovery SQL of §6 as printed there, so a change to that SQL is tested by running this again.
 
 ## Known limitations (deliberate, follow-ups)
 

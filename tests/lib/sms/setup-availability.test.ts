@@ -2,16 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const m = vi.hoisted(() => ({ kind: vi.fn(), webhooks: vi.fn(), listed: vi.fn(), verify: vi.fn() }));
 vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: m.kind, pickerWebhookUrls: m.webhooks }));
-vi.mock("@/lib/sms/studio-allowlist", () => ({ studioMaySetUpOwnNumber: m.listed }));
+vi.mock("@/lib/sms/studio-allowlist", () => ({ studioMaySetUpTexts: m.listed }));
 vi.mock("@/lib/sms/test-phone-verification", () => ({ pickerVerificationProvider: m.verify }));
 import { businessFormOpen, ownNumberSetupOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
 
-const open = () => [ownNumberSetupOpen("studio", "dedicated"), ownNumberSetupOpen("studio", "toll_free")];
+const STUDIO = { studioId: "studio", studioCreatedAt: "2026-12-23T00:00:00Z" };
+const open = () => [ownNumberSetupOpen(STUDIO, "dedicated", "ca"), ownNumberSetupOpen(STUDIO, "toll_free", "us")];
 beforeEach(() => {
   vi.unstubAllEnvs();
   vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "");
-  vi.stubEnv("HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL", "sms@example.test");
-  vi.stubEnv("HONE_TWILIO_PRIMARY_PROFILE_SID", "BU" + "a".repeat(32));
+  vi.stubEnv("TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL", "sms@example.test");
+  vi.stubEnv("TWILIO_US_PRIMARY_PROFILE_SID", "BU" + "a".repeat(32));
   m.kind.mockReturnValue("live");
   m.webhooks.mockReturnValue({});
   m.listed.mockReturnValue(true);
@@ -32,12 +33,12 @@ describe("a number choice is open only when the actions behind it would accept i
     m.verify.mockReturnValue(null);
     expect(open()).toEqual([false, true]);
     m.verify.mockReturnValue({});
-    vi.stubEnv("HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL", "");
+    vi.stubEnv("TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL", "");
     expect(open()).toEqual([true, false]);
     expect([tollFreeFormOpen(), businessFormOpen()]).toEqual([false, false]);
   });
   it("the business form also needs Hone's own profile", () => {
-    vi.stubEnv("HONE_TWILIO_PRIMARY_PROFILE_SID", "");
+    vi.stubEnv("TWILIO_US_PRIMARY_PROFILE_SID", "");
     expect([tollFreeFormOpen(), businessFormOpen()]).toEqual([true, false]);
   });
   it("synthetic values stand in only for the fake provider on Kappa", () => {

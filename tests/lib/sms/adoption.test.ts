@@ -24,7 +24,7 @@ import {
 //
 // No real Twilio call is reachable: the fake is used directly here, and in
 // production resolveProvisioningProvider() returns it unless
-// HONE_SMS_PROVISIONING_LIVE is set, which nothing sets.
+// HONE_SMS_CANADIAN_OWN_NUMBERS is set, which nothing sets.
 
 const STUDIO_A = "studio-a";
 const STUDIO_B = "studio-b";
@@ -69,6 +69,7 @@ function adopt(over: Partial<Parameters<typeof adoptExistingStudioSmsSender>[0]>
     store,
     provider,
     studioId: STUDIO_A,
+    studioCreatedAt: "2026-12-23T00:00:00Z",
     actorUserId: OWNER_A,
     country: "CA",
     phoneNumber: WILLOW_NUMBER,
@@ -609,6 +610,7 @@ describe("10. ordinary purchase-new behaviour is unchanged", () => {
       store,
       provider,
       studioId: STUDIO_A,
+      studioCreatedAt: "2026-12-23T00:00:00Z",
       actorUserId: OWNER_A,
       country: "CA",
       areaCode: "416",
@@ -630,6 +632,7 @@ describe("10. ordinary purchase-new behaviour is unchanged", () => {
       store,
       provider,
       studioId: STUDIO_A,
+      studioCreatedAt: "2026-12-23T00:00:00Z",
       actorUserId: OWNER_A,
       country: "CA",
       areaCode: "416",

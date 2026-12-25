@@ -44,6 +44,7 @@ describe("Kappa owner acceptance: the caller-supplied sender path never reaches 
     const result = await sendSmsSafely({
       to: "+14165550123",
       body: "synthetic",
+      account: "ca",
       ...sender,
       destinations: new Set(["CA", "US"] as const),
     });
@@ -58,6 +59,7 @@ describe("Kappa owner acceptance: the caller-supplied sender path never reaches 
     await sendSmsSafely({
       to: "+14165550123",
       body: "synthetic",
+      account: "ca",
       ...SENDERS[0],
       destinations: new Set(["CA", "US"] as const),
     });

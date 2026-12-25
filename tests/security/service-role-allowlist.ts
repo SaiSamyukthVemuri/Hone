@@ -14,6 +14,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "if (!isOwner) return null;",
   },
   {
+    path: "lib/waitlist/mobile-verification/twilio-verify-provider.ts",
+    purpose: "Refuse a phone code for any studio that is not Canadian, because codes leave the Canadian Twilio account only.",
+    why: "The studio's verified country (studio_payment_jurisdictions) is not readable without a session, and the waitlist page has none. isCanadianStudio passes only the studio id its caller already resolved and reads that one country. No DML; an unreadable country sends no code.",
+    scopeGuard: "readStudioSmsCountry(createAdminClient(), studioId)",
+  },
+  {
     path: "app/(app)/settings/messages/email-templates/logo-actions.ts",
     purpose: "Store or remove a studio's email logo in the public studio-email-assets bucket.",
     why: "The bucket has no client object policy, so only the server writes it. Each action refuses a non-owner before any storage call, writes only under studio/<the server-derived studio id>/ with a random name, and records the path through the owner's own session command (save_studio_email_branding), which re-checks ownership. Removal deletes only a path under that same prefix.",
@@ -319,7 +325,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "HON-93 slice 3: records each active studio sender's carrier-campaign status through 0229, so 0423 can tell an approved sender from a waiting one.",
     why:
       "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client, and builds none unless live provisioning " +
-      "is armed (HONE_SMS_PROVISIONING_LIVE plus credentials). syncCampaignBindings lists studio ids with an active sender through studio_sms_campaign_sweep_batch (0429, service_role only), reads each studio's live sender " +
+      "is armed (HONE_SMS_CANADIAN_OWN_NUMBERS plus credentials). syncCampaignBindings lists studio ids with an active sender through studio_sms_campaign_sweep_batch (0429, service_role only), reads each studio's live sender " +
       "through get_live_studio_sms_sender_registration_state, and writes only through record_studio_sms_campaign_binding (service_role only, checked_at " +
       "guarded) or, for a toll-free number (HON-219), record_studio_sms_sender_registration (0217/0458, service_role only, compare-and-set on the " +
       "sender, the number and the record's updated_at). A failed read writes nothing. It returns counts only.",

@@ -14,7 +14,7 @@ describe("parsePauseArgs", () => {
     expect(parsePauseArgs(["--studio", STUDIO, "--resume", "--actor", "ops"]).error).toMatch(/--reason/);
     expect(parsePauseArgs(["--studio", STUDIO, "--resume", "--actor", "ops", "--reason", "ok"]).error).toMatch(/--reason/);
   });
-  it("--help says the reason never holds a client name or number (Privacy addendum D.1)", () => {
+  it("--help says the reason never holds a client name or number", () => {
     expect(parsePauseArgs(["--help"])).toEqual({ mode: "help" });
     expect(USAGE).toContain("never put a client name, a phone number or message text in it");
   });

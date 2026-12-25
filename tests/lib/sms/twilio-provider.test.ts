@@ -25,6 +25,7 @@ beforeEach(async () => {
   calls = [];
   vi.stubEnv("TWILIO_ACCOUNT_SID", "ACtest");
   vi.stubEnv("TWILIO_AUTH_TOKEN", "sekrit");
+  vi.stubEnv("HONE_SMS_CANADIAN_OWN_NUMBERS", "true");
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -32,7 +33,7 @@ afterEach(() => {
 });
 async function adapter() {
   const mod = await import("@/lib/sms/provider/twilio-provider");
-  return mod.twilioProvisioningProvider;
+  return mod.twilioProvisioningProvider("ca");
 }
 const MG = (c: string) => `MG${c.repeat(32)}`;
 describe("isNumberAvailable", () => {

@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  WAITLIST_SMS_RETRY_DELAY_MS,
-  sendWaitlistInvitationSms,
-} from "@/lib/waitlist/delivery/sms";
+import { sendWaitlistInvitationSms } from "@/lib/waitlist/delivery/sms";
+import { SMS_RETRY_DELAY_MS } from "@/lib/waitlist/delivery/retry";
 import { invitationExpiryLabel } from "@/lib/waitlist/delivery/policy";
+import type { WaitlistTextChoice } from "@/lib/sms/waitlist-reconsent-store";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 import { permissionRpc, TEST_STUDIO_SENDER, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 const alerts: Array<Record<string, unknown>> = [];
@@ -228,7 +227,7 @@ describe("provider failures", () => {
     fetchMock.mockImplementationOnce(() => answer(429, { code: 20429 }));
     expect(await send()).toEqual({ state: "accepted" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(sleeps).toEqual([WAITLIST_SMS_RETRY_DELAY_MS]);
+    expect(sleeps).toEqual([SMS_RETRY_DELAY_MS]);
     expect(settled()).toHaveLength(1);
   });
   it("a connection that never opened is tried once more, then recorded refused", async () => {
@@ -246,6 +245,44 @@ describe("provider failures", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sleeps).toEqual([]);
     expect(settled()).toEqual([expect.objectContaining({ p_outcome: "unknown" })]);
+  });
+});
+describe("permission is read again before the one retry", () => {
+  const sendWithWait = (onWait: () => void, textChoice?: () => Promise<WaitlistTextChoice>) =>
+    sendWaitlistInvitationSms({
+      admin: admin(),
+      studio: { id: "studio-1", name: "Maple", timezone: "America/Toronto" },
+      invitationId: "inv-1",
+      invitationUrl: URL_,
+      sleep: async () => onWait(),
+      ...(textChoice ? { textChoice } : {}),
+    });
+  const rateLimitedOnce = () => fetchMock.mockImplementationOnce(() => answer(429, { code: 20429 }));
+  const expectNoSecondTry = (reason: string) => {
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(settled()).toEqual([expect.objectContaining({ p_message_id: ROW, p_outcome: "skipped", p_skip_reason: reason })]);
+    expect(alerts).toEqual([]);
+  };
+  it("a STOP that arrives during the wait: no second provider call, recorded skipped (opted_out)", async () => {
+    rateLimitedOnce();
+    const r = await sendWithWait(() => {
+      h.keywords = [{ sender: TEST_STUDIO_SENDER.phone_number, last_stop_at: "2026-10-08T16:00:00.500Z", last_start_at: null }];
+    });
+    expect(r).toEqual({ state: "skipped", reason: "opted_out" });
+    expectNoSecondTry("opted_out");
+  });
+  it("an email-only choice made during the wait: no second provider call, recorded skipped (no_consent)", async () => {
+    rateLimitedOnce();
+    let emailOnly = false;
+    const r = await sendWithWait(() => { emailOnly = true; }, async () => ({ ok: true, emailOnly }));
+    expect(r).toEqual({ state: "skipped", reason: "no_consent" });
+    expectNoSecondTry("no_consent");
+  });
+  it("a STOP check that cannot be read after the wait fails closed", async () => {
+    rateLimitedOnce();
+    const r = await sendWithWait(() => { h.lookupFails = true; });
+    expect(r).toEqual({ state: "skipped", reason: "suppression_check_failed" });
+    expectNoSecondTry("suppression_check_failed");
   });
 });
 describe("a text that did not go raises ONE ops alert; every other outcome raises none", () => {

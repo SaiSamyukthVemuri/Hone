@@ -65,6 +65,7 @@ function Request({ request }: { request: WaitingSharedNumberRequest }) {
       <form action={decideTextingRequestAction}>
         {ids}
         <input type="hidden" name="decision" value="approved" />
+        <p className="mb-2 text-sm">The studio can text from the shared number as soon as you approve.</p>
         <PendingButton variant="primary" busyLabel="Approving…">Approve</PendingButton>
       </form>
       <form action={decideTextingRequestAction} className="flex flex-col gap-2">

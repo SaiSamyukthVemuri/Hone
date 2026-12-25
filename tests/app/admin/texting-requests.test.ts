@@ -148,6 +148,7 @@ describe("the list", () => {
     expect([...cards[1]!.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Name in texts", "Support contact", "Requested"]);
     expect(cards[1]!.textContent).toContain("help@maple.example");
     expect([...cards[1]!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Approve", "Decline"]);
+    expect(cards[1]!.querySelector("form")!.textContent).toBe("The studio can text from the shared number as soon as you approve.Approve");
     for (const form of cards[1]!.querySelectorAll("form")) expect(form.querySelector<HTMLInputElement>('input[name="requestId"]')!.value).toBe(REQUEST);
     expect(cards[1]!.querySelector<HTMLInputElement>('input[name="reason"]')!.required).toBe(true);
   });

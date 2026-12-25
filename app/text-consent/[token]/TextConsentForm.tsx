@@ -2,24 +2,26 @@
 
 import { useActionState, useState, useSyncExternalStore } from "react";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
-import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
+import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, smsConsentShown, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
 import { confirmTextConsentFormAction } from "./actions";
 
 // Constraint: A native POST from this no-referrer page has a null origin and is rejected.
 const subscribeToNothing = () => () => {};
 
-export function TextConsentForm({ token, studioName, startNumber }: { token: string; studioName: string; startNumber: string | null }) {
+type Agreed = { studioName: string; startHelps: boolean; startNumber: string | null };
+
+export function TextConsentForm({ token, text, ...agreed }: Agreed & { token: string; text: SmsConsentText }) {
   const hydrated = useSyncExternalStore(subscribeToNothing, () => true, () => false);
   const [checked, setChecked] = useState(false);
   const [result, formAction, pending] = useActionState(confirmTextConsentFormAction, null);
   if (result?.ok) {
-    return <TextConsentDone studioName={studioName} startNumber={startNumber} />;
+    return <TextConsentDone {...agreed} />;
   }
   return (
     <form className="flex flex-col gap-4" action={formAction}>
       <input type="hidden" name="token" value={token} />
-      <input type="hidden" name={APPOINTMENT_SMS_CONSENT_VERSION_FIELD} value={APPOINTMENT_SMS_CONSENT_VERSION} />
-      <AppointmentSmsConsent studioName={studioName} checked={checked} onChange={setChecked} />
+      <input type="hidden" name={APPOINTMENT_SMS_CONSENT_VERSION_FIELD} value={smsConsentShown(text)} />
+      <AppointmentSmsConsent text={text} checked={checked} onChange={setChecked} />
       <p className="text-[14px]">
         <a href="/sms-terms" className="underline">
           SMS terms
@@ -37,11 +39,20 @@ export function TextConsentForm({ token, studioName, startNumber }: { token: str
   );
 }
 
-export function TextConsentDone({ studioName, startNumber }: { studioName: string; startNumber: string | null }) {
+export function TextConsentDone({ studioName, startHelps, startNumber }: Agreed) {
+  if (!startHelps) {
+    return (
+      <p data-testid="text-consent-done" className="text-[16px]">
+        Thank you. {studioName} has your agreement. Texts start unless this phone has replied STOP. If it has, appointment messages keep
+        coming by email. Reply STOP to any text to stop.
+      </p>
+    );
+  }
   return (
     <p data-testid="text-consent-done" className="text-[16px]">
       Thank you. {studioName} has your agreement. Texts start unless you have replied STOP to one of its texts; if you have, reply START to{" "}
-      {startNumber ?? <>that studio&rsquo;s number</>}. Reply STOP to any text to stop.
+      {startNumber ?? <>that studio&rsquo;s number</>}. If texts don&rsquo;t start after that, appointment messages keep coming by email. Reply STOP to any
+      text to stop.
     </p>
   );
 }

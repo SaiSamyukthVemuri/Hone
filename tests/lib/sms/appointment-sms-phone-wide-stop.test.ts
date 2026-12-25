@@ -20,7 +20,7 @@ type Candidate = {
   sms_opt_out_source?: "twilio_stop" | "practitioner" | null;
 };
 type Keyword = { sender: string | null; last_stop_at: string | null; last_start_at: string | null };
-const SENDER_A = "+15550001111";
+const SENDER_A = "+16475550111";
 const SENDER_B = "+15550002222";
 function admin(opts: { clients: Candidate[]; clientsReadFails?: boolean; prospects?: Candidate[]; keywords?: Keyword[] }) {
   const rpcs: string[] = [];

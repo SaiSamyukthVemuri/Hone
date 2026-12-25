@@ -24,6 +24,7 @@ const ROUTE = read("app/api/cron/appointment-reminders/route.ts");
 const ROUTE_CODE = codeOnly(ROUTE);
 const QUERY = read("lib/cron/reminder-candidate-query.ts");
 const QUERY_CODE = codeOnly(QUERY);
+const TEXTING_CHECK = "/api/cron/sms-campaign-binding-sync";
 const NO_SHOW = read("app/api/cron/no-show-check/route.ts");
 describe("vercel.json cron config (fixes the reported empty-crons bug)", () => {
   const crons = VERCEL.crons ?? [];
@@ -60,8 +61,12 @@ describe("vercel.json cron config (fixes the reported empty-crons bug)", () => {
         expect(c.schedule).not.toMatch(/\*\//);
       }
     }
-    const paths = crons.map((c) => c.path);
+    const paths = crons.map((c) => c.path).filter((p) => p !== TEXTING_CHECK);
     expect(paths.length).toBe(new Set(paths).size);
+  });
+  it("asks Twilio about waiting numbers three times a day: each entry runs once a day, which every plan allows, and none share an hour", () => {
+    const schedules = crons.filter((c) => c.path === TEXTING_CHECK).map((c) => c.schedule);
+    expect(schedules).toEqual(["30 11 * * *", "30 17 * * *", "30 23 * * *"]);
   });
 });
 describe("the required reminder cadence covers the 2h window", () => {

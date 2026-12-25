@@ -73,6 +73,7 @@ export const RECOVERY_ROUTE_BY_ERROR_CODE: Record<string, RecoveryRoute> = {
   finalize_failed: "retry",
   finalize_conflict: "support",
   lease_lost: "retry",
+  sender_account_mismatch: "support",
 };
 
 export type SenderRead =

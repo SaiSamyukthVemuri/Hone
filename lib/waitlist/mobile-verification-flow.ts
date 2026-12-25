@@ -10,8 +10,10 @@ import {
   type VerificationRefusal,
 } from "@/lib/waitlist/mobile-verification-server";
 import type { MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
+import { isSmsDestinationInScope, normalizePhoneForSms } from "@/lib/sms/phone";
 import { sharedSenderPermission } from "@/lib/sms/studio-allowlist";
 import { studioHasApprovedOwnSender, studioHasApprovedSharedNumber, studioSmsPaused } from "@/lib/sms/studio-pause";
+import { smsDestinationScope } from "@/lib/sms/studio-sender";
 
 
 export type VerificationAuthorization = {
@@ -46,6 +48,14 @@ async function studioMayText(studioId: string): Promise<boolean> {
   return permission !== "malformed" && (await studioHasApprovedSharedNumber(studioId));
 }
 
+// Security: a code goes only where the studio's texts may go; the shared number reaches Canadian phones only.
+async function studioMayTextDestination(studioId: string, storedPhone: string | null): Promise<boolean> {
+  const destination = normalizePhoneForSms(storedPhone);
+  if (destination === null) return false;
+  const source = (await studioHasApprovedOwnSender(studioId)) ? "studio" : "shared";
+  return isSmsDestinationInScope(destination, smsDestinationScope({ source }));
+}
+
 export async function runStartMobileVerification(
   authorization: VerificationAuthorization,
   resolve: VerificationContextResolver,
@@ -59,6 +69,7 @@ export async function runStartMobileVerification(
   if (!context) return afterResolution(false);
 
   if (!(await studioMayText(context.studioId))) return afterResolution(false);
+  if (!(await studioMayTextDestination(context.studioId, context.storedPhone))) return afterResolution(false);
   if (await studioSmsPaused(context.studioId)) return afterResolution(false);
 
   const entryGate = await limitMobileVerificationEntry("start", {
@@ -97,6 +108,7 @@ export async function runCheckMobileVerification(
   const target = {
     entryId: context.entryId,
     storedPhone: context.storedPhone,
+    studioId: context.studioId,
     code,
   };
   const outcome = await checkMobileVerification(target, provider, promote);

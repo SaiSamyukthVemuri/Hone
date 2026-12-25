@@ -1,24 +1,9 @@
 #!/usr/bin/env node
-import { registerHooks } from "node:module";
+import "./register-ts-imports.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier.endsWith(".json")) {
-      const resolved = nextResolve(specifier, context);
-      return { ...resolved, importAttributes: { ...context.importAttributes, type: "json" } };
-    }
-    try {
-      return nextResolve(specifier, context);
-    } catch (error) {
-      if (specifier.startsWith(".") && !/\.[cm]?[jt]s$/.test(specifier)) return nextResolve(`${specifier}.ts`, context);
-      throw error;
-    }
-  },
-});
 
 const core = await import(pathToFileURL(join(ROOT, "lib/sms/phone-hash-core.ts")).href);
 const backfill = await import(pathToFileURL(join(ROOT, "lib/sms/phone-hash-backfill.ts")).href);

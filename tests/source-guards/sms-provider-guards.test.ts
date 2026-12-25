@@ -69,10 +69,9 @@ describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
     },
   );
 
-  it("the Auth Token is read in exactly one place and never interpolated into a message", () => {
+  it("the Auth Token comes from the one account module and is never interpolated into a message", () => {
     const src = code(TWILIO_ADAPTER);
-    const reads = src.match(/TWILIO_AUTH_TOKEN/g) ?? [];
-    expect(reads).toHaveLength(1);
+    expect(src).not.toMatch(/TWILIO_(US_)?(AUTH_TOKEN|ACCOUNT_SID)/);
     // Its only use is the Basic Auth header.
     expect(src).toMatch(/Basic \$\{Buffer\.from\(/);
   });
@@ -250,13 +249,13 @@ describe("browser-supplied provider identifiers are never authority", () => {
 
 describe("live provisioning is opt-in", () => {
   it("credentials alone do not arm the real adapter", () => {
-    const src = code(PROVIDER_INDEX);
+    const src = `${code(PROVIDER_INDEX)}\n${code("lib/sms/twilio-account.ts")}`;
     // The flag is required IN ADDITION to credentials. Keying off credentials
     // alone would arm production the moment this merges, because
     // TWILIO_ACCOUNT_SID is already set wherever Hone sends SMS.
-    expect(src).toContain("HONE_SMS_PROVISIONING_LIVE");
+    expect(src).toContain("HONE_SMS_CANADIAN_OWN_NUMBERS");
     expect(src).toMatch(/=== "true"/);
-    expect(src).toMatch(/liveProvisioningArmed\(\)\s*\?\s*twilioProvisioningProvider\s*:\s*fake/);
+    expect(src).toMatch(/liveProvisioningArmed\(account\)\s*\?\s*twilioProvisioningProvider\(account\)\s*:\s*fake/);
   });
 
   it("the flag is not set anywhere in the repository", () => {
@@ -270,7 +269,7 @@ describe("live provisioning is opt-in", () => {
       } catch {
         continue;
       }
-      expect(contents).not.toContain("HONE_SMS_PROVISIONING_LIVE");
+      expect(contents).not.toContain("HONE_SMS_CANADIAN_OWN_NUMBERS");
     }
   });
 });

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { US_ACCOUNT_ENV } from "../../fixtures/us-twilio-account";
 
 type Recorded = { url: string; method: string };
 let calls: Recorded[] = [];
@@ -16,21 +17,20 @@ function stubFetch(responses: Array<{ status: number; json: unknown }>) {
 }
 beforeEach(() => {
   calls = [];
-  vi.stubEnv("TWILIO_ACCOUNT_SID", "ACtest");
-  vi.stubEnv("TWILIO_AUTH_TOKEN", "sekrit");
+  for (const [name, value] of Object.entries(US_ACCOUNT_ENV)) vi.stubEnv(name, value);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 async function reader() {
-  return (await import("@/lib/sms/provider/twilio-provider")).twilioCampaignStatusReader;
+  return (await import("@/lib/sms/provider/twilio-provider")).twilioCampaignStatusReader("us");
 }
 const NUMBER = "+18445550123";
 const PN = `PN${"a".repeat(32)}`;
 const HH = `HH${"b".repeat(32)}`;
 const owned = { status: 200, json: { incoming_phone_numbers: [{ sid: PN, phone_number: NUMBER }] } };
-const NONE = { verificationSid: null, status: null, editAllowed: false, errorCodes: [], numberOwned: true };
+const NONE = { verificationSid: null, status: null, editAllowed: false, editExpiration: null, errorCodes: [], numberOwned: true };
 
 describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
   it("looks the number up on Hone's account, then lists verifications filtered by that number's PN sid, GET only", async () => {
@@ -38,7 +38,7 @@ describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
     expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toEqual({ ok: true, verification: NONE });
     expect(calls.map((c) => c.method)).toEqual(["GET", "GET"]);
     const lookup = new URL(calls[0].url);
-    expect(lookup.pathname).toBe("/2010-04-01/Accounts/ACtest/IncomingPhoneNumbers.json");
+    expect(lookup.pathname).toBe(`/2010-04-01/Accounts/${US_ACCOUNT_ENV.TWILIO_US_ACCOUNT_SID}/IncomingPhoneNumbers.json`);
     expect(lookup.searchParams.get("PhoneNumber")).toBe(NUMBER);
     const list = new URL(calls[1].url);
     expect(`${list.origin}${list.pathname}`).toBe("https://messaging.twilio.com/v1/Tollfree/Verifications");
@@ -48,6 +48,10 @@ describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
     stubFetch([{ status: 200, json: { incoming_phone_numbers: [] } }]);
     expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toEqual({ ok: true, verification: { ...NONE, numberOwned: false } });
     expect(calls).toHaveLength(1);
+  });
+  it("a verification with no readable status is unparseable, never 'nothing filed'", async () => {
+    stubFetch([owned, { status: 200, json: { verifications: [{ sid: HH }] } }]);
+    expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code: "provider_response_unparseable" });
   });
   describe("an outage is a provider error, never a reason to revoke an approval", () => {
     const abort = () =>
@@ -112,7 +116,11 @@ describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
     stubFetch([{ status: 200, json: { incoming_phone_numbers: [{ sid: PN, phone_number: "+18445550999" }] } }]);
     expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code: "provider_response_unparseable" });
   });
-  it("one verification: its sid, status, edit flag and every carrier code from both fields, once each", async () => {
+  it.each([[undefined], [null], [""], ["soon"], [7]])("a last day of %j is no last day", async (edit_expiration) => {
+    stubFetch([owned, { status: 200, json: { verifications: [{ sid: HH, status: "TWILIO_REJECTED", edit_allowed: true, edit_expiration }] } }]);
+    expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: true, verification: { editAllowed: true, editExpiration: null } });
+  });
+  it("one verification: its sid, status, edit flag, last day and every carrier code from both fields, once each", async () => {
     stubFetch([
       owned,
       {
@@ -123,6 +131,7 @@ describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
               sid: HH,
               status: "TWILIO_REJECTED",
               edit_allowed: true,
+              edit_expiration: "2026-12-28T17:00:00Z",
               error_code: 30485,
               rejection_reason: "free text from the provider",
               rejection_reasons: [{ code: 30485, reason: "x" }, { code: "30489", reason: "y" }, { code: "not-a-code" }],
@@ -133,7 +142,7 @@ describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
     ]);
     expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toEqual({
       ok: true,
-      verification: { verificationSid: HH, status: "TWILIO_REJECTED", editAllowed: true, errorCodes: [30485, 30489], numberOwned: true },
+      verification: { verificationSid: HH, status: "TWILIO_REJECTED", editAllowed: true, editExpiration: "2026-12-28T17:00:00.000Z", errorCodes: [30485, 30489], numberOwned: true },
     });
   });
   it("more than one verification for the number is unparseable", async () => {
@@ -149,7 +158,7 @@ describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
     expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code });
   });
   it("no credentials: no request at all", async () => {
-    vi.stubEnv("TWILIO_AUTH_TOKEN", "");
+    vi.stubEnv("TWILIO_US_AUTH_TOKEN", "");
     stubFetch([owned]);
     expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code: "provider_not_configured" });
     expect(calls).toHaveLength(0);

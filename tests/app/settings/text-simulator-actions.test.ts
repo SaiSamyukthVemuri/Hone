@@ -49,7 +49,7 @@ const STUDIO = { id: "studio-1", timezone: "America/New_York" };
 const SENDER = "+18445550142";
 const SID = "SM" + "2".repeat(32);
 const LEDGER = "11111111-2222-4333-8444-555555555555";
-const receipt = (studioId = STUDIO.id) => sealDeliveryReceipt(studioId, { ledgerId: LEDGER, messageSid: SID }) ?? "";
+const receipt = (studioId = STUDIO.id) => sealDeliveryReceipt(studioId, { ledgerId: LEDGER, messageSid: SID, account: "us" }) ?? "";
 const everyAction: Array<[string, () => Promise<{ ok: boolean }>]> = [
   ["review", () => simulator.answerSimulatedReviewAction("number", "Approved")],
   ["consent", () => simulator.openSimulatedConsentAction("visit-1")],
@@ -178,7 +178,7 @@ describe("what each step does", () => {
     });
   it("a sent text hands back a receipt that its own delivery report accepts", async () => {
     m.confirmation.mockImplementation(async () => simulatedSend({
-      to: "+12125550123", from: SENDER, body: "See you", statusCallbackUrl: `https://hone.example/api/twilio/message-status?m=${LEDGER}`,
+      to: "+12125550123", from: SENDER, account: "us", body: "See you", statusCallbackUrl: `https://hone.example/api/twilio/message-status?m=${LEDGER}`,
     }));
     const sent = await simulator.sendSimulatedTextAction({ appointmentId: "visit-1", kind: "confirmation", carrier: "accepts" });
     expect((await simulator.simulateDeliveryAction(sent.receipt!, "delivered")).ok).toBe(true);
@@ -234,7 +234,7 @@ describe("the shared number, STOP and the waitlist", () => {
   it("invites the next waiting person through the real invitation, and shows the text Hone sends just after it", async () => {
     m.invite.mockImplementation(async (form: FormData) => {
       expect(Object.fromEntries(form)).toMatchObject({ entry_id: "entry-1", service_id: "service-1", allowed_days_preset: "every", window_days: "14" });
-      setTimeout(() => simulatedSend({ to: "+14165550123", from: SHARED, body: "Book here", statusCallbackUrl: `https://hone.test/api?m=${LEDGER}` }), 20);
+      setTimeout(() => simulatedSend({ to: "+14165550123", from: SHARED, account: "ca", body: "Book here", statusCallbackUrl: `https://hone.test/api?m=${LEDGER}` }), 20);
       return { outcome: { state: "committed", expiresAt: null, delivery: "accepted" } };
     });
     expect(await simulator.inviteNextWaitlistPersonAction()).toMatchObject({ ok: true, body: "Book here", receipt: expect.any(String), note: expect.stringContaining("Email: the invitation goes by email") });

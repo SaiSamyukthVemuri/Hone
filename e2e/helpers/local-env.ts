@@ -203,6 +203,9 @@ export const E2E_SMS_STUDIO_IDS = [
   "d0d0d0d0-0930-4930-8930-000000000933",
   "d0d0d0d0-0930-4930-8930-000000000934",
 ] as const;
+// HON-250: the one studio e2e/us-toll-free-signup.spec.ts sets up a toll-free number for. Never an id above: specs share one
+// database, so a studio another spec seeded as Canadian would open on the shared number.
+export const E2E_US_TOLL_FREE_STUDIO_ID = "d0d0d0d0-0930-4930-8930-000000000935";
 
 // HON-70: the paid signup purchase proof (e2e/paid-signup-purchase.spec.ts) in Stripe TEST mode. Forwarded only when the
 // outer process sets HONE_E2E_PAID_SIGNUP_STRIPE_TEST=1 for a dedicated run, so every ordinary run keeps self-serve
@@ -230,7 +233,8 @@ function paidSignupStripeTestEnv(): Record<string, string> {
 export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   ...paidSignupStripeTestEnv(),
   HONE_NOTE_DRAFTS_STUDIO_IDS: E2E_NOTE_DRAFTS_STUDIO_ID,
-  HONE_SMS_STUDIO_ALLOWLIST: E2E_SMS_STUDIO_IDS.join(","),
+  HONE_SMS_STUDIO_ALLOWLIST: [...E2E_SMS_STUDIO_IDS, E2E_US_TOLL_FREE_STUDIO_ID].join(","),
+  HONE_SMS_OWN_NUMBER_STUDIOS: E2E_US_TOLL_FREE_STUDIO_ID,
   // Exercise the receptionist route in the disposable local browser stack.
   HONE_RECEPTIONIST_DESK_ENABLED: "true",
   // HELD portrait policy: OFF unless the outer process explicitly enables it
@@ -369,6 +373,13 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000",
   TWILIO_AUTH_TOKEN: "dummy-twilio-token",
   TWILIO_FROM_NUMBER: "+15555550100",
+  // HON-250: number setup runs on the in-memory fake provider (never live: HONE_SMS_CANADIAN_OWN_NUMBERS stays unset).
+  HONE_SMS_PROVISIONING_FAKE: "allow",
+  TWILIO_WEBHOOK_BASE_URL: E2E_APP_ORIGIN,
+  TWILIO_US_ACCOUNT_SID: "AC22222222222222222222222222222222",
+  TWILIO_US_AUTH_TOKEN: "2".repeat(32),
+  TWILIO_US_SENDING_ENABLED: "true",
+  TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@harness.local",
   ...SMS_HASH_TEST_ENV,
   STRIPE_SECRET_KEY: "sk_test_dummy",
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_dummy",

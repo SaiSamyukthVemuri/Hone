@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
+import { US_OPEN_ENV } from "../../fixtures/us-twilio-account";
 import { startTollFreeVerification, verificationStartMessage } from "@/lib/sms/toll-free-verification";
 
 const NUMBER = "+18445550123";
-const ENV = { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" };
+const ENV = { TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" };
 const OWNER = { role: "owner", studioId: "11111111-1111-4111-8111-111111111111" };
 const waiting = { status: "awaiting_verification", phone_number: NUMBER };
 
@@ -13,7 +14,7 @@ describe("starting a toll-free verification inside Hone", () => {
     const starter = new FakeSmsProvisioningProvider();
     const out = await startTollFreeVerification({ actor: OWNER, sender: waiting, starter, env: ENV, businessType: "business" });
     expect(out).toEqual({ ok: true, sessionId: expect.stringMatching(/^inq_/), sessionToken: expect.any(String) });
-    expect(starter.inquiries).toEqual([{ phoneNumber: NUMBER, notificationEmail: ENV.HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL, businessType: "business" }]);
+    expect(starter.inquiries).toEqual([{ phoneNumber: NUMBER, notificationEmail: ENV.TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL, businessType: "business" }]);
   });
   it("a sole proprietor gets the sole-proprietor pathway", async () => {
     const starter = new FakeSmsProvisioningProvider();
@@ -31,7 +32,7 @@ describe("starting a toll-free verification inside Hone", () => {
     ["a number still being set up", OWNER, { status: "provisioning", phone_number: NUMBER }, "business", ENV, "no_waiting_number"],
     ["an unknown business type", OWNER, waiting, "llc", ENV, "invalid_input"],
     ["no notification address", OWNER, waiting, "business", {}, "not_configured"],
-    ["a malformed notification address", OWNER, waiting, "business", { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "nope" }, "not_configured"],
+    ["a malformed notification address", OWNER, waiting, "business", { TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "nope" }, "not_configured"],
   ] as const)("refuses %s without calling the provider", async (_l, actor, sender, businessType, env, reason) => {
     const starter = new FakeSmsProvisioningProvider();
     expect(await startTollFreeVerification({ actor, sender, starter, env, businessType })).toEqual({ ok: false, reason });
@@ -40,12 +41,21 @@ describe("starting a toll-free verification inside Hone", () => {
   it("refuses when provisioning is off", async () => {
     expect(await startTollFreeVerification({ actor: OWNER, sender: waiting, starter: null, env: ENV, businessType: "business" })).toEqual({ ok: false, reason: "provisioning_off" });
   });
+  it("a correction sends no business type, so the answer in Twilio's form is not replaced, and keeps an approved business profile", async () => {
+    const starter = new FakeSmsProvisioningProvider();
+    expect((await startTollFreeVerification({ actor: OWNER, sender: waiting, starter, env: ENV, businessType: "", correction: true, approvedCustomerProfileSid: "BU1" })).ok).toBe(true);
+    expect(starter.inquiries[0]).toMatchObject({ businessType: null, customerProfileSid: "BU1" });
+  });
+  it("Twilio refusing to open the request (409) is its own answer, not an outage", async () => {
+    const starter = new FakeSmsProvisioningProvider({ tollfreeRequestClosed: true });
+    expect(await startTollFreeVerification({ actor: OWNER, sender: waiting, starter, env: ENV, businessType: "business" })).toEqual({ ok: false, reason: "closed_by_twilio" });
+  });
   it("a provider failure is reported as unavailable", async () => {
     const starter = new FakeSmsProvisioningProvider({ tollfreeInquiryFails: "provider_unavailable" });
     expect(await startTollFreeVerification({ actor: OWNER, sender: waiting, starter, env: ENV, businessType: "business" })).toEqual({ ok: false, reason: "unavailable" });
   });
   it("every refusal has owner-facing words that say email keeps working where it matters", () => {
-    for (const r of ["not_owner", "no_waiting_number", "invalid_input", "provisioning_off", "not_configured", "unavailable"] as const) {
+    for (const r of ["not_owner", "no_waiting_number", "invalid_input", "provisioning_off", "not_configured", "rate_limited", "in_review", "approved", "with_hone", "unavailable"] as const) {
       expect(verificationStartMessage(r).length).toBeGreaterThan(10);
     }
     expect(verificationStartMessage("unavailable")).toContain("email reminders still go out");
@@ -66,14 +76,13 @@ function stubFetch(res: { status: number; json: unknown }) {
 describe("twilioTollfreeInquiryStarter", () => {
   beforeEach(() => {
     calls = [];
-    vi.stubEnv("TWILIO_ACCOUNT_SID", "ACtest");
-    vi.stubEnv("TWILIO_AUTH_TOKEN", "sekrit");
+    for (const [name, value] of Object.entries(US_OPEN_ENV)) vi.stubEnv(name, value);
   });
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
-  const starter = async () => (await import("@/lib/sms/provider/twilio-provider")).twilioTollfreeInquiryStarter;
+  const starter = async () => (await import("@/lib/sms/provider/twilio-provider")).twilioTollfreeInquiryStarter("us");
   const OK = { status: 201, json: { inquiry_id: "inq_abc", inquiry_session_token: "tok_xyz", registration_id: "HH" + "c".repeat(32) } };
 
   it("initializes a toll-free inquiry for the number with Hone's notification address, one POST", async () => {
@@ -99,6 +108,12 @@ describe("twilioTollfreeInquiryStarter", () => {
     stubFetch({ status: 401, json: {} });
     expect(await (await starter()).startTollfreeInquiry({ phoneNumber: NUMBER, notificationEmail: "n@hone.test", businessType: "business" })).toMatchObject({ ok: false, code: "provider_unauthorized" });
   });
+  it("HTTP 409 means the request takes no changes: one POST, no retry", async () => {
+    stubFetch({ status: 409, json: {} });
+    expect(await (await starter()).startTollfreeInquiry({ phoneNumber: NUMBER, notificationEmail: "n@hone.test", businessType: null })).toEqual({ ok: false, code: "tollfree_request_closed", retryable: false });
+    expect(calls).toHaveLength(1);
+    expect(new URLSearchParams(calls[0]!.body).has("BusinessType")).toBe(false);
+  });
 });
 
 describe("the session token stays out of storage and logs", () => {
@@ -119,10 +134,13 @@ describe("checking the carrier's answer reads the live provider only", () => {
   it("returns before any sync unless provisioning is live, and never reads the fake (previews share the production database)", () => {
     const src = readFileSync("app/(app)/settings/integrations/text-messaging/actions.ts", "utf8");
     const fn = src.slice(src.indexOf("export async function refreshTollFreeVerificationAction"));
-    const gate = fn.indexOf('if (pickerProviderKind(process.env) !== "live") return { ok: false };');
+    const gate = fn.indexOf("if (!check) return { ok: false };");
     expect(gate).toBeGreaterThan(0);
-    expect(gate).toBeLessThan(fn.indexOf("syncStudioCampaignBinding("));
+    expect(gate).toBeLessThan(fn.indexOf("await check()"));
     expect(fn).not.toContain("fakeSmsProvisioningProvider");
-    expect(fn).toContain("provider: twilioCampaignStatusReader");
+    const check = src.slice(src.indexOf("async function answerCheck"), src.indexOf("async function checkCampaignAfterSetup"));
+    expect(check).toContain("const account = await studioTwilioAccount(admin, studioId);");
+    expect(check).toContain("const provider = account && campaignStatusReaderFor(account);");
+    expect(check.indexOf("if (!account || !provider) return null;")).toBeLessThan(check.indexOf("syncStudioCampaignBinding("));
   });
 });

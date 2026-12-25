@@ -28,6 +28,8 @@ const ENV_KEYS = [
 
 const SAVED: Record<string, string | undefined> = {};
 const TO = "+16045550123";
+const STUDIO = "22222222-2222-4222-8222-222222222222";
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
 const CODE = "123456";
 
 /** Fabricated, and shaped like the real thing only so a URL can be built. */
@@ -103,7 +105,7 @@ describe("start — mapping", () => {
   for (const [name, reply, expected] of cases) {
     it(name, async () => {
       stubFetch(reply);
-      expect(await provider().start({ e164: TO })).toBe(expected);
+      expect(await provider().start({ e164: TO, studioId: STUDIO })).toBe(expected);
     });
   }
 
@@ -112,7 +114,7 @@ describe("start — mapping", () => {
     // proved. There is no path to `approved` in `start` at all.
     return (async () => {
       stubFetch({ status: 201, body: { status: "approved" } });
-      const outcome = await provider().start({ e164: TO });
+      const outcome = await provider().start({ e164: TO, studioId: STUDIO });
       expect(outcome).not.toBe("approved");
       expect(outcome).toBe("unavailable");
     })();
@@ -151,7 +153,7 @@ describe("check — mapping", () => {
   for (const [name, reply, expected] of cases) {
     it(name, async () => {
       stubFetch(reply);
-      expect(await provider().check({ e164: TO }, CODE)).toBe(expected);
+      expect(await provider().check({ e164: TO, studioId: STUDIO }, CODE)).toBe(expected);
     });
   }
 
@@ -160,14 +162,14 @@ describe("check — mapping", () => {
     // Twilio's side; `rejected` would tell a person their code was wrong about a
     // proof that may well have succeeded.
     stubFetch({ status: 0, throws: "abort" });
-    expect(await provider().check({ e164: TO }, CODE)).not.toBe("rejected");
+    expect(await provider().check({ e164: TO, studioId: STUDIO }, CODE)).not.toBe("rejected");
   });
 
   it("only the literal string 'approved' approves", async () => {
     for (const status of ["Approved", "APPROVED", "approved_", "pending", "", "ok"]) {
       stubFetch({ status: 200, body: { status } });
       expect(
-        await provider().check({ e164: TO }, CODE),
+        await provider().check({ e164: TO, studioId: STUDIO }, CODE),
         `"${status}" must not approve`,
       ).not.toBe("approved");
     }
@@ -177,7 +179,7 @@ describe("check — mapping", () => {
 describe("the request it actually sends", () => {
   it("start posts To and a CONSTANT sms channel, and nothing else", async () => {
     stubFetch({ status: 201, body: { status: "pending" } });
-    await provider().start({ e164: TO });
+    await provider().start({ e164: TO, studioId: STUDIO });
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe(
       "https://verify.twilio.com/v2/Services/VAtest0000000000000000000000000000/Verifications",
@@ -190,7 +192,7 @@ describe("the request it actually sends", () => {
 
   it("check posts To and Code, and the code is passed through untouched", async () => {
     stubFetch({ status: 200, body: { status: "approved" } });
-    await provider().check({ e164: TO }, " 0042 ");
+    await provider().check({ e164: TO, studioId: STUDIO }, " 0042 ");
     const body = new URLSearchParams(String(calls[0].init.body));
     expect(body.get("Code")).toBe(" 0042 ");
     expect([...body.keys()].sort()).toEqual(["Code", "To"]);
@@ -199,7 +201,7 @@ describe("the request it actually sends", () => {
 
   it("authenticates with Basic auth over the account credentials", async () => {
     stubFetch({ status: 201, body: { status: "pending" } });
-    await provider().start({ e164: TO });
+    await provider().start({ e164: TO, studioId: STUDIO });
     const auth = (calls[0].init.headers as Record<string, string>).Authorization;
     expect(auth).toMatch(/^Basic /);
     expect(Buffer.from(auth.slice(6), "base64").toString()).toBe(
@@ -217,8 +219,8 @@ describe("configuration is read per call, and its absence performs no request", 
     it(`${missing} absent -> unavailable, with NO request made`, async () => {
       delete process.env[missing];
       stubFetch({ status: 201, body: { status: "pending" } });
-      expect(await provider().start({ e164: TO })).toBe("unavailable");
-      expect(await provider().check({ e164: TO }, CODE)).toBe("unavailable");
+      expect(await provider().start({ e164: TO, studioId: STUDIO })).toBe("unavailable");
+      expect(await provider().check({ e164: TO, studioId: STUDIO }, CODE)).toBe("unavailable");
       expect(calls, "an unconfigured adapter must not call out").toHaveLength(0);
     });
   }
@@ -227,9 +229,9 @@ describe("configuration is read per call, and its absence performs no request", 
     const p = provider();
     delete process.env.TWILIO_VERIFY_SERVICE_SID;
     stubFetch({ status: 201, body: { status: "pending" } });
-    expect(await p.start({ e164: TO })).toBe("unavailable");
+    expect(await p.start({ e164: TO, studioId: STUDIO })).toBe("unavailable");
     configure();
-    expect(await p.start({ e164: TO })).toBe("started");
+    expect(await p.start({ e164: TO, studioId: STUDIO })).toBe("started");
   });
 });
 
@@ -244,8 +246,8 @@ describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
     ]) {
       stubFetch(reply);
       const out = JSON.stringify([
-        await provider().start({ e164: TO }),
-        await provider().check({ e164: TO }, CODE),
+        await provider().start({ e164: TO, studioId: STUDIO }),
+        await provider().check({ e164: TO, studioId: STUDIO }, CODE),
       ]);
       expect(out).not.toContain(TO);
       expect(out).not.toContain(CODE);
@@ -279,7 +281,7 @@ describe("the check path cannot re-expose what the contract coarsened", () => {
     const outcomes: string[] = [];
     for (const reply of terminal) {
       stubFetch(reply);
-      outcomes.push(await provider().check({ e164: TO }, CODE));
+      outcomes.push(await provider().check({ e164: TO, studioId: STUDIO }, CODE));
     }
     expect(new Set(outcomes), `distinguishable: ${outcomes.join(", ")}`).toEqual(
       new Set(["rejected"]),
@@ -294,7 +296,7 @@ describe("the check path cannot re-expose what the contract coarsened", () => {
       { status: 400, body: { code: 20429 } } as Reply,
     ]) {
       stubFetch(reply);
-      expect(await provider().check({ e164: TO }, CODE)).toBe("rate_limited");
+      expect(await provider().check({ e164: TO, studioId: STUDIO }, CODE)).toBe("rate_limited");
     }
   });
 
@@ -303,9 +305,9 @@ describe("the check path cannot re-expose what the contract coarsened", () => {
     // become a check outcome by sharing a set, and 60202 must not become a start
     // outcome either.
     stubFetch({ status: 400, body: { code: 60203 } });
-    expect(await provider().start({ e164: TO })).toBe("rate_limited");
+    expect(await provider().start({ e164: TO, studioId: STUDIO })).toBe("rate_limited");
     stubFetch({ status: 400, body: { code: 60202 } });
-    expect(await provider().start({ e164: TO })).toBe("refused");
+    expect(await provider().start({ e164: TO, studioId: STUDIO })).toBe("refused");
   });
 });
 
@@ -316,7 +318,7 @@ describe("the error code decides before the status class", () => {
 
   it("a terminal code wins over a 429, on the check path", async () => {
     stubFetch({ status: 429, body: { code: 60202 } });
-    const outcome = await provider().check({ e164: TO }, CODE);
+    const outcome = await provider().check({ e164: TO, studioId: STUDIO }, CODE);
     expect(outcome).toBe("rejected");
     expect(outcome, "the generic 429 branch answered first").not.toBe("rate_limited");
   });
@@ -325,9 +327,9 @@ describe("the error code decides before the status class", () => {
     // The counterweight: moving the code table earlier must not strand the status
     // branch it now sits above.
     stubFetch({ status: 429, body: {} });
-    expect(await provider().check({ e164: TO }, CODE)).toBe("rate_limited");
+    expect(await provider().check({ e164: TO, studioId: STUDIO }, CODE)).toBe("rate_limited");
     stubFetch({ status: 429, body: { code: 99999 } });
-    expect(await provider().check({ e164: TO }, CODE)).toBe("rate_limited");
+    expect(await provider().check({ e164: TO, studioId: STUDIO }, CODE)).toBe("rate_limited");
   });
 
   it("a start limit code wins over its status class too", async () => {
@@ -340,22 +342,22 @@ describe("the error code decides before the status class", () => {
       { status: 400, body: { code: 60212 } } as Reply,
     ]) {
       stubFetch(reply);
-      expect(await provider().start({ e164: TO })).toBe("rate_limited");
+      expect(await provider().start({ e164: TO, studioId: STUDIO })).toBe("rate_limited");
     }
   });
 
   it("a 401 still outranks an unrecognised code, because it is not the person's fault", async () => {
     stubFetch({ status: 401, body: { code: 20003 } });
-    expect(await provider().check({ e164: TO }, CODE)).toBe("unavailable");
+    expect(await provider().check({ e164: TO, studioId: STUDIO }, CODE)).toBe("unavailable");
     stubFetch({ status: 401, body: { code: 20003 } });
-    expect(await provider().start({ e164: TO })).toBe("unavailable");
+    expect(await provider().start({ e164: TO, studioId: STUDIO })).toBe("unavailable");
   });
 });
 
 describe("start refuses a destination outside Canada and the US before any request", () => {
   it.each(["+447700900123", "+881234567890", "+18765550123", "+18095550123", "+12685550123", "+16715550123", "+18885550123"])("%s is refused and nothing is sent", async (e164) => {
     stubFetch({ status: 201, body: { status: "pending" } });
-    expect(await provider().start({ e164 } as never)).toBe("refused");
+    expect(await provider().start({ e164, studioId: STUDIO } as never)).toBe("refused");
     expect(calls).toHaveLength(0);
   });
 });

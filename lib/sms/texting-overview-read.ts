@@ -11,14 +11,15 @@ import { readStudioSmsPauseState } from "./studio-pause";
 import { resolveStudioSmsSender, type StudioSenderResolution } from "./studio-sender";
 import type { TextingDelivery, TextingFacts, TextingRoute } from "./texting-overview";
 import { outboundSmsDeliveryAuthorized, outboundSmsFence } from "./twilio";
+import type { TwilioAccount } from "./twilio-account";
 
 function routeOf(resolution: StudioSenderResolution): TextingRoute {
   if (!resolution.ok) return { kind: resolution.reason === "no_active_sender" ? "none" : "unreadable" };
   return { kind: resolution.source === "studio" ? "own" : "shared", phone: resolution.senderE164 };
 }
 
-function deliveryFor(route: TextingRoute): TextingDelivery {
-  if (outboundSmsDeliveryAuthorized()) return "live";
+function deliveryFor(route: TextingRoute, account: TwilioAccount): TextingDelivery {
+  if (outboundSmsDeliveryAuthorized(process.env, account)) return "live";
   if (onSyntheticKappa() && "phone" in route && isSyntheticSender(route.phone)) return "practice";
   return outboundSmsFence().allowed ? "not_connected" : "held_on_this_site";
 }
@@ -76,7 +77,7 @@ export async function readTextingFacts(input: {
       shared,
       route,
       pause,
-      delivery: deliveryFor(route),
+      delivery: deliveryFor(route, resolution.ok ? resolution.account : "ca"),
       switches: studio,
     };
   } catch {

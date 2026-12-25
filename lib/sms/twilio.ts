@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { isSmsDestinationInScope, isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms, type SmsDestinationScope } from "./phone";
+import { sendingCredentials, type TwilioAccount } from "./twilio-account";
 import {
   FREE_TEXT_CLAUSE_BREAKS,
   FREE_TEXT_STOP_PHRASES,
@@ -28,6 +29,7 @@ export type SendSmsResult =
     };
 
 type SendSmsParams = {
+  account: TwilioAccount;
   to: string;
   body: string;
   messagingServiceSid: string | null;
@@ -64,8 +66,8 @@ export function outboundSmsFence(
   return { allowed: true };
 }
 
-export function outboundSmsDeliveryAuthorized(env: NodeJS.ProcessEnv = process.env): boolean {
-  return outboundSmsFence(env).allowed && Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN);
+export function outboundSmsDeliveryAuthorized(env: NodeJS.ProcessEnv = process.env, account: TwilioAccount = "ca"): boolean {
+  return outboundSmsFence(env).allowed && sendingCredentials(account, env) !== null;
 }
 
 function providerErrorCodeOf(parsed: unknown): number | undefined {
@@ -115,9 +117,8 @@ export async function sendSmsSafely(
   }
 
 
-  const accountSid = process.env.TWILIO_ACCOUNT_SID;
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
-  if (!accountSid || !authToken) {
+  const credentials = sendingCredentials(params.account);
+  if (!credentials) {
     return {
       ok: false,
       error: "twilio_not_configured",
@@ -125,6 +126,8 @@ export async function sendSmsSafely(
       attempt: "none",
     };
   }
+
+  const { accountSid, authToken } = credentials;
 
   const messagingServiceSid = params.messagingServiceSid;
   if (messagingServiceSid !== null && (typeof messagingServiceSid !== "string" || messagingServiceSid.trim() === "")) {

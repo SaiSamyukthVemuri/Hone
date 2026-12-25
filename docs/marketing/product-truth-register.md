@@ -47,8 +47,9 @@ one controlled test studio (Sam). Sources: read-only inspection of `app/`, `lib/
    sync, show it in pricing, put it in metadata, make a feature card, add it to FAQ as
    available, or market inbound busy import or two-way edits.
 4. **Payment rule.** Card on file, owner-run session payments, receipts, refunds, and
-   Stripe handling may be described **with** the qualifier "Payments are enabled during
-   guided onboarding." Never imply self-service live-payment activation.
+   Stripe handling may be described **with** the qualifier "Card payments need a separate
+   setup and are not available to every studio yet." Never imply self-service live-payment
+   activation.
 5. **"No AI training" must be true across every vendor that receives data** — not
    inferred from the absence of an AI feature. See the Privacy domain note.
 6. Do not publish Chloe's identity, studio, image, quote, or endorsement without her
@@ -173,15 +174,15 @@ one controlled test studio (Sam). Sources: read-only inspection of `app/`, `lib/
 
 ---
 
-## 6. Payments — always with the guided-onboarding qualifier
+## 6. Payments — always with the separate-setup qualifier
 
-Standing qualifier everywhere: **"Payments are enabled during guided onboarding."** Never
-imply self-service live activation.
+Standing qualifier everywhere: **"Card payments need a separate setup and are not available to every studio yet."** Never
+imply self-service live activation. The planned 0.5% fee on card payments is named on the pricing page as planned, never as active.
 
 | Capability | Class | Decision | Public phrasing / note |
 |---|---|---|---|
-| Owner-run session payments (prepare + charge saved card) | LIVE_WITH_GUIDED_SETUP | QUALIFIER | Charge a client's saved card for a completed session, run by the studio. Payments are enabled during guided onboarding. |
-| Card on file (SetupIntent; PAN/CVC never touch Hone) | LIVE_WITH_GUIDED_SETUP | QUALIFIER | Let clients securely save a card — details go straight to Stripe. Payments are enabled during guided onboarding. |
+| Owner-run session payments (prepare + charge saved card) | LIVE_WITH_GUIDED_SETUP | QUALIFIER | Charge a client's saved card for a completed session, run by the studio. Card payments need a separate setup and are not available to every studio yet. |
+| Card on file (SetupIntent; PAN/CVC never touch Hone) | LIVE_WITH_GUIDED_SETUP | QUALIFIER | Let clients securely save a card — details go straight to Stripe. Card payments need a separate setup and are not available to every studio yet. |
 | Stripe Connect Express onboarding (studio-owned, direct payouts) | LIVE_WITH_GUIDED_SETUP | QUALIFIER | Studios connect their own Stripe account so payments and payouts go directly to them. |
 | Payment receipts (email) | LIVE_WITH_GUIDED_SETUP | QUALIFIER | Email a receipt for each card payment. |
 | Refunds (full-amount, owner-only) | LIVE_WITH_GUIDED_SETUP | QUALIFIER | Issue a full refund on a card payment (owner only). |

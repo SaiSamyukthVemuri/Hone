@@ -1,5 +1,5 @@
 import { normalizePhoneForSms } from "@/lib/sms/phone";
-export const TEST_STUDIO_SENDER = { messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+15550001111" } as const;
+export const TEST_STUDIO_SENDER = { messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+16475550111" } as const;
 export function permissionRpc(fn: string, args?: Record<string, unknown>): { data: unknown; error: null } | undefined {
   if (fn === "sms_send_permission_facts") {
     const phone = normalizePhoneForSms(typeof args?.p_phone === "string" ? args.p_phone : null);
@@ -13,6 +13,7 @@ export function permissionRpc(fn: string, args?: Record<string, unknown>): { dat
       error: null,
     };
   }
+  if (fn === "studio_sms_pause_state") return { data: { paused: false }, error: null };
   if (fn === "resolve_approved_studio_sms_sender") return { data: [TEST_STUDIO_SENDER], error: null };
   if (fn === "waitlist_sms_reconsent_entry") {
     const entryId = typeof args?.p_entry_id === "string" ? args.p_entry_id : "entry-of-invitation";

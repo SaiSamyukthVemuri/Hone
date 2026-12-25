@@ -15,6 +15,8 @@ import { pickerConsentFor } from "./sender-picker-copy";
 import type { OwnerConsentRecorder } from "./owner-consent";
 import { SEARCH_LIMITS, TOLL_FREE_E164, type AvailableNumberCandidate, type SenderNumberType, type SmsProvisioningProvider } from "./provider/types";
 import type { RateLimitResult } from "@/lib/rate-limit/public";
+import { STUDIO_NOT_ALLOWLISTED, studioMaySetUpTexts } from "./studio-allowlist";
+import { registrationCredentials, type TwilioAccount } from "./twilio-account";
 
 
 export const SENDER_PICKER_COUNTRIES = ["US", "CA"] as const;
@@ -24,7 +26,7 @@ export const INBOUND_SMS_PATH = "/api/twilio/inbound-sms";
 // Security: Twilio retries a 5xx only when asked; an unrecorded STOP answers 500.
 export const INBOUND_SMS_RETRY_OVERRIDE = "#rc=3&rp=ct,5xx";
 
-export type PickerActor = { role: string; userId: string; studioId: string; studioName: string };
+export type PickerActor = { role: string; userId: string; studioId: string; studioCreatedAt: string; studioName: string };
 
 export type PickerEnv = Record<string, string | undefined>;
 
@@ -61,7 +63,8 @@ export type PickerRefusal =
   | "invalid_input"
   | "country_not_confirmed"
   | "rate_limited"
-  | "number_taken";
+  | "number_taken"
+  | typeof STUDIO_NOT_ALLOWLISTED;
 
 export type PickerSearchResult =
   | { ok: true; candidates: AvailableNumberCandidate[]; hasMore: boolean }
@@ -72,12 +75,11 @@ export type PickerConnectResult = AdoptionOutcome | { ok: false; result: "refuse
 
 const MESSAGING_SERVICE_SID = /^MG[0-9a-fA-F]{32}$/;
 
-export function pickerProviderKind(env: PickerEnv): "live" | "fake" | null {
+export function pickerProviderKind(env: PickerEnv, account: TwilioAccount | null): "live" | "fake" | null {
+  if (!account) return null;
   // Constraint: Kappa synthetic staging walks setup on the fake provider; Twilio is never reached.
   if (process.env.KAPPA_OWNER_ACCEPTANCE === "true") return "fake";
-  const liveArmed =
-    env.HONE_SMS_PROVISIONING_LIVE === "true" && Boolean(env.TWILIO_ACCOUNT_SID) && Boolean(env.TWILIO_AUTH_TOKEN);
-  if (liveArmed) return "live";
+  if (registrationCredentials(account, env)) return "live";
   // Security: the fake provider writes sender rows; local or CI only, never a Vercel deployment.
   if (env.HONE_SMS_PROVISIONING_FAKE === "allow" && !env.VERCEL_ENV) return "fake";
   return null;
@@ -109,7 +111,8 @@ export function pickerTestBody(studioName: string): string {
 function gate(ctx: PickerContext): PickerRefusal | null {
   if (ctx.actor.role !== "owner") return "not_owner";
   if (!ctx.provider) return "not_available";
-  return null;
+  // Constraint: checked before the agreement, the texting name or any question to Twilio.
+  return studioMaySetUpTexts(ctx.actor) ? null : STUDIO_NOT_ALLOWLISTED;
 }
 
 async function preClaimGate(
@@ -236,6 +239,7 @@ export async function pickerSelect(
     store: ctx.store,
     provider: ctx.provider!,
     studioId: ctx.actor.studioId,
+    studioCreatedAt: ctx.actor.studioCreatedAt,
     actorUserId: ctx.actor.userId,
     country,
     areaCode: country === "US" ? retry?.areaCode ?? null : input.areaCode,
@@ -292,6 +296,7 @@ export async function pickerConnect(
     store: ctx.store,
     provider: ctx.provider!,
     studioId: ctx.actor.studioId,
+    studioCreatedAt: ctx.actor.studioCreatedAt,
     actorUserId: ctx.actor.userId,
     country,
     phoneNumber,

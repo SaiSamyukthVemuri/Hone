@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const h = vi.hoisted(() => ({ armed: false, sweeps: [] as unknown[], adminBuilt: 0, failed: 0 }));
+const h = vi.hoisted(() => ({ open: [] as string[], sweeps: [] as unknown[], adminBuilt: 0, failed: 0 }));
 vi.mock("@/lib/sms/provider", () => ({
-  liveProvisioningArmed: () => h.armed,
-  twilioCampaignStatusReader: { name: "twilio" },
+  campaignStatusReaderFor: (account: string) => ({ name: account }),
 }));
+vi.mock("@/lib/sms/twilio-account", () => ({ statusReadsOpen: (account: string) => h.open.includes(account), alertIfSameAccount: async () => undefined }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     h.adminBuilt += 1;
@@ -22,7 +22,7 @@ const saved = process.env.CRON_SECRET;
 const req = (auth?: string) => new Request("http://localhost/api/cron/sms-campaign-binding-sync", { headers: auth ? { authorization: auth } : {} });
 beforeEach(() => {
   process.env.CRON_SECRET = SECRET;
-  h.armed = false;
+  h.open = [];
   h.sweeps = [];
   h.adminBuilt = 0;
   h.failed = 0;
@@ -33,7 +33,7 @@ afterEach(() => {
 });
 describe("sms-campaign-binding-sync cron", () => {
   it("refuses without the cron bearer, before building a client", async () => {
-    h.armed = true;
+    h.open = ["us"];
     expect((await GET(req())).status).toBe(401);
     expect((await GET(req("Bearer wrong"))).status).toBe(401);
     expect(h.adminBuilt).toBe(0);
@@ -47,14 +47,14 @@ describe("sms-campaign-binding-sync cron", () => {
     expect(h.sweeps).toEqual([]);
   });
   it("armed: sweeps with the LIVE provider and answers with counts", async () => {
-    h.armed = true;
+    h.open = ["us"];
     const res = await GET(req(`Bearer ${SECRET}`));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, checked: 2, recorded: 2, refused: 0, skipped: 0, failed: 0, read_failed: false });
-    expect(h.sweeps).toEqual([{ admin: { admin: true }, provider: { name: "twilio" } }]);
+    expect(h.sweeps).toEqual([{ admin: { admin: true }, readerFor: expect.any(Function) }]);
   });
   it("a failed check makes the run non-200 so it shows as failed", async () => {
-    h.armed = true;
+    h.open = ["us"];
     h.failed = 1;
     expect((await GET(req(`Bearer ${SECRET}`))).status).toBe(500);
   });

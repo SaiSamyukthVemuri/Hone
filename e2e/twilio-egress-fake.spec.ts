@@ -77,8 +77,18 @@ async function seedSmsStudio(studioId: string): Promise<E2eSeed> {
         } as E2eSeed)
       : await seedE2eStudio(studioId);
   await sql(`update public.studios set send_confirmation_sms = true where id = $1`, [seed.studioId]);
+  await verifyCountry(seed.studioId, "CA");
   await seedApprovedSender(seed.studioId);
   return seed;
+}
+async function verifyCountry(studioId: string, country: "CA" | "US"): Promise<void> {
+  const jurisdiction = await sql<{ n: number }>(`select count(*)::int as n from public.studio_payment_jurisdictions where studio_id = $1`, [studioId]);
+  if (jurisdiction[0]!.n > 0) return;
+  await sql(`select * from public.set_studio_payment_jurisdiction($1, $2, $3, 'fixture:e2e', 'Synthetic verified onboarding pair', false, 'fixture:e2e-shared-number')`, [
+    studioId,
+    country,
+    country === "CA" ? "cad" : "usd",
+  ]);
 }
 async function seedSharedNumberStudio(studioId: string, country: "CA" | "US", textingOn = true): Promise<E2eSeed> {
   const existing = await sql<{ slug: string; name: string; owner_email: string }>(
@@ -99,14 +109,7 @@ async function seedSharedNumberStudio(studioId: string, country: "CA" | "US", te
         } as E2eSeed)
       : await seedE2eStudio(studioId);
   await sql(`update public.studios set send_confirmation_sms = $2, send_24h_sms_reminders = $2, send_2h_sms_reminders = $2 where id = $1`, [seed.studioId, textingOn]);
-  const jurisdiction = await sql<{ n: number }>(`select count(*)::int as n from public.studio_payment_jurisdictions where studio_id = $1`, [seed.studioId]);
-  if (jurisdiction[0]!.n === 0) {
-    await sql(`select * from public.set_studio_payment_jurisdiction($1, $2, $3, 'fixture:e2e', 'Synthetic verified onboarding pair', false, 'fixture:e2e-shared-number')`, [
-      seed.studioId,
-      country,
-      country === "CA" ? "cad" : "usd",
-    ]);
-  }
+  await verifyCountry(seed.studioId, country);
   return seed;
 }
 async function confirmationLedger(studioId: string): Promise<{ status: string; skip_reason: string | null } | null> {
@@ -244,14 +247,17 @@ test.describe.serial("HON-93 shared notification number: listed Canadian studios
     expect(help.status()).toBe(200);
     expect(await help.text()).toContain("Hone, booking software");
   });
-  test("the same studio never sends to a US phone from the shared number: no provider call", async ({ page }) => {
+  test("the same studio never sends to a US phone from the shared number: skipped before any claim, no provider call", async ({ page }) => {
     const seed = await seedSharedNumberStudio(E2E_SMS_STUDIO_IDS[2], "CA");
+    const consents = async () =>
+      (await sql<{ n: number }>(`select count(*)::int as n from public.sms_consent_events where studio_id = $1`, [seed.studioId]))[0]!.n;
     const before = await confirmationCount(seed.studioId);
+    const consentsBefore = await consents();
     const mark = markTwilioEgress();
     await bookWithSmsConsent(page, seed, "+1 206 555 0178");
-    // The booking awaits its confirmation text before it answers: its ledger row is final, and nothing reached the provider.
-    expect(await confirmationCount(seed.studioId)).toBe(before + 1);
-    expect(await confirmationLedgerStatus(seed.studioId)).toBe("refused");
+    // The booking awaits its confirmation text before it answers, so the send path has run: consent is recorded, and no text was claimed.
+    expect(await consents()).toBeGreaterThan(consentsBefore);
+    expect(await confirmationCount(seed.studioId)).toBe(before);
     expect(messagesTo(readTwilioEgress(mark), "0178")).toEqual([]);
   });
   test("a listed US studio is refused the shared number: skipped as no_approved_sender, no provider call", async ({ page }) => {

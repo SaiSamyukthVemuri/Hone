@@ -1,17 +1,12 @@
-import {
-  APPOINTMENT_SMS_CONSENT_DISCLOSURE,
-  APPOINTMENT_SMS_PRIVACY_PATH,
-  APPOINTMENT_SMS_TERMS_PATH,
-  appointmentSmsConsentLabel,
-} from "@/lib/sms/appointment-sms-copy";
+import { APPOINTMENT_SMS_PRIVACY_PATH, APPOINTMENT_SMS_TERMS_PATH, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
 
 export function AppointmentSmsConsent({
-  studioName,
+  text,
   checked,
   onChange,
   preview = false,
 }: {
-  studioName: string;
+  text: SmsConsentText;
   checked: boolean;
   onChange?: (next: boolean) => void;
   preview?: boolean;
@@ -29,9 +24,9 @@ export function AppointmentSmsConsent({
         className="mt-1 h-4 w-4 flex-none"
       />
       <span>
-        <span className="block">{appointmentSmsConsentLabel(studioName)}</span>
+        <span className="block">{text.label}</span>
         <span className="mt-1 block text-[12px]" style={{ color: "#6B6B6B" }}>
-          {APPOINTMENT_SMS_CONSENT_DISCLOSURE.map((line) => (
+          {text.lines.map((line) => (
             <span key={line} className="block">
               {line}
             </span>

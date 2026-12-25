@@ -43,7 +43,7 @@ afterAll(async () => {
 });
 
 const listed = () => ({ TWILIO_FROM_NUMBER: SHARED_FROM, HONE_SMS_STUDIO_ALLOWLIST: [CA1, CA2, US, NONE].map((s) => s.studioId).join(",") });
-const SHARED = { ok: true, source: "shared", messagingServiceSid: null, senderE164: SHARED_FROM };
+const SHARED = { ok: true, source: "shared", account: "ca", messagingServiceSid: null, senderE164: SHARED_FROM };
 
 describe("the studio's country is read from its verified payment jurisdiction", () => {
   it("CA, US, and missing", async () => {

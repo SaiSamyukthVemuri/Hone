@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { confirmSmsConsentRequest, issueSmsConsentRequest, loadSmsConsentRequest } from "@/lib/sms/consent-request";
 import { generateSmsConsentRequestToken } from "@/lib/sms/consent-request-token";
-import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording, appointmentSmsHelpReply } from "@/lib/sms/appointment-sms-copy";
+import { appointmentSmsConsentText, appointmentSmsConsentWording, appointmentSmsHelpReply, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { resolveHelpReplyStudio } from "@/lib/sms/help-reply-studio";
 const STUDIO = { id: "22222222-2222-4222-8222-222222222222", name: "Willow Electrolysis and Laser Studio", timezone: "UTC" };
@@ -59,7 +59,7 @@ async function everySurface(identityName: string | null) {
   const token = generateSmsConsentRequestToken({ studioId: STUDIO.id, clientId: CLIENT_ID, phoneE164: "+16045550123", issuedAt: NOW });
   const page = await loadSmsConsentRequest(db as never, token, NOW);
   const recorded: Array<{ wordingText: string }> = [];
-  await confirmSmsConsentRequest(db as never, token, { ticked: true, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, (async (_db: unknown, row: { wordingText: string }) => (recorded.push(row), { ok: true, rows: 1 })) as never);
+  await confirmSmsConsentRequest(db as never, token, { ticked: true, shown: smsConsentShown(appointmentSmsConsentText(page.ok ? page.studioDisplayName : "")) }, NOW, (async (_db: unknown, row: { wordingText: string }) => (recorded.push(row), { ok: true, rows: 1 })) as never);
   const sends = await resolveStudioSmsName(db, STUDIO);
   const help = await resolveHelpReplyStudio(db, "+16045550100");
   return { emails, page, recorded, sends, help };
@@ -99,9 +99,10 @@ describe("no consent path names the sender without the resolver (source guard)",
   });
   it("the booking box and the stored wording use the SAME resolved name", () => {
     const page = read("app/book/[slug]/page.tsx");
-    expect(page).toMatch(/const smsStudioName = await resolveStudioSmsName\(admin, studio\);/);
-    expect(page).toContain("smsStudioName={smsStudioName}");
+    expect(page).toContain("smsWordingShown(admin, studio.id, resolveStudioSmsName(admin, studio))");
+    expect(page).toContain("smsConsentText={smsWording.consent}");
     const actions = read("app/book/[slug]/actions.ts");
-    expect(actions).toContain("wordingText: appointmentSmsConsentWording(await resolveStudioSmsName(admin, studio)),");
+    expect(actions).toContain("smsConsentTextSeen(formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio))");
+    expect(actions).toContain("wordingText: smsConsentWording(smsTextSeen),");
   });
 });

@@ -68,7 +68,7 @@ const TOLL_FREE = { phoneNumber: "+18445550123", formatted: "(844) 555-0123", lo
 const finds = (...candidates: object[]) => calls.search.mockResolvedValue({ ok: true, message: null, candidates, areaCode: null, page: 0, hasMore: false });
 
 describe("step 1: choose your number", () => {
-  it("offers both Canadian choices with the shared number recommended, and shows only the current step", async () => {
+  it("with two choices open the shared number is recommended, and only the current step shows", async () => {
     await show(flow());
     expect([...host.querySelectorAll<HTMLInputElement>('input[name="numberChoice"]')].map((r) => [r.value, r.checked])).toEqual([["shared", true], ["own", false]]);
     expect(host.textContent).toContain("Hone shared numberRecommendedStart texting using Hone's Canadian number.");
@@ -83,6 +83,8 @@ describe("step 1: choose your number", () => {
     await show(flow({ options: options as [SetupPath] }));
     expect(field("numberChoice")).toBeNull();
     expect(host.textContent).toContain(title);
+    expect(host.textContent).not.toContain("Recommended");
+    expect(heading().textContent).toBe(options[0] === "shared" ? "Your number" : "Choose your number");
     expect(button("Find numbers") !== undefined).toBe(searches);
   });
   it("the United States sees toll-free numbers only, with no area code and no shared number", async () => {
@@ -115,6 +117,8 @@ describe("what the owner agrees to", () => {
     expect(boxes.map((b) => [b.name, b.checked, b.required])).toEqual([["consentClientsOptIn", false, true], [second, false, true]]);
     expect(boxes.map((b) => b.closest("label")!.textContent)).toEqual([SETUP_CONSENT[path].clientsOptIn.statement, SETUP_CONSENT[path].second.statement]);
     expect([...host.querySelectorAll('[data-testid="consent-note"]')].map((p) => p.textContent)).toEqual(consentNotes(path));
+    const terms = boxes[0].closest("label")!.querySelector("a")!;
+    expect([terms.textContent, terms.getAttribute("href"), terms.target]).toEqual(["SMS Terms", "/sms-terms", "_blank"]);
     const more = host.querySelector<HTMLDetailsElement>('[data-testid="learn-more"]')!;
     expect(more.open).toBe(false);
     expect([...more.querySelectorAll("li")].map((li) => li.textContent)).toEqual(consentDisclosures(path));
@@ -123,7 +127,7 @@ describe("what the owner agrees to", () => {
 
 describe("what the details step says without opening Learn more", () => {
   const PUBLIC_CONTACT = "Clients can see this. Don't use a personal mobile.";
-  const AGREED = "These details are right. I only text clients who agreed, and never for marketing.";
+  const AGREED = "These details are right. I accept the SMS Terms. I only text clients who agreed, and never for marketing.";
   it("the shared number: a public contact, Canadian mobiles only, and a STOP that reaches every studio", async () => {
     await show(flow({ options: ["shared"] }));
     await press("Continue");
@@ -236,17 +240,19 @@ describe("the shared number request", () => {
     expect(field("smsDisplayName").value).toBe("Maple Two");
     expect(field("consentSharedNumber").checked).toBe(true);
   });
-  it("a declined request opens at the details with the reason, and can go back to choose a number", async () => {
-    await show(flow({ step: 2, changes: { reason: "The name does not match." } }));
+  it("a declined request opens at the details with the reason, and can go back to the number", async () => {
+    await show(flow({ options: ["shared"], step: 2, changes: { reason: "The name does not match." } }));
     expect(shownStep()).toBe("2");
     expect(host.querySelector('[data-testid="changes-needed"]')!.textContent).toBe("Changes neededThe name does not match.");
     expect(field("smsDisplayName").value).toBe("Maple Studio");
     await press("Back");
-    expect(host.querySelector('[data-testid="number-choice"]')).toBeTruthy();
+    expect(shownStep()).toBe("1");
+    expect(host.textContent).toContain("Hone shared number");
+    expect(host.querySelector('[data-testid="number-choice"]')).toBeNull();
   });
 });
 
-describe("choosing an own Canadian number", () => {
+describe("an own local number, with the mobile check", () => {
   const reachDetails = async (...candidates: object[]) => {
     finds(...(candidates.length ? candidates : [CANDIDATE]));
     await show(flow({ options: ["dedicated"] }));

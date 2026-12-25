@@ -211,12 +211,13 @@ describe("logging discipline", () => {
     expect(all).not.toContain("Zm9yZ2Vk");
     expect(all).not.toContain(TOKEN);
   });
-  it("the route reads no To, From or Body field", () => {
+  it("the route reads no To or Body field, and From only to match it with the account that signed", () => {
     const src = readFileSync("app/api/twilio/message-status/route.ts", "utf8").replace(
       /^\s*\/\/.*$/gm,
       "",
     );
-    expect(src).not.toMatch(/formParams\.(To|From|Body)\b/);
+    expect(src).not.toMatch(/formParams\.(To|Body)\b/);
+    expect(src.match(/formParams\.From\b.*/g)).toEqual(["formParams.From ?? null;"]);
   });
 });
 describe("MSG-007 success-path log privacy", () => {

@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  WAITLIST_JOIN_ACK_SMS_RETRY_DELAY_MS,
-  sendWaitlistJoinAckSms,
-} from "@/lib/waitlist/delivery/join-ack-sms";
+import { sendWaitlistJoinAckSms } from "@/lib/waitlist/delivery/join-ack-sms";
+import { SMS_RETRY_DELAY_MS } from "@/lib/waitlist/delivery/retry";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 import { permissionRpc, TEST_STUDIO_SENDER, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
@@ -261,7 +259,7 @@ describe("provider failures", () => {
     fetchMock.mockImplementationOnce(() => answer(429, { code: 20429 }));
     expect(await send()).toEqual({ state: "accepted" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(sleeps).toEqual([WAITLIST_JOIN_ACK_SMS_RETRY_DELAY_MS]);
+    expect(sleeps).toEqual([SMS_RETRY_DELAY_MS]);
     expect(settled()).toHaveLength(1);
   });
   it("an AMBIGUOUS answer is never retried: it may already have reached the person", async () => {
@@ -280,6 +278,19 @@ describe("provider failures", () => {
     const done = send();
     await vi.waitFor(() => expect(alerts).toHaveLength(1));
     void done;
+  });
+});
+describe("permission is read again before the one retry", () => {
+  const sendWithWait = (onWait: () => void) =>
+    sendWaitlistJoinAckSms({ admin: admin(), studio: { id: "studio-1", name: "Maple" }, entryId: "entry-1", sleep: async () => onWait() });
+  it.each([
+    ["a STOP that arrives during the wait", () => { h.keywords = [{ sender: TEST_STUDIO_SENDER.phone_number, last_stop_at: "2026-10-10T15:01:00.000Z", last_start_at: null }]; }, "opted_out"],
+    ["a STOP check that cannot be read after the wait", () => { h.lookupFails = true; }, "suppression_check_failed"],
+  ] as const)("%s: no second provider call, recorded skipped", async (_label, onWait, reason) => {
+    fetchMock.mockImplementationOnce(() => answer(429, { code: 20429 }));
+    expect(await sendWithWait(onWait)).toEqual({ state: "skipped", reason });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(settled()).toEqual([expect.objectContaining({ p_message_id: ROW, p_outcome: "skipped", p_skip_reason: reason })]);
   });
 });
 describe("no number reaches a log", () => {

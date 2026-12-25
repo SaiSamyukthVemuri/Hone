@@ -103,12 +103,12 @@ describe("the provisioning and adoption test text: a paused studio is refused be
   });
   const adopt = () =>
     adoptExistingStudioSmsSender({
-      store, provider, studioId: STUDIO, actorUserId: OWNER, country: "CA", phoneNumber: NUMBER, messagingServiceSid: MG,
+      store, provider, studioId: STUDIO, studioCreatedAt: "2026-12-23T00:00:00Z", actorUserId: OWNER, country: "CA", phoneNumber: NUMBER, messagingServiceSid: MG,
       requiredInboundWebhookUrl: INBOUND, requiredStatusCallbackUrl: STATUS, testDestination: "+14165559999", testBody: "Hone adoption test.",
     });
   const provision = () =>
     provisionStudioSmsSender({
-      store, provider, studioId: STUDIO, actorUserId: OWNER, country: "CA", areaCode: "416", phoneNumber: "+14165550777",
+      store, provider, studioId: STUDIO, studioCreatedAt: "2026-12-23T00:00:00Z", actorUserId: OWNER, country: "CA", areaCode: "416", phoneNumber: "+14165550777",
       inboundWebhookUrl: INBOUND, statusCallbackUrl: STATUS, testDestination: "+14165559999", serviceLabel: "Studio", testBody: "Hone provisioning test.",
     });
   const untouched = () => {

@@ -14,7 +14,7 @@ const inner = (sql: string) => sql.replace(/^begin;$/m, "").replace(/^commit;$/m
 const UP = inner(readFileSync("supabase/migrations/0428_waitlist_sms_reconsent.sql", "utf8"));
 const DOWN = inner(readFileSync("supabase/rollbacks/0428_waitlist_sms_reconsent.down.sql", "utf8"));
 
-const SENDER = "+15555550691";
+const SENDER = "+16045550692";
 const PHONE = "+16045550691";
 const NO_SHARED_SENDER: Record<string, string> = {};
 
@@ -143,7 +143,7 @@ describe("0428 down refuses to forget an email-only choice at a studio that can 
       await approvedSender(q);
       await entry(q);
       expect(await runDown(q)).toBeNull();
-      expect(await sender(q)).toMatchObject({ ok: true, source: "studio", senderE164: SENDER });
+      expect(await sender(q)).toMatchObject({ ok: true, source: "studio", account: "ca", senderE164: SENDER });
     });
   });
 });

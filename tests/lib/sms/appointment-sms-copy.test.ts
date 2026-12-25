@@ -15,8 +15,8 @@ import {
   WAITLIST_SMS_AUDIENCE,
   APPOINTMENT_SMS_AUDIENCE,
   appointmentSmsConsentLabel,
+  appointmentSmsConsentText,
   FREE_TEXT_STOP_EMAIL_REPLY,
-  FREE_TEXT_STOP_REPLY,
   freeTextStopReply,
   PUBLIC_SMS_OPT_OUT_REPLY_LINES,
   PUBLIC_SMS_START_LINES,
@@ -170,11 +170,11 @@ describe("public wording stays true (STOP scope, who is texted, who operates Hon
     }
     for (const f of files) expect(read(f), f).toMatch(/PUBLIC_SMS_STOP_SCOPE|PUBLIC_SMS_STOP_SUMMARY|PUBLIC_SMS_OPT_OUT_LINES/);
   });
-  it("waitlist texts are described as sent only to people who answered Yes themselves, never on a studio-recorded consent", () => {
-    expect(WAITLIST_SMS_AUDIENCE).toContain("only to people who answered Yes on the studio's waitlist form themselves");
+  it("waitlist texts are described as sent only to people who agreed themselves, never on a studio-recorded consent", () => {
+    expect(WAITLIST_SMS_AUDIENCE).toContain("only to people who agreed themselves, on the studio's waitlist form or on the page a waitlist email from that studio links to");
     expect(WAITLIST_SMS_AUDIENCE).toContain("A consent a studio records on someone's behalf is not enough on its own");
     for (const f of ["app/privacy/page.tsx", "app/terms/page.tsx"]) {
-      expect(flat(f), f).toContain("only to people who agreed by answering Yes on the studio's waitlist form themselves");
+      expect(flat(f), f).toContain("only to people who agreed themselves, on the studio's waitlist form or on the page a waitlist email from that studio links to");
       expect(flat(f), f).not.toMatch(/telling the studio they agree/);
     }
     expect(flat("app/sms-consent/page.tsx")).toContain("Such a note is <strong>not</strong> a basis for texts");
@@ -239,7 +239,7 @@ describe("preview renders carry no function-valued prop on any host element (the
   }
   it("AppointmentSmsConsent preview=true", async () => {
     const { AppointmentSmsConsent } = await import("@/components/sms/AppointmentSmsConsent");
-    expect(offenders(AppointmentSmsConsent({ studioName: "Example Studio", checked: false, preview: true }) as El)).toEqual([]);
+    expect(offenders(AppointmentSmsConsent({ text: appointmentSmsConsentText("Example Studio"), checked: false, preview: true }) as El)).toEqual([]);
   });
   it("WaitlistSmsConsentFieldset preview=true", async () => {
     const { WaitlistSmsConsentFieldset } = await import("@/components/sms/WaitlistSmsConsentFieldset");
@@ -259,7 +259,7 @@ describe("the public opt-in page describes the STOP and START replies this branc
   });
   it("START is documented once: only the number it was sent to, with both replies", () => {
     expect(page.match(/<H3 id="reply-start">/g)).toHaveLength(1);
-    expect(page).toContain("PUBLIC_SMS_START_LINES.map");
+    expect(page).toContain("...PUBLIC_SMS_START_LINES");
     const start = PUBLIC_SMS_START_LINES.join(" ");
     expect(start).toContain(START_RESUMED_REPLY);
     expect(start).toContain(START_STILL_BLOCKED_REPLY);

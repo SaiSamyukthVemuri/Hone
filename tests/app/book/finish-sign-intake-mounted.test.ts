@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { INTAKE_STEPS, NONE_VALUE, type Question } from "@/lib/intake/questions";
+import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, appointmentSmsConsentText, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
 import { FinishSign } from "@/app/book/[slug]/visit/finish/FinishSign";
 
 const calls = vi.hoisted(() => ({ finish: vi.fn(), save: vi.fn(), submitIntake: vi.fn() }));
@@ -144,7 +144,7 @@ it("asks how they heard about the studio once and keeps that answer on the intak
     await act(async () => root.render(createElement(FinishSign, {
       holdId: "synthetic-hold", intake: intakeAt(INTAKE_STEPS.length, completeResponses()),
       consents: [], policy: null, clientName: "Test client", reminders: null, dueLine: "$0 due today",
-      firstBooking: { studioName: "Test studio", smsFingerprint: null }, hiddenIntakeKeys: ["referral_source"],
+      firstBooking: { smsText: appointmentSmsConsentText("Test studio"), smsFingerprint: null }, hiddenIntakeKeys: ["referral_source"],
     })));
     expect(host.querySelectorAll('select[name="referral_source"], #referral_source')).toHaveLength(0);
     await click(findButton("Continue to review"));
@@ -197,8 +197,8 @@ it("points at the first unchecked form or missing signature with an inline error
 
 it.each([
   { firstBooking: null, sms: false },
-  { firstBooking: { studioName: "Test studio", smsFingerprint: "synthetic-fingerprint" }, sms: false },
-  { firstBooking: { studioName: "Test studio", smsFingerprint: "synthetic-fingerprint" }, sms: true },
+  { firstBooking: { smsText: appointmentSmsConsentText("Test studio"), smsFingerprint: "synthetic-fingerprint" }, sms: false },
+  { firstBooking: { smsText: appointmentSmsConsentText("Test studio"), smsFingerprint: "synthetic-fingerprint" }, sms: true },
 ])("collects optional choices only for verified first visits ($firstBooking / $sms)", async ({ firstBooking, sms }) => {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -231,7 +231,7 @@ it.each([
     expect(calls.finish).toHaveBeenCalledOnce();
     const payload = calls.finish.mock.calls[0][0] as FormData;
     expect(payload.get("sms_phone_fingerprint")).toBe(sms ? "synthetic-fingerprint" : null);
-    expect(payload.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD)).toBe(sms ? APPOINTMENT_SMS_CONSENT_VERSION : null);
+    expect(payload.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD)).toBe(sms ? smsConsentShown(firstBooking!.smsText) : null);
     expect(payload.get("marketing_analytics_consent")).toBe(firstBooking ? "false" : null);
     expect(payload.get("referral_source")).toBe(sms ? "instagram" : null);
   } finally {

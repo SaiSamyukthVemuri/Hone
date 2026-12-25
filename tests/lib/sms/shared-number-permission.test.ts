@@ -13,7 +13,7 @@ const FROM = "+16045550100";
 const KAPPA_FROM = "+14165550100";
 const AT = "2026-12-21T12:00:00+00:00";
 const ENV = { TWILIO_FROM_NUMBER: FROM, HONE_SMS_STUDIO_ALLOWLIST: LISTED };
-const shared = (senderE164: string) => ({ ok: true, source: "shared", messagingServiceSid: null, senderE164 });
+const shared = (senderE164: string) => ({ ok: true, source: "shared", account: "ca", messagingServiceSid: null, senderE164 });
 const NO_SENDER = { ok: false, reason: "no_active_sender" };
 
 type Answer = { data: unknown; error: unknown };

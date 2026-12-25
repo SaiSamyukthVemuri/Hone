@@ -69,6 +69,7 @@ const JWT_RE = /\beyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/g;
 const BEARER_RE = /\bBearer\s+[a-zA-Z0-9._~+/=-]+/gi;
 const SUPABASE_TOKEN_RE =
   /\bsb[-_][a-z0-9-]+-auth-token\b|\bsbp_[a-z0-9]+\b|\bservice_role\b/gi;
+const TWILIO_ACCOUNT_RE = /\b(?:AC|BU)[0-9a-f]{32}\b/gi;
 const RECORD_ID_PLACEHOLDER = "[id]";
 const RECORD_ID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const HAS_RECORD_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -121,6 +122,7 @@ export function redactString(input: string): string {
     .replace(JWT_RE, REDACTED)
     .replace(BEARER_RE, REDACTED)
     .replace(SUPABASE_TOKEN_RE, REDACTED)
+    .replace(TWILIO_ACCOUNT_RE, REDACTED)
     .replace(PHONE_RE, REDACTED);
 }
 

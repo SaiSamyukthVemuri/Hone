@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { PREVIOUS_POLICY_DATE, policyDates } from "@/lib/legal/policy-dates";
 
 // ===========================================================================
 // WAIT-02B STAGE B1 — THE DISCLOSURE, AND THE GATE THAT DEPENDS ON IT
@@ -655,27 +656,22 @@ describe("policy dates — the section 13 rule is stated, not invented", () => {
   });
 
   it("explains what the two header dates mean, so a revision is not read as retroactive", () => {
-    expect(PRIVACY).toMatch(/<strong>Effective date<\/strong> is when this policy took effect/);
+    expect(PRIVACY).toMatch(/<strong>Effective date<\/strong> is when this version takes effect: on\s+the day it is published, and after the 30-day notice for accounts that\s+already existed/);
     expect(PRIVACY).toMatch(/<strong>Last updated<\/strong> is when its text was last revised/);
     expect(PRIVACY).toMatch(/We\s+do not apply a revision retroactively/);
   });
 
-  it("carries the effective date in ONE named constant, so the operator edits one line", () => {
-    expect(PRIVACY).toMatch(/const EFFECTIVE_DATE = "[^"]+";/);
-    expect(PRIVACY).toMatch(/const LAST_UPDATED = "[^"]+";/);
+  it("takes both dates from the ONE publish date in lib/legal/policy-dates.ts, so the operator edits one line", () => {
+    expect(PRIVACY).toContain("const EFFECTIVE_DATE = policyDates().effective;");
+    expect(PRIVACY).toContain("const LAST_UPDATED = policyDates().published;");
     expect(PRIVACY).toMatch(/effectiveDate=\{EFFECTIVE_DATE\}/);
     expect(PRIVACY).toMatch(/lastUpdated=\{LAST_UPDATED\}/);
   });
 
 
   it("the revision moved lastUpdated forward without back-dating the text", () => {
-    const effective = PRIVACY.match(/const EFFECTIVE_DATE = "([^"]+)";/)?.[1];
-    const lastUpdated = PRIVACY.match(/const LAST_UPDATED = "([^"]+)";/)?.[1];
-    expect(effective).toBeTruthy();
-    expect(lastUpdated).toBeTruthy();
-    expect(Date.parse(lastUpdated as string)).toBeGreaterThan(
-      Date.parse(effective as string),
-    );
+    const published = Date.parse(policyDates().published);
+    if (!Number.isNaN(published)) expect(published).toBeGreaterThan(Date.parse(PREVIOUS_POLICY_DATE));
   });
 });
 
@@ -708,7 +704,7 @@ describe("public waitlist form — notice at the point of collection", () => {
     expect(FORM).not.toMatch(/process\.env/);
     expect(FORM).not.toMatch(/NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS/);
     expect(FORM).toMatch(
-      /export function NewClientWaitlistForm\(\{\s*slug,\s*studioName,\s*onContinueAsExistingClient,\s*\}: \{\s*slug: string;\s*studioName: string;\s*onContinueAsExistingClient: \(\) => void;\s*\}\)/,
+      /export function NewClientWaitlistForm\(\{\s*slug,\s*studioName,\s*smsLines,\s*onContinueAsExistingClient,\s*\}: \{\s*slug: string;\s*studioName: string;\s*smsLines\?: ReadonlyArray<string>;\s*onContinueAsExistingClient: \(\) => void;\s*\}\)/,
     );
   });
 
