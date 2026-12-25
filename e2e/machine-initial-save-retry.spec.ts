@@ -1,4 +1,5 @@
-import { disableXcellForSyntheticProfile, showMachinePanel } from "./helpers/machine-panel";
+import { publishAlongside } from "./helpers/machine-contracts";
+import { disableXcellForSyntheticProfile, pickMachine, showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
@@ -56,7 +57,7 @@ async function registerMachine(studioId: string, displayName: string) {
      values ($1, $2, $3, $4, $5)`,
     [id, studioId, PROFILE_ID, VERSION, displayName],
   );
-  await sql(
+  await publishAlongside(() => sql(
     `select public.sync_machine_profile_contract($1, $2, 'galvanic', $3, null, $4::jsonb)`,
     [
       PROFILE_ID,
@@ -78,7 +79,7 @@ async function registerMachine(studioId: string, displayName: string) {
         },
       ]),
     ],
-  );
+  ));
   return id;
 }
 
@@ -197,7 +198,7 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
   });
 
   await test.step("1: the settings are entered, and the first Save's answer is LOST", async () => {
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
@@ -575,7 +576,7 @@ test("a setup write that is not this route's is refused, and SAID @390px", async
   const gateOpen = await openMachinePanel(page);
   test.skip(!gateOpen, "the machine panel is gated off in this environment");
 
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await page.getByTestId("save-treatment-area").click({ timeout: T });
 
   let blockId = "";
@@ -734,7 +735,7 @@ test("another client's recorded captures never render on this chart @390px", asy
     [seed.studioId, victimBlockId, machineId],
   );
 
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await page.getByTestId("save-treatment-area").click({ timeout: T });
 
   let blockId = "";
@@ -859,7 +860,7 @@ test("POSITIVE CONTROL: her OWN block reads and renders normally @390px", async 
     return;
   }
 
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
     timeout: T,
   });
@@ -954,7 +955,7 @@ async function registerSingleProbe(studioId: string, displayName: string) {
   // about the contract — which would read exactly like the defect being
   // looked for here.
   for (const [modeKey, fields] of Object.entries(SINGLE_PROBE.modes)) {
-    await sql(
+    await publishAlongside(() => sql(
       `select public.sync_machine_profile_contract($1, $2, $3, $4, null, $5::jsonb)`,
       [
         SINGLE_PROBE.profileId,
@@ -963,7 +964,7 @@ async function registerSingleProbe(studioId: string, displayName: string) {
         SINGLE_PROBE.channels,
         JSON.stringify(fields),
       ],
-    );
+    ));
   }
   return id;
 }
@@ -1030,7 +1031,7 @@ test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
     // these buttons; if they do not exist, every one of those assertions
     // passes without checking anything. This is the guard that makes the
     // rest of the test falsifiable.
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 2 single", {
       timeout: T,
     });
@@ -1202,7 +1203,7 @@ test("a lost response SURVIVES a reload: she is told the area exists @390px", as
   let carried: string | null = null;
 
   await test.step("1: the settings are entered and the first Save's answer is LOST", async () => {
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
@@ -1306,7 +1307,7 @@ test("SAM'S RULE: a deliberate identical second area is still TWO areas @390px",
 
   /** Enter the SAME readings and save, from a form that is already open. */
   async function saveIdentical() {
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
@@ -1421,7 +1422,7 @@ async function unsettledThenClose(
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await requireGateOpen(page);
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
     timeout: T,
   });
@@ -1477,7 +1478,7 @@ async function unsettledThenClose(
 
 /** Enter the same readings the unsettled save carried. */
 async function enterIdentical(page: Page, machineId: string) {
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
     timeout: T,
   });
@@ -1709,7 +1710,7 @@ test("an abandoned save does not poison the next one @390px", async ({ page }) =
   });
 
   await test.step("a save is started, then abandoned with Cancel", async () => {
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await page.getByTestId("reading-current").fill("120");
     await page.getByTestId("reading-duration").fill("300.5");
     await page.getByTestId("reading-energy_shown").fill("1.25");

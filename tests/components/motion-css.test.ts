@@ -252,15 +252,20 @@ describe("content that replaces other content", () => {
 });
 
 describe("limits", () => {
-  it("animates paint, not layout: native disclosure height is the only exception", () => {
-    const layout = /(^|[\s,])(height|width|top|left|right|bottom|margin|padding|inset|grid-template-rows|max-height|all)(?=[\s,]|$)/;
+  it("animates paint, never layout, so nothing under a finger moves between a press and its release", () => {
+    const layout = /(^|[\s,])(height|width|top|left|right|bottom|margin|padding|inset|grid-template-rows|max-height|min-height|block-size|max-block-size|all)(?=[\s,]|$)/;
     const own = source.split("}").flatMap((block) => {
       const [selector = "", body = ""] = [block.slice(0, block.lastIndexOf("{")), block.slice(block.lastIndexOf("{") + 1)];
       const props = [...body.matchAll(/transition(?:-property)?:([^;]*)/g)].map((m) => m[1]!);
       return props.some((p) => layout.test(p)) ? [flat(selector)] : [];
     });
-    expect(own.length).toBeGreaterThan(0);
-    for (const s of own) expect(s).toMatch(/::details-content$/);
+    expect(own).toEqual([]);
+  });
+  it("a section stands at its full height at once and only fades", () => {
+    const props = new Set<string>();
+    css.walkRules(/::details-content$/, (r) => { r.walkDecls((d) => { props.add(d.prop); }); });
+    expect([...props].sort()).toEqual(["opacity", "transition"]);
+    expect(declared("transition").filter((d) => d.selector.endsWith("::details-content")).map((d) => d.value), "a fade, and none at all where a whole day opens at once").toEqual(["opacity var(--hone-duration-ui) ease-out", "none"]);
   });
   it("a section animates only where the browser can do it, never on paper, and has no entry style for a page load", () => {
     const parts: string[] = [];

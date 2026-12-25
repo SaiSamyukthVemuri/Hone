@@ -1,4 +1,5 @@
-import { disableXcellForSyntheticProfile, showMachinePanel } from "./helpers/machine-panel";
+import { publishAlongside } from "./helpers/machine-contracts";
+import { disableXcellForSyntheticProfile, pickMachine, showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
@@ -96,7 +97,7 @@ async function registerMachine(studioId: string, displayName: string) {
   // whole numbers, duration in seconds at one decimal. The save assertions are
   // about the machine's OWN unit and precision surviving, so these must match
   // the profile rather than be convenient.
-  await sql(
+  await publishAlongside(() => sql(
     `select public.sync_machine_profile_contract($1, $2, 'galvanic', $3, null, $4::jsonb)`,
     [
       SYNTHETIC_PROFILE_ID,
@@ -120,7 +121,7 @@ async function registerMachine(studioId: string, displayName: string) {
         },
       ]),
     ],
-  );
+  ));
   return id;
 }
 
@@ -249,6 +250,8 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
   await disableXcellForSyntheticProfile(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
+  // With one machine the chart names it as text; two give the list that steps 3 and 11 use.
+  await registerMachine(seed.studioId, "Room 2 demo");
   await loginAsOwner(page, seed);
 
   let gateOpen = false;
@@ -369,7 +372,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     await expect(page.getByTestId("machine-select")).toContainText(
       "Synthetic Demo Multineedle",
     );
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
@@ -431,7 +434,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     // The remembered machine is already chosen - step 8 asserts that properly.
     // The dropdown is always present, so selecting is unconditional now -
     // it is a no-op when the remembered machine is already chosen.
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
 
     await page.getByTestId("reading-current").fill("135");
     await page.getByTestId("reading-duration").fill("300.5");
@@ -755,7 +758,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     await openMachinePanel(page);
     // The dropdown is always present, so selecting is unconditional now -
     // it is a no-op when the remembered machine is already chosen.
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
 
     // GROUP 1: probes 1 and 2 at one current.
     await page.getByTestId("setting-group-g1-channel-1").click();

@@ -22,3 +22,19 @@ export async function showMachinePanel(page: Page, timeout: number) {
     await expect(panel).toBeVisible({ timeout: 1500 });
   }).toPass({ timeout });
 }
+
+// With the machine switches on, a new area names the studio's only machine as text and has no list.
+// The machine is then already chosen, and it must be the one this test registered.
+export async function pickMachine(page: Page, machineId: string, timeout = 20_000) {
+  const [unit] = await sql<{ display_name: string }>("select display_name from public.studio_machines where id=$1", [machineId]);
+  const single = page.getByTestId("machine-single");
+  const select = page.getByTestId("machine-select");
+  await expect(async () => {
+    if (await single.isVisible()) {
+      await expect(single).toContainText(unit!.display_name, { timeout: 500 });
+      return;
+    }
+    await select.selectOption(machineId, { timeout: 2000 });
+    await expect(select).toHaveValue(machineId, { timeout: 2000 });
+  }).toPass({ timeout });
+}
