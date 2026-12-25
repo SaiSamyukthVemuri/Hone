@@ -68,18 +68,23 @@ language sql stable security definer set search_path = '' as $$
     and not exists (select 1 from public.hone_offer_prices p where p.agreement_id = g.id and p.ended_at is not null);
 $$;
 
--- What the running subscription costs per month while that offer lasts. Null is the price of the plan.
+-- The agreed price of the running subscription. Null is the price of the plan. It is read from the last agreement that took effect:
+-- one that Stripe has, or one that was accepted before the consent to pay for this subscription. The months start with that payment.
 create function public.hone_offer_price(p_attempt uuid) returns integer
 language sql stable security definer set search_path = '' as $$
-  select 100 from public.hone_signup_attempts a
-  join public.hone_studio_agreements g on g.studio_id = a.studio_id and g.state = 'accepted' and g.arrangement = 'one_dollar' and g.plan = a.plan
+  select case when g.arrangement = 'standard' then g.list_price_minor
+      when g.offer_months is null or now() < coalesce(p.applied_at, greatest(a.created_at, g.accepted_at, paid.consent_at)) + make_interval(months => g.offer_months) then 100 end
+  from public.hone_signup_attempts a
+  cross join lateral (select max(c.accepted_at) as consent_at from public.hone_checkout_consents c
+    where c.attempt_id = a.id and c.subscription_id = a.subscription_id and c.kind = 'recurring_charge') paid
+  join public.hone_studio_agreements g on g.studio_id = a.studio_id and g.plan = a.plan and g.accepted_at is not null
+    and g.arrangement in ('standard', 'one_dollar')
   left join public.hone_offer_prices p on p.agreement_id = g.id
-  where a.id = p_attempt and a.state = 'paid' and (p.agreement_id is null or p.applied_at is not null) and p.ended_at is null
-    and (g.offer_months is null
-      -- The months start with the payment. The consent for this subscription is given just before it.
-      or now() < coalesce(p.applied_at, greatest(a.created_at, g.accepted_at, (select max(c.accepted_at) from public.hone_checkout_consents c
-        where c.attempt_id = a.id and c.subscription_id = a.subscription_id and c.kind = 'recurring_charge')))
-        + make_interval(months => g.offer_months));
+  where a.id = p_attempt and a.state = 'paid' and p.ended_at is null
+    and case when p.agreement_id is not null then p.applied_at is not null
+      when paid.consent_at is null then g.state = 'accepted'
+      else paid.consent_at >= g.accepted_at and (g.closed_at is null or paid.consent_at < g.closed_at) end
+  order by g.accepted_at desc limit 1;
 $$;
 
 create function public.hone_end_offer_price() returns trigger
@@ -87,7 +92,7 @@ language plpgsql security definer set search_path = '' as $$
 begin
   insert into public.hone_offer_prices (agreement_id, studio_id, subscription_id, ended_at)
   select g.id, g.studio_id, old.subscription_id, now() from public.hone_studio_agreements g
-   where g.studio_id = old.studio_id and g.state = 'accepted' and g.arrangement in ('standard', 'one_dollar')
+   where g.studio_id = old.studio_id and g.accepted_at is not null and g.arrangement in ('standard', 'one_dollar')
   on conflict (agreement_id) do update set ended_at = coalesce(public.hone_offer_prices.ended_at, excluded.ended_at);
   return null;
 end $$;
@@ -286,7 +291,7 @@ begin
       case when x.status = 'canceled' then 'ended'
         when exists (select 1 from public.hone_billing_pauses b where b.studio_id = x.studio_id and b.subscription_id = x.subscription_id and b.state in ('paused', 'resuming')) then 'paused'
         when x.status in ('paused', 'past_due') then 'past_due' else 'active' end as state,
-      coalesce(public.hone_offer_price(a.id), agreed.price_minor, (p_prices ->> x.plan)::integer) as monthly_cents, coalesce(agreed.price_currency, 'usd') as currency
+      coalesce(public.hone_offer_price(a.id), nullif(agreed.price_minor, 100), (p_prices ->> x.plan)::integer) as monthly_cents, coalesce(agreed.price_currency, 'usd') as currency
     from public.hone_admin_subscriptions() x
     join public.hone_signup_attempts a on a.studio_id = x.studio_id and a.subscription_id = x.subscription_id
     left join lateral (
@@ -301,6 +306,11 @@ begin
         coalesce((select min(m.happened_at) from public.hone_money_entries m where m.attempt_id = s.attempt_id and m.kind = 'payment'), s.created_at))
       returning * into last;
       added := added + 1;
+    end if;
+    -- What ended is worth what it last cost.
+    if s.state = 'ended' then
+      s.monthly_cents := last.price_minor;
+      s.currency := last.price_currency;
     end if;
     if (last.state, last.plan, last.price_minor, last.price_currency, last.ends_at)
         is distinct from (s.state, s.plan, s.monthly_cents, s.currency, case when s.state = 'ended' then null else s.cancel_at end) then
@@ -334,9 +344,13 @@ begin
   end if;
   select t.plan into running from public.hone_signup_attempts t where t.studio_id = p_studio and t.state = 'paid' and t.canceled_at is null;
   select * into current from public.hone_studio_agreements where studio_id = p_studio and state = 'accepted' for update;
+  -- A studio that has paid before can only start its own plan again.
+  if kind in ('standard', 'one_dollar') and exists (select 1 from public.hone_signup_attempts t
+      where t.studio_id = p_studio and t.state = 'paid' and t.plan <> p_terms->>'plan') then
+    return jsonb_build_object('status', 'other_plan');
+  end if;
   if running is not null then
     if kind not in ('standard', 'one_dollar') then return jsonb_build_object('status', 'running_subscription'); end if;
-    if p_terms->>'plan' <> running then return jsonb_build_object('status', 'other_plan'); end if;
     if kind = 'standard' and current.arrangement is distinct from 'one_dollar' then return jsonb_build_object('status', 'same'); end if;
   end if;
   update public.hone_studio_agreements set state = 'superseded', closed_at = now()

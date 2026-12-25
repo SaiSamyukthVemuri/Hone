@@ -180,6 +180,58 @@ describe("an offer for a studio that has an owner", () => {
     expect(await price(s.attempt)).toBe(100);
   });
 
+  const consent = (s: { attempt: string; user: string }, plan: string, cents: number, ago: string) => adminQuery(
+    `insert into public.hone_checkout_consents (attempt_id, user_id, kind, text_version, plan, price_minor, price_currency, charge_text, accepted_at, subscription_id)
+      values ($1,$2,'recurring_charge','test-1',$3,$4,'usd','Words',now() - $5::interval,$6)`, [s.attempt, s.user, plan, cents, ago, "sub_" + s.attempt]);
+  const recorded = async (studio: string) => {
+    await call("public.sync_hone_subscription_changes($1)", [JSON.stringify({ solo: 4900, studio: 9900 })]);
+    return (await one("select state, price_minor from public.hone_subscription_changes where studio_id=$1 order by id desc limit 1", [studio])) as { state: string; price_minor: number };
+  };
+  async function boughtForOne() {
+    const s = await accepted(details(), { terms: dollar() });
+    const { id } = await claim(s.user, s.studio, "studio");
+    await pay(id, s.user, "studio");
+    await consent({ attempt: id, user: s.user }, "studio", 100, "0 seconds");
+    return { ...s, attempt: id };
+  }
+
+  it("a new standard price counts once Stripe has it, and a subscription that ended is worth what it last cost", async () => {
+    const s = await boughtForOne();
+    expect(await recorded(s.studio)).toEqual({ state: "active", price_minor: 100 });
+    const next = await offer(s.studio, terms({ arrangement: "standard" }));
+    expect((await say(s.user, s.studio, next.agreement_id)).status).toBe("accepted");
+    expect(await recorded(s.studio)).toEqual({ state: "active", price_minor: 100 });
+    await call("public.note_offer_price($1)", [next.agreement_id]);
+    expect(await price(s.attempt)).toBe(9900);
+    expect(await recorded(s.studio)).toEqual({ state: "active", price_minor: 9900 });
+    await call("public.record_hone_subscription_canceled($1,$2,$3,$4)", ["sub_" + s.attempt, "cus_" + s.attempt, s.attempt, s.user]);
+    expect(await price(s.attempt)).toBeNull();
+    expect(await recorded(s.studio)).toEqual({ state: "ended", price_minor: 9900 });
+  });
+
+  it("an old consent to $1 does not bring the price back after a plan change and back", async () => {
+    const s = await boughtForOne();
+    for (const plan of ["solo", "studio"]) await adminQuery("update public.hone_signup_attempts set plan=$2 where id=$1", [s.attempt, plan]);
+    expect((await recorded(s.studio)).price_minor).toBe(9900);
+  });
+
+  it("a payment that was agreed to before the $1 offer was accepted costs the full price", async () => {
+    const s = await accepted(details(), { terms: dollar() });
+    const { id } = await claim(s.user, s.studio, "studio");
+    await pay(id, s.user, "studio");
+    await consent({ attempt: id, user: s.user }, "studio", 9900, "10 minutes");
+    expect(await price(id)).toBeNull();
+    expect((await recorded(s.studio)).price_minor).toBe(9900);
+  });
+
+  it("an ended studio is offered only the plan that it can start again", async () => {
+    const s = await subscriber("solo");
+    await call("public.record_hone_subscription_canceled($1,$2,$3,$4)", ["sub_" + s.attempt, "cus_" + s.attempt, s.attempt, s.user]);
+    expect((await offer(s.studio, dollar())).status).toBe("other_plan");
+    expect((await offer(s.studio, dollar(null, "solo"))).status).toBe("offered");
+    expect((await offer(s.studio, terms())).status).toBe("offered");
+  });
+
   it("refuses a team that does not fit, a closed studio and one without an owner", async () => {
     const s = await accepted();
     await seedMember({ studioId: s.studio } as never, "team");

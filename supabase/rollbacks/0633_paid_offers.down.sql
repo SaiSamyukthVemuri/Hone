@@ -18,7 +18,7 @@ begin
     ('public.hone_apply_agreement_desk(public.hone_studio_agreements, text)', 'c8da145eac1634ca03043a9a94e08d3d'),
     ('public.require_agreement_with_owner_invitation()', '44ebcfb0198d23d288b51424e9a06c71'),
     ('public.check_hone_new_work_allowed()', '041e7823e5265eda0a75d5717c4ec2d1'),
-    ('public.sync_hone_subscription_changes(jsonb)', '2e9024ca3747057b1beac904919fd769'),
+    ('public.sync_hone_subscription_changes(jsonb)', 'bf458e3175bc807a0f8eae53ff0f2778'),
     ('public.my_studio_offers()', '9dd8f9db5981a8832d0addf08e3fb6c9'),
     ('public.accept_studio_offer(uuid, uuid)', '08613a2e759bcc693e6e9186221b5c37')) v(name, body) loop
     if (select md5(prosrc) from pg_catalog.pg_proc where oid = to_regprocedure(f.name)) is distinct from f.body then

@@ -30,7 +30,7 @@ const REFUSED: Record<Exclude<CurrentOfferResult["status"], "invalid" | "reason"
   closed: "This studio is suspended or archived. Give access back before you make an offer.",
   access_ending: "The end of the free access was announced. Withdraw that notice first.",
   running_subscription: "This studio pays by card now. Cancel the subscription before you make it free.",
-  other_plan: "The studio changed its plan. Reload the page and look again.",
+  other_plan: "This studio has or had the other plan by card, and only that plan can start again. Choose its plan here.",
   same: "This is the price the studio pays already.",
   not_here: "The price of a running subscription can be changed in Stripe test mode only for now.",
   failed: FAILED,
