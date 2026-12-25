@@ -914,6 +914,22 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "An old address: the route only redirects to Text messages, which is registered on its own.",
   },
   {
+    route: "/settings/team/commissions",
+    reason: "Owner-only Commissions is shown only to studios in the commissions rollout. Global Search cannot check that rollout, so use the gated Settings navigation.",
+  },
+  {
+    route: "/financials/commissions",
+    reason: "Owner-only Commissions is shown only to studios in the commissions rollout. Global Search cannot check that rollout, so use the gated Business menu.",
+  },
+  {
+    route: "/financials/commissions/review",
+    reason: "Visits that need an answer, reached from the owner-only Commissions page, never searched.",
+  },
+  {
+    route: "/earnings",
+    reason: "A practitioner's own commission, shown only while their studio's owner allows it. Global Search cannot check that, so use the gated menu entry.",
+  },
+  {
     route: "/clients/groups",
     reason: "A removed feature: the route only redirects to the Clients directory, so it is never offered as a destination.",
   },

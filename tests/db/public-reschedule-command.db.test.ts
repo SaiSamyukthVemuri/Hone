@@ -1110,6 +1110,11 @@ describe("0171 — the financial census is complete", () => {
         "insurance_visits",
         "visit_bills",
         "visit_external_payments",
+        // 0620 commission tracking: what a studio owes its own practitioners, never money a client owes or paid. A contribution set says who did
+        // the visit (no amount). A statement line is a frozen record that never changes. Both stay on the original; the moved visit is worked
+        // out from its own chart and its own payments, and the owner is asked when a finalized visit is no longer finished.
+        "commission_statement_lines",
+        "visit_contribution_sets",
       ].sort(),
     );
   });

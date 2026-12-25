@@ -16,14 +16,13 @@ const SOURCE = process.env.T0214_SQL_SOURCE
 const SQL = readFileSync(SOURCE, "utf8");
 const CODE = SQL.replace(/--[^\n]*/g, "");
 // The live definition of the command is the latest migration that (re)defines it, not 0214 itself.
-const INIT_SOURCE = process.env.T0214_SQL_SOURCE
+const latest = (fn: string) => readFileSync(process.env.T0214_SQL_SOURCE
   ?? path.join(
     MIGRATIONS,
     readdirSync(MIGRATIONS).filter((n) => n.endsWith(".sql")).sort().filter((n) =>
-      readFileSync(path.join(MIGRATIONS, n), "utf8").includes("create or replace function public.initialize_studio_payment_jurisdiction_from_history(\n"),
+      readFileSync(path.join(MIGRATIONS, n), "utf8").includes(`create or replace function public.${fn}(\n`),
     ).pop()!,
-  );
-const INIT_CODE = readFileSync(INIT_SOURCE, "utf8").replace(/--[^\n]*/g, "");
+  ), "utf8").replace(/--[^\n]*/g, "");
 
 // exemption-db-pair: tests/db/studio-payment-jurisdiction-history-init.db.test.ts | initialize_studio_payment_jurisdiction_from_history | stripe_events
 const EXEMPT = ["stripe_events"];
@@ -52,21 +51,24 @@ describe("G2/G3 the money-table universe is pinned (F5)", () => {
     return [...cols].filter(([, cs]) => [...cs].some((c) => c === "currency" || c === "stripe_account_id" || c.endsWith("_cents")))
       .map(([t]) => t).sort();
   }
-  const pinned = () => {
-    const m = /c_money_universe constant text\[\] := array\[([\s\S]*?)\];/.exec(INIT_CODE);
+  const COMMANDS = ["initialize_studio_payment_jurisdiction_from_history", "initialize_studio_payment_jurisdiction_from_history_v2"];
+  const pinned = (fn = COMMANDS[0]) => {
+    const m = /c_money_universe constant text\[\] := array\[([\s\S]*?)\];/.exec(body(fn, latest(fn)));
     expect(m, "c_money_universe").not.toBeNull();
     return [...m![1].matchAll(/'(\w+)'/g)].map((x) => x[1]).sort();
   };
 
   it("G2 the pinned universe equals the tables the migrations define", () => {
-    expect(pinned()).toEqual(derived());
+    for (const fn of COMMANDS) expect(pinned(fn), fn).toEqual(derived());
   });
 
   it("G3 every pinned table is checked by the command or its helper, or is a named exemption", () => {
-    const checked = body("initialize_studio_payment_jurisdiction_from_history", INIT_CODE) + body("studio_named_stripe_accounts");
-    for (const t of pinned()) {
-      if (EXEMPT.includes(t)) continue;
-      expect(checked, t).toMatch(new RegExp(`public\\.${t}\\b`));
+    for (const fn of COMMANDS) {
+      const checked = body(fn, latest(fn)) + body("studio_named_stripe_accounts");
+      for (const t of pinned(fn)) {
+        if (EXEMPT.includes(t)) continue;
+        expect(checked, `${fn} ${t}`).toMatch(new RegExp(`public\\.${t}\\b`));
+      }
     }
   });
 });

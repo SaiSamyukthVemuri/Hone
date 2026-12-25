@@ -834,6 +834,16 @@ const PINNED: string[] = [
   "nohelper storage.objects insurance_documents_file_write [INSERT]",
   "nonmember storage.objects insurance_documents_file_read [SELECT] qual=((bucket_id = 'insurance-documents'::text) AND insurance_file_allowed(name, 'rea",
   "nonmember storage.objects insurance_documents_file_write [INSERT] qual=null",
+  // Commission tracking (0621): callable by any signed-in user, and each one answers not_authorized, null or no row unless auth.uid() is an active member.
+  "fn public.add_commission_adjustment(p_studio_id uuid, p_practitioner_id uuid, p_currency text, p_kind text, p_amount_cents bigint, p_effective_",
+  "fn public.add_commission_agreement(p_studio_id uuid, p_practitioner_id uuid, p_expected_version integer, p_effective_from date, p_effective_to ",
+  "fn public.commission_access(p_studio_id uuid)",
+  "fn public.commission_source(p_studio_id uuid, p_livemode boolean)",
+  "fn public.finalize_commission_statement(p_studio_id uuid, p_practitioner_id uuid, p_currency text, p_period_start date, p_period_end date, p_li",
+  "fn public.record_commission_payment(p_studio_id uuid, p_statement_id uuid, p_paid_on date, p_method text, p_request_id uuid)",
+  "fn public.save_commission_settings(p_studio_id uuid, p_expected_revision integer, p_enabled boolean, p_tracks_from date, p_period_kind text, p_",
+  "fn public.save_visit_contributions(p_studio_id uuid, p_items jsonb, p_request_id uuid)",
+  "fn public.void_commission_payment(p_studio_id uuid, p_payment_id uuid, p_reason text)",
   "fn graphql_public.graphql(\"operationName\" text, query text, variables jsonb, extensions jsonb)",
   "fn public.appointment_transition_allowed(p_old_status text, p_new_status text)",
   // 0519 (HON-306 staff name at the time). appointment_audit_actor_names: GATED READ, CONSTANT EMPTY ANSWER. It returns before any
