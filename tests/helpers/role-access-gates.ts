@@ -40,7 +40,7 @@ export const GATE_RULES: readonly Rule[] = [
 
   [/appointment-settlement-actions|quick-checkout-actions|visit-payment-actions/, "payments-take"],
   [/financials\/.*(export\.(csv|zip)|print)/, "reports-download"],
-  [/^app\/\(app\)\/financials\/|dashboard\/(capacity|attention)/, "reports-see"],
+  [/^app\/\(app\)\/financials\/|dashboard\/(capacity|attention|projected-revenue)/, "reports-see"],
 
   [/waitlist\//, "settings-waitlist"],
   [/settings\/data\//, "settings-download"],

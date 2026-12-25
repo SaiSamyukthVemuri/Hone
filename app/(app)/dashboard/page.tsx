@@ -112,6 +112,7 @@ import {
   type TodayIntakeRow,
 } from "@/lib/dashboard/today-intake";
 import { OwnerTiles, PractitionerTiles } from "./dashboard-tiles";
+import { ProjectedRevenueRow } from "./projected-revenue-row";
 import { loadClientsWithNoNextBooking } from "@/lib/dashboard/no-next-visit";
 import { loadOpenTime } from "@/lib/dashboard/open-time";
 import { loadDaysAhead } from "@/lib/dashboard/tile-figures";
@@ -603,6 +604,11 @@ export default async function DashboardPage({
           <OwnerTiles key={`tiles:${selectedDayLocal}:${period}:${rosterScope}`} {...tileLinks} mine={rosterScope === "mine"} ownCalendars={studio.practitioner_capacity_enabled === true} findTimeHref={`/calendar?find=1${studio.practitioner_capacity_enabled === true ? tilePeople : ""}`} ahead={daysAheadPromise} openTime={openTimePromise} unfinished={unfinishedTilePromise} attention={attentionCountPromise} noNextBooking={noNextBookingPromise} />
         ) : (
           <PractitionerTiles key={`tiles:${selectedDayLocal}:${period}:${rosterScope}`} {...tileLinks} ahead={daysAheadPromise} charting={personalChartingPromise} unfinished={unfinishedTilePromise} />
+        )}
+        {isOwner && overviewOpen && (
+          <Suspense key={`revenue:${selectedDayLocal}:${period}:${rosterScope}`} fallback={<div className="mt-3 min-h-[76px] rounded-xl border border-line bg-surface" />}>
+            <ProjectedRevenueRow studio={studio} viewer={practitioner} />
+          </Suspense>
         )}
         <PendingLink href={endOfDayHref({ day: selectedDayLocal, todayLocal, who: whoParam })} data-testid="overview-end-of-day" pendingLabel="Opening end of day…" className={buttonClasses({ variant: "quiet", className: "-ml-4 mt-2" })}>
           End of day

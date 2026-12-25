@@ -201,4 +201,12 @@ describe("the dashboard never loads the Books figures", () => {
     expect(files.length).toBeGreaterThan(20);
     for (const f of files) expect(readFileSync(f, "utf8"), f).not.toMatch(/loadPracticeFinance|overview-read|loadPeriodTiles/);
   });
+  it("projected revenue is the one covered exception: only its own files reach the amount, and the page only places the row", () => {
+    const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
+    const uses = (pattern: RegExp) => walk("app/(app)/dashboard").filter((f) => pattern.test(readFileSync(f, "utf8"))).map((f) => f.split("/").pop()).sort();
+    expect(uses(/finance\/booked-ahead|projected-revenue\/ahead-card/)).toEqual(["projected-revenue-action.ts", "projected-revenue-row.tsx", "projected-revenue.tsx"]);
+    expect(uses(/\bloadAheadView\b/)).toEqual(["projected-revenue-action.ts"]);
+    expect(uses(/\bshowProjectedRevenueAction\b/)).toEqual(["projected-revenue-action.ts", "projected-revenue.tsx"]);
+    expect(readFileSync("app/(app)/dashboard/page.tsx", "utf8")).toMatch(/\{isOwner && overviewOpen && \(\s*<Suspense key=[^>]*fallback=\{<div [^>]*\/>\}>\s*<ProjectedRevenueRow studio=\{studio\} viewer=\{practitioner\} \/>/);
+  });
 });

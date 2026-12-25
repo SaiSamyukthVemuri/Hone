@@ -355,7 +355,7 @@ const PATH_TO_GROUP = [
   { group: "calendar", patterns: [/^app\/\(desk\)\//] },
   { group: "booking", patterns: [/^app\/\(desk\)\//] },
   { group: "calendar", patterns: [/calendar/i, /\bservices?\b/i, /disinfectant/i] },
-  { group: "owner_admin", patterns: [/^app\/\(app\)\/dashboard\/capacity\//, /owner-capacity/i, /owner-practice-capacity/i, /statements-month-navigation/i, /financials-next-week/i, /^app\/\(app\)\/financials\/[^/]+\.tsx$/, /^lib\/finance\/booked-ahead/, /onboarding/i, /invitation/i, /invite/i, /\badmin\b/i, /practitioner/i, /studio/i, /import/i] },
+  { group: "owner_admin", patterns: [/^app\/\(app\)\/dashboard\/capacity\//, /owner-capacity/i, /owner-practice-capacity/i, /statements-month-navigation/i, /financials-next-week/i, /^app\/\(app\)\/financials\/[^/]+\.tsx$/, /^app\/\(app\)\/financials\/overview\//, /projected-revenue/i, /^lib\/finance\/booked-ahead/, /onboarding/i, /invitation/i, /invite/i, /\badmin\b/i, /practitioner/i, /studio/i, /import/i] },
   { group: "marketing", patterns: [/^app\/\(marketing\)/, /marketing/i] },
   { group: "google", patterns: [/google[-_]?calendar/i] },
   { group: "responsive", patterns: [/mobile/i, /responsive/i] },
