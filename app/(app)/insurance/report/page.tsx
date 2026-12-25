@@ -6,7 +6,9 @@ import { ErrorState } from "@/components/ui/feedback-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { loadStatementView } from "@/lib/finance/statement-read";
 import { isYearMonth } from "@/lib/finance/statement-period";
+import { restToClient, withoutOwner } from "@/lib/insurance/claims";
 import { loadClaims } from "@/lib/insurance/claims-server";
+import { clientParts } from "@/lib/insurance/client-part";
 import { moneyLabel } from "@/lib/insurance/input";
 import { ownerInsurance } from "@/lib/insurance/page";
 import { monthOf } from "@/lib/insurance/range";
@@ -14,6 +16,7 @@ import { insuranceReport } from "@/lib/insurance/report";
 import { loadCountry, loadVisits } from "@/lib/insurance/server";
 import { addDays } from "@/lib/insurance/status";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Insurance report" };
@@ -24,7 +27,9 @@ export default async function InsuranceReportPage({ searchParams }: { searchPara
   const month = typeof asked === "string" && isYearMonth(asked) ? asked : today.slice(0, 7);
   const range = monthOf(`${month}-01`);
   const place = await loadCountry(studio.id);
-  const [view, claims, days] = await Promise.all([loadStatementView({ role: "owner" }, studio, month as Parameters<typeof loadStatementView>[2], place?.currency ?? null), loadClaims(studio.id, range), loadVisits(studio.id, range)]);
+  const [view, loaded, days] = await Promise.all([loadStatementView({ role: "owner" }, studio, month as Parameters<typeof loadStatementView>[2], place?.currency ?? null), loadClaims(studio.id, range), loadVisits(studio.id, range)]);
+  const parts = await clientParts(await createClient(), studio.id, withoutOwner(loaded));
+  const claims = loaded.map((c) => restToClient(c, parts));
   const step = (day: string) => `/insurance/report?month=${day.slice(0, 7)}`;
   const link = "inline-flex min-h-[44px] items-center underline underline-offset-2";
   const ok = view.access === "granted" && view.ok ? view : null;

@@ -9,7 +9,8 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: async () => ({}) }));
 vi.mock("@/lib/insurance/page", () => ({ ownerInsurance: async () => ({ studio: { id: "s1", timezone: "America/Toronto" }, today: "2027-03-01" }), loadPractitionerNames: async () => new Map() }));
 vi.mock("@/lib/insurance/names", () => ({ loadClientNames: async () => new Map([["k", "Ana Example"]]) }));
-vi.mock("@/lib/insurance/server", () => ({ loadSettings: async () => null, loadVisits: async () => [] }));
+vi.mock("@/lib/insurance/server", () => ({ loadSettings: async () => null, loadVisits: async () => [], loadCountry: async () => ({ country: "US", currency: "usd" }) }));
+vi.mock("@/lib/finance/statement-read", () => ({ loadStatementView: async () => ({ access: "granted", ok: true, label: "February 2027", statement: { visits: [] } }) }));
 vi.mock("@/lib/insurance/clearinghouse/server", () => ({ simulatorOn: () => false }));
 vi.mock("@/lib/insurance/client-part", () => ({ clientParts: async () => ctx.parts }));
 vi.mock("@/lib/insurance/claims-server", () => ({
@@ -20,6 +21,7 @@ vi.mock("@/app/(app)/insurance/actions", () => new Proxy({}, { get: () => vi.fn(
 
 import ClaimPage from "@/app/(app)/insurance/claims/[id]/page";
 import ClaimsPage from "@/app/(app)/insurance/claims/page";
+import ReportPage from "@/app/(app)/insurance/report/page";
 
 const claim = (status: string) => ({
   id: "11111111-1111-4111-8111-111111111111", appointment_id: "v1", client_id: "k", case_id: "i1", payer_id: "p", number: 1, version: 1, root_id: "c", replaces_id: null, status, service_on: "2027-02-10", practitioner_id: "d",
@@ -32,6 +34,20 @@ const list = async () => text(await ClaimsPage({ searchParams: Promise.resolve({
 const one = async () => text(await ClaimPage({ params: Promise.resolve({ id: "11111111-1111-4111-8111-111111111111" }) }));
 beforeEach(() => { ctx.claims = [claim("closed")]; ctx.parts = new Map([["v1", "waiting"]]); });
 
+const report = async () => text(await ReportPage({ searchParams: Promise.resolve({ month: "2027-02" }) }));
+const openRows = async () => /Clients owe\s+(\S+).*Not assigned to anyone\s+(\S+)/.exec(await report())?.slice(1);
+
+describe("the open money of a closed claim in the insurance report", () => {
+  it("is nobody's while the visit is insured, and when it can't be read who pays", async () => {
+    expect(await openRows()).toEqual(["$0.00", "$170.00"]);
+    ctx.parts = null;
+    expect(await openRows()).toEqual(["$0.00", "$170.00"]);
+  });
+  it("is the client's once the visit is self-pay", async () => {
+    ctx.parts = new Map();
+    expect(await openRows()).toEqual(["$170.00", "$0.00"]);
+  });
+});
 describe("money without an owner on a closed claim", () => {
   it("is named on the list and on the claim while the visit is insured", async () => {
     expect(await list()).toContain("isn&#x27;t assigned to anyone");
