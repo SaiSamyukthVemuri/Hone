@@ -257,7 +257,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     studio_payment_jurisdictions: 2, // the card block's key read (HON-90, above) + the statement loader's currency read
     // Unified receipts: loadOwnerVisitReceiptLinks puts a Receipt link on each payment-history row. It runs the card and recorded
     // receipt loaders once more for the listed visits (one chunk of up to 100), so each of their three tables is read once more.
-    appointment_settlements: 3, // statement, recent recorded receipts, and the payment-history receipt links (0501)
+    appointment_settlements: 4, // statement, recent recorded receipts (as recorded, and corrected ones by the day received: 0622), and the payment-history receipt links (0501)
     manual_fee_charge_attempts: 1,
     payment_charge_attempts: 5, // three statement reads, one recent card receipt read, and the payment-history receipt links (0501)
     payment_refund_reviews: 1,
