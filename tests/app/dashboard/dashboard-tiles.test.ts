@@ -201,7 +201,7 @@ describe("the dashboard never loads the Books figures", () => {
     expect(files.length).toBeGreaterThan(20);
     for (const f of files) expect(readFileSync(f, "utf8"), f).not.toMatch(/loadPracticeFinance|overview-read|loadPeriodTiles/);
   });
-  it("projected revenue is the one covered exception: only its own files reach the amount, and the page only places the row", () => {
+  it("projected revenue, a covered demonstration for Kappa and not a decided exception: only its own files reach the amount, and the page only places the row", () => {
     const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
     const uses = (pattern: RegExp) => walk("app/(app)/dashboard").filter((f) => pattern.test(readFileSync(f, "utf8"))).map((f) => f.split("/").pop()).sort();
     expect(uses(/finance\/booked-ahead|projected-revenue\/ahead-card/)).toEqual(["projected-revenue-action.ts", "projected-revenue-row.tsx", "projected-revenue.tsx"]);

@@ -145,10 +145,8 @@ wrongly.
     technology, expanded areas, loading and error states, and the data sent to
     the browser. The dashboard shows operational figures instead. Studio money
     lives in Books and Financials, opened on purpose by a person allowed to see
-    it. There are two exceptions: the checkout window opened for one client, and
-    the owner's projected revenue row, which is covered on every visit and
-    fetches its amount only when the owner presses Show. This applies on phone,
-    iPad and desktop. *(Owner decisions, 2026-12-22 and 2026-12-25.)*
+    it. The checkout window opened for one client is the only exception. This
+    applies on phone, iPad and desktop. *(Owner decision, 2026-12-22.)*
 
 ---
 
@@ -401,7 +399,7 @@ None of these is decided. None may be smuggled into a polish PR.
 - Show an internal code, identifier or status string to a practitioner or client.
 - Soften a clinical caution into a general warning tone.
 - Add a second way to express something this file already has one way to express.
-- Put studio money on the dashboard, outside the exceptions LAW 17 names.
+- Put studio money on the dashboard, in any form or state (LAW 17).
 
 ---
 
