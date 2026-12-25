@@ -26,7 +26,7 @@ export function SubscriptionsView({ book, sampleMissing, filters, query, control
   const { rows, counts } = subscriptionList(book, at, query);
   const sample = book.mode === "sample";
   const failed = book.unread.includes("subscriptions");
-  const unknown = failed || (!sample && book.changes.length === 0 && book.compared.state === "never");
+  const unknown = failed || (!sample && book.changes.length === 0 && (book.compared.state === "never" || book.compared.state === "failed"));
   const count = (n: number, sign = "") => (unknown ? "Unknown" : sign + n);
   const show = query.show === "paying" ? undefined : query.show;
   const href = (over: Record<string, string | undefined>) => "/admin/subscriptions" + filterQuery(filters, { show, q: query.q || undefined, ...over }) + "#studios";

@@ -23,6 +23,17 @@ async function syncChanges(admin: Admin): Promise<void> {
   if (error) throw error;
 }
 
+async function noteGap(admin: () => Admin, live: boolean, reason: string): Promise<void> {
+  const now = new Date().toISOString();
+  try {
+    const client = admin();
+    const { error } = await client.from("hone_money_syncs").insert({ live, covers_from: now, covers_to: now, ok: false, added: 0, reason });
+    if (error) throw error;
+  } catch (error) {
+    console.error(JSON.stringify({ event: "admin_money_gap_not_noted", reason: dbErrorCode(error), timestamp: now }));
+  }
+}
+
 type BillingEvent = ReturnType<Client["constructEvent"]>;
 // Security: checks the signature again; an event of another account or the other mode is never kept.
 export function ownBillingEvent(client: Pick<Client, "constructEvent">, raw: string, signature: string, env: Readonly<Record<string, string | undefined>>): BillingEvent | null {
@@ -39,6 +50,7 @@ export async function recordBillingEvent(
     await syncChanges(admin());
   } catch (error) {
     console.error(JSON.stringify({ event: "admin_money_record_failed", reason: dbErrorCode(error), ...stripeErrorFields(error), timestamp: new Date().toISOString() }));
+    await noteGap(admin, event.livemode, dbErrorCode(error));
   }
 }
 

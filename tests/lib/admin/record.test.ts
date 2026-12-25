@@ -24,7 +24,10 @@ describe("an event from Stripe", () => {
     const { admin, rpc } = database();
     await recordBillingEvent(() => admin, { moneyFacts: async () => [fact] } as never, event);
     expect(rpc.mock.calls.map(([name]) => name)).toEqual(["record_hone_money", "sync_hone_subscription_changes"]);
-    await expect(recordBillingEvent(() => admin, { moneyFacts: async () => { throw new Error("Stripe is away"); } } as never, event)).resolves.toBeUndefined();
+    const refused = database();
+    await expect(recordBillingEvent(() => refused.admin, { moneyFacts: async () => { throw Object.assign(new Error("not allowed"), { statusCode: 403 }); } } as never, event)).resolves.toBeUndefined();
+    expect(refused.saved).toMatchObject([{ live: false, ok: false, added: 0 }]);
+    await expect(recordBillingEvent(() => { throw new Error("no database"); }, { moneyFacts: async () => [fact] } as never, event)).resolves.toBeUndefined();
   });
 });
 

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { AdminHeader, actionClass, ArrowLink, Meaning, NUM, Pager, SearchBox, SectionHead, StatStrip, TABLE, TD, TH } from "@/components/admin/kit";
-import { BookState, Compared, MODE_FACT, moneyValue, noteOf } from "@/components/admin/book-state";
+import { BookState, canDraw, Compared, MODE_FACT, moneyValue, noteOf } from "@/components/admin/book-state";
 import { SourceBreakdown, type SourceBar } from "@/components/admin/charts";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { addDays } from "@/lib/booking/tz";
@@ -66,7 +66,7 @@ export function RevenueView({ book, sampleMissing, filters, view, query, control
         { label: "Platform fees", value: moneyValue(revenue.fees.net, book), ...noteOf(revenue.fees.net, share(revenue.fees.net)) },
         { label: "Refunds & reversals", value: moneyValue(revenue.total.returned, book, (f) => (f.state === "failed" ? "Unknown" : moneyText(-f.amount))), ...noteOf(revenue.total.returned, "Already deducted", "warn") },
       ]} />
-      {failed ? null : <SourceBreakdown key={view + period.from + period.to + currency} bars={barsOf(book, filters, view)} controls={
+      {!canDraw(revenue.total.net, book) ? null : <SourceBreakdown key={view + period.from + period.to + currency} bars={barsOf(book, filters, view)} controls={
         <nav aria-label="Chart steps" className="flex gap-1 text-[0.8125rem]">{VIEWS.map((v) => <Link key={v} href={href({ view: v === "period" ? undefined : v }, "")} scroll={false} aria-current={v === view ? "true" : undefined} className={cx("inline-flex min-h-[44px] items-center rounded px-2.5 sm:min-h-7", FOCUS_RING, v === view ? "bg-surface-sunken font-bold" : "text-fg-muted hover:text-fg")}>{VIEW_NAME[v]}</Link>)}</nav>} />}
       <section className="mt-[1.375rem]">
         <SectionHead title="How the total adds up" action={<ArrowLink href={"/admin/taxes" + filterQuery(filters)}>View taxes separately</ArrowLink>} />

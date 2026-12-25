@@ -48,10 +48,12 @@ function feeEntries(row: FeeRow): MoneyEntry[] {
 }
 
 async function compared(admin: Admin, live: boolean): Promise<Comparison> {
-  const { data, error } = await admin.from("hone_money_syncs").select("ok, covers_from, finished_at").eq("live", live).order("id", { ascending: false }).limit(20);
-  if (error) return { state: "failed", at: null, coversFrom: null };
-  const good = data.find((row) => row.ok);
-  return { state: data[0]?.ok === false ? "failed" : good ? "ok" : "never", at: good ? iso(good.finished_at) : null, coversFrom: good ? iso(good.covers_from) : null };
+  const syncs = () => admin.from("hone_money_syncs").select("ok, covers_from, finished_at").eq("live", live);
+  const [last, lastGood] = await Promise.all([
+    syncs().order("id", { ascending: false }).limit(1), syncs().eq("ok", true).order("id", { ascending: false }).limit(1)]);
+  if (last.error || lastGood.error) return { state: "failed", at: null, coversFrom: null };
+  const good = lastGood.data[0];
+  return { state: last.data[0]?.ok === false ? "failed" : good ? "ok" : "never", at: good ? iso(good.finished_at) : null, coversFrom: good ? iso(good.covers_from) : null };
 }
 
 function accessOf(studio: StudioRecord): Access {

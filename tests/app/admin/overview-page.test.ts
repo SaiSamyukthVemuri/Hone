@@ -35,6 +35,13 @@ describe("Overview", () => {
     expect(html).toContain("COMPARE");
     expect(html).toContain(">Unknown<");
   });
+  it("after a refused read of Stripe an empty record is unknown too, and says up to when it is complete", () => {
+    const html = text({ book: { ...book, mode: "live", entries: [], compared: { state: "failed", at: "2026-12-01T12:00:00.000Z", coversFrom: null } } });
+    expect(html).toContain("Hone could not read everything from Stripe");
+    expect(html).toContain("The figures are complete up to");
+    expect(html).toContain("Unknown collected, Unknown refunded");
+    expect(html).not.toMatch(/>\$0(\.00)?</);
+  });
   it("a verified zero is a zero, and a quiet day says so", () => {
     const html = text({ book: { ...book, mode: "live", entries: [] } });
     expect(html).toContain(">$0<");

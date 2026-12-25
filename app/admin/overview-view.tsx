@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { AdminHeader, ArrowLink, Card, Meaning, SectionHead, StatStrip, Swatch, Tag } from "@/components/admin/kit";
-import { BookState, Compared, MODE_FACT, moneyValue, noteOf } from "@/components/admin/book-state";
+import { BookState, canDraw, Compared, MODE_FACT, moneyValue, noteOf } from "@/components/admin/book-state";
 import { Ring, RunningChart, type RunningPoint } from "@/components/admin/charts";
 import type { AttentionRow } from "@/lib/admin/issues";
 import { addDays } from "@/lib/booking/tz";
@@ -46,14 +46,14 @@ export function OverviewView({ book, sampleMissing, filters, attention, unreadAt
         { label: "Monthly recurring", href: "/admin/subscriptions" + query, value: moneyValue(recurring.figure, book), trend: { values: trend.map((day) => amountOf(recurringOf(book, standingAt(book, endOfDay(day)), currency).figure) ?? 0), color: "green", label: "Monthly recurring in the last 24 days" },
           ...noteOf(recurring.figure, `${countText(recurring.paying, "paying studio")} of ${eligible.length}`, "good") },
         { label: "Net tax collected", href: "/admin/taxes" + query, value: moneyValue(tax.net, book), trend: { values: runningRevenue(book, period, currency, (e) => (e.source === "subscription" ? signedTax(e) : 0)), color: "brown", label: "Net tax, day by day" },
-          ...noteOf(tax.net, `${moneyText(amountOf(tax.collected) ?? 0)} collected, ${moneyText(amountOf(tax.refunded) ?? 0)} refunded`) },
+          ...noteOf(tax.net, `${moneyValue(tax.collected, book)} collected, ${moneyValue(tax.refunded, book)} refunded`) },
         { label: "Studio users", href: "/admin/users", value: users ? String(users.total) : "Unknown", trend: users ? { values: trend.map((day) => joined.filter((d) => d <= day).length), color: "blue", label: "Users by the day they joined, last 24 days" } : undefined,
           note: users ? `${users.active} active in 30 days` : "Could not be read", tone: users ? "good" : "bad" },
       ]} />
       <div className="mt-[1.375rem] grid gap-[1.1875rem] lg:grid-cols-[minmax(0,655fr)_minmax(0,400fr)]">
         <Card title={period.to === dayOf(book.now) ? "Revenue to date" : "Revenue"} action={<ArrowLink href={"/admin/revenue" + query}>Breakdown</ArrowLink>}>
-          <RunningChart points={points(period.from, now, then)} name={names[0]!} beforeName={names[1]!}
-            label={`Revenue adds up to ${moneyText(now.at(-1)!)} in ${shortRange(period)}, and to ${moneyText(then.at(-1)!)} in ${shortRange(period.before)}. Use the arrow keys to read each day.`} />
+          {canDraw(revenue, book) ? <RunningChart points={points(period.from, now, then)} name={names[0]!} beforeName={names[1]!}
+            label={`Revenue adds up to ${moneyText(now.at(-1)!)} in ${shortRange(period)}, and to ${moneyText(then.at(-1)!)} in ${shortRange(period.before)}. Use the arrow keys to read each day.`} /> : <p className="py-10 text-sm text-fg-muted">Unknown until the money could be read.</p>}
         </Card>
         <Card title="Subscriptions" action={<ArrowLink href={"/admin/subscriptions" + query}>Details</ArrowLink>} className="flex flex-col">
           {failed ? <p className="py-10 text-sm text-fg-muted">The subscriptions could not be read.</p> : (

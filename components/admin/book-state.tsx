@@ -14,7 +14,7 @@ export function BookState({ book, sampleMissing, compare, loadSample }: { book: 
       {sampleMissing ? <Notice tone="info" title="The sample data is not loaded"><p className="mb-2">These are the real records of this test site.</p>{loadSample}</Notice> : null}
       {unread.length > 0 ? <Notice tone="danger" title={`Could not read: ${unread.map((name) => NAMES[name] ?? name).join(", ")}`}>These figures show as unknown, never as zero. Reload the page to try again.</Notice> : null}
       {compared.state === "never" ? <Notice title="Hone has not compared its record with Stripe yet"><p className="mb-2">Subscription money and tax can be missing until then.</p>{compare}</Notice>
-        : compared.state === "failed" ? <Notice title="The last comparison with Stripe failed"><p className="mb-2">{compared.at ? <>The figures are complete up to <FormattedDateTime iso={compared.at} timeZone={REPORT_TIME_ZONE} />.</> : "Subscription money and tax can be missing."}</p>{compare}</Notice> : null}
+        : compared.state === "failed" ? <Notice title="Hone could not read everything from Stripe"><p className="mb-2">{compared.at ? <>The figures are complete up to <FormattedDateTime iso={compared.at} timeZone={REPORT_TIME_ZONE} />.</> : "Subscription money and tax can be missing."}</p>{compare}</Notice> : null}
     </>
   );
 }
@@ -25,7 +25,8 @@ export function Compared({ book, compare }: { book: Book; compare: ReactNode }) 
   return <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-3"><p>Compared with Stripe <FormattedDateTime iso={book.compared.at} timeZone={REPORT_TIME_ZONE} />.</p>{compare}</div>;
 }
 
-const known = (figure: Figure, book: Book) => !(book.compared.state === "never" && figure.state !== "failed" && figure.amount === 0);
+const known = (figure: Figure, book: Book) => !((book.compared.state === "never" || book.compared.state === "failed") && figure.state !== "failed" && figure.amount === 0);
+export const canDraw = (figure: Figure, book: Book) => figure.state !== "failed" && known(figure, book);
 export const moneyValue = (figure: Figure, book: Book, text: (f: Figure) => string = figureText) => (known(figure, book) ? text(figure) : "Unknown");
 export function noteOf(figure: Figure, note: string, tone: InkTone = "muted"): { note: string; tone: InkTone } {
   if (figure.state === "failed") return { note: "Could not be read", tone: "bad" };
