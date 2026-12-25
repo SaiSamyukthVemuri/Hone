@@ -231,6 +231,7 @@ declare
   v_role text;
 begin
   for v_fn in select * from (values
+    ('public.studio_made_after(uuid, text)', false),
     ('public.studio_sms_waiting_sweep_batch(integer)', true),
     ('public.studio_texting_emails_due(uuid, text[])', false),
     ('public.claim_studio_texting_email(uuid, text[])', true),
@@ -245,7 +246,7 @@ begin
     end loop;
   end loop;
   foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
-    if has_table_privilege(v_role, 'public.texting_email_start', 'select, insert, update, delete, truncate')
+    if has_table_privilege(v_role, 'public.studios_made_before', 'select, insert, update, delete, truncate')
        or has_table_privilege(v_role, 'public.studio_texting_emails', 'select, insert, update, delete, truncate') then
       raise exception '0661 self-check: % holds a privilege on a texting email table', v_role using errcode = 'check_violation';
     end if;
