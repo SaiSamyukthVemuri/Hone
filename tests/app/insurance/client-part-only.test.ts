@@ -4,23 +4,47 @@
 // purpose is not decided here: what is refused is the form as it stands, with the full price and nothing that says so.
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLIENT_ID, PART_PAID_SCENARIOS, SCENARIO_NOW, STUDIO, fakeSupabase, scenarioRows, type Rows } from "../../lib/finance/fixtures/recorded-tax-scenarios";
 import type { VisitLedger } from "@/lib/billing/visit-payments-core";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const VISIT = "22222222-2222-4222-8222-222222222222";
+const VISIT = "22222222-2222-4222-8222-222222222222", CLIENT = "11111111-1111-4111-8111-111111111111", NOW = new Date("2026-11-04T12:00:00Z");
+type Row = Record<string, unknown>;
+// A $200 visit with $30 taken in cash: $170 is open.
+const PART_PAID: Record<string, Row[]> = {
+  appointments: [{ id: VISIT, studio_id: "s1", client_id: CLIENT, service_id: "svc", practitioner_id: null, duration_minutes: 60, starts_at: "2026-10-01T14:00:00Z", ends_at: "2026-10-01T15:00:00Z", status: "completed", clients: { name: "Synthetic Client", preferred_name: null } }],
+  clients: [{ id: CLIENT, studio_id: "s1", name: "Synthetic Client", preferred_name: null }],
+  sessions: [{ id: "sess-1", studio_id: "s1", appointment_id: VISIT, deleted_at: null, price_paid_cents: null }],
+  services: [{ id: "svc", studio_id: "s1", name: "Electrolysis 60 min", price_cents: 20000 }],
+  visit_bills: [{ id: "b1", studio_id: "s1", appointment_id: VISIT, total_cents: 20000, currency: "cad", superseded_at: null, supersedes_id: null, tax_settings_id: null, subtotal_cents: null, tax_cents: null }],
+  visit_external_payments: [{ id: "x1", studio_id: "s1", appointment_id: VISIT, method: "paid_cash", amount_cents: 3000, currency: "cad", state: "confirmed" }],
+};
+function table(name: string) {
+  const keep: ((r: Row) => boolean)[] = [];
+  const b: Record<string, unknown> = {};
+  const where = (f: (r: Row) => boolean) => { keep.push(f); return b; };
+  for (const k of ["select", "order", "or", "limit", "range"]) b[k] = () => b;
+  b.eq = (c: string, v: unknown) => where((r) => r[c] === v);
+  b.in = (c: string, v: unknown[]) => where((r) => v.includes(r[c]));
+  b.is = (c: string, v: unknown) => where((r) => (r[c] ?? null) === v);
+  b.not = (c: string, _op: string, v: unknown) => where((r) => (r[c] ?? null) !== v);
+  b.gte = (c: string, v: string) => where((r) => String(r[c]) >= v);
+  b.lte = (c: string, v: string) => where((r) => String(r[c]) <= v);
+  b.lt = (c: string, v: string) => where((r) => String(r[c]) < v);
+  const rows = () => (PART_PAID[name] ?? []).filter((r) => keep.every((f) => f(r)));
+  b.maybeSingle = async () => ({ data: rows()[0] ?? null, error: null });
+  b.then = (done: (v: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(done);
+  return b;
+}
 type Cover = "insured" | "none" | "unreadable" | "throws" | "not_installed";
 const S = vi.hoisted(() => ({
   cover: "insured" as string, splitSwitch: false, inserted: [] as Record<string, unknown>[], charged: [] as unknown[], attempt: { amount_cents: 20000, visit_bill_id: null } as Record<string, unknown>,
-  rows: {} as Record<string, unknown>, ledger: null as unknown, rowsDb: { rows: {} as never, queried: [] as string[] }, useRows: false, portalRows: [] as unknown[],
+  ledger: null as unknown, useRows: false,
 }));
 
 const rpc = async (name: string, args: Record<string, unknown> = {}) => {
   if (name === "platform_rollout_enabled_for") return { data: args.p_key === "split_payments" ? S.splitSwitch : args.p_key === "insurance", error: null };
-  if (name === "list_client_part_paid_visits") return { data: S.portalRows, error: null };
   if (name === "studio_tax_active") return { data: false, error: null };
   if (name.startsWith("insurance_") || name === "visit_takes_bill_payments") {
     if (S.cover === "throws") throw new TypeError("fetch failed");
@@ -43,7 +67,7 @@ const from = (table: string) => {
   q.then = (done: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(done);
   return q;
 };
-const client = () => (S.useRows ? { ...fakeSupabase(S.rowsDb), rpc } : { from, rpc });
+const client = () => (S.useRows ? { from: table, rpc } : { from, rpc });
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -74,7 +98,6 @@ const { prepareSessionPaymentChargeAction, executeSessionPaymentChargeAction } =
 const { getSplitStateAction } = await import("@/app/(app)/visit-payment-actions");
 const { SplitVisitPayments } = await import("@/components/split-visit-payments");
 const { waitingForInsurer } = await import("@/lib/insurance/waiting");
-const { PortalPartPaid } = await import("@/app/portal/PortalPartPaid");
 const { loadUnpaidAttention } = await import("@/lib/dashboard/unpaid-attention");
 const { loadOwnerClientStatement } = await import("@/lib/finance/owner-client-statement");
 
@@ -86,7 +109,7 @@ const openBill = (): VisitLedger => ({
 let root: Root | null = null; let host: HTMLElement | null = null;
 
 beforeEach(() => {
-  Object.assign(S, { cover: "insured", splitSwitch: false, inserted: [], charged: [], attempt: { amount_cents: 20000, visit_bill_id: null }, ledger: openBill(), useRows: false, portalRows: [] });
+  Object.assign(S, { cover: "insured", splitSwitch: false, inserted: [], charged: [], attempt: { amount_cents: 20000, visit_bill_id: null }, ledger: openBill(), useRows: false });
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubEnv("HONE_DASHBOARD_UNPAID_ENABLED", "true");
 });
@@ -157,35 +180,20 @@ describe("the list of visits that wait for an insurer", () => {
   it.each(NO_INSURANCE)("is empty when the answer is %s", async (cover) => { S.cover = cover; expect([...(await read())!]).toEqual([]); });
 });
 
-describe("the client portal", () => {
-  const portal = async () => renderToStaticMarkup(await PortalPartPaid({ studioId: "s1", clientId: "c", timezone: "America/Toronto" }));
-  beforeEach(() => { S.portalRows = [{ appointment_id: VISIT, starts_at: "2026-03-21T02:30:00Z", service_name: "Electrolysis 60 min", currency: "usd", amounts_known: true, total_cents: 20000, owed_cents: 17000, returned_cents: 0, unconfirmed_cents: 0 }]; });
-  it("shows no balance while the insurer has not answered", async () => expect(await portal()).toBe(""));
-  it.each(UNREADABLE)("shows no amount and says the balance could not be checked when the answer is %s", async (cover) => {
-    S.cover = cover;
-    const html = await portal();
-    expect(html).not.toContain("$");
-    expect(html).toContain("couldn’t check your visit balances");
-  });
-  it.each(NO_INSURANCE)("shows the client's own balance when the answer is %s", async (cover) => { S.cover = cover; expect(await portal()).toContain("$170.00"); });
-});
-
 describe("what the studio puts to the client", () => {
-  const visit = PART_PAID_SCENARIOS.find((s) => s.name === "$50 cash against a $113 bill")!;
   beforeEach(() => {
-    vi.useFakeTimers({ now: SCENARIO_NOW, toFake: ["Date"] });
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     S.useRows = true;
-    S.rowsDb.rows = scenarioRows(visit) as Rows as never;
   });
-  const unpaid = () => loadUnpaidAttention({ studioId: STUDIO.id, studioTimezone: STUDIO.timezone, viewerIsOwner: true, now: SCENARIO_NOW, windowDays: null });
+  const unpaid = () => loadUnpaidAttention({ studioId: "s1", studioTimezone: "America/Toronto", viewerIsOwner: true, now: NOW, windowDays: null });
   const due = async () => {
-    const r = await loadOwnerClientStatement({ practitioner: { id: "p", role: "owner" } as never, studio: { ...STUDIO, name: "Synthetic" } as never, clientId: CLIENT_ID, monthParam: undefined, viewParam: "history", now: SCENARIO_NOW });
+    const r = await loadOwnerClientStatement({ practitioner: { id: "p", role: "owner" } as never, studio: { id: "s1", timezone: "America/Toronto", name: "Synthetic" } as never, clientId: CLIENT, monthParam: undefined, viewParam: "history", now: NOW });
     return r.ok && r.document.balanceDue.kind === "established" ? r.document.balanceDue.cents : "no amount";
   };
   it("the unpaid list leaves the visit out while the insurer has not answered", async () => expect(await unpaid()).toMatchObject({ ok: true, items: [] }));
   it.each(UNREADABLE)("the unpaid list says it could not be loaded when the answer is %s", async (cover) => { S.cover = cover; expect(await unpaid()).toMatchObject({ ok: false }); });
-  it("the unpaid list keeps an ordinary visit", async () => { S.cover = "none"; expect(await unpaid()).toMatchObject({ ok: true, items: [{ balance: { outstandingCents: 6300 } }] }); });
-  it("the client's statement does not ask for the insurer's part", async () => expect(await due()).not.toBe(6300));
+  it("the unpaid list keeps an ordinary visit", async () => { S.cover = "none"; expect(await unpaid()).toMatchObject({ ok: true, items: [{ balance: { outstandingCents: 17000 } }] }); });
+  it("the client's statement does not ask for the insurer's part", async () => expect(await due()).not.toBe(17000));
   it.each(UNREADABLE)("the client's statement asks for nothing when the answer is %s", async (cover) => { S.cover = cover; expect(await due()).toBe("no amount"); });
-  it("the client's statement asks for an ordinary balance", async () => { S.cover = "none"; expect(await due()).toBe(6300); });
+  it("the client's statement asks for an ordinary balance", async () => { S.cover = "none"; expect(await due()).toBe(17000); });
 });

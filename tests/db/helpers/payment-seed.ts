@@ -253,6 +253,18 @@ async function seedAttempt(
     ],
   );
 }
+async function seedSavedCard(ids: Ids, opts: SeedOptions): Promise<void> {
+  await seedConnect(ids, opts);
+  await seedCustomer(ids, opts);
+  await seedCard(ids, opts, await seedAuthorization(ids, opts));
+}
+/** A saved test card for a client that another fixture made. Returns the studio's made-up connected account. */
+export async function attachSavedCard(studio: Pick<SeededStudio, "studioId" | "clientId">): Promise<string> {
+  const runId = runToken();
+  const accountId = `acct_test_e2e_${runId}`;
+  await seedSavedCard({ runId, studio: { userId: "", practitionerId: "", ...studio }, accountId, customerId: `cus_test_e2e_${runId}`, paymentMethodId: `pm_test_e2e_${runId}`, setupIntentId: `seti_test_e2e_${runId}` }, {});
+  return accountId;
+}
 export async function seedQuickCheckoutScenario(
   opts: SeedOptions = {},
 ): Promise<PaymentScenario> {
@@ -272,10 +284,7 @@ export async function seedQuickCheckoutScenario(
     paymentMethodId: `pm_test_e2e_${runId}`,
     setupIntentId: `seti_test_e2e_${runId}`,
   };
-  await seedConnect(ids, opts);
-  await seedCustomer(ids, opts);
-  const auth = await seedAuthorization(ids, opts);
-  await seedCard(ids, opts, auth);
+  await seedSavedCard(ids, opts);
   const service = await seedBookedService(ids, opts);
   await seedClientPricing(ids, opts);
   const { appointmentId, sessionId } = await seedAppointmentAndSession(ids, opts, service);

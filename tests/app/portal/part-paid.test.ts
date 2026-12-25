@@ -2,10 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PortalPartPaid } from "@/app/portal/PortalPartPaid";
 
-const h = vi.hoisted(() => ({ rows: [] as unknown, error: null as unknown, waiting: [] as string[], rpc: vi.fn() }));
+const h = vi.hoisted(() => ({ rows: [] as unknown, error: null as unknown, waiting: [] as string[], waitingError: null as unknown, rpc: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ rpc: async (...args: unknown[]) => { h.rpc(...args); return args[0] === "insurance_waiting_visits" ? { data: h.waiting, error: null } : { data: h.rows, error: h.error }; } }),
+  createAdminClient: () => ({ rpc: async (...args: unknown[]) => { h.rpc(...args); return args[0] === "insurance_waiting_visits" ? { data: h.waitingError ? null : h.waiting, error: h.waitingError } : { data: h.rows, error: h.error }; } }),
 }));
 
 const row = (over: Record<string, unknown> = {}) => ({
@@ -18,7 +18,7 @@ const amounts = (html: string) => [...html.matchAll(/<dt[^>]*>([^<]+)<\/dt><dd[^
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
-  Object.assign(h, { rows: [row()], error: null, waiting: [] });
+  Object.assign(h, { rows: [row()], error: null, waiting: [], waitingError: null });
 });
 
 describe("part-paid visits in the client portal", () => {
@@ -73,6 +73,18 @@ describe("part-paid visits in the client portal", () => {
     const html = await render();
     expect(html).toContain("Consultation");
     expect(html).not.toContain("Electrolysis 30");
+  });
+
+  it("shows no amount when it can't be read which visits wait for the insurer, and says so", async () => {
+    h.waitingError = { code: "57014", message: "private detail" };
+    const html = await render();
+    expect(html).not.toContain("$");
+    expect(html).toContain("We couldn’t check your visit balances. Please try again.");
+  });
+
+  it("still shows the balance in a database without insurance", async () => {
+    h.waitingError = { code: "PGRST202", message: "no such function" };
+    expect(await render()).toContain("Remaining balance");
   });
 
   it("offers no way to pay", async () => {
