@@ -22,7 +22,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 }));
 vi.mock("@/lib/ops/alert-email", () => ({ notifyCriticalOpsAlert: async () => undefined }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({
-  createBillingStripeClient: () => ({ readNoticeInvoice: readInvoice, readRenewalPreview: readNext, hasTaxPlace }),
+  createBillingStripeClient: () => ({ readNoticeInvoice: readInvoice, readRenewalPreview: readNext, hasTaxPlace, billingProfile: async () => ({ card: null }) }),
 }));
 vi.mock("@/lib/email/client", () => ({
   FROM_ADDRESS: "Hone <billing@example.test>",
@@ -156,7 +156,7 @@ describe("subscription mail worker", () => {
     setup();
     rpc.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: taxNotice("tax_start") })
       .mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: null });
-    readNext.mockResolvedValue({ live: false, customer: "cus_test", subscription: "sub_test", currency: "usd", subtotal: 4900, taxes: [{ amount: 637, tax: "CA/hst" }], total: 5537 });
+    readNext.mockResolvedValue({ live: false, customer: "cus_test", subscription: "sub_test", currency: "usd", subtotal: 4900, taxes: [{ amount: 637, tax: "CA/hst" }], total: 5537, due: 5537 });
     send.mockResolvedValue({ data: { id: "mail-1" }, error: null });
     expect(await (await GET(request())).json()).toEqual({ accepted: 1, failures: 0, alerts: 0, welcomes: 0 });
     expect(readNext).toHaveBeenCalledWith("sub_test");
@@ -175,16 +175,16 @@ describe("subscription mail worker", () => {
     expect([send.mock.calls, insert.mock.calls]).toEqual([[], []]);
   });
 
-  it.each(["tax_start", "tax_address"])("a %s email that cannot be sent is told to the operator, and stays owed", async (kind) => {
+  it.each(["tax_start", "tax_address", "renewal"])("a %s email that cannot be sent is told to the operator, and stays owed", async (kind) => {
     setup();
     rpc.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: taxNotice(kind) }).mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: null });
-    readNext.mockResolvedValue({ live: false, customer: "cus_test", subscription: "sub_test", currency: "usd", subtotal: 4900, taxes: [{ amount: 637, tax: "CA/hst" }], total: 5537 });
+    readNext.mockResolvedValue({ live: false, customer: "cus_test", subscription: "sub_test", currency: "usd", subtotal: 4900, taxes: [{ amount: 637, tax: "CA/hst" }], total: 5537, due: 5537 });
     send.mockResolvedValue({ data: null, error: { name: "application_error", statusCode: 500 } });
     insert.mockResolvedValue({ error: null });
     const result = await GET(request());
     expect([result.status, (await result.json()).failures]).toEqual([503, 1]);
     expect(insert).toHaveBeenCalledTimes(1);
-    expect(insert.mock.calls[0][0]).toMatchObject({ event: "subscription_tax_notice_failed", severity: "critical", safe_details: { notice: "notice-t", kind } });
+    expect(insert.mock.calls[0][0]).toMatchObject({ event: kind === "renewal" ? "subscription_renewal_notice_failed" : "subscription_tax_notice_failed", severity: "critical", safe_details: { notice: "notice-t", kind } });
     expect(rpc.mock.calls.map((call) => call[0])).not.toContain("finish_hone_subscription_notice");
   });
 

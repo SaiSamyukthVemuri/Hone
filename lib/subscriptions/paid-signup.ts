@@ -47,6 +47,7 @@ export type BillingInvoiceHooks = {
   recordCancellation?: (command: CancellationCommand) => Promise<boolean>;
   recordSchedule?: (command: ScheduleCommand) => Promise<boolean>;
   reportUnrecognized?: (alert: BillingOperatorAlert) => Promise<boolean>;
+  invoiceKnown?: (attempt: string, invoice: string, failed: boolean) => Promise<boolean>;
   reconcileVoids?: (scope: RenewalVoidScope) => Promise<void>;
   tax?: TaxWatch;
 };
@@ -60,7 +61,7 @@ export async function acceptBillingInvoice(
   apply: (command: PaidInvoiceCommand) => Promise<string>,
   hooks: BillingInvoiceHooks = {},
 ): Promise<number> {
-  const { recordCancellation, recordSchedule, reportUnrecognized, reconcileVoids, tax } = hooks;
+  const { recordCancellation, recordSchedule, reportUnrecognized, invoiceKnown, reconcileVoids, tax } = hooks;
   let event;
   try {
     event = client.constructEvent(raw, signature);
@@ -134,6 +135,7 @@ export async function acceptBillingInvoice(
   // Constraint: an invoice Hone does not apply leaves no row, so the stored alert is its only record.
   const refuse = async (reason: InvoiceRefusal | UnappliedInvoiceReason): Promise<number> => {
     if (!reportUnrecognized || !(paidByOwner || failedRenewal)) return 200;
+    if (invoiceKnown && attempt && isUserId(attempt) && (await invoiceKnown(attempt, invoice.id, failedRenewal))) return 200;
     const stored = await reportUnrecognized(invoiceRefusalAlert(event.id, reason, failedRenewal, {
       attempt_id: attempt && isUserId(attempt) ? attempt : null, subscription_id: subscription.id, invoice_id: invoice.id,
     }));

@@ -10,7 +10,8 @@ import { drainPaidSignupAlertWith } from "@/lib/subscriptions/paid-studio-alert-
 import { isBillingLive } from "@/lib/subscriptions/billing-mode";
 import { billingRuntimeEnabled } from "@/lib/subscriptions/plans";
 import { reconcileVoidedRenewals, type RenewalRow, type RenewalVoidScope } from "@/lib/subscriptions/renewal-voids";
-import { drainStudioWelcomes, studioWelcomeDeps } from "@/lib/email/send-studio-welcome";
+import { sendPurchaseNotices } from "@/lib/subscriptions/send-notices";
+import { deliverStudioWelcome, studioWelcomeDeps } from "@/lib/email/send-studio-welcome";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 
 export const dynamic = "force-dynamic";
@@ -62,8 +63,14 @@ export async function POST(request: Request): Promise<Response> {
     return new Response(null, { status: 503 });
   const signature = request.headers.get("stripe-signature");
   if (!signature) return new Response(null, { status: 400 });
+  const purchases = new Set<string>();
   try {
     const billing = createBillingStripeClient(process.env);
+    const invoiceKnown = async (attempt: string, invoice: string, failed: boolean) => {
+      const { data, error } = await createAdminClient().rpc("hone_billing_invoice_known", { p_attempt: attempt, p_invoice: invoice, p_failed: failed });
+      if (error) throw new Error("billing_store_unavailable");
+      return data === true;
+    };
     const reconcileVoids = (scope: RenewalVoidScope) => {
       const admin = createAdminClient();
       return reconcileVoidedRenewals(scope, {
@@ -100,6 +107,7 @@ export async function POST(request: Request): Promise<Response> {
       billing,
       process.env,
       async (command) => {
+        purchases.add(command.p_attempt);
         const admin = createAdminClient();
         const apply = async (c: PaidInvoiceCommand) => {
           const { data, error } = await (c.p_restart
@@ -115,10 +123,13 @@ export async function POST(request: Request): Promise<Response> {
           async () => {
             const { data: held, error } = await admin.rpc("hone_held_purchase", { p_attempt: command.p_attempt });
             return error ? null : (held as HeldPurchase | null);
-          });
+          },
+          () => invoiceKnown(command.p_attempt, command.p_invoice, command.p_kind === "renewal_failed"));
         if (command.p_kind === "initial_paid" && !command.p_restart && data === "provisioned") {
           try {
-            await drainStudioWelcomes(studioWelcomeDeps(admin, getRequiredAppOrigin()), 3);
+            const { data: bought, error } = await admin.rpc("hone_studios_of_purchases", { p_attempts: [command.p_attempt] });
+            const studio = !error && Array.isArray(bought) ? bought[0]?.studio_id : null;
+            if (typeof studio === "string") await deliverStudioWelcome(studio, studioWelcomeDeps(admin, getRequiredAppOrigin()));
           } catch {
           }
         }
@@ -126,28 +137,39 @@ export async function POST(request: Request): Promise<Response> {
       },
       {
         recordCancellation: async (command) => {
+          purchases.add(command.p_attempt);
           const { data, error } = await createAdminClient().rpc("record_hone_subscription_ended", command);
           if (error) throw new Error("billing_store_unavailable");
           return data === true;
         },
         recordSchedule: async (command) => {
+          purchases.add(command.p_attempt);
           const { data, error } = await createAdminClient().rpc("record_hone_cancel_schedule", command);
           if (error) throw new Error("billing_store_unavailable");
           return data === true;
         },
         reportUnrecognized: recordBillingOperatorAlert,
+        invoiceKnown,
         reconcileVoids,
         tax: {
           client: billing,
           env: process.env,
           report: recordBillingOperatorAlert,
           oweStart: async (command) => {
+            purchases.add(command.p_attempt);
             const { data, error } = await createAdminClient().rpc("owe_hone_tax_start", command);
             if (error) throw new Error("billing_store_unavailable");
             return data === true;
           },
           oweAddress: async (command) => {
+            purchases.add(command.p_attempt);
             const { data, error } = await createAdminClient().rpc("owe_hone_tax_notice", command);
+            if (error) throw new Error("billing_store_unavailable");
+            return data === true;
+          },
+          oweRenewal: async (command) => {
+            purchases.add(command.p_attempt);
+            const { data, error } = await createAdminClient().rpc("owe_hone_renewal_notice", command);
             if (error) throw new Error("billing_store_unavailable");
             return data === true;
           },
@@ -159,6 +181,7 @@ export async function POST(request: Request): Promise<Response> {
         },
       },
     );
+    if (status === 200) await sendPurchaseNotices(purchases);
     return new Response(null, { status });
   } catch (error) {
     await alertKeyRefusal(error, "/api/billing/webhook");

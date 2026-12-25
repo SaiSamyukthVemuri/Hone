@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   deliverSubscriptionNotice,
   firstTaxEmail,
+  renewalEmail,
   subscriptionEmail,
   type Notice,
 } from "@/lib/subscriptions/notice-email";
@@ -39,6 +40,8 @@ const invoice = {
   paidAt: 1795611600,
   price: SOLO_PRICE,
   period: { start: 1795611600, end: 1798203600 },
+  first: false,
+  restart: false,
   hostedUrl: "https://invoice.stripe.com/i/example",
 };
 const billingUrl = "https://hone.example.test/settings/subscription";
@@ -50,11 +53,12 @@ const unpaid = {
   amountPaid: 0,
 };
 const taxLine = (amount: number, tax: string) => ({ amount, behavior: "exclusive", reason: "standard_rated", tax });
-const next = { live: false, customer: "cus_1", subscription: "sub_1", currency: "usd", subtotal: 4900, taxes: [taxLine(245, "CA/gst"), taxLine(343, "CA-BC/pst")], total: 5488 };
+const next = { live: false, customer: "cus_1", subscription: "sub_1", currency: "usd", subtotal: 4900, taxes: [taxLine(245, "CA/gst"), taxLine(343, "CA-BC/pst")], total: 5488, due: 5488 };
 const inputs = () => ({
   env: ENV_ON,
   readInvoice: vi.fn(async () => invoice),
   readNext: vi.fn(async () => next),
+  readCard: vi.fn(async (): Promise<{ last4: string; expires: string } | null> => ({ last4: "4242", expires: "12/2031" })),
   hasTaxPlace: vi.fn(async () => false),
   authorize: vi.fn(async () => true),
   finish: vi.fn(async () => true),
@@ -331,7 +335,7 @@ describe("live and test-mode invoices follow the billing key's mode", () => {
   const live = { ...invoice, live: true };
 
   it("live invoice and live billing on: the owner's receipt is produced, without any test or sandbox wording", () => {
-    const mail = subscriptionEmail(notice, live, LIVE, billingUrl, from)!;
+    const mail = subscriptionEmail({ ...notice, deadline: null }, live, LIVE, billingUrl, from)!;
     expect(mail.to).toBe(notice.recipient);
     expect(mail.subject).toBe("Your Hone subscription receipt");
     expect(mail.text + mail.html).not.toMatch(/\[Test\]|Sandbox|No real payment/);
@@ -371,7 +375,7 @@ describe("live and test-mode invoices follow the billing key's mode", () => {
   });
 
   it("test mode output is unchanged: the [Test] subject and the sandbox line stay", () => {
-    const mail = subscriptionEmail(notice, invoice, TEST, billingUrl, from)!;
+    const mail = subscriptionEmail({ ...notice, deadline: null }, invoice, TEST, billingUrl, from)!;
     expect(mail.subject).toBe("[Test] Your Hone subscription receipt");
     expect(mail.text.endsWith("\n\nSandbox billing email. No real payment was taken.")).toBe(true);
   });
@@ -506,10 +510,11 @@ describe("the emails about tax", () => {
     expect(mail.text.match(/Expected .*/g)).toEqual(["Expected sales tax: $4.35 USD", "Expected total: $54.88 USD"]);
   });
 
-  it.each([["no tax", []], ["only the tax the owner pays already", [taxLine(245, "CA/gst"), taxLine(0, "CA-BC/pst")]]])("is not sent once Stripe expects %s", async (_what, taxes) => {
+  it.each([["no tax", []], ["only the tax the owner pays already", [taxLine(245, "CA/gst"), taxLine(0, "CA-BC/pst")]]])("becomes the plain renewal email once Stripe expects %s", async (_what, taxes) => {
     const ports = { ...inputs(), readNext: vi.fn(async () => ({ ...next, taxes })) };
-    expect(await deliverSubscriptionNotice({ ...start, invoice_id: "renewal:1:CA-BC/pst" }, ports)).toBe("skipped");
-    expect([ports.authorize.mock.calls, ports.send.mock.calls]).toEqual([[], []]);
+    expect(await deliverSubscriptionNotice({ ...start, invoice_id: "renewal:1:CA-BC/pst" }, ports)).toBe("accepted");
+    expect(ports.send).toHaveBeenCalledTimes(1);
+    expect(ports.send).toHaveBeenCalledWith(expect.objectContaining({ subject: "[Test] Your Hone subscription renews on Jan 23, 2027" }), "hone-subscription/" + start.id);
   });
 
   it.each([["customer", { customer: "cus_2" }], ["subscription", { subscription: "sub_2" }], ["mode", { live: true }]])(
@@ -560,6 +565,82 @@ describe("the emails about tax", () => {
 
   it("neither is written without the renewal date", () => {
     expect(() => subscriptionEmail({ ...address, deadline: null }, null, ENV_ON, billingUrl, from)).toThrow("Renewal date unavailable");
-    expect(() => firstTaxEmail({ ...start, deadline: null }, next, ENV_ON, billingUrl, from)).toThrow("Unexpected next invoice");
+    expect(() => firstTaxEmail({ ...start, deadline: null }, next, null, ENV_ON, billingUrl, from)).toThrow("Unexpected next invoice");
+  });
+});
+
+describe("the email before a renewal", () => {
+  const renews: Notice = { ...notice, kind: "renewal", invoice_id: "renewal:1", deadline: "2027-01-23T15:00:00.000Z", plan: "studio" };
+  const ontario = { ...next, subtotal: 9900, taxes: [taxLine(1287, "CA/hst")], total: 11187, due: 11187 };
+  const write = (card: { last4: string; expires: string } | null, over = {}) => renewalEmail(renews, { ...ontario, ...over }, card, ENV_ON, billingUrl, from);
+
+  it("says the day, the expected amounts, that it renews by itself and how to stop it", () => {
+    const mail = write({ last4: "4242", expires: "12/2031" });
+    expect(mail.subject).toBe("[Test] Your Hone subscription renews on Jan 23, 2027");
+    expect(mail.text.split("\n")).toEqual(expect.arrayContaining([
+      "Your Hone Studio subscription renews on Jan 23, 2027. The payment is taken from your saved payment method.",
+      "Subtotal: $99.00 USD", "Expected tax: $12.87 USD", "Expected total: $111.87 USD",
+      "Your plan renews automatically every month until you cancel. To stop this payment, cancel before Jan 23, 2027 in Settings, Subscription. You keep access until that day.",
+      "Manage subscription: " + billingUrl,
+    ]));
+    expect(mail.text).not.toMatch(/card ending|balance/);
+  });
+
+  it("shows no tax as zero, and what a balance leaves to pay", () => {
+    expect(write(null, { taxes: [], total: 9900, due: 9900 }).text).toContain("Expected tax: $0.00 USD");
+    expect(write(null, { due: 6187 }).text).toContain("Expected payment after your balance with Hone: $61.87 USD");
+  });
+
+  it.each([["12/2026", true], ["01/2027", false], ["02/2027", false]])("a card that is good until %s: asks for a new one is %s", (expires, asks) => {
+    const mail = write({ last4: "4242", expires });
+    expect(mail.subject).toBe(asks ? "[Test] Please update your card before Jan 23, 2027" : "[Test] Your Hone subscription renews on Jan 23, 2027");
+    expect(mail.text.includes("Your saved card ending in 4242 expires before this payment. Please update it before Jan 23, 2027.")).toBe(asks);
+  });
+
+  it("goes out once on the second try, also when the amount and the card changed meanwhile", async () => {
+    const send = vi.fn(async (_mail: { text: string }): Promise<{ data: { id: string } | null; error: unknown }> => ({ data: { id: "email_1" }, error: null }))
+      .mockImplementationOnce(async () => ({ data: null, error: { name: "application_error" } }));
+    const readNext = vi.fn(async () => ({ ...ontario, due: 5000 })).mockResolvedValueOnce(ontario);
+    const readCard = vi.fn(async (): Promise<{ last4: string; expires: string } | null> => ({ last4: "4444", expires: "12/2026" })).mockResolvedValueOnce(null);
+    const input = { ...inputs(), authorize: database(), send, readNext, readCard };
+    await expect(deliverSubscriptionNotice(renews, input)).rejects.toThrow();
+    expect(await deliverSubscriptionNotice(renews, input)).toBe("accepted");
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("the email about a new tax carries the same facts, because it stands in for this one", () => {
+    const mail = firstTaxEmail({ ...renews, kind: "tax_start", invoice_id: "renewal:1:CA/hst" }, ontario, { last4: "4242", expires: "12/2026" }, ENV_ON, billingUrl, from)!;
+    expect(mail.text).toContain("To stop this payment, cancel before Jan 23, 2027");
+    expect(mail.text).toContain("Your saved card ending in 4242 expires before this payment.");
+  });
+});
+
+describe("one receipt, and it says what kind of payment it was", () => {
+  const paid = (over: object, deadline: string | null = null) => subscriptionEmail({ ...notice, deadline }, { ...invoice, ...over }, ENV_ON, billingUrl, from)!;
+  const OPEN = "New bookings and chart entries open again, unless another invoice is still unpaid.";
+
+  it.each([
+    ["the first payment confirms the subscription", { first: true }, null, "Your Hone subscription is active"],
+    ["a restart confirms it again", { first: true, restart: true }, null, "Your Hone subscription is active again"],
+    ["an ordinary renewal is a receipt", {}, null, "Your Hone subscription receipt"],
+    ["a payment that failed before is a recovery", {}, "2026-12-30T15:30:00.000Z", "Your Hone payment went through"],
+  ])("%s", (_what, over, deadline, subject) => {
+    const mail = paid(over, deadline);
+    expect(mail.subject).toBe("[Test] " + subject);
+    expect(mail.text).toContain("Invoice HONE-0042");
+    expect(mail.text.includes("This pays the invoice that could not be collected before.")).toBe(deadline !== null);
+  });
+
+  it("speaks of opening again only when the pause had begun", () => {
+    const at = (offset: number) => new Date(invoice.paidAt * 1000 + offset).toISOString();
+    expect(paid({}, at(1000)).text).not.toContain(OPEN);
+    expect(paid({}, at(-1000)).text).toContain(OPEN);
+  });
+
+  it("a failure Hone hears of only after the first try does not block the receipt", async () => {
+    const authorize = database();
+    const refused = { ...inputs(), authorize, send: vi.fn(async () => ({ data: null, error: { name: "rate_limit_exceeded" } })) };
+    await expect(deliverSubscriptionNotice({ ...notice, deadline: null }, refused)).rejects.toThrow();
+    expect(await deliverSubscriptionNotice(notice, { ...inputs(), authorize })).toBe("accepted");
   });
 });

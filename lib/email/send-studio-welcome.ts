@@ -2,7 +2,7 @@ import { FROM_ADDRESS, getResendTransport } from "@/lib/email/client";
 import { isE2eFakeResendEnabled, isHarnessRecipient, type MinimalEmailTransport } from "@/lib/email/e2e-fake-resend";
 import { CANONICAL_HOST } from "@/lib/marketing/content";
 import { buildStudioWelcomeEmail } from "@/lib/email/templates/studio-welcome";
-import { parsePlanKey } from "@/lib/subscriptions/plans";
+import { parsePlanKey, subscriptionTestInboxAllowed } from "@/lib/subscriptions/plans";
 import { outcomeFromProviderResult } from "@/lib/platform-alerts/retry";
 
 export type StudioWelcomeClaim = {
@@ -36,6 +36,7 @@ export type StudioWelcomeDeps = {
   rpc: Rpc;
   transport: MinimalEmailTransport | null;
   origin: string;
+  testInbox?: string;
   fake?: boolean;
 };
 
@@ -53,7 +54,14 @@ function frozenMessage(data: unknown): WelcomeMessage | null {
   return { from: d.from as string, to: d.to as string, subject: d.subject as string, html: d.html as string, text: d.text as string };
 }
 
+// Security: the one inbox of the subscription test; never on the live site.
+function isTestInbox(deps: StudioWelcomeDeps, address: string): boolean {
+  return deps.origin.replace(/\/+$/, "") !== WELCOME_PRODUCTION_ORIGIN && deps.testInbox?.trim().toLowerCase() === address.toLowerCase() &&
+    subscriptionTestInboxAllowed(process.env, address);
+}
+
 function recipientAllowed(deps: StudioWelcomeDeps, address: string): boolean {
+  if (isTestInbox(deps, address)) return true;
   return welcomeRecipientAllowed(deps.origin, address) || Boolean(deps.fake && isHarnessRecipient(address));
 }
 
@@ -109,7 +117,7 @@ export async function deliverStudioWelcome(studioId: string | null, deps: Studio
     const { data, error } = await deps.rpc("freeze_studio_welcome_email", {
       p_studio: claim.studio,
       p_lease: claim.lease,
-      p_payload: { from: FROM_ADDRESS, to: claim.recipient, subject: mail.subject, html: mail.html, text: mail.text },
+      p_payload: { from: FROM_ADDRESS, to: claim.recipient, subject: (isTestInbox(deps, claim.recipient) ? "[Test] " : "") + mail.subject, html: mail.html, text: mail.text },
     });
     message = error ? null : frozenMessage(data);
   } catch {
@@ -151,7 +159,7 @@ export function studioWelcomeDeps(
   admin: { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> },
   origin: string,
 ): StudioWelcomeDeps {
-  return { rpc: (fn, args) => admin.rpc(fn, args), transport: getResendTransport(), origin, fake: isE2eFakeResendEnabled() };
+  return { rpc: (fn, args) => admin.rpc(fn, args), transport: getResendTransport(), origin, testInbox: process.env.HONE_BILLING_TEST_RECIPIENT, fake: isE2eFakeResendEnabled() };
 }
 
 export async function drainStudioWelcomes(deps: StudioWelcomeDeps, max = 10): Promise<number> {

@@ -122,23 +122,6 @@ export type Delivery = keyof typeof DELIVERIES;
 export const PLANS = ["solo", "studio"] as const;
 export type Plan = (typeof PLANS)[number];
 
-/**
- * KNOWN DEFECT, found by this rehearsal and not fixed here. When Stripe sends an old, already handled invoice event again
- * after one of these stories, the owner is unaffected but Hone stores a critical operator alert saying a paid invoice was
- * refused or not applied. The alert is false: the invoice was applied the first time. After a plan change the first
- * invoice no longer matches the plan (lib/subscriptions/paid-signup.ts); after a restart the old subscription no longer
- * matches the purchase, and that check runs before the one for repeated events (0481's apply_hone_billing_invoice).
- * Each story lists exactly the alerts it stores, sorted by name; any other story must store none.
- */
-export const FALSE_ALARM_ON_OLD_EVENTS: ReadonlyMap<string, readonly string[]> = new Map([
-  ["Plan change", ["paid_invoice_not_applied_for_operator"]],
-  ["Coming back after a cancellation", ["paid_invoice_refused_for_operator"]],
-  ["Coming back after non-payment", ["failed_renewal_refused_for_operator", "paid_invoice_refused_for_operator"]],
-  ["A whole subscription life", [
-    "paid_invoice_not_applied_for_operator", "paid_invoice_refused_for_operator", "paid_invoice_refused_for_operator", "paid_invoice_refused_for_operator",
-  ]],
-]);
-
 /** The table as docs/billing/SUBSCRIPTION-REHEARSAL.md prints it. */
 export function scenarioTable(): string {
   const cell = (words: readonly string[]) => (words.length === 0 ? "none" : words.join(", "));

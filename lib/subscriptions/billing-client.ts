@@ -63,6 +63,7 @@ export interface BillingSubscription {
   cancel_at_period_end: boolean;
   cancel_at: number | null;
   cancellation_reason: string | null;
+  paused?: boolean;
   automatic_tax: { enabled: boolean; disabled_reason: string | null };
   latest_invoice: string | null;
   metadata: Record<string, string>;
@@ -87,6 +88,7 @@ function billingSubscription(s: Stripe.Subscription): BillingSubscription {
     cancel_at_period_end: s.cancel_at_period_end,
     cancel_at: s.cancel_at ?? null,
     cancellation_reason: s.cancellation_details?.reason ?? null,
+    paused: Boolean(s.pause_collection),
     automatic_tax: { enabled: s.automatic_tax.enabled, disabled_reason: s.automatic_tax.disabled_reason },
     latest_invoice: idOf(s.latest_invoice),
     metadata: stringMap(s.metadata),
@@ -369,6 +371,8 @@ export function createBillingStripeClient(
         paidAt: invoice.status_transitions.paid_at,
         price: idOf(line?.pricing?.price_details?.price),
         period: line?.period,
+        first: invoice.billing_reason === "subscription_create",
+        restart: Boolean(invoice.parent?.subscription_details?.metadata?.hone_restart_id),
         hostedUrl: invoice.hosted_invoice_url ?? null,
       };
     },
@@ -466,6 +470,7 @@ export function createBillingStripeClient(
         subtotal: next.subtotal,
         taxes: taxLines(next),
         total: next.total,
+        due: next.amount_due,
       };
     },
 

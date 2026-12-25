@@ -18,6 +18,7 @@ export type TaxWatch = {
   env: SubscriptionEnv;
   oweStart: (command: TaxStartCommand) => Promise<boolean>;
   oweAddress: (command: TaxAddressCommand) => Promise<boolean>;
+  oweRenewal: (command: Renewal) => Promise<boolean>;
   taxesAnnounced: (attempt: string, renewsAt: string) => Promise<string[]>;
   report: (alert: BillingOperatorAlert) => Promise<boolean>;
 };
@@ -42,7 +43,7 @@ export function renewalOf(sub: BillingSubscription, env: SubscriptionEnv): { att
   return attempt && at && RENEWING.has(sub.status) && !sub.cancel_at && !sub.cancel_at_period_end ? { attempt, at } : null;
 }
 
-async function owe(sub: BillingSubscription, kind: "tax_start" | "tax_address", renewal: { attempt: string; at: number }, save: (renewal: Renewal) => Promise<boolean>) {
+async function owe(sub: BillingSubscription, kind: "tax_start" | "tax_address" | "renewal", renewal: { attempt: string; at: number }, save: (renewal: Renewal) => Promise<boolean>) {
   if (await save({ p_attempt: renewal.attempt, p_subscription: sub.id, p_renews_at: iso(renewal.at) })) return;
   console.error(JSON.stringify({
     event: "billing_tax_notice_unmatched", attempt_id: renewal.attempt, subscription_id: sub.id, kind, timestamp: new Date().toISOString(),
@@ -77,17 +78,21 @@ export function renewsSoon(sub: BillingSubscription, env: SubscriptionEnv, now =
   return renewal !== null && renewal.at - now / 1000 <= LEAD_SECONDS;
 }
 
-export async function announceFirstTax(sub: BillingSubscription, watch: Pick<TaxWatch, "client" | "env" | "oweStart">): Promise<void> {
+export async function announceFirstTax(sub: BillingSubscription, watch: Pick<TaxWatch, "client" | "env" | "oweStart">): Promise<boolean> {
   const renewal = renewalOf(sub, watch.env);
-  if (!renewal) return;
+  if (!renewal) return false;
   const last = sub.latest_invoice ? await watch.client.readInvoice(sub.latest_invoice) : null;
   const next = await watch.client.readRenewalPreview(sub.id);
   const added = newTaxes(chargedTaxes(next.taxes), chargedTaxes(last?.taxes ?? []));
   if (added.length > 0) await owe(sub, "tax_start", renewal, (at) => watch.oweStart({ ...at, p_taxes: added }));
+  return added.length > 0;
 }
 
 async function beforeRenewal(sub: BillingSubscription, stripeEventId: string, watch: TaxWatch): Promise<void> {
-  if (await keepTaxOn(sub, stripeEventId, watch)) await announceFirstTax(sub, watch);
+  // Constraint: the email about a new tax also says when and how much is charged, so the owner gets one of the two.
+  if ((await keepTaxOn(sub, stripeEventId, watch)) && (await announceFirstTax(sub, watch))) return;
+  const renewal = sub.status === "unpaid" || sub.paused ? null : renewalOf(sub, watch.env);
+  if (renewal) await owe(sub, "renewal", renewal, watch.oweRenewal);
 }
 
 // Constraint: call this after the end of the subscription is saved, because no tax email is due while one is set.

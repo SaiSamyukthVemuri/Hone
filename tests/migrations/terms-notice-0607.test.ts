@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { normalizeSql } from "./helpers/grant-posture";
-import { fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { fileForVersion } from "./helpers/migration-state";
 
 // 0607: source contract. Behaviour is proved in tests/db/terms-notice-0607.db.test.ts.
 const read = (path: string) => normalizeSql(stripComments(readFileSync(path, "utf8")));
@@ -16,8 +16,6 @@ const claimIn = (sql: string) => {
 };
 
 describe("0607 the email about new Terms", () => {
-  it("is the newest migration", () => expect(isRepoMax("0607")).toBe(true));
-
   it("both files run in their own transaction with a lock timeout", () => {
     for (const sql of [UP, DOWN]) {
       expect(sql.trimStart().startsWith(n("begin; set local lock_timeout = '5s';"))).toBe(true);

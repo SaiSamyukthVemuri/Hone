@@ -184,8 +184,15 @@ export class MemoryStore implements RehearsalStore {
         return { id: a.restartId, created: Math.floor(a.restartStartedAt! / 1000), attempt: a.id, customer: a.customer, plan: a.plan };
       }
       case "hone_taxes_announced": return [];
+      case "hone_studios_of_purchases":
+        return (args.p_attempts as string[]).flatMap((id) => (this.attempts.get(id)?.studio ? [{ attempt_id: id, studio_id: this.attempts.get(id)!.studio, studio_name: "Rehearsal studio" }] : []));
+      case "hone_billing_invoice_known":
+        return this.notices.some((n) => n.attempt === attempt && n.invoice === args.p_invoice && n.kind === "receipt") ||
+          (args.p_failed === true && this.renewals.get(String(args.p_invoice))?.attempt === attempt && this.renewals.get(String(args.p_invoice))!.failedAt !== null);
+      case "claim_hone_purchase_notice":
       case "claim_hone_subscription_notice": {
-        const n = this.notices.find((x) => this.due(x) && this.owners.get(x.attempt.user)!.email === args.p_recipient && x.retryAt <= now);
+        const n = this.notices.find((x) => this.due(x) && this.owners.get(x.attempt.user)!.email === args.p_recipient && x.retryAt <= now &&
+          (fn === "claim_hone_subscription_notice" || x.attempt === attempt));
         if (!n) return null;
         Object.assign(n, { lease: randomUUID(), retryAt: now + 5 * MINUTE });
         const a = n.attempt;
@@ -221,7 +228,7 @@ export class MemoryStore implements RehearsalStore {
       }
       case "record_studio_signup_alert_result": return this.settle(this.signupAlerts.get(String(args.p_studio_id)), args.p_attempt_id, args.p_status === "sent");
       case "claim_studio_welcome_email": {
-        const [studio, row] = [...this.welcomes].find(([, w]) => w.status === "pending") ?? [];
+        const [studio, row] = [...this.welcomes].find(([id, w]) => w.status === "pending" && (args.p_studio === null || id === args.p_studio)) ?? [];
         if (!this.take(row)) return null;
         const a = [...this.attempts.values()].find((x) => x.studio === studio)!;
         return {
