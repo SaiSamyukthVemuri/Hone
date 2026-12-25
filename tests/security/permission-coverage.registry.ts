@@ -123,6 +123,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     archiveTreatmentImageAction: "staff",
     setClientPortraitAction: "staff",
     setTreatmentImageCaptureStageAction: "staff",
+    updateTreatmentImageDetailsAction: "staff",
   },
   "app/(app)/clients/[id]/intake/actions.ts": {
     markIntakeReviewedAction: "staff",
@@ -193,6 +194,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     readingsForBlockAction: "staff",
     listSelectableForCaller: "staff",
     lookupAreaCreateClaimAction: "staff",
+  },
+  // Links a walk-in chart to a visit. The inline owner check runs before the command, and the command
+  // (link_chart_to_appointment, 0516) re-checks the owner in the server-derived studio.
+  "app/(app)/clients/[id]/sessions/[sessionId]/link-visit-actions.ts": {
+    linkChartToVisitAction: "owner(self)",
   },
   "app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts": {
     prepareSessionPaymentChargeAction: "owner(self)+admin",
@@ -990,6 +996,9 @@ export const RPC_NAMES: readonly string[] = [
   "resolve_waitlist_invitation_recipient_identity",
   "restore_attention_item",
   "restore_attention_item_if_latest",
+  "link_chart_to_appointment",
+  "create_treatment_image_with_details",
+  "set_treatment_image_details",
   "retire_multiplex_legacy_area",
   "retire_studio_machine",
   "revert_appointment_outcome",
@@ -1294,6 +1303,9 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   resolve_waitlist_invitation_recipient_identity: "--sD",
   restore_attention_item: "-u-D",
   restore_attention_item_if_latest: "-u-D",
+  link_chart_to_appointment: "-u-D",
+  create_treatment_image_with_details: "-u-I",
+  set_treatment_image_details: "-u-D",
   retire_multiplex_legacy_area: "-u-D",
   retire_studio_machine: "-u-D",
   revert_appointment_outcome: "--sD",

@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 360,
+    "count": 362,
     "last": "0595_cancel_schedule_binding_lock.sql",
-    "sha256": "0ec80b5c2b22c6d1b652f05b2909eae107ae7cfb6d3cbcf0d38dd077dcf5bf23"
+    "sha256": "508bd01df470e714cf02beb8de8263eac950f2a323dc272988e8bd443ea75e95"
   },
   "public": {
     "tables": [
@@ -175,6 +175,7 @@
       "treatment_area_create_claims",
       "treatment_goals",
       "treatment_images",
+      "treatment_photo_gallery_details",
       "treatment_plan_stages",
       "treatment_plans",
       "treatment_reading_change_events",
@@ -394,6 +395,7 @@
       "create_studio_tax",
       "create_taxed_session_charge_attempt",
       "create_treatment_image_metadata",
+      "create_treatment_image_with_details",
       "create_waitlist_invitation_batch",
       "create_waitlist_public_appointment",
       "current_first_visit_card_signature",
@@ -530,6 +532,7 @@
       "join_new_client_waitlist_with_sms_answer",
       "keep_waitlist_withdrawal",
       "latest_setup_for_client",
+      "link_chart_to_appointment",
       "link_first_visit_to_verified_client",
       "link_invited_membership",
       "link_waitlist_followup_appointment",
@@ -817,6 +820,7 @@
       "set_studio_tax_settings",
       "set_studio_waitlist_admission_policy",
       "set_treatment_image_capture_stage",
+      "set_treatment_image_details",
       "set_treatment_image_note",
       "set_updated_at",
       "set_updated_at_now",

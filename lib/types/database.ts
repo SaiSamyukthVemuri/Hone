@@ -911,6 +911,11 @@ export type TreatmentImage = {
   uploaded_by: string | null;
   practitioner_note: string | null;
   capture_stage: "before" | "after" | null;
+  photo_title: string | null;
+  photo_area: string | null;
+  photo_side: SessionBlockSide | null;
+  photo_taken_on: string | null;
+  gallery_stage: "before" | "after" | "other" | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
