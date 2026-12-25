@@ -236,6 +236,7 @@ describe("nothing but the Admin page starts it", () => {
     const root = path.resolve(__dirname, "../../..");
     const files = ["app", "lib", "components", "scripts"].flatMap((dir) => readdirSync(path.join(root, dir), { recursive: true, encoding: "utf8" }).filter((f) => /\.(tsx?|mjs|js)$/.test(f)).map((f) => path.join(dir, f)));
     const users = files.filter((f) => /terms-notice-server|queue_terms_notices/.test(readFileSync(path.join(root, f), "utf8"))).sort();
-    expect(users).toEqual(["app/admin/terms-notice/actions.ts", "app/admin/terms-notice/page.tsx"]);
+    // The readiness command only looks whether the database has the command.
+    expect(users).toEqual(["app/admin/terms-notice/actions.ts", "app/admin/terms-notice/page.tsx", "scripts/launch-readiness.mjs"]);
   });
 });

@@ -4,12 +4,13 @@ import { MemoryStore } from "./rehearsal/memory-store";
 import { loadShippedCode, Rehearsal } from "./rehearsal/rehearsal";
 import { SCENARIOS } from "./rehearsal/scenarios";
 
-// The live webhook endpoint is subscribed to nine event types. Seven of them are what the lifecycle rehearsal delivers once,
+// The live webhook endpoint is subscribed to fourteen event types. Five are only for the money figures of the Admin pages; nine carry a subscription. Seven of them are what the lifecycle rehearsal delivers once,
 // twice at the same moment, late and newest first, over the shipped route. The other two are proved in tax-watch.test.ts.
 const REHEARSED = [
   "checkout.session.completed", "customer.subscription.created", "customer.subscription.deleted", "customer.subscription.updated",
   "customer.updated", "invoice.paid", "invoice.payment_failed",
 ];
+const MONEY_FIGURES = ["charge.dispute.funds_reinstated", "charge.dispute.funds_withdrawn", "refund.created", "refund.failed", "refund.updated"];
 const IN_TAX_WATCH = ["invoice.finalization_failed", "invoice.upcoming"];
 
 let store: MemoryStore;
@@ -26,7 +27,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("the nine events of the live endpoint", () => {
+describe("the events of the live endpoint", () => {
   it("seven are delivered by the rehearsal's stories, no more and no fewer", async () => {
     const seen = new Set<string>();
     for (const scenario of SCENARIOS) {
@@ -47,9 +48,17 @@ describe("the nine events of the live endpoint", () => {
     expect(await rehearsal.outcome()).toEqual(before);
   });
 
-  it("the activation runbook subscribes to exactly these nine", () => {
+  it.each(MONEY_FIGURES)("%s changes no subscription and is acknowledged", async (type) => {
+    const rehearsal = new Rehearsal(store, "solo", "in order");
+    const before = await rehearsal.run(SCENARIOS.find((s) => s.name === "Failed renewal")!.steps);
+    const [any] = rehearsal.history;
+    await rehearsal.send([{ ...any, id: "evt_money", type, data: { object: { id: "re_1", object: type.startsWith("refund") ? "refund" : "dispute" } } } as typeof any]);
+    expect(await rehearsal.outcome()).toEqual(before);
+  });
+
+  it("the activation runbook subscribes to exactly these fourteen", () => {
     const runbook = readFileSync("docs/billing/ACTIVATION-RUNBOOK.md", "utf8");
-    const list = runbook.split("<!-- nine-events -->")[1] ?? "";
-    expect([...list.matchAll(/^\* `([a-z._]+)`/gm)].map((m) => m[1]).toSorted()).toEqual([...REHEARSED, ...IN_TAX_WATCH].toSorted());
+    const list = runbook.split("<!-- webhook-events -->")[1] ?? "";
+    expect([...list.matchAll(/^\* `([a-z._]+)`/gm)].map((m) => m[1]).toSorted()).toEqual([...REHEARSED, ...IN_TAX_WATCH, ...MONEY_FIGURES].toSorted());
   });
 });
