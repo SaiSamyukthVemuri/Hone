@@ -1,13 +1,21 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
+import { adminQuery, asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 import { inRolledBackTx } from "./helpers/deploy-first";
 
 const DOWN = readFileSync("supabase/rollbacks/0662_texting_kinds_at_approval.down.sql", "utf8").replace(/^begin;$/m, "").replace(/^commit;$/m, "");
 let S: SeededStudio;
-beforeAll(async () => { S = await seedStudio("texting-kinds"); });
-afterAll(async () => { await closePool(); });
+let canada: Record<string, unknown>;
+const setCanada = (row: Record<string, unknown>) =>
+  adminQuery("update public.shared_texting_switch set is_open = $1, first_opened_at = $2, changed_at = $3, changed_by = $4", [row.is_open, row.first_opened_at, row.changed_at, row.changed_by]);
+// Another file may have opened Canada on this stack, and a studio made after that starts with its texts on.
+beforeAll(async () => {
+  canada = (await adminQuery("select is_open, first_opened_at::text, changed_at::text, changed_by from public.shared_texting_switch")).rows[0]!;
+  await setCanada({ is_open: false, first_opened_at: null, changed_at: null, changed_by: null });
+  S = await seedStudio("texting-kinds");
+});
+afterAll(async () => { await setCanada(canada); await closePool(); });
 
 const value = async <T>(q: UserQuery, sql: string, params: unknown[] = []) => Object.values((await q(sql, params)).rows[0] as object)[0] as T;
 const choose = (q: UserQuery, ...kinds: [boolean, boolean, boolean]) => value<string>(q, "select public.choose_studio_texts($1, $2, $3, $4)", [S.studioId, ...kinds]);
