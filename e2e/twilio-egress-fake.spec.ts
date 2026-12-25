@@ -6,7 +6,10 @@ import { markTwilioEgress, readTwilioEgress, type TwilioEgressRecord } from "./h
 import { TWILIO_FAKE_ACCEPT_LAST4, TWILIO_FAKE_AMBIGUOUS_503_LAST4 } from "./helpers/twilio-egress-config";
 import { E2E_APP_ORIGIN, E2E_SMS_STUDIO_IDS, E2E_WEB_SERVER_ENV } from "./helpers/local-env";
 import { randomNanpTestNumber } from "./helpers/nanp-test-number";
-async function bookWithSmsConsent(page: Page, s: E2eSeed, phone: string): Promise<void> {
+// A studio on the older account shows its clients the words they have always read; every other studio shows the new ones.
+const OLDER_WORDS = /^text me appointment confirmations/i;
+const NEW_WORDS = /^i agree to receive appointment confirmations/i;
+async function bookWithSmsConsent(page: Page, s: E2eSeed, phone: string, words = OLDER_WORDS): Promise<void> {
   await page.goto(`/book/${s.slug}`);
   await expect(page.getByText(s.studioName).first()).toBeVisible();
   await page.getByRole("button", { name: /new client/i }).click();
@@ -23,7 +26,7 @@ async function bookWithSmsConsent(page: Page, s: E2eSeed, phone: string): Promis
   await page.getByLabel(/your name/i).fill(s.clientName);
   await page.getByLabel(/^email/i).fill(s.clientEmail);
   await page.getByLabel(/phone/i).fill(phone);
-  await page.getByRole("checkbox", { name: /text me appointment confirmations/i }).check();
+  await page.getByRole("checkbox", { name: words }).check();
   await page.getByRole("button", { name: /book appointment/i }).click();
   await expect(page.getByRole("heading", { name: /your appointment is booked/i })).toBeVisible({
     timeout: 20_000,
@@ -42,12 +45,14 @@ async function seedApprovedSender(studioId: string): Promise<void> {
     `select id::text as id from public.practitioners where studio_id = $1 and role = 'owner' and active limit 1`,
     [studioId],
   );
+  // A number from before 0650: that migration wrote its owner, and only the database may, so this row goes in past the guard.
   const [{ id: senderId }] = await sql<{ id: string }>(
-    `insert into public.studio_sms_senders
+    `with past as materialized (select set_config('session_replication_role', 'replica', true) as the_guard)
+     insert into public.studio_sms_senders
        (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
         messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
-        provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at)
-     values ($1,'twilio','active','CA',$2,$2,$3,$4,$5,now(),$6,1, now(), now())
+        provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at, account_owner, account_country)
+     select $1::uuid,'twilio','active','CA',$2,$2,$3,$4,$5,now(),$6::uuid,1, now(), now(), 'legacy', 'CA' from past where the_guard = 'replica'
      returning id::text as id`,
     [studioId, number, `PN${hex(32)}`, messagingServiceSid, `hone-sms-${hex(32)}`, practitionerId],
   );
@@ -238,7 +243,7 @@ test.describe.serial("HON-93 shared notification number: listed Canadian studios
   test("an unlisted Canadian studio gets no text: skipped before any claim, no provider call", async ({ page }) => {
     const seed = await seedSharedNumberStudio(randomUUID(), "CA");
     const mark = markTwilioEgress();
-    await bookWithSmsConsent(page, seed, PHONE);
+    await bookWithSmsConsent(page, seed, PHONE, NEW_WORDS);
     expect(await confirmationLedger(seed.studioId)).toBeNull();
     expect(toPhone(mark)).toEqual([]);
   });

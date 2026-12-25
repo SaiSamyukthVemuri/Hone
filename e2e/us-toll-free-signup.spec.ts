@@ -91,7 +91,7 @@ for (const country of ["US", "CA"] as const) test.describe(`A ${country} studio'
     await expect(page.getByRole("button", { name: "Open the approval form" })).toHaveCount(0);
 
     // Opening the page asks Twilio for its latest answer: first the key of the studio's account, then one read of the number. The fake network refuses both.
-    const answerRead = (r: TwilioEgressRecord) => r.kind === "refused" && r.bodyBytes === 0 && /^\/2010-04-01\/Accounts\/[^/]+(\/IncomingPhoneNumbers)?\.json$/.test(r.path ?? "");
+    const answerRead = (r: TwilioEgressRecord) => r.kind === "refused" && r.bodyBytes === 0 && /^\/2010-04-01\/Accounts\/\{sid\}(\/IncomingPhoneNumbers\.json)?$/.test(r.path ?? "");
     const provisioning = readTwilioEgress(egress).filter((r) => !/\/Messages\.json$/.test(r.path ?? "") && !answerRead(r));
     expect(provisioning, "no number search, purchase or verification reached Twilio").toEqual([]);
   });

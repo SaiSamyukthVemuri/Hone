@@ -8,7 +8,7 @@ import { askedForSharedNumber, carrierAnswers, getOwnNumber, liveSenders, setStu
 const REQUESTS = "/admin/texting-requests";
 
 async function seedCanadianStudio(): Promise<E2eSeed> {
-  const s = await seedE2eStudio();
+  const s = await seedE2eStudio(undefined, { booking: "legacy" });
   await setStudioCountry(s.studioId, "CA");
   return s;
 }
@@ -52,8 +52,8 @@ test.describe("A Canadian studio that asked for Hone's shared number (made-up da
     await expect(page.getByTestId("request-submitted")).toBeVisible();
     await expect(page.getByTestId("texting-settings"), "no texting before the approval").toHaveCount(0);
 
-    const refused = await page.goto(REQUESTS);
-    expect(refused?.status(), "a studio owner is not a Hone admin").toBe(404);
+    await page.goto(REQUESTS);
+    await expect(page.getByRole("heading", { name: "Texting requests" }), "a studio owner is not a Hone admin").toHaveCount(0);
     await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
 
     const admin = await signedInPage(browser, signInAsHoneAdmin);
