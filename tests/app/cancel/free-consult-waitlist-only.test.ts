@@ -64,7 +64,7 @@ const scenario = {
 };
 
 const ownerEmail = vi.fn(async (): Promise<{ ok: true } | { ok: false; error: string; retryable: boolean }> => ({ ok: true }));
-const recoveryAlert = vi.fn(async () => undefined);
+const recoveryAlert = vi.hoisted(() => vi.fn(async () => undefined));
 
 // --- the in-memory admin client -------------------------------------------
 

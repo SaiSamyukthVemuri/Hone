@@ -37,7 +37,7 @@ const scenario = {
   fetchError: null as null | { code: string; message: string },
 };
 const ownerEmail = vi.fn(async (): Promise<{ ok: true } | { ok: false; error: string; retryable: boolean }> => ({ ok: true }));
-const recoveryAlert = vi.fn(async () => undefined);
+const recoveryAlert = vi.hoisted(() => vi.fn(async () => undefined));
 function studioRow() {
   return {
     id: "22222222-2222-4222-8222-222222222222",
