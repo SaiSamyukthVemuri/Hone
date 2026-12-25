@@ -90,7 +90,7 @@ function servesCanonicalProductionHost(env: SubscriptionEnv): boolean {
   return Boolean(env.VERCEL) && appHost === null && projectHost === null;
 }
 
-function keyIsLive(env: SubscriptionEnv): boolean {
+export function keyIsLive(env: SubscriptionEnv): boolean {
   try {
     return billingMode(env) === "live";
   } catch {
@@ -118,9 +118,14 @@ export function subscriptionTestInboxAllowed(env: SubscriptionEnv, address: stri
   return (env.HONE_BILLING_TEST_RECIPIENT_ALLOWLIST ?? "").split(",").some((x) => x.trim().toLowerCase() === a);
 }
 
+// Security: Vercel previews use the production database, so none of them ever sells.
+function vercelPreview(env: SubscriptionEnv): boolean {
+  return env.VERCEL_ENV !== undefined && env.VERCEL_ENV !== "production";
+}
+
 // Constraint: public pages read only this flag, never the acceptance list.
 export function isSelfServeCheckoutEnabled(env: SubscriptionEnv): boolean {
-  if (env.HONE_SELF_SERVE_CHECKOUT_ENABLED !== "true") return false;
+  if (env.HONE_SELF_SERVE_CHECKOUT_ENABLED !== "true" || vercelPreview(env)) return false;
   return !testBillingAtProductionAddress(env);
 }
 
@@ -140,8 +145,7 @@ export function parseBillingAcceptanceEmails(raw: string | undefined): ReadonlyS
 }
 
 function acceptanceEmails(env: SubscriptionEnv): ReadonlySet<string> {
-  // Security: a Vercel deployment other than Production never honours the acceptance list.
-  if (env.VERCEL_ENV !== undefined && env.VERCEL_ENV !== "production") return new Set();
+  if (vercelPreview(env)) return new Set();
   if (testBillingAtProductionAddress(env)) return new Set();
   return parseBillingAcceptanceEmails(env.HONE_BILLING_ACCEPTANCE_EMAILS);
 }
@@ -164,7 +168,7 @@ function canReceivePaymentEvents(env: SubscriptionEnv): boolean {
 }
 
 export function restartCheckoutAllowed(env: SubscriptionEnv): boolean {
-  return canReceivePaymentEvents(env) && billingRuntimeEnabled(env) && !testBillingAtProductionAddress(env);
+  return canReceivePaymentEvents(env) && billingRuntimeEnabled(env) && !vercelPreview(env) && !testBillingAtProductionAddress(env);
 }
 
 export function checkoutAllowedFor(env: SubscriptionEnv, email: string | null | undefined): boolean {

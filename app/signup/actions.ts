@@ -8,6 +8,7 @@ import {
   acceptanceListActive,
   checkoutAllowedFor,
   isSelfServeCheckoutEnabled,
+  keyIsLive,
   parsePlanKey,
 } from "@/lib/subscriptions/plans";
 import { INVITE_ONLY_MESSAGE } from "@/lib/auth/invite-only-copy";
@@ -23,6 +24,8 @@ const unavailable = {
   error: "Sign-in is unavailable. Please try again.",
 } as const;
 const inviteOnly = { ok: false, error: INVITE_ONLY_MESSAGE } as const;
+// Security: with real public sales, a new address gets no code while the limiter is down.
+const realPublicSales = () => isSelfServeCheckoutEnabled(process.env) && keyIsLive(process.env);
 const refused = () => (acceptanceListActive(process.env) ? inviteOnly : unavailable);
 
 export async function startOwnerSignIn(
@@ -53,7 +56,7 @@ export async function startOwnerSignIn(
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
       return { ok: false, error: "Enter a valid email address." };
     const browserId = signInBrowserId((await cookies()).get(SIGN_IN_BROWSER_COOKIE)?.value, email);
-    const limit = await limitPractitionerSignInLink({ headers: await headers(), email, browserId });
+    const limit = await limitPractitionerSignInLink({ headers: await headers(), email, browserId, refuseWhenDown: !returning && realPublicSales() });
     if (!limit.allowed) return { ok: false, error: RATE_LIMIT_MESSAGE };
     if (!checkoutAllowedFor(process.env, email)) return refused();
     const auth = await createClient();

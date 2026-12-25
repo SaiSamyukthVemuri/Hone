@@ -10,7 +10,7 @@ const S = vi.hoisted(() => ({
   verifyCalls: 0,
   link: { allowed: true } as { allowed: boolean; retryAfterSeconds?: number },
   code: { allowed: true } as { allowed: boolean; retryAfterSeconds?: number },
-  linkArgs: [] as Array<{ email: string; browserId?: string | null }>,
+  linkArgs: [] as Array<{ email: string; browserId?: string | null; refuseWhenDown?: boolean }>,
   codeArgs: [] as Array<{ email: string; browserId?: string | null }>,
   jar: new Map<string, string>(),
   set: [] as Array<{ name: string; value: string }>,
@@ -102,6 +102,18 @@ describe("/signup email code: limited like /login", () => {
     const { RATE_LIMIT_MESSAGE } = await import("@/lib/rate-limit/public");
     expect(await startOwnerSignIn(plan, "owner@example.test")).toEqual({ ok: false, error: RATE_LIMIT_MESSAGE });
     expect(S.otpCalls).toBe(0);
+  });
+
+  it.each([
+    ["a new address, real public sales", "solo", "sk_live_x", true],
+    ["a new address, a restricted live key", "solo", "rk_live_x", true],
+    ["an existing account signing in", "signin", "sk_live_x", false],
+    ["a rehearsal with a test key", "solo", "sk_test_x", false],
+  ])("%s asks for the right answer while the limiter is down", async (_label, plan, key, refuseWhenDown) => {
+    vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", key);
+    const { startOwnerSignIn } = await actions();
+    await startOwnerSignIn(plan, "owner@example.test");
+    expect(S.linkArgs).toEqual([expect.objectContaining({ refuseWhenDown })]);
   });
 
   it("does not limit the Google path, which sends no email", async () => {

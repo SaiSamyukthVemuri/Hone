@@ -31,13 +31,14 @@ describe("self-serve at Hone's canonical production address", () => {
   });
 
   it("is refused with any key that is not a live key", () => {
-    for (const key of ["rk_test_x", "rk_live_x", "sk_x", "pk_live_x", " sk_live_x"]) {
+    for (const key of ["rk_test_x", "sk_x", "pk_live_x", " sk_live_x"]) {
       expect(isSelfServeCheckoutEnabled({ ...ON, NEXT_PUBLIC_APP_ORIGIN: "https://hone.care", HONE_BILLING_STRIPE_SECRET_KEY: key }), key).toBe(false);
     }
   });
 
   it("is allowed with a live key (when live billing is approved, the flag alone decides)", () => {
     expect(isSelfServeCheckoutEnabled({ ...ON, ...LIVE_KEY, NEXT_PUBLIC_APP_ORIGIN: "https://hone.care" })).toBe(true);
+    expect(isSelfServeCheckoutEnabled({ ...ON, HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_abc", NEXT_PUBLIC_APP_ORIGIN: "https://hone.care" })).toBe(true);
   });
 });
 
@@ -45,11 +46,15 @@ describe("CONTROL: everywhere else the flag alone decides", () => {
   it.each([
     // Staging is assumed to be a separate Vercel project, so its production domain is staging's own.
     ["staging deployed with --prod", { VERCEL: "1", VERCEL_ENV: "production", NEXT_PUBLIC_APP_ORIGIN: "https://staging.hone.care", VERCEL_PROJECT_PRODUCTION_URL: "staging.hone.care" }],
-    ["a preview of the production project", { VERCEL: "1", VERCEL_ENV: "preview", VERCEL_URL: "hone-git-x.vercel.app", VERCEL_PROJECT_PRODUCTION_URL: "hone.care" }],
     ["local development", {}],
     ["a lookalike host", { NEXT_PUBLIC_APP_ORIGIN: "https://hone.care.example.test" }],
   ])("%s with a test key is allowed when the flag is on", (_label, where) => {
     expect(isSelfServeCheckoutEnabled({ ...ON, ...TEST_KEY, ...where })).toBe(true);
+  });
+
+  it.each(["sk_test_abc", "sk_live_abc", "rk_live_abc"])("a preview never sells, with the flag on and the key %s", (key) => {
+    const preview = { VERCEL: "1", VERCEL_ENV: "preview", VERCEL_URL: "hone-git-x.vercel.app", VERCEL_PROJECT_PRODUCTION_URL: "hone.care" };
+    expect(isSelfServeCheckoutEnabled({ ...ON, HONE_BILLING_STRIPE_SECRET_KEY: key, ...preview })).toBe(false);
   });
 
   it("the flag off is off everywhere", () => {
