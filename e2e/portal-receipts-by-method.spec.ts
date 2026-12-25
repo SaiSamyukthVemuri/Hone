@@ -96,11 +96,11 @@ test.beforeAll(async () => {
   await sql(`update public.services set active = false where studio_id = $1 and id <> $2`, [studio.studioId, serviceId]);
 
   await asOwner(`select * from public.set_studio_tax_settings($1,0,$2,'2020-01-01'::date)`, [studio.studioId, REG]);
-  await sql(`select * from public.record_studio_tax_rules($1,1,'visit_date',true,true,'Synthetic accountant','2026-12-01'::date,'REF-1',$2,$3)`,
+  await sql(`select * from public.record_studio_tax_rules($1,1,'visit_date',false,false,'Synthetic accountant','2026-12-01'::date,'REF-1',$2,$3)`,
     [studio.studioId, randomUUID(), "support@example.test"]);
   const [tax] = await asOwner<{ studio_tax_id: string }>(`select * from public.create_studio_tax($1,'HST',10000,'2027-01-01'::date,true)`, [studio.studioId]);
   await asOwner(`select * from public.set_studio_tax_service_choice($1,$2,'named_tax',$3,'exclusive')`, [studio.studioId, serviceId, tax.studio_tax_id]);
-  await asOwner(`select * from public.set_studio_tax_collection($1,2,true)`, [studio.studioId]);
+  await asOwner(`select * from public.confirm_studio_tax_collection($1,2,$2,true)`, [studio.studioId, REG]);
 
   await card("succeeded", 8800);
   await card("failed", 8800);
