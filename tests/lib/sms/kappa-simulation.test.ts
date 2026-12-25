@@ -9,6 +9,7 @@ import { LEGACY, US_STUDIO_ACCOUNT, US_SUB_SID } from "@/tests/fixtures/twilio-a
 import { outboundSmsFence, sendSmsSafely, validateTwilioFormRequest } from "@/lib/sms/twilio";
 
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: vi.fn() }));
+vi.mock("@/lib/notifications/practitioner-notifications", () => ({ recordPractitionerNotificationAndWait: vi.fn(async () => undefined) }));
 vi.unmock("@/lib/sms/sender-account-read");
 const SENDER = "+18445550142";
 const text = (from: string | null = SENDER) => sendSmsSafely({

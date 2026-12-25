@@ -145,6 +145,7 @@ const RPC: Record<string, (a: Row) => unknown> = {
   },
   begin_appointment_sms_message: () => IDS.message,
   settle_sms_message: () => "settled",
+  take_refused_text_fallbacks: () => [],
   claim_waitlist_join_ack_sms: () => waitlistClaim(),
   claim_waitlist_invitation_sms: () => waitlistClaim({ expires_at: new Date(Date.now() + 86_400_000).toISOString() }),
   create_internal_appointment_v2: (a) => [book(a)],

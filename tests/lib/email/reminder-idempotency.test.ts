@@ -6,6 +6,10 @@ const provider = vi.hoisted(() => ({
   loseReply: false,
   inFlight: false,
 }));
+vi.mock("@/lib/email/render/published-snapshot", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/email/render/published-snapshot")>();
+  return { ...real, readPublishedSnapshot: async () => real.INACTIVE_SNAPSHOT };
+});
 vi.mock("@/lib/email/client", () => ({
   FROM_ADDRESS: "Hone <hello@example.test>",
   getResendTransport: () => ({
