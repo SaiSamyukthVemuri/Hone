@@ -455,7 +455,8 @@ export function BlockSetupForm({
   const [multiplexState, dispatchMultiplex] = useReducer(multiplexLoadStep, MULTIPLEX_LOAD_INITIAL);
   const multiplexStateRef = useRef(multiplexState);
   multiplexStateRef.current = multiplexState;
-  const legacyConvertible = Boolean(block && isLegacyArea(block)) && multiplexConvertOffer !== null;
+  const legacyArea = Boolean(block && isLegacyArea(block));
+  const legacyConvertible = legacyArea && (multiplexConvertOffer !== null || multiplexState.want);
   const convertEligible = legacyConvertible && multiplexState.phase !== "off";
   const createLike = !block || convertEligible;
   const [convertEntered, setConvertEntered] = useState(false);
@@ -2082,7 +2083,7 @@ export function BlockSetupForm({
             onChange={(e) => {
               const next = e.target.value;
               setLabelOnlyOpen(false);
-              if (next === MULTIPLEX_MODALITY && (multiplexOffered || (legacyConvertible && multiplexRoute !== null)) && !multiplexSelected) {
+              if (next === MULTIPLEX_MODALITY && (multiplexOffered || !block || legacyArea) && !multiplexSelected) {
                 dispatchMultiplex({ t: "select" });
               } else if (multiplexSelected) {
                 if (next !== MULTIPLEX_MODALITY) {
