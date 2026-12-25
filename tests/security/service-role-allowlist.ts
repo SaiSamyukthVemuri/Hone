@@ -403,6 +403,22 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAuthorizedCronRequest",
   },
   {
+    path: "app/api/cron/texting-setup/route.ts",
+    purpose: "HON-93 0661: every ten minutes, asks Twilio about numbers that wait for its answer, then sends the owner's emails about setting up texts.",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client. It runs the same syncCampaignBindings as the daily look, " +
+      "with the list from studio_sms_waiting_sweep_batch (0661, service_role only), so an answer is recorded and a number activated by the same commands. It returns counts only.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "lib/email/send-texting-email.ts",
+    purpose: "HON-93 0661: sends a studio's owner the news about its texting number and up to three reminders to finish setting up.",
+    why:
+      "Runs from the cron route and after an owner's own check, never with a browser value. claim_studio_texting_email (0661, service_role only) picks the studio, the kind and the " +
+      "owner's address; finish_studio_texting_email records the result under the lease it handed out. It reads no client.",
+    scopeGuard: "claim_studio_texting_email",
+  },
+  {
     path: "app/api/cron/stuck-fee-sweep/route.ts",
     purpose: "Monitoring for the manual-fee feature: a non-mutating sweep that raises the critical ops alert for a stuck fee attempt.",
     why:

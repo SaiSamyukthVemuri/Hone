@@ -6,6 +6,7 @@ vi.mock("@/lib/sms/studio-allowlist", () => ({ studioMaySetUpTexts: m.listed }))
 import { businessFormOpen, ownNumberSetupOpen, sharedNumberRequestsOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
 
 const STUDIO = { studioId: "studio", studioCreatedAt: "2026-12-23T00:00:00Z" };
+const OLDER = { ...STUDIO, studioCreatedAt: "2026-12-01T00:00:00Z" };
 beforeEach(() => {
   vi.unstubAllEnvs();
   vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "");
@@ -45,11 +46,12 @@ describe("a studio's own number is offered only when the actions behind it would
 describe("asking for the shared number", () => {
   it.each([[undefined, false], ["", false], ["TRUE", false], ["true", true]] as const)("switch %s: open %s", (value, open) => {
     vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", value);
-    expect(sharedNumberRequestsOpen(STUDIO)).toBe(open);
+    expect(sharedNumberRequestsOpen(OLDER)).toBe(open);
+    expect(sharedNumberRequestsOpen(STUDIO), "a new studio is never led to a request a person must answer").toBe(false);
   });
   it("the switch opens it for nobody who may not set up texts", () => {
     vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", "true");
     m.listed.mockReturnValue(false);
-    expect(sharedNumberRequestsOpen(STUDIO)).toBe(false);
+    expect(sharedNumberRequestsOpen(OLDER)).toBe(false);
   });
 });

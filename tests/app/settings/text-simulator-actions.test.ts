@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LEGACY, US_STUDIO_ACCOUNT, US_SUB_SID } from "@/tests/fixtures/twilio-accounts";
 
 const m = vi.hoisted(() => ({
-  current: vi.fn(), admin: vi.fn(), review: vi.fn(), confirmation: vi.fn(), day: vi.fn(), hours: vi.fn(),
+  current: vi.fn(), admin: vi.fn(), review: vi.fn(), waiting: vi.fn(), confirmation: vi.fn(), day: vi.fn(), hours: vi.fn(),
   facts: vi.fn(), stamp: vi.fn(), inbound: vi.fn(), status: vi.fn(), sender: vi.fn(), ownSender: vi.fn(), invite: vi.fn(), choices: vi.fn(), blocked: vi.fn(), settings: vi.fn(), inHours: vi.fn(), request: vi.fn(), decide: vi.fn(), ready: vi.fn(), changes: vi.fn(),
   note: vi.fn(), recover: vi.fn(),
   lists: {} as Record<string, unknown[]>, rows: {} as Record<string, unknown>, sharers: [] as Array<{ id: string }>, filters: [] as unknown[][],
@@ -18,7 +18,7 @@ vi.mock("@/lib/sms/reminder-quiet-hours", () => ({ withinSmsSendingHours: m.inHo
 vi.mock("@/lib/sms/shared-number-setup", () => ({ readSharedNumberRequest: m.request, decideSharedNumberRequest: m.decide }));
 vi.mock("@/lib/sms/texting-ready-notice", () => ({ notifyTextingReady: m.ready, notifyTextingNeedsChanges: m.changes }));
 vi.mock("@/lib/sms/inbound-recovery", () => ({ noteUncheckedInbound: m.note, recoverInboundTexts: m.recover }));
-vi.mock("@/lib/sms/kappa-carrier-review", () => ({ recordSimulatedReview: m.review }));
+vi.mock("@/lib/sms/kappa-carrier-review", () => ({ recordSimulatedReview: m.review, answerWaitingReviews: m.waiting }));
 vi.mock("@/lib/sms/consent-ledger-store", () => ({ readSmsPermissionFacts: m.facts }));
 vi.mock("@/lib/booking/public-consent-stamp", () => ({ stampPublicBookingConsent: m.stamp }));
 vi.mock("@/lib/sms/consent-request-token", () => ({ generateSmsConsentRequestToken: () => "token-1" }));
@@ -54,7 +54,7 @@ const SID = "SM" + "2".repeat(32);
 const LEDGER = "11111111-2222-4333-8444-555555555555";
 const receipt = (studioId = STUDIO.id) => sealDeliveryReceipt(studioId, { ledgerId: LEDGER, messageSid: SID, account: US_STUDIO_ACCOUNT }) ?? "";
 const everyAction: Array<[string, () => Promise<{ ok: boolean }>]> = [
-  ["review", () => simulator.answerSimulatedReviewAction("number", "Approved")],
+  ["review", () => simulator.submitSimulatedReviewAction("number", "complete")],
   ["consent", () => simulator.openSimulatedConsentAction("visit-1")],
   ["send", () => simulator.sendSimulatedTextAction({ appointmentId: "visit-1", kind: "confirmation", carrier: "accepts" })],
   ["delivery", () => simulator.simulateDeliveryAction(receipt(), "delivered")],

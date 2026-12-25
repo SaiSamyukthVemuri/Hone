@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
+import { after } from "next/server";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { limitTokenRoute } from "@/lib/rate-limit/public";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -36,6 +37,7 @@ import {
   type PickerContext,
 } from "@/lib/sms/sender-picker";
 import { pickerMessage, setupNeedsHone, SIMULATED_PASS_CODE, testCodeMessage, type PickerActionState, type SetupFieldErrors, type TestCodeRefusal, type TestCodeState } from "@/lib/sms/sender-picker-copy";
+import { sendTextingEmails } from "@/lib/email/send-texting-email";
 import { syncStudioCampaignBinding, tellHone } from "@/lib/sms/campaign-binding-sync";
 import { readOwnSenderReading } from "@/lib/sms/sender-approval-read";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
@@ -143,7 +145,19 @@ async function textingNow(out: { ok: boolean }, studioId: string): Promise<"shar
 // Constraint: the studio's own account is asked; null means that account is closed or disagrees with the sender.
 async function answerCheck(admin: ReturnType<typeof createAdminClient>, studioId: string): Promise<(() => Promise<boolean>) | null> {
   const reader = await studioStatusReader(admin, studioId);
-  return reader && (async () => (await syncStudioCampaignBinding({ admin, ...reader, studioId })).result === "recorded");
+  return reader && (async () => {
+    const recorded = (await syncStudioCampaignBinding({ admin, ...reader, studioId })).result === "recorded";
+    if (recorded) after(() => sendTextingEmails({ studioId, reminders: false }));
+    return recorded;
+  });
+}
+
+export async function stopTextingRemindersAction(): Promise<void> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return;
+  const { error } = await createAdminClient().rpc("stop_studio_texting_reminders", { p_studio: studio.id });
+  if (error) throw new Error("texting_reminders_not_stopped");
+  revalidatePath("/settings/integrations/text-messaging");
 }
 
 async function checkCampaignAfterSetup(studioId: string): Promise<void> {

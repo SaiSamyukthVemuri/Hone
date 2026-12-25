@@ -11,8 +11,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { m.adm
 import { requestSharedNumberAction } from "@/app/(app)/settings/integrations/text-messaging/shared-number-actions";
 import { SHARED_NUMBER_CONSENT_VERSION, SHARED_NUMBER_CONSENT_WORDING } from "@/lib/sms/shared-number-setup";
 
-const STUDIO = { id: "11111111-1111-4111-8111-111111111111", created_at: "2026-12-23T00:00:00Z" };
-const EXISTING = { ...STUDIO, created_at: "2026-12-22T23:59:59.999Z" };
+const STUDIO = { id: "11111111-1111-4111-8111-111111111111", created_at: "2026-12-22T23:59:59.999Z" };
+const NEW = { ...STUDIO, created_at: "2026-12-23T00:00:00Z" };
 
 const GOOD = { smsDisplayName: " Maple  Studio ", helpContact: "help@example.test", consentClientsOptIn: "yes", consentSharedNumber: "yes" };
 const send = (over: Record<string, string | null> = {}) => {
@@ -22,7 +22,7 @@ const send = (over: Record<string, string | null> = {}) => {
 };
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", "");
+  vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", STUDIO.id);
   vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", "true");
   m.current.mockResolvedValue({ practitioner: { role: "owner", user_id: "user-1" }, studio: STUDIO });
   m.limit.mockResolvedValue({ allowed: true });
@@ -36,11 +36,16 @@ describe("asking for Hone's shared number", () => {
     expect(await send()).toEqual({ ok: false, message: "Text setup isn't open for your studio yet. Nothing was sent." });
     expect(m.admin).not.toHaveBeenCalled();
   });
-  it("a studio from before that moment is refused before anything is read or written, unless Hone names it", async () => {
-    m.current.mockResolvedValue({ practitioner: { role: "owner", user_id: "user-1" }, studio: EXISTING });
+  it("a new studio is refused before anything is read or written, even when Hone names it: it gets its own number", async () => {
+    m.current.mockResolvedValue({ practitioner: { role: "owner", user_id: "user-1" }, studio: NEW });
     expect(await send()).toEqual({ ok: false, message: "Text setup isn't open for your studio yet. Nothing was sent." });
     expect(m.admin).not.toHaveBeenCalled();
-    vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", EXISTING.id);
+  });
+  it("an older studio is refused before anything is read or written, unless Hone names it", async () => {
+    vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", "");
+    expect(await send()).toEqual({ ok: false, message: "Text setup isn't open for your studio yet. Nothing was sent." });
+    expect(m.admin).not.toHaveBeenCalled();
+    vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", STUDIO.id);
     expect((await send()).ok).toBe(true);
   });
   it("sends the session's studio and owner with the exact wording, and tells Hone", async () => {

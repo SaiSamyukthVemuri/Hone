@@ -5,16 +5,16 @@ import type { SharedNumberState } from "@/lib/sms/shared-number-setup";
 
 const m = vi.hoisted(() => ({
   country: vi.fn(), smsCountry: vi.fn(), sender: vi.fn(), resolved: vi.fn(), pause: vi.fn(), listed: vi.fn(), own: vi.fn(), reading: vi.fn(),
-  recovery: vi.fn(), identity: vi.fn(), shared: vi.fn(), profile: vi.fn(), visits: vi.fn(), registration: vi.fn(),
+  recovery: vi.fn(), identity: vi.fn(), shared: vi.fn(), profile: vi.fn(), visits: vi.fn(), registration: vi.fn(), reminders: vi.fn(), createdAt: vi.fn(),
 }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({
     practitioner: { role: "owner", user_id: "owner", email: "private@owner.example", phone: "+16045550999" },
-    studio: { id: "studio", name: "Maple Studio", timezone: "America/Toronto", created_at: "2026-12-23T00:00:00Z", postcare_contact_email: "care@maple.example", owner_email: "private@owner.example", send_confirmation_sms: true },
+    studio: { id: "studio", name: "Maple Studio", timezone: "America/Toronto", created_at: m.createdAt(), postcare_contact_email: "care@maple.example", owner_email: "private@owner.example", send_confirmation_sms: true },
   }),
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: m.reminders }) }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: m.country }));
 vi.mock("@/lib/sms/sender-approval-read", () => ({ readOwnSenderReading: m.reading }));
 vi.mock("@/lib/sms/sender-setup-recovery", () => ({ readOwnSenderRecovery: m.recovery }));
@@ -53,6 +53,7 @@ const sharedApproved = () => {
 const AWAITING: SharedNumberState = { kind: "awaiting_approval", requestedAt: "2026-12-21T20:00:00Z" };
 const SHARED_STATES: SharedNumberState[] = [{ kind: "not_requested" }, AWAITING, { kind: "declined", reason: null }, { kind: "approved" }, { kind: "unreadable" }];
 const onlySharedOpen = () => {
+  m.createdAt.mockReturnValue("2026-12-01T00:00:00Z");
   vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", "true");
   vi.stubEnv("TWILIO_HONE_NOTIFICATION_EMAIL", "");
 };
@@ -74,6 +75,8 @@ beforeEach(() => {
   m.own.mockReturnValue(true);
   m.reading.mockResolvedValue({ approval: "pending", texting: "none", reason: null });
   m.recovery.mockResolvedValue(null);
+  m.createdAt.mockReturnValue("2026-12-23T00:00:00Z");
+  m.reminders.mockResolvedValue({ data: "none", error: null });
   m.identity.mockResolvedValue(null);
   m.shared.mockResolvedValue({ kind: "not_requested" } satisfies SharedNumberState);
   m.profile.mockResolvedValue(null);
@@ -126,7 +129,7 @@ describe("the texting setup page", () => {
   ])("says calmly that setup isn't open, with no button, when %s", async (_name, arrange) => {
     arrange();
     const html = await render();
-    expect(m.own).toHaveBeenCalledWith({ studioId: "studio", studioCreatedAt: "2026-12-23T00:00:00Z" });
+    expect(m.own).toHaveBeenCalledWith({ studioId: "studio", studioCreatedAt: m.createdAt() });
     expect(view(html)).toBe("closed");
     expect(html).toContain("Text setup isn't open for your studio yet. Email reminders still go out.");
     expect(html).not.toMatch(/<button|<input|shared number/i);
@@ -148,6 +151,17 @@ describe("the texting setup page", () => {
     expect(html).toContain('data-testid="shared-number-setup"');
     expect(html).toMatch(/name="consentSharedNumber"[\s\S]*>Continue</);
     expect(html).not.toMatch(/dedicated|testDestination/i);
+  });
+  it.each([["on", true], ["stopped", false], ["none", false]] as const)("the reminder emails can be stopped while the owner's part is open and they are %s: %s", async (state, shown) => {
+    m.own.mockReturnValue(true);
+    m.reminders.mockResolvedValue({ data: state, error: null });
+    expect((await render()).includes('data-testid="texting-reminder-emails"')).toBe(shown);
+  });
+  it("a request under review shows no reminder to stop", async () => {
+    m.own.mockReturnValue(true);
+    m.reminders.mockResolvedValue({ data: "on", error: null });
+    ownNumber("awaiting_verification", "pending", "+18335550102");
+    expect(await render()).not.toContain('data-testid="texting-reminder-emails"');
   });
   it("the details are prefilled from the studio only", async () => {
     m.own.mockReturnValue(true);

@@ -489,6 +489,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     startCustomerProfileAction: "owner(self)+admin",
     refreshCustomerProfileAction: "owner(self)+admin",
     checkCarrierAnswerAction: "owner(self)+admin",
+    stopTextingRemindersAction: "owner(self)+admin",
   },
   "app/(app)/settings/integrations/text-messaging/shared-number-actions.ts": {
     requestSharedNumberAction: "owner(self)+admin",
@@ -501,7 +502,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     sendTestNotificationAction: "owner(self)",
   },
   "app/(app)/settings/integrations/text-messaging/simulator-actions.ts": {
-    answerSimulatedReviewAction: "owner?(simulatorOwner)",
+    submitSimulatedReviewAction: "owner?(simulatorOwner)",
+    checkSimulatedAnswerAction: "owner?(simulatorOwner)",
     openSimulatedConsentAction: "owner?(simulatorOwner)",
     sendSimulatedTextAction: "owner?(simulatorOwner)",
     simulateDeliveryAction: "owner?(simulatorOwner)",
@@ -801,6 +803,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     GET: "not_staff(cron)+admin",
   },
   "app/api/cron/sms-test-verification-purge/route.ts": {
+    GET: "not_staff(cron)+admin",
+  },
+  "app/api/cron/texting-setup/route.ts": {
     GET: "not_staff(cron)+admin",
   },
   "app/api/cron/stuck-fee-sweep/route.ts": {
@@ -1309,6 +1314,11 @@ export const RPC_NAMES: readonly string[] = [
   "consume_studio_sms_test_verification",
   "purge_expired_studio_sms_test_verifications",
   "studio_sms_campaign_sweep_batch",
+  "studio_sms_waiting_sweep_batch",
+  "claim_studio_texting_email",
+  "finish_studio_texting_email",
+  "stop_studio_texting_reminders",
+  "studio_texting_reminders_state",
   "resolve_new_client_waitlist_invitation",
   "resolve_waitlist_invitation_followup",
   "resolve_waitlist_invitation_recipient_identity",
@@ -1793,6 +1803,11 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   consume_studio_sms_test_verification: "--sD",
   purge_expired_studio_sms_test_verifications: "--sD",
   studio_sms_campaign_sweep_batch: "--sD",
+  studio_sms_waiting_sweep_batch: "--sD",
+  claim_studio_texting_email: "--sD",
+  finish_studio_texting_email: "--sD",
+  stop_studio_texting_reminders: "--sD",
+  studio_texting_reminders_state: "--sD",
   resolve_new_client_waitlist_invitation: "--sD",
   resolve_waitlist_invitation_followup: "--sD",
   resolve_waitlist_invitation_recipient_identity: "--sD",

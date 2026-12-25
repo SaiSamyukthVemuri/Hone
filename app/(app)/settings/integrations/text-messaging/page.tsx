@@ -21,6 +21,7 @@ import { readTextingFacts } from "@/lib/sms/texting-overview-read";
 import { studioStatusReader } from "@/lib/sms/studio-twilio";
 import { pathForNumber, textingSetupView, type Refusal } from "@/lib/sms/texting-setup-view";
 import { CheckForAnswer } from "./CheckForAnswer";
+import { ReminderEmails } from "./ReminderEmails";
 import { NotApprovedYet, RequestSubmitted } from "./SetupNotices";
 import { KappaRealForm } from "./KappaRealForm";
 import { SetupFlow } from "./SetupFlow";
@@ -53,10 +54,11 @@ export default async function TextMessagingSetupPage() {
   const session = await createClient();
   const smsRead = await readOwnStudioSmsSender(session, studio.id);
   const admin = createAdminClient();
-  const [facts, recovery, identity] = await Promise.all([
+  const [facts, recovery, identity, reminders] = await Promise.all([
     readTextingFacts({ session, admin, studio }),
     pickerProviderKind(process.env) && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
     readStudioSmsIdentity(admin, studio.id),
+    admin.rpc("studio_texting_reminders_state", { p_studio: studio.id }),
   ]);
   const setupStudio = { studioId: studio.id, studioCreatedAt: studio.created_at };
   const country = facts.country === "US" ? "US" : "CA";
@@ -155,6 +157,7 @@ export default async function TextMessagingSetupPage() {
     <section className="flex flex-col gap-10" data-setup-view={view.kind}>
       <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE} />
       <div className="flex flex-col gap-5">{content()}</div>
+      {reminders.data === "on" && ownNumberOpen && (view.kind === "setup" || (view.kind === "changes_needed" && view.path !== "shared" && view.refusal.correction.kind !== "with_hone")) ? <ReminderEmails /> : null}
       {askTwilioAgain ? <CheckForAnswer /> : null}
       {showsRealForm ? <KappaRealForm state={realForm.kind === "ready" ? { kind: "ready" } : realForm} /> : null}
     </section>

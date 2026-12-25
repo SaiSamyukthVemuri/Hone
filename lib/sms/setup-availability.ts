@@ -1,6 +1,7 @@
 import "server-only";
 import { businessFormConfigured } from "./customer-profile";
 import { pickerProviderKind, pickerWebhookUrls } from "./sender-picker";
+import { TEXTS_WAIT_FROM } from "./new-studio-texts";
 import { studioMaySetUpTexts, type SetupStudio } from "./studio-allowlist";
 import { tollFreeFormConfigured } from "./toll-free-verification";
 import { SYNTHETIC_FORM_ENV } from "./twilio-account";
@@ -12,11 +13,16 @@ export function verificationEnv(kind: "live" | "fake" | null): Readonly<Record<s
 
 // Constraint: the same checks the setup actions refuse on, so no offered number choice can dead-end.
 export function ownNumberSetupOpen(studio: SetupStudio): boolean {
-  return pickerWebhookUrls(process.env) !== null && studioMaySetUpTexts(studio) && tollFreeFormOpen();
+  return ownNumberServiceOpen() && studioMaySetUpTexts(studio);
 }
 
-// Constraint: closed to further studios until Twilio says in writing that studios may share a number.
-export const sharedNumberRequestsOpen = (studio: SetupStudio): boolean => process.env.HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED === "true" && studioMaySetUpTexts(studio);
+export function ownNumberServiceOpen(): boolean {
+  return pickerWebhookUrls(process.env) !== null && tollFreeFormOpen();
+}
+
+// Constraint: a new studio gets its own number, never a request that a person at Hone must answer.
+export const sharedNumberRequestsOpen = (studio: SetupStudio): boolean =>
+  process.env.HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED === "true" && Date.parse(studio.studioCreatedAt) < TEXTS_WAIT_FROM && studioMaySetUpTexts(studio);
 
 export function tollFreeFormOpen(): boolean {
   const kind = pickerProviderKind(process.env);

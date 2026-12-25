@@ -18,7 +18,7 @@ export function TextingView({ list, notice, sample, records }: { list: Waiting; 
       {notice ? <div data-testid="texting-request-notice"><Notice tone={notice.ok ? "info" : "danger"} title={notice.text} /></div> : null}
       <section aria-label="Requests to answer" className="mt-6">
         <SectionHead title={list.kind === "ok" ? `Requests to answer (${list.requests.length})` : "Requests to answer"} />
-        <p className="pt-2 text-sm text-fg-muted">Canadian studios waiting to use Hone&apos;s shared number.</p>
+        <p className="pt-2 text-sm text-fg-muted">Requests to use Hone&apos;s shared number, from before studios got their own. New studios set up their own number and need no approval here.</p>
         {list.kind === "not_available" ? <p className="py-4 text-sm">Not available yet (migration pending).</p> : null}
         {list.kind === "failed" ? <Notice tone="danger" title="The requests couldn't be read. Reload to try again." /> : null}
         {list.kind === "ok" ? (

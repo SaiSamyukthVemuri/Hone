@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 428,
+    "count": 429,
     "last": "0666_platform_fee_self_service.sql",
-    "sha256": "5743e7d092d78bc7fb825cf5928b25bb6a4dacd30793a8f5a4229db35b75da4e"
+    "sha256": "e77f65bb4f65047344c7f2996a6ac5ecfb44bfaddd46de5e9108d4d2eb45e7f6"
   },
   "public": {
     "tables": [
@@ -232,6 +232,7 @@
       "studio_taxes",
       "studio_texting_costs",
       "studio_texting_days",
+      "studio_texting_emails",
       "studio_timed_blocks",
       "studio_tracking_providers",
       "studio_twilio_accounts",
@@ -239,6 +240,7 @@
       "studio_waitlist_admission_rounds",
       "studio_welcome_emails",
       "studios",
+      "texting_email_start",
       "texting_limit_settings",
       "treatment_area_create_claims",
       "treatment_goals",
@@ -409,6 +411,7 @@
       "claim_studio_message",
       "claim_studio_signup_alert",
       "claim_studio_sms_provisioning",
+      "claim_studio_texting_email",
       "claim_studio_welcome_email",
       "claim_twilio_inbound_check",
       "claim_waitlist_batch_items",
@@ -592,6 +595,7 @@
       "finish_hone_subscription_notice",
       "finish_payment_refund",
       "finish_studio_message",
+      "finish_studio_texting_email",
       "finish_studio_welcome_email",
       "finish_twilio_inbound_check",
       "first_visit_card_scope",
@@ -1174,6 +1178,7 @@
       "start_session",
       "start_studio_sms_test_verification",
       "stop_my_support_access",
+      "stop_studio_texting_reminders",
       "stop_support_access",
       "stop_waitlist_batch",
       "stripe_account_provisioning_payment_country",
@@ -1213,10 +1218,13 @@
       "studio_sms_shared_fallback_refused",
       "studio_sms_shared_number_requests_guard",
       "studio_sms_shared_number_state",
+      "studio_sms_waiting_sweep_batch",
       "studio_tax_active",
       "studio_tax_current",
       "studio_tax_settings_guard",
       "studio_taxes_guard",
+      "studio_texting_emails_due",
+      "studio_texting_reminders_state",
       "studio_took_card_payment",
       "studio_twilio_account",
       "studios_admission_mode_guard",

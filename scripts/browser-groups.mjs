@@ -179,6 +179,7 @@ export const BROWSER_GROUPS = {
       "studio-country-currency.spec.ts",
       "tax-setup-guided.spec.ts",
       "us-toll-free-signup.spec.ts",
+      "kappa-texting-setup.spec.ts",
       "canadian-texting-request.spec.ts",
       "commissions.spec.ts",
       "disabled-button-feedback.spec.ts",
