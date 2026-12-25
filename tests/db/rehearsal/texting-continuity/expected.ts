@@ -71,7 +71,8 @@ export const EXPECTED_ALERTS: Record<Stage, Record<string, number>> = {
   "3-new": {},
   "4-rolled-back": { sms_delivery_failed: REFUSED_US_TEXTS },
   "5-forward-again": {},
-  "6-failures": { sms_active_studio_not_allowlisted: 1, sms_studio_allowlist_unset: 1 },
+  // One sms_send_failed for each confirmation whose permission, sender or country could not be read (stage.rehearsal.ts, recovers).
+  "6-failures": { sms_active_studio_not_allowlisted: 1, sms_studio_allowlist_unset: 1, sms_send_failed: 3 },
   "7-us-account-present": {},
   "8-us-account-on": {},
   "9-us-account-failing": { sms_send_failed: 1 },

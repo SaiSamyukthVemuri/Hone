@@ -436,7 +436,8 @@ async function failures() {
   expect(found.build_check).toEqual({ listed: 0, missing: 1, empty: 1, malformed: 1, number_not_literal: 1 });
 
   // Each fault stops the text without spending it, and the next run sends it once.
-  const recovers = async (name: string, broken: () => void, mended: () => void) => {
+  // A confirmation has no later run, so a failed read there raises one alert with its reason; the reminder is sent later and raises none.
+  const recovers = async (name: string, broken: () => void, mended: () => void, confirmationAlert: string | null = null) => {
     const reminder = await book(w, person("agreed").id, "24h");
     const booking = await book(w, person("agreed").id, "confirmation");
     broken();
@@ -445,10 +446,12 @@ async function failures() {
     mended();
     const after = await runReminders();
     const attempts = (await adminQuery("select sms_reminder_24h_send_attempts as n from public.appointments where id = $1", [reminder.id])).rows[0]!.n;
-    const out = { texts_during: during.texts.length, reminder_email_during: during.emails.includes(person("agreed").email!), reminder_after: tally("24h", after.texts), confirmation_after: tally("confirmation", after.texts), attempts };
+    const told = await adminQuery("select appointment_id, safe_details->>'reason' as reason from public.ops_alerts where event = 'sms_send_failed' and appointment_id = any($1::uuid[])", [[reminder.id, booking.id]]);
+    const alerts = told.rows.map((r) => [r.appointment_id === booking.id ? "confirmation" : "reminder", r.reason]);
+    const out = { alerts, texts_during: during.texts.length, reminder_email_during: during.emails.includes(person("agreed").email!), reminder_after: tally("24h", after.texts), confirmation_after: tally("confirmation", after.texts), attempts };
     (found.recovers ??= {} as Record<string, unknown>);
     (found.recovers as Record<string, unknown>)[name] = out;
-    expect(out, name).toEqual({ texts_during: 0, reminder_email_during: true, reminder_after: { agreed: 1 }, confirmation_after: {}, attempts: 1 });
+    expect(out, name).toEqual({ alerts: confirmationAlert ? [["confirmation", confirmationAlert]] : [], texts_during: 0, reminder_email_during: true, reminder_after: { agreed: 1 }, confirmation_after: {}, attempts: 1 });
   };
   const listed = w.studio.studioId;
   // As production runs it: these two alerts are raised there only.
@@ -460,9 +463,9 @@ async function failures() {
   };
   await recovers("allowlist_missing_at_run_time", allowlist(undefined), allowlist(listed));
   await recovers("allowlist_names_another_studio", allowlist(w.other.studioId), allowlist(listed));
-  await recovers("permission_read_fails", () => provider.failDatabase.add("sms_send_permission_facts"), () => provider.failDatabase.clear());
-  await recovers("sender_read_fails", () => provider.failDatabase.add("resolve_approved_studio_sms_sender"), () => provider.failDatabase.clear());
-  await recovers("country_read_fails", () => provider.failDatabase.add("studio_payment_jurisdictions"), () => provider.failDatabase.clear());
+  await recovers("permission_read_fails", () => provider.failDatabase.add("sms_send_permission_facts"), () => provider.failDatabase.clear(), "permission_read_failed");
+  await recovers("sender_read_fails", () => provider.failDatabase.add("resolve_approved_studio_sms_sender"), () => provider.failDatabase.clear(), "sender_read_failed");
+  await recovers("country_read_fails", () => provider.failDatabase.add("studio_payment_jurisdictions"), () => provider.failDatabase.clear(), "sender_read_failed");
 
   // Twilio refuses one person's text; everyone else's goes.
   const refused = person("agreed_then_changed_phone").phone;
