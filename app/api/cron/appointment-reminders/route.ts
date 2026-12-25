@@ -540,6 +540,8 @@ async function stampPendingHandovers(admin: ReturnType<typeof createAdminClient>
       .from("appointments")
       .select(REMINDER_FALLBACK_SELECT)
       .eq("status", "confirmed")
+      // Constraint: rows of a closed studio stay due, so they must not fill the pages of the open studios.
+      .is("studio.hone_closed_at", null)
       .eq(`studio.reminder_${kind}_email_fallback`, true)
       .is("client.archived_at", null)
       .is(`reminder_${kind}_sent_at`, null)
@@ -608,6 +610,7 @@ async function sendFallbackEmails(
         .from("appointments")
         .select(REMINDER_FALLBACK_SELECT)
         .eq("status", "confirmed")
+        .is("studio.hone_closed_at", null)
         .eq(`studio.reminder_${kind}_email_fallback`, true)
         .is("client.archived_at", null)
         .not(FALLBACK_DUE_COLUMN[kind], "is", null)

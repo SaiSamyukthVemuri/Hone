@@ -28,7 +28,7 @@ const h = vi.hoisted(() => {
     archiveAfterDiscovery: false,
     archiveAfterClaim: false,
     discovered: false,
-    crowd: [] as Array<{ id: string; starts_at: string; archived: boolean; fallbackOnly?: boolean }>,
+    crowd: [] as Array<{ id: string; starts_at: string; archived: boolean; fallbackOnly?: boolean; closed?: boolean }>,
     queries: 0,
     emailSent: new Set<string>(),
     smsSentAt: new Set<string>(),
@@ -115,10 +115,11 @@ const h = vi.hoisted(() => {
         const bound = Date.parse(v);
         return op === "gte" ? at >= bound : op === "lte" ? at <= bound : op === "gt" ? at > bound : op === "lt" ? at < bound : true;
       });
-    const rowFor = (r: { id: string; starts_at: string; archived: boolean; real: boolean }, cl: Record<string, unknown> | undefined) => ({
+    const rowFor = (r: { id: string; starts_at: string; archived: boolean; real: boolean; closed?: boolean }, cl: Record<string, unknown> | undefined) => ({
       ...APPT,
       id: r.id,
       starts_at: r.starts_at,
+      ...(r.closed ? { studio: { ...APPT.studio, hone_closed_at: "2026-10-01T10:00:00Z" } } : {}),
       sms_reminder_24h_fallback_due_at: state.due24,
       sms_reminder_24h_fallback_starts_at: r.real ? state.due24For : state.due24 ? r.starts_at : null,
       sms_reminder_24h_sent_at: state.smsSentAt.has(r.id) ? "2026-10-08T17:00:00.000Z" : null,
@@ -137,7 +138,8 @@ const h = vi.hoisted(() => {
       if (!wants) return { data: [], error: null };
       state.queries += 1;
       const filtersArchived = filters.some(([op, c, v]) => op === "is" && c === "client.archived_at" && v === null);
-      const rows: Array<{ id: string; starts_at: string; archived: boolean; real: boolean }> = [];
+      const rows: Array<{ id: string; starts_at: string; archived: boolean; real: boolean; closed?: boolean }> = [];
+      const filtersClosed = filters.some(([op, c, v]) => op === "is" && c === "studio.hone_closed_at" && v === null);
       const fallbackRead = filters.some(([op, c]) => op === "not" && c === "sms_reminder_24h_fallback_due_at");
       const handoverRead = filters.some(([op, c]) => op === "eq" && c === "sms_reminder_24h_send_attempts");
       if (fallbackRead && state.failOn === "throw") throw new Error("connection reset");
@@ -153,7 +155,7 @@ const h = vi.hoisted(() => {
       if (fallbackRead && (!state.due24 || state.emailSent.has(APPT.id))) return { data: [], error: null };
       const already = wants === "email24" ? state.emailSent.has(APPT.id) : state.smsSentAt.has(APPT.id);
       if (!already) rows.push({ id: APPT.id, starts_at: APPT.starts_at, archived: !!state.client.archived_at, real: true });
-      let out = rows.filter((r) => !(filtersArchived && r.archived) && (!r.real || realRowPasses()));
+      let out = rows.filter((r) => !(filtersArchived && r.archived) && !(filtersClosed && r.closed) && (!r.real || realRowPasses()));
       out.sort((x, y) => (x.starts_at === y.starts_at ? x.id.localeCompare(y.id) : x.starts_at.localeCompare(y.starts_at)));
       const m = /starts_at\.gt\.\"([^\"]+)\",and\(starts_at\.eq\.\"[^\"]+\",id\.gt\.\"([^\"]+)\"\)/.exec(orClause);
       if (m) out = out.filter((r) => r.starts_at > m[1]! || (r.starts_at === m[1] && r.id > m[2]!));
@@ -923,6 +925,45 @@ describe("a number that refuses texts for good", () => {
     await run();
     expect(h.state.emailSends).toEqual([]);
     expect(h.state.confirmations).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("while Hone has closed the studio the confirmation waits unclaimed, and it goes out once after the studio reopens", async () => {
+    confirmations();
+    const studio = h.APPT.studio as { hone_closed_at?: string | null };
+    studio.hone_closed_at = "2026-10-01T10:00:00Z";
+    try {
+      await run();
+      expect(h.state.confirmations).toEqual([]);
+      expect(h.state.emailResults).toEqual([]);
+      expect(h.state.heartbeats).toBe(1);
+    } finally {
+      studio.hone_closed_at = null;
+    }
+    await run();
+    await run();
+    expect(h.state.confirmations).toHaveLength(1);
+  });
+  it("the due emails of a closed studio, more than all pages hold, do not stop an open studio's email", async () => {
+    h.state.client.phone = NO_COUNTRY_CODE;
+    h.state.crowd = Array.from({ length: 201 }, (_, i) => ({ id: "00000000-0000-4000-9000-" + String(i).padStart(12, "0"), starts_at: "2026-10-08T19:00:00.000Z", archived: false, fallbackOnly: true, closed: true }));
+    await run();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+  it("while Hone has closed the studio a reminder due by email waits, and it goes out once after the studio reopens", async () => {
+    h.state.smsSentAt.add(h.APPT.id);
+    h.state.due24 = "2026-10-08T17:00:00.000Z";
+    h.state.due24For = h.START;
+    const studio = h.APPT.studio as { hone_closed_at?: string | null };
+    studio.hone_closed_at = "2026-10-01T10:00:00Z";
+    try {
+      await run();
+      expect(h.state.emailSends).toEqual([]);
+    } finally {
+      studio.hone_closed_at = null;
+    }
+    await run();
+    await run();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
   it("a read that fails is reported and never marks the run healthy", async () => {

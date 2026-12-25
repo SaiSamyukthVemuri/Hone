@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 420,
+    "count": 421,
     "last": "0652_billing_emails_at_once.sql",
-    "sha256": "f426bcdc60944b5b396cb00e22f0300041b644344339a69a5cbfcfc724b7cbd3"
+    "sha256": "67a5e62e14ee9d31b815f4466ae0d1bb88e57338a39cdcabfada3d0e8460194e"
   },
   "public": {
     "tables": [

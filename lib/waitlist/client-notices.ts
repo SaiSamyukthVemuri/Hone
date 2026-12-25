@@ -1,5 +1,6 @@
 import "server-only";
 
+import { studioClosedByHone } from "@/lib/booking/client-self-service-policy";
 import { isMissingColumnError } from "@/lib/db/missing-column";
 import { emailWaitlistReference } from "@/lib/email/waitlist-reference";
 import { studioClientContactEmail, studioEmailIdentity, type StudioEmailIdentity } from "@/lib/email/studio-identity";
@@ -28,6 +29,7 @@ export function waitlistClientEmailsActivated(env: NodeJS.ProcessEnv = process.e
 export type WaitlistNoticeOutcome =
   | "disabled"
   | "studio_switch_off"
+  | "studio_closed"
   | "read_failed"
   | "stale"
   | "not_due"
@@ -73,7 +75,7 @@ export type WaitlistNoticeDeps = {
 };
 
 type SwitchKey = "send_waitlist_invitation_reminder_email" | "send_waitlist_withdrawn_email";
-const STUDIO_COLUMNS = "id, name, timezone, owner_email, postcare_contact_email";
+const STUDIO_COLUMNS = "id, name, timezone, owner_email, postcare_contact_email, hone_closed_at";
 
 class ReadFailed extends Error {}
 
@@ -157,6 +159,7 @@ export async function sendWaitlistInvitationReminder(
   try {
     const studio = await readStudioWithSwitch(admin, studioId, "send_waitlist_invitation_reminder_email");
     if (studio === "off") return "studio_switch_off";
+    if (studioClosedByHone(studio)) return "studio_closed";
     const inv = await readInvitation(admin, studioId, invitationId);
     if (!inv) return "read_failed";
     if (inv.redeemed_at) return "booked";
@@ -203,6 +206,7 @@ export async function sendWaitlistWithdrawnNotice(
   try {
     const studio = await readStudioWithSwitch(admin, studioId, "send_waitlist_withdrawn_email");
     if (studio === "off") return "studio_switch_off";
+    if (studioClosedByHone(studio)) return "studio_closed";
     const entry = await firstRow(admin.rpc("read_waitlist_entry_for_client_email", { p_studio_id: studioId, p_entry_id: entryId }));
     if (!entry) return "read_failed";
     const expected = action === "release" ? "released" : "removed";

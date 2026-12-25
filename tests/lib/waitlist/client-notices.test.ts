@@ -353,6 +353,15 @@ describe("invitation reminder", () => {
     expect(sent).toEqual([]);
   });
 
+  it("while Hone has closed the studio nobody is reminded or told, nothing is claimed, and the reminder goes out after it reopens", async () => {
+    tables.studios[0].hone_closed_at = iso(-H);
+    expect(await remind()).toBe("studio_closed");
+    expect(await sendWaitlistWithdrawnNoticeSafely({ studioId: STUDIO, entryId: ENTRY, action: "release" }, deps())).toBe("studio_closed");
+    expect([rpcLog, sent, alerts]).toEqual([[], [], []]);
+    tables.studios[0].hone_closed_at = null;
+    expect(await remind()).toBe("sent");
+  });
+
   it("a refused read sends nothing and claims nothing", async () => {
     readError = { code: "42501", message: "permission denied" };
     expect(await remind()).toBe("read_failed");
