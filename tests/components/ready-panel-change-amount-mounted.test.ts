@@ -82,7 +82,7 @@ async function render(attempts: unknown[], eligible: boolean, extra: Record<stri
 }
 
 const buttons = () => [...host.querySelectorAll("button")];
-const ARMING_WAIT_MS = 650;
+const ARMING_WAIT_MS = 750;
 const waitForArming = () => act(async () => { await new Promise((r) => setTimeout(r, ARMING_WAIT_MS)); });
 const byText = (re: RegExp) => buttons().find((b) => re.test(b.textContent ?? ""));
 
