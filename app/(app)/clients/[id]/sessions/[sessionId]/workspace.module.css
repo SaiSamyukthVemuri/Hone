@@ -658,6 +658,12 @@
   [data-charting-view="new"] .page .context button { margin-block: -.75rem; }
   [data-charting-view="new"] .page :is(.header > a, .context a, .warnings a, .consult a, [data-probe-lot] a) { padding-block: .9375rem; }
   [data-charting-view="new"] .page .header > a { margin-block: -.9375rem; }
+  /* The current view: every control, not only the shared chips. */
+  [data-charting-view="current"] .page :is(button, summary, select, input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"])) { min-height: 2.75rem; }
+  [data-charting-view="current"] .page button { min-width: 2.75rem; }
+  [data-charting-view="current"] .header :is(.started, p) button { margin-block: -.875rem; }
+  [data-charting-view="current"] .page [data-probe-lot] a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  [data-charting-view="current"] .page .header > a { align-self: flex-start; padding-block: .9375rem; margin-block: -.9375rem; }
 }
 @media (min-width: 768px) {
   [data-charting-view="new"] .page [data-new-editor="open"] { display: flex; flex-direction: column; min-width: 0; }

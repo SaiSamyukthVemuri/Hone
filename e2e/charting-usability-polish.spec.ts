@@ -114,34 +114,36 @@ async function tooSmall(page: Page, state: string): Promise<string[]> {
   }, state);
 }
 
-for (const size of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
-  test(`every control of the new chart is 44 px tall for a finger at ${size.width}px`, async ({ page }) => {
-    await page.setViewportSize(size);
-    const seed = await seedE2eStudio();
-    const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
-    await loginAsOwner(page, seed);
-    await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
-    // Constraint: a full-page picture turns the page's finger back into a mouse, so only the last one may be full.
-    const shot = (name: string, fullPage = false) => page.screenshot({ path: test.info().outputPath(`new-${size.width}-${name}.png`), fullPage });
-    const small: string[] = [];
+for (const view of ["new", "current"] as const) {
+  for (const size of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+    test(`every control of the ${view} chart is 44 px tall for a finger at ${size.width}px`, async ({ page }) => {
+      await page.setViewportSize(size);
+      const seed = await seedE2eStudio(undefined, view === "current" ? { chartingView: "current" } : {});
+      const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
+      await loginAsOwner(page, seed);
+      await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
+      // Constraint: a full-page picture turns the page's finger back into a mouse, so only the last one may be full.
+      const shot = (name: string, fullPage = false) => page.screenshot({ path: test.info().outputPath(`${view}-${size.width}-${name}.png`), fullPage });
+      const small: string[] = [];
 
-    const cta = page.getByTestId("add-settings-block-cta");
-    const chin = page.getByRole("button", { name: "Chin", exact: true });
-    await expect(cta.or(chin).first()).toBeVisible({ timeout: T });
-    if (await cta.isVisible()) await cta.click();
-    await chin.click();
-    await page.getByTestId("obs-chip-Coarse hair").click();
-    await page.getByRole("button", { name: "Sterex", exact: true }).click();
-    small.push(...await tooSmall(page, "form open, probe brand chosen"));
-    await expectNoHorizontalOverflow(page);
-    await shot("1-form");
+      const cta = page.getByTestId("add-settings-block-cta");
+      const chin = page.getByRole("button", { name: "Chin", exact: true });
+      await expect(cta.or(chin).first()).toBeVisible({ timeout: T });
+      if (await cta.isVisible()) await cta.click();
+      await chin.click();
+      await page.getByTestId("obs-chip-Coarse hair").click();
+      await page.getByRole("button", { name: "Sterex", exact: true }).click();
+      small.push(...await tooSmall(page, "form open, probe brand chosen"));
+      await expectNoHorizontalOverflow(page);
+      await shot("1-form");
 
-    await page.getByTestId("save-treatment-area").click();
-    await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(1);
-    await expect(page.getByTestId(/^edit-area-/).first()).toBeVisible({ timeout: T });
-    small.push(...await tooSmall(page, "area saved"));
-    await expectNoHorizontalOverflow(page);
-    await shot("2-saved", true);
-    expect(small).toEqual([]);
-  });
+      await page.getByTestId("save-treatment-area").click();
+      await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(1);
+      await expect(page.getByTestId(/^edit-area-/).first()).toBeVisible({ timeout: T });
+      small.push(...await tooSmall(page, "area saved"));
+      await expectNoHorizontalOverflow(page);
+      await shot("2-saved", true);
+      expect(small).toEqual([]);
+    });
+  }
 }
