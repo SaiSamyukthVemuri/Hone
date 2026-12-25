@@ -4,7 +4,7 @@ import { inDays, NOW, record, subscription } from "./fixtures";
 
 const quiet: AttentionInput = {
   studios: [record()], held: [], invitationMail: new Map(), unsentEndings: [], stuckPayments: 0,
-  scheduler: { status: "healthy", lastSuccessAt: inDays(0) }, demoRequests: 0, failedLeadAlerts: 0, leadEmailsOff: false, textingRequests: 0,
+  scheduler: { status: "healthy", lastSuccessAt: inDays(0) }, demoRequests: 0, failedLeadAlerts: 0, leadEmailsOff: false,
 };
 const list = (over: Partial<AttentionInput>) => attentionList({ ...quiet, ...over }, NOW);
 const told = (over: Partial<AttentionInput>) => list(over).map((a) => [a.tone, a.title, ...a.facts.map((f) => f.text)]);
@@ -63,7 +63,6 @@ describe("attentionList", () => {
     expect(list({ leadEmailsOff: true })).toMatchObject([{ tone: "warning", title: "Emails about new leads are not being sent", href: "/admin/leads#lead-alerts" }]);
   });
 
-  it("studios that wait for texting", () => expect(told({ textingRequests: 2 })).toEqual([["info", "2 studios wait for texting"]]));
 
   it("reminders: late is a warning, stopped is urgent", () => {
     expect(told({ scheduler: { status: "degraded", lastSuccessAt: inDays(0) } })).toEqual([["warning", "Reminders go out late", "Last run"]]);

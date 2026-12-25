@@ -10,6 +10,7 @@ import { campaignStatusForSender } from "./sender-status";
 import { senderAccountFor } from "./sender-account";
 
 export type SimulatedReview = "Pending" | "Needs changes" | "Approved";
+export type SimulatedSubmission = "complete" | "missing_detail";
 export type SimulatedReviewForm = "number" | "business_profile";
 export type SimulatedRegistration = "Draft" | SimulatedReview;
 
@@ -31,15 +32,18 @@ export async function readSimulatedRegistration(admin: SupabaseClient, studioId:
   return RECORDED[campaignStatusForSender(state.data, phone) ?? ""] ?? "Draft";
 }
 
-function simulatedCarrier(review: SimulatedReview): CampaignStatusReader {
+// Constraint: the made-up reference carries which answer the request will get, so nothing else has to be stored.
+const referenceFor = (submission: SimulatedSubmission, phone: string) =>
+  `HH${crypto.createHash("sha256").update(`${submission === "complete" ? "verification" : "missing"}:${phone}`).digest("hex").slice(0, 32)}`;
+
+function simulatedCarrier(review: SimulatedReview, submission: SimulatedSubmission): CampaignStatusReader {
   return {
     async readCampaignStatus({ messagingServiceSid }) {
       return { ok: true, campaign: { campaignSid: `QE${messagingServiceSid.slice(2)}`, status: CAMPAIGN_ANSWER[review] } };
     },
     async readTollfreeVerification({ phoneNumber }) {
-      const reference = crypto.createHash("sha256").update(`verification:${phoneNumber}`).digest("hex").slice(0, 32);
       const { status, editAllowed, errorCodes } = TOLL_FREE_ANSWER[review];
-      return { ok: true, verification: { verificationSid: `HH${reference}`, status, editAllowed, editExpiration: null, errorCodes: [...errorCodes], numberOwned: true } };
+      return { ok: true, verification: { verificationSid: referenceFor(submission, phoneNumber), status, editAllowed, editExpiration: null, errorCodes: [...errorCodes], numberOwned: true } };
     },
   };
 }
@@ -51,17 +55,38 @@ export async function recordSimulatedReview(input: {
   senderPhone: string | null;
   form: SimulatedReviewForm;
   review: SimulatedReview;
+  submission?: SimulatedSubmission;
 }): Promise<boolean> {
   const { admin, studioId, form, review } = input;
   if (!onSyntheticKappa() || !isSyntheticSender(input.senderPhone)) return false;
   if (form === "number") {
     const owned = await senderAccountFor(admin, { studioId });
     if (!owned.ok) return false;
-    return (await syncStudioCampaignBinding({ admin, provider: simulatedCarrier(review), account: owned.account, studioId })).result === "recorded";
+    return (await syncStudioCampaignBinding({ admin, provider: simulatedCarrier(review, input.submission ?? "complete"), account: owned.account, studioId })).result === "recorded";
   }
   const store = createCustomerProfileStore(admin);
   const profile = await store.read(studioId);
   if (!profile || profile === "error") return false;
   const provider = new FakeSmsProvisioningProvider({ customerProfileStatuses: { [profile.customerProfileSid]: PROFILE_ANSWER[review] } });
   return (await refreshCustomerProfile({ actor: { role: "owner", studioId }, store, provider })).ok;
+}
+
+export const SIMULATED_REVIEW_MS = 60_000;
+type WaitingRegistration = { phone_number: string; kind: string; status: string; provider_reference: string | null; updated_at: string };
+
+// Constraint: the made-up carrier answers a minute after a request, so no person at Hone presses anything.
+export async function answerWaitingReviews(input: { admin: SupabaseClient; studioId: string; senderPhone: string | null; now: Date }): Promise<boolean> {
+  const { admin, studioId, senderPhone, now } = input;
+  if (!onSyntheticKappa() || !isSyntheticSender(senderPhone)) return false;
+  const waited = (since: string) => now.getTime() - Date.parse(since) >= SIMULATED_REVIEW_MS;
+  const profile = await createCustomerProfileStore(admin).read(studioId);
+  if (profile && profile !== "error" && profile.status === "pending_review" && waited(profile.updatedAt)) {
+    return recordSimulatedReview({ admin, studioId, senderPhone, form: "business_profile", review: "Approved" });
+  }
+  const state = await admin.rpc("get_live_studio_sms_sender_registration_state", { p_studio_id: studioId });
+  const registrations = ((state.data as { registrations?: WaitingRegistration[] } | null)?.registrations ?? []);
+  const waiting = registrations.find((r) => r.phone_number === senderPhone && r.kind === "toll_free_verification" && r.status === "pending" && r.provider_reference !== null);
+  if (state.error || !waiting || !waited(waiting.updated_at)) return false;
+  const submission = waiting.provider_reference === referenceFor("missing_detail", senderPhone) ? "missing_detail" : "complete";
+  return recordSimulatedReview({ admin, studioId, senderPhone, form: "number", review: submission === "complete" ? "Approved" : "Needs changes", submission });
 }

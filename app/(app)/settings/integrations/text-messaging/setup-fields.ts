@@ -15,7 +15,6 @@ function detailsErrors(form: FormData, boxes: readonly SetupField[]): SetupField
 }
 
 export const ownNumberErrors = (form: FormData) => detailsErrors(form, ["consentClientsOptIn", "consentTestText"]);
-export const sharedNumberErrors = (form: FormData) => detailsErrors(form, ["consentClientsOptIn", "consentSharedNumber"]);
 
 export function verifiedMobileErrors(form: FormData): SetupFieldErrors {
   return { ...ownNumberErrors(form), ...(value(form, "testVerificationId") ? {} : { testDestination: "Verify your mobile to continue." }) };

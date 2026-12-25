@@ -1,5 +1,5 @@
 import "server-only";
-import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
+import { nameInText } from "@/lib/sms/name-in-text";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { normalizePhoneForSms, sendSmsSafely } from "@/lib/sms/twilio";
@@ -68,8 +68,9 @@ export async function sendWaitlistJoinAckSms(args: {
   }
 
   const sender = await resolveSenderWithinLimits(args.admin, args.studio.id);
-  if (!sender.ok) {
-    const noSender = skipReasonForSenderRefusal(sender.reason);
+  const textName = sender.ok ? await nameInText(args.admin, sender.account, args.studio) : null;
+  if (!sender.ok || textName === null) {
+    const noSender = sender.ok ? "no_approved_sender" : skipReasonForSenderRefusal(sender.reason);
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: noSender });
     log({ outcome: "skipped", reason: noSender });
     return { state: "skipped", reason: noSender };
@@ -122,7 +123,7 @@ export async function sendWaitlistJoinAckSms(args: {
     return { state: "skipped", reason: "destination_blocked" };
   }
 
-  const body = buildWaitlistJoinAckSms({ studioName: await resolveStudioSmsName(args.admin, args.studio) });
+  const body = buildWaitlistJoinAckSms({ studioName: textName });
   const statusCallbackUrl = smsStatusCallbackUrl(claim.messageId);
   await noteSmsSendDestination(args.admin, { messageId: claim.messageId, to, sender });
 

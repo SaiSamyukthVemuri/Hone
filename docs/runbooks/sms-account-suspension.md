@@ -87,7 +87,8 @@ The pause also refuses the owner's sender-setup test text and new waitlist phone
 depends on what it gates:
 
 - **Texts from Hone's shared number:** since the shared-sender change (HON-93), malformed refuses every studio; unset or empty
-  refuses every studio except one approved at `/admin/texting-requests`, which only a pause (2a) stops.
+  puts no studio on the list. A Canadian studio that is not on the list keeps texting until it is paused (2a), or the shared
+  number is closed for all of them, at `/admin/texting`.
   Before it, unset or empty kept every studio on the shared number. Either way, never empty or unset it to stop texts: use the
   all-zero value in 2c. A malformed value refuses every studio and raises a critical alert.
 - **Verify starts:** unset, empty or malformed means no studio is on the list.
@@ -125,18 +126,19 @@ The global stop is a pause of every studio with an approved row (2a, no deploy),
 | Stops | Change |
 |---|---|
 | Texts from Hone's shared number for the studios on the list, Verify | set `HONE_SMS_STUDIO_ALLOWLIST` to `00000000-0000-0000-0000-000000000000` (a list naming no real studio) and redeploy, or pause each of those studios (2a, no deploy) |
-| Texts from Hone's shared number for a studio approved at `/admin/texting-requests` | pause that studio (2a); the list does not stop it |
+| Texts from Hone's shared number for every Canadian studio that is not on the list | close the shared number at `/admin/texting`; no deploy, emails go on |
+| Texts from Hone's shared number for one such studio | pause that studio at `/admin/texting`; the list does not stop it |
 | Texts from a studio's own approved number | pause that studio (2a); the allowlist does not stop them |
 | Texts from every studio's own number on the commercial account | unset `TWILIO_HONE_SENDING_ENABLED` and redeploy; STOP requests are still received. Keep the account and token set |
 | Waitlist phone verification | unset `HONE_MOBILE_VERIFICATION_LIVE` |
 | Owner sender setup (number purchase and adoption, test texts) | unset `TWILIO_HONE_REGISTRATION_ENABLED` and redeploy. Removing a name from `HONE_SMS_OWN_NUMBER_STUDIOS` only stops a studio from before 23 December 2026 |
 
 **Never empty or unset `HONE_SMS_STUDIO_ALLOWLIST` to stop texts.** Before the shared-sender change (HON-93) is deployed, unset or
-empty keeps every studio on the shared number. After it, unset or empty refuses every studio without an approved request, but the production build gate
+empty keeps every studio on the shared number. After it, unset or empty lists nobody, but the production build gate
 (`shared-sms-number-env` in `scripts/check-production-env-gates.mjs`) then fails the next production build, and an unset value
 raises a critical ops alert at run time. The all-zero value is a well-formed list that names no studio, so it stops shared-number
-texts both before and after that change, with no alert and a passing build. After it, a studio approved at
-`/admin/texting-requests` keeps texting until it is paused (2a).
+texts both before and after that change, with no alert and a passing build. After it, a Canadian
+studio that is not on the list keeps texting until it is paused, or the shared number is closed, at `/admin/texting`.
 
 **Do not unset `TWILIO_AUTH_TOKEN` or `TWILIO_ACCOUNT_SID` to stop sending.**
 
@@ -237,7 +239,7 @@ Pause the studio (2a) as soon as one studio clearly stands out. Investigate afte
 
 ## 8. Subaccounts
 
-Decided on 24 December 2026: every new studio, in Canada or the United States, has a subaccount of its own under Hone's commercial account.
+Decided on 24 December 2026: every new studio that gets a number of its own (today US studios) has a subaccount of its own under Hone's commercial account.
 One studio's suspension then stops that studio alone. A suspension of the parent account stops all of them. Numbers bought before `0650`
 stay on the older account; none is moved by itself.
 
@@ -359,11 +361,15 @@ at midnight GMT, a month on the first.
   `update public.texting_limit_settings set studio_month_stop_usd = 100, updated_at = now();`. It counts for every studio, at once, without a
   deploy. The database refuses an alert above its stop, and a studio's stop above the stop for all.
 
-## 13. Twilio refuses to sell a number
+## 13. Twilio refuses to sell a number, or does not open a form
 
 - **`sms_number_not_bought`** (critical, by email; once a day for each account). `status` and `twilio_code` are Twilio's answer. Nothing was
   bought. The studio's request is parked with its number: the owner presses the same button again and it goes on, or gets another number when
   that one was sold meanwhile.
+- **`sms_form_not_opened`** (critical, by email; once a day for each account and form). Twilio did not open the form a studio fills in inside
+  Hone: `form` is `toll_free` (the check of the number) or `business_profile` (the business behind it), `status` is Twilio's answer. The
+  studio sees that it can try again later, and its emails go on. 401 or 403: the account's keys or its approval as a provider; 404: Twilio
+  has not opened that form for the account; 5xx: Twilio itself.
 - **Look at the balance first:** Twilio Console, Hone's account, *Billing*. All subaccounts draw on that one balance. Twilio's pages name no
   error code for an empty balance (read in December 2026), so every refusal is told and the code has to be looked up.
 - **How far 20 dollars go** (Twilio's price pages for the US and Canada, November 2026): a toll-free number is 2.15 dollars a month, so 20 dollars

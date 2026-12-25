@@ -16,7 +16,6 @@ export type AttentionInput = {
   demoRequests: number | null;
   failedLeadAlerts: number | null;
   leadEmailsOff: boolean;
-  textingRequests: number | null;
 };
 
 const DAY = 86_400_000;
@@ -55,7 +54,7 @@ function studioAttention(s: StudioRecord, input: AttentionInput, now: number): A
 
 // Constraint: an unread source adds nothing here; the caller names it.
 export function attentionList(input: AttentionInput, now: number): Attention[] {
-  const { held, stuckPayments, scheduler, demoRequests, failedLeadAlerts, leadEmailsOff, textingRequests } = input;
+  const { held, stuckPayments, scheduler, demoRequests, failedLeadAlerts, leadEmailsOff } = input;
   const list: Attention[] = (held ?? []).map((h) => ({
     key: "held" + h.id, kind: "held", tone: "danger", title: h.studioName, facts: [{ text: "Paid, but on hold without a studio", at: h.heldAt }], href: "/admin/subscriptions#held",
   }));
@@ -67,7 +66,6 @@ export function attentionList(input: AttentionInput, now: number): Attention[] {
   for (const studio of input.studios) list.push(...studioAttention(studio, input, now));
   if (leadEmailsOff) list.push({ key: "lead-mail-off", tone: "warning", title: "Emails about new leads are not being sent", facts: [], href: "/admin/leads#lead-alerts" });
   if (failedLeadAlerts) list.push({ key: "lead-mail", tone: "warning", title: count(failedLeadAlerts, "email about a new lead failed", "emails about new leads failed"), facts: [], href: "/admin/leads#lead-alerts" });
-  if (textingRequests) list.push({ key: "texting", tone: "info", title: count(textingRequests, "studio waits for texting", "studios wait for texting"), facts: [], href: "/admin/texting-requests" });
   if (demoRequests) list.push({ key: "demo", tone: "info", title: count(demoRequests, "demo request to answer", "demo requests to answer"), facts: [], href: "/admin/leads#demo-requests" });
   return list.sort((a, b) => RANK[a.tone] - RANK[b.tone]);
 }

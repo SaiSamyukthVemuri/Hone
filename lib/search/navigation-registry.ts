@@ -1148,8 +1148,8 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Platform list of support access over all studios, cross-studio.",
   },
   {
-    route: "/admin/texting-requests",
-    reason: "Platform review of shared-number requests, cross-studio.",
+    route: "/admin/texting",
+    reason: "Which studios text and what they use, cross-studio.",
   },
   {
     route: "/admin/taxes",

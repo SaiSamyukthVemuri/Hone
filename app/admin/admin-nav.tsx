@@ -21,7 +21,7 @@ const GROUPS: readonly { label: string; items: readonly Item[] }[] = [
 ];
 const MORE: readonly Item[] = [
   { href: "/admin/leads", label: "Leads" },
-  { href: "/admin/texting-requests", label: "Texting" },
+  { href: "/admin/texting", label: "Texting" },
   { href: "/admin/terms-notice", label: "Terms notice" },
   { href: "/admin/support-access", label: "Support access" },
   { href: "/admin/audit", label: "Audit history" },

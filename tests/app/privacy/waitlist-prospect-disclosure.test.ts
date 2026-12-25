@@ -704,7 +704,7 @@ describe("public waitlist form — notice at the point of collection", () => {
     expect(FORM).not.toMatch(/process\.env/);
     expect(FORM).not.toMatch(/NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS/);
     expect(FORM).toMatch(
-      /export function NewClientWaitlistForm\(\{\s*slug,\s*studioName,\s*smsLines,\s*onContinueAsExistingClient,\s*\}: \{\s*slug: string;\s*studioName: string;\s*smsLines\?: ReadonlyArray<string>;\s*onContinueAsExistingClient: \(\) => void;\s*\}\)/,
+      /export function NewClientWaitlistForm\(\{\s*slug,\s*studioName,\s*smsLines,\s*onContinueAsExistingClient,\s*\}: \{\s*slug: string;\s*studioName: string;\s*smsLines\?: ReadonlyArray<string> \| null;\s*onContinueAsExistingClient: \(\) => void;\s*\}\)/,
     );
   });
 
@@ -767,7 +767,7 @@ describe("public waitlist form — notice at the point of collection", () => {
     // The panel receives only studioName, and this change must not have given
     // it anything that could vary with which database outcome occurred.
     expect(FORM).toMatch(/NewClientWaitlistJoinedPanel\(\{ studioName \}: \{ studioName: string \}\)/);
-    expect(FORM).not.toMatch(/JoinedPanel[\s\S]{0,400}COLLECTION_NOTICE/);
+    expect(FORM).not.toMatch(/JoinedPanel[\s\S]{0,400}collectionNotice/);
   });
 });
 // ---------------------------------------------------------------------------

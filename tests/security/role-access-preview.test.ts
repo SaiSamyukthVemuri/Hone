@@ -136,13 +136,13 @@ const INPUT: Record<string, () => unknown[][]> = {
   loadOlderInvoices: () => [[IDS.studio, "in_synthetic"]],
   changeSubscription: () => [[IDS.studio, null, form({ target: "cancel", confirm: "cancel-at-period-end" })]],
   completeStaffWelcome: () => [["practitioner", IDS.practitioner]],
-  answerSimulatedReviewAction: () => [["number", "Approved"]],
+  submitSimulatedReviewAction: () => [["number", "complete"]],
+  checkSimulatedAnswerAction: () => [[]],
   sendSimulatedTextAction: () => [[{ appointmentId: IDS.record, kind: "confirmation", carrier: "accepts" }]],
   sendTestNotificationAction: () => [["new_booking"]],
   simulateDeliveryAction: () => [["not-a-receipt", "delivered"]],
   simulateReplyAction: () => [[IDS.record, "STOP"]],
   simulateMissedReplyAction: () => [[IDS.record, "STOP"]],
-  answerSharedNumberReviewAction: () => [["approved"]],
   acceptNewOfferAction: () => [[IDS.studio, IDS.record, null, form({ consent: POLICY_PUBLISHED_ON })]],
 };
 

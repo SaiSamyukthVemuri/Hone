@@ -7,6 +7,7 @@ import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env"
 import { randomNanpTestNumber } from "@/e2e/helpers/nanp-test-number";
 import { send24hReminderSmsToClient, send2hReminderSmsToClient } from "@/lib/sms/send-appointment";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { letItText } from "./helpers/shared-texting";
 
 // HON-93 (12 Dec): the texting studios use today (24-hour and 2-hour reminders) on the shared number for two listed Canadian studios, on the
 // real database: the shared number sends, each text names its own studio, consent is per studio, and a STOP to the shared number
@@ -135,6 +136,43 @@ describe("reminders on the shared number, for two listed Canadian studios", () =
     expect(result).toMatchObject({ ok: false });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await ledger(appointmentId)).toEqual([]);
+  });
+  it("the rule of 0663 is enough for another studio, with the setting untouched, and changes nothing about how the listed studio texts", async () => {
+    const phone = randomNanpTestNumber("604");
+    const [atFirst, atNew] = [await client(FIRST, phone, true), await client(UNLISTED, phone, true)];
+    const asTwilioSeesIt = async (studio: SeededStudio, id: string) => {
+      fetchMock.mockClear();
+      const { result, appointmentId } = await remind("24h", studio, id, phone);
+      expect(result).toMatchObject({ ok: true });
+      const [url, init] = fetchMock.mock.calls[0]!;
+      const form = sentForms()[0]!;
+      const body = form.get("Body")!;
+      const [row] = (await adminQuery("select id, provider_message_sid as sid from public.sms_outbound_messages where appointment_id = $1", [appointmentId])).rows as Array<{ id: string; sid: string }>;
+      form.delete("Body");
+      return { request: { url: String(url), headers: Object.fromEntries(new Headers(init!.headers)), form: [...form.entries()].filter(([key]) => key !== "StatusCallback") }, body, row: row! };
+    };
+    const before = await asTwilioSeesIt(FIRST, atFirst);
+    const stoppedLongAgo = randomNanpTestNumber("604");
+    const stopped = await client(UNLISTED, stoppedLongAgo, true);
+    await keyword(stoppedLongAgo, "stop");
+
+    await letItText(UNLISTED);
+    expect(process.env.HONE_SMS_STUDIO_ALLOWLIST).toBe(`${FIRST.studioId},${SECOND.studioId}`);
+
+    fetchMock.mockClear();
+    expect((await remind("24h", UNLISTED, stopped, stoppedLongAgo)).result, "a STOP from before this studio texted").toMatchObject({ ok: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+    const joined = await asTwilioSeesIt(UNLISTED, atNew);
+    const after = await asTwilioSeesIt(FIRST, atFirst);
+    expect(after.request, "same account, key, number and service").toEqual(before.request);
+    expect(joined.request).toEqual(before.request);
+    expect([before.body, after.body, joined.body].map((body) => body.startsWith(`Reminder from ${NAMES.first}: `) ? "first" : body.startsWith(`Reminder from ${NAMES.unlisted}: `) ? "new" : body)).toEqual(["first", "first", "new"]);
+
+    const delivered = (row: { id: string; sid: string }) => adminQuery("select studio_id from public.record_sms_delivery_status($1, $2, 'delivered', null)", [row.id, row.sid]);
+    expect((await delivered(joined.row)).rows, "one number, but each report lands at its own studio").toEqual([{ studio_id: UNLISTED.studioId }]);
+    expect((await delivered(after.row)).rows).toEqual([{ studio_id: FIRST.studioId }]);
+    await keyword(phone, "stop");
+    for (const [studio, id] of [[FIRST, atFirst], [UNLISTED, atNew]] as const) expect((await remind("2h", studio, id, phone)).result).toMatchObject({ ok: false });
   });
   it("a STOP to the shared number suppresses both studios' reminders to that phone; a START restores both", async () => {
     const phone = randomNanpTestNumber("604");

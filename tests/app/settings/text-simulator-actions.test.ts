@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LEGACY, US_STUDIO_ACCOUNT, US_SUB_SID } from "@/tests/fixtures/twilio-accounts";
 
 const m = vi.hoisted(() => ({
-  current: vi.fn(), admin: vi.fn(), review: vi.fn(), confirmation: vi.fn(), day: vi.fn(), hours: vi.fn(),
-  facts: vi.fn(), stamp: vi.fn(), inbound: vi.fn(), status: vi.fn(), sender: vi.fn(), ownSender: vi.fn(), invite: vi.fn(), choices: vi.fn(), blocked: vi.fn(), settings: vi.fn(), inHours: vi.fn(), request: vi.fn(), decide: vi.fn(), ready: vi.fn(), changes: vi.fn(),
+  current: vi.fn(), admin: vi.fn(), review: vi.fn(), waiting: vi.fn(), confirmation: vi.fn(), day: vi.fn(), hours: vi.fn(),
+  facts: vi.fn(), stamp: vi.fn(), inbound: vi.fn(), status: vi.fn(), sender: vi.fn(), ownSender: vi.fn(), invite: vi.fn(), choices: vi.fn(), blocked: vi.fn(), settings: vi.fn(), inHours: vi.fn(),
   note: vi.fn(), recover: vi.fn(),
   lists: {} as Record<string, unknown[]>, rows: {} as Record<string, unknown>, sharers: [] as Array<{ id: string }>, filters: [] as unknown[][],
 }));
@@ -15,10 +15,8 @@ vi.mock("@/lib/portal/reminder-preferences", () => ({ loadReminderChoices: m.cho
 vi.mock("@/lib/sms/destination-block", () => ({ isSmsDestinationBlocked: m.blocked }));
 vi.mock("@/lib/studio/settings", () => ({ readStudioSettings: m.settings }));
 vi.mock("@/lib/sms/reminder-quiet-hours", () => ({ withinSmsSendingHours: m.inHours }));
-vi.mock("@/lib/sms/shared-number-setup", () => ({ readSharedNumberRequest: m.request, decideSharedNumberRequest: m.decide }));
-vi.mock("@/lib/sms/texting-ready-notice", () => ({ notifyTextingReady: m.ready, notifyTextingNeedsChanges: m.changes }));
 vi.mock("@/lib/sms/inbound-recovery", () => ({ noteUncheckedInbound: m.note, recoverInboundTexts: m.recover }));
-vi.mock("@/lib/sms/kappa-carrier-review", () => ({ recordSimulatedReview: m.review }));
+vi.mock("@/lib/sms/kappa-carrier-review", () => ({ recordSimulatedReview: m.review, answerWaitingReviews: m.waiting }));
 vi.mock("@/lib/sms/consent-ledger-store", () => ({ readSmsPermissionFacts: m.facts }));
 vi.mock("@/lib/booking/public-consent-stamp", () => ({ stampPublicBookingConsent: m.stamp }));
 vi.mock("@/lib/sms/consent-request-token", () => ({ generateSmsConsentRequestToken: () => "token-1" }));
@@ -54,7 +52,7 @@ const SID = "SM" + "2".repeat(32);
 const LEDGER = "11111111-2222-4333-8444-555555555555";
 const receipt = (studioId = STUDIO.id) => sealDeliveryReceipt(studioId, { ledgerId: LEDGER, messageSid: SID, account: US_STUDIO_ACCOUNT }) ?? "";
 const everyAction: Array<[string, () => Promise<{ ok: boolean }>]> = [
-  ["review", () => simulator.answerSimulatedReviewAction("number", "Approved")],
+  ["review", () => simulator.submitSimulatedReviewAction("number", "complete")],
   ["consent", () => simulator.openSimulatedConsentAction("visit-1")],
   ["send", () => simulator.sendSimulatedTextAction({ appointmentId: "visit-1", kind: "confirmation", carrier: "accepts" })],
   ["delivery", () => simulator.simulateDeliveryAction(receipt(), "delivered")],
@@ -62,7 +60,6 @@ const everyAction: Array<[string, () => Promise<{ ok: boolean }>]> = [
   ["missed reply", () => simulator.simulateMissedReplyAction("visit-1", "STOP")],
   ["stop reach", () => simulator.checkStopReachAction("visit-1")],
   ["waitlist", () => simulator.inviteNextWaitlistPersonAction()],
-  ["shared-number review", () => simulator.answerSharedNumberReviewAction("approved")],
 ];
 
 beforeEach(() => {
@@ -76,8 +73,6 @@ beforeEach(() => {
   m.blocked.mockResolvedValue(false);
   m.settings.mockResolvedValue({ send_waitlist_invitation_sms: true });
   m.inHours.mockReturnValue(true);
-  m.request.mockResolvedValue({ state: { kind: "awaiting_approval", requestedAt: "2027-01-01T00:00:00.000Z" }, requestId: "request-1" });
-  m.decide.mockResolvedValue("approved");
   m.invite.mockResolvedValue({ outcome: { state: "refused", code: "already_invited" } });
   m.lists = {
     new_client_waitlist_entries: [{ id: "entry-1", name: "Sam", phone: "(416) 555-0123", sms_consent_at: "2027-01-01T00:00:00.000Z", sms_opted_out_at: null }],
@@ -106,7 +101,7 @@ describe("who can use the simulator", () => {
     vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "");
     expect((await act()).ok).toBe(false);
     expect(m.admin).not.toHaveBeenCalled();
-    for (const call of [m.review, m.confirmation, m.inbound, m.status, m.invite, m.decide, m.request]) expect(call).not.toHaveBeenCalled();
+    for (const call of [m.review, m.confirmation, m.inbound, m.status, m.invite]) expect(call).not.toHaveBeenCalled();
   });
   it("every read is scoped to the owner's studio", async () => {
     m.confirmation.mockResolvedValue({ ok: true, messageSid: SID });
@@ -291,35 +286,6 @@ describe("the shared number, STOP and the waitlist", () => {
   });
 });
 
-describe("Hone's review of a shared-number request", () => {
-  it("answers through the real command, naming the simulator as who decided", async () => {
-    expect((await simulator.answerSharedNumberReviewAction("approved")).ok).toBe(true);
-    expect(m.decide).toHaveBeenLastCalledWith(expect.anything(), { requestId: "request-1", decidedBy: "synthetic-kappa-simulator", decision: "approved" });
-    m.decide.mockResolvedValue("declined");
-    expect((await simulator.answerSharedNumberReviewAction("declined")).ok).toBe(true);
-    expect(m.decide).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ decision: "declined", reason: expect.stringContaining("Simulated decline") }));
-  });
-  it("tells the owner the recorded answer, ready or needs changes, and nothing for another answer", async () => {
-    await simulator.answerSharedNumberReviewAction("approved");
-    expect(m.ready).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ studioId: "studio-1", approvalId: "request-1" }));
-    expect(m.changes).not.toHaveBeenCalled();
-    m.decide.mockResolvedValue("declined");
-    await simulator.answerSharedNumberReviewAction("declined");
-    expect(m.changes).toHaveBeenCalledExactlyOnceWith({ studioId: "studio-1", decisionId: "request-1" });
-    m.decide.mockResolvedValue("already_decided");
-    await simulator.answerSharedNumberReviewAction("approved");
-    expect(m.ready).toHaveBeenCalledOnce();
-  });
-  it("answers only a waiting request, with one of the two answers, and reports a failed write", async () => {
-    expect((await simulator.answerSharedNumberReviewAction("paused" as never)).ok).toBe(false);
-    m.request.mockResolvedValue({ state: { kind: "approved" }, requestId: "request-1" });
-    expect((await simulator.answerSharedNumberReviewAction("declined")).ok).toBe(false);
-    expect(m.decide).not.toHaveBeenCalled();
-    m.request.mockResolvedValue({ state: { kind: "awaiting_approval", requestedAt: "x" }, requestId: "request-1" });
-    m.decide.mockResolvedValue("already_decided");
-    expect((await simulator.answerSharedNumberReviewAction("approved")).ok).toBe(false);
-  });
-});
 
 describe("the client's own reminder choice", () => {
   it("a reminder text the client turned off is not sent, and an unreadable choice stops it", async () => {

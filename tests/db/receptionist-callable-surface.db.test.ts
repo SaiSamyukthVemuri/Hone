@@ -212,7 +212,12 @@ let FN: FnRow[] = [];
 let actors: Record<string, Actor> = {};
 let before: Record<string, number> = {};
 
+let machineSwitches: string | undefined;
+
 beforeAll(async () => {
+  // The pins are for the machine switches off, as on a fresh stack; a stack built like Kappa has them on.
+  machineSwitches = (await adminQuery("select mode from public.platform_rollouts where key = 'machine_switches'")).rows[0]?.mode as string | undefined;
+  await adminQuery("update public.platform_rollouts set mode = 'off' where key = 'machine_switches'");
   A = await seedStudio("surf-a");
   B = await seedStudio("surf-b");
   // Security: owner writes also seed the expense events and category audit for nonempty cross-role probes.
@@ -331,7 +336,10 @@ beforeAll(async () => {
   FN = await catalog();
   before = await countsSnapshot();
 });
-afterAll(closePool);
+afterAll(async () => {
+  if (machineSwitches) await adminQuery("update public.platform_rollouts set mode = $1 where key = 'machine_switches'", [machineSwitches]);
+  await closePool();
+});
 
 const own = (f: FnRow) => !f.ext && f.prokind !== "a" && f.prokind !== "w";
 const commands = () => FN.filter((f) => own(f) && f.ret !== "trigger" && f.ret !== "event_trigger");

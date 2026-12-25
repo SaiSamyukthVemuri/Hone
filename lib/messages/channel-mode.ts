@@ -66,6 +66,7 @@ export const SMS_PRE_PROVIDER_ERRORS: ReadonlySet<string> = new Set([
   "twilio_missing_sender",
   "sms_render_failed",
   "texting_limit_reached",
+  "texting_not_on",
   "texting_limit_not_read",
 ]);
 
