@@ -7,8 +7,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: "owner" }, studio: { id: "s" } }) }));
 vi.mock("@/lib/insurance/server", () => ({ insuranceAccess: async () => ({ available: true, enabled: true, role: "owner" }) }));
-vi.mock("@/lib/insurance/documents", () => ({ finishUpload: vi.fn() }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc, storage: { from: () => ({ createSignedUploadUrl: upload }) } }) }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ storage: { from: () => ({ createSignedUploadUrl: upload }) } }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc }) }));
 
 import { recordChecksAction, startDocumentAction } from "@/app/(app)/insurance/actions";
 
@@ -38,7 +38,7 @@ describe("sending a document again", () => {
     rpc.mockResolvedValue({ data: [{ result: "started", path: "s/d" }], error: null });
     upload.mockResolvedValueOnce({ data: null, error: { message: "The resource already exists" } });
     expect(await startDocumentAction(input())).toEqual({ ok: true, url: null });
-    upload.mockResolvedValueOnce({ data: null, error: { message: "new row violates row-level security policy" } });
+    upload.mockResolvedValueOnce({ data: null, error: { message: "Bucket not found" } });
     expect(await startDocumentAction(input())).toMatchObject({ ok: false });
     upload.mockResolvedValueOnce({ data: { signedUrl: "https://files.test/x" }, error: null });
     expect(await startDocumentAction(input())).toEqual({ ok: true, url: "https://files.test/x" });

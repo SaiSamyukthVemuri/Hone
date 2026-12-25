@@ -273,9 +273,12 @@ describe("0670: which insurance a visit used", () => {
 });
 
 describe("0670: private files", () => {
+  // The storage calls a browser could make with its own sign-in. Every one is refused or finds nothing, whoever asks and whatever the state.
   const put = (u: string, path: string) => asUser(u, (q) => q(`insert into storage.objects (bucket_id, name) values ('insurance-documents', $1) returning id`, [path]));
   const see = async (u: string, path: string) => (await asUser(u, (q) => q(`select 1 from storage.objects where bucket_id = 'insurance-documents' and name = $1`, [path]))).rows.length;
-  it("accepts only the named upload, shows it only once checked, notes each opening, and hides it when removed", async () => {
+  it("never lets a signed-in person read or write the file directly, notes each opening, and refuses once removed", async () => {
+    const s = await studio();
+    expect((await settings(s, { practitioner_access: true }, 1)).result).toBe("saved");
     const c = await aCase(s), id = randomUUID(), path = `${s.id}/${id}`;
     const start = async (u: string, x: object = {}) => (await asUser(u, (q) => q(`select * from public.insurance_document_start($1,$2,$3::jsonb)`, [s.id, id, JSON.stringify({ client_id: s.client, case_id: c, kind: "approval", file_name: "letter.pdf", media_type: "application/pdf", size_bytes: 1000, ...x })]))).rows[0].result as string;
     await expect(put(s.ownerUser, path)).rejects.toThrow(/row-level security/);
@@ -288,19 +291,18 @@ describe("0670: private files", () => {
     expect(await start(s.ownerUser, { kind: "card" })).toBe("started");
     expect(await start(s.ownerUser)).toBe("started");
     expect((await adminQuery(`select kind from public.insurance_documents where id = $1`, [id])).rows[0].kind).toBe("approval");
-    await expect(put(foreign.ownerUser, path)).rejects.toThrow(/row-level security/);
+    for (const u of [foreign.ownerUser, s.ownerUser, s.dovUser]) await expect(put(u, path)).rejects.toThrow(/row-level security/);
     await adminQuery(`insert into storage.objects (bucket_id, name) values ('insurance-documents', $1)`, [path]);
     expect(await see(s.ownerUser, path)).toBe(0);
     await expect(asUser(s.ownerUser, (q) => q(`select public.insurance_document_ready($1,$2,'application/pdf',10,$3)`, [s.id, id, "a".repeat(64)]))).rejects.toThrow(/permission denied/);
     expect((await adminQuery(`select public.insurance_document_ready($1,$2,'application/pdf',10,$3) as r`, [s.id, id, "a".repeat(64)])).rows[0].r).toBe("saved");
-    expect(await see(s.ownerUser, path)).toBe(1);
-    for (const u of [foreign.ownerUser, s.dovUser]) expect(await see(u, path)).toBe(0);
+    for (const u of [s.ownerUser, s.dovUser, foreign.ownerUser]) expect(await see(u, path)).toBe(0);
     const note = async (u: string) => (await asUser(u, (q) => q(`select public.insurance_note_use($1,'insurance_documents',$2,'opened') as r`, [s.id, id]))).rows[0].r;
-    expect(await note(foreign.ownerUser)).toBe("not_authorized"); expect(await note(s.ownerUser)).toBe("saved");
-    expect((await asUser(s.ownerUser, (q) => q(`select actor_id, client_id from public.insurance_history where subject_id = $1 and action = 'opened'`, [id]))).rows).toEqual([{ actor_id: s.owner, client_id: s.client }]);
+    expect(await note(foreign.ownerUser)).toBe("not_authorized"); expect(await note(s.ownerUser)).toBe("saved"); expect(await note(s.dovUser)).toBe("saved");
+    expect((await asUser(s.ownerUser, (q) => q(`select actor_id, client_id from public.insurance_history where subject_id = $1 and action = 'opened' order by id`, [id]))).rows).toEqual([s.owner, s.dov].map((actor_id) => ({ actor_id, client_id: s.client })));
     const remove = async (u: string) => (await asUser(u, (q) => q(`select public.insurance_document_remove($1,$2,'Wrong client') as r`, [s.id, id]))).rows[0].r;
     expect(await remove(foreign.ownerUser)).toBe("not_authorized"); expect(await remove(s.ownerUser)).toBe("saved");
-    expect(await see(s.ownerUser, path)).toBe(0); expect(await note(s.ownerUser)).toBe("not_found");
+    expect(await see(s.ownerUser, path)).toBe(0); for (const u of [s.ownerUser, s.dovUser]) expect(await note(u)).toBe("not_found");
   });
 });
 

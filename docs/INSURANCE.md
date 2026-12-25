@@ -25,7 +25,7 @@ The dashboard gets one word per visit. No insurer, number, diagnosis or amount i
 
 ## Files
 
-Private bucket `insurance-documents`. Storage accepts only the path a started upload names. The server reads the bytes and checks the type before the file can be opened. Each opening is noted in `insurance_history`, and its link works for one minute. Removing a file hides it from everyone; the stored bytes stay with the studio's records until a retention rule exists (HON-85).
+Private bucket `insurance-documents`. No signed-in person can read or write it directly: Hone's server signs one upload for the document a person started. The server reads the bytes and checks the type before the file can be opened. Each opening is noted in `insurance_history` first; only then does the server make a link, which works for one minute. Removing a file hides it from everyone; the stored bytes stay with the studio's records until a retention rule exists (HON-85).
 
 ## Not claimed
 

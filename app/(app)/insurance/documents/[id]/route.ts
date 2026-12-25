@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { INSURANCE_BUCKET, LINK_SECONDS } from "@/lib/insurance/files";
+import { openLink } from "@/lib/insurance/documents";
 import { isUuid } from "@/lib/insurance/input";
 import { insuranceAccess } from "@/lib/insurance/server";
 import { createClient } from "@/lib/supabase/server";
@@ -17,7 +17,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const supabase = await createClient();
   const noted = await supabase.rpc("insurance_note_use", { p_studio_id: studio.id, p_subject: "insurance_documents", p_id: id, p_action: "opened" });
   if (noted.error || noted.data !== "saved") return gone();
-  const { data, error } = await supabase.storage.from(INSURANCE_BUCKET).createSignedUrl(`${studio.id}/${id}`, LINK_SECONDS);
-  if (error || !data) return gone();
-  return NextResponse.redirect(data.signedUrl, { status: 303, headers: PRIVATE });
+  const url = await openLink(studio.id, id);
+  if (url === null) return gone();
+  return NextResponse.redirect(url, { status: 303, headers: PRIVATE });
 }

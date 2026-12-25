@@ -188,7 +188,6 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.insurance_access/1": { cls: "gated", reason: "insurance_role and insurance_offered read auth.uid() and need an active practitioner of the named studio with insurance switched on; a receptionist, a stranger and another studio's owner get no row." },
   "public.insurance_role/1": { cls: "gated", reason: "insurance_role and insurance_offered read auth.uid() and need an active practitioner of the named studio with insurance switched on; a receptionist, a stranger and another studio's owner get null." },
   "public.insurance_offered/1": { cls: "gated", reason: "insurance_role and insurance_offered read auth.uid() and need an active practitioner of the named studio with insurance switched on; a receptionist, a stranger and another studio's owner get false." },
-  "public.insurance_file_allowed/2": { cls: "gated", reason: "insurance_role and insurance_offered read auth.uid() and need an active practitioner of the named studio with insurance switched on; a receptionist, a stranger and another studio's owner get false." },
 };
 export const PINS: Record<string, string> = {
   "public.add_electrolysis_pass/26": "error:23514|Session not found or not writable by this practitioner.",
@@ -356,7 +355,6 @@ export const PINS: Record<string, string> = {
   "public.insurance_document_start/3": "status:not_authorized",
   "public.insurance_access/1": "empty",
   "public.insurance_document_remove/3": "status:not_authorized",
-  "public.insurance_file_allowed/2": "false",
   "public.insurance_note_use/4": "status:not_authorized",
   "public.insurance_offered/1": "false",
   "public.insurance_role/1": "null",
@@ -372,7 +370,6 @@ export const UNPROVEN: Record<string, string> = {
   "public.insurance_visit_facts/5": "Insurance is not offered to any studio on a fresh stack, so the owner is refused too. The owner, a colleague, a receptionist, a removed person and another studio are proved with insurance on in tests/db/insurance-records.db.test.ts.",
   "public.insurance_role/1": "Insurance is not offered to any studio on a fresh stack, so the owner is refused too. The owner, a colleague, a receptionist, a removed person and another studio are proved with insurance on in tests/db/insurance-records.db.test.ts.",
   "public.insurance_offered/1": "Insurance is not offered to any studio on a fresh stack, so the owner is refused too. The owner, a colleague, a receptionist, a removed person and another studio are proved with insurance on in tests/db/insurance-records.db.test.ts.",
-  "public.insurance_file_allowed/2": "Insurance is not offered to any studio on a fresh stack, so the owner is refused too. The owner, a colleague, a receptionist, a removed person and another studio are proved with insurance on in tests/db/insurance-records.db.test.ts.",
   "public.my_support_notice/1": "No studio on a fresh stack has a support request, so the owner also gets null. The owner's own notice, and null for a colleague and a stranger, are proved with a real request in tests/db/support-access-0606.db.test.ts.",
   "public.my_access_ending/1": "No studio on a fresh stack has a notice, so the owner also gets null. The owner's own notice, and null for a colleague and a stranger, are proved with a real one in tests/db/access-ending-0599.db.test.ts.",
   "public.my_hone_agreement/1": "No studio on a fresh stack has an agreement, so the owner also gets null. The owner's own agreement, and null for a colleague and a stranger, are proved with a real one in tests/db/studio-agreements-0599.db.test.ts.",
