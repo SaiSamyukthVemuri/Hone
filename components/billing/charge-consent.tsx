@@ -1,9 +1,11 @@
-import { useId } from "react";
+"use client";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { AgreedPrice } from "@/lib/subscriptions/agreed-price";
-import { CHARGE_CONSENT_DETAILS, chargeConsentLabel, chargeConsentValue, OFFER_CONSENT_DETAILS } from "@/lib/subscriptions/charge-consent";
+import { CHARGE_CONSENT_LABEL, chargeConsentDetails, chargeConsentValue } from "@/lib/subscriptions/charge-consent";
+import { renewalDay } from "@/lib/subscriptions/renewal-day";
 import type { PlanKey } from "@/lib/subscriptions/plans";
 
-export function ChargeConsentBox({ value, label, details }: { value: string; label: string; details: string }) {
+export function ChargeConsentBox({ value, label, details, children }: { value: string; label: string; details: string; children?: ReactNode }) {
   const id = useId();
   return (
     <div className="grid gap-1.5 text-sm">
@@ -21,11 +23,22 @@ export function ChargeConsentBox({ value, label, details }: { value: string; lab
       </label>
       <p id={id} className="pl-6">
         {details}
+        {children}
       </p>
     </div>
   );
 }
 
+function NextPayment() {
+  const [day, setDay] = useState<string | null>(null);
+  useEffect(() => setDay(renewalDay(new Date())), []);
+  return day && <span className="mt-1.5 block">If you pay today, your next payment is on {day}.</span>;
+}
+
 export function ChargeConsentCheckbox({ plan, offer = null }: { plan: PlanKey; offer?: AgreedPrice | null }) {
-  return <ChargeConsentBox value={chargeConsentValue(plan, offer)} label={chargeConsentLabel(plan, offer)} details={offer ? OFFER_CONSENT_DETAILS : CHARGE_CONSENT_DETAILS} />;
+  return (
+    <ChargeConsentBox value={chargeConsentValue(plan, offer)} label={CHARGE_CONSENT_LABEL} details={chargeConsentDetails(plan, offer)}>
+      <NextPayment />
+    </ChargeConsentBox>
+  );
 }

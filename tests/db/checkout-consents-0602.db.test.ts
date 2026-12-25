@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import {
-  chargeConsentLabel, CHARGE_CONSENT_DETAILS, CHARGE_CONSENT_VERSION, PLAN_CHANGE_CONSENT_VERSION, PLAN_CHANGE_DETAILS, planChangeConsentLabel,
+  CHARGE_CONSENT_LABEL, chargeConsentDetails, CHARGE_CONSENT_VERSION, PLAN_CHANGE_CONSENT_VERSION, PLAN_CHANGE_DETAILS, planChangeConsentLabel,
   recordCheckoutConsents, recordPlanChangeConsent,
 } from "@/lib/subscriptions/charge-consent";
-import type { RowFilter } from "@/lib/subscriptions/policy-consent";
+import { COMMERCIAL_AGREEMENT, type RowFilter } from "@/lib/subscriptions/policy-consent";
 import { adminQuery, adminTx, asRole, closePool, userQuery, verifyAuthUser, type UserQuery } from "./helpers/harness";
 
 afterAll(closePool);
@@ -269,7 +269,7 @@ describe("0602: the consent before a Checkout", () => {
     expect(await saved(o.attempt)).toEqual([
       { ...all, ...none, kind: "privacy", text_version: privacy },
       { ...all, kind: "recurring_charge", text_version: CHARGE_CONSENT_VERSION, plan: "solo", price_minor: 4900, price_currency: "usd",
-        charge_text: chargeConsentLabel("solo") + " " + CHARGE_CONSENT_DETAILS },
+        charge_text: [COMMERCIAL_AGREEMENT, CHARGE_CONSENT_LABEL, chargeConsentDetails("solo")].join(" ") },
       { ...all, ...none, kind: "terms", text_version: terms },
     ]);
   });

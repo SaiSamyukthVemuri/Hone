@@ -1,3 +1,4 @@
+import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildStatement } from "@/lib/commercial/statement";
@@ -33,7 +34,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 
 const statement = buildStatement({ plan: "studio", practitioners: 3, receptionists: 1, arrangement: "one_dollar", freeThrough: null, months: 3 }, true, "current");
 const waiting = { offer: { agreement_id: OFFER, statement, plan: "studio", paid: true }, agreed: null, running: false };
-const yes = () => { const f = new FormData(); f.set("consent", "on"); return f; };
+const yes = () => { const f = new FormData(); f.set("consent", POLICY_PUBLISHED_ON); return f; };
 const price = (over: object = {}, asked = new Date()) => ({ agreement_id: OFFER, asked_at: asked.toISOString(), subscription_id: "sub_1", hone_studio_agreements: { plan: "studio", arrangement: "one_dollar", offer_months: 3, state: "accepted", ...over } });
 
 beforeEach(() => {

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { PlanChoice } from "@/components/billing/plan-choice";
 import { chargeConsentValue } from "@/lib/subscriptions/charge-consent";
 import type { PlanKey } from "@/lib/subscriptions/plans";
+import { renewalDay } from "@/lib/subscriptions/renewal-day";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLFormElement;
@@ -20,11 +21,11 @@ afterEach(() => { act(() => root.unmount()); host.remove(); });
 it("another plan has another charge: the box shows its amount and is empty again", async () => {
   root = createRoot(host);
   await act(async () => root.render(choice("solo")));
-  expect(host.textContent).toContain("$49 USD every month for the Solo plan");
+  expect(host.textContent).toContain("Today you pay $49 USD for the first month of the Solo plan");
   await press(box()!);
   expect(new FormData(host).get("charge_consent")).toBe(chargeConsentValue("solo"));
   await press(plan("studio"));
-  expect(host.textContent).toContain("$99 USD every month for the Studio plan");
+  expect(host.textContent).toContain("Today you pay $99 USD for the first month of the Studio plan");
   expect(box()!.checked).toBe(false);
   expect(new FormData(host).get("charge_consent")).toBeNull();
   await press(box()!);
@@ -37,6 +38,7 @@ it("no plan chosen: no charge box until there is one", async () => {
   expect(box()).toBeNull();
   await press(plan("solo"));
   expect(box()!.required).toBe(true);
+  expect(host.textContent).toContain(`If you pay today, your next payment is on ${renewalDay(new Date())}.`);
 });
 
 it("a plan the browser had already changed before the page was ready is the plan the box names", async () => {
@@ -44,5 +46,5 @@ it("a plan the browser had already changed before the page was ready is the plan
   plan("studio").checked = true;
   await act(async () => { root = hydrateRoot(host, choice("solo")); });
   expect(plan("studio").checked).toBe(true);
-  expect(host.textContent).toContain("$99 USD every month for the Studio plan");
+  expect(host.textContent).toContain("Today you pay $99 USD for the first month of the Studio plan");
 });

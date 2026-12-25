@@ -169,6 +169,7 @@ describe("#8 — the Terms describe the Hone subscription (statements pinned in 
       "app/signup/page.tsx",
       "components/billing/charge-consent.tsx",
       "components/billing/plan-choice.tsx",
+      "components/billing/policy-consent.tsx",
       "lib/admin/billing-pause.ts",
       "lib/admin/business/places.ts",
       "lib/admin/business/record.ts",

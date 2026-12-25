@@ -1,6 +1,6 @@
 # Test a paid Hone signup
 
-For the live order see [ACTIVATION-RUNBOOK.md](ACTIVATION-RUNBOOK.md). Current facts, 25 December 2026: nine webhook events, API version `2026-04-22.dahlia`, automatic tax **on**, restricted keys accepted. Migrations to apply are derived with `npm run migration:state`, not from the numbers below.
+For the live order see [ACTIVATION-RUNBOOK.md](ACTIVATION-RUNBOOK.md). Current facts, 25 December 2026: fourteen webhook events, API version `2026-04-22.dahlia`, automatic tax **on**, restricted keys accepted. Migrations to apply are derived with `npm run migration:state`, not from the numbers below.
 
 Use an isolated Hone app and database with the draft signup branch and apply migration 0387 (signup) followed by 0388 (team seats) and 0389 (owner tier changes and cancellation), then 0430 (cancellation at the end of the paid period, another studio for an existing owner, and the Welcome to Hone email). The app requires 0430 and 0505 (the owner email when Stripe cancels after failed payments): apply them before deploying the app. Keep the production rollout flag off. The sandbox billing account is Hone Care inc sandbox. Stripe’s invoice previews returned USD 49.00 for Solo and USD 99.00 for Studio at quantity one before tax. Hone turns automatic tax on for every Checkout. A price whose tax setting is "unspecified" is accepted only while the account default puts tax on top. These previews did not collect payment. The owner portal configuration supports invoices and payment-method updates.
 

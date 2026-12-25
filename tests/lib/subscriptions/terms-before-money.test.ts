@@ -42,7 +42,7 @@ const STUDIO = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const checkoutUrl = "https://checkout.stripe.com/c/pay/one";
 const form = (fields: Record<string, string>) => {
   const data = new FormData();
-  for (const [name, value] of Object.entries({ plan: "solo", country: "US", charge_consent: chargeConsentValue("solo"), consent: "on", ...fields })) data.set(name, value);
+  for (const [name, value] of Object.entries({ plan: "solo", country: "US", charge_consent: chargeConsentValue("solo"), consent: POLICY_PUBLISHED_ON, ...fields })) data.set(name, value);
   return data;
 };
 const PATHS: [string, (fields?: Record<string, string>) => Promise<unknown>, string][] = [

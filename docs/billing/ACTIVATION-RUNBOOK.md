@@ -18,8 +18,8 @@ The key, the webhook secret, the prices and the portal setting open nothing by t
 
 With no subscription there is nothing to miss. So the webhook is made first, the runtime is on and proven second, and the first buyer comes last.
 
-1. **Publish day.** `node scripts/set-policy-publish-day.mjs YYYY-MM-DD` for the day of the release (Toronto time), before the last test run. It sets the pages and 0596 together. Set `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` to the day it prints.
-2. **YES: database**, one at a time, in this order: 0597, 0598, 0599, 0600, 0601, 0602, 0603, 0604.
+1. **Publish day.** `node scripts/set-policy-publish-day.mjs YYYY-MM-DD` for the day of the release (Toronto time), before the last test run. It sets the pages and 0596 together. `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` stays empty: its day is a later decision of the owner.
+2. **YES: database**, one at a time, in this order: 0597, 0598, 0599, 0600, 0601, 0602, 0603, 0604, 0605, 0606, 0607, 0652, 0666. 0654 may go at any time. The pricing and home pages say that a studio connects Stripe and accepts the 0.5% fee itself. That is true only with 0666, the approved fee wording (`PLATFORM_FEE_WORDING_VERSION` without "draft-") and `HONE_PLATFORM_FEE` = `on` in Production; for US studios also `STRIPE_SECRET_KEY_US`, `STRIPE_WEBHOOK_SECRET_US` and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY_US`. All are one-time settings, none is for one studio.
 3. **YES: the application.** This publishes the new Terms and Privacy Policy.
 4. **YES: database 0596**, right after the pages are live. Until it is applied, no live purchase is possible.
 5. **YES: the email about the new Terms**, the same day. Existing accounts keep 30 days' notice.
@@ -33,11 +33,19 @@ With no subscription there is nothing to miss. So the webhook is made first, the
 
 Do not change the two live prices. Their tax setting is "unspecified" and the account default puts tax on top for US dollars; Hone reads both before every purchase and refuses if tax would not go on top (`tests/lib/subscriptions/price-tax-default.test.ts`).
 
+## One command that says what is missing
+
+```
+node scripts/launch-readiness.mjs --target production --database <host of the Supabase address> --ask
+```
+
+It only reads. Without `--target`, or when the settings belong to another site, it stops before it asks anybody. Without `--database` it leaves the database alone and says so. It prints PASS, FAIL or NOT CONFIGURED for each of fourteen points, then the switches, and never a value. Run it in a terminal with the environment of the site; `--ask` asks for each secret that is not there and hides it. Run it before step 9 and again before step 12. It cannot see what only a person sees: that the webhook secret belongs to this webhook, that a restricted key may write, and in Supabase the hook, the email text, the limits and Attack Protection.
+
 ## The webhook
 
-https://dashboard.stripe.com/webhooks, **Create an event destination**. Events from **Your account**. Payload **Snapshot**. API version **2026-04-22.dahlia** (the version pinned in `lib/subscriptions/billing-client.ts`; if it is not offered, stop). Address `https://hone.care/api/billing/webhook`. Exactly these nine events:
+https://dashboard.stripe.com/webhooks, **Create an event destination**. Events from **Your account**. Payload **Snapshot**. API version **2026-04-22.dahlia** (the version pinned in `lib/subscriptions/billing-client.ts`; if it is not offered, stop). Address `https://hone.care/api/billing/webhook`. Exactly these fourteen events:
 
-<!-- nine-events -->
+<!-- webhook-events -->
 * `checkout.session.completed`
 * `customer.subscription.created`
 * `customer.subscription.updated`
@@ -47,7 +55,12 @@ https://dashboard.stripe.com/webhooks, **Create an event destination**. Events f
 * `invoice.payment_failed`
 * `invoice.finalization_failed`
 * `invoice.upcoming`
-<!-- nine-events -->
+* `refund.created`
+* `refund.updated`
+* `refund.failed`
+* `charge.dispute.funds_withdrawn`
+* `charge.dispute.funds_reinstated`
+<!-- webhook-events -->
 
 Leave every other webhook alone: they belong to client payments.
 
@@ -60,6 +73,7 @@ Leave every other webhook alone: they belong to client payments.
 | `customer.updated` | looks at the tax address again | reads the current state; quiet when nothing is wrong |
 | `invoice.upcoming` | owes the email before a new tax | one email per tax and renewal, kept by the database |
 | `invoice.finalization_failed` | tells the operator; asks the owner for an address if that is the reason | one alert per invoice; quiet once the invoice is finished |
+| the three `refund` and two `charge.dispute` events | the money figures of the new Admin pages. A release without those pages answers 200 and does nothing | the figures read the refund or dispute from Stripe again |
 | `checkout.session.completed`, `customer.subscription.created` | nothing: 200. The payment is what counts, never the page | the same |
 
 Proof: `tests/lib/subscriptions/nine-webhook-events.test.ts`, `lifecycle-rehearsal.test.ts` (16 stories, both plans; in order, repeated, late, newest first), `tax-watch.test.ts`; on the real database commands `tests/db/subscription-lifecycle-rehearsal.db.test.ts`, `subscription-tax-names-0604.db.test.ts`.
@@ -106,8 +120,8 @@ One sender for each. Hone's are in `lib/subscriptions/notice-email.ts` (tests `n
 |---|---|---|---|
 | First payment confirmed | Hone, as the receipt | first `invoice.paid` | "Successful payments" OFF |
 | Welcome | Hone | the studio is opened | none |
-| Upcoming renewal | **nobody** | | "Send emails about upcoming renewals" OFF, see below |
-| Expiring card | **Stripe** | one month before the card expires | "Send emails about expiring cards" **ON** |
+| Upcoming renewal | Hone | `invoice.upcoming`, seven days before | "Send emails about upcoming renewals" OFF |
+| Expiring card | Hone, as a line in the renewal email | when the card ends before that renewal | "Send emails about expiring cards" OFF |
 | Payment failed | Hone, then "paused" after seven days | `invoice.payment_failed` | "Send emails when card payments fail" OFF |
 | Payment recovered | Hone, as the receipt | `invoice.paid` | none |
 | Cancellation | Hone: planned end; ended after non-payment | the owner cancels; Stripe gives up | none |
@@ -118,17 +132,14 @@ One sender for each. Hone's are in `lib/subscriptions/notice-email.ts` (tests `n
 Switches in Stripe:
 
 * https://dashboard.stripe.com/settings/billing/automatic and https://dashboard.stripe.com/revenue_recovery/emails
-  * ON: **Send emails about expiring cards**. Link to `https://hone.care/settings/subscription`.
-  * OFF: card payments fail; upcoming renewals; finalized invoices; link to confirm a payment, and its reminders; unpaid invoice reminders; trial reminders.
-  * **Upcoming renewal events: 7 days.** This is an event for Hone, not an email. Set it before the first subscription.
+  * OFF: expiring cards; card payments fail; upcoming renewals; finalized invoices; link to confirm a payment, and its reminders; unpaid invoice reminders; trial reminders.
+  * **Upcoming renewal events: 7 days.** This is an event for Hone, not an email. Set by the owner on 25 December 2026; no command can read it.
   * After all retries of a failed payment: **cancel the subscription**. Hone's last email and its Restart button expect this.
 * https://dashboard.stripe.com/settings/emails: **Successful payments** OFF. This is for the whole platform account, so first check that nothing else on it relies on the email.
-* https://dashboard.stripe.com/settings/billing/portal: billing address ON, tax ID ON, invoice history ON, payment methods ON, cancel OFF, plan change OFF.
+* https://dashboard.stripe.com/settings/billing/portal: billing address ON and tax ID ON (set by the owner on 25 December 2026), invoice history ON, payment methods ON, cancel OFF, plan change OFF.
 
 Open points:
 
-* **Expiring card.** Stripe says it writes about the customer's default payment method. A card from Checkout can be the default of the subscription only. Not proven that the email covers it: try it in the sandbox with a team member's address. If it does not, nothing is lost: the failed payment email and the seven days follow.
-* **Upcoming renewal.** Whether the law of a buyer's state asks for a reminder of a monthly renewal is a question for counsel. If yes, turn on the Stripe switch; no code is needed.
 * **Price change is not ready in code, only by hand.** Hone knows exactly one price for each plan. If `HONE_STRIPE_PRICE_SOLO` or `HONE_STRIPE_PRICE_STUDIO` is changed while subscriptions exist, renewals on the old price are refused with an operator alert. So: never change these two after the first subscription without an engineering change. The 30 days' email is written, approved by the owner, sent by hand to every subscriber and recorded. The Terms promise it.
 
 ## Closing sales and going back

@@ -2,6 +2,7 @@
 // Only three things are fake: Stripe's servers (fake-stripe.ts), the mail provider (the mailbox below), and who is signed
 // in. The store is either the real local database (tests/db) or memory-store.ts.
 
+import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import net from "node:net";
 import { expect, vi } from "vitest";
 import { formatBillingDate } from "@/lib/subscriptions/billing-deadline";
@@ -328,7 +329,7 @@ export class Rehearsal {
 
   private agree(form: FormData, plan: Plan): FormData {
     form.set("charge_consent", chargeConsentValue(plan));
-    form.set("consent", "on");
+    form.set("consent", POLICY_PUBLISHED_ON);
     return form;
   }
 

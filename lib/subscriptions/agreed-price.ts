@@ -32,11 +32,12 @@ export function agreedPriceLabel(offer: Terms): string {
   return `${first}, then ${planPriceLabel(offer.plan)}`;
 }
 
-export function agreedChargeLabel(offer: Terms): string {
-  const plan = PLANS[offer.plan].label;
-  const every = offer.months === null ? `${AGREED_LABEL} every month for the ${plan} plan`
-    : `${AGREED_LABEL} ${offer.months === 1 ? "for the first month" : `every month for the first ${offer.months} months`} of the ${plan} plan, and then ${planAmountLabel(offer.plan)} every month`;
-  return `I authorize Hone to charge my card ${every}, plus any tax that applies, until I cancel.`;
+export function agreedChargeWords(offer: Terms): { today: string; renews: string } {
+  const standard = planAmountLabel(offer.plan);
+  const renews = offer.months === null ? `and then every month, at ${AGREED_LABEL} a month`
+    : offer.months === 1 ? `and then every month, at ${standard} a month`
+    : `and then every month, at ${AGREED_LABEL} a month for the first ${offer.months} months and at ${standard} a month after them,`;
+  return { today: AGREED_LABEL, renews };
 }
 
 // Constraint: an offer accepted before the subscription ended belongs to the one that ended.

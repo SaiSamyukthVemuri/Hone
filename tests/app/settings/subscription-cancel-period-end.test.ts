@@ -56,7 +56,7 @@ const form = (entries: Record<string, string>) => {
   for (const [k, v] of Object.entries(entries)) f.set(k, v);
   return f;
 };
-const toSolo = (startsOn = "December 25, 2026") => form({ target: "solo", charge_consent: "plan change 2026-12-24.solo." + startsOn });
+const toSolo = (startsOn = "December 25, 2026") => form({ target: "solo", charge_consent: "plan change 2026-12-26.solo." + startsOn });
 const page = async (query = {}) => renderToStaticMarkup(await SubscriptionPage({ searchParams: Promise.resolve(query) }));
 
 describe("cancel at the end of the period", () => {
@@ -143,8 +143,8 @@ describe("a plan change is confirmed with the price, the date and the cancellati
     h.process.mockImplementation(async () => { expect(h.consent).toHaveBeenCalledTimes(1); return "applied"; });
     await expect(changeSubscription(studio.id, "chg-1", toSolo())).rejects.toThrow("redirect /settings/subscription?notice=change");
     expect(h.consent).toHaveBeenCalledWith({
-      p_change: "chg-2", p_user: "owner-1", p_plan: "solo", p_price_minor: 4900, p_price_currency: "usd", p_charge_version: "plan change 2026-12-24",
-      p_charge_text: "By confirming, you authorize Hone to charge your card $49 USD every month for the Solo plan, plus any tax that applies, " +
+      p_change: "chg-2", p_user: "owner-1", p_plan: "solo", p_price_minor: 4900, p_price_currency: "usd", p_charge_version: "plan change 2026-12-26",
+      p_charge_text: "By confirming, you authorize Hone Care, Inc. to charge your card $49 USD every month for the Solo plan, plus any tax that applies, " +
         "starting December 25, 2026, until you cancel. There is no charge or credit today. Your subscription renews automatically every month, " +
         "and we charge your card each time, until you cancel. You can cancel at any time in Settings, Subscription, and keep full access until " +
         "the end of your current paid billing period.",
@@ -157,10 +157,10 @@ describe("a plan change is confirmed with the price, the date and the cancellati
     expect([requests, h.consent.mock.calls]).toEqual([[], []]);
     expect(await page({ error: "charge", plan: "studio" })).toContain("Please confirm the monthly charge for your plan.");
     h.process.mockResolvedValue("applied");
-    await expect(changeSubscription(studio.id, "chg-1", form({ target: "studio", charge_consent: "plan change 2026-12-24.studio.December 25, 2026" }))).rejects.toThrow("?notice=change");
+    await expect(changeSubscription(studio.id, "chg-1", form({ target: "studio", charge_consent: "plan change 2026-12-26.studio.December 25, 2026" }))).rejects.toThrow("?notice=change");
     expect(h.consent.mock.calls[0][0]).toMatchObject({
       p_change: "chg-2", p_user: "owner-1", p_plan: "studio", p_price_minor: 9900,
-      p_charge_text: expect.stringContaining("I authorize Hone to charge my card $99 USD every month for the Studio plan"),
+      p_charge_text: expect.stringContaining("I authorize Hone Care, Inc. to charge my card $99 USD every month for the Studio plan"),
     });
   });
 
