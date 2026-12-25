@@ -9,6 +9,8 @@ import { resetFakeStripeLedger, clearFakeStripeOutcome, configureFakeStripeOutco
 const money = (c: number) => `$${(c / 100).toFixed(2)} CAD`;
 let seed: PaymentSeed;
 let first: string;
+// A step that finds nothing to press fails on its own, not at the end of the whole test.
+test.use({ actionTimeout: 20_000 });
 const one = async (sql: string, p: unknown[]) => (await adminQuery(sql, p)).rows[0];
 
 test.beforeEach(() => {
@@ -22,6 +24,8 @@ async function start(priceCents = 22500, paidCents = 10000) {
     `insert into public.appointment_settlements (studio_id, appointment_id, method, amount_cents, currency, quoted_amount_cents, recorded_by_practitioner_id)
      select $1, $2, 'paid_cash', $3, 'cad', $4, p.id from public.practitioners p where p.studio_id = $1 and p.role = 'owner' limit 1 returning id`,
     [seed.studioId, seed.appointmentId, paidCents, priceCents])).id;
+  // The shared seed also gives the chart an old imported price. With one, Outstanding asks the owner to check the visit instead of listing it.
+  await adminQuery(`update public.sessions set price_paid_cents = null where appointment_id = $1`, [seed.appointmentId]);
 }
 test.afterEach(async () => {
   await cleanupPaymentScenario(seed.studioId).catch(() => undefined);

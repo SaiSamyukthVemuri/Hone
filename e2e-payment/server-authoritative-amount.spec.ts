@@ -347,7 +347,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       const region = await openSession(page, s);
       await region.getByRole("button", { name: /review card charge/i }).click();
       // Blocked with the ceiling error; nothing prepared, and NOT reduced.
-      await expect(region.getByText(/above the supported session-payment limit/i).first()).toBeVisible({
+      await expect(region.getByText(/above \$999,999\.99, the most Stripe takes in one card payment/i).first()).toBeVisible({
         timeout: 20_000,
       });
       expect(await attempts(s.sessionId)).toHaveLength(0);
