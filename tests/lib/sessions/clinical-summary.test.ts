@@ -38,6 +38,7 @@ describe("old records render without empty labels", () => {
       probeLine: null,
       toleranceLine: null,
       reactionLine: null,
+      frequency: null,
       mode: "Thermolysis",
       technique: null,
       intensity: null,

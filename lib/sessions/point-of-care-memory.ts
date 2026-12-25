@@ -16,7 +16,7 @@ import {
   firstLiveEntry,
   type SetupSourceEntry,
 } from "@/lib/sessions/treatment-setup-snapshot";
-import type { ClinicalSummaryBlock } from "@/lib/sessions/clinical-summary";
+import { machineFrequencyText, type ClinicalSummaryBlock } from "@/lib/sessions/clinical-summary";
 import { compareChartedRecency } from "@/lib/sessions/charted-session";
 import type { SessionBlockSide } from "@/lib/types/database";
 
@@ -332,7 +332,7 @@ function buildArea(block: PointOfCareBlock, index: number): PointOfCareArea {
     key: block.id,
     areaLabel: areaLabelFor(block, index),
     minutes: num(block.minutes_performed),
-    frequency: trimmedOrNull(block.machine_frequency),
+    frequency: machineFrequencyText(block),
     probeLine: probeLine(block),
     modeLabel: mode && MODE_LABELS[mode] ? MODE_LABELS[mode] : null,
     modalityLabel:
