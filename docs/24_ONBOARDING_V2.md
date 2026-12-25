@@ -331,8 +331,8 @@ Server-side only, opaque-id, allowlisted properties (`lib/analytics/server.ts`):
 
 | Event | Actor | Properties | Site |
 |---|---|---|---|
-| `onboarding_wizard_started` | user | `studio_id` | `acknowledgeWelcomeAction` |
-| `onboarding_wizard_completed` | user | `studio_id` | `completeOnboardingAction` |
+| `onboarding_wizard_started` | none | none | `acknowledgeWelcomeAction` |
+| `onboarding_wizard_completed` | none | none | `completeOnboardingAction` |
 
 These are sent only when the staff member said yes to analytics. `studio_created`
 and `stripe_account_connected` were removed in December 2026, because nobody

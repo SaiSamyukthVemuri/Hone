@@ -16,7 +16,6 @@ vi.mock("@/lib/posthog-server", () => ({
 }));
 import { captureServerEvent } from "@/lib/analytics/server";
 import { CONSENT_COOKIE, encodeChoice } from "@/lib/tracking-consent/choice";
-const UID = "11111111-1111-4111-8111-111111111111";
 const SID = "22222222-2222-4222-8222-222222222222";
 const SESSION_COOKIE_NAME = "sb-test-auth-token";
 const SESSION_COOKIE_VALUE = "opaque-session";
@@ -103,18 +102,13 @@ const SCENARIOS = [
     name: "an authenticated page render",
     route: "/dashboard",
     registerIn: "render" as const,
-    schedule: () => captureServerEvent({ actor: { kind: "user", id: UID }, event: "onboarding_wizard_started" }),
+    schedule: () => captureServerEvent("onboarding_wizard_started"),
   },
   {
     name: "a Server Action that re-renders its revalidated page",
     route: "/clients/[id]/sessions/[sessionId]",
     registerIn: "action" as const,
-    schedule: () =>
-      captureServerEvent({
-        actor: { kind: "user", id: UID },
-        event: "payment_charge_executed",
-        properties: { studio_id: SID },
-      }),
+    schedule: () => captureServerEvent("payment_charge_executed"),
   },
 ];
 describe.each(SCENARIOS)("SENTRY-AFTER-01: $name", (scenario) => {
@@ -158,11 +152,7 @@ describe("SENTRY-AFTER-01: the dispatch itself is unchanged", () => {
   it("runs off the caller's synchronous path, kept alive by after(), and still sends", async () => {
     const request = openRequest("/dashboard");
     await request.run(async () => {
-      captureServerEvent({
-        actor: { kind: "user", id: UID },
-        event: "client_created",
-        properties: { studio_id: SID, client_name: "dropped by the allowlist" },
-      });
+      captureServerEvent("client_created", { studio_id: SID, client_name: "dropped by the allowlist" });
       expect(captureMock).not.toHaveBeenCalled();
     });
     expect(request.keptAlive).toHaveLength(1);
@@ -170,9 +160,9 @@ describe("SENTRY-AFTER-01: the dispatch itself is unchanged", () => {
     await Promise.all(request.keptAlive);
     expect(captureMock).toHaveBeenCalledTimes(1);
     expect(captureMock).toHaveBeenCalledWith({
-      distinctId: UID,
+      distinctId: expect.any(String),
       event: "client_created",
-      properties: { studio_id: SID },
+      properties: { $process_person_profile: false },
     });
   });
   it.each([
@@ -181,13 +171,13 @@ describe("SENTRY-AFTER-01: the dispatch itself is unchanged", () => {
     ["a yes with Global Privacy Control", { cookie: COOKIE_HEADER, "sec-gpc": "1" }],
   ])("sends nothing with %s", async (_name, sent) => {
     const request = openRequest("/dashboard", sent as Record<string, string>);
-    await request.run(async () => captureServerEvent({ actor: { kind: "user", id: UID }, event: "client_created" }));
+    await request.run(async () => captureServerEvent("client_created"));
     await Promise.all(request.keptAlive);
     expect(request.keptAlive).toHaveLength(1);
     expect(captureMock).not.toHaveBeenCalled();
   });
   it("outside any request scope nobody agreed: it never throws and sends nothing", async () => {
-    expect(() => captureServerEvent({ actor: { kind: "user", id: UID }, event: "client_created" })).not.toThrow();
+    expect(() => captureServerEvent("client_created")).not.toThrow();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(captureMock).not.toHaveBeenCalled();
   });

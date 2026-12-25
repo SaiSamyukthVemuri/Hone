@@ -1,17 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { after } from "next/server";
 import { getPostHogClient } from "@/lib/posthog-server";
 import { currentRequestMayRun } from "@/lib/tracking-consent/server";
-import {
-  resolveDistinctId,
-  type AnalyticsActor,
-} from "@/lib/analytics/ids";
-
-const UUID_VALUE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PROPERTY_SHAPES: Readonly<Record<string, (value: unknown) => boolean>> = {
-  studio_id: (v) => typeof v === "string" && UUID_VALUE.test(v),
   is_new_session: (v) => typeof v === "boolean",
-  source: (v) => v === "practitioner_ui",
-  provider: (v) => v === "magic_link",
 };
 const ALLOWED_EVENT_PROPERTIES = new Set(Object.keys(PROPERTY_SHAPES));
 
@@ -103,32 +95,20 @@ function schedule(work: () => Promise<void>): void {
   }
 }
 
-// Security: only for an act of a signed-in staff member, whose own request must carry the yes.
-export function captureServerEvent(args: {
-  actor: AnalyticsActor;
-  event: string;
-  properties?: ServerEventProperties;
-}): void {
-  if (!SUPPORTED_SERVER_EVENTS.has(args.event)) {
+// Security: a count only. It needs the yes in the acting staff member's own request, and names nobody.
+export function captureServerEvent(event: string, given?: ServerEventProperties): void {
+  if (!SUPPORTED_SERVER_EVENTS.has(event)) {
     warnNameOnly({ event: "analytics_event_name_rejected" });
     return;
   }
-  const properties = allowlistProperties(args.properties, args.event);
+  const properties = allowlistProperties(given, event);
   if (properties === null) return;
   const allowed = currentRequestMayRun("analytics");
   schedule(async () => {
     if (!(await allowed)) return;
-    const distinctId = resolveDistinctId(args.actor);
-    if (distinctId === null) {
-      warnNameOnly({
-        event: "analytics_actor_rejected",
-        actorKind: args.actor.kind,
-        analyticsEvent: args.event,
-      });
-      return;
-    }
-    await boundedDispatch(args.event, (client) =>
-      client.capture({ distinctId, event: args.event, properties }),
+    // Security: a new random id each time and no person profile, so two events cannot be linked.
+    await boundedDispatch(event, (client) =>
+      client.capture({ distinctId: randomUUID(), event, properties: { ...properties, $process_person_profile: false } }),
     );
   });
 }

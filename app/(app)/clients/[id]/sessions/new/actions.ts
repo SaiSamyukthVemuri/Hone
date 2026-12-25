@@ -140,14 +140,7 @@ export async function startSessionAction(formData: FormData): Promise<void> {
     revalidatePath(`/calendar/${appointmentId}`);
   }
 
-  captureServerEvent({
-    actor: { kind: "user", id: practitioner.id },
-    event: "session_started",
-    properties: {
-      studio_id: studio.id,
-      is_new_session: !reusedExisting,
-    },
-  });
+  captureServerEvent("session_started", { is_new_session: !reusedExisting });
 
   const revalidateSpan = startPerfSpan("session-start.revalidate");
   revalidatePath(`/clients/${clientId}`);
