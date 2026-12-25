@@ -8,7 +8,7 @@ import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-s
 import { freezeReceiptOnceRecorded } from "@/lib/billing/freeze-receipt";
 import { callCommand, loadVisitLedger, readRefundRow, readSplitPaymentsSwitch, splitPaymentsEnabled } from "@/lib/billing/visit-payments";
 import {
-  commandNote, parseDollarsToCents, visitBalance, type CommandNote, type ExternalMethod, type VisitBalance, type VisitLedger,
+  MAX_BALANCE_BILL_CENTS, commandNote, parseDollarsToCents, visitBalance, type CommandNote, type ExternalMethod, type VisitBalance, type VisitLedger,
 } from "@/lib/billing/visit-payments-core";
 
 export type SplitState = { ledger: VisitLedger; balance: VisitBalance | null };
@@ -53,7 +53,8 @@ export async function getSplitStateAction(appointmentId: string): Promise<{ enab
 async function openBalanceBill(studioId: string, appointmentId: string, payingCents: number, formData: FormData): Promise<string | null> {
   const seen = str(formData.get("balance_cents"));
   if (seen === "") return null;
-  if (!/^\d{1,6}$/.test(seen)) return "invalid_input";
+  if (!/^\d{1,9}$/.test(seen)) return "invalid_input";
+  if (Number(seen) > MAX_BALANCE_BILL_CENTS) return "balance_above_limit";
   if (payingCents > Number(seen)) return "exceeds_balance";
   const row = await callCommand("ensure_visit_balance_bill", {
     p_studio_id: studioId, p_appointment_id: appointmentId, p_expected_cents: Number(seen), p_livemode: inferStripeLivemode(),

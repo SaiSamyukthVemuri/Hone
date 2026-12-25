@@ -570,6 +570,19 @@ describe("the balance of a part payment, with split payments off", () => {
     expect(S.inserts).toEqual([]);
     expect((await cash({ balance_cents: "63.00" })).code).toBe("invalid_input");
   });
+  it("says that a balance above 2,000.00 is too high, by cash and by card, and asks the database for nothing", async () => {
+    S.ledger = { ...balance(), bill: { ...balance().bill, totalCents: 200001 } };
+    results({ ensure_visit_balance_bill: "created", record_visit_external_payment: "recorded" });
+    for (const seen of ["200001", "1250000"]) {
+      const byCash = await cash({ balance_cents: seen, amount_dollars: "50.00" });
+      expect(byCash).toMatchObject({ ok: false, code: "balance_above_limit" });
+      expect(byCash.note.message).toContain("up to $2000.00");
+    }
+    expect(await prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "50.00", submission_id: SUB, expected_currency: "cad", balance_cents: "200001" }))).toMatchObject({ ok: false, code: "balance_above_limit" });
+    expect(S.commandCalls).toEqual([]);
+    expect(S.inserts).toEqual([]);
+    expect(await cash({ balance_cents: "200000", amount_dollars: "50.00" })).toMatchObject({ ok: true, code: "recorded" });
+  });
   it("makes no bill for a payment above the balance, or for a card request that names no balance", async () => {
     results({ ensure_visit_balance_bill: "created", record_visit_external_payment: "recorded" });
     expect((await cash({ amount_dollars: "63.01" })).code).toBe("exceeds_balance");

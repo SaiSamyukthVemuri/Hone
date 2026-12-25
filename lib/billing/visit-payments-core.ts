@@ -195,6 +195,9 @@ export type CommandNote = { tone: "ok" | "info" | "blocked"; message: string };
 
 const MONEY = (c: number, cur: VisitCurrency | null) => formatMoney(c, cur);
 
+// Constraint: the largest bill ensure_visit_balance_bill (0622) accepts.
+export const MAX_BALANCE_BILL_CENTS = 200000;
+
 export function commandNote(code: string, ctx: { collectableCents?: number; currency?: VisitCurrency | null } = {}): CommandNote {
   const left = typeof ctx.collectableCents === "number" ? ` ${MONEY(ctx.collectableCents, ctx.currency ?? null)} is still collectable.` : "";
   switch (code) {
@@ -227,6 +230,7 @@ export function commandNote(code: string, ctx: { collectableCents?: number; curr
     case "no_part_payment": return { tone: "blocked", message: "This visit has no part payment left to collect on. Reload the page." };
     case "recorded_fee_changed": return { tone: "blocked", message: "This visit's payment records hold different prices, so the balance cannot be worked out. Nothing was collected." };
     case "balance_changed": return { tone: "blocked", message: "The balance changed while checkout was open. Reload the page, check the amount, and try again." };
+    case "balance_above_limit": return { tone: "blocked", message: `Hone can collect a balance of up to ${MONEY(MAX_BALANCE_BILL_CENTS, ctx.currency ?? null)} on a part paid visit, and this balance is higher. Nothing was collected.` };
     case "currency_changed": return { tone: "blocked", message: "The first payment was recorded in another currency, so Hone cannot collect the balance on this visit." };
     case "price_missing": return { tone: "blocked", message: "Check the fee for this visit first: it has no price." };
     case "no_bill": return { tone: "blocked", message: "This visit has no bill yet. Reload the page and try again." };
@@ -322,7 +326,7 @@ export const KEEP_CODES = [
   "unavailable", "not_owner", "not_found", "split_payments_off", "invalid_input", "no_bill", "method_unavailable", "reserved_for_pending_transfer", "PY001",
   "exceeds_balance", "PY002", "exceeds_refundable", "exceeds_bill", "confirmed_is_final", "payment_not_refundable", "not_completed", "already_settled",
   "card_attempt_prepared", "not_cancellable", "card_payment_exists", "price_missing", "fee_changed", "payment_mode_mismatch", "review_open", "not_settled", "refund_pending", "over_capacity", "not_failed",
-  "tax_timezone_missing", "tax_unavailable", "tax_reduction_unsupported", "no_part_payment", "balance_changed", "recorded_fee_changed", "currency_changed",
+  "tax_timezone_missing", "tax_unavailable", "tax_reduction_unsupported", "no_part_payment", "balance_changed", "recorded_fee_changed", "currency_changed", "balance_above_limit",
 ] as const;
 export type KnownCommandCode = (typeof SUCCESS_CODES)[number] | (typeof RELEASE_ANY_CODES)[number] | (typeof KEEP_CODES)[number];
 const KNOWN = new Set<string>([...SUCCESS_CODES, ...RELEASE_ANY_CODES, ...KEEP_CODES]);
@@ -340,7 +344,7 @@ function dispositionOfKnown(code: KnownCommandCode, ok: boolean): "release" | "k
     case "payment_not_refundable": case "not_completed": case "already_settled": case "card_attempt_prepared": case "not_cancellable": case "card_payment_exists":
     case "price_missing": case "fee_changed": case "payment_mode_mismatch": case "review_open": case "not_settled": case "refund_pending": case "over_capacity":
     case "not_failed":
-    case "tax_timezone_missing": case "tax_unavailable": case "tax_reduction_unsupported": case "no_part_payment": case "balance_changed": case "recorded_fee_changed": case "currency_changed":
+    case "tax_timezone_missing": case "tax_unavailable": case "tax_reduction_unsupported": case "no_part_payment": case "balance_changed": case "recorded_fee_changed": case "currency_changed": case "balance_above_limit":
       return "keep";
     default: { const unlisted: never = code; void unlisted; return "keep"; }
   }
