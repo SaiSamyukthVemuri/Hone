@@ -1030,7 +1030,6 @@ export const RPC_NAMES: readonly string[] = [
   "appointment_audit_actor_names",
   "apply_hone_billing_invoice",
   "apply_hone_restart_invoice",
-  "appointment_audit_actor_names",
   "appointment_has_blocking_dependents",
   "appointment_reminder_claim_is_current",
   "archive_treatment_image",
