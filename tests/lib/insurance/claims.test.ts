@@ -28,7 +28,9 @@ describe("the list a claim stands in", () => {
   it("a closed claim needs the owner while money has no owner, unless the visit is self-pay", () => {
     expect([at("closed", 7000), at("closed", 0), at("closed", 7000, true), at("closed", 0, true, 500)]).toEqual(["you", "done", "done", "you"]);
     expect([at("answered", 7000), at("answered", 0), at("submitted", 0), at("denied", 0)]).toEqual(["you", "done", "waiting", "you"]);
+    expect([at("pending", 0), at("draft", 0)]).toEqual(["waiting", "you"]);
   });
+  it("closing a claim says that the open money stays without an owner", () => expect(STEP_WORDS.closed.note).toMatch(/without an owner until someone records the client's share/));
 });
 
 describe("who owes what for one visit", () => {

@@ -61,6 +61,9 @@ export function claimGroup(c: Pick<Claim, "status"> & { split: Pick<VisitSplit, 
   return "you";
 }
 
+// Constraint: parts is null when it could not be read, and the money then still has no owner.
+export const closedToSelfPay = (c: Pick<Claim, "status" | "appointment_id">, parts: ReadonlyMap<string, unknown> | null) => c.status === "closed" && parts !== null && !parts.has(c.appointment_id);
+
 export type ClaimLabel = "Draft" | "Missing information" | "Ready to submit" | "Submitted externally" | "Resubmitted" | "Pending" | "Rejected" | "Denied" | "Partially paid" | "Paid" | "Closed" | "Corrected";
 export type Tone = "neutral" | "success" | "warning" | "danger";
 export function claimLabel(c: Pick<Claim, "status" | "missing" | "version">, split: Pick<VisitSplit, "open">): { word: ClaimLabel; tone: Tone } {
@@ -96,7 +99,7 @@ export const STEPS: Record<ClaimStatus, readonly Step[]> = {
   draft: ["ready", "closed"], ready: ["submitted", "closed"], submitted: ["pending", "rejected", "denied", "corrected", "closed"], pending: ["rejected", "denied", "corrected", "closed"],
   rejected: ["corrected", "closed"], denied: ["corrected", "client_share", "closed"], answered: ["client_share", "denied", "corrected", "closed"], closed: ["reopened"], corrected: [],
 };
-export const STEP_WORDS: Record<Step, { button: string; done: string; reason?: string; fields?: readonly TextField[] }> = {
+export const STEP_WORDS: Record<Step, { button: string; done: string; reason?: string; note?: string; fields?: readonly TextField[] }> = {
   ready: { button: "Mark ready", done: "Ready to submit." },
   submitted: { button: "Record as sent", done: "Recorded as sent." },
   pending: { button: "Insurer has it", done: "Recorded." },
@@ -104,7 +107,7 @@ export const STEP_WORDS: Record<Step, { button: string; done: string; reason?: s
   denied: { button: "Denied", done: "Recorded.", reason: "Why was it denied?" },
   corrected: { button: "Correct and send again", done: "A corrected copy is ready to edit.", reason: "What are you correcting?" },
   client_share: { button: "Set the client's share", done: "Saved." },
-  closed: { button: "Close claim", done: "Closed.", reason: "Why are you closing it?" },
+  closed: { button: "Close claim", done: "Closed.", reason: "Why are you closing it?", note: "Money still open stays without an owner until someone records the client's share." },
   reopened: { button: "Open again", done: "Open again." },
 };
 export const canPay = (s: ClaimStatus) => s === "submitted" || s === "pending" || s === "denied" || s === "answered";

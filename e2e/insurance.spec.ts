@@ -251,3 +251,45 @@ test("turning insurance off hides it and keeps the records", async ({ page }) =>
   await expect(page.getByTestId("visit-insurance")).toHaveCount(0);
   expect((await sql<{ n: number }>("select count(*)::int as n from public.insurance_claims where studio_id = $1", [seed.studioId]))[0].n).toBe(2);
 });
+
+test("a closed claim names the money without an owner until the visit is self-pay, and the visit says the way on", async ({ page }, info) => {
+  const own = await seedE2eStudio();
+  const db = new Client({ connectionString: E2E_DB_URL });
+  await db.connect();
+  try {
+    await db.query("set hone.throwaway_database = 'yes'");
+    await db.query(readFileSync("scripts/ops/insurance-test-studios.sql", "utf8"));
+    await db.query("select pg_temp.insurance_test_studio('CA', $1, null, $2)", [own.ownerEmail, own.studioId]);
+  } finally {
+    await db.end();
+  }
+  const [bea] = await sql<{ id: string; visit: string }>("select c.id, c.appointment_id as visit from public.insurance_claims c join public.clients k on k.id = c.client_id where c.studio_id = $1 and k.name = 'Bea Sample'", [own.studioId]);
+  const row = page.getByRole("listitem").filter({ hasText: "Bea Sample" });
+  await loginAsOwner(page, own);
+  await page.goto(`/insurance/claims/${bea.id}`);
+  await page.getByTestId("claim-steps").getByRole("button", { name: "Close claim" }).click();
+  await expect(page.getByTestId("claim-closed")).toContainText("stays without an owner until someone records the client's share");
+  await page.getByLabel("Why are you closing it?").fill("The plan ended");
+  await page.getByTestId("claim-closed").getByRole("button", { name: "Close claim" }).click();
+  await expect(page.getByTestId("claim-money")).toContainText("$170.00 has no owner yet. Open the claim again");
+  await shot(page, info, "closed-claim");
+  await page.goto("/insurance/claims?show=all");
+  await expect(row).toContainText("$170.00 isn't assigned to anyone.");
+  await shot(page, info, "closed-list");
+
+  await page.goto(`/calendar/${bea.visit}`);
+  await expect(page.getByRole("main").first()).toContainText("so it stays finished. Close the claim and book the client again.");
+  await shot(page, info, "closed-visit");
+  await page.getByTestId("visit-insurance").getByText("Change for this visit").click();
+  await page.getByTestId("visit-insurance-form").getByLabel(/^Who pays/).selectOption("");
+  await page.getByTestId("visit-insurance-form").getByRole("button", { name: "Save" }).click();
+  await saved(page, "visit-insurance-form");
+
+  await page.goto(`/insurance/claims/${bea.id}`);
+  await expect(page.getByTestId("claim-money")).toContainText("$200.00");
+  await expect(page.getByTestId("claim-money")).not.toContainText("no owner");
+  await page.goto("/insurance/claims?show=all");
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText("assigned to anyone");
+  await shot(page, info, "self-pay-list");
+});

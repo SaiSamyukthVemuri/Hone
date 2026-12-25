@@ -96,6 +96,7 @@ describe("0672: with insurance on", () => {
     const s = await studio("usd"), k = await insure(s), v = await visit(s, on(-1)), c = await sent(s, v, k);
     await pay(s, c, { paid: 10000, share: 3000 });
     await act(s, c, "closed", { reason: "Done" });
+    expect([await covered(s, v), await parts(s, v)]).toEqual([true, 3000]);
     const row = await server<{ revision: number }>(`select revision from public.insurance_visits where appointment_id = $1`, [v]);
     expect((await call<{ result: string }>(s.ownerUser, "insurance_set_visit", { p_studio_id: s.id, p_appointment_id: v, p_revision: row.revision, p_data: { coverage: "self_pay" } })).result).toBe("saved");
     expect([await covered(s, v), await parts(s, v)]).toEqual([false, undefined]);

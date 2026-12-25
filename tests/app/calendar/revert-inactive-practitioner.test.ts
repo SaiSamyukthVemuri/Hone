@@ -8,6 +8,7 @@ const OWNER = "44444444-4444-4444-8444-444444444444";
 const ctx = vi.hoisted(() => ({
   rpc: [] as { name: string; args: Record<string, unknown> }[],
   revertResult: "ok" as unknown,
+  blocking: null as string | null,
   appt: null as Record<string, unknown> | null,
   practitioners: [] as Record<string, unknown>[],
 }));
@@ -37,7 +38,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
     rpc: async (name: string, args: Record<string, unknown>) => {
       ctx.rpc.push({ name, args });
-      if (name === "appointment_has_blocking_dependents") return { data: null, error: null };
+      if (name === "appointment_has_blocking_dependents") return { data: ctx.blocking, error: null };
       return { data: ctx.revertResult, error: null };
     },
   }),
@@ -51,6 +52,7 @@ const past = () => new Date(Date.now() - 2 * 3600e3).toISOString();
 beforeEach(() => {
   ctx.rpc.length = 0;
   ctx.revertResult = "ok";
+  ctx.blocking = null;
   ctx.appt = { status: "cancelled", starts_at: future(), practitioner_id: GONE };
   ctx.practitioners = [
     { id: OWNER, display_name: "Olive", email: null, active: true, role: "owner" },
@@ -131,5 +133,14 @@ describe("the restore panel says why a replacement is needed", () => {
     expect(html).toContain('data-testid="outcome-repair-replacement-note"');
     expect(html).toContain("Gil is no longer on the team. Choose who will see this client when you restore it.");
     expect(html).not.toContain("—");
+  });
+});
+
+it("a finished visit with an insurance claim says why it stays finished and what to do instead", async () => {
+  ctx.appt = { status: "completed", starts_at: past(), practitioner_id: ANN };
+  ctx.blocking = "insurance_claim";
+  expect(await loadAppointmentRepairStateAction(APPT)).toEqual({
+    repairable: false,
+    reason: "An insurance claim was prepared for this visit, so it stays finished. Close the claim and book the client again.",
   });
 });
