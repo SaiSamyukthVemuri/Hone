@@ -1067,7 +1067,7 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   },
   {
     route: "/admin/revenue",
-    reason: "Hone transaction fee revenue, cross-studio.",
+    reason: "Hone's own revenue, cross-studio.",
   },
   {
     route: "/admin/rollouts",
@@ -1096,6 +1096,18 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   {
     route: "/admin/taxes/new",
     reason: "Starts tax collection on Hone's own subscriptions, cross-studio.",
+  },
+  {
+    route: "/admin/taxes/invoices",
+    reason: "Review of Hone's own invoices without tax, cross-studio.",
+  },
+  {
+    route: "/admin/taxes/registration",
+    reason: "Review of Hone's own tax registration, cross-studio.",
+  },
+  {
+    route: "/admin/users",
+    reason: "Platform count of people in all studios, cross-studio.",
   },
   {
     route: "/admin/terms-notice",

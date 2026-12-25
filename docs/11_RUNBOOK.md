@@ -330,6 +330,16 @@ If the test-mode manual fee charge action needs to be quickly disabled:
    ```
 
 
+## Hone's own figures in Admin
+
+Overview, Revenue, Subscriptions, Taxes and Studio users share one set of definitions (`lib/admin/business/definitions.ts`). Each page explains its figures under **How these figures are counted**. Migrations `0630` and `0631` must be applied.
+
+1. After each deployment that starts using them, press **Compare with Stripe** once on Overview. It reads the paid invoices, refunds, disputes and fees of Hone's own subscriptions, changes nothing at Stripe, and adds only what is missing. Until then the pages say Unknown, never zero.
+2. After that the billing webhook keeps the record. Its endpoint at Stripe needs these events besides the ones it has: `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.funds_withdrawn`, `charge.dispute.funds_reinstated`. A comparison also finds what the webhook missed, up to 120 days back from the last good one. It looks at the day an invoice was made, so an older invoice that is paid later comes only through the webhook.
+3. **Sample data** exists only where `KAPPA_OWNER_ACCEPTANCE` is `true`. Its rows live in `hone_sample_rows` and never enter a real figure. **Load the sample data** and **Remove the sample data** touch that table only.
+4. Reviewing an invoice or a registration writes a note for the operator. It changes nothing at Stripe and starts no tax collection.
+
+
 ## Telling owners about new Terms
 
 Admin, **Terms notice** sends one email to each owner who had a Hone account before the publish day, about the version that is published (`POLICY_PUBLISHED_ON`). Migration `0607` must be applied.
