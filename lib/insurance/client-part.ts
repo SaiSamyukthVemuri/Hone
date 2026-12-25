@@ -37,8 +37,8 @@ async function standing(db: Db, studioId: string, ids: readonly string[]): Promi
   return { waiting: held, answered, of };
 }
 
-const unreadable = (thrown: unknown): null => {
-  console.error(JSON.stringify({ event: "insurance_client_part_unreadable", code: dbFailureCode(thrown) }));
+const unreadable = (code: string): null => {
+  console.error(JSON.stringify({ event: "insurance_client_part_unreadable", code }));
   return null;
 };
 
@@ -61,7 +61,7 @@ export async function clientParts(db: Db, studioId: string, visits: readonly str
     }
     return out;
   } catch (thrown) {
-    return unreadable(thrown);
+    return unreadable(dbFailureCode(thrown));
   }
 }
 
@@ -74,6 +74,6 @@ export async function clientShare(db: Db, studioId: string, visitId: string): Pr
     const shares = (found.of.get(visitId) ?? []).flatMap((c) => (c.client_minor === null ? [] : [c.client_minor]));
     return found.answered.length === 0 || shares.length === 0 ? "none" : Math.min(...shares);
   } catch (thrown) {
-    return unreadable(thrown);
+    return unreadable(dbFailureCode(thrown));
   }
 }
