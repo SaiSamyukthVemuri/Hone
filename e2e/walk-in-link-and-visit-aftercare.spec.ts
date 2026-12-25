@@ -41,6 +41,8 @@ for (const size of SIZES) {
       await page.screenshot({ path: test.info().outputPath("1-not-linked.png") });
       await link.dblclick();
       await expect(card).toHaveCount(0, { timeout: T });
+      await expect(page, "a second press does not leave the chart").toHaveURL(new RegExp(`/sessions/${sessionId}`));
+      await expect(page.getByRole("button", { name: "Checkout", exact: true }).first()).toBeVisible({ timeout: T });
 
       const charts = () => sql<{ id: string; appointment_id: string | null }>(
         "select id, appointment_id from public.sessions where client_id = $1 and deleted_at is null", [clientId],
@@ -66,6 +68,7 @@ for (const size of SIZES) {
     test("aftercare written or skipped for one visit changes that visit only", async ({ page }) => {
       const studio = await seedE2eStudio();
       await sql("update public.studios set postcare_aftercare_text = 'Usual studio text', postcare_delivery_mode = 'auto_on_complete' where id = $1", [studio.studioId]);
+      const serviceId = await getE2eServiceId(studio.studioId);
       const visit = async (minutes: number) => {
         const { clientId } = await seedE2eDraftElectrolysisSession(studio);
         const { appointmentId } = await seedE2eTodayAppointment(studio, { clientId, startsMinutesFromNow: minutes, endsMinutesFromNow: minutes + 30, withService: true });
@@ -78,6 +81,9 @@ for (const size of SIZES) {
 
       await loginAsOwner(page, studio);
       await page.goto(`/calendar/${edited.appointmentId}`);
+      await expect(box, "a consultation is never sent automatically").toContainText("Sends only when you send it. Uses your studio aftercare.", { timeout: T });
+      await sql("update public.services set modality = 'electrolysis' where id = $1", [serviceId]);
+      await page.reload();
       await expect(box).toContainText("Sends automatically when completed. Uses your studio aftercare.", { timeout: T });
       await touchable(page, "visit-aftercare");
       await box.getByRole("button", { name: "Edit for this visit" }).click();
