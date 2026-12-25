@@ -2,12 +2,14 @@ import { renderToReadableStream } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { record } from "@/tests/lib/admin/fixtures";
 import StudiosPage from "@/app/admin/studios/page";
+import { loadBook } from "@/lib/admin/business/book-reads";
+import type { Book } from "@/lib/admin/business/definitions";
 import { loadStudioListSignIns } from "@/lib/admin/studio-list-sign-in";
 import { loadStudios } from "@/lib/admin/studios";
 vi.mock("@/lib/auth/require-platform-admin", () => ({ requirePlatformAdmin: vi.fn() }));
 vi.mock("@/lib/admin/studio-list-sign-in", () => ({ loadStudioListSignIns: vi.fn() }));
 vi.mock("@/lib/admin/studios", () => ({ loadStudios: vi.fn() }));
-vi.mock("@/lib/admin/business/book-reads", () => ({ loadSample: async () => null }));
+vi.mock("@/lib/admin/business/book-reads", () => ({ loadSample: async () => null, loadBook: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
 
 const page = async (params: Record<string, string> = {}) => renderToReadableStream(await StudiosPage({ searchParams: Promise.resolve(params) }));
@@ -52,8 +54,8 @@ it("names what could not be read, and shows it as unknown", async () => {
   vi.mocked(loadStudios).mockResolvedValue({ studios: [record({ lifecycle: { key: "unknown", stopsAt: null }, lastActivityAt: "unknown", subscription: "unknown" })], unread: ["subscriptions"] });
   const text = await html();
   expect(text).toContain("Could not read: subscriptions");
-  expect(text).toContain("Last work unknown");
-  expect(text).not.toContain("No work yet");
+  expect(text).toContain("Last activity unknown");
+  expect(text).not.toContain("No activity yet");
 });
 
 it("a search that finds nothing offers every studio again", async () => {
@@ -61,4 +63,27 @@ it("a search that finds nothing offers every studio again", async () => {
   expect(text).toContain("No studio matches");
   expect(text).toContain("0 of 1 studio");
   expect(text).toContain('value="nobody"');
+});
+
+it("says No activity yet, and reads no money, while the list is not sorted by money", async () => {
+  vi.mocked(loadStudios).mockResolvedValue({ studios: [record({ lastActivityAt: null })], unread: [] });
+  expect(await html({ sort: "activity-asc" })).toContain("No activity yet");
+  expect(vi.mocked(loadBook)).not.toHaveBeenCalled();
+});
+
+it("sorted by money, it names the currency, and tells nothing on record from unknown", async () => {
+  const book = (state: "ok" | "never"): Book => ({ now: "2026-12-25T00:00:00Z", mode: "test", changes: [], people: [], costs: [], unread: [], compared: { state, at: null, coversFrom: null },
+    studios: [{ id: "a", name: "Birch", access: "subscription", grandfathered: false, trialUntil: null, country: null, region: null, createdAt: "2026-09-01T00:00:00Z", renewsAt: null, subscription: null, lastActivityAt: null }],
+    entries: [{ id: "e", kind: "payment", source: "platform_fee", studioId: "a", at: "2026-10-10T15:00:00Z", currency: "CAD", totalCents: 1250, taxCents: 0, taxes: [], taxOff: false, record: "r", settled: true }] });
+  vi.mocked(loadStudios).mockResolvedValue({ studios: [record({ id: "a", name: "Birch" }), record({ id: "b", name: "Alder" })], unread: [] });
+  vi.mocked(loadBook).mockResolvedValue({ book: book("ok"), sample: null, sampleGap: null });
+  const text = await html({ sort: "fees-desc", currency: "CAD" });
+  expect(text).toContain("Platform fee revenue, CAD");
+  expect(text).toContain("$12.50");
+  expect(text).toContain("None in CAD");
+  expect(text.indexOf("Birch")).toBeLessThan(text.indexOf("Alder"));
+  vi.mocked(loadBook).mockResolvedValue({ book: book("never"), sample: null, sampleGap: null });
+  const unsure = await html({ sort: "fees-desc", currency: "CAD" });
+  expect(unsure).toContain("Unknown");
+  expect(unsure).not.toContain("None in CAD");
 });

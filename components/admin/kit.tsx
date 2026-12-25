@@ -40,7 +40,7 @@ export function ArrowLink({ href, children, className }: { href: string; childre
   );
 }
 
-export type Stat = { label: string; value: string; note: ReactNode; tone?: InkTone; href?: string; trend?: { values: number[]; color: Series; label: string }; seats?: { used: number; limit: number } };
+export type Stat = { label: string; value: string; unit?: string; note: ReactNode; tone?: InkTone; href?: string; trend?: { values: number[]; color: Series; label: string }; seats?: { used: number; limit: number } };
 export function StatStrip({ stats }: { stats: Stat[] }) {
   return (
     <dl className="mt-[1.3125rem] grid rounded-lg border border-line bg-surface sm:grid-cols-2 xl:grid-cols-4">
@@ -52,7 +52,7 @@ export function StatStrip({ stats }: { stats: Stat[] }) {
           </dt>
           <dd className="m-0">
             <span className="flex items-center justify-between gap-3 pr-1.5 pt-1">
-              <span className="text-[2.0625rem] font-bold leading-[2.75rem] tracking-[-0.02em]">{stat.value}</span>
+              <span className="text-[2.0625rem] font-bold leading-[2.75rem] tracking-[-0.02em]">{stat.value}{stat.unit && stat.value !== "Unknown" ? <span className="ml-1.5 text-sm font-bold tracking-normal text-fg-muted">{stat.unit}</span> : null}</span>
               {stat.trend ? <Spark {...stat.trend} /> : stat.seats ? <SeatBar {...stat.seats} /> : null}
             </span>
             <span className={cx("block pt-[0.1875rem] text-[0.8125rem] leading-[1.375rem]", INK[stat.tone ?? "muted"])}>{stat.note}</span>
@@ -132,6 +132,14 @@ export const TH = "admin-mono whitespace-nowrap border-b border-line py-2.5 pr-3
 export const TD = "border-b border-line py-2.5 pr-3 leading-6 sm:pr-4 last:pr-0.5";
 export const NUM = "admin-mono text-right text-sm sm:text-base";
 
+export function PhoneFacts({ facts }: { facts: readonly (readonly [string, ReactNode])[] }) {
+  return (
+    <dl className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 text-sm font-normal leading-6 sm:hidden">
+      {facts.map(([name, value]) => <div key={name} className="contents"><dt className="text-fg-muted">{name}</dt><dd className="admin-mono m-0 text-right">{value}</dd></div>)}
+    </dl>
+  );
+}
+
 export function Pager({ page, pages, href, label }: { page: number; pages: number; href: (page: number) => string; label: string }) {
   if (pages < 2) return null;
   const step = (to: number, text: string) => (to < 1 || to > pages ? <span className="min-w-24" /> : <Link href={href(to)} className={actionClass("light", "px-5")}>{text}</Link>);
@@ -154,11 +162,15 @@ export function Tabs({ tabs, label, more }: { tabs: TabItem[]; label: string; mo
 }
 
 export const FIELD = cx("rounded-md border border-line bg-surface px-[0.9375rem] text-[0.9375rem] placeholder:text-fg-muted hover:border-line-strong", FOCUS_RING);
-export function SearchBox({ action, name = "q", value, placeholder, kept, className }: { action: string; name?: string; value: string; placeholder: string; kept: Record<string, string>; className?: string }) {
+export function SearchBox({ action, name = "q", value, placeholder, kept = {}, className, children }: { action: string; name?: string; value: string; placeholder: string; kept?: Record<string, string>; className?: string; children?: ReactNode }) {
   return (
     <form action={action} role="search" className={className}>
       {Object.entries(kept).map(([key, text]) => <input key={key} type="hidden" name={key} value={text} />)}
-      <input type="search" name={name} defaultValue={value} placeholder={placeholder} aria-label={placeholder} className={cx(FIELD, "h-12 w-full")} />
+      <div className="flex gap-2">
+        <input type="search" name={name} defaultValue={value} maxLength={100} placeholder={placeholder} aria-label={placeholder} className={cx(FIELD, "h-12 min-w-0 flex-1 border-line-strong")} />
+        <button type="submit" className={actionClass("dark", "h-12 px-5")}>Search</button>
+      </div>
+      {children}
     </form>
   );
 }

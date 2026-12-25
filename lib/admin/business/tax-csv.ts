@@ -1,5 +1,5 @@
 import { rowsToCsv } from "@/lib/csv";
-import { entriesIn, isReturn, signedTax, taxOf, type Book } from "./definitions";
+import { amountOf, entriesIn, isReturn, signedTax, taxOf, type Book } from "./definitions";
 import { dayOf, type Filters } from "./period";
 import { countryName, countryOf, placeName } from "./places";
 import { kindName } from "./transactions";
@@ -22,7 +22,7 @@ export function taxSummaryCsv(book: Book, { period, currency }: Filters, place: 
     }
   }
   const tax = taxOf(book, period, currency, place);
-  const amount = (f: typeof tax.net) => (f.state === "failed" ? null : units(f.amount));
+  const amount = (f: typeof tax.net) => { const cents = amountOf(f); return cents === null ? null : units(cents); };
   return rowsToCsv(SUMMARY, [
     ...[...lines.values()].sort((a, b) => a.place.localeCompare(b.place) || a.tax.localeCompare(b.tax)).map((r) => ({
       ...base, Country: countryName(countryOf(r.place)), Jurisdiction: placeName(r.place), Tax: r.tax, "Tax collected": units(r.collected), "Tax refunded": units(r.refunded), "Net tax": units(r.collected - r.refunded), Complete: "Yes",

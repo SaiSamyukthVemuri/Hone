@@ -99,7 +99,7 @@ describe("no consent path names the sender without the resolver (source guard)",
   it("the booking box and the stored wording use the SAME resolved name", () => {
     const page = read("app/book/[slug]/page.tsx");
     expect(page).toContain("smsWordingShown(admin, studio.id, resolveStudioSmsName(admin, studio))");
-    expect(page).toContain("smsConsentText={smsWording.consent}");
+    expect(page).toContain("smsConsentText={smsWording.offered ? smsWording.consent : null}");
     const actions = read("app/book/[slug]/actions.ts");
     expect(actions).toContain("smsConsentTextSeen(formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio))");
     expect(actions).toContain("wordingText: smsConsentWording(smsTextSeen),");

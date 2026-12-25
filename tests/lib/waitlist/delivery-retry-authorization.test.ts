@@ -20,9 +20,9 @@ const OTHER_OWN = { messaging_service_sid: `MG${"8".repeat(32)}`, phone_number: 
 type Read = { data: unknown; error: unknown };
 const BROKEN: Read = { data: null, error: { code: "08006", message: "connection refused" } };
 const ok = (data: unknown): Read => ({ data, error: null });
-const sharedRequest = (state: string) => ok({ state, request_id: "c3333333-3333-4333-8333-333333333333", requested_at: "2026-10-01T00:00:00Z", reason: null });
+const rule = (state: string) => ok([{ state, by_itself: true }]);
 
-let db: { own: Read | "throw"; pause: Read; request: Read; country: Read };
+let db: { own: Read | "throw"; pause: Read; rule: Read; country: Read };
 let posts: URLSearchParams[];
 let settled: Record<string, unknown>[];
 const claimed = {
@@ -42,7 +42,8 @@ const admin = {
       return Promise.resolve(db.own);
     }
     if (fn === "studio_sms_pause_state") return Promise.resolve(db.pause);
-    if (fn === "studio_sms_shared_number_state") return Promise.resolve(db.request);
+    if (fn === "shared_texting_state") return Promise.resolve(db.rule);
+    if (fn === "reserve_shared_texts" || fn === "shared_texting_limit_state") return Promise.resolve(ok([{ decision: "open", reached: [] }]));
     if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve(ok(false));
     if (fn === "sms_legacy_stop_sender") return Promise.resolve(ok({ sender: null }));
     if (fn === "claim_waitlist_invitation_sms" || fn === "claim_waitlist_join_ack_sms") return Promise.resolve(ok([claimed]));
@@ -76,7 +77,7 @@ beforeEach(() => {
   db = {
     own: ok([]),
     pause: ok({ paused: false }),
-    request: ok({ state: "not_requested" }),
+    rule: rule("off"),
     country: ok({ payment_country: "CA", payment_currency: "cad" }),
   };
   posts = [];
@@ -103,9 +104,9 @@ afterEach(() => {
 });
 
 const useOwnNumber = () => { db.own = ok([OWN]); };
-const useApprovedRequest = () => {
+const byTheRule = () => {
   process.env[SMS_STUDIO_ALLOWLIST_ENV] = OTHER_STUDIO;
-  db.request = sharedRequest("approved");
+  db.rule = rule("on");
 };
 const pauseIt = () => { db.pause = ok({ paused: true }); };
 const shared = () => undefined;
@@ -114,7 +115,9 @@ describe.each(Object.entries(SENDERS))("%s: Twilio is busy on the first try, and
   it.each([
     ["the studio is paused", shared, pauseIt, "no_approved_sender"],
     ["the studio is taken off the allowlist", shared, () => { process.env[SMS_STUDIO_ALLOWLIST_ENV] = OTHER_STUDIO; }, "no_approved_sender"],
-    ["Hone withdraws its approval of the shared number", useApprovedRequest, () => { db.request = sharedRequest("declined"); }, "no_approved_sender"],
+    ["Hone closes the shared number for Canada", byTheRule, () => { db.rule = rule("not_open"); }, "no_approved_sender"],
+    ["the studio's plan ends", byTheRule, () => { db.rule = rule("no_plan"); }, "no_approved_sender"],
+    ["the rule of the shared number cannot be read", byTheRule, () => { db.rule = BROKEN; }, "sender_read_failed"],
     ["the studio's own number loses its approval", useOwnNumber, () => { db.own = ok([]); process.env[SMS_STUDIO_ALLOWLIST_ENV] = OTHER_STUDIO; }, "no_approved_sender"],
     ["the studio's own number is approved in place of the shared one", shared, useOwnNumber, "no_approved_sender"],
     ["the studio moves from one own number to another", useOwnNumber, () => { db.own = ok([OTHER_OWN]); }, "no_approved_sender"],

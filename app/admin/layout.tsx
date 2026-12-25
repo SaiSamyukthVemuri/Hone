@@ -8,7 +8,7 @@ import { adminMono, adminSans } from "@/app/_fonts/admin-fonts";
 import { SafeAnalytics } from "@/app/_components/SafeAnalytics";
 import { AdminShell } from "./admin-shell";
 import { FOCUS_RING, NAV_ROW_FEEDBACK, cx } from "@/components/ui/control-base";
-import { sampleState } from "@/lib/admin/business/sample-switch";
+import { sampleShown } from "@/lib/admin/business/book-reads";
 import { onSyntheticKappa } from "@/lib/sms/kappa-simulation";
 import { signOut } from "../(app)/dashboard/actions";
 import { AttentionBadge } from "./attention-badge";
@@ -29,14 +29,14 @@ export default async function AdminLayout({
   if (!user) redirect("/login");
   if (!isAdmin(user)) redirect("/dashboard");
   const kappa = onSyntheticKappa();
-  const sample = await sampleState();
+  const sample = kappa ? await sampleShown() : null;
   const fullName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
 
   return (
     <div className={cx("admin", adminSans.variable, adminMono.variable)}>
       <AdminShell
         place={kappa ? "Kappa test site" : null}
-        aside={sample.offered ? <SampleSwitch on={sample.on} /> : null}
+        aside={sample ? <SampleSwitch shown={sample} /> : null}
         name={fullName || user.email!.split("@")[0]!}
         email={user.email!}
         newStudio={

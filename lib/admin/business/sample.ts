@@ -188,12 +188,12 @@ export function buildSample(): Sample {
     now: SAMPLE_NOW, mode: "sample", entries: entries.sort((a, b) => a.at.localeCompare(b.at)), changes: changes.sort((a, b) => a.at.localeCompare(b.at)), studios, people, costs,
     compared: { state: "ok", at: at(LAST, "15:30"), coversFrom: "2025-10-01T04:00:00.000Z" }, unread: [],
   };
+  const states = {
+    "sample-studio-f12": past(DEC(11), "suspended", "Owner asked for a stop while the lease is settled."),
+    [studios[list.findIndex((s) => s.endedOn === DEC(9))]!.id]: past(DEC(12), "archived", "Studio closed its doors. Records are kept."),
+  };
   return {
-    book, invoiceReviews: [], registrations: [],
-    states: {
-      "sample-studio-f12": past(DEC(11), "suspended", "Owner asked for a stop while the lease is settled."),
-      [studios[list.findIndex((s) => s.endedOn === DEC(9))]!.id]: past(DEC(12), "archived", "Studio closed its doors. Records are kept."),
-    },
+    book: { ...book, studios: withClosures(studios, states) }, invoiceReviews: [], registrations: [], states,
     receipts: [
       receipt("Linden Studio", 1, ["10:12", "12:05"]), receipt("Linden Studio", 2, ["12:20"]), receipt("Linden Studio", 3, ["12:41", "15:02"]), receipt("Linden Studio", 4, ["13:10"]),
       receipt("Cedar Room", 5, ["13:33", "15:09"]), receipt("Cedar Room", 6, ["14:04"]), receipt("Cedar Room", 7, ["14:26"]),
@@ -215,6 +215,7 @@ export function sampleRows({ book, receipts, invitations, states, alerts, issues
     ...Object.entries(states).map(([id, body]) => ({ kind: "studio_state" as const, id, body })),
   ];
 }
+const withClosures = (studios: BookStudio[], states: Sample["states"]) => studios.map(({ ground: _, ...studio }): BookStudio => { const closure = states[studio.id]?.closure; return closure ? { ...studio, ground: closure.kind } : studio; });
 export function sampleFromRows(rows: readonly SampleRow[]): Sample | null {
   const of = <T>(kind: SampleRow["kind"]) => rows.filter((r) => r.kind === kind).map((r) => r.body as T);
   const studios = of<BookStudio>("studio");
@@ -227,7 +228,7 @@ export function sampleFromRows(rows: readonly SampleRow[]): Sample | null {
   return {
     states, alerts: of("alert"), issues: Object.fromEntries(rows.filter((r) => r.kind === "issue_state").map((r) => [r.id, r.body as SampleIssueState])),
     book: {
-      now: SAMPLE_NOW, mode: "sample", entries: of("entry"), changes: [...changes, ...pauses], studios, people: of<Person>("person").filter((p) => !removed.has(p.key)), costs: of("cost"),
+      now: SAMPLE_NOW, mode: "sample", entries: of("entry"), changes: [...changes, ...pauses], studios: withClosures(studios, states), people: of<Person>("person").filter((p) => !removed.has(p.key)), costs: of("cost"),
       compared: { state: "ok", at: at(LAST, "15:30"), coversFrom: "2025-10-01T04:00:00.000Z" }, unread: [],
     },
     receipts: of("receipt"), invitations: of("invitation"), invoiceReviews: of("invoice_review"), registrations: of("registration_review"),

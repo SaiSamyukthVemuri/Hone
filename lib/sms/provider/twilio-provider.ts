@@ -70,6 +70,18 @@ async function tellPurchaseRefused(accountSid: string, status: number, code: num
   });
 }
 
+async function tellFormNotOpened(form: "toll_free" | "business_profile", accountSid: string, status: number): Promise<void> {
+  const { recordOpsAlert } = await import("@/lib/ops/alerts");
+  await recordOpsAlert({
+    severity: "critical",
+    event: "sms_form_not_opened",
+    message: "Twilio did not open the approval form for a studio's texting number. Nothing was sent to Twilio, the studio's emails go on, and its owner can press again.",
+    route: "lib/sms/provider/twilio-provider",
+    safeDetails: { form, status },
+    dedupeKey: `${form}:${accountSid}:${new Date().toISOString().slice(0, 10)}`,
+  });
+}
+
 async function request(
   creds: TwilioCredentials,
   url: string,
@@ -662,11 +674,14 @@ export const twilioTollfreeInquiryStarter = (account: TwilioAccount): TollfreeIn
     const res = await request(creds, `${TRUSTHUB_BASE}/ComplianceInquiries/Tollfree/Initialize`, { method: "POST", form });
     if (!res.ok) return res;
     if (res.status === 409) return { ok: false, code: "tollfree_request_closed", retryable: false };
-    if (res.status !== 200 && res.status !== 201) return httpError(res.status);
     const rec = asRecord(res.json);
     const inquiryId = asString(rec?.inquiry_id);
     const sessionToken = asString(rec?.inquiry_session_token);
-    if (!inquiryId || !sessionToken) return providerError("provider_response_unparseable", false);
+    const opened = res.status === 200 || res.status === 201;
+    if (!opened || !inquiryId || !sessionToken) {
+      await tellFormNotOpened("toll_free", creds.accountSid, res.status);
+      return opened ? providerError("provider_response_unparseable", false) : httpError(res.status);
+    }
     return { ok: true, session: { inquiryId, sessionToken, registrationId: asString(rec?.registration_id) } };
   },
 });
@@ -692,12 +707,15 @@ export const twilioCustomerProfileProvider = (account: TwilioAccount): CustomerP
       : "/ComplianceInquiries/Customers/Initialize";
     const res = await request(creds, `${TRUSTHUB_BASE}${path}`, { method: "POST", form });
     if (!res.ok) return res;
-    if (res.status !== 200 && res.status !== 201) return httpError(res.status);
     const rec = asRecord(res.json);
     const inquiryId = asString(rec?.inquiry_id);
     const sessionToken = asString(rec?.inquiry_session_token);
     const customerId = asString(rec?.customer_id);
-    if (!inquiryId || !sessionToken || !customerId || !CUSTOMER_ID.test(customerId)) return providerError("provider_response_unparseable", false);
+    const opened = res.status === 200 || res.status === 201;
+    if (!opened || !inquiryId || !sessionToken || !customerId || !CUSTOMER_ID.test(customerId)) {
+      await tellFormNotOpened("business_profile", creds.accountSid, res.status);
+      return opened ? providerError("provider_response_unparseable", false) : httpError(res.status);
+    }
     if (input.resumeCustomerId && customerId !== input.resumeCustomerId) return providerError("provider_resource_mismatch", false);
     return { ok: true, session: { inquiryId, sessionToken, customerId } };
   },

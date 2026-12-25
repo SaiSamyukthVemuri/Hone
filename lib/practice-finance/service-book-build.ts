@@ -51,7 +51,7 @@ export function buildServiceBook(input: {
       clientId: r.client_id, client: (client && clientDisplayName(client)) || "Client",
       practitionerId: r.practitioner_id, practitioner: r.practitioner_id ? input.practitionerNames[r.practitioner_id] ?? "Practitioner" : "Unassigned",
       service: service?.name?.trim() || null, value,
-      counted: { bookedCents: counted.bookedValueCents, completedCents: counted.completedValueCents },
+      counted: { bookedCents: counted.bookedValueCents ?? 0, completedCents: counted.completedValueCents ?? 0 },
       recorded: input.recorded.get(r.id) ?? null,
     });
   }

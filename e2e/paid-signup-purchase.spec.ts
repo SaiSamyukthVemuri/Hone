@@ -4,9 +4,9 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import Stripe from "stripe";
 import { sql } from "./helpers/seed";
-import { listMessageIds, waitForMagicLink } from "./helpers/mail";
+import { listMessageIds, waitForEmailCode, waitForMagicLink } from "./helpers/mail";
 import {
-  E2E_APP_ORIGIN, E2E_MAILPIT_URL, E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL, E2E_WEB_SERVER_ENV, PAID_SIGNUP_STRIPE_TEST,
+  E2E_APP_ORIGIN, E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL, E2E_WEB_SERVER_ENV, PAID_SIGNUP_STRIPE_TEST,
 } from "./helpers/local-env";
 import { markResendLedger, readResendLedger, type ResendLedgerMark } from "./helpers/resend-ledger";
 
@@ -58,30 +58,13 @@ function skipWithoutCountryChoice(country: Country) {
   test.skip(!COUNTRY_CHOICE && country.code === "CA", "this tree has no country choice at signup (HON-89, #2147)");
 }
 
-async function emailCode(email: string, exclude: string[]): Promise<string> {
-  const deadline = Date.now() + 30_000;
-  while (Date.now() < deadline) {
-    const list = await fetch(`${E2E_MAILPIT_URL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`).then(
-      (r) => r.json() as Promise<{ messages?: Array<{ ID: string }> }>,
-    );
-    const fresh = (list.messages ?? []).find((m) => !exclude.includes(m.ID));
-    if (fresh) {
-      const message = await fetch(`${E2E_MAILPIT_URL}/api/v1/message/${fresh.ID}`).then((r) => r.json() as Promise<{ Text: string }>);
-      const code = /enter the code:\s*(\d{6,10})/.exec(message.Text ?? "")?.[1];
-      if (code) return code;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  throw new Error(`no sign-in code for ${email} reached Mailpit`);
-}
-
 async function signUpWithEmailCode(page: Page, email: string, plan: Plan) {
   await page.goto(`/signup?plan=${plan.key}`);
   await expect(page.getByRole("heading", { name: "Start your studio" })).toBeVisible();
   await page.getByLabel("Email address").fill(email);
   const seen = await listMessageIds(email);
   await page.getByRole("button", { name: "Send me a code" }).click();
-  await page.getByLabel("Email code").fill(await emailCode(email, seen));
+  await page.getByLabel("Email code").fill(await waitForEmailCode(email, seen));
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.waitForURL(new RegExp(`/no-access\\?plan=${plan.key}$`), { timeout: 30_000 });
 }

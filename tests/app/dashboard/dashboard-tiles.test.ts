@@ -17,7 +17,7 @@ import type { DaysAhead, TodayTile } from "@/lib/dashboard/tile-figures";
 const NOW = new Date("2026-11-19T18:00:00Z");
 const CLOCK = { now: NOW, timezone: "America/Toronto", timeFormat: "12h" as const };
 const DAYS = ["Thu 19", "Fri 20", "Sat 21", "Sun 22", "Mon 23", "Tue 24", "Wed 25"];
-const bars = (...minutes: number[]) => DAYS.map((label, i) => ({ label, minutes: minutes[i] ?? 0 }));
+const bars = (...minutes: number[]) => DAYS.map((label, i) => ({ label, date: `2026-11-${19 + i}`, works: true, minutes: minutes[i] ?? 0 }));
 const today = (over: Partial<TodayTile> = {}): TodayTile => ({ total: 8, completed: 4, remaining: 3, noShows: 1, toFinish: 0, ...over });
 const AHEAD: DaysAhead = {
   today: today(),

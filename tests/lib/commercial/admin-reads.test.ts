@@ -46,6 +46,14 @@ describe("what each studio is to Hone", () => {
     expect((await loadStudioClasses())!(B).key).toBe("unreadable");
     expect(await loadStudioCommercial(B)).toBeNull();
   });
+  it.each(["superseded", "ended"])("an old %s version that cannot be read is named, and the one in force still shows", async (state) => {
+    h.answers = { hone_studio_subscriptions: { data: [] }, hone_studio_agreements: { data: [row(B, "accepted", { id: "new", version: 2 }), row(B, state, { id: "old", statement: {} })] } };
+    expect(await loadStudioCommercial(B)).toMatchObject({ inForce: { id: "new" }, history: [{ id: "new" }], unreadable: [{ id: "old", version: 1, state }] });
+  });
+  it.each(["accepted", "sent"])("a version that still counts (%s) and cannot be read makes the whole answer unreadable", async (state) => {
+    h.answers = { hone_studio_subscriptions: { data: [] }, hone_studio_agreements: { data: [row(B, state, { statement: {} })] } };
+    expect(await loadStudioCommercial(B)).toBeNull();
+  });
 });
 
 describe("the Onboarding page", () => {

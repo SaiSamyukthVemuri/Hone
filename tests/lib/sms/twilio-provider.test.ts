@@ -99,6 +99,22 @@ describe("purchaseNumber", () => {
     expect(alerts.mock.calls[0]![0]).toMatchObject({ severity: "critical", event: "sms_number_not_bought", safeDetails: { status, twilio_code: 20099 }, dedupeKey: expect.stringMatching(/^AC[0-9a-f]{32}:\d{4}-\d{2}-\d{2}$/i) });
     expect(JSON.stringify(alerts.mock.calls)).not.toMatch(/8445550100|balance is too low/);
   });
+  it.each([403, 404, 500, 200])("a form that Twilio does not open (%i) tells Hone's operators once a day for each account", async (status) => {
+    const { twilioTollfreeInquiryStarter, twilioCustomerProfileProvider } = await import("@/lib/sms/provider/twilio-provider");
+    stubFetch([{ status, json: {} }, { status, json: {} }]);
+    expect((await twilioTollfreeInquiryStarter(US_STUDIO_ACCOUNT).startTollfreeInquiry({ phoneNumber: "+18445550100", notificationEmail: "n@hone.test", businessType: "business" })).ok).toBe(false);
+    expect((await twilioCustomerProfileProvider(US_STUDIO_ACCOUNT).startCustomerProfileInquiry({ primaryProfileSid: `BU${"1".repeat(32)}`, notificationEmail: "n@hone.test", resumeCustomerId: null })).ok).toBe(false);
+    expect(alerts.mock.calls.map(([alert]) => alert)).toEqual(["toll_free", "business_profile"].map((form) => expect.objectContaining({
+      severity: "critical", event: "sms_form_not_opened", safeDetails: { form, status }, dedupeKey: expect.stringMatching(new RegExp(`^${form}:AC[0-9a-f]{32}:\\d{4}-\\d{2}-\\d{2}$`, "i")),
+    })));
+    expect(JSON.stringify(alerts.mock.calls)).not.toMatch(/8445550100|n@hone\.test/);
+  });
+  it("a request that Twilio has closed (409) has its own way and alerts nobody", async () => {
+    const { twilioTollfreeInquiryStarter } = await import("@/lib/sms/provider/twilio-provider");
+    stubFetch([{ status: 409, json: {} }]);
+    expect(await twilioTollfreeInquiryStarter(US_STUDIO_ACCOUNT).startTollfreeInquiry({ phoneNumber: "+18445550100", notificationEmail: "n@hone.test", businessType: "business" })).toMatchObject({ ok: false, code: "tollfree_request_closed" });
+    expect(alerts).not.toHaveBeenCalled();
+  });
   it("a number taken meanwhile, and a Twilio that does not answer, alert nobody", async () => {
     for (const answer of [{ status: 400, json: { code: 21422 } }, { status: 503, json: {} }]) {
       stubFetch([answer]);

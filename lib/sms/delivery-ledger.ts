@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { TEXTING_LIMIT_REACHED } from "./texting-limit";
+import { TEXTING_LIMIT_REACHED, TEXTING_NOT_ON } from "./texting-limit";
 import type { SendSmsResult } from "./twilio";
 
 
@@ -119,7 +119,7 @@ export function settleOutcomeForSend(result: SendSmsResult): SmsSettleOutcome {
             ? "non_production_deployment"
             : result.error === SMS_QUIET_HOURS_DEFERRED
               ? "quiet_hours"
-              : result.error === TEXTING_LIMIT_REACHED
+              : result.error === TEXTING_LIMIT_REACHED || result.error === TEXTING_NOT_ON
                 ? "no_approved_sender"
                 : "provider_not_configured",
       };

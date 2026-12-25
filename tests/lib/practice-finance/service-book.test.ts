@@ -77,7 +77,8 @@ describe("every visit lands in exactly one bucket and every figure is the sum of
         const from = utcInstantFromLocal(p.start, "00:00", timezone), to = utcInstantFromLocal(addDays(p.end, 1), "00:00", timezone);
         const mine = serviceTotals(visitsIn(book, p)!);
         const theirs = summarizeServiceValue(rows.filter((r) => Date.parse(r.starts_at) >= from.getTime() && Date.parse(r.starts_at) < to.getTime()).map((r) => ({ status: r.status, price_cents: (r.service as { price_cents: number | null } | null)?.price_cents ?? null })));
-        expect({ bookedValueCents: mine.booked.cents, completedValueCents: mine.completed.cents }).toEqual(theirs);
+        const amount = (sum: typeof mine.booked) => (sum.visits > 0 && sum.unpriced === sum.visits ? null : sum.cents);
+        expect({ bookedValueCents: amount(mine.booked), completedValueCents: amount(mine.completed), bookedWithoutPrice: mine.booked.unpriced, completedWithoutPrice: mine.completed.unpriced }).toEqual(theirs);
       }
     }
   });

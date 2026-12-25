@@ -12,7 +12,7 @@ import {
 import type { MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
 import { isSmsDestinationInScope, normalizePhoneForSms } from "@/lib/sms/phone";
 import { sharedSenderPermission } from "@/lib/sms/studio-allowlist";
-import { studioHasApprovedOwnSender, studioHasApprovedSharedNumber, studioSmsPaused } from "@/lib/sms/studio-pause";
+import { studioHasApprovedOwnSender, studioTextsFromSharedNumber, studioSmsPaused } from "@/lib/sms/studio-pause";
 import { smsDestinationScope } from "@/lib/sms/studio-sender";
 
 
@@ -41,11 +41,11 @@ function afterResolution(succeeded: boolean): FlowOutcome {
   return succeeded ? { ok: true } : { ok: false, code: UNRESOLVED_CONTEXT_REFUSAL };
 }
 
-// Constraint: the same ways in as the text sender: listed, approved by Hone on request, or an approved own number.
+// Constraint: the same ways in as the text sender: listed, let in by the rule of 0663, or an approved own number.
 async function studioMayText(studioId: string): Promise<boolean> {
   const permission = sharedSenderPermission(studioId);
   if (permission === "allowed" || (await studioHasApprovedOwnSender(studioId))) return true;
-  return permission !== "malformed" && (await studioHasApprovedSharedNumber(studioId));
+  return permission !== "malformed" && (await studioTextsFromSharedNumber(studioId));
 }
 
 // Security: a code goes only where the studio's texts may go; the shared number reaches Canadian phones only.

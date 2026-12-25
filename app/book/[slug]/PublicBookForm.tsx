@@ -55,8 +55,8 @@ type Slot = { start: string; end: string; startLabel: string };
 type Props = {
   slug: string;
   studioName: string;
-  smsConsentText?: SmsConsentText;
-  waitlistSmsLines?: ReadonlyArray<string>;
+  smsConsentText?: SmsConsentText | null;
+  waitlistSmsLines?: ReadonlyArray<string> | null;
   studioAddress: string | null;
   services: Service[];
   defaultDate: string;
@@ -341,8 +341,8 @@ export function PublicBookForm({
       });
       return;
     }
-    fd.set("sms_consent", smsConsent ? "true" : "false");
-    fd.set(APPOINTMENT_SMS_CONSENT_VERSION_FIELD, smsConsentShown(smsConsentText));
+    fd.set("sms_consent", smsConsentText && smsConsent ? "true" : "false");
+    if (smsConsentText) fd.set(APPOINTMENT_SMS_CONSENT_VERSION_FIELD, smsConsentShown(smsConsentText));
     fd.set(MARKETING_CONSENT_FIELD, marketingConsent ? "true" : "false");
     fd.set("referral_source", referralSource);
     fd.set("notes", isNewClient ? combineAreasAndNotes(areasWanted, notes) : notes.trim());
@@ -873,7 +873,7 @@ export function PublicBookForm({
 
       {!verifyFirst && (
         <>
-          <AppointmentSmsConsent text={smsConsentText} checked={smsConsent} onChange={setSmsConsent} />
+          {smsConsentText ? <AppointmentSmsConsent text={smsConsentText} checked={smsConsent} onChange={setSmsConsent} /> : null}
           <BookingMarketingConsent checked={marketingConsent} onChange={setMarketingConsent} />
         </>
       )}

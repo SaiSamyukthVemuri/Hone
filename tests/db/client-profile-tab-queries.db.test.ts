@@ -159,7 +159,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     client_pinned_notes: 1,
     client_profile_changes: 1,
     "rpc/resolve_approved_studio_sms_sender": 1, // Kappa C8 d5e8c6f0b: readOwnerNoticeSender judges the resolved sender
-    "rpc/studio_sms_shared_number_state": 1, // Kappa 0576: the resolved sender is judged together with the studio's shared-number state
+    "rpc/shared_texting_state": 1, // Kappa 0663: the resolved sender is judged together with the rule of the shared number
     consent_form_templates: 1,
     client_consent_signatures: 1,
     imported_treatment_memories: 1,
@@ -296,7 +296,7 @@ const TABLE_TABS: Record<string, readonly string[]> = {
 };
 
 const SESSION_BLOCK_PROJECTIONS = [
-  "id,session_id,sort_order,block_name,primary_area,side,custom_area_detail,mode,apilus_modality,energy_level,minutes_performed,machine_profile_id,machine_mode_key,studio_machine_id,probe_label,probe_lot_number,tolerance_rating,reaction_type,reaction_notes,caution_for_next_session,caution_note,electrolysis_entries(observation_chips,deleted_at)",
+  "id,session_id,sort_order,block_name,primary_area,side,custom_area_detail,mode,apilus_modality,energy_level,minutes_performed,machine_frequency,machine_profile_id,machine_mode_key,studio_machine_id,probe_label,probe_lot_number,tolerance_rating,reaction_type,reaction_notes,caution_for_next_session,caution_note,electrolysis_entries(observation_chips,deleted_at)",
   "id,session_id,primary_area,side,block_name,mode,apilus_modality,energy_level,machine_frequency,machine_profile_id,machine_mode_key,studio_machine_id,probe_label,minutes_performed,tolerance_rating,reaction_type,caution_for_next_session,caution_note,electrolysis_entries(hairs_treated,observation_chips,deleted_at)",
 ];
 

@@ -1,6 +1,6 @@
 import { policyDates } from "@/lib/legal/policy-dates";
 
-export type SetupPath = "shared" | "dedicated" | "toll_free";
+export type SetupPath = "dedicated" | "toll_free";
 
 // Constraint: Privacy counts consents from this day, so a later Terms revision writes it out here first.
 export const SMS_TERMS_UPDATED = policyDates().published;
@@ -27,22 +27,6 @@ const OWN_NUMBER = {
 
 // Constraint: the owner's record is this exact wording, so any change here needs a new version.
 export const SETUP_CONSENT = {
-  shared: {
-    version: "sms_sender_owner_consent_v9",
-    clientsOptIn: {
-      statement: DETAILS_AND_CLIENTS,
-      terms: TERMS_EDITION,
-      more: [...WHO_AND_WHAT, "Your support contact is public."],
-    },
-    second: {
-      statement: "This number is shared and texts Canadian mobiles only. If a client replies STOP, texts from every studio using it stop for them.",
-      more: [
-        "The number is Hone's, and it is a Canadian number.",
-        "Clients can't reply to your studio on it. A client who texts HELP gets Hone's support address.",
-        "Hone reviews your request before any text goes out, and sends no test text.",
-      ],
-    },
-  },
   dedicated: {
     version: "sms_sender_owner_consent_v10",
     clientsOptIn: OWN_NUMBER,

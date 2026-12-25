@@ -55,12 +55,12 @@ function frozenMessage(data: unknown): WelcomeMessage | null {
 }
 
 // Security: the one inbox of the subscription test; never on the live site.
-function isTestInbox(deps: StudioWelcomeDeps, address: string): boolean {
+export function isTestInbox(deps: StudioWelcomeDeps, address: string): boolean {
   return deps.origin.replace(/\/+$/, "") !== WELCOME_PRODUCTION_ORIGIN && deps.testInbox?.trim().toLowerCase() === address.toLowerCase() &&
     subscriptionTestInboxAllowed(process.env, address);
 }
 
-function recipientAllowed(deps: StudioWelcomeDeps, address: string): boolean {
+export function recipientAllowed(deps: StudioWelcomeDeps, address: string): boolean {
   if (isTestInbox(deps, address)) return true;
   return welcomeRecipientAllowed(deps.origin, address) || Boolean(deps.fake && isHarnessRecipient(address));
 }

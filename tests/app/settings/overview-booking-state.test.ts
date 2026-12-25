@@ -8,6 +8,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/booking/new-client-admission", () => ({ getNewClientAdmissionMode: async () => ({ ok: true, mode: "open" }) }));
 vi.mock("@/lib/booking/studio-wide-availability", () => ({ getStudioWideDefaultsSafe: async () => [] }));
 vi.mock("@/lib/settings/nav-registry", () => ({ getSettingsNavigation: async () => ({ items: [], reachable: [] }) }));
+vi.mock("@/app/(app)/settings/integrations/text-messaging/TextsToTurnOn", () => ({ TextsToTurnOn: "aside" }));
 vi.mock("next/link", async () => {
   const { createElement } = await import("react");
   return { default: ({ prefetch: _prefetch, ...rest }: Record<string, unknown>) => createElement("a", rest), useLinkStatus: () => ({ pending: false }) };

@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { inviteToBookAction } from "@/app/(app)/settings/waitlist/invite-actions";
 import { POST as receiveInboundText } from "@/app/api/twilio/inbound-sms/route";
 import { POST as receiveDeliveryStatus } from "@/app/api/twilio/message-status/route";
+import { sendTextingEmails } from "@/lib/email/send-texting-email";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
 import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
 import { loadReminderChoices } from "@/lib/portal/reminder-preferences";
@@ -14,7 +16,7 @@ import { isSmsDestinationBlocked } from "@/lib/sms/destination-block";
 import { openDeliveryReceipt, sealDeliveryReceipt } from "@/lib/sms/kappa-delivery-receipt";
 import { emailNote } from "@/lib/sms/kappa-email-outcome";
 import { noteUncheckedInbound, recoverInboundTexts } from "@/lib/sms/inbound-recovery";
-import { recordSimulatedReview, type SimulatedReview, type SimulatedReviewForm } from "@/lib/sms/kappa-carrier-review";
+import { answerWaitingReviews, recordSimulatedReview, type SimulatedReviewForm, type SimulatedSubmission } from "@/lib/sms/kappa-carrier-review";
 import {
   isSyntheticSender,
   onSyntheticKappa,
@@ -33,9 +35,7 @@ import {
   sendBookingConfirmationSmsToClient,
 } from "@/lib/sms/send-appointment";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
-import { decideSharedNumberRequest, readSharedNumberRequest } from "@/lib/sms/shared-number-setup";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
-import { notifyTextingNeedsChanges, notifyTextingReady } from "@/lib/sms/texting-ready-notice";
 import { readStudioSettings } from "@/lib/studio/settings";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -46,7 +46,7 @@ import { waitlistSmsEligibilitySkip } from "@/lib/waitlist/prospect-sms-consent"
 import { simulatedSkipMessage, twimlReply, type SimulatedDelivery, type SimulatedTextKind, type SimulatorResult } from "./simulator-copy";
 
 const PAGE = "/settings/integrations/text-messaging";
-const REVIEWS: readonly SimulatedReview[] = ["Pending", "Needs changes", "Approved"];
+const SUBMISSIONS: readonly SimulatedSubmission[] = ["complete", "missing_detail"];
 const FORMS: readonly SimulatedReviewForm[] = ["number", "business_profile"];
 const REPLIES = ["STOP", "START", "HELP"] as const;
 const DELIVERY: Record<SimulatedDelivery, { status: string; errorCode: string | null }> = {
@@ -98,21 +98,30 @@ async function withFirstAgreement({ admin, studio }: SimulatorOwner, client: Vis
   return stamp.result === "error" ? client : { ...client, sms_consent_at: stamp.smsConsentAt, sms_opted_out_at: stamp.smsOptedOutAt };
 }
 
-export async function answerSimulatedReviewAction(form: SimulatedReviewForm, review: SimulatedReview): Promise<SimulatorResult> {
-  const owner = await simulatorOwner();
-  if (!owner || !FORMS.includes(form) || !REVIEWS.includes(review)) return REFUSED;
+async function ownPhone(owner: SimulatorOwner): Promise<string | null> {
   const read = await readOwnStudioSmsSender(owner.session, owner.studio.id);
-  const recorded = await recordSimulatedReview({
-    admin: owner.admin,
-    studioId: owner.studio.id,
-    senderPhone: read.ok ? (read.sender?.phone_number ?? null) : null,
-    form,
-    review,
-  });
+  return read.ok ? (read.sender?.phone_number ?? null) : null;
+}
+
+export async function submitSimulatedReviewAction(form: SimulatedReviewForm, submission: SimulatedSubmission): Promise<SimulatorResult> {
+  const owner = await simulatorOwner();
+  if (!owner || !FORMS.includes(form) || !SUBMISSIONS.includes(submission)) return REFUSED;
+  const recorded = await recordSimulatedReview({ admin: owner.admin, studioId: owner.studio.id, senderPhone: await ownPhone(owner), form, review: "Pending", submission });
   revalidatePath(PAGE);
   return recorded
-    ? { ok: true, message: `Recorded: ${review}.` }
-    : { ok: false, message: "The simulated answer was not recorded. Reload and try again." };
+    ? { ok: true, message: "Sent to the made-up carrier." }
+    : { ok: false, message: "The request was not recorded. Reload and try again." };
+}
+
+export async function checkSimulatedAnswerAction(): Promise<{ answered: boolean }> {
+  const owner = await simulatorOwner();
+  if (!owner) return { answered: false };
+  const answered = await answerWaitingReviews({ admin: owner.admin, studioId: owner.studio.id, senderPhone: await ownPhone(owner), now: new Date() });
+  if (answered) {
+    after(() => sendTextingEmails({ studioId: owner.studio.id, reminders: [] }));
+    revalidatePath(PAGE);
+  }
+  return { answered };
 }
 
 export async function openSimulatedConsentAction(appointmentId: string): Promise<SimulatorResult> {
@@ -313,25 +322,4 @@ export async function inviteNextWaitlistPersonAction(): Promise<SimulatorResult>
   const text = texts.at(-1);
   if (!text) return { ok: false, note, message: `Invited ${who}, but the text was not sent. An earlier STOP or their own email-only choice can stop it.` };
   return { ok: true, note, ...sentText(studio.id, text), message: `Invited ${who}. No real text was sent.` };
-}
-
-const SIMULATED_DECLINE = "Simulated decline: check your studio name and support contact, then ask again.";
-
-export async function answerSharedNumberReviewAction(answer: "approved" | "declined"): Promise<SimulatorResult> {
-  const owner = await simulatorOwner();
-  if (!owner || (answer !== "approved" && answer !== "declined")) return REFUSED;
-  const request = await readSharedNumberRequest(owner.admin, owner.studio.id);
-  if (request.state.kind !== "awaiting_approval" || !request.requestId) {
-    return { ok: false, message: "No request is waiting for an answer. Reload and try again." };
-  }
-  const result = await decideSharedNumberRequest(owner.admin, {
-    requestId: request.requestId,
-    decidedBy: "synthetic-kappa-simulator",
-    ...(answer === "approved" ? { decision: "approved" } : { decision: "declined", reason: SIMULATED_DECLINE }),
-  });
-  if (result === "approved") await notifyTextingReady({ admin: owner.admin, studioId: owner.studio.id, approvalId: request.requestId });
-  if (result === "declined") await notifyTextingNeedsChanges({ studioId: owner.studio.id, decisionId: request.requestId });
-  revalidatePath(PAGE);
-  if (result !== answer) return { ok: false, message: "The simulated answer was not recorded. Reload and try again." };
-  return { ok: true, message: answer === "approved" ? "Recorded: approved. This test studio can use the shared number." : "Recorded: declined. You can correct the details and ask again." };
 }

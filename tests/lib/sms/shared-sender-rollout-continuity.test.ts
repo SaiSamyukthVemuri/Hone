@@ -70,6 +70,7 @@ const admin = {
   rpc: (fn: string, args?: Record<string, unknown>) => {
     if (fn === "resolve_approved_studio_sms_sender") return Promise.resolve({ data: [], error: null });
     if (fn === "studio_sms_pause_state") return Promise.resolve(pauseRead);
+    if (fn === "shared_texting_state") return Promise.resolve({ data: [{ state: "off", by_itself: true }], error: null });
     if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve(fallbackRead);
     if (fn === "sms_legacy_stop_sender") return Promise.resolve(legacyRead);
     const permission = permissionRpc(fn, args);

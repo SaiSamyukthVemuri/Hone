@@ -186,7 +186,7 @@ async function StudioRecords({ id }: { id: string }) {
   const signInReport = loadStaffSignIns(admin, id);
 
   const inviteLabel = OWNER_INVITE_LABELS[studio.owner_invite_status];
-  const ownInvitation = commercial === null || commercial.history.length > 0;
+  const ownInvitation = commercial === null || commercial.history.length + commercial.unreadable.length > 0;
   const renewInvitation = studio.practitioner_count === 0 && ownerInviteEnded(studio.owner_invite_status);
 
   return (

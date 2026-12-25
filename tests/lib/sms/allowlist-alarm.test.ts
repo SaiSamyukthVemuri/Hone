@@ -76,11 +76,13 @@ const studio = (toggles: boolean = true) => ({
   send_2h_sms_reminders: toggles,
 });
 const client = { phone: "+16045550199", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null, sms_opt_out_source: null };
-// The send path asks only for an approved own number (none) before the shared-sender allowlist refuses.
+// The send path asks for an approved own number (none) and for the rule of 0663 (texts not turned on) before it refuses.
 const admin = {
   rpc: (fn: string) =>
     fn === "resolve_approved_studio_sms_sender"
       ? Promise.resolve({ data: [], error: null })
+      : fn === "shared_texting_state"
+      ? Promise.resolve({ data: [{ state: "off", by_itself: true }], error: null })
       : Promise.reject(new Error(`the refused send must not call ${fn}`)),
   from: () => {
     throw new Error("the refused send must not read a table");

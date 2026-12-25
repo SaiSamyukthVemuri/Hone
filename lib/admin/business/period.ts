@@ -91,6 +91,7 @@ export function filterQuery({ period, currency }: Filters, extra: Record<string,
 
 const parts = (day: string) => ({ y: day.slice(0, 4), m: Number(day.slice(5, 7)) - 1, d: Number(day.slice(8)) });
 export const shortDay = (day: string) => { const { m, d } = parts(day); return `${MONTHS[m]} ${d}`; };
+export const dated = (iso: string) => { const day = dayOf(iso); return `${shortDay(day)}, ${day.slice(0, 4)}`; };
 export const fullDay = (day: string) => { const { y, m, d } = parts(day); return `${LONG[m]} ${d}, ${y}`; };
 export const monthName = (day: string) => LONG[parts(day).m]!;
 export const shortMonth = (day: string) => MONTHS[parts(day).m]!;

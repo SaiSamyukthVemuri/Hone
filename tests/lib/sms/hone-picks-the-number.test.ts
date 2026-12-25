@@ -37,8 +37,8 @@ const press = (country: "US" | "CA" | null, phoneNumber = "") =>
   });
 
 describe("Hone picks the studio's own number", () => {
-  it.each(["US", "CA"] as const)("%s: one press buys one toll-free number, sends no test text and waits for the approval", async (country) => {
-    const out = await press(country);
+  it("one press buys one toll-free number, sends no test text and waits for the approval", async () => {
+    const out = await press("US");
     expect(out).toMatchObject({ ok: true, result: "awaiting_verification" });
     expect(store.live(STUDIO)!.phoneNumber).toMatch(TOLL_FREE);
     expect([provider.calls.purchase, provider.calls.testSend ?? 0, consents.records.length]).toEqual([1, 0, 1]);
@@ -49,7 +49,7 @@ describe("Hone picks the studio's own number", () => {
       tried.push(input.phoneNumber);
       return { ok: false, code: "number_no_longer_available", retryable: false } as never;
     });
-    const out = await press("CA");
+    const out = await press("US");
     expect(out).toMatchObject({ ok: true, result: "awaiting_verification" });
     expect(tried).toHaveLength(1);
     expect(store.live(STUDIO)!.phoneNumber).not.toBe(tried[0]);
@@ -58,14 +58,18 @@ describe("Hone picks the studio's own number", () => {
     expect(await press(country, "+14165550123")).toEqual({ ok: false, result: "refused", reason: "invalid_input" });
     expect([provider.calls.purchase ?? 0, consents.records.length]).toEqual([0, 0]);
   });
-  it.each(["US", "CA"] as const)("%s: a purchase refused for want of money is parked, and the same press later finishes it with one number", async (country) => {
+  it("a purchase refused for want of money is parked, and the same press later finishes it with one number", async () => {
     provider.reset({ purchaseFails: "purchase_refused" });
-    expect(await press(country)).toMatchObject({ ok: false, result: "failed", reason: "purchase_refused", retryable: true, parked: true, mayOwnUnfinalizedResources: false });
+    expect(await press("US")).toMatchObject({ ok: false, result: "failed", reason: "purchase_refused", retryable: true, parked: true, mayOwnUnfinalizedResources: false });
     const parked = store.live(STUDIO)!;
     expect([parked.status, RECOVERY_ROUTE_BY_ERROR_CODE.purchase_refused]).toEqual(["error", "retry"]);
     provider.reset({});
-    expect(await press(country, parked.claimedPhoneNumber!)).toMatchObject({ ok: true, result: "awaiting_verification" });
+    expect(await press("US", parked.claimedPhoneNumber!)).toMatchObject({ ok: true, result: "awaiting_verification" });
     expect(store.live(STUDIO)!.phoneNumber).toBe(parked.claimedPhoneNumber);
+  });
+  it("picks nothing for a Canadian studio", async () => {
+    expect(await press("CA")).toEqual({ ok: false, result: "refused", reason: "invalid_input" });
+    expect([provider.calls.purchase ?? 0, consents.records.length]).toEqual([0, 0]);
   });
   it("a studio without a confirmed country gets nothing", async () => {
     expect(await press(null)).toEqual({ ok: false, result: "refused", reason: "country_not_confirmed" });

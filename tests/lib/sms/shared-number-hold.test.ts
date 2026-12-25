@@ -188,13 +188,13 @@ describe("which words a client sees", () => {
   const OTHER = "22222222-2222-4222-8222-222222222222";
   const own = { data: [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: A }], error: null };
   const none = { data: [], error: null };
-  const request = (state: string) => ({ data: { state, request_id: "r-1", requested_at: "2026-12-21T12:00:00+00:00", reason: null }, error: null });
-  const notRequested = { data: { state: "not_requested" }, error: null };
+  const rule = (state: string, by_itself = true) => ({ data: [{ state, by_itself }], error: null });
+  const off = rule("off", false);
   const missing = (fn: string) => ({ data: null, error: { code: "PGRST202", message: `Could not find the function public.${fn}(p_studio_id) in the schema cache`, hint: null } });
   const account = (owner: string | null) => ({ data: [{ studio_id: STUDIO, account_owner: owner, account_sid: owner === "hone" ? `AC${"5".repeat(32)}` : null, account_country: "CA", account_state: owner === "hone" ? "active" : null }], error: null });
-  type Answers = { own: unknown; request: unknown; stored?: unknown };
+  type Answers = { own: unknown; rule: unknown; stored?: unknown };
   const admin = (answers: Answers) =>
-    ({ rpc: async (fn: string) => (fn === "resolve_approved_studio_sms_sender" ? answers.own : fn === "studio_sms_sender_account" ? answers.stored ?? none : answers.request) }) as unknown as SupabaseClient;
+    ({ rpc: async (fn: string) => (fn === "resolve_approved_studio_sms_sender" ? answers.own : fn === "studio_sms_sender_account" ? answers.stored ?? none : answers.rule) }) as unknown as SupabaseClient;
   const shown = (answers: Answers, env: Record<string, string | undefined>, now = BEFORE) =>
     smsWordingShown(
       admin(answers), STUDIO, "Glow Studio", { ...ENV, ...env }, now,
@@ -203,37 +203,39 @@ describe("which words a client sees", () => {
   const NEW = { consent: appointmentSmsConsentText("Glow Studio"), waitlistLines: WAITLIST_SMS_NOTICE_LINES };
   const listed = { HONE_SMS_STUDIO_ALLOWLIST: STUDIO };
   // Older account: today's words, before the day and after it. New account: the new words.
-  it.each<[string, Answers, Record<string, string | undefined>, "shared" | "older" | "new"]>([
-    ["listed for the shared number", { own: none, request: notRequested }, listed, "shared"],
-    ["approved for the shared number", { own: none, request: request("approved") }, {}, "shared"],
-    ["its own approved number is on the older account", { own, request: notRequested, stored: account("legacy") }, {}, "older"],
-    ["listed, and its own approved number is on the older account", { own, request: notRequested, stored: account("legacy") }, listed, "older"],
-    ["its own number on the older account waits for approval", { own: none, request: notRequested, stored: account("legacy") }, {}, "older"],
-    ["its own approved number is on a new account", { own, request: notRequested, stored: account("hone") }, {}, "new"],
-    ["listed, and its own number on a new account is approved", { own, request: notRequested, stored: account("hone") }, listed, "new"],
-    ["listed, and its own number on a new account still waits", { own: none, request: notRequested, stored: account("hone") }, listed, "shared"],
-    ["a new studio whose number waits", { own: none, request: notRequested, stored: account("hone") }, {}, "new"],
-    ["nobody recorded the number's account", { own, request: notRequested, stored: account(null) }, {}, "older"],
-    ["the number's account cannot be read", { own, request: notRequested, stored: { data: null, error: { code: "57014", message: "timeout" } } }, {}, "older"],
-    ["on neither", { own: none, request: notRequested }, { HONE_SMS_STUDIO_ALLOWLIST: OTHER }, "new"],
-    ["still waiting for the shared number", { own: none, request: request("awaiting_approval") }, {}, "shared"],
-    ["a malformed list", { own: none, request: notRequested }, { HONE_SMS_STUDIO_ALLOWLIST: "nope" }, "shared"],
-    ["an unreadable request", { own: none, request: { data: null, error: { code: "57014", message: "timeout" } } }, {}, "shared"],
-    ["the migrations not applied yet", { own: missing("resolve_approved_studio_sms_sender"), request: missing("studio_sms_shared_number_state") }, {}, "shared"],
-  ])("%s", async (_name, answers, env, on) => {
+  it.each<[string, Answers, Record<string, string | undefined>, "shared" | "older" | "new", boolean]>([
+    ["listed for the shared number", { own: none, rule: off }, listed, "shared", true],
+    ["texting by itself", { own: none, rule: rule("on") }, {}, "shared", true],
+    ["its plan ran out", { own: none, rule: rule("no_plan") }, {}, "shared", false],
+    ["paused by Hone", { own: none, rule: rule("paused") }, {}, "shared", false],
+    ["listed, and the rule says no", { own: none, rule: rule("not_open", false) }, listed, "shared", true],
+    ["its own approved number is on the older account", { own, rule: off, stored: account("legacy") }, {}, "older", true],
+    ["listed, and its own approved number is on the older account", { own, rule: off, stored: account("legacy") }, listed, "older", true],
+    ["its own number on the older account waits for approval", { own: none, rule: off, stored: account("legacy") }, {}, "older", false],
+    ["its own approved number is on a new account", { own, rule: rule("own_number"), stored: account("hone") }, {}, "new", true],
+    ["listed, and its own number on a new account is approved", { own, rule: off, stored: account("hone") }, listed, "new", true],
+    ["listed, and its own number on a new account still waits", { own: none, rule: off, stored: account("hone") }, listed, "shared", true],
+    ["a new studio whose number waits", { own: none, rule: rule("not_canadian", false), stored: account("hone") }, {}, "new", false],
+    ["nobody recorded the number's account", { own, rule: off, stored: account(null) }, {}, "older", true],
+    ["the number's account cannot be read", { own, rule: off, stored: { data: null, error: { code: "57014", message: "timeout" } } }, {}, "older", true],
+    ["on neither", { own: none, rule: off }, { HONE_SMS_STUDIO_ALLOWLIST: OTHER }, "new", false],
+    ["a malformed list", { own: none, rule: off }, { HONE_SMS_STUDIO_ALLOWLIST: "nope" }, "shared", true],
+    ["an unreadable rule", { own: none, rule: { data: null, error: { code: "57014", message: "timeout" } } }, {}, "shared", true],
+    ["the migrations not applied yet", { own: missing("resolve_approved_studio_sms_sender"), rule: missing("shared_texting_state") }, {}, "shared", false],
+  ])("%s", async (_name, answers, env, on, offered) => {
     const words = on === "new" ? NEW : TODAY;
-    expect(await shown(answers, env)).toEqual({ ...words, held: on === "shared" });
-    expect(await shown(answers, env, FROM_THE_DAY)).toEqual({ ...words, held: false });
+    expect(await shown(answers, env)).toEqual({ ...words, held: on === "shared", offered });
+    expect(await shown(answers, env, FROM_THE_DAY)).toEqual({ ...words, held: false, offered });
   });
   // null: the pages a text links to stay the ones of production 0066ba594c (tests/app/older-account-pages.test.ts).
   it.each<[string, Answers, Record<string, string | undefined>, string | null]>([
-    ["on the shared number", { own: none, request: notRequested }, listed, null],
-    ["its own number is on the older account", { own, request: notRequested, stored: account("legacy") }, {}, null],
-    ["nobody recorded the number's account", { own, request: notRequested, stored: account(null) }, {}, null],
-    ["the number's account cannot be read", { own, request: notRequested, stored: { data: null, error: { code: "57014", message: "timeout" } } }, {}, null],
-    ["its own number is on a new account", { own, request: notRequested, stored: account("hone") }, {}, "Glow Studio"],
-    ["a new studio whose number waits", { own: none, request: notRequested, stored: account("hone") }, {}, "Glow Studio"],
-    ["a new studio without a number", { own: none, request: notRequested }, { HONE_SMS_STUDIO_ALLOWLIST: OTHER }, "Glow Studio"],
+    ["on the shared number", { own: none, rule: off }, listed, null],
+    ["its own number is on the older account", { own, rule: off, stored: account("legacy") }, {}, null],
+    ["nobody recorded the number's account", { own, rule: off, stored: account(null) }, {}, null],
+    ["the number's account cannot be read", { own, rule: off, stored: { data: null, error: { code: "57014", message: "timeout" } } }, {}, null],
+    ["its own number is on a new account", { own, rule: off, stored: account("hone") }, {}, "Glow Studio"],
+    ["a new studio whose number waits", { own: none, rule: off, stored: account("hone") }, {}, "Glow Studio"],
+    ["a new studio without a number", { own: none, rule: off }, { HONE_SMS_STUDIO_ALLOWLIST: OTHER }, "Glow Studio"],
   ])("the name on pages a text links to: %s", async (_name, answers, env, name) => {
     const db = admin(answers);
     expect(await studioTextingName(db, { id: STUDIO, name: "Glow Studio" }, { ...ENV, ...env })).toBe(name);

@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { isSmsDestinationInScope, isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms, type SmsDestinationScope } from "./phone";
 import { sendingCredentials } from "./account-credentials";
 import { forgetSubaccountKey } from "./subaccount-key";
-import { TEXTING_LIMIT_REACHED } from "./texting-limit";
+import { TEXTING_LIMIT_REACHED, TEXTING_NOT_ON } from "./texting-limit";
 import { reserveText } from "./texting-limits";
 import { LEGACY_ACCOUNT, sendingOpen, type TwilioAccount } from "./twilio-account";
 import {
@@ -12,7 +12,7 @@ import {
   SMS_OPT_OUT_KEYWORDS,
   SMS_START_KEYWORDS,
 } from "./keywords";
-import { simulatedSend } from "./kappa-simulation";
+import { simulatedSend, textSimulationActive } from "./kappa-simulation";
 
 
 
@@ -82,6 +82,20 @@ function providerErrorCodeOf(parsed: unknown): number | undefined {
     : undefined;
 }
 
+async function heldByLimit({ account, body }: Pick<SendSmsParams, "account" | "body">): Promise<SendSmsResult | null> {
+  const reserved = await reserveText(account, body);
+  switch (reserved.state) {
+    case "open":
+      return null;
+    case "stopped":
+      return { ok: false, error: TEXTING_LIMIT_REACHED, retryable: false, attempt: "none" };
+    case "closed":
+      return { ok: false, error: TEXTING_NOT_ON, retryable: false, attempt: "none" };
+    case "unreadable":
+      return { ok: false, error: "texting_limit_not_read", retryable: true, attempt: "refused" };
+  }
+}
+
 export async function sendSmsSafely(
   params: SendSmsParams,
 ): Promise<SendSmsResult> {
@@ -99,6 +113,11 @@ export async function sendSmsSafely(
     };
   }
 
+  // Constraint: practice texts from the shared number are counted too, so the test site shows its limits.
+  if (supportedDestination && textSimulationActive() && params.account.owner === "legacy") {
+    const held = await heldByLimit(params);
+    if (held) return held;
+  }
   const simulated = supportedDestination ? simulatedSend(params) : null;
   if (simulated) return simulated;
 
@@ -152,11 +171,8 @@ export async function sendSmsSafely(
     };
   }
 
-  if (params.account.owner === "hone") {
-    const reserved = await reserveText(params.account, params.body);
-    if (reserved.state === "stopped") return { ok: false, error: TEXTING_LIMIT_REACHED, retryable: false, attempt: "none" };
-    if (reserved.state === "unreadable") return { ok: false, error: "texting_limit_not_read", retryable: true, attempt: "refused" };
-  }
+  const held = await heldByLimit(params);
+  if (held) return held;
 
   const formBody = new URLSearchParams();
   formBody.set("To", params.to);

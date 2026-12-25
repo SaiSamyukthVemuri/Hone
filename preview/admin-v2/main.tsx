@@ -9,6 +9,7 @@ import { UsersView } from "@/app/admin/users/users-view";
 import { readUsersQuery } from "@/lib/admin/business/studio-use";
 import { sampleReviews } from "@/lib/admin/business/tax-reviews";
 import { readSubscriptionQuery } from "@/lib/admin/business/subscription-list";
+import { readStudioRevenueQuery } from "@/lib/admin/business/studio-revenue";
 import { readTransactionQuery } from "@/lib/admin/business/transactions";
 import { PageFilters } from "@/components/admin/filters";
 import { attentionRows, sampleIssues } from "@/lib/admin/issues";
@@ -19,8 +20,8 @@ import { AuditView } from "@/app/admin/audit/audit-view";
 import { auditQuery } from "@/lib/admin/audit-list";
 import { SupportView } from "@/app/admin/support-access/support-view";
 import { supportQuery, type SupportRow } from "@/lib/admin/support-list";
-import { TextingView } from "@/app/admin/texting-requests/texting-view";
-import { TextingRecordsView } from "@/app/admin/texting-requests/texting-records";
+import { TextingView } from "@/app/admin/texting/texting-view";
+import { TextingRecordsView } from "@/app/admin/texting/texting-records";
 import { sortRows, textingRow } from "@/lib/admin/texting-list";
 import type { TextingFacts } from "@/lib/sms/texting-overview";
 import { TermsNoticeView } from "@/app/admin/terms-notice/terms-notice-view";
@@ -39,10 +40,10 @@ const view = readView(params.view);
 const attention = attentionRows(issues);
 const { period, currency } = filters;
 const controls = <PageFilters period={period.key} from={period.from} to={period.to} currency={currency} currencies={currenciesOf(book)} today={dayOf(book.now)} />;
-const common = { book, sampleMissing: false, filters, view, params, controls, compare: null, loadSample: null };
+const common = { book, sampleGap: null, filters, view, params, controls, compare: null, loadSample: null };
 const PAGES: Record<string, () => ReactNode> = {
   "/admin": () => <OverviewView {...common} attention={attention} unreadAttention={[]} />,
-  "/admin/revenue": () => <RevenueView {...common} query={readTransactionQuery(params)} volume={{ payments: 412, cents: 9_600_000, studios: 24 }} exempt={null} />,
+  "/admin/revenue": () => <RevenueView {...common} query={readTransactionQuery(params)} studioQuery={readStudioRevenueQuery(params)} volume={{ payments: 412, cents: 9_600_000, studios: 24 }} exempt={null} />,
   "/admin/subscriptions": () => <SubscriptionsView {...common} query={readSubscriptionQuery(params)} held={null} />,
   "/admin/taxes": () => <TaxesView {...common} place={params.place ?? ""} registration="" reviews={sampleReviews(book, { invoiceReviews: [], registrations: [] })} collection={null} />,
   "/admin/ops-alerts": () => <OperationsView data={{ issues, names: new Map(book.studios.map((x) => [x.id, x.name])), owed: new Map(), unread: [], now: book.now, sample, alertTotal: 12 }} query={{ show: params.show === "resolved" ? "resolved" : "open", issue: params.issue ?? "", studio: params.studio ?? "", records: params.records === "all", page: 1, done: "" }} technical={[]} receipts={new Map()} past={null} readLimit={1000} checks={null} />,
@@ -61,14 +62,13 @@ const PAGES: Record<string, () => ReactNode> = {
     const row = (id: number, more: Partial<SupportRow>): SupportRow => ({ studioId: book.studios[id]!.id, studio: book.studios[id]!.name, id: String(id), operator: "admin@example.test", reason: "The booking page shows no free times", parts: ["schedule", "messages"], minutes: 30, state: "open", askedAt: at(3), answerBy: at(-165), answeredAt: at(0.2), answeredBy: "owner@example.test", endsAt: at(-0.3), stoppedAt: null, stoppedSide: null, stoppedBy: null, views: [{ part: "schedule", at: at(0.1) }], ...more });
     return <SupportView query={supportQuery(params)} found={{ counts: { open: 1, waiting: 2, ended: 14, stopped: 1, not_allowed: 3 }, rows: [row(0, {}), row(1, { state: "waiting", answeredAt: null, answeredBy: null, endsAt: null, views: [] }), row(2, { state: "stopped", askedAt: at(80), answeredAt: at(79), endsAt: at(78.5), stoppedAt: at(78.8), stoppedSide: "studio", stoppedBy: "owner@example.test", views: [] })] }} sample={false} />;
   },
-  "/admin/texting-requests": () => {
+  "/admin/texting": () => {
     const at = (h: number) => new Date(Date.parse(book.now) - h * 3_600_000).toISOString();
-    const base: TextingFacts = { country: "CA", sender: null, approval: "not_filed", carrierReason: null, shared: { kind: "approved" }, route: { kind: "shared", phone: "+16045550123" }, pause: "not_paused", limit: null, delivery: "live", switches: { send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: false } };
-    const own = (approval: TextingFacts["approval"], more: Partial<TextingFacts> = {}): Partial<TextingFacts> => ({ country: "US", shared: { kind: "not_requested" }, approval, sender: { status: "active", phoneNumber: "+12125550142" }, route: { kind: "none" }, ...more });
-    const facts: Partial<TextingFacts>[] = [{}, own("pending"), own("approved", { route: { kind: "own", phone: "+12125550142" } }), own("needs_changes", { carrierReason: "The website does not show the opt-in text." }), { route: { kind: "none" }, shared: { kind: "awaiting_approval", requestId: "r", requestedAt: at(5) } as TextingFacts["shared"] }];
-    const rows = sortRows(facts.map((more, i) => textingRow(book.studios[i]!.id, book.studios[i]!.name, { ...base, ...more })));
-    return <TextingView notice={null} sample={false} list={{ kind: "ok", unreadable: 0, truncated: false, requests: [{ requestId: "r", studioId: "s", studioName: book.studios[4]!.name, textName: book.studios[4]!.name, supportContact: "owner@example.test", requestedAt: at(5) }] }}
-      records={<TextingRecordsView records={{ rows, left: 0, answered: [{ id: "1", studioId: "a", studio: book.studios[0]!.name, approved: true, at: at(300), reason: null }, { id: "2", studioId: "b", studio: book.studios[6]!.name, approved: false, at: at(600), reason: "The support address did not work." }] }} />} />;
+    const base: TextingFacts = { country: "CA", sender: null, approval: "not_filed", carrierReason: null, shared: "on", route: { kind: "shared", phone: "+16045550123" }, pause: "not_paused", limit: null, delivery: "live", switches: { send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: false } };
+    const own = (approval: TextingFacts["approval"], more: Partial<TextingFacts> = {}): Partial<TextingFacts> => ({ country: "US", shared: "not_canadian", approval, sender: { status: "active", phoneNumber: "+12125550142" }, route: { kind: "none" }, ...more });
+    const facts: Partial<TextingFacts>[] = [{}, own("pending"), own("approved", { route: { kind: "own", phone: "+12125550142" } }), own("needs_changes", { carrierReason: "The website does not show the opt-in text." }), { route: { kind: "none" }, shared: "off" }, { route: { kind: "none" }, pause: "paused" }];
+    const rows = sortRows(facts.map((more, i) => textingRow(book.studios[i]!.id, book.studios[i]!.name, { ...base, ...more }, { today: i * 3, month: i * 40, usd: i * 0.8, failed: i % 2 }, false)));
+    return <TextingView canada={{ isOpen: true, changedAt: at(300), studiosIfOpen: 2, use: new Map(), failed: new Map() }} sample={false} records={<TextingRecordsView records={{ rows, left: 0 }} />} />;
   },
   "/admin/terms-notice": () => {
     const owner = (email: string) => ({ user_id: "u-" + email, email, active: true, confirmed: true, blocked: false, first_name: "Ana", display_name: "Ana", accepted_on: "2026-05-01", left_out: null });

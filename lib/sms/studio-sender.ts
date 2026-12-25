@@ -8,7 +8,7 @@ import { SMS_SHARED_SENDER_COUNTRIES_ENV, sharedSenderCountries } from "./shared
 import { readStudioSmsCountry } from "./studio-country";
 import { readLegacyStopSender, readStudioSmsPauseState } from "./studio-pause";
 import { onSyntheticKappa, syntheticSharedSender } from "./kappa-simulation";
-import { readSharedNumberSetup } from "./shared-number-setup";
+import { readSharedTexting } from "./shared-texting";
 import { senderAccountFor } from "./sender-account";
 import { alertIfSameAccount, LEGACY_ACCOUNT, sendingOpen, type TwilioAccount } from "./twilio-account";
 
@@ -17,7 +17,7 @@ export type StudioSenderRefusal =
   | "ambiguous_active_sender"
   | "read_failed";
 
-// Constraint: an approved own number wins; else the shared one, for a Canadian studio listed or approved by Hone.
+// Constraint: an own number wins; else the shared one, for a listed Canadian studio or by the rule of 0663.
 export type StudioSenderResolution =
   | { ok: true; source: "studio"; account: TwilioAccount; messagingServiceSid: string; senderE164: string }
   | { ok: true; source: "shared"; account: TwilioAccount; messagingServiceSid: string | null; senderE164: string }
@@ -77,7 +77,7 @@ export async function legacyAccountServes(admin: SupabaseClient, studioId: strin
   const owned = await senderAccountFor(admin, { studioId });
   if (owned.ok) return owned.account.owner === "legacy";
   if (owned.reason !== "no_sender") return false;
-  return studioMaySendSms(studioId) || (await readSharedNumberSetup(admin, studioId)).kind === "approved";
+  return studioMaySendSms(studioId) || (await readSharedTexting(admin, studioId)).state === "on";
 }
 
 async function sharedSenderFor(
@@ -89,14 +89,12 @@ async function sharedSenderFor(
   if (permission === "malformed") await alertMalformedAllowlist(env);
   if (permission === "unset") await alertUnsetAllowlist(env);
   if (permission === "malformed") return { ok: false, reason: "no_active_sender" };
-  // Security: no request state can stop a listed studio's texts; synthetic Kappa always asks.
-  if (permission !== "allowed" || onSyntheticKappa()) {
-    const request = await readSharedNumberSetup(admin, studioId);
-    // Constraint: an unreadable request refuses as an unlisted studio always has, so the allowlist alarm still fires.
-    if (request.kind === "unreadable") {
-      console.error(JSON.stringify({ event: "sms_shared_number_request_unreadable", timestamp: new Date().toISOString() }));
-    }
-    if (request.kind !== "approved") return { ok: false, reason: "no_active_sender" };
+  // Security: the rule never touches a listed studio's texts; synthetic Kappa always asks it.
+  const byRule = permission !== "allowed" || onSyntheticKappa();
+  if (byRule) {
+    const shared = await readSharedTexting(admin, studioId);
+    if (shared.state === "unreadable") return { ok: false, reason: "read_failed" };
+    if (shared.state !== "on") return { ok: false, reason: "no_active_sender" };
   }
   const countries = sharedSenderCountries(env);
   if (!countries.ok) {
@@ -127,7 +125,7 @@ async function sharedSenderFor(
   if (!legacy.ok) return { ok: false, reason: "read_failed" };
   // Security: pre-stack STOPs are keyed to the number the operator named; any other shared number would skip them.
   if (legacy.sender !== null && legacy.sender !== from) return { ok: false, reason: "no_active_sender" };
-  return { ok: true, source: "shared", account: LEGACY_ACCOUNT, messagingServiceSid: service, senderE164: from };
+  return { ok: true, source: "shared", account: byRule ? { owner: "legacy", countedStudio: studioId } : LEGACY_ACCOUNT, messagingServiceSid: service, senderE164: from };
 }
 
 let alertedAllowlist: string | undefined;
@@ -173,7 +171,7 @@ async function alertUnsetAllowlist(env: Record<string, string | undefined>): Pro
     await recordOpsAlert({
       severity: "critical",
       event: "sms_studio_allowlist_unset",
-      message: "HONE_SMS_STUDIO_ALLOWLIST is unset in production, so only a studio whose request Hone approved texts from the shared notification number. Set it to the studios approved for it.",
+      message: "HONE_SMS_STUDIO_ALLOWLIST is unset in production, so the studio that texted from the shared number before Canada was opened is not on it. Set it to that studio.",
       route: "lib/sms/studio-sender",
       safeDetails: {},
     });

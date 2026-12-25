@@ -4,6 +4,7 @@ import { recordOpsAlert } from "@/lib/ops/alerts";
 import { readCarrierAnswer, writeCarrierAnswer } from "./carrier-answer";
 import { notifySendingOpened, notifyTextingReady, notifyVerificationNews } from "./texting-ready-notice";
 import { isRefused, verificationChange, type HoneTask, type RecordedVerification, type RegistrationStatus } from "./toll-free-decision";
+import { onSyntheticKappa } from "./kappa-simulation";
 import { tollFreeFormConfigured } from "./toll-free-verification";
 import { checkSenderAccount, senderAccountFor } from "./sender-account";
 import { honeRegistrationOpen, type TwilioAccount } from "./twilio-account";
@@ -217,8 +218,9 @@ async function syncTollfreeVerification(args: {
     await alert(studioId, "tollfree_provider_read", read.code);
     return { result: "failed", reason: "provider_read_failed" };
   }
-  const formConfigured = tollFreeFormConfigured(process.env);
-  const formOpen = formConfigured && honeRegistrationOpen();
+  const simulatedForm = onSyntheticKappa();
+  const formConfigured = simulatedForm || tollFreeFormConfigured(process.env);
+  const formOpen = simulatedForm || (formConfigured && honeRegistrationOpen());
   const change = verificationChange(read.verification, existing, { now: new Date(), formOpen });
   if (change.kind === "none") {
     if (change.skipped === "unknown_status") await alert(studioId, "tollfree_unknown_status", null);
@@ -323,6 +325,7 @@ export async function syncCampaignBindings(args: {
   readerFor: (account: TwilioAccount) => CampaignStatusReader | null;
   now?: () => number;
   budgetMs?: number;
+  onlyWaiting?: boolean;
 }): Promise<CampaignSweepSummary> {
   const now = args.now ?? Date.now;
   const started = now();
@@ -337,7 +340,9 @@ export async function syncCampaignBindings(args: {
       summary.stopped_early = true;
       break;
     }
-    const { data, error } = await args.admin.rpc("studio_sms_campaign_sweep_batch", { p_limit: 1 });
+    const { data, error } = args.onlyWaiting
+      ? await args.admin.rpc("studio_sms_waiting_sweep_batch", { p_limit: 1 })
+      : await args.admin.rpc("studio_sms_campaign_sweep_batch", { p_limit: 1 });
     if (error || !Array.isArray(data)) {
       summary.read_failed = true;
       break;

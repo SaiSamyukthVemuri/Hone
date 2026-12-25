@@ -1,5 +1,5 @@
 import { safeLog } from "@/lib/logging/safe-log";
-import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
+import { nameInText } from "@/lib/sms/name-in-text";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Client, Studio, SmsType } from "@/lib/types/database";
 import {
@@ -31,7 +31,8 @@ import {
   passesConsentGate,
   type ConsentGateInput,
 } from "./consent-gate";
-import { textSimulationActive } from "./kappa-simulation";
+import { onSyntheticKappa } from "./kappa-simulation";
+import { sendOrPractice } from "./practice-texts";
 import { checkAppointmentSmsPermission, noteProviderOptOut, type AppointmentSmsPermission } from "./consent-ledger-store";
 import { isSmsDestinationInScope } from "./phone";
 import { skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderResolution } from "./studio-sender";
@@ -381,7 +382,7 @@ async function sendReminder(
   }
 
   const fence = outboundSmsFence();
-  if (!fence.allowed && !textSimulationActive()) {
+  if (!fence.allowed && !onSyntheticKappa()) {
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
@@ -390,6 +391,8 @@ async function sendReminder(
     await alarmIfAllowlistRefused(args.studio.id, sender);
     return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
   }
+  const textName = await nameInText(args.admin, sender.account, args.studio);
+  if (textName === null) return { ok: false, skipped: true, reason: "no_approved_sender" };
   // Constraint: before the claim, so a phone this sender never texts spends nothing and is no failure alert.
   if (!isSmsDestinationInScope(gate.normalizedPhone, smsDestinationScope(sender))) {
     return { ok: false, skipped: true, reason: "outside_sender_scope" };
@@ -440,7 +443,7 @@ async function sendReminder(
   try {
     const build = smsType === "reminder_24h" ? build24hReminderSms : build2hReminderSms;
     const body = build({
-      studioName: await resolveStudioSmsName(args.admin, args.studio),
+      studioName: textName,
       startsAt,
       timezone: args.timezone,
       manageUrl: smsManageUrlFor(args.studio, args.manageUrlFor(startsAt)),
@@ -671,7 +674,7 @@ async function sendWithLedgerRow(args: {
   if (args.mayDispatch && !args.mayDispatch(nowMs)) {
     return { result: { ok: false, error: SMS_QUIET_HOURS_DEFERRED, retryable: true, attempt: "none" }, messageId };
   }
-  const result = await sendSmsSafely({
+  const result = await sendOrPractice(args.studioId, args.to, () => sendSmsSafely({
     account: args.sender.account,
     to: args.to,
     body: args.body,
@@ -679,7 +682,7 @@ async function sendWithLedgerRow(args: {
     from: args.sender.senderE164,
     destinations: smsDestinationScope(args.sender),
     statusCallbackUrl: messageId ? smsStatusCallbackUrl(messageId) : null,
-  });
+  }));
   await noteProviderOptOut(args.admin, args.to, result, args.sender.senderE164);
   return { result, messageId };
 }
@@ -758,7 +761,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   }
 
   const fence = outboundSmsFence();
-  if (!fence.allowed && !textSimulationActive()) {
+  if (!fence.allowed && !onSyntheticKappa()) {
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
@@ -769,6 +772,8 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     if (reason === "sender_read_failed") await alertDatabaseKeptTextBack(args, reason);
     return { ok: false, skipped: true, reason };
   }
+  const textName = await nameInText(args.admin, sender.account, args.studio);
+  if (textName === null) return { ok: false, skipped: true, reason: "no_approved_sender" };
   // Constraint: before the claim, so a phone this sender never texts spends nothing and is no failure alert.
   if (!isSmsDestinationInScope(gate.normalizedPhone, smsDestinationScope(sender))) {
     return { ok: false, skipped: true, reason: "outside_sender_scope" };
@@ -817,7 +822,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   let attempt: LedgeredAttempt | null = null;
 
   try {
-    const body = args.buildBody(gate.normalizedPhone, await resolveStudioSmsName(args.admin, args.studio));
+    const body = args.buildBody(gate.normalizedPhone, textName);
     const to = args.to(gate.normalizedPhone);
     attempt = await sendWithLedgerRow({
       admin: args.admin,

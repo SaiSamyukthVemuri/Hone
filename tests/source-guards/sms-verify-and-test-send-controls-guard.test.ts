@@ -27,12 +27,12 @@ describe("Twilio Verify challenges", () => {
     const callers = appCode().filter((f) => /\bstartMobileVerification\(/.test(read(f)) && !f.endsWith("mobile-verification-server.ts"));
     expect(callers).toEqual(["lib/waitlist/mobile-verification-flow.ts"]);
   });
-  it("the flow checks the RESOLVED studio against the allowlist, its own approved number (Sam, 11 Dec), or Hone's approval of its shared-number request, before the provider", () => {
+  it("the flow checks the RESOLVED studio against the allowlist, its own approved number (Sam, 11 Dec), or the rule for the shared number (0663), before the provider", () => {
     const src = read("lib/waitlist/mobile-verification-flow.ts");
     const body = src.slice(src.indexOf("export async function runStartMobileVerification"));
     const gate = body.indexOf("if (!(await studioMayText(context.studioId))) return afterResolution(false);");
     expect(src).toContain('if (permission === "allowed" || (await studioHasApprovedOwnSender(studioId))) return true;');
-    expect(src).toContain('return permission !== "malformed" && (await studioHasApprovedSharedNumber(studioId));');
+    expect(src).toContain('return permission !== "malformed" && (await studioTextsFromSharedNumber(studioId));');
     expect(gate).toBeGreaterThan(body.indexOf("const context = await resolve(authorization);"));
     expect(gate).toBeLessThan(body.indexOf("startMobileVerification("));
     const destination = body.indexOf("if (!(await studioMayTextDestination(context.studioId, context.storedPhone))) return afterResolution(false);");

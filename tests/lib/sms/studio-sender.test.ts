@@ -15,6 +15,8 @@ function client(rpc: ReturnType<typeof vi.fn>): SupabaseClient {
 function returning(data: unknown, error: unknown = null) {
   return vi.fn().mockResolvedValue({ data, error });
 }
+const noOwnNumberAndTextsOff = () =>
+  vi.fn(async (fn: string) => ({ data: fn === "shared_texting_state" ? [{ state: "off", by_itself: true }] : [], error: null }));
 describe("the happy path resolves the STUDIO's own identity", () => {
   it("returns the active sender's messaging service", async () => {
     const rpc = returning([{ messaging_service_sid: SID, phone_number: NUMBER }]);
@@ -38,12 +40,12 @@ describe("the happy path resolves the STUDIO's own identity", () => {
 });
 describe("NO ACTIVE SENDER is a configuration fact, not an error", () => {
   it("refuses with no_active_sender on zero rows", async () => {
-    const rpc = returning([]);
+    const rpc = noOwnNumberAndTextsOff();
     const r = await resolveStudioSmsSender(client(rpc), STUDIO, NO_SHARED_SENDER);
     expect(r).toEqual({ ok: false, reason: "no_active_sender" });
   });
   it("does not report it as a read failure", async () => {
-    const rpc = returning([]);
+    const rpc = noOwnNumberAndTextsOff();
     const r = await resolveStudioSmsSender(client(rpc), STUDIO, NO_SHARED_SENDER);
     expect(r.ok === false && r.reason).not.toBe("read_failed");
   });

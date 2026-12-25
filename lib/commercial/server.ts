@@ -115,6 +115,7 @@ export type StudioCommercial = {
   open: Agreement | null;
   waiting: Agreement | null;
   history: Agreement[];
+  unreadable: Pick<Agreement, "id" | "version" | "state" | "createdAt" | "createdByEmail">[];
   messages: StudioMessage[];
   account: StudioAccount | null;
   invitedUntil: string | null;
@@ -161,15 +162,18 @@ export async function loadStudioCommercial(studioId: string): Promise<StudioComm
       admin.from("hone_access_endings").select(ENDING_READ).eq("studio_id", studioId).is("withdrawn_at", null).maybeSingle(),
       ownersOf(admin, [studioId]),
     ]);
-    const history = ((mustRead(agreements) ?? []) as unknown as Record<string, unknown>[]).map((row) => {
+    const history: Agreement[] = [], unreadable: StudioCommercial["unreadable"] = [];
+    for (const row of (mustRead(agreements) ?? []) as unknown as Record<string, unknown>[]) {
       const agreement = agreementFromRow(row);
-      if (!agreement) throw new Error("unreadable_agreement");
-      return agreement;
-    });
+      if (agreement) history.push(agreement);
+      else if (row.state === "superseded" || row.state === "ended") unreadable.push({ id: String(row.id), version: Number(row.version), state: row.state, createdAt: String(row.created_at), createdByEmail: String(row.created_by_email) });
+      else throw new Error("unreadable_agreement");
+    }
     const a = mustRead(account) as Record<string, string | null> | null;
     return {
       ...subscriptionOf(((mustRead(subscriptions) ?? []) as SubscriptionRow[])[0]),
       history,
+      unreadable,
       inForce: history.find((row) => row.state === "accepted") ?? null,
       open: owners.has(studioId) ? null : history.find(unanswered) ?? null,
       waiting: owners.has(studioId) ? history.find(unanswered) ?? null : null,

@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { SyntheticVerification } from "@/app/(app)/settings/integrations/text-messaging/SyntheticVerification";
 import { TollFreeVerification } from "@/app/(app)/settings/integrations/text-messaging/TollFreeVerification";
 
-const calls = vi.hoisted(() => ({ widget: vi.fn(() => null), start: vi.fn(), refresh: vi.fn(), answer: vi.fn() }));
+const calls = vi.hoisted(() => ({ widget: vi.fn(() => null), start: vi.fn(), refresh: vi.fn(), answer: vi.fn(), check: vi.fn() }));
 vi.mock("next/dynamic", () => ({ default: () => calls.widget }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: calls.refresh }) }));
 vi.mock("@/app/(app)/settings/integrations/text-messaging/actions", () => ({
@@ -14,7 +14,7 @@ vi.mock("@/app/(app)/settings/integrations/text-messaging/actions", () => ({
   refreshCustomerProfileAction: calls.refresh,
   refreshTollFreeVerificationAction: calls.refresh,
 }));
-vi.mock("@/app/(app)/settings/integrations/text-messaging/simulator-actions", () => ({ answerSimulatedReviewAction: calls.answer }));
+vi.mock("@/app/(app)/settings/integrations/text-messaging/simulator-actions", () => ({ submitSimulatedReviewAction: calls.answer, checkSimulatedAnswerAction: calls.check }));
 vi.mock("@/app/(app)/settings/integrations/text-messaging/verification-document", () => ({
   subscribeToNothing: () => () => {}, hasVerificationDocument: () => true, verificationPath: "/",
 }));
@@ -47,20 +47,20 @@ for (const flow of ["business", "number"]) {
         const form = flow === "business" ? "business_profile" : "number";
         expect(calls.widget).not.toHaveBeenCalled();
         calls.answer.mockResolvedValueOnce({ ok: false, message: "Not recorded." });
-        await click("Simulate submission");
+        await click("Send request");
         expect(host.textContent).toContain("Not recorded.");
         expect(calls.refresh).not.toHaveBeenCalled();
         calls.answer.mockResolvedValue({ ok: true, message: "Recorded." });
-        await click("Simulate submission");
-        expect(host.textContent).not.toContain("Simulate");
+        await click("Send request");
+        expect(host.textContent).not.toContain("Send request");
         expect(host.querySelector("iframe")).toBeNull();
         expect(calls.widget).not.toHaveBeenCalled();
-        expect(calls.answer.mock.calls).toEqual([[form, "Pending"], [form, "Pending"]]);
+        expect(calls.answer.mock.calls).toEqual([[form, "complete"], [form, "complete"]]);
         expect(calls.refresh).toHaveBeenCalledOnce();
         expect(calls.start).toHaveBeenCalledOnce();
       } else {
         expect(calls.widget).toHaveBeenCalled();
-        expect(host.textContent).not.toContain("Simulate");
+        expect(host.textContent).not.toContain("Send request");
       }
     } finally {
       await act(async () => root.unmount());
@@ -69,23 +69,33 @@ for (const flow of ["business", "number"]) {
   });
 }
 
-it.each([
-  ["Pending", ["Simulate approval", "Simulate rejection"], "Simulate rejection", "Needs changes"],
-  ["Pending", ["Simulate approval", "Simulate rejection"], "Simulate approval", "Approved"],
-  ["Needs changes", ["Simulate resubmission"], "Simulate resubmission", "Pending"],
-] as const)("a request the server recorded as %s offers %j, and %s records the answer and reloads the page", async (recorded, labels, press, review) => {
+it("a waiting request offers nothing to press, asks for the answer by itself and reloads once it is there", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const root = createRoot(document.createElement("div"));
+  try {
+    calls.check.mockResolvedValueOnce({ answered: false }).mockResolvedValue({ answered: true });
+    await act(async () => root.render(createElement(SyntheticVerification, { form: "number", recorded: "Pending" })));
+    expect(calls.refresh).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(calls.check).toHaveBeenCalledTimes(2);
+    expect(calls.refresh).toHaveBeenCalledOnce();
+    expect(calls.answer).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+  }
+});
+
+it("a request with a missing detail can be sent, so the correction can be tried", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
   const root = createRoot(host);
   try {
-    calls.answer.mockResolvedValue({ ok: true, message: "Recorded." });
-    await act(async () => root.render(createElement(SyntheticVerification, { form: "number", recorded })));
-    const buttons = [...host.querySelectorAll("button")];
-    expect(buttons.map((b) => b.textContent)).toEqual(labels);
-    await act(async () => buttons.find((b) => b.textContent === press)!.click());
-    expect(calls.answer.mock.calls).toEqual([["number", review]]);
-    expect(calls.refresh).toHaveBeenCalledOnce();
-    expect(calls.widget).not.toHaveBeenCalled();
+    calls.answer.mockResolvedValue({ ok: true, message: "Sent." });
+    await act(async () => root.render(createElement(SyntheticVerification, { form: "number" })));
+    await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Send with a missing detail")!.click());
+    expect(calls.answer.mock.calls).toEqual([["number", "missing_detail"]]);
   } finally {
     await act(async () => root.unmount());
   }

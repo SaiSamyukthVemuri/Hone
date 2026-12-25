@@ -7,34 +7,12 @@ import { TWILIO_FAKE_ACCEPT_LAST4, TWILIO_FAKE_AMBIGUOUS_503_LAST4 } from "./hel
 import { E2E_APP_ORIGIN, E2E_SMS_STUDIO_IDS, E2E_WEB_SERVER_ENV } from "./helpers/local-env";
 import { randomNanpTestNumber } from "./helpers/nanp-test-number";
 import { onKappaBuild } from "./helpers/kappa-build";
+import { bookWithTexts, NEW_WORDS, OLDER_WORDS } from "./helpers/texting";
 
 test.skip(onKappaBuild, "The test site simulates every text, so nothing reaches the stand-in for Twilio that this file reads.");
 // A studio on the older account shows its clients the words they have always read; every other studio shows the new ones.
-const OLDER_WORDS = /^text me appointment confirmations/i;
-const NEW_WORDS = /^i agree to receive appointment confirmations/i;
-async function bookWithSmsConsent(page: Page, s: E2eSeed, phone: string, words = OLDER_WORDS): Promise<void> {
-  await page.goto(`/book/${s.slug}`);
-  await expect(page.getByText(s.studioName).first()).toBeVisible();
-  await page.getByRole("button", { name: /new client/i }).click();
-  const slotButton = page.getByRole("button", { name: /^\d{1,2}:\d{2} (AM|PM)$/ });
-  const nextDay = page.getByRole("button", { name: /^next available( day)?$/i });
-  await expect(async () => {
-    expect((await slotButton.count()) + (await nextDay.count())).toBeGreaterThan(0);
-  }).toPass({ timeout: 20_000 });
-  if ((await slotButton.count()) === 0) {
-    await nextDay.click();
-    await expect(slotButton.first()).toBeVisible({ timeout: 20_000 });
-  }
-  await slotButton.first().click();
-  await page.getByLabel(/your name/i).fill(s.clientName);
-  await page.getByLabel(/^email/i).fill(s.clientEmail);
-  await page.getByLabel(/phone/i).fill(phone);
-  await page.getByRole("checkbox", { name: words }).check();
-  await page.getByRole("button", { name: /book appointment/i }).click();
-  await expect(page.getByRole("heading", { name: /your appointment is booked/i })).toBeVisible({
-    timeout: 20_000,
-  });
-}
+const bookWithSmsConsent = (page: Page, s: E2eSeed, phone: string, words = OLDER_WORDS): Promise<void> =>
+  bookWithTexts(page, s, { name: s.clientName, email: s.clientEmail, phone }, words);
 async function seedApprovedSender(studioId: string): Promise<void> {
   const live = await sql<{ n: number }>(
     `select count(*)::int as n from public.studio_sms_senders where studio_id = $1 and status = 'active'`,

@@ -909,18 +909,21 @@ function walkFrom(
 const FIN_ENTRIES = Object.values(FILES);
 
 /**
- * THE ONE MONEY EDGE. The dashboard's service value, payment counts and owed
+ * THE MONEY EDGES. The dashboard's service value, payment counts and owed
  * amounts moved to this page (owner decision, 2026-12-22). They render through
  * exactly one component, imported by page.tsx and by nothing else here. That
  * edge is left out of the walk, so every other Slice 1 module stays under the
- * rules below, and the edge itself is asserted in "THE ONE MONEY EDGE".
+ * rules below, and the edge itself is asserted in "THE MONEY EDGES".
  */
 const PRACTICE_FIGURES = "app/(app)/financials/practice-figures.tsx";
 const PRACTICE_MONEY = "lib/finance/practice-money.ts";
-const isPracticeFiguresEdge = (importer: string, site: DependencySite): boolean =>
-  importer === path.join(ROOT, FILES.page) && site.file === path.join(ROOT, PRACTICE_FIGURES);
+// Booked ahead (owner directive, 2026-12-25) is the second and last money component of this page, under the same rule.
+const BOOKED_AHEAD = "app/(app)/financials/booked-ahead.tsx";
+const MONEY_COMPONENTS = [BOOKED_AHEAD, PRACTICE_FIGURES];
+const isMoneyEdge = (importer: string, site: DependencySite): boolean =>
+  importer === path.join(ROOT, FILES.page) && MONEY_COMPONENTS.some((rel) => site.file === path.join(ROOT, rel));
 const sliceSites = (file: string): DependencySite[] =>
-  dependencySites(file).filter((site) => !isPracticeFiguresEdge(file, site));
+  dependencySites(file).filter((site) => !isMoneyEdge(file, site));
 
 const CLOSURE = walkFrom(FIN_ENTRIES, sliceSites);
 const CLOSURE_REL = [...CLOSURE.keys()].map((f) => path.relative(ROOT, f)).sort();
@@ -1218,17 +1221,17 @@ describe("NC-reach — no money path is in FIN Slice 1's static ESM closure", ()
 
   it("THE MONEY MODULE is not in the closure", () => {
     expect(CLOSURE_REL).not.toContain(PRACTICE_MONEY);
-    expect(CLOSURE_REL).not.toContain(PRACTICE_FIGURES);
+    for (const rel of MONEY_COMPONENTS) expect(CLOSURE_REL).not.toContain(rel);
     expect(CLOSURE_REL.filter((f) => f.startsWith("lib/dashboard/"))).toEqual([]);
   });
 
-  it("THE ONE MONEY EDGE: page.tsx imports the practice figures once, statically, and nothing else in the closure does", () => {
+  it("THE MONEY EDGES: page.tsx imports each money component once, statically, and nothing else in the closure does", () => {
     const edges = [...CLOSURE.keys()].flatMap((file) =>
       dependencySites(file)
-        .filter((s) => s.file === path.join(ROOT, PRACTICE_FIGURES))
-        .map((s) => `${path.relative(ROOT, file)} ${s.syntax}`),
+        .filter((s) => MONEY_COMPONENTS.some((rel) => s.file === path.join(ROOT, rel)))
+        .map((s) => `${path.relative(ROOT, file)} ${s.syntax} ${path.relative(ROOT, s.file!)}`),
     );
-    expect(edges).toEqual([`${FILES.page} import`]);
+    expect(edges.sort()).toEqual(MONEY_COMPONENTS.map((rel) => `${FILES.page} import ${rel}`));
     // Without the exclusion the walk reaches the money module, so the edge is real.
     const whole = [...walkFrom(FIN_ENTRIES).keys()].map((f) => path.relative(ROOT, f));
     expect(whole).toContain(PRACTICE_MONEY);

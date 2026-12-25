@@ -32,15 +32,6 @@ export function RequestSubmitted({ path, corrected = false }: { path: SetupPath;
 
 const NOTICE_BOX = "flex flex-col gap-1 rounded-md bg-warning-surface px-3 py-2 text-sm text-warning-fg";
 
-export function ChangesNeeded({ reason }: { reason: string | null }) {
-  return (
-    <div role="status" data-testid="changes-needed" className={NOTICE_BOX}>
-      <p className="font-medium">Changes needed</p>
-      <p>{reason ?? "Contact Hone support for help."}</p>
-    </div>
-  );
-}
-
 function Reasons({ reasons }: { reasons: Refusal["summary"]["reasons"] }) {
   if (reasons.length === 1) return <p>{reasons[0]!.text}</p>;
   return (

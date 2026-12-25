@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { seedE2eStudio, sql } from "./helpers/seed";
+import { letStudioText } from "./helpers/texting";
 import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
 
 const COOKIE_NAME = "hone_portal_session";
@@ -77,6 +78,7 @@ test.describe("QA Phase 8 portal journeys", () => {
 
   test("HON-142: a new client books inline with no email step and saves independent choices when confirming", async ({ page }) => {
     const seed = await seedE2eStudio();
+    await letStudioText(seed);
     await sql(`update public.studios set booking_steps_v6_enabled = true, send_confirmation_sms = false where id = $1`, [seed.studioId]);
     // The final signature is for treatment consent. Administrative agreements are signed before intake.
     const [consent] = await sql<{ id: string; version: number }>(
@@ -108,7 +110,7 @@ test.describe("QA Phase 8 portal journeys", () => {
     const clientId = clients[0].id;
     await sql(`insert into public.client_intake_forms (studio_id, client_id, status, submitted_at) values ($1,$2,'submitted', now())`, [seed.studioId, clientId]);
     await page.reload();
-    await page.getByRole("checkbox", { name: /I agree to receive appointment confirmations/ }).check();
+    await page.getByRole("checkbox", { name: /^Text me appointment confirmations/ }).check();
     await expect(page.getByRole("checkbox", { name: /help this studio measure ad performance/ })).not.toBeChecked();
     await page.getByRole("combobox", { name: /How did you hear about us/ }).selectOption("instagram");
     await page.getByLabel(/My health information is accurate/).check();

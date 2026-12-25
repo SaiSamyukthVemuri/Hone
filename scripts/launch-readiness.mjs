@@ -20,10 +20,10 @@ const COMMANDS = {
   "0605": "hone_admin_subscriptions", "0606": "answer_support_request", "0607": "queue_terms_notices", "0652": "claim_hone_purchase_notice",
   "0630": "record_hone_money", "0633": "hone_accepted_offer", "0650": "studio_sms_sender_account", "0660": "reserve_studio_texts", "0666": "open_studio_platform_fee",
 };
-// The files this checkout has. The test site's code needs some that production's does not have yet.
+// Constraint: only the files of this checkout; the test site's code needs some that production's does not.
 const FILES = readdirSync(new URL("../supabase/migrations/", import.meta.url)).map((file) => file.slice(0, 4));
 export const APPLIED_BY = Object.fromEntries(Object.entries(COMMANDS).filter(([file]) => FILES.includes(file)));
-// 0654 changes only the inside of a command, so nothing outside the database can tell it apart.
+// Constraint: 0654 changes only the inside of a command, so nothing outside the database shows it.
 const UNSEEN = FILES.includes("0654") ? ". 0654 cannot be seen from outside: look in docs/production/migration-ledger.md" : "";
 // Security: nothing is asked before the command line names the site; the database needs its own name too.
 export const TARGETS = { production: { origin: "https://hone.care", mode: "live" }, kappa: { origin: "https://hone-staging-kappa.vercel.app", mode: "test" } };
@@ -296,7 +296,7 @@ export function switches(env) {
   const buyers = (env.HONE_BILLING_ACCEPTANCE_EMAILS ?? "").split(",").filter((x) => x.trim()).length;
   return [
     exact("HONE_BILLING_RUNTIME_ENABLED"), ["HONE_BILLING_ACCEPTANCE_EMAILS", buyers ? "ON, " + buyers + " invited" : "off"], exact("HONE_SELF_SERVE_CHECKOUT_ENABLED"),
-    exact("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED"), exact("TWILIO_HONE_REGISTRATION_ENABLED"), exact("TWILIO_HONE_SENDING_ENABLED"), exact("HONE_PLATFORM_FEE", "on"),
+    exact("TWILIO_HONE_REGISTRATION_ENABLED"), exact("TWILIO_HONE_SENDING_ENABLED"), exact("HONE_PLATFORM_FEE", "on"),
   ];
 }
 

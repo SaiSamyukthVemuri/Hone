@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { readSharedNumberSetup } from "./shared-number-setup";
+import { readSharedTexting } from "./shared-texting";
 import { rpcAcrossStackSignatures } from "./stack-objects";
 
 
@@ -24,9 +24,9 @@ export async function studioHasApprovedOwnSender(studioId: string): Promise<bool
   }
 }
 
-export async function studioHasApprovedSharedNumber(studioId: string): Promise<boolean> {
+export async function studioTextsFromSharedNumber(studioId: string): Promise<boolean> {
   try {
-    return (await readSharedNumberSetup(createAdminClient(), studioId)).kind === "approved";
+    return (await readSharedTexting(createAdminClient(), studioId)).state === "on";
   } catch {
     return false;
   }

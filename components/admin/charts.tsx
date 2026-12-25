@@ -94,17 +94,18 @@ export function Ring({ parts, total, unit }: { parts: RingPart[]; total: number;
   );
 }
 
-export type SourceBar = { key: string; label: string; name: string; note: string; subscription: number; fees: number; total: number; missing: number; beforeName: string | null; change: number | null };
+export type SourceBar = { key: string; label: string; name: string; note: string; subscription: number | null; fees: number | null; total: number | null; missing: number; beforeName: string | null; change: number | null };
 const PLOT = 10.6875;
+const centsText = (cents: number | null) => (cents === null ? "Unknown" : moneyText(cents));
 export function SourceBreakdown({ bars, controls }: { bars: SourceBar[]; controls: ReactNode }) {
   const [picked, setPicked] = useState(bars.length - 1);
   const at = Math.min(picked, bars.length - 1);
   const bar = bars[at]!;
-  const ticks = scaleOf(Math.max(...bars.map((b) => Math.max(0, b.subscription) + Math.max(0, b.fees))));
+  const ticks = scaleOf(Math.max(...bars.map((b) => Math.max(0, b.subscription ?? 0) + Math.max(0, b.fees ?? 0))));
   const top = ticks[3]!;
   const crowded = bars.length > 8;
   const lines: [string, string, string][] = [
-    ["Subscriptions", moneyText(bar.subscription), "text-[1.0625rem]"], ["Platform fees", moneyText(bar.fees), "text-[1.0625rem]"],
+    ["Subscriptions", centsText(bar.subscription), "text-[1.0625rem]"], ["Platform fees", centsText(bar.fees), "text-[1.0625rem]"],
     [bar.beforeName ? `Change from ${bar.beforeName}` : "Change", bar.change === null ? "Nothing to compare" : percentText(bar.change, true), bar.change === null ? "text-sm" : cx("text-[1.0625rem]", bar.change >= 0 && "text-[var(--admin-lime)]")],
   ];
   return (
@@ -119,12 +120,12 @@ export function SourceBreakdown({ bars, controls }: { bars: SourceBar[]; control
             <ul className="absolute inset-0 flex justify-around px-1">
               {bars.map((b, i) => (
                 <li key={b.key} className={cx("flex min-w-0 flex-1 justify-center", !crowded && "px-1")}>
-                  <button type="button" aria-pressed={i === at} aria-label={`${b.name}: ${moneyText(b.total)}. Subscriptions ${moneyText(b.subscription)}, platform fees ${moneyText(b.fees)}`} onClick={() => setPicked(i)}
+                  <button type="button" aria-pressed={i === at} aria-label={`${b.name}: ${centsText(b.total)}. Subscriptions ${centsText(b.subscription)}, platform fees ${centsText(b.fees)}`} onClick={() => setPicked(i)}
                     className={cx("group/bar relative h-full w-full cursor-pointer rounded-sm", crowded ? "max-w-10" : "max-w-[4.75rem]", FOCUS_RING)}>
                     <span className="absolute inset-x-0 top-0 flex flex-col justify-end" style={{ height: `${PLOT}rem` }}>
-                      {crowded ? null : <span className="admin-mono flex justify-center whitespace-nowrap pb-1 text-xs leading-5 sm:text-[0.8125rem]">{moneyText(b.total)}</span>}
+                      {crowded ? null : <span className="admin-mono flex justify-center whitespace-nowrap pb-1 text-xs leading-5 sm:text-[0.8125rem]">{centsText(b.total)}</span>}
                       {([["fees", SERIES.green], ["subscription", SERIES.blue]] as const).map(([part, color]) => (
-                        <span key={part} className={cx("block shrink-0", crowded && "mx-px", i !== at && "group-hover/bar:opacity-85")} style={{ height: `${(Math.max(0, b[part]) / top) * 100}%`, backgroundColor: color }} />
+                        <span key={part} className={cx("block shrink-0", crowded && "mx-px", i !== at && "group-hover/bar:opacity-85")} style={{ height: `${(Math.max(0, b[part] ?? 0) / top) * 100}%`, backgroundColor: color }} />
                       ))}
                     </span>
                     <span className={cx("admin-mono absolute inset-x-0 bottom-0 flex justify-center whitespace-nowrap text-xs leading-7", i === at ? "text-fg underline underline-offset-4" : "text-fg-muted")}>
@@ -139,7 +140,7 @@ export function SourceBreakdown({ bars, controls }: { bars: SourceBar[]; control
       </section>
       <section aria-label="The selected time" aria-live="polite" className="rounded-lg bg-[var(--admin-panel)] px-[1.5625rem] pb-3 pt-[1.1875rem] text-white">
         <p className="admin-mono flex flex-wrap gap-x-8 text-[0.8125rem] uppercase leading-6 text-[var(--admin-lime)]"><span>{bar.name}</span><span aria-hidden="true">/</span><span>Selected</span></p>
-        <p className="mt-2.5 text-[2.5625rem] font-bold leading-[3.25rem] tracking-[-0.02em]">{moneyText(bar.total)}</p>
+        <p className="mt-2.5 text-[2.5625rem] font-bold leading-[3.25rem] tracking-[-0.02em]">{centsText(bar.total)}</p>
         <p className="border-b border-[var(--admin-panel-line)] pb-[1.125rem] text-[0.9375rem] leading-[1.4375rem] text-[var(--admin-panel-muted)]">{bar.note}{bar.missing > 0 ? `. ${bar.missing} not complete` : ""}</p>
         <dl className="mt-[0.8125rem] text-[0.9375rem]">
           {lines.map(([name, value, look]) => <div key={name} className="flex min-h-[2.875rem] items-center justify-between gap-4"><dt>{name}</dt><dd className={cx("admin-mono m-0 text-right", look)}>{value}</dd></div>)}

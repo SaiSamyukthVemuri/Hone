@@ -125,6 +125,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("the shared number never guesses a studio", () => {
+  it("HELP gets Hone's own words, a free reply gets no word, and no studio is looked up or told", async () => {
+    expect(await (await text("legacy", SHARED, "HELP")).text()).toContain(OLDER_ACCOUNT_HELP_REPLY.replace("&", "&amp;"));
+    const free = await text("legacy", SHARED, "Can I come at 3 instead?");
+    expect(free.status).toBe(200);
+    expect(await free.text()).not.toContain("<Message>");
+    expect([h.help, h.keywords, h.reports, h.told]).toEqual([0, [], [], []]);
+  });
+});
+
 describe.each([["legacy", SHARED], ["us", TOLL_FREE]] as const)("the %s account, for its own number, with sending and registration both off", (account, number) => {
   it("STOP and START are recorded for that number", async () => {
     expect((await text(account, number, "STOP")).status).toBe(200);

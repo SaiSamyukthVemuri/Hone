@@ -39,11 +39,11 @@ async function usStudio(): Promise<E2eSeed> {
     return s;
 }
 
-for (const country of ["US", "CA"] as const) test.describe(`A ${country} studio's owner sets up texting with a number of its own (fake provider)`, () => {
+test.describe("A US studio's owner sets up texting with a number of its own (fake provider)", () => {
   test("details, one press for a number, verify, refused, sent again on the same number, and approved", async ({ page }) => {
     test.setTimeout(120_000);
-    const s = country === "US" ? await usStudio() : await seedE2eStudio();
-    await setStudioCountry(s.studioId, country);
+    const s = await usStudio();
+    await setStudioCountry(s.studioId, "US");
     const egress = markTwilioEgress();
     const inquiries = await watchVerificationForm(page);
     await loginAsOwner(page, s);

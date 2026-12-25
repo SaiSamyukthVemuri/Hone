@@ -63,18 +63,18 @@ function routeOf(resolution: StudioSenderResolution): TextingRoute {
 const screen = (row: Row | undefined, resolution: StudioSenderResolution = NO_SENDER, campaign: string | null = null) => {
   const facts: TextingFacts = {
     country: "CA", sender: row ? { status: row.status, phoneNumber: row.phoneNumber } : null, approval: senderApproval(resolution, row?.phoneNumber ?? null, campaign), carrierReason: null,
-    shared: { kind: "not_requested" }, route: routeOf(resolution), pause: "not_paused", limit: null, delivery: "live", switches: { send_confirmation_sms: true },
+    shared: "not_open", route: routeOf(resolution), pause: "not_paused", limit: null, delivery: "live", switches: { send_confirmation_sms: true },
   };
-  return { delivers: textingOverview(facts).delivers, view: textingSetupView(facts, { sharedNumberOpen: true, ownNumberOpen: true, carrierFormOpen: true, resume: null }) };
+  return { delivers: textingOverview(facts).delivers, view: textingSetupView(facts, { ownNumberOpen: true, carrierFormOpen: true, resume: null }) };
 };
 async function chooseAndProvision(script: FakeProviderScript = {}) {
   const provider = new FakeSmsProvisioningProvider(script);
   const found = await pickerSearch(ctx(provider), { country: "CA", areaCode: "416" });
   return { provider, found, select: async (phoneNumber: string) => pickerSelect(ctx(provider), { country: "CA", areaCode: "416", phoneNumber, testDestination: OWNER_PHONE, testVerificationId: await verified(), identity: IDENTITY, consent: CONSENT }) };
 }
-describe("before anything: no sender, the studio's own toll-free number is offered in Canada", () => {
-  it("no sender: step 1 with one way, and nothing is sending", () => {
-    expect(screen(undefined)).toEqual({ delivers: false, view: { kind: "setup", step: 1, options: ["toll_free"] } });
+describe("before anything: no sender, and nothing to set up in Canada", () => {
+  it("no sender: closed, and nothing is sending", () => {
+    expect(screen(undefined)).toEqual({ delivers: false, view: { kind: "closed", reason: "not_open" } });
   });
 });
 describe("search, choose, provision (fake provider), then the page through every approval state", () => {

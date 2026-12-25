@@ -5,6 +5,7 @@ import { BookState, canDraw, Compared, MODE_FACT, moneyValue, NOT_CONFIRMED, not
 import { PlaceFilter } from "@/components/admin/place-filter";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { notCompared, taxOf, type Book, type TaxPlace } from "@/lib/admin/business/definitions";
+import type { SampleGap } from "@/lib/admin/business/book-reads";
 import { countText, moneyText } from "@/lib/admin/business/format";
 import { dayOf, filterQuery, longRange, shortDay, type Filters } from "@/lib/admin/business/period";
 import { placeChoices, placeName, REGISTRATION_PLACES } from "@/lib/admin/business/places";
@@ -13,10 +14,10 @@ import { RegistrationPanel } from "./registration-panel";
 
 const PLACES_SHOWN = 5;
 export type TaxesProps = {
-  book: Book; sampleMissing: boolean; filters: Filters; place: string; registration: string; reviews: TaxReviews; controls: ReactNode; compare: ReactNode; loadSample: ReactNode; collection: ReactNode;
+  book: Book; sampleGap: SampleGap; filters: Filters; place: string; registration: string; reviews: TaxReviews; controls: ReactNode; compare: ReactNode; loadSample: ReactNode; collection: ReactNode;
 };
 
-export function TaxesView({ book, sampleMissing, filters, place, registration, reviews, controls, compare, loadSample, collection }: TaxesProps) {
+export function TaxesView({ book, sampleGap, filters, place, registration, reviews, controls, compare, loadSample, collection }: TaxesProps) {
   const { period, currency } = filters;
   const choices = placeChoices(book.entries.flatMap((e) => (e.source === "subscription" ? e.taxes.map((t) => t.place) : [])));
   const here = choices.find((c) => c.key === place) ?? null;
@@ -39,7 +40,7 @@ export function TaxesView({ book, sampleMissing, filters, place, registration, r
     <>
       <AdminHeader title="Taxes" facts={["Hone subscription invoices", longRange(period), currency, ...(MODE_FACT[book.mode] ? [MODE_FACT[book.mode]] : [])]}
         actions={<>{controls}<a href={"/admin/taxes/export.csv" + filterQuery(filters, own)} className={actionClass()}>Export tax summary</a></>} />
-      <BookState book={book} sampleMissing={sampleMissing} compare={compare} loadSample={loadSample} />
+      <BookState book={book} sampleGap={sampleGap} compare={compare} loadSample={loadSample} />
       <StatStrip stats={[
         { label: "Tax collected", value: moneyValue(tax.collected, book), ...noteOf(tax.collected, book, "Paid invoices") },
         { label: "Refunded", value: moneyValue(tax.refunded, book), ...noteOf(tax.refunded, book, "Tax credits issued") },
@@ -49,7 +50,7 @@ export function TaxesView({ book, sampleMissing, filters, place, registration, r
       <div className="mt-[1.4375rem] grid gap-5 lg:grid-cols-[minmax(0,595fr)_minmax(0,460fr)]">
         <div className="flex min-w-0 flex-col">
           <Card title="Net tax by jurisdiction" action={<PlaceFilter places={choices} here={here} />} className="flex flex-1 flex-col pb-7 pt-[1rem]">
-            {tax.places.length === 0 ? <p className="py-6 text-[0.9375rem] text-fg-muted">{tax.net.state === "failed" ? "Could not be read." : !canDraw(tax.net, book) ? `Unknown. ${NOT_CONFIRMED}.` : `No tax was collected in ${here ? here.name + " in " : ""}this period in ${currency}.`}</p> : (
+            {tax.places.length === 0 ? <p className="py-6 text-[0.9375rem] text-fg-muted">{tax.net.state === "failed" ? "Could not be read." : !canDraw(tax.net, book) ? `Unknown. ${noteOf(tax.net, book, NOT_CONFIRMED).note}.` : `No tax was collected in ${here ? here.name + " in " : ""}this period in ${currency}.`}</p> : (
               <>
                 <div className="pb-4 pt-[1.6875rem]"><ShareBar label={tax.places.map((p) => `${placeName(p.place)}: ${moneyText(p.net)}`).join(", ")} parts={tax.places.map((p, i) => ({ key: p.place, value: p.net, color: PARTS[i % PARTS.length]! }))} /></div>
                 <ul>{tax.places.slice(0, PLACES_SHOWN).map(row)}</ul>

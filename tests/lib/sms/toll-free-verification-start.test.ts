@@ -140,6 +140,7 @@ describe("checking the carrier's answer reads the live provider only", () => {
     expect(fn).not.toContain("fakeSmsProvisioningProvider");
     const check = src.slice(src.indexOf("async function answerCheck"), src.indexOf("async function checkCampaignAfterSetup"));
     expect(check).toContain("const reader = await studioStatusReader(admin, studioId);");
-    expect(check).toContain("return reader && (async () => (await syncStudioCampaignBinding({ admin, ...reader, studioId }))");
+    expect(check).toContain("return reader && (async () => {");
+    expect(check).toContain("(await syncStudioCampaignBinding({ admin, ...reader, studioId })).result");
   });
 });

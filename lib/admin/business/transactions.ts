@@ -1,4 +1,5 @@
 import { rowsToCsv } from "@/lib/csv";
+import { matches } from "../studio-find";
 import { entriesIn, isReturn, signedNet, signedTax, type Book, type MoneyEntry, type MoneyKind } from "./definitions";
 import { dayOf, one, type Filters, type RawParams } from "./period";
 
@@ -18,13 +19,9 @@ export const kindName = (e: MoneyEntry) => (e.source === "platform_fee" ? (e.kin
 export type Transaction = { entry: MoneyEntry; studio: string };
 export function findTransactions(book: Book, { period, currency }: Filters, { q, source, way }: Omit<TransactionQuery, "page">): Transaction[] {
   const names = new Map(book.studios.map((s) => [s.id, s.name]));
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   return entriesIn(book, period, currency)
     .map((entry) => ({ entry, studio: (entry.studioId && names.get(entry.studioId)) || "Removed studio" }))
-    .filter(({ entry, studio }) => {
-      const text = (studio + " " + entry.record).toLowerCase();
-      return (!source || entry.source === source) && (!way || (way === "back") === isReturn(entry)) && words.every((word) => text.includes(word));
-    })
+    .filter(({ entry, studio }) => (!source || entry.source === source) && (!way || (way === "back") === isReturn(entry)) && matches(studio + " " + entry.record, q))
     .sort((a, b) => b.entry.at.localeCompare(a.entry.at) || b.entry.id.localeCompare(a.entry.id));
 }
 
@@ -37,15 +34,4 @@ export function transactionsCsv(book: Book, rows: readonly Transaction[]): strin
     "Tax off": e.taxOff ? "Yes" : "No", Complete: e.taxCents === null ? "No, tax not known" : e.settled ? "Yes" : "No, returned fee not checked yet", Record: e.record,
     Data: { live: "Live", test: "Stripe test mode", sample: "Sample" }[book.mode],
   })));
-}
-
-export type StudioRevenue = { id: string | null; name: string; subscription: number; fees: number; net: number; missing: number };
-export function revenueByStudio(rows: readonly Transaction[]): StudioRevenue[] {
-  const of = new Map<string | null, StudioRevenue>();
-  for (const { entry, studio } of rows) {
-    const row = of.get(entry.studioId) ?? { id: entry.studioId, name: studio, subscription: 0, fees: 0, net: 0, missing: 0 };
-    const net = signedNet(entry) ?? 0;
-    of.set(entry.studioId, { ...row, net: row.net + net, missing: row.missing + (entry.taxCents === null || !entry.settled ? 1 : 0), subscription: row.subscription + (entry.source === "subscription" ? net : 0), fees: row.fees + (entry.source === "platform_fee" ? net : 0) });
-  }
-  return [...of.values()].sort((a, b) => b.net - a.net || a.name.localeCompare(b.name));
 }

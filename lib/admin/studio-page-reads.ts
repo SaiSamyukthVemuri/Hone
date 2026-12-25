@@ -15,7 +15,7 @@ import { dayOf, shortDay } from "./business/period";
 import { changesSubscriptions } from "@/lib/commercial/stripe-test-mode";
 import { LIFECYCLES } from "./lifecycle";
 import { readStripeBilling } from "./renewals";
-import { accessLabel, isSampleStudio, sampleStudioPage, type Closure, type Deletion, type Fact, type Impact, type Label, type Pause, type StudioPage, type TeamMember } from "./studio-page";
+import { accessLabel, freeAccessNote, isSampleStudio, sampleStudioPage, type Closure, type Deletion, type Fact, type Impact, type Label, type Pause, type StudioPage, type TeamMember } from "./studio-page";
 
 type Answer<T> = PromiseLike<{ data: T; error: unknown }>;
 async function read<T>(name: string, unread: string[], ask: () => Answer<T>): Promise<T | null> {
@@ -75,7 +75,7 @@ export async function loadStudioPage(id: string): Promise<StudioPage | null> {
   const closure = closureRow ? { id: closureRow.id, kind: closureRow.kind, billing: closureRow.billing, reason: closureRow.reason, at: closureRow.started_at, by: closureRow.started_by_email, told: closureRow.kind === "archived" || (closureRow.hone_studio_messages ?? []).some((m) => m.kind === "access_suspended") } : null;
   const rate: Fact = record.subscription === "unknown" ? { value: "Unknown", note: "Could not be read", tone: "bad" }
     : running ? { value: (rateRow?.price_minor != null ? moneyText(Number(rateRow.price_minor)) : planAmountLabel(running.plan).replace(" USD", "")) + " / mo", note: `${PLANS[running.plan].label} plan in USD` } : { value: "$0", note: sub ? "Subscription ended" : record.kind.label };
-  const renewal: Fact = !running ? { value: "None", note: record.lifecycle.stopsAt ? `Free access ends ${shortDay(dayOf(record.lifecycle.stopsAt))}` : "Nothing to renew" }
+  const renewal: Fact = !running ? { value: "None", note: freeAccessNote(record.lifecycle) }
     : pause && pause.state !== "asked" ? { value: "Paused", note: "Nothing is charged", tone: "warn" }
     : running.unpaidSince ? { value: "Past due", note: `Unpaid since ${shortDay(dayOf(running.unpaidSince))}`, tone: "bad" }
     : running.cancelAt ? { value: shortDay(dayOf(running.cancelAt)), note: "Ends, no renewal", tone: "warn" }

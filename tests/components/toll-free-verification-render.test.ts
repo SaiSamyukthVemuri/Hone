@@ -127,7 +127,4 @@ describe("while a request waits", () => {
     expect(waiting({ path: "toll_free" })).toEqual(lines);
     expect(waiting({ path: "toll_free", corrected: true })).toEqual([lines[0], "Your corrected details were sent.", ...lines.slice(1)]);
   });
-  it("the shared number is Hone's decision, so Twilio is not named", () => {
-    expect(waiting({ path: "shared" })).toEqual(["Request submitted", "We'll notify you when texting is ready."]);
-  });
 });

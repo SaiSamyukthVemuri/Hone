@@ -54,7 +54,7 @@ const admin = {
       case "studio_sms_pause_state": return ok({ paused: false });
       case "sms_legacy_stop_sender": return ok({ sender: null });
       case "studio_sms_shared_fallback_refused": return ok(false);
-      case "studio_sms_shared_number_state": return ok({ state: "not_requested" });
+      case "shared_texting_state": return ok([{ state: "off", by_itself: true }]);
       case "claim_studio_sms_provisioning": return ok([{ result: "claimed", sender_id: "s-1", claim_key: "k-1", sender_status: "provisioning", lease_generation: 3 }]);
       case "fail_studio_sms_provisioning": return ok("failed");
       case "get_live_studio_sms_sender_registration_state": return ok({ senders: [{ id: "s-1", status: "active", phone_number: TOLL_FREE, messaging_service_sid: SERVICE }], registrations: [], campaign_bindings: [] });

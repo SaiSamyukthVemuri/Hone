@@ -4,12 +4,13 @@ import { FakeMobileVerificationProvider } from "@/lib/waitlist/mobile-verificati
 vi.unmock("@/lib/sms/studio-allowlist");
 let ownSenderRows: unknown = [];
 let ownSenderError: unknown = null;
-let sharedRequest: unknown = { state: "not_requested" };
+const rule = (state: string) => [{ state, by_itself: true }];
+let sharedRule: unknown = rule("off");
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async (fn: string) =>
       fn === "resolve_approved_studio_sms_sender" ? { data: ownSenderRows, error: ownSenderError }
-      : fn === "studio_sms_shared_number_state" ? { data: sharedRequest, error: null }
+      : fn === "shared_texting_state" ? { data: sharedRule, error: null }
       : { data: "verified", error: null },
   }),
 }));
@@ -35,7 +36,7 @@ beforeEach(() => {
   fake.reset();
   ownSenderRows = [];
   ownSenderError = null;
-  sharedRequest = { state: "not_requested" };
+  sharedRule = rule("off");
   storedPhone = "+16045550123";
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -102,22 +103,21 @@ describe("Sam 11 Dec 2026 (decision 1): a studio with its own approved number st
     expect(spy).not.toHaveBeenCalled();
   });
 });
-describe("a studio Hone approved for the shared number on request starts Verify without the allowlist", () => {
-  const request = (state: string) => ({ state, request_id: "44444444-4444-4444-8444-444444444444", requested_at: "2026-12-21T20:00:00Z", reason: null });
-  it("approved: starts a challenge", async () => {
-    sharedRequest = request("approved");
+describe("a studio that texts from the shared number by the rule of 0663 starts Verify without the allowlist", () => {
+  it("on: starts a challenge", async () => {
+    sharedRule = rule("on");
     const { out, spy } = await startWith(CLAIMED_STUDIO);
     expect(out.ok).toBe(true);
     expect(spy).toHaveBeenCalledTimes(1);
   });
-  it.each(["awaiting_approval", "declined", "not_requested", "surprise"])("%s: sends nothing", async (state) => {
-    sharedRequest = request(state);
+  it.each(["off", "no_plan", "not_open", "paused", "studio_closed", "not_canadian", "surprise"])("%s: sends nothing", async (state) => {
+    sharedRule = rule(state);
     const { out, spy } = await startWith(CLAIMED_STUDIO);
     expect(out.ok).toBe(false);
     expect(spy).not.toHaveBeenCalled();
   });
   it("a malformed allowlist still stops every studio on the shared number", async () => {
-    sharedRequest = request("approved");
+    sharedRule = rule("on");
     const { out, spy } = await startWith(`${RESOLVED_STUDIO},`);
     expect(out.ok).toBe(false);
     expect(spy).not.toHaveBeenCalled();
@@ -126,16 +126,15 @@ describe("a studio Hone approved for the shared number on request starts Verify 
 describe("Verify start goes only to a phone the studio's texts may reach", () => {
   const US_PHONE = "+12125550123";
   const own = (phone_number: string) => [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number }];
-  const approved = { state: "approved", request_id: "44444444-4444-4444-8444-444444444444", requested_at: "2026-12-21T20:00:00Z", reason: null };
   it("a listed studio on the shared Canadian number: a US phone gets no code", async () => {
     storedPhone = US_PHONE;
     const { out, spy } = await startWith(RESOLVED_STUDIO);
     expect(out).toEqual({ ok: false, code: "not_proved" });
     expect(spy).not.toHaveBeenCalled();
   });
-  it("a studio Hone approved for the shared number: a US phone gets no code", async () => {
+  it("a studio on the shared number by the rule: a US phone gets no code", async () => {
     storedPhone = US_PHONE;
-    sharedRequest = approved;
+    sharedRule = rule("on");
     const { out, spy } = await startWith(CLAIMED_STUDIO);
     expect(out).toEqual({ ok: false, code: "not_proved" });
     expect(spy).not.toHaveBeenCalled();

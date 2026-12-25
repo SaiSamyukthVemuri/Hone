@@ -82,7 +82,7 @@ test("preview creates zero blocks; commit copies areas+settings with BLANK minut
 test("removing a draft card before commit copies only what remains @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId } = await seedE2eClientWithPreviousAreas(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);
@@ -98,7 +98,7 @@ test("removing a draft card before commit copies only what remains @390px", asyn
 test("editing cards writes nothing until commit; only the EDITED values persist; minutes blank @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId } = await seedE2eClientWithPreviousAreas(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);
@@ -151,7 +151,7 @@ test("editing cards writes nothing until commit; only the EDITED values persist;
 test("a STALE preview fails closed with a safe message and zero writes @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId, previousSessionId } =
     await seedE2eClientWithPreviousAreas(seed);
   await loginAsOwner(page, seed);

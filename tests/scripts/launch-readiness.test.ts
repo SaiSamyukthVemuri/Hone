@@ -191,14 +191,14 @@ describe("entering every key opens nothing", () => {
   it("no sale, no billing, no texting purchase, no fee", () => {
     expect(botCheckProtects(live)).toBe(true);
     expect([signupPageOpen(live), isSelfServeCheckoutEnabled(live), billingRuntimeEnabled(live)]).toEqual([false, false, false]);
-    expect(switches(live).map(([, state]) => state)).toEqual(Array(7).fill("off"));
+    expect(switches(live).map(([, state]) => state)).toEqual(Array(6).fill("off"));
     vi.stubEnv("HONE_PLATFORM_FEE", "");
     expect(platformFeeOn()).toBe(false);
     vi.unstubAllEnvs();
   });
 
   it("each switch turns on only itself", () => {
-    const on = { HONE_BILLING_RUNTIME_ENABLED: "true", HONE_BILLING_ACCEPTANCE_EMAILS: "a@example.test", HONE_SELF_SERVE_CHECKOUT_ENABLED: "true", HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED: "true", TWILIO_HONE_REGISTRATION_ENABLED: "true", TWILIO_HONE_SENDING_ENABLED: "true", HONE_PLATFORM_FEE: "on" };
+    const on = { HONE_BILLING_RUNTIME_ENABLED: "true", HONE_BILLING_ACCEPTANCE_EMAILS: "a@example.test", HONE_SELF_SERVE_CHECKOUT_ENABLED: "true", TWILIO_HONE_REGISTRATION_ENABLED: "true", TWILIO_HONE_SENDING_ENABLED: "true", HONE_PLATFORM_FEE: "on" };
     for (const [name, value] of Object.entries(on)) {
       expect(switches({ ...live, [name]: value }).filter(([, state]) => state.startsWith("ON")).map(([n]) => n)).toEqual([name]);
     }

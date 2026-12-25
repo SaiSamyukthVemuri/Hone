@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 
-export const ADMIN_MIGRATIONS = ["0630", "0631", "0632", "0633", "0634", "0635", "0636", "0637"];
+export const ADMIN_MIGRATIONS = ["0630", "0631", "0632", "0633", "0634", "0635", "0636", "0637", "0638"];
 /** The text of one file without its own transaction, for a test that rolls everything back. */
 export const migrationText = (folder: "migrations" | "rollbacks", n: string) => {
   const file = readdirSync("supabase/" + folder).find((name) => name.startsWith(n + "_") && name.endsWith(folder === "migrations" ? ".sql" : ".down.sql"))!;

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { seedE2eCardOnFileCapability, seedE2eStudio, sql } from "./helpers/seed";
+import { letStudioText } from "./helpers/texting";
 import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
 import { INTAKE_STEPS, NONE_VALUE, type Question } from "@/lib/intake/questions";
 
@@ -192,6 +193,7 @@ test.describe("Portal V6 first visit acceptance (HON-142 fixes 1-6)", () => {
       test.setTimeout(120_000);
       await page.setViewportSize({ width: vp.width, height: vp.height });
       const seed = await seedE2eStudio();
+      await letStudioText(seed);
       await sql(`update public.studios set booking_steps_v6_enabled = true, send_confirmation_sms = false,
                    cancellation_policy_text = 'Synthetic cancellation policy.' where id = $1`, [seed.studioId]);
       const [consent] = await sql<{ id: string; version: number }>(
@@ -277,9 +279,9 @@ test.describe("Portal V6 first visit acceptance (HON-142 fixes 1-6)", () => {
 
       // Fix 4: one place for communication choices, referral asked once.
       const preferences = page.getByTestId("communication-preferences");
-      await expect(preferences.getByRole("checkbox", { name: /^I agree to receive appointment confirmations/ })).toBeVisible();
+      await expect(preferences.getByRole("checkbox", { name: /^Text me appointment confirmations/ })).toBeVisible();
       await expect(page.locator("select[name=referral_source]")).toHaveCount(1);
-      await preferences.getByRole("checkbox", { name: /^I agree to receive appointment confirmations/ }).check();
+      await preferences.getByRole("checkbox", { name: /^Text me appointment confirmations/ }).check();
       await page.locator("select[name=referral_source]").selectOption("instagram");
       await page.locator(`#finish-agree-${consent.id}`).check();
       await page.locator("#finish-signature").fill(name);

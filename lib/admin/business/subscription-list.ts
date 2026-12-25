@@ -1,15 +1,24 @@
-import { subscriptionRows, SUBSCRIPTION_GROUPS, type Book, type Standing, type SubscriptionGroup, type SubscriptionRow } from "./definitions";
+import { matches } from "../studio-find";
+import { isPaying, subscriptionRows, SUBSCRIPTION_GROUPS, type Book, type Standing, type SubscriptionChange, type SubscriptionGroup, type SubscriptionRow } from "./definitions";
 import { dayOf, one, shortDay, type RawParams } from "./period";
 import { readPage } from "./transactions";
 
 export const GROUP_NAME: Record<SubscriptionGroup, string> = {
-  paying: "Paying", past_due: "Past due", paused: "Paused", free: "Free", canceled: "Cancelled", ending: "Scheduled to end", trial: "Trial", grandfathered: "Grandfathered", internal: "Internal",
+  paying: "Paying", past_due: "Past due", paused: "Paused", free: "Free", canceled: "Cancelled", renewing: "Auto-renewing", ending: "Scheduled to end", left: "Left in the period", trial: "Trial", grandfathered: "Grandfathered", internal: "Internal",
 };
 export type SubscriptionQuery = { show: SubscriptionGroup; q: string; page: number };
 export const readSubscriptionQuery = (params: RawParams): SubscriptionQuery =>
   ({ show: SUBSCRIPTION_GROUPS.find((g) => g === one(params.show)) ?? "paying", q: one(params.q).trim().slice(0, 100), page: readPage(params.page) });
 
-const isGiven = ({ groups, change }: SubscriptionRow) => !change || groups.includes("free") || groups.includes("internal");
+// Constraint: a past figure counts studios that are removed or Hone's own today, so its list does too.
+function counted(change: SubscriptionChange, lost: ReadonlySet<string>): SubscriptionGroup[] {
+  const { state, endsAt } = change;
+  const now: SubscriptionGroup[] = state === "past_due" || state === "paused" ? [state] : isPaying(change) ? ["paying", endsAt ? "ending" : "renewing"] : [];
+  return lost.has(change.studioId) ? [...now, "left"] : now;
+}
+const PAID: readonly SubscriptionGroup[] = ["paying", "past_due", "paused", "left"];
+const isGiven = ({ groups, change }: SubscriptionRow) => !change || groups.includes("free") || (groups.includes("internal") && !groups.some((g) => PAID.includes(g)));
+export const studioWord = (row: SubscriptionRow): string | null => (row.removed ? "No longer in Hone" : row.studio.access === "internal" && !isGiven(row) ? "Hone's own today" : null);
 export function planName(row: SubscriptionRow): string {
   if (isGiven(row)) return row.studio.access === "internal" ? "Hone's own" : "Free access";
   const plan = row.change!.plan === "studio" ? "Studio" : "Solo";
@@ -40,11 +49,17 @@ export function nextDate(row: SubscriptionRow, today: string): string {
 export const monthlyOf = (row: SubscriptionRow): number | null => (isGiven(row) ? 0 : row.change!.monthlyCents);
 
 export type SubscriptionList = { rows: SubscriptionRow[]; counts: Record<SubscriptionGroup, number> };
-export function subscriptionList(book: Book, at: Standing, { show, q }: SubscriptionQuery): SubscriptionList {
-  const all = subscriptionRows(book, at);
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const order = show === "canceled" ? -1 : 1;
-  const rows = all.filter((r) => r.groups.includes(show) && words.every((word) => r.studio.name.toLowerCase().includes(word)))
+export function subscriptionList(book: Book, at: Standing, { show, q }: SubscriptionQuery, lost: readonly string[]): SubscriptionList {
+  const left = new Set(lost);
+  const known = new Set(book.studios.map((s) => s.id));
+  const removed = [...at.values()].filter((c) => !known.has(c.studioId)).map((change): SubscriptionRow => ({
+    removed: true, change, groups: counted(change, left),
+    studio: { id: change.studioId, name: "Removed studio", access: "none", grandfathered: false, trialUntil: null, country: null, region: null, createdAt: "", renewsAt: null, subscription: null },
+  }));
+  const all = [...subscriptionRows(book, at).map((r): SubscriptionRow =>
+    r.studio.access === "internal" && r.change ? { ...r, groups: [...r.groups, ...counted(r.change, left)] } : left.has(r.studio.id) ? { ...r, groups: [...r.groups, "left"] } : r), ...removed];
+  const order = show === "canceled" || show === "left" ? -1 : 1;
+  const rows = all.filter((r) => r.groups.includes(show) && matches(r.studio.name, q))
     .sort((a, b) => order * (nextAt(a) ?? "9").localeCompare(nextAt(b) ?? "9") || a.studio.name.localeCompare(b.studio.name));
   return { rows, counts: Object.fromEntries(SUBSCRIPTION_GROUPS.map((g) => [g, all.filter((r) => r.groups.includes(g)).length])) as SubscriptionList["counts"] };
 }

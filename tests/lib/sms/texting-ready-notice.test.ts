@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const m = vi.hoisted(() => ({ record: vi.fn(), resolve: vi.fn() }));
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({ recordPractitionerNotificationAndWait: m.record }));
 vi.mock("@/lib/sms/studio-sender", () => ({ resolveStudioSmsSender: m.resolve }));
 import { OWNER_ONLY_NOTIFICATION_EVENT_TYPES } from "@/lib/notifications/owner-only-events";
-import { notifyTextingNeedsChanges, notifyTextingReady, notifyVerificationNews, verificationNotice, type VerificationNews } from "@/lib/sms/texting-ready-notice";
+import { notifyTextingReady, notifyVerificationNews, verificationNotice, type VerificationNews } from "@/lib/sms/texting-ready-notice";
 
 const notify = () => notifyTextingReady({ admin: {} as never, studioId: "studio", approvalId: "sender-1" });
 beforeEach(() => {
@@ -17,7 +18,7 @@ it("tells the owner once, with a link to the texting page", async () => {
   expect(m.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     studioId: "studio", practitionerId: null, eventType: "texting_ready", title: "Texting is ready", href: "/settings/integrations/text-messaging", dedupeKey: "texting_ready:sender-1",
   }));
-  expect(OWNER_ONLY_NOTIFICATION_EVENT_TYPES).toContain("texting_ready");
+  for (const type of ["texting_ready", "texting_needs_changes", "texting_update"]) expect(OWNER_ONLY_NOTIFICATION_EVENT_TYPES).toContain(type);
 });
 it("says nothing while the studio still has no number that may send", async () => {
   m.resolve.mockResolvedValue({ ok: false, reason: "no_active_sender" });
@@ -28,13 +29,6 @@ it("a failed check does not lose the notice", async () => {
   m.resolve.mockRejectedValue(new Error("down"));
   await notify();
   expect(m.record).toHaveBeenCalledTimes(1);
-});
-it("tells the owner once per decision that texting needs changes, to the owner alone, with the same link", async () => {
-  await notifyTextingNeedsChanges({ studioId: "studio", decisionId: "request-1" });
-  expect(m.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    studioId: "studio", practitionerId: null, clientId: null, eventType: "texting_needs_changes", title: "Texting needs changes", href: "/settings/integrations/text-messaging", dedupeKey: "texting_needs_changes:request-1",
-  }));
-  expect(OWNER_ONLY_NOTIFICATION_EVENT_TYPES).toContain("texting_needs_changes");
 });
 
 const BY = "2026-12-29T03:30:00.000Z";
@@ -68,4 +62,21 @@ it("an unreadable time zone gives the earliest day, and the notice still goes ou
   const admin = zoneRead(() => { throw new Error("down"); });
   await notifyVerificationNews({ admin, studioId: "studio", decisionId: "d", news: { kind: "refused", correction: { kind: "open", by: BY }, stopped: false } });
   expect(m.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ body: expect.stringContaining("by December 28 at 5:30 PM") }));
+});
+
+it("only a refusal the owner can correct is called 'Texting needs changes': the reminders of 0661 read that title", () => {
+  const title = (news: VerificationNews) => verificationNotice(news, null).title;
+  expect(title({ kind: "refused", correction: { kind: "open", by: null }, stopped: false })).toBe("Texting needs changes");
+  expect(title({ kind: "refused", correction: { kind: "late" }, stopped: false })).toBe("Texting needs changes");
+  expect(title({ kind: "refused", correction: { kind: "with_hone" }, stopped: false })).not.toBe("Texting needs changes");
+  expect(title({ kind: "with_hone", stopped: false })).not.toBe("Texting needs changes");
+  expect(readFileSync("supabase/migrations/0661_texting_setup_emails.sql", "utf8")).toContain("told.title = 'Texting needs changes'");
+});
+
+it.each([
+  ["the texts that are on", () => ({ data: { send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: false }, error: null }), "Now on: booking confirmations and 24-hour reminders. Clients who agreed to texts get them. You can change this any time."],
+  ["nothing it could not read", () => ({ data: null, error: { code: "XX000" } }), "Choose which texts your clients get."],
+])("the notice, and so the owner's email, names %s", async (_name, answer, body) => {
+  await notifyTextingReady({ admin: zoneRead(answer), studioId: "studio", approvalId: "sender-1" });
+  expect(m.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ eventType: "texting_ready", body }));
 });
