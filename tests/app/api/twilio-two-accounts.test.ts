@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CA_SUB_SID, CA_SUB_TOKEN, HONE_ENV, LEGACY_ENV, LEGACY_SID, LEGACY_TOKEN, PARENT_SID, PARENT_TOKEN, US_SUB_SID, US_SUB_TOKEN } from "../../fixtures/twilio-accounts";
+import { OLDER_ACCOUNT_HELP_REPLY } from "@/lib/sms/appointment-sms-copy";
 import { madeUpTwilio } from "@/tests/lib/sms/helpers/made-up-twilio";
 
 type Stored = "absent" | "broken" | "none" | "legacy" | "us" | "ca" | null;
@@ -130,8 +131,8 @@ describe.each([["legacy", SHARED], ["us", TOLL_FREE]] as const)("the %s account,
     expect((await text(account, number, "START")).status).toBe(200);
     expect(h.keywords).toEqual([{ sender: number, kind: "stop" }, { sender: number, kind: "start" }]);
   });
-  it("HELP names the studio", async () => {
-    expect(await (await text(account, number, "HELP")).text()).toContain("Maple Studio");
+  it("HELP names the studio on its own account, and says today's words on the older one", async () => {
+    expect(await (await text(account, number, "HELP")).text()).toContain(account === "legacy" ? OLDER_ACCOUNT_HELP_REPLY.replace("&", "&amp;") : "Maple Studio");
   });
   it("a delivery report is recorded", async () => {
     expect((await report(account, number)).status).toBe(200);
@@ -181,7 +182,7 @@ describe("the owner stored on the sender", () => {
     h.stored = "broken";
     await text("legacy", SHARED, "STOP");
     await text("legacy", SHARED, "START");
-    expect(await (await text("legacy", SHARED, "HELP")).text()).toContain("Maple Studio");
+    expect(await (await text("legacy", SHARED, "HELP")).text()).toContain("sent by Hone on behalf of your studio");
     expect((await report("legacy", SHARED)).status).toBe(200);
     expect([h.keywords.length, h.reports.length, h.reads]).toEqual([2, 1, 0]);
   });

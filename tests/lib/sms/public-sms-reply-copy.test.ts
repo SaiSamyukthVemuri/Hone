@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   APPOINTMENT_SMS_HELP_REPLY,
+  OLDER_ACCOUNT_HELP_REPLY,
   APPOINTMENT_SMS_SUPPORT_EMAIL,
   appointmentSmsHelpReply,
   FREE_TEXT_STOP_EMAIL_REPLY,
@@ -110,6 +111,7 @@ describe("the printed replies are the replies the route sends", () => {
       appointmentSmsHelpReply({ studioName: "Glow Studio", contact: "hello@glow.example" }),
       appointmentSmsHelpReply({ studioName: "Glow Studio", contact: null }),
       APPOINTMENT_SMS_HELP_REPLY,
+      OLDER_ACCOUNT_HELP_REPLY,
     ];
     for (const reply of replies) expect(reply).toMatch(/Reply STOP to opt out\. Help: \S+@\S+/);
     expect(PUBLIC_SMS_HELP_LINE).toContain("The reply says how to opt out and where to get help. From a studio's own number it may name the studio and its contact.");
@@ -139,7 +141,7 @@ describe("each public page prints the constants and none of the stale claims", (
       for (const c of ["PUBLIC_SMS_OPT_OUT_LINES", "PUBLIC_SMS_OPT_OUT_REPLY_LINES", "PUBLIC_SMS_START_LINES"]) expect(src, `${f} ${c}`).toContain(c);
     }
     expect(read("app/sms-terms/page.tsx")).toContain("{PUBLIC_SMS_HELP_LINE}");
-    expect(read("app/sms-consent/page.tsx")).toContain("{APPOINTMENT_SMS_HELP_REPLY}");
+    expect(read("app/sms-consent/page.tsx")).toContain("{OLDER_ACCOUNT_HELP_REPLY}");
     expect(read("app/sms-consent/page.tsx")).toContain("{appointmentSmsHelpReply(");
     expect(read("app/sms-consent/page.tsx")).toContain("{PUBLIC_SMS_STOP_SCOPE}");
   });

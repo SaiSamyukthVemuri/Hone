@@ -88,6 +88,12 @@ function tableFor(url: URL): Table | null {
 beforeAll(async () => {
   server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://stub");
+    const WORDING_READS = { "/rest/v1/rpc/resolve_approved_studio_sms_sender": [], "/rest/v1/rpc/studio_sms_shared_number_state": { state: "not_requested" } } as Record<string, unknown>;
+    if (url.pathname in WORDING_READS) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(WORDING_READS[url.pathname]));
+      return;
+    }
     const table = tableFor(url);
     if (!table) {
       unexpected.push(`${req.method} ${url.pathname}`);

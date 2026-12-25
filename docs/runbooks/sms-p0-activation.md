@@ -264,12 +264,21 @@ studios that have no approved number of their own. It is enabled per studio:
   approved (10DLC or toll-free), so the phone stays stopped after the studio moves off the shared number; a START to the new number
   lifts it for that number only. Once the studio's own number has a keyword row or a carry marker, the studio never falls back to
   the shared number.
-- **HELP** to the shared number names Hone support (`support@hone.care`): the number belongs to no studio. Every outbound
-  template names the studio.
-- **Consent wording:** until that day a client of a studio on the shared number sees the box they see today (version 2). Everyone else sees
-  version 3, which names the studio and says the texts are "Sent using Hone, the studio's booking software"; it never claims a
-  studio-owned number, so it stays truthful for a studio on the shared number. The record keeps the words and version the page showed. If
-  the studio's name changed while the page was open, the tick records nothing and the client gets email.
+- **HELP** on the older account is answered with the same words as before this release (`OLDER_ACCOUNT_HELP_REPLY`), which name Hone support
+  (`support@hone.care`). A number on a studio's own account names the studio. Every outbound template names the studio.
+- **Consent wording follows the account, not the day.** A client of a studio on the older account (the shared number, or a number bought
+  there) goes on reading version 2, with the same links as before, also after that day. So does a client whose studio's account cannot be
+  read. Everyone else reads version 4. Tests: `tests/lib/sms/shared-number-hold.test.ts`, "which words a client sees". The record keeps
+  the words and version the page showed. If the studio's name changed while the page was open, the tick records nothing and the client gets
+  email. **Version 4 needs the owner's approval before production.** Side by side:
+
+  | | Version 2 (today; stays on the older account) | Version 4 (studios on an account of their own) |
+  |---|---|---|
+  | The tick | Text me appointment confirmations and reminders from Hone on behalf of [studio]. | I agree to receive appointment confirmations, changes, reminders and requested waitlist notifications from [studio] through Hone. |
+  | Line 1 | Appointment confirmations and reminders only. Messages: usually up to 3 messages per booking (a confirmation and two reminders); a rescheduled booking starts again. | Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help. |
+  | Line 2 | Msg & data rates may apply. Reply HELP for help, STOP to opt out. | Consent is optional and is not required to book. |
+  | Line 3 | Consent isn't a condition of booking. Email will still be used for appointment messages. | Waitlist texts go only to people who also ask for them on the studio's waitlist. |
+  | Links | Privacy Policy, Terms | Privacy Policy, Text messaging terms |
 
 **Production value (operator; never in git or public text):** `HONE_SMS_STUDIO_ALLOWLIST` = the id of the Canadian studio
 that texts today. One id is a complete value; more ids are separated by commas. `HONE_SMS_SHARED_SENDER_COUNTRIES` unset (= `CA`)

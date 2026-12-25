@@ -3,9 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.unmock("@/lib/sms/studio-allowlist");
+vi.unmock("@/lib/sms/sender-account-read");
 vi.mock("@/app/text-consent/[token]/actions", () => ({ confirmTextConsentFormAction: vi.fn() }));
 import { TextConsentDone } from "@/app/text-consent/[token]/TextConsentForm";
-import { WAITLIST_SMS_NOTICE_LINES, appointmentSmsConsentText, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
+import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
+import { WAITLIST_SMS_NOTICE_LINES, appointmentSmsConsentText, smsConsentShown, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
 import { decideStart, decideStop, smsSendVerdict, type SenderKeywordFacts, type SmsPermissionFacts } from "@/lib/sms/consent-ledger";
 import { noteProviderOptOut, recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
 import {
@@ -15,7 +17,6 @@ import {
   sharedNumberHoldOn,
   sharedNumberStartException,
   sharedNumberStopException,
-  sharedNumberWordingNote,
   smsConsentTextSeen,
   smsWordingShown,
   startHasNoEffectYet,
@@ -189,29 +190,46 @@ describe("which words a client sees", () => {
   const request = (state: string) => ({ data: { state, request_id: "r-1", requested_at: "2026-12-21T12:00:00+00:00", reason: null }, error: null });
   const notRequested = { data: { state: "not_requested" }, error: null };
   const missing = (fn: string) => ({ data: null, error: { code: "PGRST202", message: `Could not find the function public.${fn}(p_studio_id) in the schema cache`, hint: null } });
-  const shown = (answers: { own: unknown; request: unknown }, env: Record<string, string | undefined>, now = BEFORE) =>
+  const account = (owner: string | null) => ({ data: [{ studio_id: STUDIO, account_owner: owner, account_sid: owner === "hone" ? `AC${"5".repeat(32)}` : null, account_country: "CA", account_state: owner === "hone" ? "active" : null }], error: null });
+  type Answers = { own: unknown; request: unknown; stored?: unknown };
+  const shown = (answers: Answers, env: Record<string, string | undefined>, now = BEFORE) =>
     smsWordingShown(
-      { rpc: async (fn: string) => (fn === "resolve_approved_studio_sms_sender" ? answers.own : answers.request) } as unknown as SupabaseClient,
+      { rpc: async (fn: string) => (fn === "resolve_approved_studio_sms_sender" ? answers.own : fn === "studio_sms_sender_account" ? answers.stored ?? none : answers.request) } as unknown as SupabaseClient,
       STUDIO, "Glow Studio", { ...ENV, ...env }, now,
     );
-  it.each<[string, { own: unknown; request: unknown }, Record<string, string | undefined>, boolean]>([
-    ["listed for the shared number", { own: none, request: notRequested }, { HONE_SMS_STUDIO_ALLOWLIST: STUDIO }, true],
-    ["approved for the shared number", { own: none, request: request("approved") }, {}, true],
-    ["listed, and its own number is approved", { own, request: notRequested }, { HONE_SMS_STUDIO_ALLOWLIST: STUDIO }, false],
-    ["on neither", { own: none, request: notRequested }, { HONE_SMS_STUDIO_ALLOWLIST: OTHER }, false],
-    ["still waiting for the shared number", { own: none, request: request("awaiting_approval") }, {}, true],
-    ["a malformed list", { own: none, request: notRequested }, { HONE_SMS_STUDIO_ALLOWLIST: "nope" }, true],
-    ["an unreadable request", { own: none, request: { data: null, error: { code: "57014", message: "timeout" } } }, {}, true],
-    ["the migrations not applied yet", { own: missing("resolve_approved_studio_sms_sender"), request: missing("studio_sms_shared_number_state") }, {}, true],
-  ])("%s", async (_name, answers, env, held) => {
-    const words = await shown(answers, env);
-    expect(words).toEqual(held
-      ? { consent: heldConsentText("Glow Studio"), waitlistLines: HELD_WAITLIST_SMS_NOTICE_LINES, held: true }
-      : { consent: appointmentSmsConsentText("Glow Studio"), waitlistLines: WAITLIST_SMS_NOTICE_LINES, held: false });
-    expect((await shown(answers, env, FROM_THE_DAY)).consent.version).toBe("appointment_sms_consent_v4");
+  const TODAY = { consent: heldConsentText("Glow Studio"), waitlistLines: HELD_WAITLIST_SMS_NOTICE_LINES };
+  const NEW = { consent: appointmentSmsConsentText("Glow Studio"), waitlistLines: WAITLIST_SMS_NOTICE_LINES };
+  const listed = { HONE_SMS_STUDIO_ALLOWLIST: STUDIO };
+  // Older account: today's words, before the day and after it. New account: the new words.
+  it.each<[string, Answers, Record<string, string | undefined>, "shared" | "older" | "new"]>([
+    ["listed for the shared number", { own: none, request: notRequested }, listed, "shared"],
+    ["approved for the shared number", { own: none, request: request("approved") }, {}, "shared"],
+    ["its own approved number is on the older account", { own, request: notRequested, stored: account("legacy") }, {}, "older"],
+    ["listed, and its own approved number is on the older account", { own, request: notRequested, stored: account("legacy") }, listed, "older"],
+    ["its own number on the older account waits for approval", { own: none, request: notRequested, stored: account("legacy") }, {}, "older"],
+    ["its own approved number is on a new account", { own, request: notRequested, stored: account("hone") }, {}, "new"],
+    ["listed, and its own number on a new account is approved", { own, request: notRequested, stored: account("hone") }, listed, "new"],
+    ["listed, and its own number on a new account still waits", { own: none, request: notRequested, stored: account("hone") }, listed, "shared"],
+    ["a new studio whose number waits", { own: none, request: notRequested, stored: account("hone") }, {}, "new"],
+    ["nobody recorded the number's account", { own, request: notRequested, stored: account(null) }, {}, "older"],
+    ["the number's account cannot be read", { own, request: notRequested, stored: { data: null, error: { code: "57014", message: "timeout" } } }, {}, "older"],
+    ["on neither", { own: none, request: notRequested }, { HONE_SMS_STUDIO_ALLOWLIST: OTHER }, "new"],
+    ["still waiting for the shared number", { own: none, request: request("awaiting_approval") }, {}, "shared"],
+    ["a malformed list", { own: none, request: notRequested }, { HONE_SMS_STUDIO_ALLOWLIST: "nope" }, "shared"],
+    ["an unreadable request", { own: none, request: { data: null, error: { code: "57014", message: "timeout" } } }, {}, "shared"],
+    ["the migrations not applied yet", { own: missing("resolve_approved_studio_sms_sender"), request: missing("studio_sms_shared_number_state") }, {}, "shared"],
+  ])("%s", async (_name, answers, env, on) => {
+    const words = on === "new" ? NEW : TODAY;
+    expect(await shown(answers, env)).toEqual({ ...words, held: on === "shared" });
+    expect(await shown(answers, env, FROM_THE_DAY)).toEqual({ ...words, held: false });
+  });
+  it("today's words come with today's links, the new words with the texting terms", () => {
+    const links = (text: SmsConsentText) => [...renderToStaticMarkup(createElement(AppointmentSmsConsent, { text, checked: false })).matchAll(/href="([^"]+)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]]);
+    expect(links(heldConsentText("Glow Studio"))).toEqual([["/privacy#appointment-text-messages", "Privacy Policy"], ["/terms#appointment-text-messages", "Terms"]]);
+    expect(links(appointmentSmsConsentText("Glow Studio"))).toEqual([["/privacy#appointment-text-messages", "Privacy Policy"], ["/sms-terms", "Text messaging terms"]]);
   });
   it("the held words are production's words before this release", () => {
-    expect(heldConsentText("Glow Studio")).toEqual({
+    expect(heldConsentText("Glow Studio")).toMatchObject({
       version: "appointment_sms_consent_v2",
       label: "Text me appointment confirmations and reminders from Hone on behalf of Glow Studio.",
       lines: [
@@ -239,7 +257,7 @@ describe("which words a client sees", () => {
 describe("what the pages say", () => {
   it("names the day in words, and promises no day while none is set", () => {
     const [dated, undated] = [ENV, { ...ENV, HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: undefined }].map((env) =>
-      [sharedNumberStopException(env), sharedNumberStartException(env), sharedNumberWordingNote(env)].join(" "));
+      [sharedNumberStopException(env), sharedNumberStartException(env)].join(" "));
     expect(dated).toContain("Hone's shared number is an exception until January 24, 2027.");
     expect(dated).toContain("A START never undoes a STOP that was sent to this number before January 24, 2027.");
     expect(undated).toContain("Hone's shared number is an exception for now.");

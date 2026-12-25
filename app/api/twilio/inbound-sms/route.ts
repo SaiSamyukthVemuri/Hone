@@ -27,6 +27,7 @@ import {
   APPOINTMENT_SMS_HELP_REPLY,
   appointmentSmsHelpReply,
   FREE_TEXT_STOP_EMAIL_REPLY,
+  OLDER_ACCOUNT_HELP_REPLY,
   freeTextStopReply,
   START_RESUMED_REPLY,
   START_STILL_BLOCKED_REPLY,
@@ -170,6 +171,7 @@ export async function POST(req: Request): Promise<Response> {
 
   if (isHelpKeyword(body)) {
     logEvent("twilio_inbound_help", { messageSid });
+    if (account.owner === "legacy") return twimlResponse(messageTwiml(OLDER_ACCOUNT_HELP_REPLY));
     let studio: Awaited<ReturnType<typeof resolveHelpReplyStudio>> = null;
     try {
       studio = owner !== "same" ? null : await resolveHelpReplyStudio(createAdminClient(), to);

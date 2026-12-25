@@ -58,10 +58,10 @@ export const APPOINTMENT_SMS_CONSENT_DISCLOSURE: ReadonlyArray<string> = [
   "Waitlist texts go only to people who also ask for them on the studio's waitlist.",
 ];
 
-export type SmsConsentText = { version: string; label: string; lines: ReadonlyArray<string> };
+export type SmsConsentText = { version: string; label: string; lines: ReadonlyArray<string>; terms: { href: string; label: string } };
 
 export function appointmentSmsConsentText(studioName: string): SmsConsentText {
-  return { version: APPOINTMENT_SMS_CONSENT_VERSION, label: appointmentSmsConsentLabel(studioName), lines: APPOINTMENT_SMS_CONSENT_DISCLOSURE };
+  return { version: APPOINTMENT_SMS_CONSENT_VERSION, label: appointmentSmsConsentLabel(studioName), lines: APPOINTMENT_SMS_CONSENT_DISCLOSURE, terms: { href: SMS_TERMS_PATH, label: "Text messaging terms" } };
 }
 
 // Security: the page sends back the sentence it showed, so a studio renamed since then is not taken as seen.
@@ -120,6 +120,10 @@ const usableContact = (v: string | null | undefined) => {
   const nanp = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(t);
   return nanp ? `+1 ${nanp[1]}-${nanp[2]}-${nanp[3]}` : t;
 };
+
+// Constraint: the older account answers HELP as it did before other accounts existed (owner, 25 Dec).
+export const OLDER_ACCOUNT_HELP_REPLY =
+  `Hone appointment and waitlist texts: sent by Hone on behalf of your studio. ${HELP_BODY} Help: ${APPOINTMENT_SMS_SUPPORT_EMAIL}`;
 
 export function appointmentSmsHelpReply(input: { studioName: string; contact: string | null }): string {
   const studio = input.studioName.trim();

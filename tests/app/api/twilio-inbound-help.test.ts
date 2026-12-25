@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const h: { validSignature: boolean; adminCreated: number; studio: { senders: unknown[]; row: Record<string, unknown> } | null; tables: string[]; writes: number } = {
+const h: { newAccount: boolean; validSignature: boolean; adminCreated: number; studio: { senders: unknown[]; row: Record<string, unknown> } | null; tables: string[]; writes: number } = {
+  newAccount: true,
   validSignature: true,
   adminCreated: 0,
   studio: null,
@@ -42,6 +43,15 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     };
   },
 }));
+const HONE = { owner: "hone", accountSid: `AC${"5".repeat(32)}` } as const;
+vi.mock("@/lib/sms/webhook-account", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/sms/webhook-account")>();
+  const webhookSigner: typeof real.webhookSigner = async (post) => {
+    const signer = await real.webhookSigner(post);
+    return signer.ok && h.newAccount ? { ...signer, account: HONE } : signer;
+  };
+  return { ...real, webhookSigner, webhookNumberOwner: async () => "same" as const };
+});
 const { POST } = await import("@/app/api/twilio/inbound-sms/route");
 function post(body: Record<string, string>) {
   return POST(
@@ -59,6 +69,7 @@ const say = (text: string) => post({ From: "+16475551234", To: "+15550001111", B
 let logged: string[] = [];
 beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
+  h.newAccount = true;
   h.validSignature = true;
   h.adminCreated = 0;
   h.studio = null;
@@ -92,6 +103,15 @@ describe("HELP and INFO are answered with the program description", () => {
       expect(xml).toContain("support@hone.care (Hone, booking software)");
     });
   }
+  it("on the older account the reply is word for word the one it sends today, and nothing is read", async () => {
+    h.newAccount = false;
+    h.studio = { senders: [{ studio_id: "s1" }], row: { studio_name: "Glow Studio", display_name: null, help_contact: "texts@glow.example" } };
+    expect(await (await say("HELP")).text()).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?><Response><Message>Hone appointment and waitlist texts: sent by Hone on behalf of your studio. ' +
+        "Msg &amp; data rates may apply. Reply STOP to opt out. Help: support@hone.care</Message></Response>",
+    );
+    expect(h.tables).toEqual([]);
+  });
   it("reads no client data, writes nothing, and does not log the body or the number", async () => {
     h.studio = { senders: [{ studio_id: "s1" }], row: { studio_name: "Glow Studio", display_name: null, help_contact: null } };
     const res = await say("HELP");

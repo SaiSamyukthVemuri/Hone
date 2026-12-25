@@ -12,7 +12,7 @@ import {
   APPOINTMENT_SMS_CONSENT_VERSION,
   APPOINTMENT_SMS_CONSENT_VERSION_V1,
   PUBLIC_SMS_EMAIL_CONTINUES,
-  APPOINTMENT_SMS_HELP_REPLY,
+  OLDER_ACCOUNT_HELP_REPLY,
   APPOINTMENT_SMS_CONSENT_VERSION_V2,
   appointmentSmsHelpReply,
   appointmentSmsConsentText,
@@ -33,8 +33,8 @@ import {
   heldConsentText,
   sharedNumberStartException,
   sharedNumberStopException,
-  sharedNumberVersionNote,
-  sharedNumberWordingNote,
+  SHARED_NUMBER_VERSION_NOTE,
+  SHARED_NUMBER_WORDING_NOTE,
 } from "@/lib/sms/shared-number-hold";
 import {
   build24hReminderSms,
@@ -169,7 +169,7 @@ export default function SmsConsentPage() {
       >
         <AppointmentSmsConsent text={appointmentSmsConsentText(SYNTHETIC_STUDIO)} checked={false} preview />
       </div>
-      <P>{sharedNumberWordingNote()}</P>
+      <P>{SHARED_NUMBER_WORDING_NOTE}</P>
       <div
         role="img"
         aria-label="The appointment text-message opt-in box for a studio on Hone's shared number, unticked"
@@ -180,7 +180,7 @@ export default function SmsConsentPage() {
       </div>
       <P>
         Consent wording version: <strong>{APPOINTMENT_SMS_CONSENT_VERSION}</strong> for a studio&rsquo;s own number.{" "}
-        {sharedNumberVersionNote()} Each applies to consents given under it.
+        {SHARED_NUMBER_VERSION_NOTE} Each applies to consents given under it.
       </P>
 
       <H3 id="earlier-wording">Wording shown before this version</H3>
@@ -206,7 +206,7 @@ export default function SmsConsentPage() {
       >
         <WaitlistSmsConsentFieldset questionId="sms-consent-preview-question" answer={null} preview />
       </div>
-      <P>{sharedNumberWordingNote()}</P>
+      <P>{SHARED_NUMBER_WORDING_NOTE}</P>
       <div
         role="img"
         aria-label="The waitlist text-message question for a studio on Hone's shared number, with no answer selected"
@@ -275,7 +275,7 @@ export default function SmsConsentPage() {
       </P>
       <P>
         <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
-          From Hone&rsquo;s shared number: {APPOINTMENT_SMS_HELP_REPLY}
+          From Hone&rsquo;s shared number: {OLDER_ACCOUNT_HELP_REPLY}
         </span>
       </P>
       <P>

@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   APPOINTMENT_SMS_CONSENT_VERSION_V2,
   APPOINTMENT_SMS_FREQUENCY,
+  APPOINTMENT_SMS_TERMS_PATH,
   WAITLIST_SMS_FREQUENCY,
   WAITLIST_SMS_NOTICE_LINES,
   appointmentSmsConsentText,
@@ -11,6 +12,7 @@ import {
 } from "./appointment-sms-copy";
 import { currentSmsSender } from "./consent-ledger";
 import { normalizePhoneForSms } from "./phone";
+import { readStoredSenderAccount } from "./sender-account-read";
 import { readSharedNumberSetup } from "./shared-number-setup";
 import { rpcAcrossStackSignatures } from "./stack-objects";
 import { sharedSenderPermission } from "./studio-allowlist";
@@ -67,6 +69,7 @@ export function heldConsentText(studioName: string): SmsConsentText {
       "Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
       "Consent isn't a condition of booking. Email will still be used for appointment messages.",
     ],
+    terms: { href: APPOINTMENT_SMS_TERMS_PATH, label: "Terms" },
   };
 }
 
@@ -85,22 +88,31 @@ export async function smsWordingShown(
   env: Env = process.env,
   now: Date = new Date(),
 ): Promise<SmsWordingShown> {
-  const [held, name] = await Promise.all([sharedNumberHoldOn(env, now) && textsFromSharedNumber(admin, studioId, env), smsName]);
-  return held
+  const [uses, name] = await Promise.all([olderAccountUse(admin, studioId, env), smsName]);
+  const held = uses.sharedNumber && sharedNumberHoldOn(env, now);
+  // Constraint: clients of a studio on the older account read the same words as today, also after the day (owner, 25 Dec).
+  return uses.olderAccount
     ? { consent: heldConsentText(name), waitlistLines: HELD_WAITLIST_SMS_NOTICE_LINES, held }
     : { consent: appointmentSmsConsentText(name), waitlistLines: WAITLIST_SMS_NOTICE_LINES, held };
 }
 
-// Constraint: an unreadable answer counts as the shared number, so its clients never see the new words early.
-async function textsFromSharedNumber(admin: SupabaseClient, studioId: string, env: Env): Promise<boolean> {
-  const [own, request] = await Promise.all([
+// Constraint: an unreadable answer counts as the older account, so its clients never see the new words.
+async function olderAccountUse(admin: SupabaseClient, studioId: string, env: Env): Promise<{ sharedNumber: boolean; olderAccount: boolean }> {
+  const [own, request, stored] = await Promise.all([
     rpcAcrossStackSignatures(admin, "resolve_approved_studio_sms_sender", [{ p_studio_id: studioId }]),
     readSharedNumberSetup(admin, studioId),
+    readStoredSenderAccount(admin, { studioId }),
   ]);
-  if (!own.ok && own.notApplied) return true;
-  if (own.ok && Array.isArray(own.data) && own.data.length === 1) return false;
+  const approved = own.ok && Array.isArray(own.data) && own.data.length === 1;
+  const sharedNumber = (!own.ok && own.notApplied) || (!approved && mayUseSharedNumber(studioId, request.kind, env));
+  const onHone = stored.state === "stored" && stored.account?.owner === "hone";
+  const noNumber = !approved && (stored.state === "no_sender" || stored.state === "not_applied");
+  return { sharedNumber, olderAccount: sharedNumber || !(onHone || noNumber) };
+}
+
+function mayUseSharedNumber(studioId: string, request: string, env: Env): boolean {
   const listed = sharedSenderPermission(studioId, env);
-  return listed === "allowed" || listed === "malformed" || ["awaiting_approval", "approved", "unreadable"].includes(request.kind);
+  return listed === "allowed" || listed === "malformed" || ["awaiting_approval", "approved", "unreadable"].includes(request);
 }
 
 // Security: the saved words are the ones the page showed, even if the day passed or the number changed since.
@@ -111,15 +123,8 @@ export function smsConsentTextSeen(shown: unknown, studioName: string): SmsConse
 const dayInWords = (day: string) =>
   new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 
-export function sharedNumberWordingNote(env: Env = process.env): string {
-  const day = sharedNumberHoldDay(env);
-  return `A studio on Hone's shared number${day === null ? "" : `, until ${dayInWords(day)}`}:`;
-}
-
-export function sharedNumberVersionNote(env: Env = process.env): string {
-  const day = sharedNumberHoldDay(env);
-  return `Hone's shared number keeps ${APPOINTMENT_SMS_CONSENT_VERSION_V2} ${day === null ? "for now" : `until ${dayInWords(day)}`}.`;
-}
+export const SHARED_NUMBER_WORDING_NOTE = "A studio on Hone's shared number:";
+export const SHARED_NUMBER_VERSION_NOTE = `Hone's shared number keeps ${APPOINTMENT_SMS_CONSENT_VERSION_V2}.`;
 
 export function sharedNumberStopException(env: Env = process.env): string {
   const day = sharedNumberHoldDay(env);
