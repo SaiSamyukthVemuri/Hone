@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 const read = (p: string) => readFileSync(p, "utf8");
 const up = read("supabase/migrations/0622_part_paid_balance.sql");
@@ -25,7 +24,6 @@ const CURRENT = [
 ] as const;
 
 describe("0622 part-paid balance release contract", () => {
-  it("is the newest migration", () => expect(isRepoMax("0622")).toBe(true));
 
   it("wraps both directions in a transaction that arms its lock timeout, and declares apply-first order", () => {
     for (const sql of [up, down]) {

@@ -43,6 +43,7 @@ import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispa
 import { isTextablePhone } from "@/lib/sms/phone";
 import { safeLog } from "@/lib/logging/safe-log";
 import { FALLBACK_DUE_COLUMN, SMS_PRE_PROVIDER_ERRORS, fallbackStampCurrent, reminderEmailHeldForText, reminderFallbackOn, reminderTextAttempted, reminderTextRefused } from "@/lib/messages/channel-mode";
+import { emailRefusedConfirmation } from "@/lib/messages/refused-confirmation";
 import { buildReminderCandidateQuery, MAX_ATTEMPTS, PER_RUN_LIMIT, REMINDER_FALLBACK_SELECT, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
 import {
   recoverLeadAlertsOnReminderTrigger,
@@ -503,7 +504,7 @@ async function sendReminderPass(opts: {
 
 // Constraint: a run that could not finish the fallback work must not refresh the healthy heartbeat.
 type FallbackRun = {
-  failures: Set<"handover_read" | "handover_stamp" | "due_read" | "claim_unavailable" | "pass_failed">;
+  failures: Set<"handover_read" | "handover_stamp" | "due_read" | "claim_unavailable" | "pass_failed" | "refused_read">;
   unstamped: Array<{ appt: Joined; kind: "24h" | "2h" }>;
 };
 
@@ -567,6 +568,22 @@ async function stampPendingHandovers(admin: ReturnType<typeof createAdminClient>
   }
 }
 
+async function takeRefusedTexts(admin: ReturnType<typeof createAdminClient>, appOrigin: string, run: FallbackRun): Promise<void> {
+  const { data, error } = await admin.rpc("take_refused_text_fallbacks", { p_limit: PER_RUN_LIMIT });
+  if (error) {
+    run.failures.add("refused_read");
+    safeLog.warn(JSON.stringify({ event: "refused_text_fallback_read_failed" }));
+    return;
+  }
+  for (const { appointment_id } of (Array.isArray(data) ? data : []) as Array<{ appointment_id: string }>) {
+    const { data: raw, error: rowError } = await admin.from("appointments").select(REMINDER_FALLBACK_SELECT).eq("id", appointment_id).maybeSingle();
+    if (rowError) { run.failures.add("refused_read"); continue; }
+    if (!raw) continue;
+    const outcome = await emailRefusedConfirmation(admin, fallbackRow(raw as unknown as Record<string, unknown>), appOrigin);
+    if (outcome === "claim_unavailable") run.failures.add("claim_unavailable");
+  }
+}
+
 async function sendFallbackEmails(
   admin: ReturnType<typeof createAdminClient>,
   emailAuthority: () => Promise<ReminderAuthorityMode>,
@@ -577,6 +594,7 @@ async function sendFallbackEmails(
 ): Promise<void> {
   // Constraint: once a claim is counted no later run can hand over, so a failed stamp is tried again here.
   for (const { appt, kind } of run.unstamped.splice(0)) await handOverToEmail(admin, appt, kind, run);
+  await takeRefusedTexts(admin, appOrigin, run);
   for (const kind of ["24h", "2h"] as const) {
     await stampPendingHandovers(admin, kind, smsDueScopes[kind], run);
     const nowIso = new Date().toISOString();

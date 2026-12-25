@@ -268,7 +268,7 @@ describe("MSG-005: queued SMS uses current recipient eligibility", () => {
     if (change === "read unavailable") h.state.liveReadError = true;
     const { sms24, recorded } = await run();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(h.state.rpcs).toEqual([]);
+    expect(h.state.rpcs.map((r) => r.fn)).toEqual(["take_refused_text_fallbacks"]);
     expect(recorded).toEqual([]);
     expect(h.state.intakeUpdates).toEqual([]);
     expect(sms24).toMatchObject({ attempted: 0, skipped: 1 });
