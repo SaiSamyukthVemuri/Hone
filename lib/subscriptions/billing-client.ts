@@ -251,6 +251,11 @@ export function createBillingStripeClient(
     return stripe.subscriptions.update(id, params, key ? { idempotencyKey: key } : undefined);
   }
 
+  // Security: a pause and an agreed price are for Stripe test mode only.
+  function requireTestKey() {
+    if (live) throw new Error("Only in Stripe test mode");
+  }
+
   // Constraint: only Stripe's two final states count; in every other state the first payment can still open a studio.
   async function withEnd(session: Stripe.Checkout.Session) {
     const id = session.status === "complete" ? idOf(session.subscription) : null;
@@ -467,6 +472,22 @@ export function createBillingStripeClient(
         if (error instanceof Stripe.errors.StripeError && error.code === "customer_tax_location_invalid") return "no_place";
         throw error;
       }
+    },
+
+    async setPause(subscription: string, paused: boolean, key: string): Promise<boolean> {
+      requireTestKey();
+      return Boolean((await updateSubscription(subscription, { pause_collection: paused ? { behavior: "void" } : "" }, key)).pause_collection);
+    },
+
+    // Constraint: the same coupon set twice starts its months again, so one that is there already is left alone.
+    async setOneCoupon(subscription: string, coupon: string | null, key: string): Promise<boolean> {
+      requireTestKey();
+      const expand = ["discounts"];
+      const wanted = coupon ? [coupon] : [];
+      const isSet = ({ discounts }: Stripe.Subscription) =>
+        discounts.length === wanted.length && discounts.every((d) => typeof d !== "string" && idOf(d.source.coupon) === coupon);
+      if (isSet(await stripe.subscriptions.retrieve(subscription, { expand }))) return true;
+      return isSet(await updateSubscription(subscription, { discounts: coupon ? [{ coupon }] : "", expand }, key));
     },
 
     async hasTaxPlace(customer: string): Promise<boolean> {
