@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import { stripeErrorFields } from "@/lib/logging/error-class";
+import { logKeyRefusal } from "./key-refusal";
 import type { CancelChange, TierChange } from "./subscription-change";
 import { parsePlanKey, PLANS, resolvePlanPriceId } from "./plans";
 import { priceRefusal } from "./checkout-session";
@@ -214,6 +215,7 @@ export function createBillingStripeClient(
     timeout: BILLING_STRIPE_TIMEOUT_MS,
     maxNetworkRetries: BILLING_STRIPE_MAX_NETWORK_RETRIES,
   });
+  stripe.on("response", logKeyRefusal);
 
   // Constraint: a price without its own setting follows the account default, and only tax on top is accepted.
   async function readPrice(id: string): Promise<BillingPrice> {

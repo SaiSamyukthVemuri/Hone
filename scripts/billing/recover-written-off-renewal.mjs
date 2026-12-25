@@ -9,7 +9,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const USAGE = [
   "usage: recover-written-off-renewal.mjs --attempt <uuid> --invoice in_... --operator <name> --reason <text> [--apply]",
   "Stripe must show the invoice void (with a paid renewal created after it) or paid in full. Without --apply nothing is written.",
-  "env: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, HONE_BILLING_STRIPE_SECRET_KEY (a Stripe test or live secret key; the key decides the mode)",
+  "env: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, HONE_BILLING_STRIPE_SECRET_KEY (a Stripe test or live key, secret or restricted; the key decides the mode)",
   "exit: 0 dry run or recovered; 1 refused or not recorded; 2 bad input or an invoice of another attempt, nothing written",
 ].join("\n");
 

@@ -7,6 +7,7 @@ const subRetrieve = vi.fn();
 const subUpdate = vi.fn();
 vi.mock("stripe", () => ({
   default: class {
+    on() {}
     prices = { retrieve };
     checkout = { sessions: { create } };
     subscriptions = { retrieve: subRetrieve, update: subUpdate };

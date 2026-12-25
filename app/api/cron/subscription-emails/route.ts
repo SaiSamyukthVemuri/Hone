@@ -3,6 +3,7 @@ import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { FROM_ADDRESS, getResendTransport } from "@/lib/email/client";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { alertNoticeMayHaveArrived, alertStalledNoticeDrain, alertTaxNoticeFailed, noticeMayHaveArrived } from "@/lib/subscriptions/notice-stall-alert";
+import { alertKeyRefusal } from "@/lib/subscriptions/key-refusal-alert";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import {
   deliverSubscriptionNotice,
@@ -104,8 +105,9 @@ export async function GET(req: Request) {
           failures++;
           await alertNoticeMayHaveArrived(notice.id, notice.kind);
         }
-      } catch {
+      } catch (error) {
         failures++;
+        await alertKeyRefusal(error, "/api/cron/subscription-emails");
         if (notice.kind === "tax_start" || notice.kind === "tax_address") await alertTaxNoticeFailed(notice.id, notice.kind);
       }
     }

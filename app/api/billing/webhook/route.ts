@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
+import { alertKeyRefusal } from "@/lib/subscriptions/key-refusal-alert";
 import { acceptBillingInvoice, type PaidInvoiceCommand } from "@/lib/subscriptions/paid-signup";
 import { alertAfterBillingApply, type BillingOperatorAlert, type HeldPurchase } from "@/lib/subscriptions/paid-studio-alert";
 import { recordOpsAlertDurably } from "@/lib/ops/alerts";
@@ -160,6 +161,7 @@ export async function POST(request: Request): Promise<Response> {
     );
     return new Response(null, { status });
   } catch (error) {
+    await alertKeyRefusal(error, "/api/billing/webhook");
     const missingAtStripe =
       error instanceof Stripe.errors.StripeInvalidRequestError && error.code === "resource_missing";
     if (!missingAtStripe) return new Response(null, { status: 503 });

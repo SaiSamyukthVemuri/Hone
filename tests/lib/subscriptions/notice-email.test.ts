@@ -151,7 +151,7 @@ describe("owner subscription email", () => {
     const mail = subscriptionEmail(notice, { ...invoice, live: true }, LIVE, billingUrl, from);
     expect(mail?.to).toBe(notice.recipient);
     expect(() => subscriptionEmail(notice, { ...invoice, live: false }, LIVE, billingUrl, from)).toThrow();
-    expect(() => subscriptionEmail(notice, invoice, { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_fixture" }, billingUrl, from)).toThrow();
+    expect(() => subscriptionEmail(notice, invoice, { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "pk_live_fixture" }, billingUrl, from)).toThrow();
   });
   it("refuses another account, subscription or invoice and an invoice in the other mode", () => {
     for (const patch of [
@@ -354,7 +354,7 @@ describe("live and test-mode invoices follow the billing key's mode", () => {
     ["a live invoice with no billing key", live, { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: undefined }],
     ["a test-mode invoice while live billing is on (production)", invoice, LIVE],
   ])("%s is refused and nothing is sent", async (_label, inv, env) => {
-    const refused = /Unexpected billing invoice|must be a Stripe secret key/;
+    const refused = /Unexpected billing invoice|must be a Stripe server key/;
     expect(() => subscriptionEmail(notice, inv, env, billingUrl, from)).toThrow(refused);
     const input = { ...inputs(), env, readInvoice: vi.fn(async () => inv) };
     await expect(deliverSubscriptionNotice(notice, input)).rejects.toThrow(refused);
