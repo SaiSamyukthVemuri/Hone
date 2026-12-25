@@ -6,6 +6,7 @@ export const LIFECYCLES = {
   created: { label: "Created", tone: "neutral" },
   invited: { label: "Invited", tone: "info" },
   active: { label: "Active", tone: "success" },
+  unpaid: { label: "Waiting for payment", tone: "warning" },
   ending: { label: "Ending", tone: "warning" },
   paused: { label: "Paused", tone: "danger" },
   ended: { label: "Ended", tone: "neutral" },
@@ -33,6 +34,7 @@ export function studioLifecycle({ closed = null, ownerJoined, invited, kind, fac
   if (closed && closed !== "unknown") return { key: closed.kind, stopsAt: closed.at };
   if (closed === "unknown" || !facts || subscription === "unknown" || kind === "unreadable") return { key: "unknown", stopsAt: null };
   const stopsAt = facts.newWorkStopsAt;
+  if (ownerJoined && (kind === "standard" || kind === "one_dollar")) return { key: "unpaid", stopsAt };
   if (stopsAt && Date.parse(stopsAt) <= now) return { key: subscription?.decides && subscription.status === "paused" ? "paused" : "ended", stopsAt };
   if (!ownerJoined) return { key: invited ? "invited" : "created", stopsAt: null };
   if (subscription?.decides && subscription.cancelAt) return { key: "ending", stopsAt: subscription.cancelAt };

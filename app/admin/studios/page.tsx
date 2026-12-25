@@ -130,7 +130,7 @@ function Row({ studio: s, signIns }: { studio: StudioRecord; signIns: SignIns })
 
 const STOPS: Partial<Record<LifecycleKey, string>> = { ended: "New bookings stopped", paused: "Unpaid, new bookings stopped", suspended: "Since", archived: "Since" };
 function StatusNote({ studio: { lifecycle, joined, invite, invitedUntil, missing } }: { studio: StudioRecord }) {
-  const note = lifecycle.stopsAt ? <>{STOPS[lifecycle.key] ?? "New bookings stop"} <FormattedDateTime iso={lifecycle.stopsAt} format="date" /></>
+  const note = lifecycle.key === "unpaid" ? "Opens with the first payment" : lifecycle.stopsAt ? <>{STOPS[lifecycle.key] ?? "New bookings stop"} <FormattedDateTime iso={lifecycle.stopsAt} format="date" /></>
     : !joined ? (invitedUntil ? <>Until <FormattedDateTime iso={invitedUntil} format="date" /></> : invite === "none" ? "Not invited" : `Invitation ${OWNER_INVITE_LABELS[invite].toLowerCase()}`)
     : missing.length > 0 ? `No ${missing.join(", no ")}` : null;
   return note ? <span className="block pt-1 text-sm text-fg-muted">{note}</span> : null;

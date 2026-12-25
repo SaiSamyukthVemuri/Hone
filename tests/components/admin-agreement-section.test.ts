@@ -25,7 +25,7 @@ const agreement = (over: Partial<Offer> = {}): Agreement => {
     createdAt: "2026-12-01T00:00:00Z", createdByEmail: "operator@example.test", reason: null,
   } as unknown as Agreement;
 };
-const nothing: StudioCommercial = { paidPlan: null, canceled: null, inForce: null, open: null, history: [], messages: [], account: null, invitedUntil: null, ending: null };
+const nothing: StudioCommercial = { paidPlan: null, canceled: null, inForce: null, open: null, waiting: null, history: [], messages: [], account: null, invitedUntil: null, ending: null };
 const canceled = { plan: "solo", at: "2026-12-20T12:00:00Z" } as const;
 const show = (over: Partial<StudioCommercial>, frontDesk: FrontDeskState = "available") => {
   const box = document.createElement("div");

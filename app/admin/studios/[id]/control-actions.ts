@@ -6,6 +6,7 @@ import type { Sample, SampleStudioState } from "@/lib/admin/business/sample";
 import { loadSample } from "@/lib/admin/business/book-reads";
 import { pauseBilling, resumeBilling, type PauseResult } from "@/lib/admin/billing-pause";
 import { isSampleStudio, sampleImpact } from "@/lib/admin/studio-page";
+import { keepSampleState } from "@/lib/admin/sample-state";
 import { logAdminAction } from "@/lib/audit/admin-actions";
 import { signedInRecently } from "@/lib/auth/recent-sign-in";
 import { commercialOperator, runCommand, type Operator } from "@/lib/commercial/server";
@@ -46,13 +47,7 @@ async function start(form: FormData, action: string, needs: { identity: boolean;
   return { go: { operator, studioId, name, reason, sample } };
 }
 
-async function keepSample({ operator, studioId, sample }: Start, action: string, change: SampleStudioState): Promise<boolean> {
-  const body = { ...sample!.states[studioId], ...change };
-  const { data, error } = await operator.admin.rpc("keep_hone_sample_state", { p_kind: "studio_state", p_id: studioId, p_body: body });
-  const ok = !error && data === true;
-  await logAdminAction({ actorUserId: operator.id, actorEmail: operator.email, action, targetType: "studio", targetId: studioId, outcome: ok ? "succeeded" : "failed", metadata: { sample: true } });
-  return ok;
-}
+const keepSample = ({ operator, studioId, sample }: Start, action: string, change: SampleStudioState) => keepSampleState(operator, sample!, studioId, action, change);
 
 const PAUSE: Record<PauseResult, string> = {
   paused: "Billing is paused. Nothing is charged until you resume it.", resumed: "Billing runs again. The next renewal is charged as usual.",

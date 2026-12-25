@@ -41,7 +41,7 @@ export async function loadStudioPage(id: string): Promise<StudioPage | null> {
   if (!STUDIO_ID_SHAPE.test(id)) return null;
   const admin = createAdminClient();
   const unread: string[] = [];
-  const [overview, commercial, studio, closureRow, pauseRow, deletionRow, impactRow, staff, desk, rateRow] = await Promise.all([
+  const [overview, commercial, studio, closureRow, pauseRow, deletionRow, impactRow, staff, desk, rateRow, priceRow] = await Promise.all([
     loadOverview(),
     loadStudioCommercial(id),
     read("studio", unread, () => admin.from("studios").select("timezone").eq("id", id).maybeSingle()),
@@ -52,6 +52,7 @@ export async function loadStudioPage(id: string): Promise<StudioPage | null> {
     read("team", unread, () => admin.from("practitioners").select("id, display_name, email, role, active").eq("studio_id", id).order("role").order("display_name") as unknown as Answer<{ id: string; display_name: string; email: string | null; role: string; active: boolean }[]>),
     read("front desk", unread, () => admin.from("studio_receptionists").select("id, display_name, active").eq("studio_id", id).order("display_name") as unknown as Answer<{ id: string; display_name: string; active: boolean }[]>),
     read("price", unread, () => admin.from("hone_subscription_changes").select("price_minor").eq("studio_id", id).order("id", { ascending: false }).limit(1).maybeSingle() as unknown as Answer<{ price_minor: number | null } | null>),
+    read("agreed price", unread, () => admin.from("hone_offer_prices").select("agreement_id, hone_studio_agreements!inner(state)").eq("studio_id", id).is("applied_at", null).eq("hone_studio_agreements.state", "accepted").limit(1).maybeSingle() as unknown as Answer<{ agreement_id: string } | null>),
   ]);
   const record = overview.studios.find((s) => s.id === id);
   if (!record) return null;
@@ -93,6 +94,7 @@ export async function loadStudioPage(id: string): Promise<StudioPage | null> {
     deletion: deletionRow && { id: deletionRow.id, state: deletionRow.state, reason: deletionRow.reason, keepUntil: deletionRow.keep_until, note: deletionRow.retention_note, at: deletionRow.requested_at, by: deletionRow.requested_by_email, mine: deletionRow.requested_by === user.id },
     payments: running ? billing && billing.invoices.map((i) => ({ id: i.id, at: new Date(i.date * 1000).toISOString(), text: subscriptionMoney(i.total, i.currency), status: INVOICE[i.status] })) : [],
     issues: overview.attention.filter((a) => a.href === "/admin/studios/" + id).map((a) => ({ key: a.key, title: a.facts[0]?.text ?? a.title, detail: a.facts.map((f) => (f.at ? `${f.text} ${shortDay(dayOf(f.at))}` : f.text)).slice(1).join(", ") || (a.facts[0]?.at ? shortDay(dayOf(a.facts[0].at)) : ""), href: running ? "/admin/studios/" + id + "#subscription" : "/admin/studios/" + id + "#agreement" })),
+    offer: commercial?.waiting ? { id: commercial.waiting.id, headline: commercial.waiting.statement.headline, at: commercial.waiting.sentAt ?? commercial.waiting.createdAt } : null, priceWaiting: Boolean(running && priceRow),
     canPause: Boolean(running) && canPauseBilling(), approvers: approvers(), unread: [...new Set([...unread, ...overview.unread])],
   };
 }

@@ -10,7 +10,9 @@ export function AdminShell({ place, aside, name, email, newStudio, badge, foot, 
 }) {
   return (
     <div className="min-h-screen bg-canvas text-fg lg:grid lg:grid-cols-[13.9375rem_minmax(0,1fr)]">
-      <a href="#admin-main" className={cx("sr-only z-50 rounded-md bg-surface px-4 py-3 text-sm font-bold focus:not-sr-only focus:absolute focus:left-3 focus:top-3", FOCUS_RING)}>Skip to the page</a>
+      <div className="absolute left-3 top-3 z-50">
+        <a href="#admin-main" className={cx("sr-only rounded-md bg-surface text-sm font-bold focus-visible:not-sr-only focus-visible:block focus-visible:px-4 focus-visible:py-3", FOCUS_RING)}>Skip to the page</a>
+      </div>
       <header className="border-b border-line bg-surface lg:border-b-0 lg:border-r">
         <div className="flex flex-wrap items-center gap-x-4 px-4 py-2 lg:sticky lg:top-0 lg:h-screen lg:flex-col lg:flex-nowrap lg:items-stretch lg:overflow-y-auto lg:px-[1.125rem] lg:pb-5 lg:pt-[1.375rem]">
           <p className="flex items-center gap-4 text-2xl font-bold leading-[2.5rem] tracking-tight lg:px-[0.4375rem] lg:text-[1.875rem]">

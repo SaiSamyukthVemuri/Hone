@@ -5,6 +5,7 @@ import { FormattedDateTime } from "@/components/formatted-date-time";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { CONTROLS, seatNote, type ControlKey, type Seats, type StudioPage } from "@/lib/admin/studio-page";
 import { ControlPanel } from "./control-panel";
+import { PriceWaiting, WaitingOffer } from "./waiting-offer";
 
 const seatStat = (label: string, seats: Seats, note?: string) => ({
   label, value: seats.limit === null ? String(seats.used) : `${seats.used} of ${seats.limit}`, note: note ?? seatNote(seats),
@@ -28,6 +29,8 @@ export function StudioView({ page, control, children }: { page: StudioPage; cont
     <>
       <AdminHeader title={page.name} facts={page.facts} actions={<><Tag tone={page.access.tone}>{page.access.label}</Tag><Tag tone={page.billing.tone}>{page.billing.label}</Tag></>} />
       {page.unread.length > 0 ? <Notice tone="danger" title={`Could not read: ${page.unread.join(", ")}`}>These facts show as unknown. Load the page again.</Notice> : null}
+      {page.offer ? <WaitingOffer studioId={page.id} offer={page.offer} /> : null}
+      {page.priceWaiting ? <PriceWaiting studioId={page.id} /> : null}
       <StatStrip stats={[
         { label: "Current rate", ...page.rate }, { label: "Next renewal", ...page.renewal },
         seatStat("Practitioners", page.practitioners, owner), seatStat("Receptionists", page.receptionists),

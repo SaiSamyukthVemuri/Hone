@@ -1,5 +1,7 @@
 import type { StatusTone } from "@/components/ui/status-pill";
 import type { InkTone } from "@/components/admin/kit";
+import { EMPTY_FORM, offerFields, type StudioForm } from "@/lib/commercial/offer";
+import { buildStatement } from "@/lib/commercial/statement";
 import { PLANS } from "@/lib/subscriptions/plans";
 import type { StudioRole } from "./business/definitions";
 import { countText, moneyText } from "./business/format";
@@ -27,12 +29,14 @@ export type Closure = { id: string; kind: "suspended" | "archived"; billing: "pa
 export type Pause = { state: "asked" | "paused" | "resuming"; reason: string; at: string };
 export type Deletion = { id: string; state: "requested" | "approved"; reason: string; keepUntil: string; note: string; at: string; by: string; mine: boolean };
 export type Payment = { id: string; at: string; text: string; status: string };
+export type WaitingOffer = { id: string; headline: string; at: string };
 export type Issue = { key: string; title: string; detail: string; href: string };
 export type StudioPage = {
   id: string; name: string; sample: boolean; now: string;
   owner: { name: string | null; email: string }; facts: string[]; createdAt: string; lastActivityAt: string | null | "unknown";
   access: Label; billing: Label; rate: Fact; renewal: Fact; practitioners: Seats; receptionists: Seats;
   team: TeamMember[]; impact: Impact | null; closure: Closure | null; pause: Pause | null; deletion: Deletion | null;
+  offer: WaitingOffer | null; priceWaiting: boolean;
   payments: Payment[] | null; issues: Issue[]; canPause: boolean; approvers: number; unread: string[];
 };
 
@@ -65,6 +69,19 @@ export function sampleImpact(sample: Sample, id: string): Impact {
   return {
     team: book.people!.filter((p) => p.studioId === id).length, appointments: visits, reminders: Math.floor((visits * 2) / 3), clients: 40 + ((n * 13) % 90), charts: 90 + ((n * 31) % 400),
     unpaidInvoices: change?.state === "past_due" ? 1 : 0, subscriptionRuns: Boolean(change && change.state !== "ended"),
+  };
+}
+
+export function sampleOfferForm(sample: Sample, id: string): { form: StudioForm; subscriber: boolean } | null {
+  const studio = sample.book.studios.find((s) => s.id === id);
+  if (!studio) return null;
+  const change = standingAt(sample.book, Date.parse(sample.book.now)).get(id);
+  const plan = change ? (change.plan === "studio" ? "studio" : "solo") : "studio";
+  const subscriber = Boolean(change && change.state !== "ended");
+  const waiting = sample.states[id]?.offer;
+  return {
+    subscriber,
+    form: { ...EMPTY_FORM, name: studio.name, slug: "sample", timezone: "America/Toronto", plan, ...(subscriber ? { arrangement: "one_dollar", duration: "ongoing" } : {}), ...(waiting ? offerFields(waiting) : {}) },
   };
 }
 
@@ -101,6 +118,7 @@ export function sampleStudioPage(sample: Sample, id: string, approvers: number):
       ...(failed ? [{ key: "receipts", title: countText(failed, "receipt email") + " failed", detail: "The payments succeeded.", href: "/admin/ops-alerts" }] : []),
       ...(change?.state === "past_due" ? [{ key: "unpaid", title: "Payment past due", detail: `${moneyText(price)} is owed.`, href: "/admin/subscriptions?show=past_due" }] : []),
     ],
+    offer: state.offer ? { id: "sample-offer", headline: buildStatement(state.offer, true, running ? "subscriber" : "current").headline, at: state.offer.at } : null, priceWaiting: false,
     canPause: true, approvers, unread: [],
   };
 }

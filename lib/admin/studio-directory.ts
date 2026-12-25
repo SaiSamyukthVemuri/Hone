@@ -1,13 +1,13 @@
 import { LIFECYCLES, type LifecycleKey } from "./lifecycle";
 import type { StudioRecord } from "./studios";
 
-export const PLAN_GROUPS = { paid: "Paying", unpaid: "Paused, unpaid", free: "Free access", ended: "Free access ended", canceled: "Canceled", none: "No plan", unknown: "Unknown" } as const;
+export const PLAN_GROUPS = { paid: "Paying", waiting: "Waiting for payment", unpaid: "Paused, unpaid", free: "Free access", ended: "Free access ended", canceled: "Canceled", none: "No plan", unknown: "Unknown" } as const;
 export type PlanGroup = keyof typeof PLAN_GROUPS;
 export const SORTS = { name: "Name", newest: "Newest", activity: "Last work" } as const;
 export type Sort = keyof typeof SORTS;
 export const PAGE_SIZE = 50;
 export const PLAN_NAMES = { solo: "Solo", studio: "Studio", none: "No plan" } as const;
-export const DEALS = { paid: "Standard price", complimentary: "Complimentary", free_until: "Free until a date", grandfathered: "Grandfathered", internal: "Internal", offer: "Offer waiting", none: "None" } as const;
+export const DEALS = { paid: "Standard price", one_dollar: "$1 per month", complimentary: "Complimentary", free_until: "Free until a date", grandfathered: "Grandfathered", internal: "Internal", offer: "Offer waiting", none: "None" } as const;
 export const COUNTRIES = { CA: "Canada", US: "United States", none: "Not known" } as const;
 export const USED = { week: "Last 7 days", month: "Last 30 days", older: "Longer ago", never: "Never" } as const;
 export const SETUP = { done: "Finished", open: "Not finished", waiting: "Owner has not joined" } as const;
@@ -15,7 +15,7 @@ export const SETUP = { done: "Finished", open: "Not finished", waiting: "Owner h
 type PlanName = keyof typeof PLAN_NAMES;
 export const planOf = (s: Pick<StudioRecord, "plan">): PlanName => s.plan ?? "none";
 export const dealOf = ({ kind }: Pick<StudioRecord, "kind">): keyof typeof DEALS | null =>
-  kind.key === "unreadable" ? null : kind.key === "canceled" ? "none" : kind.key === "ending" ? "complimentary" : kind.key;
+  kind.key === "unreadable" ? null : kind.key === "canceled" ? "none" : kind.key === "ending" ? "complimentary" : kind.dollar ? "one_dollar" : kind.key === "standard" ? "paid" : kind.key;
 export const setupOf = ({ joined, missing }: Pick<StudioRecord, "joined" | "missing">): keyof typeof SETUP => (!joined ? "waiting" : missing.length > 0 ? "open" : "done");
 export function usedOf({ lastActivityAt: at }: Pick<StudioRecord, "lastActivityAt">, now: number): keyof typeof USED | null {
   if (at === "unknown") return null;
@@ -31,6 +31,7 @@ export function planGroup({ kind, lifecycle }: Pick<StudioRecord, "kind" | "life
   switch (kind.key) {
     case "canceled": return "canceled";
     case "paid": return !holds ? "unknown" : lifecycle.key === "paused" ? "unpaid" : "paid";
+    case "standard": case "one_dollar": return "waiting";
     case "none": case "offer": return "none";
     case "unreadable": return "unknown";
     case "ending": case "complimentary": case "grandfathered": case "internal": case "free_until":

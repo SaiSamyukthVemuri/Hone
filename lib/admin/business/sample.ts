@@ -1,4 +1,5 @@
 import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
+import type { Offer } from "@/lib/commercial/offer";
 import type { Book, BookStudio, MoneyEntry, Person, PlanName, StripeCost, SubscriptionChange } from "./definitions";
 import { REPORT_TIME_ZONE, shiftMonths } from "./period";
 import type { InvoiceReview, RegistrationReview } from "./tax-reviews";
@@ -10,6 +11,7 @@ export type SampleInvitation = { id: string; studioName: string; email: string; 
 export type SampleClosure = { kind: "suspended" | "archived"; billing: "pause" | "continue" | "none"; reason: string; at: string; by: string };
 export type SampleStudioState = {
   closure?: SampleClosure | null; removed?: string[]; pause?: { reason: string; at: string } | null;
+  offer?: (Offer & { reason: string; at: string; by: string }) | null;
   deletion?: { state: "requested" | "approved"; reason: string; keepUntil: string; note: string; at: string; by: string } | null;
 };
 export type Sample = { states: Record<string, SampleStudioState>; book: Book; receipts: SampleReceipt[]; invitations: SampleInvitation[]; invoiceReviews: SampleInvoiceReview[]; registrations: RegistrationReview[] };

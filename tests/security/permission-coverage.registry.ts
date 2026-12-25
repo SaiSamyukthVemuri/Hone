@@ -520,6 +520,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     restartSubscription: "owner(requireOwnerBilling)+admin",
     updateBillingCard: "owner(requireOwnerBilling)",
   },
+  "app/(app)/settings/subscription/offer-actions.ts": {
+    acceptNewOfferAction: "owner(self)+admin",
+  },
   "app/(app)/settings/support-access/actions.ts": {
     answerSupportRequestAction: "owner(self)",
     stopSupportAccessAction: "owner(self)",
@@ -675,6 +678,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     sendOfferAction: "not_staff(platform_admin)",
     withdrawInvitationAction: "not_staff(platform_admin)",
     extendFreeAccessAction: "not_staff(platform_admin)",
+    offerToCurrentOwnerAction: "not_staff(platform_admin)",
+    withdrawCurrentOfferAction: "not_staff(platform_admin)",
+    retryOfferPriceAction: "not_staff(platform_admin)",
+  },
+  "app/admin/studios/new/booking-link-action.ts": {
+    checkBookingLinkAction: "not_staff(platform_admin)",
   },
   "app/admin/studios/[id]/control-actions.ts": {
     closeStudioAction: "not_staff(platform_admin)",
@@ -1339,6 +1348,10 @@ export const RPC_NAMES: readonly string[] = [
   "my_access_ending",
   "my_hone_agreement",
   "my_studio_offers",
+  // 0633: an offer for a studio that has an owner. The owner reads it as the signed-in user; the server accepts it for them.
+  "my_new_offer",
+  "accept_current_offer",
+  "note_offer_price",
   // 0630 and 0631: Hone's own money, the history of its subscriptions, and the sample of the test site. Service-role only.
   "record_hone_money",
   "sync_hone_subscription_changes",
@@ -1737,6 +1750,9 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   my_access_ending: "-u-D",
   my_hone_agreement: "-u-D",
   my_studio_offers: "-u-D",
+  my_new_offer: "-u-D",
+  accept_current_offer: "--sD",
+  note_offer_price: "--sD",
   // 0630 and 0631: service-role only.
   record_hone_money: "--sD",
   sync_hone_subscription_changes: "--sD",
@@ -1759,7 +1775,7 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   // Read: run() runs answer_support_request and stop_my_support_access (0606), each named literally. Both are -u-D and check an active owner again.
   "app/(app)/settings/support-access/actions.ts",
   // Read: runCommand runs request_support_access and stop_support_access (0606, --sD) and the ten operator commands of 0599 (save_studio_draft, discard_studio_draft, create_studio_from_draft, revise_studio_offer,
-  // send_studio_offer, withdraw_studio_invitation, extend_free_access, start_access_ending, resend_access_ending, withdraw_access_ending) and queue_terms_notices and choose_terms_notice of 0607, and the seven commands of 0632 (close_studio_access, reopen_studio_access, remove_studio_member_by_hone, request_studio_deletion, decide_studio_deletion, ask_billing_pause, settle_billing_pause), each named literally by an action that passed commercialOperator. All are --sD.
+  // send_studio_offer, withdraw_studio_invitation, extend_free_access, start_access_ending, resend_access_ending, withdraw_access_ending) and queue_terms_notices and choose_terms_notice of 0607, and the seven commands of 0632 (close_studio_access, reopen_studio_access, remove_studio_member_by_hone, request_studio_deletion, decide_studio_deletion, ask_billing_pause, settle_billing_pause) and the two of 0633 (offer_to_current_owner, withdraw_current_offer), each named literally by an action that passed commercialOperator. All are --sD.
   "lib/commercial/server.ts",
   // Read: the invitation sender's injected port; it forwards claim_studio_message and finish_studio_message, both listed above.
   "lib/email/send-studio-invitation.ts",

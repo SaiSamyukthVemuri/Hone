@@ -17,7 +17,7 @@ export function OfferPanel({ offer, email }: { offer: OpenOffer; email: string }
   return (
     <>
       <p className="mt-2 text-sm leading-relaxed text-fg-muted">
-        Read your plan and agreement, then accept to open the studio. You are signed in as <span className="break-all text-fg">{email}</span>.
+        {offer.paid ? "Read your plan and agreement, then accept and add your card." : "Read your plan and agreement, then accept to open the studio."} You are signed in as <span className="break-all text-fg">{email}</span>.
       </p>
       <p className="mt-5 text-base font-medium">{statement.headline}</p>
       <div className="mt-4"><AgreementRows rows={statement.rows} /></div>
@@ -35,7 +35,7 @@ export function OfferPanel({ offer, email }: { offer: OpenOffer; email: string }
           </span>
         </label>
         {state?.error ? <p role="alert" className="rounded-md bg-danger-surface px-3 py-2 text-sm text-danger-fg">{state.error}</p> : null}
-        <Button type="submit" variant="primary" fullWidth disabled={!agreed} pending={pending} busyLabel="Opening your studio">Accept and open my studio</Button>
+        <Button type="submit" variant="primary" fullWidth disabled={!agreed} pending={pending} busyLabel="Opening your studio">{offer.paid ? "Accept and go to payment" : "Accept and open my studio"}</Button>
         <p className="text-xs text-fg-muted">
           You can accept until <FormattedDateTime iso={offer.expiresAt} />. Questions? Write to <a href={`mailto:${HONE_CONTACT}`} className={link}>{HONE_CONTACT}</a>.
         </p>

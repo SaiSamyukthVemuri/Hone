@@ -135,6 +135,7 @@ const INPUT: Record<string, () => unknown[][]> = {
   simulateDeliveryAction: () => [["not-a-receipt", "delivered"]],
   simulateReplyAction: () => [[IDS.record, "STOP"]],
   answerSharedNumberReviewAction: () => [["approved"]],
+  acceptNewOfferAction: () => [[IDS.studio, IDS.record, null, form({ consent: "on" })]],
 };
 
 // Some actions refuse everybody unless the build is set up for them, and two of these setups exclude each other.

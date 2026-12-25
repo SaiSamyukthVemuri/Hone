@@ -24,7 +24,7 @@ export function sampleStudioRecords({ book, states }: Sample): StudioRecord[] {
     const kind = ((): StudioRecord["kind"] => {
       const label = PLANS[plan].label;
       if (ended) return { key: "canceled", label: label + ", canceled", tone: "warning", detail: null };
-      if (change && change.monthlyCents !== 0) return { key: "paid", label: change.monthlyCents === 100 ? label + ", $1 offer" : label + ", paid", tone: "success", detail: null };
+      if (change && change.monthlyCents !== 0) return { key: "paid", label: label + (change.monthlyCents === 100 ? ", $1 per month" : ", paid"), tone: "success", detail: null, ...(change.monthlyCents === 100 ? { dollar: true } : {}) };
       if (s.access === "internal") return { key: "internal", label: label + ", internal", tone: "neutral", detail: null };
       if (s.trialUntil) return { key: "free_until", label: `${label}, free through ${longDate(dayOf(s.trialUntil))}`, tone: "info", detail: null };
       return s.grandfathered ? { key: "grandfathered", label: label + ", grandfathered", tone: "neutral", detail: null } : { key: "complimentary", label: label + ", complimentary", tone: "neutral", detail: null };

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { agreementFromRow, messageLabel, studioClass, type MessageState } from "@/lib/commercial/agreement";
-import { ARRANGEMENT_KEYS, EMPTY_FORM, lastFreeDay, offerFields, parseStudioForm, readForm, STEPS, stepOf, suggestSlug, type Offer, type StudioForm } from "@/lib/commercial/offer";
+import { ARRANGEMENT_KEYS, EMPTY_FORM, isPaid, lastFreeDay, offerFields, parseStudioForm, readForm, STEPS, stepOf, suggestSlug, type Offer, type StudioForm } from "@/lib/commercial/offer";
 import { REGIONS } from "@/lib/commercial/regions";
-import { agreementTerms, buildStatement, readStatement } from "@/lib/commercial/statement";
+import { agreementTerms, buildStatement, readStatement, type OfferReader } from "@/lib/commercial/statement";
 import { PLANS } from "@/lib/subscriptions/plans";
 import { buildStudioInvitationEmail } from "@/lib/email/templates/studio-invitation";
 
@@ -15,7 +15,7 @@ const errors = (over: Partial<StudioForm>) => {
   const r = parseStudioForm(form(over), NOW);
   return r.ok ? {} : r.errors;
 };
-const offer = (over: Partial<Offer> = {}): Offer => ({ plan: "studio", practitioners: 3, receptionists: 1, arrangement: "complimentary", freeThrough: null, ...over });
+const offer = (over: Partial<Offer> = {}): Offer => ({ plan: "studio", practitioners: 3, receptionists: 1, arrangement: "complimentary", freeThrough: null, months: null, ...over });
 
 describe("the form", () => {
   it("becomes the studio's details and the offer", () => {
@@ -80,13 +80,13 @@ describe("the form", () => {
     expect(readForm(["name"])).toEqual(EMPTY_FORM);
   });
 
-  it("suggests a booking address and lists every state and province", () => {
+  it("suggests a booking link and lists every state and province", () => {
     expect(suggestSlug("  Élan & Co's Studio  ")).toBe("elan-and-cos-studio");
     expect([REGIONS.CA.length, REGIONS.US.length]).toEqual([13, 52]);
   });
 });
 
-const all = ARRANGEMENT_KEYS.flatMap((arrangement) => (["solo", "studio"] as const).map((plan) => offer({
+const all = ARRANGEMENT_KEYS.filter((arrangement) => !isPaid(arrangement)).flatMap((arrangement) => (["solo", "studio"] as const).map((plan) => offer({
   arrangement, plan, practitioners: plan === "solo" ? 1 : 3, receptionists: plan === "solo" ? 0 : 1, freeThrough: arrangement === "free_until" ? "2027-06-30" : null,
 })));
 const flat = (o: Offer) => { const s = buildStatement(o, true); return [s.headline, ...s.rows.map((r) => r.label + ": " + r.value), ...s.sentences].join("\n"); };
@@ -134,6 +134,39 @@ describe("the agreement in words", () => {
   });
 });
 
+describe("an offer with a price", () => {
+  const paid = (over: Partial<Offer> = {}) => offer({ arrangement: "one_dollar", months: null, ...over });
+  const words = (o: Offer, reader?: OfferReader) => { const s = buildStatement(o, true, reader); return [s.headline, ...s.rows.map((r) => r.label + ": " + r.value), ...s.sentences].join("\n"); };
+
+  it("asks how long $1 lasts, and keeps the plan's own team", () => {
+    expect(errors({ arrangement: "one_dollar" })).toEqual({ duration: "Choose how long the $1 price lasts." });
+    expect(errors({ arrangement: "standard", customSeats: true, practitioners: "9", receptionists: "1" })).toHaveProperty("arrangement");
+    const three = parseStudioForm(form({ arrangement: "one_dollar", duration: "3" }), NOW);
+    expect(three.ok && agreementTerms(three.value.offer, true)).toMatchObject({ arrangement: "one_dollar", offer_months: 3, grace_days: 0, free_through: null, practitioner_limit: 3 });
+  });
+
+  it("names the later price and when it starts, before anybody accepts", () => {
+    expect(buildStatement(paid({ months: 3 }), true).headline).toBe("Studio costs $1 USD per month for 3 months, then $99 USD per month, plus any tax that applies.");
+    expect(words(paid({ months: 3 }))).toContain("Price after that: $99 USD per month, plus any tax that applies, from the fourth payment, 3 months after the first");
+    expect(words(paid({ months: 1, plan: "solo", practitioners: 1, receptionists: 0 }))).toContain("$49 USD per month, plus any tax that applies, from the second payment, 1 month after the first");
+    expect(words(paid({ months: 1 }))).toContain("By accepting, you agree that the price becomes $99 USD per month after 1 month. You can cancel before that.");
+    const ongoing = words(paid());
+    expect(ongoing).not.toMatch(/\$99|Price after that/);
+    expect(ongoing).toContain("If you change to another plan, it ends and you pay the standard price of the new plan.");
+    expect(words(paid({ arrangement: "standard" }))).not.toContain("$1");
+  });
+
+  it("tells each reader what happens to them, and never that accepting charges the card", () => {
+    expect(words(paid())).toContain("Accepting does not charge you.");
+    expect(words(paid())).toContain("New bookings and new charts open when the first payment goes through.");
+    expect(words(paid(), "current")).toContain("You have 7 days after accepting to pay.");
+    const subscriber = words(paid({ months: 3 }), "subscriber");
+    expect(subscriber).toContain("Due today: Nothing. You pay this price at your next renewal.");
+    expect(subscriber).not.toMatch(/add a card|7 days/);
+    for (const reader of ["new", "current", "subscriber"] as const) expect(words(paid({ months: 1 }), reader)).not.toMatch(/undefined|null|NaN|—/);
+  });
+});
+
 describe("the invitation email", () => {
   const mail = (o = offer(), studioName = "Glow & <Co>") => buildStudioInvitationEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName, ownerFirstName: "Test", statement: buildStatement(o, true), origin: "https://twin.example.test/" });
 
@@ -167,6 +200,14 @@ describe("what a studio is to Hone", () => {
     expect(studioClass(null).key).toBe("unreadable");
   });
 
+  it("an accepted price waits for its payment, and a paying studio shows $1 only while that price runs", () => {
+    const dollar = { plan: "solo" as const, arrangement: "one_dollar" as const, freeThrough: null, months: 1 as const };
+    expect(studioClass({ paidPlan: null, inForce: dollar, open: null }).label).toBe("Solo, waiting for payment");
+    const label = (days: number, months: 1 | null = 1) => studioClass({ paidPlan: "solo", inForce: { ...dollar, months, acceptedAt: new Date(Date.now() - days * 86_400_000).toISOString() }, open: null }).label;
+    expect([label(3), label(40), label(400, null)]).toEqual(["Solo, $1 per month", "Solo, paid", "Solo, $1 per month"]);
+    expect(studioClass({ paidPlan: "studio", inForce: { ...dollar, acceptedAt: new Date().toISOString() }, open: null }).label).toBe("Studio, paid");
+  });
+
   it("never calls a sent email delivered, and says why one was not sent", () => {
     const states: MessageState[] = ["pending", "sending", "sent", "delivered", "failed", "bounced", "uncertain"];
     expect(new Set(states.map((state) => messageLabel({ state, errorCode: null }).label)).size).toBe(7);
@@ -186,7 +227,8 @@ describe("what a studio is to Hone", () => {
 describe("reusing an offer", () => {
   it("copies plan, team and arrangement, and marks a team that differs from the plan", () => {
     expect(offerFields({ plan: "solo", practitioners: 1, receptionists: PLANS.solo.receptionistLimit, arrangement: "complimentary", freeThrough: null }))
-      .toEqual({ plan: "solo", customSeats: PLANS.solo.practitionerLimit !== 1, practitioners: "1", receptionists: String(PLANS.solo.receptionistLimit), arrangement: "complimentary", freeThrough: "" });
+      .toEqual({ plan: "solo", customSeats: PLANS.solo.practitionerLimit !== 1, practitioners: "1", receptionists: String(PLANS.solo.receptionistLimit), arrangement: "complimentary", freeThrough: "", duration: "" });
+    expect(offerFields({ plan: "studio", practitioners: 3, receptionists: 1, arrangement: "one_dollar", freeThrough: null, months: null })).toMatchObject({ customSeats: false, duration: "ongoing" });
     expect(offerFields({ plan: "solo", practitioners: 9, receptionists: 0, arrangement: "free_until", freeThrough: "2027-01-31" })).toMatchObject({ customSeats: true, freeThrough: "2027-01-31" });
   });
   it("turns a number of days into the last free day, in the studio's own timezone", () => {

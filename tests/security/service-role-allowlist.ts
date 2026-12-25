@@ -50,6 +50,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "claim_hone_subscription_change",
   },
   {
+    path: "app/(app)/settings/subscription/offer-actions.ts",
+    purpose: "Accept Hone's new offer for the signed-in owner's own studio.",
+    why: "accept_current_offer is service-only. The action takes the user from the session, checks that they own the selected studio and that the offer is the one on screen, and the command checks owner, studio and version again.",
+    scopeGuard: "studio.id !== studioId",
+  },
+  {
     path: "app/(app)/settings/subscription/actions.ts",
     purpose: "Reserve a replacement subscription for a canceled studio.",
     why: "The server verifies the selected studio and active owner. The service-only claim checks the original billing owner again and rotates an expired intent only after checking its session at Stripe.",

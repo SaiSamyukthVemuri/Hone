@@ -20,6 +20,8 @@ import { RECORDS_KEPT } from "@/lib/subscriptions/lock-message";
 import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
 import { PaymentRecoveryPanel } from "./payment-recovery";
 import { ownerCanChoosePlan, readFreeAccessNotice, readOwnerAgreement } from "@/lib/commercial/owner-agreement";
+import { readNewOffer } from "@/lib/commercial/new-offer";
+import { NewOffer } from "./new-offer";
 import { StudioPlanChoice } from "./studio-plan-choice";
 
 export const maxDuration = 45;
@@ -65,11 +67,13 @@ export default async function SubscriptionPage({ searchParams }: {
   if (!runtime && practitioner.role !== "owner") notFound();
   if (practitioner.role !== "owner") return <OwnerOnlyNotice>Only studio owners can manage billing.</OwnerOnlyNotice>;
   const { billing, error } = runtime ? await readOwnerBilling(studio.id) : { billing: null, error: false };
+  const waiting = await readNewOffer(studio.id).catch(() => null);
+  const newOffer = waiting?.offer ? <NewOffer key={waiting.offer.agreementId} studioId={studio.id} offer={waiting.offer} running={waiting.running} /> : null;
   if (!error && !billing) {
     const open = await ownerCanChoosePlan();
-    if (!open && !(await readFreeAccessNotice(studio.id))) notFound();
+    if (!open && !newOffer && !(await readFreeAccessNotice(studio.id))) notFound();
     const country = open ? await getStudioPaymentJurisdiction(studio.id) : null;
-    return <StudioPlanChoice studio={studio} open={open} askCountry={country?.ok === false && country.reason === "missing"} query={await searchParams} />;
+    return <div className="grid gap-8">{newOffer}<StudioPlanChoice studio={studio} open={open} askCountry={country?.ok === false && country.reason === "missing"} query={await searchParams} agreed={waiting?.agreed ?? null} /></div>;
   }
   const heading = <SettingsViewHeading title="Subscription">Your Hone subscription for {studio.name}.</SettingsViewHeading>;
   if (error || !billing || !states[billing.status] || !PLANS[billing.plan]) {
@@ -100,6 +104,9 @@ export default async function SubscriptionPage({ searchParams }: {
   const pay = payOutstandingInvoice.bind(null, studio.id);
   return <section className="mx-auto w-full max-w-4xl">
     <div>{heading}</div>
+    {newOffer && <div className="my-4">{newOffer}</div>}
+    {query.notice === "offer" && <p role="status" className="my-4 text-sm">You accepted the new offer. The new price applies from your next renewal.</p>}
+    {query.notice === "offer-waiting" && <p role="status" className="my-4 text-sm">You accepted the new offer. Hone is still setting the new price at Stripe and checks it before your next renewal.</p>}
     {query.error && !(unsaved && query.to === billing.plan) && <p role="alert" className="my-4 text-sm text-danger-fg">{query.error === "invoice"
       ? "We couldn’t open that invoice for payment. Check your invoice history or try again."
       : query.error === "restart" ? "We couldn’t open a restart checkout. Sign in as the subscribing owner and try again."
@@ -124,6 +131,7 @@ export default async function SubscriptionPage({ searchParams }: {
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2"><h3 className="text-xl font-semibold tracking-tight">{terminal ? "Former " : ""}{plan.label} plan</h3><StatusPill tone={state.tone}>{state.label}</StatusPill></div>
             <p className="text-sm font-medium">{terminal && "Previous rate: "}{planPriceLabel(plan.key)}</p>
+            {!terminal && waiting?.agreed?.plan === plan.key && <p className={secondary}>Your agreement: {waiting.agreed.headline}</p>}
             {endsOn ? null : !terminal && profile?.ends ? <p className={secondary}>Scheduled to end {formatDate(profile.ends)}.</p>
               : billing.status === "active" && profile?.renews ? <p className={secondary}>Renews {formatDate(profile.renews)}.</p> : null}
           </div>

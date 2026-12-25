@@ -5,6 +5,8 @@ import { parseNewStudioInput } from "@/lib/studios/new-studio";
 import { isRegionOf } from "./regions";
 
 export const ARRANGEMENTS = {
+  standard: { label: "Standard price", hint: "The price of the plan. The owner pays by card before the studio opens." },
+  one_dollar: { label: "$1 per month", hint: "Choose how long this price lasts." },
   complimentary: { label: "Complimentary, no end date", hint: "Full access to the plan. Nothing to pay and no card." },
   free_until: { label: "Free until a date", hint: "Full access through a last free day. Nothing is charged after it by itself." },
   grandfathered: { label: "Grandfathered", hint: "Keeps the free access of an earlier arrangement with Hone." },
@@ -12,9 +14,13 @@ export const ARRANGEMENTS = {
 } as const;
 export type Arrangement = keyof typeof ARRANGEMENTS;
 export const ARRANGEMENT_KEYS = Object.keys(ARRANGEMENTS) as Arrangement[];
-export const LATER_ARRANGEMENTS = "standard paid subscription, free trial, discount, introductory payment, founding price and scheduled paid start";
+export const isPaid = (arrangement: string): arrangement is "standard" | "one_dollar" => arrangement === "standard" || arrangement === "one_dollar";
+export const DURATIONS = { "1": { label: "1 month", months: 1 }, "3": { label: "3 months", months: 3 }, ongoing: { label: "Ongoing", months: null } } as const;
+export type Duration = keyof typeof DURATIONS;
+export const isDuration = (value: string): value is Duration => Object.hasOwn(DURATIONS, value);
 
 export const CHECKOUT_OPEN = "This person is paying for a Hone plan right now, or just did. Wait 35 minutes and try again, so that payment cannot go to this studio.";
+export const CANNOT_PAY = "This owner cannot pay by card yet, because the checkout is not open to them. Choose free access, or open the checkout first.";
 export const GRACE_DAYS = 7;
 export const INVITATION_DAYS = 14;
 
@@ -24,6 +30,7 @@ export type Offer = {
   receptionists: number;
   arrangement: Arrangement;
   freeThrough: string | null;
+  months?: 1 | 3 | null;
 };
 
 export type StudioForm = {
@@ -47,14 +54,16 @@ export type StudioForm = {
   receptionists: string;
   arrangement: string;
   freeThrough: string;
+  duration: string;
 };
 export type StudioField = keyof StudioForm;
 
-export function offerFields(offer: Offer): Pick<StudioForm, "plan" | "customSeats" | "practitioners" | "receptionists" | "arrangement" | "freeThrough"> {
+export function offerFields(offer: Offer): Pick<StudioForm, "plan" | "customSeats" | "practitioners" | "receptionists" | "arrangement" | "freeThrough" | "duration"> {
   const seats = PLANS[offer.plan];
   return {
     plan: offer.plan, customSeats: offer.practitioners !== seats.practitionerLimit || offer.receptionists !== seats.receptionistLimit,
     practitioners: String(offer.practitioners), receptionists: String(offer.receptionists), arrangement: offer.arrangement, freeThrough: offer.freeThrough ?? "",
+    duration: offer.arrangement === "one_dollar" ? (offer.months ? String(offer.months) : "ongoing") : "",
   };
 }
 
@@ -68,7 +77,7 @@ export type FieldErrors = Partial<Record<StudioField, string>>;
 export const EMPTY_FORM: StudioForm = {
   name: "", slug: "", ownerFirstName: "", ownerLastName: "", ownerEmail: "", ownerPhone: "", country: "", region: "", address: "",
   timezone: "", expectedGoLive: "", acquisitionSource: "", internalNotes: "", guidedSetup: true, plan: "", customSeats: false,
-  practitioners: "", receptionists: "", arrangement: "", freeThrough: "",
+  practitioners: "", receptionists: "", arrangement: "", freeThrough: "", duration: "",
 };
 
 export const STEPS = [
@@ -78,7 +87,7 @@ export const STEPS = [
   { key: "activation", label: "Payment" },
   { key: "review", label: "Review" },
 ] as const;
-const STEP_OF: Partial<Record<StudioField, number>> = { plan: 1, customSeats: 1, practitioners: 1, receptionists: 1, arrangement: 2, freeThrough: 2 };
+const STEP_OF: Partial<Record<StudioField, number>> = { plan: 1, customSeats: 1, practitioners: 1, receptionists: 1, arrangement: 2, freeThrough: 2, duration: 2 };
 export const stepOf = (field: StudioField): number => STEP_OF[field] ?? 0;
 
 const LIMITS: Partial<Record<StudioField, number>> = {
@@ -127,6 +136,34 @@ export type StudioDetails = {
   internal_notes: string | null;
   guided_setup: boolean;
 };
+// Constraint: also used for a studio that exists, where only the offer is asked for.
+export function parseOffer(raw: StudioForm, timezone: string, now: Date): { ok: true; offer: Offer } | { ok: false; errors: FieldErrors } {
+  const errors: FieldErrors = {};
+  const form = readForm(raw);
+  const plan = parsePlanKey(form.plan);
+  const seats = planSeats(form);
+  if (!plan) errors.plan = "Choose a plan.";
+  else if (!seats) {
+    if (!/^([1-9]|[1-4]\d|50)$/.test(form.practitioners)) errors.practitioners = "Enter 1 to 50.";
+    if (!/^(\d|[1-4]\d|50)$/.test(form.receptionists)) errors.receptionists = "Enter 0 to 50.";
+  }
+
+  const arrangement = ARRANGEMENT_KEYS.find((key) => key === form.arrangement);
+  if (!arrangement) errors.arrangement = "Choose an arrangement.";
+  if (arrangement === "free_until") {
+    if (!isCalendarDate(form.freeThrough)) errors.freeThrough = "Enter the last free day.";
+    else if (timezone && form.freeThrough < localDateString(now, timezone)) errors.freeThrough = "The last free day cannot be in the past.";
+    else if (form.freeThrough > addDays(now.toISOString().slice(0, 10), 5 * 366)) errors.freeThrough = "Use a date within five years, or choose complimentary.";
+  }
+
+  const duration = arrangement === "one_dollar" && isDuration(form.duration) ? DURATIONS[form.duration].months : null;
+  if (arrangement === "one_dollar" && !isDuration(form.duration)) errors.duration = "Choose how long the $1 price lasts.";
+  if (arrangement && isPaid(arrangement) && form.customSeats) errors.arrangement = "A plan with a price has its own team size. Turn off a different team size in Plan, or choose free access.";
+
+  if (Object.keys(errors).length > 0 || !plan || !seats || !arrangement) return { ok: false, errors };
+  return { ok: true, offer: { plan, ...seats, arrangement, freeThrough: arrangement === "free_until" ? form.freeThrough : null, months: duration } };
+}
+
 export type ParsedStudio = { details: StudioDetails; offer: Offer };
 
 export function parseStudioForm(raw: StudioForm, now: Date): { ok: true; value: ParsedStudio } | { ok: false; errors: FieldErrors } {
@@ -144,7 +181,7 @@ export function parseStudioForm(raw: StudioForm, now: Date): { ok: true; value: 
   const valid = { name: "Example", slug: "example", ownerDisplayName: "Example", ownerEmail: "a@example.test", timezone: "UTC" };
   const check = (field: "name" | "slug" | "ownerEmail" | "timezone") => {
     const result = parseNewStudioInput({ ...valid, [field]: form[field] });
-    if (!result.ok) errors[field] ??= result.error.replace("Booking slug", "Booking address");
+    if (!result.ok) errors[field] ??= result.error.replace("Booking slug", "Booking link");
     return result.ok ? result.value[field] : "";
   };
   const name = check("name"), slug = check("slug"), ownerEmail = check("ownerEmail"), timezone = check("timezone");
@@ -155,23 +192,10 @@ export function parseStudioForm(raw: StudioForm, now: Date): { ok: true; value: 
   else if (!isRegionOf(country, form.region)) errors.region = country === "CA" ? "Choose the province or territory." : "Choose the state.";
   if (form.expectedGoLive && !isCalendarDate(form.expectedGoLive)) errors.expectedGoLive = "Enter a date, or leave it empty.";
 
-  const plan = parsePlanKey(form.plan);
-  const seats = planSeats(form);
-  if (!plan) errors.plan = "Choose a plan.";
-  else if (!seats) {
-    if (!/^([1-9]|[1-4]\d|50)$/.test(form.practitioners)) errors.practitioners = "Enter 1 to 50.";
-    if (!/^(\d|[1-4]\d|50)$/.test(form.receptionists)) errors.receptionists = "Enter 0 to 50.";
-  }
+  const own = parseOffer(form, timezone, now);
+  if (!own.ok) Object.assign(errors, own.errors);
 
-  const arrangement = ARRANGEMENT_KEYS.find((key) => key === form.arrangement);
-  if (!arrangement) errors.arrangement = "Choose an arrangement.";
-  if (arrangement === "free_until") {
-    if (!isCalendarDate(form.freeThrough)) errors.freeThrough = "Enter the last free day.";
-    else if (timezone && form.freeThrough < localDateString(now, timezone)) errors.freeThrough = "The last free day cannot be in the past.";
-    else if (form.freeThrough > addDays(now.toISOString().slice(0, 10), 5 * 366)) errors.freeThrough = "Use a date within five years, or choose complimentary.";
-  }
-
-  if (Object.keys(errors).length > 0 || !country || !plan || !seats || !arrangement) return { ok: false, errors };
+  if (Object.keys(errors).length > 0 || !country || !own.ok) return { ok: false, errors };
   return {
     ok: true,
     value: {
@@ -181,7 +205,7 @@ export function parseStudioForm(raw: StudioForm, now: Date): { ok: true; value: 
         expected_go_live: form.expectedGoLive || null, acquisition_source: form.acquisitionSource || null,
         internal_notes: form.internalNotes || null, guided_setup: form.guidedSetup,
       },
-      offer: { plan, ...seats, arrangement, freeThrough: arrangement === "free_until" ? form.freeThrough : null },
+      offer: own.offer,
     },
   };
 }
