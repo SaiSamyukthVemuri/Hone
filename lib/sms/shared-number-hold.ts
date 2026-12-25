@@ -11,6 +11,7 @@ import {
   type SmsConsentText,
 } from "./appointment-sms-copy";
 import { currentSmsSender } from "./consent-ledger";
+import { sharedNumberHoldDay, sharedNumberHoldOn } from "./shared-number-day";
 import { normalizePhoneForSms } from "./phone";
 import { readStoredSenderAccount } from "./sender-account-read";
 import { readSharedTexting, type SharedTexting } from "./shared-texting";
@@ -18,47 +19,20 @@ import { rpcAcrossStackSignatures } from "./stack-objects";
 import { resolveStudioSmsName } from "./studio-display-name";
 import { sharedSenderPermission } from "./studio-allowlist";
 
-export const SHARED_NUMBER_HOLD_ENV = "HONE_SMS_SHARED_NUMBER_HOLD_UNTIL";
-
 type Env = Record<string, string | undefined>;
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-
-// Constraint: temporary. Once the day has passed, delete this file and its calls.
-export function sharedNumberHoldDay(env: Env = process.env): string | null {
-  const raw = env[SHARED_NUMBER_HOLD_ENV]?.trim() ?? "";
-  if (!DAY.test(raw)) return null;
-  const at = new Date(`${raw}T00:00:00Z`);
-  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === raw ? raw : null;
+// Security: if the shared number is unknown, a STOP names none, so it blocks all and no START lifts it.
+export function stopSender(sender: string | null, env: Env = process.env, now: Date = new Date()): string | null {
+  return sharedNumberHoldOn(env, now) && mayBeShared(sender, env) ? null : sender;
 }
 
-// Security: no day, or an unreadable one, keeps the hold on. The day starts at midnight Pacific.
-export function sharedNumberHoldOn(env: Env = process.env, now: Date = new Date()): boolean {
-  const day = sharedNumberHoldDay(env);
-  return day === null || now.getTime() < Date.parse(`${day}T08:00:00Z`);
+// Constraint: the shared number answers only a START that brought something back (owner, 25 Dec).
+export function sharedNumberStaysSilent(sender: string | null, env: Env = process.env, now: Date = new Date()): boolean {
+  return sharedNumberHoldOn(env, now) && (mayBeShared(sender, env) || normalizePhoneForSms(sender) === currentSmsSender(env));
 }
 
-export type StopRecord = { sender: string | null; idSuffix: "" | "shared" };
-
-// Security: a STOP to the shared number names no sender, so it blocks every number and START can't lift it.
-export function stopRecords(sender: string | null, env: Env = process.env, now: Date = new Date()): ReadonlyArray<StopRecord> {
-  if (!sharedNumberHoldOn(env, now)) return [{ sender, idSuffix: "" }];
-  if (isOrMayBeShared(sender, env)) return [{ sender: null, idSuffix: "" }];
-  // Constraint: the message's own id goes last, so any failure leaves it unrecorded and its rows held.
-  return [
-    { sender: currentSmsSender(env), idSuffix: "shared" },
-    { sender, idSuffix: "" },
-  ];
-}
-
-export function startHasNoEffectYet(sender: string | null, env: Env = process.env, now: Date = new Date()): boolean {
-  return sharedNumberHoldOn(env, now) && isOrMayBeShared(sender, env);
-}
-
-function isOrMayBeShared(sender: string | null, env: Env): boolean {
-  const shared = currentSmsSender(env);
-  const to = normalizePhoneForSms(sender);
-  return shared === null || to === null || to === shared;
+function mayBeShared(sender: string | null, env: Env): boolean {
+  return currentSmsSender(env) === null || normalizePhoneForSms(sender) === null;
 }
 
 export function heldConsentText(studioName: string): SmsConsentText {
@@ -142,23 +116,23 @@ export function sharedNumberStopException(env: Env = process.env): string {
   const day = sharedNumberHoldDay(env);
   if (day === null) {
     return (
-      "Hone's shared number is an exception for now. A STOP sent to it stops texts from every studio that uses Hone. START cannot " +
-      "undo it, and neither can agreeing to texts again: that person gets email instead, if the studio has an email address for them. A STOP sent to a studio's own number also stops texts from the shared number."
+      "Hone's shared number is an exception for now. A STOP sent to it stops texts from every studio that uses Hone, and a START sent to it turns them back on. " +
+      "A STOP from the time when START did not work there yet stays: START cannot undo it, and neither can agreeing to texts again: that person gets email instead, if the studio has an email address for them. " +
+      "A STOP sent to a studio's own number also stops texts from the shared number. A START to that studio's number undoes both."
     );
   }
   return (
     `Hone's shared number is an exception until ${dayInWords(day)}. A STOP sent to it before that day stops texts from every studio ` +
-    "that uses Hone. START cannot undo it, and neither can agreeing to texts again: that person gets email instead, if the studio has an email address for them. A STOP sent to a studio's own number before that day also stops texts from the shared number."
+    "that uses Hone, and a START sent to it turns them back on. A STOP from the time when START did not work there yet stays: START cannot undo it, and neither can agreeing to texts again: that person gets email instead, if the studio has an email address for them. A STOP sent to a studio's own number before that day also stops texts from the shared number."
   );
 }
 
 export function sharedNumberStartException(env: Env = process.env): string {
   const day = sharedNumberHoldDay(env);
-  if (day === null) return "For now, a START sent to it has no effect and Hone does not answer it.";
+  if (day === null) return "Hone answers a START sent to it only when that START undoes a STOP.";
   const from = dayInWords(day);
   return (
-    `Before ${from}, a START sent to it has no effect and Hone does not answer it. From ${from}, a STOP sent to it stops texts from that ` +
-    "number, for every studio that uses it, and a START to it turns that number's texts back on. A START never undoes a STOP that was " +
-    `sent to this number before ${from}.`
+    `Before ${from}, Hone answers a START sent to it only when that START undoes a STOP. From ${from}, a STOP sent to it stops texts from ` +
+    "that number, for every studio that uses it, and a START to it turns that number's texts back on."
   );
 }

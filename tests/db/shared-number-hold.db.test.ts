@@ -4,8 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import { randomNanpTestNumber } from "@/e2e/helpers/nanp-test-number";
 import { smsSendVerdict } from "@/lib/sms/consent-ledger";
-import { readSmsPermissionFacts, recordSmsConsent, recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
-import { startHasNoEffectYet } from "@/lib/sms/shared-number-hold";
+import { checkAppointmentSmsPermission, noteProviderOptOut, readSmsPermissionFacts, readStopEventState, recordSmsConsent, recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
 // @ts-expect-error -- a plain .mjs operator script with no type declarations
 import { runAttribution } from "../../scripts/sms-platform-number.mjs";
 import { adminQuery, adminTx, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
@@ -19,7 +18,11 @@ let studio: SeededStudio;
 beforeAll(async () => {
   studio = await seedStudio("shared-number-hold");
 });
-afterAll(closePool);
+afterAll(async () => {
+  // A STOP without a number left behind would refuse every later approval of a studio's own number on this stack.
+  await adminQuery("begin; set local session_replication_role = replica; delete from public.sms_keyword_events where source = 'legacy_row_opt_out' and occurred_at = '2026-06-01T15:00:00.123Z'; commit");
+  await closePool();
+});
 beforeEach(() => {
   // As in production, where no hash key is set. A hashed row left behind would also refuse every later suite's plain write.
   vi.stubEnv("SMS_PHONE_HASH_KEYS", "");
@@ -49,25 +52,92 @@ async function textsFrom(phone: string) {
     [name, smsSendVerdict(read.facts, { purpose: "appointment_reminders", sender: sender! }).ok]));
 }
 
-describe("before the set day", () => {
-  it("a STOP to the shared number stops every number, and no START lifts it, also after the day", async () => {
+const OLD = "2026-06-01T15:00:00.123Z";
+// The old application left only the stamp; 0410 wrote the STOP without a number beside it.
+async function oldStop(phone: string, backfilled: boolean) {
+  await adminQuery("update public.clients set sms_opted_out_at = $2, sms_opt_out_source = 'twilio_stop' where phone = $1", [phone, OLD]);
+  if (backfilled) await adminQuery("insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, occurred_at) values (null, $1, 'stop', 'legacy_row_opt_out', $2)", [phone, OLD]);
+}
+// As the inbound route does: the ledger first, then a stamp at the STOP's own time on every row without one.
+async function stop(phone: string, to = SHARED) {
+  const id = sid();
+  expect(await send(to, phone, "stop", id)).toBe("recorded");
+  const event = await readStopEventState(admin, id, phone);
+  if (!event.ok || !event.state) throw new Error("the STOP was not found");
+  await adminQuery("update public.clients set sms_opted_out_at = $2, sms_opt_out_source = 'twilio_stop' where phone = $1 and sms_opted_out_at is null", [phone, new Date(event.state.occurredAt).toISOString()]);
+}
+async function mayText(phone: string, studioId = studio.studioId, sender = SHARED) {
+  const [row] = (await adminQuery("select sms_opted_out_at from public.clients where phone = $1 and studio_id = $2", [phone, studioId])).rows;
+  const rowStopAt = row!.sms_opted_out_at ? new Date(row!.sms_opted_out_at as string).toISOString() : null;
+  const verdict = await checkAppointmentSmsPermission(admin, { studioId, phone, smsType: "reminder_24h", sender, rowStopAt, rowConsentAt: null });
+  return verdict.ok ? "yes" : verdict.reason;
+}
+const withoutConsent = (phone: string, studioId: string) =>
+  adminQuery("insert into public.clients (id, studio_id, name, phone) values ($1, $2, 'No consent', $3)", [randomUUID(), studioId, phone]);
+
+describe("on the shared number START lifts only a STOP recorded since this release (owner, 25 Dec 2026)", () => {
+  it("a new STOP stops every number, and START to the shared one brings them back", async () => {
     const phone = await agreedPhone();
     expect(await textsFrom(phone)).toEqual({ shared: true, own: true, other: true });
-    expect(await send(SHARED, phone, "stop")).toBe("recorded");
+    await stop(phone);
     expect(await textsFrom(phone)).toEqual({ shared: false, own: false, other: false });
-    vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", "2026-01-01");
-    expect(startHasNoEffectYet(SHARED)).toBe(false);
-    for (const to of [SHARED, OWN, OTHER]) expect(await send(to, phone, "start")).toBe("noop");
-    expect(await textsFrom(phone)).toEqual({ shared: false, own: false, other: false });
+    expect(await mayText(phone)).toBe("stopped");
+    expect(await send(OWN, phone, "start")).toBe("noop");
+    expect(await mayText(phone)).toBe("stopped");
+    expect(await send(SHARED, phone, "start")).toBe("restored");
+    expect(await textsFrom(phone)).toEqual({ shared: true, own: true, other: true });
+    expect(await mayText(phone)).toBe("yes");
   });
-  it("a STOP to a studio's own number also stops the shared one, and its START turns only that number back on", async () => {
+  it.each([["with its row from 0410", true], ["that came between the database step and the new application", false]])("an old STOP %s stays after START, also after a second STOP and START", async (_name, backfilled) => {
+    const phone = await agreedPhone();
+    await oldStop(phone, backfilled);
+    expect(await send(SHARED, phone, "start")).toBe("noop");
+    expect(await mayText(phone)).toBe("stopped");
+    await stop(phone);
+    expect(await send(SHARED, phone, "start")).toBe("restored");
+    expect(await mayText(phone)).toBe("stopped");
+    await adminQuery("delete from public.clients where phone = $1", [phone]);
+  });
+  it("STOP twice, then one START: texts are back", async () => {
+    const phone = await agreedPhone();
+    await stop(phone);
+    await stop(phone);
+    expect(await send(SHARED, phone, "start")).toBe("restored");
+    expect(await mayText(phone)).toBe("yes");
+  });
+  it("START without a STOP changes nothing, and no START gives anybody a consent", async () => {
+    const phone = randomNanpTestNumber("604");
+    await withoutConsent(phone, studio.studioId);
+    expect(await send(SHARED, phone, "start")).toBe("noop");
+    expect(await mayText(phone)).toBe("no_consent_for_purpose");
+    await stop(phone);
+    expect(await send(SHARED, phone, "start")).toBe("restored");
+    expect(await mayText(phone)).toBe("no_consent_for_purpose");
+  });
+  it("two studios on the number: one STOP stops both, START brings back only the one the client agreed to", async () => {
+    const other = await seedStudio("shared-number-second");
+    const phone = await agreedPhone();
+    await withoutConsent(phone, other.studioId);
+    await stop(phone);
+    expect([await mayText(phone), await mayText(phone, other.studioId)]).toEqual(["stopped", "stopped"]);
+    expect(await send(SHARED, phone, "start")).toBe("restored");
+    expect([await mayText(phone), await mayText(phone, other.studioId)]).toEqual(["yes", "no_consent_for_purpose"]);
+  });
+  it("a STOP to a studio's own number also stops the shared one, until START to that own number", async () => {
     const phone = await agreedPhone();
     const id = sid();
     expect(await send(OWN, phone, "stop", id)).toBe("recorded");
     expect(await textsFrom(phone)).toEqual({ shared: false, own: false, other: true });
     expect(await send(OWN, phone, "stop", id)).toBe("duplicate");
+    expect(await send(SHARED, phone, "start")).toBe("noop");
     expect(await send(OWN, phone, "start")).toBe("restored");
-    expect(await textsFrom(phone)).toEqual({ shared: false, own: true, other: true });
+    expect(await textsFrom(phone)).toEqual({ shared: true, own: true, other: true });
+  });
+  it("an opt-out only Twilio knows counts as old: no START lifts it", async () => {
+    const phone = await agreedPhone();
+    await noteProviderOptOut(admin, phone, { ok: false, providerErrorCode: 21610 }, SHARED);
+    expect(await send(SHARED, phone, "start")).toBe("noop");
+    expect(await mayText(phone)).toBe("stopped");
   });
 });
 

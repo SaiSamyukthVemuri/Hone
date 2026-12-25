@@ -173,8 +173,8 @@ The list is append-only.
 
 ### 2e. STOP and START are per number
 
-Until the day in `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` Hone's shared number is an exception: a STOP to it blocks every number for good, a START to
-it does nothing, and a STOP to a studio's own number blocks the shared number too (`docs/runbooks/sms-p0-activation.md` §2b).
+Until the day in `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` Hone's shared number is an exception: a STOP to it blocks every number until a START
+to it, and a STOP to a studio's own number blocks the shared number too, until a START to that own number (`docs/runbooks/sms-p0-activation.md` §2b).
 
 A STOP blocks texts to that phone from the number it was sent to, and a START to the same number lifts it (owner decision, 11 Dec 2026). A STOP
 to Hone's shared number does not block a studio's own number, and a STOP to one studio's number does not block another studio.

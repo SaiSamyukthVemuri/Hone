@@ -7,7 +7,6 @@ import {
   PolicyLayout,
 } from "@/app/_components/PolicyLayout";
 import { PUBLIC_SMS_STOP_MORE, PUBLIC_SMS_STOP_SUMMARY } from "@/lib/sms/appointment-sms-copy";
-import { sharedNumberStopException } from "@/lib/sms/shared-number-hold";
 import { PolicyVersionNote } from "@/app/_components/PolicyVersionNote";
 import { policyDates } from "@/lib/legal/policy-dates";
 
@@ -97,7 +96,13 @@ export default function TermsOfServicePage() {
         may apply. Reply HELP for help (or email support@hone.care).{" "}
         {PUBLIC_SMS_STOP_SUMMARY}
       </P>
-      <P>{sharedNumberStopException()}</P>
+      <P>
+        Hone&rsquo;s shared number works differently. The{" "}
+        <a className="underline" href="/sms-terms">
+          SMS Terms
+        </a>{" "}
+        say how.
+      </P>
       <P>
         {PUBLIC_SMS_STOP_MORE}{" "}
         Consent is not a condition of booking. Hone does not use these texts
