@@ -210,8 +210,14 @@
     font-synthesis-weight: none;
   }
   /* Rose is the clinical-caution treatment (DESIGN.md, law 11). Its emphasis is
-   * patient safety, so cautions keep their full bold weight. */
-  :where(.bg-rose-50, .bg-rose-100, .text-rose-700, .text-rose-800, .text-rose-900, .text-rose-950) {
+   * patient safety, so cautions keep their full bold weight. The other warning
+   * tones keep it too: pinned notes, overdue and failed labels, consent answers
+   * and the blue reminder from the last visit. */
+  :where(.bg-rose-50, .bg-rose-100, .bg-rose-600, .text-rose-700, .text-rose-800, .text-rose-900, .text-rose-950,
+      .bg-amber-50, .bg-amber-100, .bg-amber-200, .text-amber-700, .text-amber-800, .text-amber-900, .text-amber-950,
+      .bg-red-50, .bg-red-100, .text-red-600, .text-red-700, .text-red-800, .text-red-900,
+      .bg-warning-surface, .text-warning-fg, .bg-danger-surface, .text-danger-fg,
+      .text-emerald-900, .bg-blue-50, .text-blue-800) {
     font-synthesis-weight: auto;
   }
   :where(input[type="checkbox"], input[type="radio"]) {

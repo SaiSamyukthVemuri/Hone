@@ -240,7 +240,8 @@ where studio_id = '<STUDIO_ID>';
 
 ### 2.4 In-app configuration (no SQL; Laura or operator-with-Laura)
 
-1. **Settings -> Studio**: confirm name, timezone; add address/booking description if desired.
+1. **Settings -> Studio**: confirm name; add address/booking description if desired.
+   **Settings -> Booking -> Booking window**: confirm the timezone.
 2. **Settings -> Services**: create the collected services (name, duration, price; pre-care instructions optional).
    **At least one must be a consultation** (`modality = 'consultation'`, or a
    name containing "consultation") or the public page cannot take a new-client

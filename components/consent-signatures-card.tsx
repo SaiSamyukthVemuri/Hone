@@ -140,7 +140,7 @@ export function ConsentSignaturesCard({
                 className="flex items-center justify-between gap-[14px] border-b border-line py-[14px] first:pt-0 last:border-b-0 last:pb-0"
               >
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <p className="text-sm font-semibold text-fg">
+                  <p className="text-sm font-semibold text-fg [font-synthesis-weight:auto]">
                     {t.title}
                   </p>
                   {sig ? (

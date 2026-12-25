@@ -360,10 +360,16 @@ function StockFilters({ section, currentLabel, stock }: {
   currentLabel: string;
   stock?: string;
 }) {
-  const selected = stock === "current" || stock === "discarded" ? stock : "";
+  const choices = [
+    ["", "All"],
+    ["current", currentLabel],
+    ...(section === "sterile" ? [["used_up", "Used up"]] : []),
+    ["discarded", "Discarded"],
+  ];
+  const selected = choices.some(([value]) => value === stock) ? stock : "";
   return (
     <nav aria-label="Stock status" className="inline-flex w-fit flex-wrap gap-0.5 rounded-lg bg-surface-sunken p-0.5">
-      {([["", "All"], ["current", currentLabel], ["discarded", "Discarded"]] as const).map(([value, label]) => (
+      {choices.map(([value, label]) => (
         <PendingLink
           key={value}
           href={`/records?section=${section}${value ? `&stock=${value}` : ""}`}
@@ -384,6 +390,7 @@ function StockFilters({ section, currentLabel, stock }: {
 
 function stockMatches(discarded: boolean, stock?: string, usedUp = false) {
   if (stock === "current") return !discarded && !usedUp;
+  if (stock === "used_up") return !discarded && usedUp;
   if (stock === "discarded") return discarded;
   return true;
 }
@@ -446,7 +453,7 @@ async function SterileItemsSection({
         getLotTraceability(studioId, lotSearch),
       )
     : null;
-  const stockQuery = stock === "current" || stock === "discarded" ? `&stock=${stock}` : "";
+  const stockQuery = stock === "current" || stock === "used_up" || stock === "discarded" ? `&stock=${stock}` : "";
   if (trace?.ok && trace.value) {
     domain.end();
     return (
@@ -516,7 +523,7 @@ async function SterileItemsSection({
           <StockFilters section="sterile" currentLabel="In stock" stock={stock} />
         </div>
         {records.length >= 200 && <p className="text-xs text-fg-muted">Showing matches in the latest 200 purchases.</p>}
-        {stock !== "discarded" && (expirySummary.expired > 0 || expirySummary.expiring > 0) && (
+        {stock !== "discarded" && stock !== "used_up" && (expirySummary.expired > 0 || expirySummary.expiring > 0) && (
           <p role="status" className={`rounded-lg px-4 py-3 text-sm font-medium ${expirySummary.expired ? "bg-danger-surface text-danger-fg" : "bg-warning-surface text-warning-fg"}`}>
             {expirySummary.expired > 0 && `${expirySummary.expired} expired`}
             {expirySummary.expired > 0 && expirySummary.expiring > 0 && " · "}
@@ -643,7 +650,7 @@ async function DisinfectantsSection({
     focusRecordId,
     records.map((r) => r.id),
   );
-  const activeFilter = focusId ? undefined : stock;
+  const activeFilter = focusId || stock === "used_up" ? undefined : stock;
   const visible = records.filter((r) => stockMatches(Boolean(r.date_discarded), activeFilter));
   const nextDue = records.filter((r) => isDisinfectantAlert(disinfectantDueStatus(r, today)))
     .sort((a, b) => a.discard_due_date!.localeCompare(b.discard_due_date!))[0];
