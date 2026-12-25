@@ -280,7 +280,7 @@ export function LeadAlertsCard({
           {retryNotice.text}
         </p>
       )}
-      <p className="mt-2 text-xs opacity-80">
+      <p className="mt-2 text-xs">
         Accepted means the email provider accepted the message. It does not
         confirm that it reached the inbox.
       </p>
@@ -295,7 +295,7 @@ export function LeadAlertsCard({
               return (
                 <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="font-medium">{who ? `${kind}: ${who}` : kind}</span>
-                  <span className="text-xs opacity-80">
+                  <span className="text-xs">
                     saved <FormattedDateTime iso={a.created_at} />
                   </span>
                   <span className="text-xs">
@@ -334,7 +334,7 @@ export function LeadAlertsCard({
 function FailedPager({ page, shown, total }: { page: number; shown: number; total: number }) {
   if (shown === 0 && page > 1) {
     return (
-      <p className="mt-1 flex flex-wrap gap-3 text-xs opacity-80">
+      <p className="mt-1 flex flex-wrap gap-3 text-xs">
         <span>No failed alerts on this page.</span>
         <a className="underline" href="/admin/leads?leadAlertsFailedPage=1#lead-alerts">
           Back to the newest
@@ -346,7 +346,7 @@ function FailedPager({ page, shown, total }: { page: number; shown: number; tota
   const last = (page - 1) * FAILED_PAGE_SIZE + shown;
   const hasOlder = last < total;
   return (
-    <p className="mt-1 flex flex-wrap gap-3 text-xs opacity-80">
+    <p className="mt-1 flex flex-wrap gap-3 text-xs">
       <span>
         Showing {first}–{last} of {total}, most recent first.
       </span>
