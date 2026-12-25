@@ -185,18 +185,19 @@ for (const viewport of VIEWPORTS) {
       const taxed = ["Original visit total", "$88.00 CAD", "Visit subtotal", "$80.00 CAD", "Visit tax", "$8.00 CAD", "HST (10%)"];
       const cardReceipt = await receiptText(portal, list, "Card, $88.00 CAD");
       expectFigures(cardReceipt.text, "card", [client.name, ...taxed]);
+      const whole = ["Subtotal", "$80.00 CAD", "HST (10%)", "$8.00 CAD", "Total", "Amount paid", "$88.00 CAD"];
       const cash = await receiptText(portal, list, "Cash, $88.00 CAD");
-      expectFigures(cash.text, "cash", [client.name, "Cash", ...taxed]);
+      expectFigures(cash.text, "cash", [client.name, "Cash", ...whole], ["Visit total"]);
       const transfer = await receiptText(portal, list, "E-transfer, $88.00 CAD");
-      expectFigures(transfer.text, "e-transfer", [client.name, "E-transfer", ...taxed]);
+      expectFigures(transfer.text, "e-transfer", [client.name, "E-transfer", ...whole], ["Visit total"]);
       const waiver = await receiptText(portal, list, "Fee waived, $0.00 CAD");
       expectFigures(waiver.text, "waiver", [client.name, "$80.00 CAD"], ["HST"]);
 
       const earlier = await receiptText(portal, list, "Cash, $20.00 CAD");
-      expectFigures(earlier.text, "receipt issued before the reduction", ["$20.00 CAD", ...taxed], ["$77.00 CAD"]);
+      expectFigures(earlier.text, "receipt issued before the reduction", ["$20.00 CAD", "Visit total", "$88.00 CAD", "Visit subtotal", "$80.00 CAD", "HST (10%)", "$8.00 CAD"], ["$77.00 CAD"]);
       const later = await receiptText(portal, list, "Cash, $10.00 CAD");
       expectFigures(later.text, "payment on the reduced bill",
-        ["$10.00 CAD", "Original visit total", "$77.00 CAD", "Visit subtotal", "$70.00 CAD", "Visit tax", "$7.00 CAD"], ["$88.00 CAD", "HST (10%)"]);
+        ["$10.00 CAD", "Visit total", "$77.00 CAD", "Visit subtotal", "$70.00 CAD", "$7.00 CAD"], ["$88.00 CAD", "HST (10%)"]);
 
       const stranger = await portalPage(browser, otherClient.clientId, viewport);
       try {
