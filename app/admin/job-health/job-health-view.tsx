@@ -1,9 +1,8 @@
+import { actionClass, AdminHeader, SectionHead } from "@/components/admin/kit";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
 import { ErrorState, SuccessState } from "@/components/ui/feedback-state";
-import { PageHeader } from "@/components/ui/page-header";
-import { Panel } from "@/components/ui/panel";
 import { Sparkline } from "@/components/ui/sparkline";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { SuccessCheck } from "@/components/ui/success-check";
@@ -44,7 +43,7 @@ function WaitingFigure({ job }: { job: JobHealthRow }) {
 function JobRow({ job, checkedAt }: { job: JobHealthRow; checkedAt: string }) {
   const status = STATUS[job.state];
   return (
-    <li className="grid gap-x-6 gap-y-2 py-4 text-sm first:pt-1 last:pb-1 sm:grid-cols-[minmax(0,1fr)_15rem]" data-job={job.key} data-state={job.state}>
+    <li className="grid gap-x-6 gap-y-2 py-4 text-sm sm:grid-cols-[minmax(0,1fr)_15rem]" data-job={job.key} data-state={job.state}>
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h3 className="font-medium text-fg">{job.label}</h3>
@@ -73,11 +72,12 @@ function JobRow({ job, checkedAt }: { job: JobHealthRow; checkedAt: string }) {
 function JobList({ title, aside, jobs, checkedAt }: { title: string; aside: string; jobs: JobHealthRow[]; checkedAt: string }) {
   if (jobs.length === 0) return null;
   return (
-    <Panel title={title} aside={aside}>
-      <ul className="flex flex-col divide-y divide-line">
+    <section className="mt-8">
+      <SectionHead title={title} action={<span className="text-sm text-fg-muted">{aside}</span>} />
+      <ul className="flex flex-col divide-y divide-line border-b border-line">
         {jobs.map((job) => <JobRow key={job.key} job={job} checkedAt={checkedAt} />)}
       </ul>
-    </Panel>
+    </section>
   );
 }
 
@@ -91,30 +91,30 @@ export function JobHealthView({ report, unwatched }: { report: JobHealthReport; 
   const allWorking = rest.length === report.jobs.length && rest.every((job) => job.state === "ok" || job.state === "off");
   const someOff = rest.some((job) => job.state === "off");
   return (
-    <div className="flex flex-col gap-4">
-      <PageHeader
-        title="Job health"
-        description="The work Hone does on a schedule, and whether it is keeping up."
-        action={<PendingLink href="/admin/job-health" className={buttonClasses()} pendingLabel="Checking again">Check again</PendingLink>}
-      />
+    <div>
+      <AdminHeader title="Job health" facts={["The work Hone does on a schedule", "Whether it is keeping up"]}
+        actions={<PendingLink href="/admin/job-health" className={actionClass("light")} pendingLabel="Checking again">Check again</PendingLink>} />
+      <div className="mt-5">
       {report.records === "unreadable" ? (
         <ErrorState title="The job records could not be read." description="Nothing below is known to be working. Try again in a minute." />
       ) : report.records === "not_set_up" ? (
         <ErrorState title="Job records are not set up here." description="This copy of Hone has no Upstash settings, so it cannot tell when a job last ran." />
       ) : null}
       {allWorking ? <SuccessState title={someOff ? "Every job that is switched on is working." : "Every job is working."} description="They ran on time, and no work is piling up." mark={<SuccessCheck still />} /> : null}
+      </div>
       <JobList title="Needs attention" aside={plural(problems.length)} jobs={problems} checkedAt={report.checkedAt} />
       <JobList title="Not known" aside={plural(unknown.length)} jobs={unknown} checkedAt={report.checkedAt} />
       <JobList title="Running now" aside={plural(running.length)} jobs={running} checkedAt={report.checkedAt} />
       <JobList title="No problem found" aside={plural(rest.length)} jobs={rest} checkedAt={report.checkedAt} />
       {unwatched.length > 0 ? (
-        <Panel title="Scheduled, but not checked here" aside={plural(unwatched.length)}>
-          <ul className="flex flex-col gap-1 text-sm">
+        <section className="mt-8">
+          <SectionHead title="Scheduled, but not checked here" action={<span className="text-sm text-fg-muted">{plural(unwatched.length)}</span>} />
+          <ul className="flex flex-col gap-1 py-4 text-sm">
             {unwatched.map((path) => <li key={path} className="break-all font-mono text-xs">{path}</li>)}
           </ul>
-        </Panel>
+        </section>
       ) : null}
-      <p className="max-w-[65ch] text-sm text-fg-muted" data-testid="job-health-alerts">
+      <p className="mt-6 max-w-[65ch] text-sm text-fg-muted" data-testid="job-health-alerts">
         {report.alertsOn
           ? "Alerts are on. Each problem found here gets one alert, and it closes by itself when the job works again. A daily job counts as missed after 26 hours."
           : "Alerts for these checks are off. The reminder and waitlist alerts Hone already had still work. A daily job counts as missed after 26 hours."}

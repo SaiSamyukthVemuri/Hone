@@ -42,7 +42,7 @@ const controls = <PageFilters period={period.key} from={period.from} to={period.
 const common = { book, sampleMissing: false, filters, view, params, controls, compare: null, loadSample: null };
 const PAGES: Record<string, () => ReactNode> = {
   "/admin": () => <OverviewView {...common} attention={attention} unreadAttention={[]} />,
-  "/admin/revenue": () => <RevenueView {...common} query={readTransactionQuery(params)} exempt={null} />,
+  "/admin/revenue": () => <RevenueView {...common} query={readTransactionQuery(params)} volume={{ payments: 412, cents: 9_600_000, studios: 24 }} exempt={null} />,
   "/admin/subscriptions": () => <SubscriptionsView {...common} query={readSubscriptionQuery(params)} held={null} />,
   "/admin/taxes": () => <TaxesView {...common} place={params.place ?? ""} registration="" reviews={sampleReviews(book, { invoiceReviews: [], registrations: [] })} collection={null} />,
   "/admin/ops-alerts": () => <OperationsView data={{ issues, names: new Map(book.studios.map((x) => [x.id, x.name])), owed: new Map(), unread: [], now: book.now, sample, alertTotal: 12 }} query={{ show: params.show === "resolved" ? "resolved" : "open", issue: params.issue ?? "", studio: params.studio ?? "", records: params.records === "all", page: 1, done: "" }} technical={[]} receipts={new Map()} past={null} readLimit={1000} checks={null} />,

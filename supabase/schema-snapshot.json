@@ -2,8 +2,8 @@
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
     "count": 405,
-    "last": "0635_admin_support_and_texting_lists.sql",
-    "sha256": "b700a59b9f0d23d75ec43dfbce2e708d43bbc7fabcb9391aa16d126591ecde4e"
+    "last": "0635_admin_lists.sql",
+    "sha256": "ae4c13e929f6713f927f09119684207063d898981039744df3a6f1eca9beb092"
   },
   "public": {
     "tables": [
@@ -631,6 +631,7 @@
       "hone_stamp_signup_consent",
       "hone_stuck_email_counts",
       "hone_studio_agreements_guard",
+      "hone_studio_card_volume",
       "hone_studio_impact",
       "hone_studio_messages_guard",
       "hone_studio_name_is_reserved",

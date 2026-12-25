@@ -31,6 +31,7 @@ describe("who can meet the platform fee", () => {
       "components/practice-finance/stripe-fees-card.tsx",
       "lib/admin/audit-list.ts",
       "lib/admin/business/book-reads.ts",
+      "lib/admin/business/card-volume.ts",
       "lib/admin/business/definitions.ts",
       "lib/admin/business/sample.ts",
       "lib/admin/business/transactions.ts",

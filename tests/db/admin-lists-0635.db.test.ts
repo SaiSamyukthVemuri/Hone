@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, asRole, closePool, seedStudio, userQuery } from "./helpers/harness";
+import { cleanupPaymentScenario, seedEligibleQuickCheckoutScenario } from "./helpers/payment-seed";
 import { OPERATOR } from "./helpers/studio-offers";
 
 afterAll(closePool);
@@ -48,10 +49,26 @@ describe("0635", () => {
     expect(senders.filter((row: Row) => row.studio_id === s.studioId)).toEqual([{ studio_id: s.studioId, status: "active", country: "CA", phone_number: phone }]);
     expect(Array.isArray(requests)).toBe(true);
   });
+  it("adds up card payments that went through, test and live apart, and only in the period", async () => {
+    const volume = async (live: boolean, from: string, to: string) => adminTx(async (q) => {
+      await q("set local role service_role");
+      const { rows } = await q(`select * from public.hone_studio_card_volume($1, now() ${from}, now() ${to})`, [live]);
+      return rows.reduce((sum: { payments: number; cents: number }, row) => ({ payments: sum.payments + Number(row.payments), cents: sum.cents + Number(row.cents) }), { payments: 0, cents: 0 });
+    });
+    const [test, live, old] = [await volume(false, "- interval '1 day'", "+ interval '1 day'"), await volume(true, "- interval '1 day'", "+ interval '1 day'"), await volume(false, "- interval '9 days'", "- interval '1 day'")];
+    const paid = await seedEligibleQuickCheckoutScenario({ attempt: "succeeded" });
+    const open = await seedEligibleQuickCheckoutScenario({ attempt: "ready" });
+    const cents = Number((await adminQuery("select amount_cents from public.payment_charge_attempts where studio_id=$1", [paid.studioId])).rows[0].amount_cents);
+    expect(await volume(false, "- interval '1 day'", "+ interval '1 day'")).toEqual({ payments: test.payments + 1, cents: test.cents + cents });
+    expect(await volume(true, "- interval '1 day'", "+ interval '1 day'")).toEqual(live);
+    expect(await volume(false, "- interval '9 days'", "- interval '1 day'")).toEqual(old);
+    for (const { studioId } of [paid, open]) await cleanupPaymentScenario(studioId);
+  });
   it("answers nobody but the server", async () => {
     for (const role of ["anon", "authenticated"] as const) {
       await expect(asRole(role, (q) => q("select public.hone_support_overview('open',1)"))).rejects.toMatchObject({ code: "42501" });
       await expect(asRole(role, (q) => q("select public.hone_texting_records()"))).rejects.toMatchObject({ code: "42501" });
+      await expect(asRole(role, (q) => q("select * from public.hone_studio_card_volume(true, now(), now())"))).rejects.toMatchObject({ code: "42501" });
     }
   });
 });

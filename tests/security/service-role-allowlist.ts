@@ -745,6 +745,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
+    path: "lib/admin/business/card-volume.ts",
+    purpose: "Operator-only total of card payments that studios took through Hone in a period, per currency.",
+    why: "Cross-studio by design. The platform admin check runs before the service client exists. Only totals leave the database: no studio, client, visit or payment is named, and nothing is written.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
     path: "lib/admin/support-reads.ts",
     purpose: "Operator-only list of support access over all studios.",
     why: "Cross-studio by design. The platform admin check runs before the service client exists. The support tables have no grant, so a service-role-only read command answers. It opens no part of a studio and writes nothing.",

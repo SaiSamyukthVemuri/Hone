@@ -1346,7 +1346,8 @@ export const RPC_NAMES: readonly string[] = [
   "hone_admin_studio_facts",
   // 0606: support access. The owner answers and stops as the signed-in user; the operator reads through the server only.
   "hone_support_history",
-  // 0635: the two lists for Admin, service-role only.
+  // 0635: what Admin reads, service-role only.
+  "hone_studio_card_volume",
   "hone_support_overview",
   "hone_texting_records",
   "open_support_part",
@@ -1752,6 +1753,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   hone_admin_studio_facts: "--sD",
   hone_support_history: "--sD",
   hone_support_overview: "--sD",
+  hone_studio_card_volume: "--sD",
   hone_texting_records: "--sD",
   open_support_part: "--sD",
   my_support_notice: "-u-D",

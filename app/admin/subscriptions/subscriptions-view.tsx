@@ -56,7 +56,7 @@ export function SubscriptionsView({ book, sampleMissing, filters, query, control
         { label: period.from.slice(0, 7) === period.to.slice(0, 7) ? "Cancelled in " + shortMonth(period.to) : "Cancelled", value: count(move.lost.length), note: move.churn === null ? "No studio paid at the start" : percentText(move.churn) + " paid studio churn" },
       ]} />
       <div className="mt-[1.375rem] grid gap-4 lg:grid-cols-[minmax(0,660fr)_minmax(0,397fr)]">
-        <Card title="Paying studios by rate" className="pb-[2.1875rem]">
+        <Card title="Paying studios by rate" className="pb-3.5">
           {recurring.rates.length === 0 ? <p className="py-4 text-[0.9375rem] text-fg-muted">{unknown ? "Unknown." : `No paying studios in ${currency}.`}</p> : (
             <>
               <div className="pt-4"><ShareBar label={recurring.rates.map((r) => `${RATE[r.plan].name}: ${r.count}`).join(", ")} parts={recurring.rates.map((r, i) => ({ key: r.key, value: r.count, color: colorOf(r, i) }))} /></div>
@@ -70,6 +70,7 @@ export function SubscriptionsView({ book, sampleMissing, filters, query, control
               </ul>
             </>
           )}
+          {recurring.figure.state === "value" && recurring.rates.length > 0 ? <p className="pt-2 text-[0.8125rem] text-fg-muted">At these rates that is {moneyText(recurring.figure.amount * 12)} a year, before tax. Twelve times one month, not money collected.</p> : null}
           {others > 0 ? <p className="pt-4 text-[0.8125rem] text-warning-fg">{countText(others, "paying studio")} in another currency or without a known price.</p> : null}
         </Card>
         <Card title="Paying studios">

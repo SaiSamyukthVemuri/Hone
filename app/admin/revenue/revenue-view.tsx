@@ -6,7 +6,8 @@ import { SourceBreakdown, type SourceBar } from "@/components/admin/charts";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { addDays } from "@/lib/booking/tz";
 import { amountOf, changeOf, costsOf, recurringOf, revenueOf, signedNet, signedTax, standingAt, type Book, type Figure } from "@/lib/admin/business/definitions";
-import { figureText, moneyText } from "@/lib/admin/business/format";
+import type { CardVolume } from "@/lib/admin/business/card-volume";
+import { countText, figureText, moneyText } from "@/lib/admin/business/format";
 import { bucketsOf, dayOf, daysIn, endOfDay, filterQuery, longRange, shortDay, shortRange, startOfDay, VIEWS, type Filters, type View } from "@/lib/admin/business/period";
 import { findTransactions, kindName, PAGE_ROWS, revenueByStudio, SOURCES, WAYS, type Transaction, type TransactionQuery } from "@/lib/admin/business/transactions";
 import { stripePage } from "@/lib/admin/stripe-page";
@@ -36,10 +37,10 @@ function barsOf(book: Book, { period, currency }: Filters, view: View): SourceBa
 
 export type RevenueProps = {
   book: Book; sampleMissing: boolean; filters: Filters; view: View; query: TransactionQuery;
-  controls: ReactNode; compare: ReactNode; loadSample: ReactNode; exempt: ReactNode;
+  controls: ReactNode; compare: ReactNode; loadSample: ReactNode; exempt: ReactNode; volume: CardVolume | null;
 };
 
-export function RevenueView({ book, sampleMissing, filters, view, query, controls, compare, loadSample, exempt }: RevenueProps) {
+export function RevenueView({ book, sampleMissing, filters, view, query, controls, compare, loadSample, exempt, volume }: RevenueProps) {
   const { period, currency } = filters;
   const revenue = revenueOf(book, period, currency);
   const net = amountOf(revenue.total.net) ?? 0;
@@ -98,10 +99,17 @@ export function RevenueView({ book, sampleMissing, filters, view, query, control
       </dl>
       <Transactions list={list} all={everything.length} query={query} filters={filters} view={shownView} href={href} book={book} failed={failed} />
       {!failed && everything.length > 0 ? <ByStudio rows={revenueByStudio(everything)} href={href} /> : null}
+      <section className="mt-8" aria-label="Card payments of studios">
+        <SectionHead title="Card payments of studios" />
+        <p className="max-w-[65ch] pt-3 text-sm text-fg-muted">What clients paid studios by card through Hone in this period, before refunds. This money belongs to the studios. It is not Hone revenue and is in no figure above.</p>
+        {volume === null ? <p className="py-4 text-[0.9375rem] font-bold text-danger-fg">Unknown. It could not be read.</p> : (
+          <p className="py-3 text-[0.9375rem]"><span className="block text-xl font-bold leading-8">{moneyText(volume.cents)}</span><span className="text-[0.8125rem] text-fg-muted">{countText(volume.payments, "card payment")} at {countText(volume.studios, "studio")}</span></p>
+        )}
+      </section>
       {exempt}
       <Meaning terms={[
         ["Subscriptions", "What studios paid for their plan, from Stripe's paid invoices, without the tax in it."],
-        ["Platform fees", "The fee Hone really took from card payments of clients, from Hone's payment records. The payment itself belongs to the studio and is not shown here."],
+        ["Platform fees", "The fee Hone really took from card payments of clients, from Hone's payment records. The payment itself belongs to the studio and is never counted as revenue."],
         ["Refunds and reversals", "Subscription refunds, disputes Hone lost, and fees given back. A returned fee counts on the day of its payment."],
         ["Not complete", "Stripe did not say how much of an amount is tax, or a returned fee was not compared with Stripe yet. The amount can still change."],
         ["Stripe fees", "The cost Stripe reports for each subscription payment. The cost of platform fees is not in Hone's records."],

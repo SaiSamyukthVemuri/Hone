@@ -6,7 +6,7 @@ import { buildSample, SAMPLE_NOW } from "@/lib/admin/business/sample";
 import type { Book, MoneyEntry } from "@/lib/admin/business/definitions";
 import type { RawParams } from "@/lib/admin/business/period";
 
-const H = vi.hoisted(() => ({ order: [] as string[], refuse: false, book: null as unknown, sample: null as unknown, audit: [] as Record<string, unknown>[], rpc: [] as [string, unknown][], inserted: [] as [string, unknown][], reviews: null as unknown, fail: false }));
+const H = vi.hoisted(() => ({ order: [] as string[], refuse: false, book: null as unknown, sample: null as unknown, audit: [] as Record<string, unknown>[], rpc: [] as [string, unknown][], inserted: [] as [string, unknown][], reviews: null as unknown, fail: false, answers: {} as Record<string, unknown> }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/revenue", useSearchParams: () => new URLSearchParams(), useRouter: () => ({ refresh: () => undefined }), redirect: (to: string) => { throw new Error("REDIRECT " + to); } }));
@@ -23,7 +23,7 @@ vi.mock("@/app/admin/taxes/collection", () => ({ TaxCollection: () => "COLLECTIO
 vi.mock("@/lib/admin/console-reads", () => ({ readHeldPurchases: async () => { H.order.push("held"); return H.fail ? null : []; }, readSubscriptions: async () => [] }));
 vi.mock("@/lib/admin/held", () => ({ readUnfinishedHeld: async () => [], studiosToLink: async () => [] }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
-  rpc: async (name: string, args: unknown) => { H.rpc.push([name, args]); return H.fail ? { data: null, error: { code: "57014" } } : { data: true, error: null }; },
+  rpc: async (name: string, args: unknown) => { H.rpc.push([name, args]); return H.fail ? { data: null, error: { code: "57014" } } : { data: H.answers[name] ?? true, error: null }; },
   from: (table: string) => ({ insert: async (row: unknown) => { H.inserted.push([table, row]); return { error: H.fail ? { code: "57014" } : null }; } }),
 }) }));
 
@@ -40,7 +40,7 @@ const sample = buildSample();
 const live = (over: Partial<Book> = {}): Book => ({ ...sample.book, mode: "live", ...over });
 const entry = (over: Partial<MoneyEntry> = {}): MoneyEntry => ({ id: "e", kind: "payment", source: "subscription", studioId: sample.book.studios[0]!.id, at: "2026-12-10T15:00:00Z", currency: "USD", totalCents: 5537, taxCents: 637, taxes: [{ place: "CA-BC", tax: "PST", cents: 637 }], taxOff: false, record: "in_unit", settled: true, ...over });
 beforeEach(() => {
-  Object.assign(H, { order: [], refuse: false, book: sample.book, sample, audit: [], rpc: [], inserted: [], reviews: { ...sampleReviews(sample.book, sample), sample: true }, fail: false });
+  Object.assign(H, { order: [], refuse: false, book: sample.book, sample, audit: [], rpc: [], inserted: [], reviews: { ...sampleReviews(sample.book, sample), sample: true }, fail: false, answers: {} });
 });
 async function show(name: keyof typeof pages, params: RawParams = {}): Promise<{ doc: Document; text: string }> {
   const element = await pages[name]({ searchParams: Promise.resolve(params) }) as ReactNode;
@@ -69,7 +69,17 @@ describe.each(Object.keys(pages) as (keyof typeof pages)[])("%s", (name) => {
 
 describe("Revenue", () => {
   it("shows the approved figures and says what is left out", async () => {
-    has((await show("revenue")).text, ["$5,080", "$4,320", "85% of net collections", "$760", "15% of net collections", "$100", "Already deducted", "$1,550", "Last six days", "+13.1%", "−$80", "−$20", "The payment itself belongs to the studio and is not shown here."]);
+    has((await show("revenue")).text, ["$5,080", "$4,320", "85% of net collections", "$760", "15% of net collections", "$100", "Already deducted", "$1,550", "Last six days", "+13.1%", "−$80", "−$20", "The payment itself belongs to the studio and is never counted as revenue."]);
+  });
+  it("shows the card payments of studios apart, in the chosen currency, and never inside Hone revenue", async () => {
+    Object.assign(H, { book: live({ entries: [entry()] }), sample: null, answers: { hone_studio_card_volume: [{ currency: "CAD", payments: 9, cents: 1, studios: 1 }, { currency: "USD", payments: 3, cents: "1234500", studios: 2 }] } });
+    const { doc, text } = await show("revenue");
+    has(text, ["$12,345", "3 card payments at 2 studios", "It is not Hone revenue"]);
+    expect(doc.querySelectorAll("dl")[0]!.textContent).not.toContain("12,345");
+    expect(H.rpc.at(-1)).toEqual(["hone_studio_card_volume", { p_live: true, p_from: "2026-12-01T05:00:00.000Z", p_to: "2026-12-25T05:00:00.000Z" }]);
+    H.fail = true;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    has((await show("revenue")).text, ["Unknown. It could not be read."]);
   });
   it("finds a studio, a source and returned money, and keeps the period on every link", async () => {
     const { doc, text } = await show("revenue", { period: "30d", way: "back" });

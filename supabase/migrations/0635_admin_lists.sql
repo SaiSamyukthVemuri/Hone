@@ -1,11 +1,13 @@
 -- ORDER: apply this BEFORE the application change ships
--- 0635: two lists for Admin. It adds two read commands, no table, and changes nothing that exists.
+-- 0635: what Admin still has to read. It adds three read commands, no table, and changes nothing that exists.
 -- 1. hone_support_overview: support access over all studios, by group, 20 at a time. Until now Admin could only ask per studio.
 --    The same facts as hone_support_history (0606), with the studio's name. Opening a part still goes only through open_support_part.
 -- 2. hone_texting_records: each studio's newest texting number (status, country and number, as its owner sees them) and every
 --    request for the shared number with its answer. No claim, no provider id, no client and no message.
--- Both are for the server only; the app checks the platform administrator before it calls them. Neither writes.
--- Needs 0606 and 0576. Rollback: supabase/rollbacks/0635_admin_support_and_texting_lists.down.sql.
+-- 3. hone_studio_card_volume: how much clients paid studios by card through Hone in a period, per currency, before refunds.
+--    Only totals: no studio, client, visit or payment is named. This money belongs to the studios and is never Hone revenue.
+-- All are for the server only; the app checks the platform administrator before it calls them. None writes.
+-- Needs 0606, 0576 and 0073. Rollback: supabase/rollbacks/0635_admin_lists.down.sql.
 -- Proved in tests/db/admin-lists-0635.db.test.ts.
 begin;
 set local lock_timeout = '5s';
@@ -49,8 +51,19 @@ language sql stable security definer set search_path = '' as $$
       select q.id, q.studio_id, q.status, q.requested_at, q.decided_at, q.decline_reason from public.studio_sms_shared_number_requests q) r));
 $$;
 
+create function public.hone_studio_card_volume(p_live boolean, p_from timestamptz, p_to timestamptz)
+returns table (currency text, payments bigint, cents bigint, studios bigint)
+language sql stable security definer set search_path = '' as $$
+  select upper(a.currency), count(*), sum(a.amount_cents)::bigint, count(distinct a.studio_id)
+    from public.payment_charge_attempts a
+   where a.status = 'succeeded' and a.stripe_livemode = p_live and a.created_at >= p_from and a.created_at < p_to
+   group by upper(a.currency) order by 1;
+$$;
+
 revoke all on function public.hone_support_overview(text, integer) from public, anon, authenticated, service_role;
 revoke all on function public.hone_texting_records() from public, anon, authenticated, service_role;
+revoke all on function public.hone_studio_card_volume(boolean, timestamptz, timestamptz) from public, anon, authenticated, service_role;
 grant execute on function public.hone_support_overview(text, integer) to service_role;
 grant execute on function public.hone_texting_records() to service_role;
+grant execute on function public.hone_studio_card_volume(boolean, timestamptz, timestamptz) to service_role;
 commit;
