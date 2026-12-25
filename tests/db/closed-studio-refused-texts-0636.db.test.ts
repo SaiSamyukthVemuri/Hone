@@ -3,12 +3,11 @@ import { randomUUID } from "node:crypto";
 import { afterAll, expect, it } from "vitest";
 import { adminQuery, adminTx, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-const made: string[] = [];
-afterAll(async () => { for (const id of made) await adminQuery("delete from public.studios where id = $1", [id]); await closePool(); });
+// The studios stay: one with a closure on record cannot be deleted (0632).
+afterAll(closePool);
 
 const studio = async (name: string) => {
   const s = await seedStudio(name);
-  made.push(s.studioId);
   await adminQuery("update public.studios set send_confirmation_emails = true, send_confirmation_sms = true, confirmation_email_fallback = true, send_24h_reminders = true, send_24h_sms_reminders = true, reminder_24h_email_fallback = true where id = $1", [s.studioId]);
   return s;
 };
