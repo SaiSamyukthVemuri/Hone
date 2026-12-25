@@ -92,6 +92,7 @@ type StoredResources = {
 
 const RETRYABLE: ReadonlySet<ProviderErrorCode> = new Set<ProviderErrorCode>([
   "provider_timeout",
+  "purchase_refused",
   "provider_network",
   "provider_unavailable",
   "provider_rate_limited",

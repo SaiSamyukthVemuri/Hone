@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pickerSelect, type PickerContext } from "@/lib/sms/sender-picker";
+import { RECOVERY_ROUTE_BY_ERROR_CODE } from "@/lib/sms/sender-status";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import { InMemoryProvisioningStore } from "./helpers/in-memory-provisioning-store";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
@@ -56,6 +57,15 @@ describe("Hone picks the studio's own number", () => {
   it.each(["US", "CA"] as const)("%s: a local number posted by hand is refused before anything is recorded or bought", async (country) => {
     expect(await press(country, "+14165550123")).toEqual({ ok: false, result: "refused", reason: "invalid_input" });
     expect([provider.calls.purchase ?? 0, consents.records.length]).toEqual([0, 0]);
+  });
+  it.each(["US", "CA"] as const)("%s: a purchase refused for want of money is parked, and the same press later finishes it with one number", async (country) => {
+    provider.reset({ purchaseFails: "purchase_refused" });
+    expect(await press(country)).toMatchObject({ ok: false, result: "failed", reason: "purchase_refused", retryable: true, parked: true, mayOwnUnfinalizedResources: false });
+    const parked = store.live(STUDIO)!;
+    expect([parked.status, RECOVERY_ROUTE_BY_ERROR_CODE.purchase_refused]).toEqual(["error", "retry"]);
+    provider.reset({});
+    expect(await press(country, parked.claimedPhoneNumber!)).toMatchObject({ ok: true, result: "awaiting_verification" });
+    expect(store.live(STUDIO)!.phoneNumber).toBe(parked.claimedPhoneNumber);
   });
   it("a studio without a confirmed country gets nothing", async () => {
     expect(await press(null)).toEqual({ ok: false, result: "refused", reason: "country_not_confirmed" });

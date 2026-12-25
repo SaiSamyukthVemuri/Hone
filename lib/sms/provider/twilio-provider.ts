@@ -57,6 +57,19 @@ function httpError(status: number): ProviderError {
 
 type RawResponse = { status: number; json: unknown };
 
+// Constraint: Twilio documents no code for an empty balance, so every refused purchase is told, with its code.
+async function tellPurchaseRefused(accountSid: string, status: number, code: number | null): Promise<void> {
+  const { recordOpsAlert } = await import("@/lib/ops/alerts");
+  await recordOpsAlert({
+    severity: "critical",
+    event: "sms_number_not_bought",
+    message: "Twilio refused to sell a studio its texting number. Look at the balance of Hone's Twilio account first. Nothing was bought, and the studio can press again.",
+    route: "lib/sms/provider/twilio-provider",
+    safeDetails: { status, twilio_code: code },
+    dedupeKey: `${accountSid}:${new Date().toISOString().slice(0, 10)}`,
+  });
+}
+
 async function request(
   creds: TwilioCredentials,
   url: string,
@@ -452,14 +465,11 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     );
     if (!res.ok) return res;
 
-    if (res.status === 400 || res.status === 404) {
+    if ([400, 402, 403, 404].includes(res.status)) {
       const code = asRecord(res.json)?.code;
-      const unavailable =
-        typeof code === "number" && NUMBER_UNAVAILABLE_CODES.has(code);
-      return providerError(
-        unavailable ? "number_no_longer_available" : "provider_rejected",
-        false,
-      );
+      if (typeof code === "number" && NUMBER_UNAVAILABLE_CODES.has(code)) return providerError("number_no_longer_available", false);
+      await tellPurchaseRefused(creds.accountSid, res.status, typeof code === "number" ? code : null);
+      return providerError("purchase_refused", true);
     }
     if (res.status !== 201 && res.status !== 200) return httpError(res.status);
 

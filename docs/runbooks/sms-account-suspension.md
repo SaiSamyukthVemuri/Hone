@@ -339,3 +339,15 @@ at midnight GMT, a month on the first.
   the owner's yes, in the database console, for example
   `update public.texting_limit_settings set studio_month_stop_usd = 100, updated_at = now();`. It counts for every studio, at once, without a
   deploy. The database refuses an alert above its stop, and a studio's stop above the stop for all.
+
+## 13. Twilio refuses to sell a number
+
+- **`sms_number_not_bought`** (critical, by email; once a day for each account). `status` and `twilio_code` are Twilio's answer. Nothing was
+  bought. The studio's request is parked with its number: the owner presses the same button again and it goes on, or gets another number when
+  that one was sold meanwhile.
+- **Look at the balance first:** Twilio Console, Hone's account, *Billing*. All subaccounts draw on that one balance. Twilio's pages name no
+  error code for an empty balance (read in December 2026), so every refusal is told and the code has to be looked up.
+- **How far 20 dollars go** (Twilio's price pages for the US and Canada, November 2026): a toll-free number is 2.15 dollars a month, so 20 dollars
+  pay the first month of nine numbers and leave 0.65. The price pages list no fee for the toll-free verification. A text costs 0.0083 and the
+  carrier's fee, so one busy studio at its 75 dollar limit needs several top-ups a month. Raise the automatic top-up before the first group
+  of studios starts.

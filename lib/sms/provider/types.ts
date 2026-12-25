@@ -14,6 +14,7 @@ export const PROVIDER_ERROR_CODES = [
   "provider_response_unparseable",
   "provider_resource_mismatch",
   "provider_rejected",
+  "purchase_refused",
   "provider_error_unspecified",
   "lease_lost",
 ] as const;

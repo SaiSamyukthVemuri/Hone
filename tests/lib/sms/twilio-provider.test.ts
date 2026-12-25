@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HONE_OPEN_ENV, LEGACY, US_STUDIO_ACCOUNT, US_SUB_SID } from "@/tests/fixtures/twilio-accounts";
 type Recorded = { url: string; method: string; body: string | null };
+const alerts = vi.hoisted(() => vi.fn(async (_alert: Record<string, unknown>) => {}));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: alerts }));
 let calls: Recorded[] = [];
 function stubFetch(responses: Array<{ status: number; json: unknown }>) {
   let i = 0;
@@ -24,6 +26,7 @@ function stubFetch(responses: Array<{ status: number; json: unknown }>) {
 }
 beforeEach(async () => {
   calls = [];
+  alerts.mockClear();
   vi.stubEnv("TWILIO_ACCOUNT_SID", "ACtest");
   vi.stubEnv("TWILIO_AUTH_TOKEN", "sekrit");
   for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
@@ -86,7 +89,22 @@ describe("purchaseNumber", () => {
       claimKey: `hone-sms-${"a".repeat(32)}`,
       phoneNumber: "+14165550100",
     });
-    expect(res).toMatchObject({ ok: false, code: "provider_rejected" });
+    expect(res).toEqual({ ok: false, code: "purchase_refused", retryable: true });
+  });
+  it.each([400, 402, 403, 404])("a purchase Twilio refuses (%i) can be tried again, and Hone's operators are told once a day for each account", async (status) => {
+    stubFetch([{ status, json: { code: 20099, message: "Account balance is too low" } }]);
+    const order = { claimKey: `hone-sms-${"a".repeat(32)}`, phoneNumber: "+18445550100" };
+    expect(await (await adapter(US_STUDIO_ACCOUNT)).purchaseNumber(order)).toEqual({ ok: false, code: "purchase_refused", retryable: true });
+    expect(alerts).toHaveBeenCalledTimes(1);
+    expect(alerts.mock.calls[0]![0]).toMatchObject({ severity: "critical", event: "sms_number_not_bought", safeDetails: { status, twilio_code: 20099 }, dedupeKey: expect.stringMatching(/^AC[0-9a-f]{32}:\d{4}-\d{2}-\d{2}$/i) });
+    expect(JSON.stringify(alerts.mock.calls)).not.toMatch(/8445550100|balance is too low/);
+  });
+  it("a number taken meanwhile, and a Twilio that does not answer, alert nobody", async () => {
+    for (const answer of [{ status: 400, json: { code: 21422 } }, { status: 503, json: {} }]) {
+      stubFetch([answer]);
+      await (await adapter(US_STUDIO_ACCOUNT)).purchaseNumber({ claimKey: `hone-sms-${"a".repeat(32)}`, phoneNumber: "+18445550100" });
+    }
+    expect(alerts).not.toHaveBeenCalled();
   });
   it("asks for the EXACT number and never an area code", async () => {
     stubFetch([
