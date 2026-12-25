@@ -161,7 +161,7 @@ describe("SafeAnalytics wiring", () => {
     );
     expect(src).toMatch(/<Analytics\s+beforeSend=\{afterYes\}\s*\/>/);
     expect(src).toMatch(/<SpeedInsights\s+beforeSend=\{afterYes\}\s*\/>/);
-    expect(src).toContain('return browserMayRun("analytics") ? redactVercelEvent(event) : null;');
+    expect(src).toContain('return browserMayRun("analytics") && isMarketingPath(window.location.pathname) ? redactVercelEvent(event) : null;');
     expect(src).not.toMatch(/<Analytics\s*\/>/);
     expect(src).not.toMatch(/<SpeedInsights\s*\/>/);
   });

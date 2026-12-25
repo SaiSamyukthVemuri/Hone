@@ -11,6 +11,7 @@ import {
   tracesSampleRate,
 } from "@/lib/observability/sentry-scrub";
 import { clearLegacyPostHogStorage } from "@/lib/analytics/legacy-posthog-storage";
+import { isClientPage } from "@/lib/analytics/client-pages";
 import { browserMayRun } from "@/lib/tracking-consent/browser-choice";
 
 // --- Sentry ---
@@ -32,8 +33,8 @@ Sentry.init({
   sendDefaultPii: false,
   tunnel: "/monitoring",
 
-  // Constraint: performance traces are optional, so they need a yes; error reports do not.
-  tracesSampler: () => (browserMayRun("analytics") ? tracesSampleRate() : 0),
+  // Constraint: traces need a yes and never run on a studio's client pages; error reports always run.
+  tracesSampler: () => (browserMayRun("analytics") && !isClientPage(window.location.pathname) ? tracesSampleRate() : 0),
 
   beforeSend: scrubErrorEvent,
   beforeSendTransaction: scrubTransactionEvent,

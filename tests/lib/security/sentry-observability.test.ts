@@ -41,7 +41,7 @@ describe("Sentry init configs (client/server/edge)", () => {
       expect(src).toMatch(/beforeBreadcrumb:\s*scrubBreadcrumb/);
       expect(src).toMatch(
         name === "client"
-          ? /tracesSampler: \(\) => \(browserMayRun\("analytics"\) \? tracesSampleRate\(\) : 0\)/
+          ? /tracesSampler: \(\) => \(browserMayRun\("analytics"\) && !isClientPage\(window\.location\.pathname\) \? tracesSampleRate\(\) : 0\)/
           : /tracesSampleRate:\s*tracesSampleRate\(\)/,
       );
     });

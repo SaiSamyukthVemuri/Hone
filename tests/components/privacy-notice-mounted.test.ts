@@ -12,7 +12,9 @@ import { CONSENT_COOKIE, encodeChoice } from "@/lib/tracking-consent/choice";
 
 const { track, startPostHog } = vi.hoisted(() => ({ track: vi.fn(), startPostHog: vi.fn(async () => {}) }));
 vi.mock("@vercel/analytics", () => ({ track }));
-vi.mock("@vercel/analytics/next", () => ({ Analytics: () => createElement("i", { "data-tool": "analytics" }) }));
+type Send = (event: { url: string }) => unknown;
+const vercel: { send?: Send } = {};
+vi.mock("@vercel/analytics/next", () => ({ Analytics: ({ beforeSend }: { beforeSend: Send }) => { vercel.send = beforeSend; return createElement("i", { "data-tool": "analytics" }); } }));
 vi.mock("@vercel/speed-insights/next", () => ({ SpeedInsights: () => createElement("i", { "data-tool": "speed" }) }));
 vi.mock("@/lib/analytics/posthog-browser", () => ({ startPostHog }));
 
@@ -104,6 +106,21 @@ describe("the privacy notice", () => {
     trackPublicEvent("demo");
     expect(track).not.toHaveBeenCalled();
     expect(document.activeElement?.textContent).toBe("Cookie preferences");
+  });
+  it("a loaded page tool sends from the public website only, also after the visitor moves on", async () => {
+    store(encodeChoice(["analytics"], new Date()));
+    window.history.replaceState({}, "", "/pricing");
+    await page();
+    const event = { url: "https://app.hone.example.com/pricing" };
+    expect(vercel.send!(event)).toEqual(event);
+    for (const path of ["/signup", "/book/glow", "/portal", "/dashboard"]) {
+      window.history.replaceState({}, "", path);
+      expect(vercel.send!(event), path).toBeNull();
+    }
+    window.history.replaceState({}, "", "/pricing");
+    store(encodeChoice([], new Date()));
+    expect(vercel.send!(event)).toBeNull();
+    window.history.replaceState({}, "", "/");
   });
   it("Escape closes the preferences without an answer", async () => {
     await page();
