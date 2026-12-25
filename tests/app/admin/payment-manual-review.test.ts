@@ -221,7 +221,7 @@ function read(rel: string): string {
 }
 const PAGE = read("app/admin/payments/manual-review/page.tsx");
 const HELPER = read("lib/billing/payment-manual-review.ts");
-const ADMIN_INDEX = read("app/admin/ops-alerts/page.tsx");
+const ADMIN_INDEX = read("app/admin/ops-alerts/operations-view.tsx");
 const ADMIN_LAYOUT = read("app/admin/layout.tsx");
 const codeOnly = (s: string) =>
   s.split("\n").filter((l) => !/^\s*\/\//.test(l) && !/^\s*\*/.test(l)).join("\n");

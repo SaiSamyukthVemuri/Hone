@@ -389,7 +389,7 @@ end $$;
 
 alter table public.hone_sample_rows drop constraint hone_sample_rows_kind_check;
 alter table public.hone_sample_rows add constraint hone_sample_rows_kind_check check (kind in ('entry', 'change', 'studio', 'person', 'cost', 'receipt',
-  'invitation', 'invoice_review', 'registration_review', 'studio_state', 'issue_state'));
+  'invitation', 'invoice_review', 'registration_review', 'studio_state', 'issue_state', 'alert'));
 create function public.keep_hone_sample_state(p_kind text, p_id text, p_body jsonb) returns boolean
 language plpgsql security definer set search_path = '' as $$
 begin

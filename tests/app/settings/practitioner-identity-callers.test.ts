@@ -23,7 +23,6 @@ const codeOnly = (src: string) =>
 
 const PROFILE = read("app/(app)/settings/profile/actions.ts");
 const BLOCKS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts");
-const OPS = read("app/admin/ops-alerts/actions.ts");
 
 // ---------------------------------------------------------------------------
 // A — the five former direct writers
@@ -33,7 +32,6 @@ describe("0178 — the practitioner direct writers are gone", () => {
     for (const [name, src] of [
       ["profile actions", PROFILE],
       ["block actions", BLOCKS],
-      ["ops alerts", OPS],
     ] as const) {
       const code = codeOnly(src);
       const chains = [...code.matchAll(/\.from\(\s*["']practitioners["']\s*\)([\s\S]{0,220})/g)];
@@ -75,20 +73,5 @@ describe("0178 — the practitioner direct writers are gone", () => {
     // The clinical block row has already saved; a preference failure must never
     // fail or roll back a successful clinical write.
     expect(fn).toMatch(/try \{[\s\S]*\} catch \{[\s\S]*\}/);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// B — ops-alert attribution
-// ---------------------------------------------------------------------------
-// The BEHAVIOUR (0 / 1 / 2 memberships and a lookup failure) is driven through
-// the real action in tests/app/admin/ops-alert-attribution.test.ts. This file
-// keeps only the absence that test's fake error (a code, no message) cannot see.
-describe("0178 — the ops resolver's lookup-failure log is bounded", () => {
-  it("logs a BOUNDED diagnostic — an event name and a code, never row or user data", () => {
-    const src = codeOnly(OPS);
-    expect(src).toContain("ops_alert_resolver_practitioner_lookup_failed");
-    expect(src).toMatch(/code: dbErrorCode\(practitionerLookupError\)/);
-    expect(src).not.toMatch(/practitionerLookupError\.message|practitionerLookupError\.details/);
   });
 });

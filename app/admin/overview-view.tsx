@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { AdminHeader, ArrowLink, Card, Meaning, SectionHead, StatStrip, Swatch, Tag } from "@/components/admin/kit";
 import { BookState, Compared, MODE_FACT, moneyValue, noteOf } from "@/components/admin/book-state";
 import { Ring, RunningChart, type RunningPoint } from "@/components/admin/charts";
-import type { AttentionRow } from "@/lib/admin/attention";
+import type { AttentionRow } from "@/lib/admin/issues";
 import { addDays } from "@/lib/booking/tz";
 import { amountOf, changeOf, eligibleOf, movementOf, recurringOf, revenueOf, runningRevenue, signedTax, standingAt, subscriptionRows, taxOf, usersOf, type Book } from "@/lib/admin/business/definitions";
 import { countText, moneyText, percentText } from "@/lib/admin/business/format";

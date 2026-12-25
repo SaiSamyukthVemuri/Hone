@@ -16,10 +16,10 @@ import type { Statement } from "./statement";
 export type Admin = ReturnType<typeof createAdminClient>;
 export type Operator = { admin: Admin; id: string; email: string };
 
-export async function commercialOperator(action: string, targetId: string | null): Promise<Operator> {
+export async function commercialOperator(action: string, targetId: string | null, targetType = "studio"): Promise<Operator> {
   const { data: { user } } = await (await createClient()).auth.getUser();
   if (!user?.email || !isAdmin(user)) {
-    await logAdminAction({ actorUserId: user?.id ?? null, actorEmail: user?.email ?? null, action, targetType: "studio", targetId, outcome: "blocked" });
+    await logAdminAction({ actorUserId: user?.id ?? null, actorEmail: user?.email ?? null, action, targetType, targetId, outcome: "blocked" });
     throw new Error("Not authorized.");
   }
   return { admin: createAdminClient(), id: user.id, email: user.email };
@@ -27,12 +27,12 @@ export async function commercialOperator(action: string, targetId: string | null
 
 export type CommandAnswer = Record<string, unknown> & { status: string };
 
-export async function runCommand(operator: Operator, fn: string, args: Record<string, unknown>, target: { action: string; id: string }): Promise<CommandAnswer> {
+export async function runCommand(operator: Operator, fn: string, args: Record<string, unknown>, target: { action: string; id: string; type?: string }): Promise<CommandAnswer> {
   const { data, error } = await operator.admin.rpc(fn, { ...args, p_actor: operator.id, p_actor_email: operator.email });
   const answer = typeof data === "string" ? { status: data } : (data as CommandAnswer | null);
   if (!error && answer && typeof answer.status === "string") return answer;
   console.error(JSON.stringify({ event: "commercial_command_failed", command: fn, code: dbErrorCode(error), timestamp: new Date().toISOString() }));
-  await logAdminAction({ actorUserId: operator.id, actorEmail: operator.email, action: target.action, targetType: "studio", targetId: target.id, outcome: "failed", metadata: { reason: "command_failed" } });
+  await logAdminAction({ actorUserId: operator.id, actorEmail: operator.email, action: target.action, targetType: target.type ?? "studio", targetId: target.id, outcome: "failed", metadata: { reason: "command_failed" } });
   return { status: (error?.message ?? "").includes("free_through_past") ? "free_through_past" : "failed" };
 }
 

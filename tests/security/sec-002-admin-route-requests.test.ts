@@ -268,7 +268,7 @@ const PAGES: PageCase[] = [
   {
     path: "/admin/ops-alerts",
     load: () => import("@/app/admin/ops-alerts/page") as never,
-    props: () => ({}),
+    props: () => ({ searchParams: Promise.resolve({}) }),
     refusal: "not-found",
   },
   {

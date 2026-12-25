@@ -2,7 +2,6 @@ import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { OverviewView } from "@/app/admin/overview-view";
-import { attentionRows, type Attention } from "@/lib/admin/attention";
 import { readFilters } from "@/lib/admin/business/period";
 import { buildSample, SAMPLE_NOW } from "@/lib/admin/business/sample";
 
@@ -40,16 +39,5 @@ describe("Overview", () => {
     const html = text({ book: { ...book, mode: "live", entries: [] } });
     expect(html).toContain(">$0<");
     expect(html).toContain("Nothing right now.");
-  });
-});
-
-describe("the rows that need attention", () => {
-  const item = (kind: string, n: number, tone: Attention["tone"] = "warning"): Attention => ({ key: kind + n, kind, tone, title: "Studio " + n, facts: [], href: "/admin/studios/" + n });
-  it("one kind of problem is one row with its count, its worst urgency and one action", () => {
-    const rows = attentionRows([item("unpaid", 1), item("unpaid", 2, "danger"), item("lapses", 3)], "$148");
-    expect(rows).toMatchObject([{ title: "Payments past due", detail: "2 studios owe $148", tone: "danger", href: "/admin/subscriptions?show=past_due" }, { title: "Invitations expiring", detail: "Studio 3", href: "/admin/studios/3" }]);
-  });
-  it("an alert without a group keeps its own title and link", () => {
-    expect(attentionRows([{ key: "alerts", tone: "danger", title: "3 critical alerts", facts: [], href: "/admin/ops-alerts" }])).toMatchObject([{ title: "3 critical alerts", href: "/admin/ops-alerts" }]);
   });
 });

@@ -607,12 +607,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "admin_action_events",
   },
   {
-    path: "app/admin/ops-alerts/actions.ts",
-    purpose: "Operator-only admin console surface.",
-    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
-    scopeGuard: "isAdmin",
-  },
-  {
     path: "lib/commercial/closed-studio.ts",
     purpose: "The name of the studio that Hone closed, for the page a person of its team sees after signing in.",
     why: "The person has no active place, so no policy lets them read the studio. The page passes the id of the signed-in person from auth.getUser, the command answers one name only for a studio whose team list holds that id, and it writes nothing.",
@@ -742,6 +736,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "lib/admin/studios.ts",
     purpose: "Operator-only facts of every studio for the directory and the Overview: name, owner, invitation, plan, state and last work.",
     why: "Cross-studio by design. It calls the platform admin check before the service client exists, reads counts and times only, never a client or a visit, and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/issue-reads.ts",
+    purpose: "Operator-only Operations: open and closed alerts, the history of closed groups, and the state of a receipt email.",
+    why: "Cross-studio by design. Every read calls the platform admin check before the service client exists. No client, amount or card is selected, and nothing is written.",
     scopeGuard: "requirePlatformAdmin",
   },
   {

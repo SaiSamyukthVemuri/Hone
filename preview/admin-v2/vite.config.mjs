@@ -4,8 +4,14 @@ import { defineConfig } from "vite";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
+// A server action has no server here, so each one becomes a function that does nothing.
+const noActions = { name: "no-server-actions", enforce: "pre", transform(code) {
+  if (!/^\s*"use server"/.test(code)) return null;
+  return [...code.matchAll(/export async function (\w+)/g)].map(([, name]) => `export async function ${name}() { return null; }`).join("\n");
+} };
 export default defineConfig({
   root: here,
+  plugins: [noActions],
   base: "./",
   resolve: { alias: [
     { find: "next/navigation", replacement: path.join(here, "next-navigation.ts") },

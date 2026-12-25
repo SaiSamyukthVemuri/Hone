@@ -14,7 +14,9 @@ export type SampleStudioState = {
   offer?: (Offer & { reason: string; at: string; by: string }) | null;
   deletion?: { state: "requested" | "approved"; reason: string; keepUntil: string; note: string; at: string; by: string } | null;
 };
-export type Sample = { states: Record<string, SampleStudioState>; book: Book; receipts: SampleReceipt[]; invitations: SampleInvitation[]; invoiceReviews: SampleInvoiceReview[]; registrations: RegistrationReview[] };
+export type SampleAlert = { id: string; event: string; severity: "warning" | "critical"; studioId: string; record: string; at: string };
+export type SampleIssueState = { sent?: string[]; closed?: { note: string; at: string; by: string } | null; history?: { action: "resolved" | "reopened"; note: string; at: string; by: string }[] };
+export type Sample = { states: Record<string, SampleStudioState>; issues: Record<string, SampleIssueState>; alerts: SampleAlert[]; book: Book; receipts: SampleReceipt[]; invitations: SampleInvitation[]; invoiceReviews: SampleInvoiceReview[]; registrations: RegistrationReview[] };
 
 type Spec = { name: string; plan: PlanName; cents: number; day: number; since: string; region: Region; taxOff?: boolean; endsOn?: string; endedOn?: string; pastDueOn?: string; pausedOn?: string };
 type Region = "Region A" | "Region B" | "Region C" | null;
@@ -195,18 +197,21 @@ export function buildSample(): Sample {
     receipts: [
       receipt("Linden Studio", 1, ["10:12", "12:05"]), receipt("Linden Studio", 2, ["12:20"]), receipt("Linden Studio", 3, ["12:41", "15:02"]), receipt("Linden Studio", 4, ["13:10"]),
       receipt("Cedar Room", 5, ["13:33", "15:09"]), receipt("Cedar Room", 6, ["14:04"]), receipt("Cedar Room", 7, ["14:26"]),
-      receipt("Juniper Studio", 8, ["15:18"]), receipt("Juniper Studio", 9, ["15:40"]),
+      receipt("Juniper Studio", 8, ["15:18"]), receipt("Juniper Studio", 9, ["15:52"]),
     ],
+    alerts: [17, 18, 19].map((day) => ({ id: `sample-alert-${day}`, event: "calendar_outbox_dead_rows", severity: "warning" as const, studioId: byName("Aster Studio"), record: "sample-calendar", at: at(DEC(day), "08:10") })),
+    issues: { calendar: { closed: { note: "The studio connected its calendar again.", at: at(DEC(19), "11:30"), by: "operator@example.test" }, history: [{ action: "resolved", note: "The studio connected its calendar again.", at: at(DEC(19), "11:30"), by: "operator@example.test" }] } },
     invitations: Array.from({ length: 5 }, (_, i) => ({ id: `sample-invitation-${i + 1}`, studioName: `${invited.next().value!.split(" ")[0]} Annex`, email: `owner${i + 1}@example.test`, expiresAt: at("2026-12-26", "16:00") })),
   };
 }
 
-export type SampleRow = { kind: "entry" | "change" | "studio" | "person" | "cost" | "receipt" | "invitation" | "invoice_review" | "registration_review" | "studio_state"; id: string; body: unknown };
-export function sampleRows({ book, receipts, invitations, states }: Sample): SampleRow[] {
+export type SampleRow = { kind: "entry" | "change" | "studio" | "person" | "cost" | "receipt" | "invitation" | "invoice_review" | "registration_review" | "studio_state" | "alert" | "issue_state"; id: string; body: unknown };
+export function sampleRows({ book, receipts, invitations, states, alerts, issues }: Sample): SampleRow[] {
   const rows = (kind: SampleRow["kind"], list: readonly unknown[]) => list.map((body, i) => ({ kind, id: String(i).padStart(5, "0"), body }));
   return [
     ...rows("entry", book.entries), ...rows("change", book.changes), ...rows("studio", book.studios), ...rows("person", book.people ?? []), ...rows("cost", book.costs),
-    ...rows("receipt", receipts), ...rows("invitation", invitations),
+    ...rows("receipt", receipts), ...rows("invitation", invitations), ...rows("alert", alerts),
+    ...Object.entries(issues).map(([id, body]) => ({ kind: "issue_state" as const, id, body })),
     ...Object.entries(states).map(([id, body]) => ({ kind: "studio_state" as const, id, body })),
   ];
 }
@@ -220,7 +225,7 @@ export function sampleFromRows(rows: readonly SampleRow[]): Sample | null {
   const pauses = Object.entries(states).flatMap(([id, state]) => { const c = state.pause ? last(id) : undefined; return c ? [{ ...c, state: "paused" as const, at: "2026-12-24T20:59:00.000Z" }] : []; });
   const removed = new Set(Object.values(states).flatMap((state) => state.removed ?? []));
   return {
-    states,
+    states, alerts: of("alert"), issues: Object.fromEntries(rows.filter((r) => r.kind === "issue_state").map((r) => [r.id, r.body as SampleIssueState])),
     book: {
       now: SAMPLE_NOW, mode: "sample", entries: of("entry"), changes: [...changes, ...pauses], studios, people: of<Person>("person").filter((p) => !removed.has(p.key)), costs: of("cost"),
       compared: { state: "ok", at: at(LAST, "15:30"), coversFrom: "2025-10-01T04:00:00.000Z" }, unread: [],

@@ -98,7 +98,7 @@ export function sampleStudioPage(sample: Sample, id: string, approvers: number):
   const [place, zone] = samplePlace(id, studio.name);
   const price = running?.monthlyCents ?? 0;
   const impact = sampleImpact(sample, id);
-  const failed = receipts.filter((r) => r.studioId === id).length;
+  const failed = sample.issues.receipts?.closed ? 0 : receipts.filter((r) => r.studioId === id && !sample.issues.receipts?.sent?.includes(r.id)).length;
   const closure = state.closure ? { id: "sample-closure", ...state.closure } : null;
   const payments = book.entries.filter((e) => e.studioId === id && e.source === "subscription").sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
   return {
@@ -115,7 +115,7 @@ export function sampleStudioPage(sample: Sample, id: string, approvers: number):
     team, impact, closure, pause: state.pause ? { state: "paused", ...state.pause } : null, deletion: state.deletion ? { id: "sample-request", mine: true, ...state.deletion } : null,
     payments: payments.map((e) => ({ id: e.id, at: e.at, text: moneyText(e.totalCents, { exact: true }) + " " + e.currency, status: e.kind === "refund" ? "Refunded" : "Paid" })),
     issues: [
-      ...(failed ? [{ key: "receipts", title: countText(failed, "receipt email") + " failed", detail: "The payments succeeded.", href: "/admin/ops-alerts" }] : []),
+      ...(failed ? [{ key: "receipts", title: countText(failed, "receipt email") + " failed", detail: "The payments succeeded.", href: "/admin/ops-alerts?issue=receipts&studio=" + id }] : []),
       ...(change?.state === "past_due" ? [{ key: "unpaid", title: "Payment past due", detail: `${moneyText(price)} is owed.`, href: "/admin/subscriptions?show=past_due" }] : []),
     ],
     offer: state.offer ? { id: "sample-offer", headline: buildStatement(state.offer, true, running ? "subscriber" : "current").headline, at: state.offer.at } : null, priceWaiting: false,

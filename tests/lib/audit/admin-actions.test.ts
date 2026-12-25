@@ -85,7 +85,8 @@ describe("admin actions are wired to the audit log (source pins)", () => {
   const STUDIO = read("app/admin/studios/new/actions.ts");
   const COMMERCIAL = read("lib/commercial/server.ts");
   const AGREEMENTS = read("supabase/migrations/0599_studio_agreements.sql");
-  const OPS = read("app/admin/ops-alerts/actions.ts");
+  const OPS = read("app/admin/ops-alerts/issue-actions.ts");
+  const ISSUES = read("supabase/migrations/0634_issue_history.sql");
   const DEMO = read("app/admin/actions.ts");
   const HELPER = read("lib/audit/admin-actions.ts");
   const PAGE = read("app/admin/audit/page.tsx");
@@ -98,11 +99,14 @@ describe("admin actions are wired to the audit log (source pins)", () => {
     expect(rows.some((row) => row.includes("'studio_created'"))).toBe(true);
     for (const row of rows) expect(row).not.toMatch(/owner_|email'|phone|notes/);
   });
-  it("ops-alert resolve logs succeeded/failed/blocked but only a note BOOLEAN, not the text", () => {
-    expect(OPS).toMatch(/action: "ops_alert_resolved"/);
-    expect(OPS).toMatch(/outcome: "blocked"/);
-    expect(OPS).toMatch(/has_resolution_note: note != null/);
-    expect(OPS).not.toMatch(/metadata:[^}]*\bresolution_note:/);
+  it("closing and reopening a group of alerts is logged by the app when blocked or failed and by the database when done, never with the note", () => {
+    for (const action of ["issue_resolved", "issue_reopened"]) {
+      expect(OPS).toContain(`commercialOperator("${action}"`);
+      expect(OPS).toContain(`action: "${action}"`);
+    }
+    const rows = [...ISSUES.matchAll(/perform public\.hone_commercial_audit\([\s\S]*?\);/g)].map((m) => m[0]);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row).not.toMatch(/p_note/);
   });
   it("demo-contacted logs the outcome", () => {
     expect(DEMO).toMatch(/action: "demo_request_contacted"/);

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { normalizeSql } from "./helpers/grant-posture";
-import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 // 0630 and 0631: source contract. Behaviour is proved in tests/db/admin-money-0630.db.test.ts.
 const read = (path: string) => normalizeSql(stripComments(readFileSync(path, "utf8")));
@@ -45,5 +45,3 @@ describe.each(PARTS)("$version", ({ version, down, tables, commands }) => {
     for (const [table] of UP.matchAll(/create table public\.[\s\S]*?\);/g)) expect(table).not.toMatch(/[(,] ?(currency|\w+_cents|stripe_account_id) /);
   });
 });
-
-it("0631 is the newest migration", () => expect(isRepoMax("0631")).toBe(true));

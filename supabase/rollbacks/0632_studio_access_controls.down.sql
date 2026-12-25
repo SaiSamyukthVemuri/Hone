@@ -66,7 +66,7 @@ drop trigger studio_closed_mark_is_true on public.studios;
 drop function public.keep_studio_closed_mark();
 alter table public.studios drop column hone_closed_at;
 drop table public.hone_billing_pauses, public.hone_studio_deletion_requests, public.hone_studio_closure_members, public.hone_studio_closures;
-delete from public.hone_sample_rows where kind in ('studio_state', 'issue_state');
+delete from public.hone_sample_rows where kind in ('studio_state', 'issue_state', 'alert');
 alter table public.hone_sample_rows drop constraint hone_sample_rows_kind_check;
 alter table public.hone_sample_rows add constraint hone_sample_rows_kind_check check (kind in ('entry', 'change', 'studio', 'person', 'cost', 'receipt',
   'invitation', 'invoice_review', 'registration_review'));

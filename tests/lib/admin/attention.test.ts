@@ -3,7 +3,7 @@ import { attentionList, type AttentionInput } from "@/lib/admin/attention";
 import { inDays, NOW, record, subscription } from "./fixtures";
 
 const quiet: AttentionInput = {
-  studios: [record()], held: [], invitationMail: new Map(), unsentEndings: [], alerts: { critical: 0, warning: 0 }, stuckPayments: 0,
+  studios: [record()], held: [], invitationMail: new Map(), unsentEndings: [], stuckPayments: 0,
   scheduler: { status: "healthy", lastSuccessAt: inDays(0) }, demoRequests: 0, failedLeadAlerts: 0, leadEmailsOff: false, textingRequests: 0,
 };
 const list = (over: Partial<AttentionInput>) => attentionList({ ...quiet, ...over }, NOW);
@@ -15,13 +15,13 @@ describe("attentionList", () => {
 
   it("puts what is urgent first", () => {
     const all = list({
-      demoRequests: 2, failedLeadAlerts: 1, alerts: { critical: 1, warning: 3 }, stuckPayments: 1,
+      demoRequests: 2, failedLeadAlerts: 1, stuckPayments: 1,
       held: [{ id: "h", heldAt: inDays(-1), reason: "ambiguous_studio", plan: "solo", studioName: "Held studio", ownerEmail: "o@example.test", targetStudioId: null, customer: "cus_2", subscription: "sub_2" }],
     });
     expect(all.map((a) => a.title)).toEqual([
-      "Held studio", "1 client payment without an answer", "1 critical alert", "3 warnings", "1 email about a new lead failed", "2 demo requests to answer",
+      "Held studio", "1 client payment without an answer", "1 email about a new lead failed", "2 demo requests to answer",
     ]);
-    expect(all.map((a) => a.href)).toEqual(["/admin/subscriptions#held", "/admin/payments/manual-review", "/admin/ops-alerts", "/admin/ops-alerts", "/admin/leads#lead-alerts", "/admin/leads#demo-requests"]);
+    expect(all.map((a) => a.href)).toEqual(["/admin/subscriptions#held", "/admin/payments/manual-review", "/admin/leads#lead-alerts", "/admin/leads#demo-requests"]);
   });
 
   it("a failed payment says when new bookings stop, and is urgent once they did", () => {

@@ -634,7 +634,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/admin/ops-alerts/actions.ts": {
     sendTestCriticalAlertAction: "not_staff(platform_admin)",
-    resolveOpsAlertAction: "not_staff(platform_admin)+admin",
+  },
+  "app/admin/ops-alerts/issue-actions.ts": {
+    resolveIssueAction: "not_staff(platform_admin)",
+    reopenIssueAction: "not_staff(platform_admin)",
+    sendReceiptAgainAction: "not_staff(platform_admin)",
   },
   "app/admin/rollouts/actions.ts": {
     setRolloutModeAction: "not_staff(platform_admin)",

@@ -22,7 +22,8 @@ Wired admin actions:
 | Create studio + owner invite (`app/admin/studios/new/actions.ts`) | `studio_created` | `blocked` (non-admin), `started` (before writes), `succeeded`, `failed` | `slug`, failure `reason` |
 | Save or discard a studio draft, change an offer, send or withdraw the invitation, extend free access (`app/admin/studios/**`, through `lib/commercial/server.ts`) | `studio_draft_saved`, `studio_draft_discarded`, `studio_agreement_revised`, `studio_invitation_queued`, `studio_invitation_withdrawn`, `studio_free_access_extended` | `blocked` and `failed` from the app; `succeeded` inside the database command | failure `reason` |
 | Send a new owner invitation (`app/admin/studios/[id]/actions.ts`) | `owner_invitation_renewed` | `blocked` (non-admin, not renewable, second studio not confirmed), `succeeded`, `failed` | `reason`, `delivery_result` |
-| Resolve an ops alert (`app/admin/ops-alerts/actions.ts`) | `ops_alert_resolved` | `blocked`, `succeeded`, `failed` | `has_resolution_note` (boolean) |
+| Close or reopen a group of ops alerts (`app/admin/ops-alerts/issue-actions.ts`) | `issue_resolved`, `issue_reopened` (before December 2026: `ops_alert_resolved` for a single alert) | `blocked` and `failed` from the app; `succeeded` inside the database command | number of alerts |
+| Send a failed payment receipt again (`app/admin/ops-alerts/issue-actions.ts`) | `receipt_sent_again` | `blocked`, `succeeded`, `failed` | failure `reason` |
 | Mark a demo request contacted (`app/admin/actions.ts`) | `demo_request_contacted` | `blocked`, `succeeded`, `failed` | — |
 
 The single writer is `logAdminAction()` in `lib/audit/admin-actions.ts`.

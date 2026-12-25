@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 const ROOT = path.resolve(__dirname, "../../..");
@@ -26,67 +26,10 @@ describe("admin-only access", () => {
     expect(readFileSync(path.join(ROOT, "app/admin/admin-shell.tsx"), "utf8")).toContain("<AdminNav");
     expect(readFileSync(path.join(ROOT, "app/admin/admin-nav.tsx"), "utf8")).toContain('href: "/admin/ops-alerts"');
   });
-  it("the resolve action re-checks isAdmin server-side (non-admin refused)", () => {
-    expect(ACTIONS_CODE).toMatch(
-      /if \(!user \|\| !isAdmin\(user\)\) \{\s*\n?\s*throw new Error\("Unauthorized\."\);/,
-    );
-  });
-});
-describe("unresolved alerts rendering", () => {
-  it("fetches unresolved first (resolved_at IS NULL) plus a recent resolved list", () => {
-    expect(PAGE).toMatch(/\.is\("resolved_at", null\)/);
-    expect(PAGE).toMatch(/\.not\("resolved_at", "is", null\)/);
-  });
-  it("orders critical > warning > info, newest first within severity", () => {
-    expect(PAGE).toMatch(/critical: 0,\s*\n?\s*warning: 1,\s*\n?\s*info: 2,/);
-    expect(PAGE).toMatch(
-      /\.order\("created_at", \{ ascending: false \}\)/,
-    );
-    expect(PAGE).toMatch(
-      /SEVERITY_ORDER\[a\.severity\] - SEVERITY_ORDER\[b\.severity\]/,
-    );
-  });
-  it("renders severity, event, created time, message, ids, and a details expander", () => {
-    for (const pin of [
-      "severityBadge(alert.severity)",
-      "{alert.event}",
-      "{alert.message}",
-      "idLines(alert)",
-      "Details (redacted at write time)",
-      "JSON.stringify(alert.safe_details, null, 2)",
-    ]) {
-      expect(PAGE).toContain(pin);
-    }
-  });
-  it("safe metadata only: page renders columns + safe_details (redacted at write), nothing clinical or card-shaped", () => {
-    expect(PAGE).not.toMatch(/allergies|intake|skin_notes|session_notes/);
-    expect(PAGE).not.toMatch(/card_number|cvc|last4|client_secret/);
-    expect(PAGE).toMatch(/createAdminClient/);
-  });
-});
-describe("mark resolved", () => {
-  it("conditional UPDATE only when still unresolved", () => {
-    expect(ACTIONS_CODE).toMatch(
-      /\.update\(\{\s*\n?\s*resolved_at: new Date\(\)\.toISOString\(\),\s*\n?\s*resolved_by_practitioner_id: practitionerId,\s*\n?\s*resolution_note: note,\s*\n?\s*\}\)\s*\n?\s*\.eq\("id", alertId\)\s*\n?\s*\.is\("resolved_at", null\)/,
-    );
-  });
-  it("attribution is plurality-safe for a platform-global operation", () => {
-    expect(ACTIONS_CODE).toMatch(/practitionerRows\.length === 1/);
-    expect(ACTIONS_CODE).not.toMatch(/\.maybeSingle\(\)|\.single\(\)|\.limit\(1\)/);
-  });
-  it("resolution note is optional and length-capped to the DB CHECK", () => {
-    expect(ACTIONS_CODE).toMatch(/\.slice\(0, 2000\)/);
-  });
-  it("revalidates the dashboard after resolving", () => {
-    expect(ACTIONS_CODE).toMatch(/revalidatePath\("\/admin\/ops-alerts"\)/);
-  });
 });
 describe("PR #195: app-path smoke action", () => {
   it("the test-alert action re-checks isAdmin and calls the REAL recordOpsAlert", () => {
-    const body = ACTIONS_CODE.slice(
-      ACTIONS_CODE.indexOf("export async function sendTestCriticalAlertAction"),
-      ACTIONS_CODE.indexOf("export async function resolveOpsAlertAction"),
-    );
+    const body = ACTIONS_CODE;
     expect(body).toMatch(/if \(!user \|\| !isAdmin\(user\)\)/);
     expect(body).toMatch(/await recordOpsAlert\(\{/);
     expect(ACTIONS).toMatch(/import \{ recordOpsAlert \} from "@\/lib\/ops\/alerts"/);
@@ -149,6 +92,7 @@ vi.mock("@/lib/admin", () => ({
 }));
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 describe("SEC-002 independently authorized privileged loaders", () => {
+  beforeAll(async () => { await import("@/app/admin/ops-alerts/page"); }, 60_000);
   beforeEach(() => {
     authState.user = null; authState.error = null; authState.allowed = true;
     privilegedReads.clients = 0;
@@ -177,18 +121,18 @@ describe("SEC-002 independently authorized privileged loaders", () => {
       authState.user = { id, email: id === "former-platform-admin" ? "operator@hone.example" : "member@hone.example" };
       authState.allowed = id !== "former-platform-admin";
       const { default: Page } = await import("@/app/admin/ops-alerts/page");
-      await expect(Page()).rejects.toThrow("NEXT_NOT_FOUND");
+      await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_NOT_FOUND");
       expect(privilegedReads.clients).toBe(0);
     },
   );
   it("the actual current-operator loader reaches the privileged-client detector", async () => {
     authState.user = { id: "operator", email: "operator@hone.example" };
     const { default: Page } = await import("@/app/admin/ops-alerts/page");
-    await expect(Page()).rejects.toThrow("PRIVILEGED_CLIENT_CONSTRUCTED");
+    await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toThrow("PRIVILEGED_CLIENT_CONSTRUCTED");
     expect(privilegedReads.clients).toBe(1);
   });
   it.each([
-    "lib/admin/studios.ts", "lib/admin/attention-reads.ts", "app/admin/studios/[id]/page.tsx",
+    "lib/admin/studios.ts", "lib/admin/attention-reads.ts", "lib/admin/issue-reads.ts", "app/admin/studios/[id]/page.tsx",
     "lib/commercial/server.ts", "app/admin/ops-alerts/page.tsx",
   ])("%s guards the loader before service-role construction", (file) => {
     const source = codeOnly(readFileSync(path.join(ROOT, file), "utf8"));

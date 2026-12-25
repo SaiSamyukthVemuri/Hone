@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 403,
-    "last": "0633_paid_offers.sql",
-    "sha256": "cdc42974112e592c0a09266798dc7d357a53a4488d0d84bf029fe96827119f98"
+    "count": 404,
+    "last": "0634_issue_history.sql",
+    "sha256": "42e3a0288227809f5402c8f8200cd1ebc2085eb61d568cc2e9148ec8f6082535"
   },
   "public": {
     "tables": [
@@ -75,6 +75,7 @@
       "hone_billing_pauses",
       "hone_checkout_consents",
       "hone_invoice_tax_reviews",
+      "hone_issue_actions",
       "hone_money_entries",
       "hone_money_syncs",
       "hone_offer_prices",
@@ -613,6 +614,7 @@
       "hone_free_access_stops_at",
       "hone_held_purchase",
       "hone_invoices_without_tax",
+      "hone_issue_actions_stay",
       "hone_lock_owner_signup",
       "hone_lock_studio_plan",
       "hone_offer_price",
@@ -939,6 +941,7 @@
       "remove_platform_rollout_studio",
       "remove_studio_member_by_hone",
       "renew_studio_sms_lease",
+      "reopen_hone_issue",
       "reopen_session_chart",
       "reopen_studio_access",
       "reorder_studio_service",
@@ -967,6 +970,7 @@
       "resolve_delivery_incident",
       "resolve_double_charge_incident",
       "resolve_held_hone_signup",
+      "resolve_hone_issue",
       "resolve_new_client_waitlist_invitation",
       "resolve_payment_refund_review",
       "resolve_public_any_available_practitioner",
