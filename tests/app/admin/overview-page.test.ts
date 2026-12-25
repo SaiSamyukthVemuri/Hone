@@ -47,7 +47,7 @@ describe("Overview", () => {
     for (const part of ["paying studios of", "0 paying", "None yet", "No studio was paying", "Auto-renew", "active in 30 days"]) expect(html, part).not.toContain(part);
     expect(html).not.toMatch(/>\$?0(\.00)?</);
     expect(html.match(/>Unknown</g)).toHaveLength(4);
-    expect(html).toContain("Unknown. Not compared with Stripe yet.");
+    expect(html).toContain("Unknown. Not confirmed with Stripe yet.");
   });
   it("a verified zero is a zero, and a quiet day says so", () => {
     const html = text({ book: { ...book, mode: "live", entries: [] } });

@@ -76,13 +76,21 @@ describe.each(["never", "failed"] as const)("sample off, comparison with Stripe:
   it.each(Object.keys(pages) as (keyof typeof pages)[])("%s says unknown, never zero and never done", async (name) => {
     empty({ state, at: null, coversFrom: null });
     const { text } = await show(name);
-    expect(text).toContain("Not compared with Stripe yet");
+    expect(text).toContain("Not confirmed with Stripe yet");
     for (const part of said[name]) expect(text, part).not.toContain(part);
     empty({ state: "ok", at: "2026-12-24T12:00:00.000Z", coversFrom: null });
     const after = await show(name);
-    expect(after.text).not.toContain("Not compared with Stripe yet");
+    expect(after.text).not.toContain("Not confirmed with Stripe yet");
     expect(said[name].some((part) => after.text.includes(part))).toBe(true);
   });
+});
+
+it("the list of invoices without tax is empty for sure only after a comparison", async () => {
+  const { InvoicesView } = await import("@/app/admin/taxes/invoices/invoices-view");
+  const list = (known: boolean) => renderToStaticMarkup(createElement(InvoicesView, { invoices: [], sample: false, known, live: true }));
+  expect(list(true)).toContain("Nothing to review.");
+  expect(list(false)).toContain("Unknown. Not confirmed with Stripe yet.");
+  expect(list(false)).not.toContain("Nothing to review.");
 });
 
 describe("Revenue", () => {

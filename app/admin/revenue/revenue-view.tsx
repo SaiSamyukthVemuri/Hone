@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { AdminHeader, actionClass, ArrowLink, Meaning, NUM, Pager, SearchBox, SectionHead, StatStrip, TABLE, TD, TH } from "@/components/admin/kit";
-import { BookState, canDraw, Compared, historyNote, MODE_FACT, moneyValue, NOT_COMPARED, noteOf } from "@/components/admin/book-state";
+import { BookState, canDraw, Compared, historyNote, MODE_FACT, moneyValue, NOT_CONFIRMED, noteOf } from "@/components/admin/book-state";
 import { SourceBreakdown, type SourceBar } from "@/components/admin/charts";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { addDays } from "@/lib/booking/tz";
@@ -95,7 +95,7 @@ export function RevenueView({ book, sampleMissing, filters, view, query, control
         {([
           ["Revenue per paying studio", !netKnown || unknown || recurring.paying === 0 ? "Unknown" : moneyText(Math.round(net / recurring.paying)), unknown ? historyNote(book) : `${recurring.paying} paying on ${shortDay(period.to)}`],
           ["Recurring growth", unknown || recurring.figure.state === "failed" || recurringBefore === null ? "Unknown" : moneyText(recurring.figure.amount - recurringBefore, { sign: true }), "Monthly recurring, start to end of the period"],
-          ["Stripe fees on subscriptions", cost !== null ? moneyText(cost) : notCompared(book) ? "Unknown" : "Not recorded", cost === null ? notCompared(book) ? NOT_COMPARED : `Stripe reported none in ${currency}` : "What Stripe kept, not deducted above"],
+          ["Stripe fees on subscriptions", cost !== null ? moneyText(cost) : notCompared(book) ? "Unknown" : "Not recorded", cost === null ? notCompared(book) ? NOT_CONFIRMED : `Stripe reported none in ${currency}` : "What Stripe kept, not deducted above"],
           ["Left after Stripe fees", cost === null || !netKnown ? "Unknown" : moneyText(net - cost), "Before Hone's other costs"],
         ] as const).map(([name, value, note]) => <div key={name}><dt className="font-bold text-fg-muted">{name}</dt><dd className="m-0"><span className="block text-xl font-bold leading-8">{value}</span><span className="text-[0.8125rem] text-fg-muted">{note}</span></dd></div>)}
       </dl>
@@ -138,7 +138,7 @@ function Transactions({ list, all, query, filters, view, href, book, failed }: {
         </nav>
         <SearchBox action="/admin/revenue#transactions" value={query.q} placeholder="Find a studio or invoice" kept={kept} className="w-full sm:w-[17.125rem]" />
       </div>
-      {failed ? <p className="border-t border-line py-5 text-fg-muted">The transactions could not be read.</p> : list.length === 0 ? <p className="border-t border-line py-5 text-fg-muted">{all === 0 ? notCompared(book) ? `Unknown. ${NOT_COMPARED}.` : "No transactions in this period and currency." : "Nothing fits this search."}</p> : (
+      {failed ? <p className="border-t border-line py-5 text-fg-muted">The transactions could not be read.</p> : list.length === 0 ? <p className="border-t border-line py-5 text-fg-muted">{all === 0 ? notCompared(book) ? `Unknown. ${NOT_CONFIRMED}.` : "No transactions in this period and currency." : "Nothing fits this search."}</p> : (
         <div role="region" aria-label="Transactions table" tabIndex={0} className={cx("overflow-x-auto border-t border-line", FOCUS_RING)}>
           <table className={TABLE}>
             <thead><tr>{["Date", "Studio", "Type"].map((h) => <th key={h} scope="col" className={TH}>{h}</th>)}{["Total with tax", "Tax", "Hone revenue"].map((h) => <th key={h} scope="col" className={cx(TH, "text-right")}>{h}</th>)}<th scope="col" className={TH}>Record</th></tr></thead>

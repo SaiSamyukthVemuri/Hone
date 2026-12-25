@@ -56,6 +56,11 @@ async function compared(admin: Admin, live: boolean): Promise<Comparison> {
   return { state: last.data[0]?.ok === false ? "failed" : good ? "ok" : "never", at: good ? iso(good.finished_at) : null, coversFrom: good ? iso(good.covers_from) : null };
 }
 
+export async function loadComparison(): Promise<Comparison> {
+  await requirePlatformAdmin();
+  return compared(createAdminClient(), !onSyntheticKappa());
+}
+
 function accessOf(studio: StudioRecord): Access {
   if (studio.kind.key === "internal") return "internal";
   if (studio.subscription && studio.subscription !== "unknown" && studio.subscription.decides) return "subscription";

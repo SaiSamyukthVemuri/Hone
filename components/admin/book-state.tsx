@@ -26,14 +26,14 @@ export function Compared({ book, compare }: { book: Book; compare: ReactNode }) 
 }
 
 const known = (figure: Figure, book: Book) => !(notCompared(book) && figure.state !== "failed" && figure.amount === 0);
-export const NOT_COMPARED = "Not compared with Stripe yet";
-export const historyNote = (book: Book) => (book.unread.includes("subscriptions") ? "Could not be read" : NOT_COMPARED);
-export const usersNote = (book: Book): { note: string; tone: InkTone } => (book.people && historyUnknown(book) && !book.unread.includes("subscriptions") ? { note: NOT_COMPARED, tone: "muted" } : { note: "Could not be read", tone: "bad" });
+export const NOT_CONFIRMED = "Not confirmed with Stripe yet";
+export const historyNote = (book: Book) => (book.unread.includes("subscriptions") ? "Could not be read" : NOT_CONFIRMED);
+export const usersNote = (book: Book): { note: string; tone: InkTone } => (book.people && historyUnknown(book) && !book.unread.includes("subscriptions") ? { note: NOT_CONFIRMED, tone: "muted" } : { note: "Could not be read", tone: "bad" });
 export const canDraw = (figure: Figure, book: Book) => figure.state !== "failed" && known(figure, book);
 export const moneyValue = (figure: Figure, book: Book, text: (f: Figure) => string = figureText) => (known(figure, book) ? text(figure) : "Unknown");
 export function noteOf(figure: Figure, book: Book, note: string, tone: InkTone = "muted"): { note: string; tone: InkTone } {
   if (figure.state === "failed") return { note: "Could not be read", tone: "bad" };
   if (figure.state === "incomplete") return { note: `${countText(figure.missing, "record")} not complete`, tone: "warn" };
-  return known(figure, book) ? { note, tone } : { note: NOT_COMPARED, tone: "muted" };
+  return known(figure, book) ? { note, tone } : { note: NOT_CONFIRMED, tone: "muted" };
 }
 export const MODE_FACT: Record<Book["mode"], string | null> = { live: null, test: "Stripe test money", sample: null };

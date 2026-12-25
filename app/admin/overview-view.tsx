@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { AdminHeader, ArrowLink, Card, Meaning, SectionHead, StatStrip, Swatch, Tag } from "@/components/admin/kit";
-import { BookState, canDraw, Compared, historyNote, MODE_FACT, moneyValue, NOT_COMPARED, noteOf, usersNote } from "@/components/admin/book-state";
+import { BookState, canDraw, Compared, historyNote, MODE_FACT, moneyValue, NOT_CONFIRMED, noteOf, usersNote } from "@/components/admin/book-state";
 import { Ring, RunningChart, type RunningPoint } from "@/components/admin/charts";
 import type { AttentionRow } from "@/lib/admin/issues";
 import { addDays } from "@/lib/booking/tz";
@@ -53,7 +53,7 @@ export function OverviewView({ book, sampleMissing, filters, attention, unreadAt
       <div className="mt-[1.375rem] grid gap-[1.1875rem] lg:grid-cols-[minmax(0,655fr)_minmax(0,400fr)]">
         <Card title={period.to === dayOf(book.now) ? "Revenue to date" : "Revenue"} action={<ArrowLink href={"/admin/revenue" + query}>Breakdown</ArrowLink>}>
           {canDraw(revenue, book) ? <RunningChart points={points(period.from, now, then)} name={names[0]!} beforeName={names[1]!}
-            label={`Revenue adds up to ${moneyText(now.at(-1)!)} in ${shortRange(period)}, and to ${moneyText(then.at(-1)!)} in ${shortRange(period.before)}. Use the arrow keys to read each day.`} /> : <p className="py-10 text-sm text-fg-muted">{revenue.state === "failed" ? "Unknown until the money could be read." : `Unknown. ${NOT_COMPARED}.`}</p>}
+            label={`Revenue adds up to ${moneyText(now.at(-1)!)} in ${shortRange(period)}, and to ${moneyText(then.at(-1)!)} in ${shortRange(period.before)}. Use the arrow keys to read each day.`} /> : <p className="py-10 text-sm text-fg-muted">{revenue.state === "failed" ? "Unknown until the money could be read." : `Unknown. ${NOT_CONFIRMED}.`}</p>}
         </Card>
         <Card title="Subscriptions" action={<ArrowLink href={"/admin/subscriptions" + query}>Details</ArrowLink>} className="flex flex-col">
           {unknown ? <p className="py-10 text-sm text-fg-muted">Unknown. {historyNote(book)}.</p> : (

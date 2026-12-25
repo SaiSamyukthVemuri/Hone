@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AdminHeader, NUM, SectionHead, Tag } from "@/components/admin/kit";
+import { NOT_CONFIRMED } from "@/components/admin/book-state";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { moneyText } from "@/lib/admin/business/format";
 import { dayOf, shortDay } from "@/lib/admin/business/period";
@@ -7,7 +8,7 @@ import { INVOICE_OUTCOMES, isOpen, openInvoices, type TaxInvoice } from "@/lib/a
 import { stripePage } from "@/lib/admin/stripe-page";
 import { InvoiceReviewForm } from "../review-forms";
 
-export function InvoicesView({ invoices, sample, live }: { invoices: TaxInvoice[] | null; sample: boolean; live: boolean }) {
+export function InvoicesView({ invoices, sample, known, live }: { invoices: TaxInvoice[] | null; sample: boolean; known: boolean; live: boolean }) {
   const open = invoices && openInvoices(invoices);
   const done = invoices?.filter((i) => !isOpen(i)) ?? [];
   const row = (i: TaxInvoice) => (
@@ -28,8 +29,8 @@ export function InvoicesView({ invoices, sample, live }: { invoices: TaxInvoice[
       <AdminHeader title="Invoices to review" facts={["Paid while tax was off"]} />
       <p className="mt-4 max-w-[65ch] text-[0.9375rem] leading-relaxed text-fg-muted">Ask your accountant whether tax was owed on each one. What you save here is a record for you. It changes no invoice, charges nobody and sends nothing. Make a correction in Stripe.</p>
       <section className="mt-6">
-        <SectionHead title="Open" action={open ? <span className="text-sm text-fg-muted">{open.length}</span> : null} />
-        {!open ? <p role="alert" className="py-5 text-[0.9375rem] text-danger-fg">The invoices could not be read. Reload the page to try again.</p> : open.length === 0 ? <p className="py-5 text-[0.9375rem] text-fg-muted">Nothing to review.</p> : <ul>{open.map(row)}</ul>}
+        <SectionHead title="Open" action={open && (known || open.length > 0) ? <span className="text-sm text-fg-muted">{open.length}</span> : null} />
+        {!open ? <p role="alert" className="py-5 text-[0.9375rem] text-danger-fg">The invoices could not be read. Reload the page to try again.</p> : open.length === 0 ? <p className="py-5 text-[0.9375rem] text-fg-muted">{known ? "Nothing to review." : `Unknown. ${NOT_CONFIRMED}.`}</p> : <ul>{open.map(row)}</ul>}
       </section>
       {done.length > 0 ? <section className="mt-8"><SectionHead title="Reviewed" action={<span className="text-sm text-fg-muted">{done.length}</span>} /><ul>{done.map(row)}</ul></section> : null}
     </>

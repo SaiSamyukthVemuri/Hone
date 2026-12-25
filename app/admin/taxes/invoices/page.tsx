@@ -1,3 +1,4 @@
+import { loadComparison } from "@/lib/admin/business/book-reads";
 import { loadTaxReviews } from "@/lib/admin/business/tax-review-reads";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { onSyntheticKappa } from "@/lib/sms/kappa-simulation";
@@ -9,5 +10,6 @@ export const metadata = { title: "Invoices to review · Admin", robots: { index:
 export default async function TaxInvoicesPage() {
   await requirePlatformAdmin();
   const { invoices, sample } = await loadTaxReviews();
-  return <InvoicesView invoices={invoices} sample={sample} live={!onSyntheticKappa()} />;
+  const known = sample || (await loadComparison()).state === "ok";
+  return <InvoicesView invoices={invoices} sample={sample} known={known} live={!onSyntheticKappa()} />;
 }
