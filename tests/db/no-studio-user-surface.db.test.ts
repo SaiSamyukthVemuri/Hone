@@ -809,6 +809,16 @@ describe("no-studio authenticated user: what can be reached", () => {
 // refused or admitted. No other table showed a visible or writable row in the seeded local fixture. Storage is deferred to the
 // hosted catalog read. A NEW entry fails this test and must be reviewed.
 const PINNED: string[] = [
+  // Commission tracking (0621): callable by any signed-in user, and each one answers not_authorized, null or no row unless auth.uid() is an active member.
+  "fn public.add_commission_adjustment(p_studio_id uuid, p_practitioner_id uuid, p_currency text, p_kind text, p_amount_cents bigint, p_effective_",
+  "fn public.add_commission_agreement(p_studio_id uuid, p_practitioner_id uuid, p_expected_version integer, p_effective_from date, p_effective_to ",
+  "fn public.commission_access(p_studio_id uuid)",
+  "fn public.commission_source(p_studio_id uuid, p_livemode boolean)",
+  "fn public.finalize_commission_statement(p_studio_id uuid, p_practitioner_id uuid, p_currency text, p_period_start date, p_period_end date, p_li",
+  "fn public.record_commission_payment(p_studio_id uuid, p_statement_id uuid, p_paid_on date, p_method text, p_request_id uuid)",
+  "fn public.save_commission_settings(p_studio_id uuid, p_expected_revision integer, p_enabled boolean, p_tracks_from date, p_period_kind text, p_",
+  "fn public.save_visit_contributions(p_studio_id uuid, p_items jsonb, p_request_id uuid)",
+  "fn public.void_commission_payment(p_studio_id uuid, p_payment_id uuid, p_reason text)",
   "fn graphql_public.graphql(\"operationName\" text, query text, variables jsonb, extensions jsonb)",
   "fn public.appointment_transition_allowed(p_old_status text, p_new_status text)",
   // 0519 (HON-306 staff name at the time). appointment_audit_actor_names: GATED READ, CONSTANT EMPTY ANSWER. It returns before any
@@ -872,6 +882,7 @@ const PINNED: string[] = [
   // 0599: null for anyone who is not an active owner of the studio; and only offers whose owner invitation names the caller's own confirmed email.
   "fn public.my_access_ending(p_studio uuid)",
   "fn public.my_hone_agreement(p_studio uuid)",
+  "fn public.my_new_offer(p_studio uuid)",
   "fn public.my_studio_offers()",
   // 0606: null or the word not_owner for anyone who is not an active owner of the studio, checked before any read or write.
   "fn public.my_support_notice(p_studio uuid)",
@@ -960,7 +971,11 @@ const PINNED: string[] = [
   "insert-resolved public.payment_charge_attempts no-insert-policy(RLS default-deny)",
   "insert-resolved public.practice_expenses trigger[refused-by-policy-with-triggers-enabled] policy[refused by policy (guard trigger disabled in a scratch run)]",
   "insert-resolved public.service_practitioners no-insert-policy(RLS default-deny)",
-  "insert-resolved public.stripe_account_provisioning_attempts no-insert-policy(RLS default-deny)"
+  "insert-resolved public.stripe_account_provisioning_attempts no-insert-policy(RLS default-deny)",
+  "fn public.create_studio_care_shortcut(p_studio_id uuid, p_label text)",
+  "fn public.rename_studio_care_shortcut(p_shortcut_id uuid, p_expected_updated_at timestamp with time zone, p_label text)",
+  "fn public.reorder_studio_care_shortcuts(p_studio_id uuid, p_ordered_ids uuid[])",
+  "fn public.set_studio_care_shortcut_archived(p_shortcut_id uuid, p_expected_updated_at timestamp with time zone, p_archived boolean)",
 ];
 
 // S4: three functions returned a VALIDATION result for the census's fixture args,

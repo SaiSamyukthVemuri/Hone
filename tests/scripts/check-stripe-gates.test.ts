@@ -378,6 +378,13 @@ describe("check-stripe-gates: checkout.sessions is the HON-70 billing adapter on
     expect(runAgainst({ [BILLING_CLIENT]: call + call }).stdout).toContain("FAIL subscriptions.update");
     expect(runAgainst({ "lib/stripe/x.ts": call }).stdout).toContain("FAIL subscriptions.update");
   });
+  it("permits closing an open payment page twice in the billing adapter, and nowhere else", () => {
+    const call = "await stripe.checkout.sessions.expire(id);\n";
+    expect(runAgainst({ [BILLING_CLIENT]: call + call }).stdout).toContain("PASS checkout.sessions.expire: 2 occurrence(s)");
+    expect(runAgainst({ [BILLING_CLIENT]: call + call + call }).stdout).toContain("FAIL checkout.sessions.expire");
+    expect(runAgainst({ "lib/stripe/x.ts": call }).stdout).toContain("FAIL checkout.sessions.expire: found in ");
+    expect(runAgainst({ [BILLING_CLIENT]: call + call }).stdout).toMatch(/^FAIL checkout\.sessions:/m);
+  });
   it("HARD-FAILS an immediate subscription cancel anywhere, including the billing adapter", () => {
     const call = `await stripe.subscriptions.cancel(id);\n`;
     expect(runAgainst({ [BILLING_CLIENT]: "export {};\n" }).stdout).toContain("PASS subscriptions.cancel: zero runtime source occurrences");

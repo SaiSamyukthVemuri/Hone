@@ -3,7 +3,7 @@ import { foldForSearch } from "@/lib/clients/name-search";
 import { clientDisplayName } from "@/lib/clients/identity";
 
 import { assembleClientInputs, statementCollectedCents, type AssembleInput } from "./statement-document-assemble";
-import { buildStatementDocument } from "./statement-document";
+import { buildStatementDocument, collectedFigures } from "./statement-document";
 
 export const DIRECTORY_MONTH_NOTE = "Visits in this month, by appointment date. A payment is counted with the visit it belongs to, not on the day it was made.";
 
@@ -11,12 +11,12 @@ export type DirectoryRow = {
   clientId: string;
   name: string;
   visitCount: number;
-  paidCents: number;
+  netCollectedCents: number;
   awaitingCount: number;
   unconfirmedFeeCount: number;
 };
 
-export type DirectoryTotals = { clientCount: number; visitCount: number; paidCents: number; awaitingCount: number };
+export type DirectoryTotals = { clientCount: number; visitCount: number; netCollectedCents: number; awaitingCount: number };
 
 export type DirectoryReconciliation = {
   clientsSpendCents: number;
@@ -74,7 +74,7 @@ export function buildDirectory(input: BuildDirectoryInput): { ok: true; value: D
     const d = built.document;
     clientsSpend += d.totals.paidCents;
     if (d.totals.visitCount > 0 || d.feeItems.length > 0) {
-      rows.push({ clientId, name, visitCount: d.totals.visitCount, paidCents: d.totals.paidCents, awaitingCount: d.awaiting.length, unconfirmedFeeCount: d.feeItems.filter((f) => f.state === "unconfirmed").length });
+      rows.push({ clientId, name, visitCount: d.totals.visitCount, netCollectedCents: collectedFigures(d).netCents, awaitingCount: d.awaiting.length, unconfirmedFeeCount: d.feeItems.filter((f) => f.state === "unconfirmed").length });
     }
   }
   rows.sort((a, b) => foldForSearch(a.name).localeCompare(foldForSearch(b.name)) || a.clientId.localeCompare(b.clientId));
@@ -82,8 +82,8 @@ export function buildDirectory(input: BuildDirectoryInput): { ok: true; value: D
   const whole = assembleClientInputs(input);
   const studioCollected = statementCollectedCents(whole.statement);
   const totals: DirectoryTotals = rows.reduce(
-    (t, r) => ({ clientCount: t.clientCount + 1, visitCount: t.visitCount + r.visitCount, paidCents: t.paidCents + r.paidCents, awaitingCount: t.awaitingCount + r.awaitingCount }),
-    { clientCount: 0, visitCount: 0, paidCents: 0, awaitingCount: 0 },
+    (t, r) => ({ clientCount: t.clientCount + 1, visitCount: t.visitCount + r.visitCount, netCollectedCents: t.netCollectedCents + r.netCollectedCents, awaitingCount: t.awaitingCount + r.awaitingCount }),
+    { clientCount: 0, visitCount: 0, netCollectedCents: 0, awaitingCount: 0 },
   );
   return {
     ok: true,

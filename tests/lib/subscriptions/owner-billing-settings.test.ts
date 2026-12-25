@@ -103,8 +103,8 @@ it("keeps unsubscribed studios and disabled or unauthorized sessions out", async
   expect(await nav("owner")).toEqual({ items: [], reachable: [] });
   await expect(page()).rejects.toThrow("404");
   await expect(updateBillingCard(studio.id)).rejects.toThrow("redirect /settings");
-  // Only whether free access ends is read, and no billing record.
-  expect(new Set(h.rpc.mock.calls.map(([fn]) => fn))).toEqual(new Set(["my_hone_agreement", "my_access_ending"]));
+  // Only the agreement, an offer to answer and the end of free access are read, and no billing record.
+  expect(new Set(h.rpc.mock.calls.map(([fn]) => fn))).toEqual(new Set(["my_hone_agreement", "my_access_ending", "my_new_offer"]));
   expect(h.portal).not.toHaveBeenCalled();
   expect(h.invoice).not.toHaveBeenCalled();
 });
@@ -228,6 +228,10 @@ it("replaces the single Stripe item at renewal pricing, scoped to its owner and 
   try {
     expect(await client.applyOwnerChange(change)).toBe("applied");
     expect(update).toHaveBeenCalledWith("sub_1",{items:[{id:"si_1",quantity:1,price:"price_studio"}],metadata:{hone_plan:"studio"},proration_behavior:"none",payment_behavior:"error_if_incomplete"},{idempotencyKey:"hone-tier-op_1"});
+    // An agreed price is for one plan.
+    retrieve.mockResolvedValue({...sub,discounts:["di_1"]});
+    expect(await client.applyOwnerChange(change)).toBe("applied");
+    expect(update.mock.lastCall?.[1]).toMatchObject({discounts:"",metadata:{hone_plan:"studio"}});
     retrieve.mockResolvedValue({...sub,customer:"cus_other"});
     await expect(client.applyOwnerChange(change)).rejects.toThrow("Unexpected billing subscription");
     // Sam (6 Dec): nothing in Hone cancels a subscription immediately any more.

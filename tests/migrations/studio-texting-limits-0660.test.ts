@@ -2,15 +2,14 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, REQUIRED_REVOKES, grantedRoles, revokedRoles } from "./helpers/grant-posture";
-import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0660")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0660_studio_texting_limits.down.sql", "utf8");
 const C = stripComments(UP);
 
 describe("0660 what texting costs, and the limits that stop it", () => {
-  it("is the newest migration, under its expected name, once", () => {
-    expect(isRepoMax("0660")).toBe(true);
+  it("is there under its expected name, once", () => {
     expect(fileForVersion("0660")).toBe("0660_studio_texting_limits.sql");
     expect(countVersion("0660")).toBe(1);
   });

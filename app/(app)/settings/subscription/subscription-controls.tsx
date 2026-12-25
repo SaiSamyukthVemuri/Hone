@@ -14,10 +14,11 @@ function Confirm({ cancel, disabled, label }: { cancel: boolean; disabled: boole
   return <Button variant={cancel ? "danger" : "primary"} type="submit" pending={pending} disabled={disabled}>{label}</Button>;
 }
 
-export function SubscriptionControls({ kind, studioId, studioName, current, version, soloImpact, proposed, periodEnd, owed }: {
+export function SubscriptionControls({ kind, studioId, studioName, current, version, soloImpact, proposed, periodEnd, owed, agreed }: {
   kind: "tier" | "cancel"; studioId: string; studioName: string; current: PlanKey; version: string | null; soloImpact: SoloImpact | null;
   periodEnd?: string | null;
   owed?: boolean;
+  agreed?: boolean;
   proposed?: PlanKey | null;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -71,6 +72,7 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
           </> : <p>Refresh this page to load the team affected by this change.</p>}
         </div>}
         {changing && !consent && <p role="alert" className="text-sm">We couldn’t load your renewal date. Refresh this page before you change your tier.</p>}
+        {changing && agreed && <p className="text-sm">Your $1 price is for {PLANS[current].label}. It ends when you change your tier.</p>}
         {consent && (costsMore(current, selected) ? <ChargeConsentBox {...consent} details={PLAN_CHANGE_DETAILS}/> : <div className="space-y-2 text-sm">
           <input type="hidden" name="charge_consent" value={consent.value}/>
           <p className="font-medium">{consent.label}</p>

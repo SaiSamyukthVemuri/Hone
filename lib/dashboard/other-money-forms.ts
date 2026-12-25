@@ -9,9 +9,15 @@ export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling:
   { table: "practice_expenses", form: "Books expenses", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "practice_recurring_expenses", form: "Books recurring expenses", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "practice_external_income", form: "Books external income", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
+  { table: "commission_adjustments", form: "commission bonuses and corrections", handling: "not_money", note: "What a studio owes its practitioners. Never settles or offsets a visit balance." },
+  { table: "commission_payments", form: "commission marked as paid", handling: "not_money", note: "What a studio owes its practitioners. Never settles or offsets a visit balance." },
+  { table: "commission_statement_lines", form: "commission statement lines", handling: "not_money", note: "What a studio owes its practitioners. Never settles or offsets a visit balance." },
+  { table: "commission_statements", form: "commission statements", handling: "not_money", note: "What a studio owes its practitioners. Never settles or offsets a visit balance." },
   { table: "practice_budgets", form: "Books budgets", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "practice_finance_settings", form: "Books finance settings", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "hone_studio_agreements", form: "what a studio owes Hone for its plan (0599)", handling: "not_money", note: "Between Hone and the studio. Never a client's money and never on a visit." },
+  { table: "hone_money_entries", form: "what studios paid Hone for their plan, and Stripe's fees on it (0630)", handling: "not_money", note: "Hone's own subscription money. Never a client's money and never on a visit." },
+  { table: "hone_subscription_changes", form: "price of a studio's plan at each change (0630)", handling: "not_money", note: "Hone's own subscription history. Never a client's money and never on a visit." },
   { table: "practice_stripe_records", form: "Stripe's fee records for Books", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "practice_stripe_reads", form: "how far Books read Stripe's records", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "payment_charge_attempts", form: "session card payment (succeeded)", handling: "counted", note: "amount minus a readable succeeded refund" },
@@ -52,6 +58,7 @@ export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling:
   { table: "studio_platform_fee_audit", form: "history of that rate", handling: "not_money", note: "audit history of the fee setting" },
   { table: "texting_limit_settings", form: "Hone's texting limits and the price of a message part", handling: "not_money", note: "0660: Hone's own cost limits at Twilio, no studio or client money" },
   { table: "studio_texting_costs", form: "what a studio's texting costs Hone at Twilio", handling: "not_money", note: "0660: Hone's own cost, never charged to a client or shown to a studio" },
+  { table: "studio_platform_fee_stops", form: "operator's stop of that fee", handling: "not_money", note: "who, why and when; no amount" },
   { table: "record_keeping_sterile_items", form: "amount_purchased", handling: "not_money", note: "a supply quantity" },
 ];
 

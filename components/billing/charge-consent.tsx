@@ -1,5 +1,6 @@
 import { useId } from "react";
-import { CHARGE_CONSENT_DETAILS, chargeConsentLabel, chargeConsentValue } from "@/lib/subscriptions/charge-consent";
+import type { AgreedPrice } from "@/lib/subscriptions/agreed-price";
+import { CHARGE_CONSENT_DETAILS, chargeConsentLabel, chargeConsentValue, OFFER_CONSENT_DETAILS } from "@/lib/subscriptions/charge-consent";
 import type { PlanKey } from "@/lib/subscriptions/plans";
 
 export function ChargeConsentBox({ value, label, details }: { value: string; label: string; details: string }) {
@@ -25,6 +26,6 @@ export function ChargeConsentBox({ value, label, details }: { value: string; lab
   );
 }
 
-export function ChargeConsentCheckbox({ plan }: { plan: PlanKey }) {
-  return <ChargeConsentBox value={chargeConsentValue(plan)} label={chargeConsentLabel(plan)} details={CHARGE_CONSENT_DETAILS} />;
+export function ChargeConsentCheckbox({ plan, offer = null }: { plan: PlanKey; offer?: AgreedPrice | null }) {
+  return <ChargeConsentBox value={chargeConsentValue(plan, offer)} label={chargeConsentLabel(plan, offer)} details={offer ? OFFER_CONSENT_DETAILS : CHARGE_CONSENT_DETAILS} />;
 }

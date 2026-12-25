@@ -66,6 +66,7 @@ function SessionPhotoCell({ clientId, photo: p }: { clientId: string; photo: Ses
   });
 
   const area = p.areaLabel;
+  const described = [p.title, area].filter(Boolean).join(", ");
   return (
     <li className="flex flex-col gap-1">
       {state.stage === "broken" || !state.src ? (
@@ -77,12 +78,13 @@ function SessionPhotoCell({ clientId, photo: p }: { clientId: string; photo: Ses
         <img
           ref={imgRef}
           src={state.src}
-          alt={area ? `Treatment photo, ${area}` : "Treatment photo from this visit"}
+          alt={described ? `Treatment photo, ${described}` : "Treatment photo from this visit"}
           className="aspect-square w-full rounded-md object-cover"
           data-stage={state.stage}
           onError={onError}
         />
       )}
+      {p.title && <span className="break-words text-xs font-medium">{p.title}</span>}
       {area && <span className="text-xs text-neutral-600 dark:text-neutral-300">{area}</span>}
       {p.note && <span className="text-xs text-neutral-500">{p.note}</span>}
     </li>

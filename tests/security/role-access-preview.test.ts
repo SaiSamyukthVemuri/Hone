@@ -84,6 +84,8 @@ const INPUT: Record<string, () => unknown[][]> = {
   revertAppointmentOutcomeAction: () => [[{ appointmentId: IDS.record, expectedStatus: "completed", reason: "Synthetic reason for the change" }]],
   loadMoveSlotsAction: () => [[{ appointmentId: IDS.record, localDate: "2030-01-02" }]],
   moveAppointmentAction: () => [[move()]],
+  updateRecurringBreakRuleAction: () => [[form({ label: "Synthetic break", days_of_week: "1", start_local: "12:00", end_local: "12:30", active: "true" })]],
+  saveCareProvidedAction: () => [[form({ session_id: IDS.record, client_id: IDS.record, request_id: IDS.record, seen: "[]", add: "[]", remove: "[]", add_labels: "[]" })]],
   createCalendarTimedBlockAction: () => [[timeBlock()]],
   setChartingViewAction: () => [["new"]],
   markAllNotificationsAsReadAction: () => [["2030-01-01T00:00:00Z"]],
@@ -140,6 +142,7 @@ const INPUT: Record<string, () => unknown[][]> = {
   simulateReplyAction: () => [[IDS.record, "STOP"]],
   simulateMissedReplyAction: () => [[IDS.record, "STOP"]],
   answerSharedNumberReviewAction: () => [["approved"]],
+  acceptNewOfferAction: () => [[IDS.studio, IDS.record, null, form({ consent: "on" })]],
 };
 
 // Some actions refuse everybody unless the build is set up for them, and two of these setups exclude each other.
@@ -242,13 +245,24 @@ async function describeOutcome(run: () => Promise<unknown>): Promise<string> {
 const SWITCHED_ON = { google_calendar_connection_enabled: true, onboarding_v2_enabled: true };
 
 async function openAs(role: SessionRole, gate: Gate): Promise<Reach> {
-  signInAs(role, { studio: SWITCHED_ON });
+  signInAs(role, { studio: SWITCHED_ON, answers: ANSWERS[gate.id] });
   const outcome = await withSetup(gate.id, () => describeOutcome(gate.open));
   return { reached: [...new Set(session.touched)], outcome };
 }
 
+// A saved break that covers the whole studio, so the refusal is about whose it is and not about finding it.
+const STUDIO_BREAK = { studio_recurring_break_rules: [{ label: "Synthetic break", days_of_week: [1], start_local_time: "12:00", end_local_time: "12:30", practitioner_id: null }] };
+const ANSWERS: Record<string, Record<string, unknown>> = {
+  "app/(app)/settings/availability/actions.ts#updateRecurringBreakRuleAction": STUDIO_BREAK,
+  "app/(app)/settings/availability/actions.ts#toggleRecurringBreakRuleActiveAction": STUDIO_BREAK,
+};
+
 // What a check reads on the server before it refuses a practitioner. None of it is sent back to them.
 const READ_BEFORE_REFUSING: Record<string, string[]> = {
+  // Whose break it is: a practitioner may change only their own, so the refusal needs to know.
+  "app/(app)/settings/availability/actions.ts#updateRecurringBreakRuleAction": ["session:studio_recurring_break_rules"],
+  "app/(app)/settings/availability/actions.ts#toggleRecurringBreakRuleActiveAction": ["session:studio_recurring_break_rules"],
+  "app/(app)/settings/availability/actions.ts#deleteRecurringBreakRuleAction": ["session:studio_recurring_break_rules"],
   // Whether the studio takes new clients, which its public booking page says too.
   "app/(app)/settings/waitlist/invite-actions.ts#inviteToBookAction": ["admin:studios"],
   "app/(app)/settings/waitlist/invite-actions.ts#inviteToBookFormAction": ["admin:studios"],
@@ -496,6 +510,8 @@ describe("the front desk", () => {
       "session:rpc.receptionist_book_opening",
       "session:rpc.receptionist_booking_clients_v3",
       "session:rpc.receptionist_booking_options",
+      // Read on the server only, to warn that the chosen client already has a visit that day; the answer holds that client's visits alone.
+      "session:rpc.receptionist_calendar_v2",
       "session:rpc.receptionist_calendar_v3",
       "session:rpc.receptionist_find_openings_v2",
       "session:rpc.receptionist_studio_timezone",

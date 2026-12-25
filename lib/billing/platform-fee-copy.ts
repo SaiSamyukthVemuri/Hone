@@ -1,3 +1,5 @@
+import { isTestSite } from "@/lib/legal/policy-dates";
+
 // Constraint: a name for the test site only; the wording is still a draft and this name never goes to main.
 // Constraint: shown to studio owners only, never on a client's price, portal or receipt.
 export const PLATFORM_FEE_WORDING_VERSION = "test-site-2026-12-25";
@@ -12,7 +14,17 @@ export const PLATFORM_FEE_POINTS = [
 ] as const;
 // Constraint: the Terms are the full text; the card is its short form and must not say more than they do.
 export const PLATFORM_FEE_TERMS_LINK = "Read the full text in section 8 of the Terms";
+export const PLATFORM_FEE_STATEMENT =
+  "I agree that Hone will deduct a 0.5% platform fee from eligible client payments processed through Hone, in addition to payment processing fees.";
 export const PLATFORM_FEE_ACCEPT_LABEL = "Accept the 0.5% platform fee";
+export const PLATFORM_FEE_STARTS_NOW = "The fee starts as soon as you accept. It applies from your first treatment payment by card.";
+export const PLATFORM_FEE_ASK_SUPPORT = "Hone has to set up the fee for this studio first. Nothing was changed. Contact Hone support.";
+export const PLATFORM_FEE_NOT_TICKED = "Tick the box to accept the fee.";
+export const PLATFORM_FEE_OTHER_WORDING = "These words changed since you opened the page. Load the page again and read them. Nothing was saved.";
+const onThisMachine = (origin: string | undefined): boolean => /^http:\/\/localhost(:\d+)?\/?$/.test(origin ?? "");
+// Constraint: nobody accepts a draft, and words written for the test site count only there and on localhost.
+export const platformFeeWordingRefused = (version: string, origin = process.env.NEXT_PUBLIC_APP_ORIGIN): boolean =>
+  /^\s*draft/i.test(version) || (/^\s*test-site/i.test(version) && !isTestSite(origin) && !onThisMachine(origin));
 export const PLATFORM_FEE_ACCEPT_FIRST = "Read and accept Hone's 0.5% platform fee on this page before you connect Stripe.";
 export const PLATFORM_FEE_CHECK_FAILED = "Hone could not check the fee for this studio. Nothing was changed. Try again in a moment.";
 const NOT_ON_YET = "The fee is not switched on for your studio yet.";

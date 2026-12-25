@@ -71,7 +71,7 @@ describe("wiring", () => {
     );
     const seam = fetchSrc.indexOf("throwIfSlotReadFaulted(params.slug)");
     expect(seam).toBeGreaterThan(fetchSrc.indexOf("try {"));
-    expect(seam).toBeLessThan(fetchSrc.indexOf("getAvailableSlots("));
+    expect(seam).toBeLessThan(fetchSrc.indexOf("getPublicSlots("));
     expect(fetchSrc).toContain("PUBLIC_BOOKING_GENERIC_ERROR");
   });
   it("the production env gate fails a build that carries the marker", () => {

@@ -13,5 +13,5 @@ export const record = (over: Partial<StudioRecord> = {}): StudioRecord => ({
   id: "s1", name: "Example studio", slug: "example", ownerName: "Example owner", ownerEmail: "owner@example.test", createdAt: inDays(-100),
   joined: true, invite: "accepted", invitedUntil: null, invitationEndedAt: null, missing: [],
   kind: { key: "none", label: "Existing studio, no subscription", tone: "neutral", detail: null },
-  subscription: null, lifecycle: { key: "active", stopsAt: null }, lastActivityAt: inDays(-1), ...over,
+  plan: null, country: "CA", region: "ON", subscription: null, lifecycle: { key: "active", stopsAt: null }, lastActivityAt: inDays(-1), ...over,
 });

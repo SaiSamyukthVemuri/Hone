@@ -134,6 +134,18 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    from: (table: string) => {
+      const q: Record<string, unknown> = {};
+      q.select = () => q;
+      q.eq = () => q;
+      q.maybeSingle = async () => h.responses[`signed-in:${table}`] ?? { data: null, error: { code: "42501" } };
+      return q;
+    },
+  }),
+}));
+
 import { sendPaymentChargeReceipt } from "@/lib/billing/payment-receipt";
 
 const ATTEMPT = "att-1";
@@ -170,7 +182,7 @@ function baseline(receiptStatus: string | null = null) {
     "payment_charge_attempts:select": { data: succeededAttempt(receiptStatus), error: null },
     clients: { data: { id: CLIENT, studio_id: STUDIO, name: "A", email: "c@example.com" }, error: null },
     "clients:select": { data: { id: CLIENT, studio_id: STUDIO, name: "A", email: "c@example.com" }, error: null },
-    "studios:select": { data: { id: STUDIO, name: "Willow", owner_email: "o@example.com", postcare_contact_email: null }, error: null },
+    "studios:select": { data: { id: STUDIO, name: "Willow", owner_email: "o@example.com", postcare_contact_email: null, timezone: "America/Toronto" }, error: null },
     "client_payment_methods:select": { data: { last4: "4242" }, error: null },
     // claim: one row updated
     "payment_charge_attempts:update:sending": { data: [{ id: ATTEMPT }], error: null },
@@ -219,9 +231,9 @@ describe("a successful receipt is ONE email carrying ONE PDF", () => {
     const pdfText = await extractPdfText(sent.attachments![0]!.content);
 
     const amount = /\$\d+\.\d\d CAD/.exec(sent.text)?.[0];
-    const date = /\d{4}-\d\d-\d\d \d\d:\d\d UTC/.exec(sent.text)?.[0];
+    const date = /Date: (.*)/.exec(sent.text)?.[1];
     expect(amount).toBe("$60.00 CAD");
-    expect(date).toBeTruthy();
+    expect(date).toBe("August 14, 2026 at 6:00 a.m.");
     expect(pdfText).toContain(amount!);
     expect(pdfText).toContain(date!);
     expect(pdfText).toContain("Card ending in 4242");
@@ -479,15 +491,46 @@ describe("F32-04: a taxed card charge's emailed receipt and PDF carry the same t
     expect(sent.text).toContain("Tax figures apply to the original visit bill as a whole.");
   });
 
-  it("an untaxed charge's email and PDF text are unchanged by the frozen receipt", async () => {
+  const UNTAXED = { subtotal_cents: null, tax_cents: null, tax_date: null, tax_registration: null, tax_lines: [] };
+
+  it("an untaxed charge's email gains only its receipt number from the frozen receipt", async () => {
     const before = await send();
     baseline();
-    issue(snapshot({ subtotal_cents: null, tax_cents: null, tax_date: null, tax_registration: null, tax_lines: [] }));
+    issue(snapshot({ ...UNTAXED, appointment_id: "ap-1", appointment_starts_at: "2026-08-14T14:00:00.000Z", service_name: "Upper lip" }));
     const after = await send();
     expect(after.sent.subject).toBe(before.sent.subject);
-    expect(after.sent.text).toBe(before.sent.text);
-    expect(after.sent.html).toBe(before.sent.html);
-    expect(after.pdf).toBe(before.pdf);
+    expect(after.sent.text).toContain("Receipt number: 000007");
+    expect(after.pdf).toContain("000007");
+    expect(after.sent.text.split("\n").filter((line) => !line.startsWith("Receipt number:"))).toEqual(before.sent.text.split("\n"));
+    for (const surface of [after.sent.text, after.sent.html, after.pdf]) expect(surface).not.toContain("Upper lip");
+  });
+
+  it("emails the names and contact the receipt was issued with, after the client and studio are renamed", async () => {
+    issue(snapshot({ ...UNTAXED, client_name: "Issued Client", client_preferred_name: "Issy",
+      studio: { ...snapshot().studio, name: "Issued Studio", postcare_contact_email: "issued@example.com" } }));
+    const { sent, pdf } = await send();
+    for (const surface of [sent.text, sent.html, pdf]) {
+      for (const value of ["Issy", "Issued Studio", "issued@example.com"]) expect(surface).toContain(value);
+      expect(surface).not.toContain("Willow");
+    }
+  });
+
+  it("emails the legal name the receipt was issued with, not the one recorded now", async () => {
+    issue(snapshot({ ...UNTAXED }));
+    h.responses["signed-in:payment_receipts"] = { data: { client_legal_name: "Issued Legal Name" }, error: null };
+    h.responses["signed-in:client_legal_identities"] = { data: { legal_given_name: "Edited", legal_family_name: "Later" }, error: null };
+    const { sent, pdf } = await send();
+    for (const surface of [sent.text, sent.html, pdf]) {
+      expect(surface).toContain("Issued Legal Name");
+      expect(surface).not.toContain("Edited");
+    }
+  });
+
+  it("a receipt issued with no legal name gains no Client row when one is recorded later", async () => {
+    issue(snapshot({ ...UNTAXED }));
+    h.responses["signed-in:payment_receipts"] = { data: { client_legal_name: null }, error: null };
+    h.responses["signed-in:client_legal_identities"] = { data: { legal_given_name: "Edited", legal_family_name: "Later" }, error: null };
+    expect((await send()).sent.text).not.toContain("Client:");
   });
 
   // Constraint: G1, a charge that records tax never emails an untaxed receipt; the claim is released.

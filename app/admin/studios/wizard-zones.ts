@@ -1,8 +1,6 @@
 import "server-only";
 import { studioTimezoneChoices } from "@/lib/studios/studio-timezone";
-import { timezoneLabel } from "@/lib/studios/timezone-labels";
-import type { WizardZones } from "./offer-wizard";
+import { timezoneOptions } from "@/lib/studios/timezone-labels";
+import type { WizardZones } from "./offer-steps";
 
-const named = (country: keyof WizardZones) => studioTimezoneChoices(country).map((value) => ({ value, label: timezoneLabel(value) }));
-
-export const wizardZones = (): WizardZones => ({ CA: named("CA"), US: named("US") });
+export const wizardZones = (): WizardZones => ({ all: timezoneOptions(studioTimezoneChoices(null)), CA: studioTimezoneChoices("CA"), US: studioTimezoneChoices("US") });

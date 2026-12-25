@@ -6,8 +6,16 @@ import { createRoot, type Root } from "react-dom/client";
 
 const SVC = "1a0c1a2e-1111-4222-8333-444455556666";
 const ME = "9b0c1a2e-1111-4222-8333-444455556666";
-const state: { isOwner: boolean; refusal: { ok: false; code: string; error: string } } = {
+const editCalls: unknown[] = [];
+const state: {
+  isOwner: boolean;
+  practitionerId: string | null;
+  practitionerRequired: boolean;
+  refusal: { ok: false; code: string; error: string };
+} = {
   isOwner: true,
+  practitionerId: ME,
+  practitionerRequired: false,
   refusal: { ok: false, code: "outside_availability", error: "This change runs outside the practitioner's working hours." },
 };
 
@@ -21,7 +29,7 @@ vi.mock("@/app/(app)/calendar/edit-appointment-actions", () => ({
         endsAt: "2099-01-01T18:15:00.000Z",
         durationMinutes: 15,
         serviceId: SVC,
-        practitionerId: ME,
+        practitionerId: state.practitionerId,
         notes: null,
         notesFingerprint: "d41d8cd98f00b204e9800998ecf8427e",
         clientName: "Synthetic Client",
@@ -30,6 +38,7 @@ vi.mock("@/app/(app)/calendar/edit-appointment-actions", () => ({
       timeFormat: "24h",
       today: "2098-12-31",
       isOwner: state.isOwner,
+      practitionerRequired: state.practitionerRequired,
       services: [{ id: SVC, name: "Electrolysis 15", defaultDurationMinutes: 15, priceCents: null, practitionerIds: null }],
       practitioners: [{ id: ME, displayName: "Practitioner Me" }],
       customPricing: null,
@@ -37,7 +46,10 @@ vi.mock("@/app/(app)/calendar/edit-appointment-actions", () => ({
     },
   }),
   loadEditSlotsAction: async () => ({ ok: true, slots: [] }),
-  editAppointmentAction: async () => state.refusal,
+  editAppointmentAction: async (input: unknown) => {
+    editCalls.push(input);
+    return state.refusal;
+  },
 }));
 
 import EditAppointmentDialog from "@/app/(app)/calendar/EditAppointmentDialog";
@@ -47,6 +59,9 @@ let host: HTMLElement | null = null;
 
 beforeEach(() => {
   state.isOwner = true;
+  state.practitionerId = ME;
+  state.practitionerRequired = false;
+  editCalls.length = 0;
 });
 afterEach(() => {
   act(() => root?.unmount());
@@ -99,5 +114,21 @@ describe("EditAppointmentDialog owner override label", () => {
   it("never offers an override for an overlap", async () => {
     const h = await saveAndRefuse("conflict", "This change overlaps another appointment or blocked time. Choose another start time or a shorter length.");
     expect(h.querySelector('[data-testid="edit-override"]')).toBeNull();
+  });
+});
+
+describe("EditAppointmentDialog unassigned appointment", () => {
+  it("saves a notes edit that keeps the appointment unassigned when assignment is not required", async () => {
+    state.practitionerId = null;
+    await saveAndRefuse("conflict", "x");
+    expect(editCalls).toHaveLength(1);
+    expect(editCalls[0]).toMatchObject({ practitionerId: null, notesChanged: true });
+  });
+  it("asks for a practitioner before saving in capacity mode", async () => {
+    state.practitionerId = null;
+    state.practitionerRequired = true;
+    const h = await saveAndRefuse("conflict", "x");
+    expect(editCalls).toHaveLength(0);
+    expect(h.textContent).toContain("Choose a practitioner.");
   });
 });

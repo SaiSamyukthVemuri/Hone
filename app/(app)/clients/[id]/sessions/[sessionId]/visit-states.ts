@@ -1,3 +1,4 @@
+import { balanceOwingText, PART_PAID_LABEL } from "@/lib/billing/part-paid";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { saleTaxBreakdown, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
@@ -26,6 +27,7 @@ export function visitStates(input: {
   chartUnit: "block" | "entry";
   paymentBadge: string | null;
   amountDue: string | null;
+  partOwedCents?: number | null;
 }): VisitStates {
   const n = input.chartedCount;
   const unit = n === 1 ? input.chartUnit : input.chartUnit === "entry" ? "entries" : "blocks";
@@ -37,6 +39,7 @@ export function visitStates(input: {
       : n > 0 ? { done: true, label: `Charted · ${n} ${unit}` } : { done: false, label: "Not charted yet" },
     payment: badge === null ? null
       : badge === "Payment due" && input.amountDue ? { done: false, label: `Due · ${input.amountDue}` }
+      : badge === PART_PAID_LABEL && input.partOwedCents ? { done: false, label: `${badge} · ${balanceOwingText(input.partOwedCents)}` }
       : { done: SETTLED.has(badge), label: badge },
   };
 }

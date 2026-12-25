@@ -36,6 +36,7 @@ export async function sendWaitlistInvitationEmail(args: {
   studio: DeliveryStudio;
   invitationId: string;
   recipientEmail: string;
+  recipientName?: string | null;
   invitationUrl: string;
   issuedAt: Date;
   expiresAt: Date;
@@ -94,7 +95,7 @@ export async function sendWaitlistInvitationEmail(args: {
         now,
         data: () => clientEmailData({
           studio: { ...args.studio, name: studioName, timezone: args.studio.timezone ?? "UTC" },
-          clientName: null,
+          clientName: args.recipientName?.trim() || null,
           expiresLabel: expiresAtLabel,
           actions: { claimOpening: args.invitationUrl },
         }),

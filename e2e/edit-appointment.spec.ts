@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { listMessageIds } from "./helpers/mail";
+import { openVisit } from "./helpers/today-row";
 import { getE2eServiceId, getOwnerPractitionerId, seedE2eClient, seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 
 const T = 20_000;
@@ -57,13 +58,17 @@ const editedAudits = async (id: string) =>
 const appointmentsForClient = async (clientId: string) =>
   (await sql<{ n: string }>("select count(*)::text n from public.appointments where client_id = $1", [clientId]))[0].n;
 
-async function changeTo30(page: Page) {
+async function changeTo30(page: Page, price: "shown" | "hidden" = "shown") {
   const dialog = page.getByRole("dialog", { name: "Edit appointment" });
   await expect(dialog.getByTestId("edit-service")).toBeVisible({ timeout: T });
   await dialog.getByTestId("edit-service").selectOption({ label: "Electrolysis 30 min" });
   await expect(dialog.getByTestId("edit-summary-length")).toHaveText("30 min");
   await expect(dialog.getByTestId("edit-summary-time")).toHaveText("1:00 PM to 1:30 PM");
-  await expect(dialog.getByTestId("edit-summary-price")).toHaveText("$50.00");
+  if (price === "shown") await expect(dialog.getByTestId("edit-summary-price")).toHaveText("$50.00");
+  else {
+    await expect(dialog.getByTestId("edit-summary-price")).toHaveCount(0);
+    await expect(dialog).not.toContainText("$");
+  }
   await dialog.getByRole("button", { name: "Save changes" }).click();
   await expect(dialog).toHaveCount(0, { timeout: T });
 }
@@ -90,8 +95,10 @@ test("appointment details: a 15-minute visit becomes 30 minutes in place, and th
 test("dashboard: Edit opens the same form from the day's visit row", async ({ page }) => {
   const f = await setUp(page);
   await page.goto(`/dashboard?day=${f.day}`);
-  await page.getByTestId("today-row-actions").getByRole("button", { name: "Edit" }).first().click();
-  await changeTo30(page);
+  const visit = page.locator(`#appointment-${f.apptId}`);
+  await openVisit(visit);
+  await visit.getByRole("group", { name: "Visit links" }).getByRole("button", { name: "Edit" }).click();
+  await changeTo30(page, "hidden");
   await expectExtendedInPlace(f);
 });
 

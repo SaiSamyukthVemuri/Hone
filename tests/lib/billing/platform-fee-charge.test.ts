@@ -257,6 +257,21 @@ describe("the switch of the whole platform", () => {
   });
 });
 
+// Constraint: a part payment, the card part of a mixed payment and a collected balance are each one attempt with its own amount.
+describe.each(["US", "CA"] as const)("the fee is taken on the amount that goes through Stripe (%s)", (country) => {
+  it.each([
+    ["$100.00", 10000, 50], ["$200.00", 20000, 100], ["$1,000.00", 100000, 500],
+    ["a part payment of $45.00", 4500, 23], ["$120.00 by card of a $200.00 visit, the rest in cash", 12000, 60], ["the last $80.00 of a balance", 8000, 40],
+  ])("%s: %i cents sends %i cents", async (_name, amount, fee) => {
+    arrange(country);
+    (h.rows.payment_charge_attempts as Rec).amount_cents = amount;
+    expect(await run()).toMatchObject({ ok: true });
+    expect(h.creates).toHaveLength(1);
+    expect(h.creates[0].params).toMatchObject({ amount, currency: country === "US" ? "usd" : "cad", application_fee_amount: fee });
+    expect(stored()).toBe(fee);
+  });
+});
+
 describe("Canada: the same fee once it is enabled, and nothing at all before that", () => {
   it.each([[10000, 50], [22500, 113]])("an enabled studio: %i cents sends a fee of %i cents in CAD", async (amount, fee) => {
     arrange("CA");

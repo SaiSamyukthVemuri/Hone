@@ -43,7 +43,7 @@ export async function loadOwnerVisitReceiptLinks(scope: {
       add(row.appointmentId, {
         key: `${row.source}:${row.id}`,
         label: row.method === "waived"
-          ? "Fee waiver receipt"
+          ? "Fee waiver confirmation"
           : `${SETTLEMENT_ACTION_LABEL[row.method]} receipt, ${formatReceiptAmount(row.amountCents, row.currency)}`,
         href: recordedPaymentReceiptViewHref(scope.clientId, row),
       });

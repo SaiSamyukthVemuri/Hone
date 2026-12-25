@@ -57,9 +57,9 @@ async function readRecordedPrices(db: SupabaseClient, studioId: string, currency
   const slot = limited(PRICE_READS_AT_ONCE);
   const [settlements, bills] = await Promise.all([
     readInChunks<SettlementPriceRow>(appointmentIds, (chunk) => slot(() =>
-      db.from("appointment_settlements").select("id, appointment_id, currency, quoted_amount_cents, subtotal_cents, tax_cents").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk))),
+      db.from("appointment_settlements").select("id, appointment_id, currency, amount_cents, quoted_amount_cents, subtotal_cents, tax_cents").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk))),
     readInChunks<BillPriceRow>(appointmentIds, (chunk) => slot(() =>
-      db.from("visit_bills").select("appointment_id, currency, total_cents, tax_cents").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk))),
+      db.from("visit_bills").select("appointment_id, currency, total_cents, tax_cents, opening_settlement_id").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk))),
   ]);
   if (!settlements.ok || !bills.ok) return null;
   const rates = await readInChunks<TaxRateRow>(settlements.rows.filter(needsTaxRate).map((s) => s.id), (chunk) => slot(() =>

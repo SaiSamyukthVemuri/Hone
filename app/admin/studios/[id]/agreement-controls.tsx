@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { fieldControlClass } from "@/components/ui/field";
-import { CHECKOUT_OPEN } from "@/lib/commercial/offer";
+import { CANNOT_PAY, CHECKOUT_OPEN } from "@/lib/commercial/offer";
 import { extendFreeAccessAction, sendOfferAction, withdrawInvitationAction } from "./agreement-actions";
 
 type Props = {
@@ -43,7 +43,7 @@ export function AgreementControls({ studioId, agreementId, newestMessage, open, 
       const result = await sendOfferAction({ studioId, agreementId, after: newestMessage, secondStudio });
       if (result.status === "queued") return finish(MAIL[result.mail as keyof typeof MAIL] ?? MAIL.pending);
       if (result.status === "needs_confirmation") return show("second");
-      setError(result.status === "changed" ? CHANGED : result.status === "checkout_open" ? CHECKOUT_OPEN : result.status === "in_progress" ? "The last email is still being sent. Wait a minute." : FAILED);
+      setError(result.status === "changed" ? CHANGED : result.status === "checkout_open" ? CHECKOUT_OPEN : result.status === "cannot_pay" ? CANNOT_PAY : result.status === "in_progress" ? "The last email is still being sent. Wait a minute." : FAILED);
     });
   const withdraw = () =>
     run(async () => {

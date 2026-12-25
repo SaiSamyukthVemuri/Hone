@@ -78,7 +78,8 @@ export function renderReceiptEmail(doc: ReceiptDocument): PaymentReceiptEmail {
   if (doc.contact) {
     lines.push("", doc.contact.line);
   }
-  lines.push("", doc.taxDisclaimer, doc.supportLine);
+  const notes = [doc.taxDisclaimer, doc.supportLine].filter(Boolean);
+  if (notes.length) lines.push("", ...notes);
   if (doc.platformNote) {
     lines.push("", doc.platformNote);
   }
@@ -114,12 +115,9 @@ export function renderReceiptEmail(doc: ReceiptDocument): PaymentReceiptEmail {
             </td></tr>`
             : ""
         }
-        <tr><td style="padding-top:20px; font-family:-apple-system, system-ui, sans-serif; font-size:13px; line-height:1.6; color:#6B6B6B;">
-          ${escapeHtml(doc.taxDisclaimer)}
-        </td></tr>
-        <tr><td style="padding-top:8px; font-family:-apple-system, system-ui, sans-serif; font-size:13px; line-height:1.6; color:#6B6B6B;">
-          ${escapeHtml(doc.supportLine)}
-        </td></tr>
+        ${notes.map((note, index) => `<tr><td style="padding-top:${index === 0 ? 20 : 8}px; font-family:-apple-system, system-ui, sans-serif; font-size:13px; line-height:1.6; color:#6B6B6B;">
+          ${escapeHtml(note)}
+        </td></tr>`).join("\n        ")}
         ${
           doc.platformNote
             ? `<tr><td style="padding-top:8px; font-family:-apple-system, system-ui, sans-serif; font-size:12px; line-height:1.6; color:#9A9A9A;">

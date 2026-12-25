@@ -9,6 +9,7 @@ import { isBillingLive } from "./billing-mode";
 import { readReleasePayments, type HeldBinding } from "./held-purchase.mjs";
 import type { BillingInvoice } from "./invoice-check";
 import { TAX_RATES, taxLines, type InvoiceTaxLine } from "./invoice-taxes";
+import { eventFacts, readMoneySince, type MoneyFact } from "./money-facts";
 import { addTaxRegistration, endTaxRegistration, readTaxRegistrations, readTaxSettings, type NewTaxRegistration, type TaxEnd } from "./tax-registrations";
 
 export interface BillingPrice {
@@ -22,6 +23,16 @@ export interface BillingPrice {
   currency_options: string[];
   tax_behavior: string | null;
   product_tax_code: string | null;
+}
+
+export interface BillingCoupon {
+  id: string;
+  valid: boolean;
+  livemode: boolean;
+  amount_off: number | null;
+  currency: string | null;
+  duration: string;
+  duration_in_months: number | null;
 }
 
 // Constraint: Stripe's default price read hides currency_options and the product, so every price read expands both.
@@ -127,6 +138,7 @@ export interface BillingEventObject {
 
 export interface CreateCheckoutSessionParams {
   priceId: string;
+  coupon?: string;
   clientReferenceId: string;
   customerEmail: string | null;
   customer?: string;
@@ -141,6 +153,7 @@ export interface CreateCheckoutSessionParams {
 
 export interface BillingStripeClient {
   retrievePrice(priceId: string): Promise<BillingPrice>;
+  retrieveCoupon(id: string): Promise<BillingCoupon>;
   retrieveSubscription(subscriptionId: string): Promise<BillingSubscription>;
   createCheckoutSession(
     params: CreateCheckoutSessionParams,
@@ -171,6 +184,9 @@ function stringMap(value: unknown): Record<string, string> {
   }
   return out;
 }
+
+const discountTotal = (invoice: Pick<Stripe.Invoice, "total_discount_amounts">): number =>
+  (invoice.total_discount_amounts ?? []).reduce((sum, part) => sum + part.amount, 0);
 
 function creditFromBalance(invoice: Stripe.Invoice): number {
   return (invoice.ending_balance ?? invoice.starting_balance) - invoice.starting_balance;
@@ -250,6 +266,34 @@ export function createBillingStripeClient(
     return stripe.subscriptions.update(id, params, key ? { idempotencyKey: key } : undefined);
   }
 
+  // Constraint: read only when there is a discount, so a normal invoice needs no extra right on the key.
+  async function couponOfInvoice(invoice: Stripe.Invoice): Promise<string | null> {
+    if (discountTotal(invoice) === 0) return null;
+    const { total_discount_amounts: parts } = await stripe.invoices.retrieve(invoice.id, { expand: ["total_discount_amounts.discount"] });
+    const discount = parts?.length === 1 ? parts[0].discount : null;
+    return discount && typeof discount !== "string" ? idOf(discount.source?.coupon) : null;
+  }
+
+  // Security: a pause and an agreed price are for Stripe test mode only.
+  function requireTestKey() {
+    if (live) throw new Error("Only in Stripe test mode");
+  }
+
+  async function readRenewalPreview(subscription: string) {
+    const next = await stripe.invoices.createPreview({ subscription, expand: [TAX_RATES] });
+    return {
+      live: next.livemode,
+      customer: idOf(next.customer),
+      subscription: idOf(next.parent?.subscription_details?.subscription),
+      currency: next.currency,
+      subtotal: next.subtotal,
+      discount: discountTotal(next),
+      taxes: taxLines(next),
+      total: next.total,
+      due: next.amount_due,
+    };
+  }
+
   // Constraint: only Stripe's two final states count; in every other state the first payment can still open a studio.
   async function withEnd(session: Stripe.Checkout.Session) {
     const id = session.status === "complete" ? idOf(session.subscription) : null;
@@ -295,6 +339,8 @@ export function createBillingStripeClient(
         items: [{ id: item.id, price: priceId, quantity: 1 }],
         proration_behavior: "none", payment_behavior: "error_if_incomplete",
         metadata: { hone_plan: target },
+        // Constraint: an agreed price is for one plan, so it ends with the change.
+        ...(sub.discounts?.length ? { discounts: "" as const } : {}),
       }, "hone-tier-" + change.id);
       if (updated.id !== sub.id || updated.metadata.hone_plan !== target || updated.items.data[0]?.price.id !== priceId) {
         throw new Error("Tier change unconfirmed");
@@ -343,7 +389,8 @@ export function createBillingStripeClient(
         periodStart: inv.lines.data[0]?.period?.start ?? null,
         currency: inv.currency,
         subtotal: inv.subtotal,
-        discount: (inv.total_discount_amounts ?? []).reduce((sum, part) => sum + part.amount, 0),
+        discount: discountTotal(inv),
+        coupon: await couponOfInvoice(inv),
         taxes: taxLines(inv),
         total: inv.total,
         automaticTax: { enabled: inv.automatic_tax.enabled, status: inv.automatic_tax.status },
@@ -382,6 +429,7 @@ export function createBillingStripeClient(
         amountRemaining: invoice.amount_remaining,
         total: invoice.total,
         subtotal: invoice.subtotal,
+        discount: discountTotal(invoice),
         tax: (invoice.total_taxes ?? []).reduce((sum, part) => sum + part.amount, 0),
         paidAt: invoice.status_transitions.paid_at,
         price: idOf(line?.pricing?.price_details?.price),
@@ -408,6 +456,25 @@ export function createBillingStripeClient(
         if ((session.metadata?.hone_restart_id ?? session.metadata?.hone_attempt_id) === attempt.id) return withEnd(session);
       }
       return null;
+    },
+
+    // Constraint: every Checkout for a studio names it, so the accepted offer can close the page with the old price.
+    async closeStudioCheckouts(studio: string, since: number): Promise<{ closed: { id: string; attempt: string; user: string }[]; paid: boolean }> {
+      const closed: { id: string; attempt: string; user: string }[] = [];
+      let paid = false;
+      for await (const session of stripe.checkout.sessions.list({ created: { gte: since }, limit: 100 })) {
+        const names = session.metadata;
+        if (names?.hone_studio_id !== studio || session.livemode !== live) continue;
+        if (session.status === "complete") paid ||= !(await withEnd(session)).purchaseEnded;
+        if (session.status !== "open") continue;
+        await stripe.checkout.sessions.expire(session.id);
+        if (!names.hone_restart_id) closed.push({ id: session.id, attempt: names.hone_attempt_id, user: names.hone_user_id });
+      }
+      return { closed, paid };
+    },
+
+    async closeCheckout(id: string): Promise<void> {
+      await stripe.checkout.sessions.expire(id);
     },
 
     async ownerPortal(
@@ -441,6 +508,11 @@ export function createBillingStripeClient(
 
     retrievePrice: readPrice,
 
+    async retrieveCoupon(id: string): Promise<BillingCoupon> {
+      const { valid, livemode, amount_off, currency, duration, duration_in_months, ...coupon } = await stripe.coupons.retrieve(id);
+      return { id: coupon.id, valid, livemode, amount_off, currency, duration, duration_in_months };
+    },
+
     async retrieveSubscription(subscriptionId: string) {
       return billingSubscription(await stripe.subscriptions.retrieve(subscriptionId));
     },
@@ -468,6 +540,22 @@ export function createBillingStripeClient(
       }
     },
 
+    async setPause(subscription: string, paused: boolean, key: string): Promise<boolean> {
+      requireTestKey();
+      return Boolean((await updateSubscription(subscription, { pause_collection: paused ? { behavior: "void" } : "" }, key)).pause_collection);
+    },
+
+    // Constraint: the same coupon set twice starts its months again, so one that is there already is left alone.
+    async setOneCoupon(subscription: string, coupon: string | null, key: string): Promise<boolean> {
+      requireTestKey();
+      const expand = ["discounts"];
+      const wanted = coupon ? [coupon] : [];
+      const isSet = ({ discounts }: Stripe.Subscription) =>
+        discounts.length === wanted.length && discounts.every((d) => typeof d !== "string" && idOf(d.source.coupon) === coupon);
+      if (isSet(await stripe.subscriptions.retrieve(subscription, { expand }))) return true;
+      return isSet(await updateSubscription(subscription, { discounts: coupon ? [{ coupon }] : "", expand }, key));
+    },
+
     async hasTaxPlace(customer: string): Promise<boolean> {
       const found = await stripe.customers.retrieve(customer, { expand: ["tax"] });
       const place = found.deleted ? undefined : found.tax?.automatic_tax;
@@ -475,18 +563,12 @@ export function createBillingStripeClient(
       return place !== "unrecognized_location";
     },
 
-    async readRenewalPreview(subscription: string) {
-      const next = await stripe.invoices.createPreview({ subscription, expand: [TAX_RATES] });
-      return {
-        live: next.livemode,
-        customer: idOf(next.customer),
-        subscription: idOf(next.parent?.subscription_details?.subscription),
-        currency: next.currency,
-        subtotal: next.subtotal,
-        taxes: taxLines(next),
-        total: next.total,
-        due: next.amount_due,
-      };
+    readRenewalPreview,
+
+    async readNextPayment(subscription: string) {
+      const next = await readRenewalPreview(subscription);
+      const [last] = next.discount > 0 ? [] : (await stripe.invoices.list({ subscription, limit: 1 })).data;
+      return { ...next, endedPrice: last && discountTotal(last) > 0 ? last.subtotal - discountTotal(last) : null };
     },
 
     async taxesOfInvoiceBefore(subscription: string, invoice: string): Promise<InvoiceTaxLine[] | null> {
@@ -494,6 +576,8 @@ export function createBillingStripeClient(
       return before ? taxLines(before) : null;
     },
 
+    moneyFacts: (event: { type: string; object: { id: string | null } }) => eventFacts(stripe, live, event),
+    moneySince: (since: number, save: (facts: MoneyFact[]) => Promise<void>) => readMoneySince(stripe, live, since, save),
     taxSettings: () => readTaxSettings(stripe, live),
     taxRegistrations: () => readTaxRegistrations(stripe, live),
     addTaxRegistration: (entry: NewTaxRegistration, key: string) => addTaxRegistration(stripe, live, entry, key),
@@ -528,6 +612,7 @@ export function createBillingStripeClient(
         {
           mode: "subscription",
           line_items: [{ price: params.priceId, quantity: 1 }],
+          ...(params.coupon ? { discounts: [{ coupon: params.coupon }] } : {}),
           client_reference_id: params.clientReferenceId,
           ...(customer ? { customer } : params.customerEmail
             ? { customer_email: params.customerEmail }

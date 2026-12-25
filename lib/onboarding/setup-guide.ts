@@ -54,6 +54,7 @@ export type SetupGuideFacts = {
   card: "not_required" | FirstVisitCardStatus;
   appointments: number | null;
   bookingPageHref: string | null;
+  timezonePending?: boolean;
 };
 
 type Draft = Pick<SetupStep, "status" | "detail" | "action" | "href"> & { newTab?: boolean; optional?: boolean };
@@ -79,8 +80,9 @@ function studioStep(f: SetupGuideFacts): Draft {
   const href = "/settings/studio/details";
   if (!f.readiness) return unknown("We could not check your studio details just now.", href);
   const blocker = STUDIO_BLOCKERS.map(r.blocker).find((b) => b !== null);
-  if (!blocker) return done("Your name, booking link and time zone are set.", href);
-  return { status: "todo", detail: blocker.label, action: "Finish studio details", href: blocker.href };
+  if (blocker) return { status: "todo", detail: blocker.label, action: "Finish studio details", href: blocker.href };
+  if (f.timezonePending) return { status: "todo", detail: "Confirm your studio's time zone.", action: "Confirm time zone", href: "/dashboard?setup=resume" };
+  return done("Your name, booking link and time zone are set.", href);
 }
 
 function servicesStep(f: SetupGuideFacts): Draft {

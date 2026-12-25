@@ -195,6 +195,8 @@ export function timezoneLabel(tz: string): string {
   return optionFor(tz).label;
 }
 
+export const timezoneName = (tz: string): string => timezoneLabel(tz).split(", ")[0]!.replace(/ Time$/, " time");
+
 export function timezoneOptions(zones: readonly string[]): TimezoneOption[] {
   return zones.map((tz) => ({ ...optionFor(tz) }));
 }

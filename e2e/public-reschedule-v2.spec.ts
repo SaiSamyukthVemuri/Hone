@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
-  seedE2eStudio,
+  seedE2eStudio as seedStudio,
   getCancellationToken,
   getClientIdByEmail,
   getAppointmentsForClient,
@@ -84,6 +84,13 @@ async function pickAnyOfferedSlot(page: Page): Promise<string> {
     await input.fill(next.toISOString().slice(0, 10));
   }
   throw new Error("no offered slot found within 8 days");
+}
+
+// These tests are about the booking form without steps; a new studio on the test site starts with steps on.
+async function seedE2eStudio() {
+  const seed = await seedStudio();
+  await sql("update public.studios set booking_steps_v6_enabled = false where id = $1", [seed.studioId]);
+  return seed;
 }
 
 async function setStudioPolicy(studioId: string, cancellation: string | null) {

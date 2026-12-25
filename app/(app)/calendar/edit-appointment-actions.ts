@@ -8,6 +8,7 @@ import { getAvailableSlots, filterFutureSlots, INTERNAL_SLOT_PACKING } from "@/l
 import { localDateString, resolveTimeFormat, todayInTz, type TimeFormat } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
+import { practitionerHoursOn } from "@/lib/booking/practitioner-hours";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import {
   EDIT_NOTES_MAX,
@@ -21,6 +22,7 @@ import {
 import { notesFingerprint } from "@/lib/appointments/notes-fingerprint";
 import { studioDayBlockedOut, studioWideEditVerdict } from "@/lib/appointments/edit-availability";
 import { editSameDayGate } from "@/lib/appointments/edit-same-day-gate";
+import { SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day-shared";
 import type { AuthoritativeCustomPricingInput } from "@/lib/billing/session-payment-amount";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
@@ -58,6 +60,7 @@ export type EditAppointmentContext = {
   timeFormat: TimeFormat;
   today: string;
   isOwner: boolean;
+  practitionerRequired: boolean;
   services: EditServiceOption[];
   practitioners: EditPractitionerOption[];
   customPricing: AuthoritativeCustomPricingInput[] | null;
@@ -68,12 +71,14 @@ export type LoadEditAppointmentResult = { ok: true; context: EditAppointmentCont
 
 const NOT_EDITABLE = "This appointment has started, finished or been cancelled, so it can no longer be edited.";
 
-export async function loadEditAppointmentAction(input: { appointmentId: string }): Promise<LoadEditAppointmentResult> {
+export async function loadEditAppointmentAction(input: { appointmentId: string; showPrices?: boolean }): Promise<LoadEditAppointmentResult> {
   const appointmentId = typeof input?.appointmentId === "string" ? input.appointmentId : "";
   if (!UUID_RE.test(appointmentId)) return { ok: false, error: "Invalid request." };
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   const isOwner = practitioner.role === "owner";
+  // Security: the dashboard must never receive money, so prices are sent only when a screen asks.
+  const withPrices = isOwner && input.showPrices === true;
   const { createAdminClient } = await import("@/lib/supabase/admin-server");
   const admin = createAdminClient();
 
@@ -145,7 +150,7 @@ export async function loadEditAppointmentAction(input: { appointmentId: string }
       id: s.id,
       name: s.name,
       defaultDurationMinutes: s.default_duration_minutes,
-      priceCents: isOwner ? s.price_cents : null,
+      priceCents: withPrices ? s.price_cents : null,
       practitionerIds: links ? links.filter((l) => l.service_id === s.id).map((l) => l.practitioner_id) : null,
     }));
 
@@ -155,7 +160,7 @@ export async function loadEditAppointmentAction(input: { appointmentId: string }
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
 
   let customPricing: AuthoritativeCustomPricingInput[] | null = null;
-  if (isOwner) {
+  if (withPrices) {
     const { data: pricing, error: pricingError } = await admin
       .from("client_pricing")
       .select("service_name, price_cents, notes, effective_from")
@@ -186,6 +191,7 @@ export async function loadEditAppointmentAction(input: { appointmentId: string }
       timeFormat: resolveTimeFormat(studio),
       today: todayInTz(studio.timezone),
       isOwner,
+      practitionerRequired: studio.practitioner_capacity_enabled === true,
       services,
       practitioners,
       customPricing,
@@ -238,6 +244,7 @@ export async function loadEditSlotsAction(input: {
           default_appointment_duration_minutes: studio.default_appointment_duration_minutes,
           buffer_minutes: studio.buffer_minutes,
           practitioner_capacity_enabled: studio.practitioner_capacity_enabled,
+          practitioner_hours_enabled: studio.practitioner_hours_enabled,
         },
         localDate,
         duration,
@@ -283,7 +290,8 @@ export type EditAppointmentResult =
       notificationStatus: MoveNotificationStatus | "not_sent";
       message: string;
     }
-  | { ok: false; code: EditRefusalCode | "same_day"; error: string; sameDay?: unknown };
+  | { ok: false; code: EditRefusalCode; error: string }
+  | { ok: false; code: "same_day"; error: string; sameDay: SameDayWarning };
 
 const SAVE_FAILED = "We couldn't save these changes. Please try again.";
 
@@ -353,7 +361,8 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
   }
 
   const intervalChanged = newStart.getTime() !== new Date(appt.starts_at).getTime() || duration !== appt.duration_minutes;
-  if (studio.practitioner_capacity_enabled !== true && intervalChanged) {
+  const ownHours = practitionerHoursOn(studio) && (practitionerId ?? appt.practitioner_id) !== null;
+  if (studio.practitioner_capacity_enabled !== true && !ownHours && intervalChanged) {
     let verdict: Awaited<ReturnType<typeof studioWideEditVerdict>>;
     try {
       verdict = await studioWideEditVerdict(admin, {
@@ -371,7 +380,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
     if (verdict !== "ok") return { ok: false, ...editRefusal(verdict) };
   }
 
-  if (editSameDayCheckNeeded(appt.starts_at, newStart.toISOString(), studio.timezone)) {
+  if (appt.client_id && editSameDayCheckNeeded(appt.starts_at, newStart.toISOString(), studio.timezone)) {
     const gate = await editSameDayGate({
       studioId: studio.id,
       clientId: appt.client_id,
@@ -382,7 +391,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
       ack: typeof input.sameDayAck === "string" ? input.sameDayAck : null,
     });
     if (gate.kind === "warn") {
-      return { ok: false, code: "same_day", error: "This client already has an appointment that day.", sameDay: gate.warning };
+      return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: gate.warning };
     }
   }
 
@@ -437,6 +446,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
         appOrigin,
         resultKind: plan.kind,
         otherChanges: plan.otherChanges,
+        previousStartsAt: appt.starts_at,
       })
     : "not_sent";
 

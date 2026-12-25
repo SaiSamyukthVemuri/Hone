@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const s = vi.hoisted(() => ({
   role: "owner", exempt: null as null | { exempt: boolean }, exemptError: null as null | { code: string }, country: "US" as "US" | "CA" | null, acceptance: null as null | { accepted_at: string }, setting: null as null | { enabled: boolean; fee_bps: number; wording_version: string; terms_set_at?: string }, error: null as null | { code: string }, hangs: false,
-  answer: "ok" as string, rpcs: [] as Array<{ name: string; args: Record<string, unknown> }>, stripe: 0, refreshed: 0, feeReads: 0, countryReads: 0, took: true as boolean | null, since: null as null | string[],
+  answer: "ok" as string, rpcs: [] as Array<{ name: string; args: Record<string, unknown> }>, stripe: 0, refreshed: 0, feeReads: 0, countryReads: 0, took: true as boolean | null, since: null as null | string[], wording: "draft-test", opened: "not_new" as string,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { id: "p-1", role: s.role }, studio: { id: "st-1" } }) }));
@@ -24,9 +24,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
     rpc: async (name: string, args: Record<string, unknown>) => {
       if (name === "studio_took_card_payment") { s.feeReads++; return s.took === null ? { data: null, error: { code: "57014" } } : { data: s.took, error: null }; }
-      s.rpcs.push({ name, args }); return { data: s.answer, error: null }; },
+      s.rpcs.push({ name, args }); return { data: name === "open_studio_platform_fee" ? s.opened : s.answer, error: null }; },
   }),
 }));
+vi.mock("@/lib/billing/platform-fee-copy", async (original) => {
+  const real = await original<typeof import("@/lib/billing/platform-fee-copy")>();
+  return Object.defineProperty({ ...real }, "PLATFORM_FEE_WORDING_VERSION", { get: () => s.wording, enumerable: true });
+});
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
 vi.mock("@/lib/stripe/account", () => ({
   createOrLoadConnectedAccountForStudio: async () => { s.stripe++; return { stripeAccountId: "acct_1" }; },
@@ -45,10 +49,10 @@ const { startStripeConnectOnboardingAction } = await import("@/app/(app)/setting
 const { PlatformFeeCard } = await import("@/app/(app)/settings/payments/PlatformFeeCard");
 const copy = await import("@/lib/billing/platform-fee-copy");
 
-const WORDING = copy.PLATFORM_FEE_WORDING_VERSION;
+const WORDING = "2026-12-01";
 beforeEach(() => {
   vi.stubEnv("HONE_PLATFORM_FEE", "on");
-  Object.assign(s, { role: "owner", exempt: null, exemptError: null, country: "US", acceptance: null, setting: { enabled: false, fee_bps: 50, wording_version: WORDING }, error: null, hangs: false, answer: "ok", rpcs: [], stripe: 0, refreshed: 0, feeReads: 0, countryReads: 0, took: true });
+  Object.assign(s, { role: "owner", exempt: null, exemptError: null, country: "US", acceptance: null, setting: { enabled: false, fee_bps: 50, wording_version: WORDING }, error: null, hangs: false, answer: "ok", rpcs: [], stripe: 0, refreshed: 0, feeReads: 0, countryReads: 0, took: true, wording: "2026-12-01", opened: "not_new" });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -107,7 +111,7 @@ describe("a US studio with a prepared fee accepts before it connects Stripe", ()
 describe("a Canadian studio that already takes card payments is never held up", () => {
   beforeEach(() => { s.country = "CA"; });
   it("prepared: the owner is shown the fee, and Stripe setup stays open without an answer", async () => {
-    expect(await readPlatformFeeStatus("st-1")).toEqual({ kind: "needs_acceptance", currency: "cad", required: false });
+    expect(await readPlatformFeeStatus("st-1")).toEqual({ kind: "needs_acceptance", currency: "cad", required: false, startsNow: false });
     await setupOpens();
   });
   it("not prepared or a failed read: nothing is shown and nothing is asked", async () => {
@@ -122,13 +126,13 @@ describe("a Canadian studio that already takes card payments is never held up", 
 
 describe("a Canadian studio that never took a card payment: the same rule as in the US", () => {
   beforeEach(() => { s.country = "CA"; s.took = false; });
-  it("not prepared: it reads that card payments are not open yet, and can connect Stripe", async () => {
-    s.setting = null;
+  it("not prepared, and the words are a draft: it reads that card payments are not open yet, and can connect Stripe", async () => {
+    Object.assign(s, { setting: null, wording: "draft-test" });
     expect(await readPlatformFeeStatus("st-1")).toEqual({ kind: "not_open" });
     await setupOpens();
   });
   it("prepared: Stripe setup is refused until the owner accepted, also when the fee cannot be read", async () => {
-    expect(await readPlatformFeeStatus("st-1")).toEqual({ kind: "needs_acceptance", currency: "cad", required: true });
+    expect(await readPlatformFeeStatus("st-1")).toEqual({ kind: "needs_acceptance", currency: "cad", required: true, startsNow: true });
     expect(await startStripeConnectOnboardingAction()).toEqual({ ok: false, error: copy.PLATFORM_FEE_ACCEPT_FIRST });
     s.error = { code: "57014" };
     expect(await startStripeConnectOnboardingAction()).toEqual({ ok: false, error: copy.PLATFORM_FEE_CHECK_FAILED });
@@ -186,33 +190,104 @@ describe("a studio with a recorded exemption neither sees nor accepts the fee", 
   });
 });
 
+const answer = (fields: Record<string, string> = {}) => {
+  const form = new FormData();
+  for (const [name, value] of Object.entries({ agreed: "on", wording: s.wording, ...fields })) form.set(name, value);
+  return acceptPlatformFeeAction(form);
+};
+const SAVED = () => ({ p_studio_id: "st-1", p_practitioner_id: "p-1", p_fee_bps: 50, p_wording_version: s.wording });
+
+describe("a studio that never took a card payment opens the fee itself", () => {
+  beforeEach(() => { Object.assign(s, { took: false, setting: null, wording: "2027-01-01", opened: "ok" }); });
+  it.each(["US", "CA"] as const)("%s: it is asked before it connects Stripe, and no operator prepares anything", async (country) => {
+    s.country = country;
+    expect(await readPlatformFeeStatus("st-1")).toEqual({ kind: "needs_acceptance", currency: country === "US" ? "usd" : "cad", required: true, startsNow: true });
+    expect(await startStripeConnectOnboardingAction()).toMatchObject({ error: copy.PLATFORM_FEE_ACCEPT_FIRST });
+    expect(s.stripe).toBe(0);
+  });
+  it("words that are still a draft are never offered", async () => {
+    s.wording = "draft-2027-01-01";
+    expect(await readPlatformFeeStatus("st-1")).toEqual({ kind: "not_open" });
+  });
+  it.each([
+    ["https://hone.care", false], ["https://www.hone.care/", false], ["", false], ["hone.care", false], ["www.hone.care", false], [" https://hone.care", false], ['"https://hone.care"', false],
+    ["https://hone.care.", false], ["https://test.example", false], ["https://hone-other.vercel.app", false], ["hone-staging-kappa.vercel.app", false], ["https://hone-staging-kappa.vercel.app.hone.care", false],
+    ["https://localhost.hone.care", false], ["http://localhost:3000.hone.care", false],
+    ["https://hone-staging-kappa.vercel.app", true], ["https://hone-staging-kappa.vercel.app/", true], ["http://localhost:3715", true],
+  ] as const)("words written for the test site, at address %j: offered and saved only on a test site", async (origin, taken) => {
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", origin);
+    s.wording = "test-site-2027-01-01";
+    expect((await readPlatformFeeStatus("st-1")).kind).toBe(taken ? "needs_acceptance" : "not_open");
+    expect((await answer()).ok).toBe(taken);
+    expect(s.rpcs).toHaveLength(taken ? 1 : 0);
+    s.setting = { enabled: false, fee_bps: 50, wording_version: s.wording };
+    expect((await readPlatformFeeStatus("st-1")).kind, "also when an operator prepared these words").toBe(taken ? "needs_acceptance" : "not_open");
+  });
+  it("a studio that took a card payment, or of which that is unknown, is not asked by itself", async () => {
+    for (const took of [true, null]) {
+      s.took = took;
+      expect(await readPlatformFeeStatus("st-1")).toEqual({ kind: "not_open" });
+    }
+  });
+  it("one press accepts and switches on in one database command", async () => {
+    expect(await answer()).toEqual({ ok: true });
+    expect(s.rpcs).toEqual([{ name: "open_studio_platform_fee", args: SAVED() }]);
+  });
+  it("a fee an operator stopped is only accepted again, never switched on by the owner", async () => {
+    s.opened = "operator";
+    expect(await answer()).toEqual({ ok: true });
+    expect(s.rpcs.map((call) => call.name)).toEqual(["open_studio_platform_fee", "accept_studio_platform_fee"]);
+  });
+  it.each(["refused_exempt", "refused_region", "refused_draft_wording", "not_found"])("the database answers %s: nothing is saved, and it says so", async (opened) => {
+    s.opened = opened;
+    expect(await answer()).toMatchObject({ ok: false, error: expect.stringContaining("Nothing was changed") });
+    expect(s.rpcs).toHaveLength(1);
+  });
+});
+
 describe("the owner's press", () => {
-  it("saves the rate, the wording version and the person, and switches nothing on", async () => {
-    expect(await acceptPlatformFeeAction()).toEqual({ ok: true });
-    expect(s.rpcs).toEqual([{ name: "accept_studio_platform_fee", args: { p_studio_id: "st-1", p_practitioner_id: "p-1", p_fee_bps: 50, p_wording_version: copy.PLATFORM_FEE_WORDING_VERSION } }]);
+  it("for a studio that already took card payments: saves the rate, the wording version and the person, and switches nothing on", async () => {
+    expect(await answer()).toEqual({ ok: true });
+    expect(s.rpcs).toEqual([{ name: "open_studio_platform_fee", args: SAVED() }, { name: "accept_studio_platform_fee", args: SAVED() }]);
+  });
+  it.each([["the box is not ticked", { agreed: "" }, "Tick the box"], ["the page shows older words", { wording: "2020-01-01" }, "These words changed"]] as const)("%s: refused on the server, nothing saved", async (_name, fields, error) => {
+    expect(await answer(fields)).toMatchObject({ ok: false, error: expect.stringContaining(error) });
+    expect(s.rpcs).toEqual([]);
   });
   it.each(["practitioner", "receptionist"])("a %s cannot accept", async (role) => {
     s.role = role;
-    expect(await acceptPlatformFeeAction()).toEqual({ ok: false, error: "Only the studio owner can accept this fee." });
+    expect(await answer()).toEqual({ ok: false, error: "Only the studio owner can accept this fee." });
     expect(s.rpcs).toEqual([]);
   });
-  it("an answer that was not saved says so", async () => {
+  it("an answer that was not saved says so, and names support when only Hone can go on", async () => {
+    s.answer = "invalid_input";
+    expect(await answer()).toMatchObject({ ok: false, error: expect.stringContaining("Try again in a moment") });
     s.answer = "not_prepared";
-    expect(await acceptPlatformFeeAction()).toMatchObject({ ok: false });
+    expect(await answer()).toMatchObject({ ok: false, error: expect.stringContaining("Contact Hone support") });
   });
 });
 
 describe("the card", () => {
   it.each(["usd", "cad"] as const)("explains the fee with the $100 example in %s, Stripe's own fees and refunds, then takes the answer", async (currency) => {
-    const host = await mount({ kind: "needs_acceptance", currency, required: true });
+    const host = await mount({ kind: "needs_acceptance", currency, required: true, startsNow: true });
     const text = host.textContent ?? "";
     for (const part of ["0.5%", `$100.00 ${currency.toUpperCase()}`, `$0.50 ${currency.toUpperCase()}`, "including any tax on the treatment", "Stripe charges its own processing fees separately", "not on their receipt", "A full refund returns all of it", "Cash"]) expect(text).toContain(part);
-    expect(host.querySelector("a")?.getAttribute("href")).toBe("/terms#payment-and-billing");
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("/terms#payment-processing");
     const button = host.querySelector("button");
+    const box = host.querySelector<HTMLInputElement>("input[type=checkbox]")!;
     expect(button?.textContent).toBe(copy.PLATFORM_FEE_ACCEPT_LABEL);
+    expect(box.checked).toBe(false);
+    expect(box.closest("label")?.textContent).toBe("I agree that Hone will deduct a 0.5% platform fee from eligible client payments processed through Hone, in addition to payment processing fees.");
     await act(async () => button?.click());
-    expect(s.rpcs).toHaveLength(1);
+    expect(s.rpcs).toEqual([]);
+    await act(async () => box.click());
+    await act(async () => button?.click());
+    expect(s.rpcs.map((call) => call.name)).toEqual(["open_studio_platform_fee", "accept_studio_platform_fee"]);
     expect(s.refreshed).toBe(1);
+  });
+  it.each([true, false])("says that the fee starts at once only where the owner's answer switches it on: %s", async (startsNow) => {
+    const host = await mount({ kind: "needs_acceptance", currency: "cad", required: startsNow, startsNow });
+    expect(host.textContent?.includes("The fee starts as soon as you accept.")).toBe(startsNow);
   });
   it("once accepted it shows the date and whether it is on, without a button", async () => {
     const host = await mount({ kind: "accepted", currency: "cad", required: false, acceptedOn: "Dec 23, 2026", enabled: false });
@@ -232,6 +307,6 @@ describe("the card", () => {
     expect(host.querySelector("button")).toBeNull();
   });
   it("no em dash in any of the words", () => {
-    expect(JSON.stringify(copy)).not.toContain(String.fromCharCode(8212));
+    expect(JSON.stringify({ ...copy })).not.toContain(String.fromCharCode(8212));
   });
 });

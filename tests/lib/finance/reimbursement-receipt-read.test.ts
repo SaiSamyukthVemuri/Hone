@@ -23,6 +23,7 @@ const healthy = (): Record<string, Reply | Reply[]> => ({
   ],
   sessions: ok([]), payment_charge_attempts: ok([]), manual_fee_charge_attempts: ok([]), visit_bills: ok([]), visit_external_payments: ok([]), payment_refunds: ok([]), payment_refund_reviews: ok([]),
   appointment_settlements: ok([{ id: "x1", appointment_id: "a1", method: "paid_cash", amount_cents: 11300, currency: "cad", quoted_amount_cents: 10000, tax_cents: 1300, tax_settings_id: "t1", receipt_settings: { id: "t1", studio_id: "s1", registration_number: "TX-871" } }]),
+  sale_tax_lines: ok([{ sale_id: "x1", label: "HST", rate_milli_pct: 13000, tax_cents: 1300 }]),
   services: ok([{ id: "v1", name: "Electrolysis" }]),
   practitioners: ok([{ id: "p1", display_name: "Practitioner One" }, { id: "p2", display_name: " Practitioner Two " }, { id: "p3", display_name: null }]),
 });

@@ -52,12 +52,12 @@ export function requiresCardToBook(studio: Studio): boolean {
   return studio.booking_all_card_mode != null || (studio.booking_steps_v6_enabled === true && studio.booking_card_policy === "required");
 }
 
-const WIZARD_TO_GUIDE: Partial<Record<OnboardingStepKey, SetupStepKey>> = { service: "services", availability: "hours", payments: "payments" };
+const WIZARD_TO_GUIDE: Partial<Record<OnboardingStepKey, SetupStepKey>> = { timezone: "studio", service: "services", availability: "hours", payments: "payments" };
 
-async function openWizardStep(studio: Studio, row: Awaited<ReturnType<typeof getOnboardingRow>>): Promise<SetupStepKey | null> {
+async function openWizardStep(studio: Studio, row: Awaited<ReturnType<typeof getOnboardingRow>>): Promise<{ step: SetupStepKey | null; timezonePending: boolean }> {
   const model = buildOnboardingModel(await getOnboardingSignals(studio), toPersisted(row));
   const step = model.steps.find((s) => s.status === "todo" && s.key !== "welcome" && s.key !== "done");
-  return (step && WIZARD_TO_GUIDE[step.key]) ?? null;
+  return { step: (step && WIZARD_TO_GUIDE[step.key]) ?? null, timezonePending: model.timezoneUnconfirmed };
 }
 
 type Known = Pick<SetupGuideFacts, "readiness" | "activeServices" | "appointments">;
@@ -91,7 +91,8 @@ export async function loadSetupGuide(viewer: Viewer, studio: Studio): Promise<Se
   ]);
   const facts = await assemble(studio, { readiness, activeServices: services?.length ?? null, appointments }, payments, row?.skipped_steps?.includes("payments") === true);
   const wizardOpen = studio.onboarding_v2_enabled === true && !row?.completed_at;
-  return buildSetupGuide(facts, wizardOpen ? await orNull(openWizardStep(studio, row)) : null);
+  const wizard = wizardOpen ? await orNull(openWizardStep(studio, row)) : null;
+  return buildSetupGuide({ ...facts, timezonePending: wizard?.timezonePending }, wizard?.step ?? null);
 }
 
 export async function loadDashboardSetupGuide(

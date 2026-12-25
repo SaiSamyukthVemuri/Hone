@@ -720,7 +720,9 @@ describe("the faces are loaded from local files", () => {
         ? "Inter"
         : file.startsWith("instrument-sans")
           ? "Instrument Sans"
-          : "Fraunces";
+          : file.startsWith("dm-mono")
+            ? "DM Mono"
+            : "Fraunces";
       const holder = `The ${family} Project Authors`;
       expect(names[NAME_ID.copyright], `${file} name ID 0`).toContain(holder);
       expect(names[NAME_ID.licenseInfoUrl], `${file} name ID 14`).toMatch(

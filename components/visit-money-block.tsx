@@ -1,9 +1,19 @@
-import { BALANCE_DUE_LABEL, moneyRows, refundStatusLabel, type VisitMoneySummary } from "@/lib/billing/visit-money";
-import { STATUS_LABEL, TEST_EXCLUDED_NOTE, type HistoryLine } from "@/lib/billing/visit-payments-core";
+import { BALANCE_OWING_LABEL, PART_PAID_LABEL, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL } from "@/lib/billing/part-paid";
+import { moneyRows, refundStatusLabel, type VisitMoneySummary } from "@/lib/billing/visit-money";
+import { STATUS_LABEL, TEST_EXCLUDED_NOTE, type HistoryLine, type VisitPaymentStatus } from "@/lib/billing/visit-payments-core";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { StatusPill } from "@/components/ui/status-pill";
 
-export function VisitMoneyBlock({ summary, currency, testId = "visit-money", statement = false, stillToCollectCents = null, entries }: { summary: VisitMoneySummary; currency: PaymentCurrency | null; testId?: string; statement?: boolean; stillToCollectCents?: number | null; entries?: ReadonlyArray<HistoryLine> }) {
+export function VisitPaymentStatusLine({ status, testId }: { status: VisitPaymentStatus; testId: string }) {
+  if (status.kind === "none") return null;
+  return (
+    <p data-testid={testId} className="text-sm font-medium tabular-nums">
+      {status.kind === "not_confirmed" ? PAYMENT_NOT_CONFIRMED_LABEL : <>{PART_PAID_LABEL} · {partPaidText(status.partPaid)}</>}
+    </p>
+  );
+}
+
+export function VisitMoneyBlock({ summary, currency, testId = "visit-money", statement = false, stillToCollectCents = null, status = null, entries }: { summary: VisitMoneySummary; currency: PaymentCurrency | null; testId?: string; statement?: boolean; stillToCollectCents?: number | null; status?: VisitPaymentStatus | null; entries?: ReadonlyArray<HistoryLine> }) {
   const { rows, notFinalNote } = moneyRows(summary, { statement });
   const owes = stillToCollectCents !== null && stillToCollectCents > 0;
   const lead = { label: "self-center font-semibold", amount: "text-right text-2xl font-semibold tracking-tight tabular-nums" };
@@ -19,13 +29,14 @@ export function VisitMoneyBlock({ summary, currency, testId = "visit-money", sta
             <dd className={r.key === "net" ? net.amount : plain.amount} data-testid={`${testId}-${r.key}`}>{formatMoney(r.cents, currency)}</dd>
           </div>
         ))}
-        {stillToCollectCents !== null && (
+        {stillToCollectCents !== null && status?.kind !== "not_confirmed" && (
           <div className="contents">
-            <dt className={due.label}>{BALANCE_DUE_LABEL}</dt>
+            <dt className={due.label}>{BALANCE_OWING_LABEL}</dt>
             <dd className={due.amount} data-testid={`${testId}-still_to_collect`}>{formatMoney(stillToCollectCents, currency)}</dd>
           </div>
         )}
       </dl>
+      {status && <VisitPaymentStatusLine status={status} testId={`${testId}-status`} />}
       {entries && entries.length > 0 && (
         <ul aria-label="Payment entries" data-testid={`${testId}-entries`} className="flex flex-col divide-y divide-line text-sm">
           {entries.map((e) => (

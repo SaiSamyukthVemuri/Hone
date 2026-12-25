@@ -144,7 +144,7 @@ describe("the list", () => {
     S.identities.data = [identity(STUDIO, "Maple"), identity("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", "Birch"), identity(LATER, "Cedar")];
     S.states = { [STUDIO]: waiting(REQUEST, "2026-12-21T00:00:00Z"), [LATER]: waiting(LATER_REQUEST, "2026-12-20T00:00:00Z") };
     const cards = [...(await page()).querySelectorAll('[data-testid="texting-request"]')];
-    expect(cards.map((c) => c.querySelector("h2")!.textContent)).toEqual(["Cedar Studio", "Maple Studio"]);
+    expect(cards.map((c) => c.querySelector("h3")!.textContent)).toEqual(["Cedar Studio", "Maple Studio"]);
     expect([...cards[1]!.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Name in texts", "Support contact", "Requested"]);
     expect(cards[1]!.textContent).toContain("help@maple.example");
     expect([...cards[1]!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Approve", "Decline"]);

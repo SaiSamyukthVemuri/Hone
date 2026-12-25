@@ -18,14 +18,14 @@ import {
 } from "@/lib/images/treatment-images";
 import { sanitizeTreatmentImage } from "@/lib/images/treatment-image-sanitize";
 import { TREATMENT_NOTE_MAX_LENGTH } from "./note-constants";
-import { photoDetailsArgs, type PhotoDetails } from "./photo-details";
+import { photoDetailsArgs, photoDetailsExpected, photoDetailsSentBefore, photoEditStart, photoPresentationDetails, type PhotoDetails, type PhotoDetailsRow } from "./photo-details";
 import { signTreatmentImageUrl } from "./sign-treatment-image";
 import { CHANGED_ELSEWHERE_MESSAGE, CHANGED_ELSEWHERE_RELOAD_MESSAGE, isChangedElsewhere } from "@/lib/sessions/changed-elsewhere";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { clientPortraitEnabled } from "@/lib/images/portrait-policy";
 
 export type ImageActionResult = { ok: true } | { ok: false; error: string };
-export type UploadImageResult = { ok: true; labelNotSaved?: true } | { ok: false; error: string };
+export type UploadImageResult = { ok: true; labelNotSaved?: true; detailsNotSaved?: true } | { ok: false; error: string };
 export type SignedUrlResult =
   | { ok: true; url: string }
   | { ok: false; error: string };
@@ -110,6 +110,7 @@ export async function uploadTreatmentImageAction(
   });
   if (!details.data) return { ok: false, error: details.error };
   const hasDetails = Object.values(details.data).some((value) => value !== null);
+  const sentDetails = hasDetails || formData.has("photoTitle") ? details.data : null;
 
   const requestedSessionId = String(formData.get("sessionId") ?? "").trim();
   const requestedSessionBlockId = String(
@@ -206,6 +207,14 @@ export async function uploadTreatmentImageAction(
     const admin = createAdminClient();
     const rawStage = formData.has("photoKind") ? "" : String(formData.get("captureStage") ?? "");
     const finish = async (imageId: string, recorded?: ExistingUpload): Promise<UploadImageResult> => {
+      if (recorded && sentDetails) {
+        const { data: stored, error: storeErr } = await supabase.rpc("set_treatment_image_details", {
+          p_image_id: imageId, p_client_id: clientId, ...sentDetails,
+          p_expected: photoDetailsSentBefore(formData.get("photoSentBefore")),
+        });
+        revalidatePath(`/clients/${clientId}/images`);
+        return storeErr || !stored ? { ok: true, detailsNotSaved: true } : { ok: true };
+      }
       const alreadyLabelled = recorded?.capture_stage != null;
       const labelNotSaved = alreadyLabelled || hasDetails
         ? false
@@ -396,11 +405,14 @@ export async function updateTreatmentImageNoteAction(input: {
   }
 }
 
+export type ImageDetailsResult = ImageActionResult | { ok: false; error: string; code: "stale"; latest: PhotoDetails };
+
 export async function updateTreatmentImageDetailsAction(input: {
   imageId: string;
   clientId: string;
   details: PhotoDetails;
-}): Promise<ImageActionResult> {
+  started: PhotoDetails;
+}): Promise<ImageDetailsResult> {
   await getCurrentPractitionerWithStudio();
   const details = photoDetailsArgs(input.details);
   if (!details.data) return { ok: false, error: details.error };
@@ -408,7 +420,20 @@ export async function updateTreatmentImageDetailsAction(input: {
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("set_treatment_image_details", {
       p_image_id: input.imageId, p_client_id: input.clientId, ...details.data,
+      p_expected: photoDetailsExpected(input.started),
     });
+    if (isChangedElsewhere(error)) {
+      const { data: latest, error: latestError } = await supabase
+        .from("treatment_images")
+        .select("practitioner_note, capture_stage, photo_title, photo_area, photo_side, photo_taken_on, gallery_stage, treatment_photo_gallery_details ( photo_title, gallery_note, photo_area, photo_side, photo_taken_on, gallery_stage ), sessions ( record_status )")
+        .eq("id", input.imageId)
+        .eq("client_id", input.clientId)
+        .is("deleted_at", null)
+        .maybeSingle<PhotoDetailsRow & { sessions: { record_status: string | null } | { record_status: string | null }[] | null }>();
+      if (latestError || !latest) return { ok: false, error: CHANGED_ELSEWHERE_RELOAD_MESSAGE };
+      const session = Array.isArray(latest.sessions) ? latest.sessions[0] : latest.sessions;
+      return { ok: false, code: "stale", error: CHANGED_ELSEWHERE_MESSAGE, latest: photoEditStart(photoPresentationDetails(latest, session?.record_status)) };
+    }
     if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
     if (!data) return { ok: false, error: "This photo cannot be edited." };
     revalidatePath(`/clients/${input.clientId}`);

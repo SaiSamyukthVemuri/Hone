@@ -36,6 +36,7 @@ const state: {
   row: Record<string, unknown> | null;
   allowDirectDml: boolean;
   onClaim?: () => void;
+  overridesError?: { code: string; message: string };
 } = {
   events: [],
   rpc: [],
@@ -109,11 +110,15 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
-      q.select = () => q;
+      let columns = "";
+      q.select = (c: string) => { columns = c; return q; };
       q.eq = () => q;
       q.is = () => q;
       q.or = () => q;
-      q.maybeSingle = async () => ({ data: state.row, error: null });
+      q.maybeSingle = async () =>
+        state.overridesError && columns.includes("postcare_override_text")
+          ? { data: null, error: state.overridesError }
+          : { data: state.row, error: null };
       const forbid = (op: string) => {
         state.events.push(`direct:${op}`);
         state.directDml.push(`${table}.${op}`);
@@ -151,7 +156,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 
-import { sendPostcareEmailAction } from "@/app/(app)/calendar/actions";
+import { sendPostcareEmailAction, setVisitAftercareAction } from "@/app/(app)/calendar/actions";
 import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL } from "../../lib/email/practitioner-name-leak-helpers";
 
 function fd(over: Record<string, string> = {}): FormData {
@@ -175,6 +180,7 @@ beforeEach(() => {
   state.row = appointmentRow();
   state.allowDirectDml = false;
   state.onClaim = undefined;
+  state.overridesError = undefined;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -440,5 +446,23 @@ describe("manual send after a visit change saved just before the claim", () => {
     const res = await sendPostcareEmailAction(fd());
     expect(res.ok, JSON.stringify(res)).toBe(true);
     expect(state.provider[0]).toMatchObject({ aftercareText: "Saved just now." });
+  });
+});
+
+describe("manual aftercare before 0511 is applied", () => {
+  const MISSING = { code: "42703", message: "column appointments.postcare_override_text does not exist" };
+
+  it("sends the studio's text with the same claim, provider and settle steps as before, reading the visit's choices once", async () => {
+    state.overridesError = MISSING;
+    state.onClaim = () => { state.overridesError = { code: "57014", message: "canceling statement" }; };
+    const res = await sendPostcareEmailAction(fd());
+    expect(res.ok, JSON.stringify(res)).toBe(true);
+    expect(state.rpc.map((c) => c.fn)).toEqual(["claim_postcare_send", "settle_postcare_send"]);
+    expect(state.provider[0]).toMatchObject({ aftercareText: "Ice the area." });
+  });
+
+  it("changing one visit's aftercare is refused with a plain message, not thrown", async () => {
+    state.settle = { data: null, error: { code: "PGRST202", message: "Could not find the function public.set_postcare_visit_override in the schema cache" } };
+    expect(await setVisitAftercareAction({ appointmentId: APPT, text: "Today only.", skip: false })).toEqual({ ok: false, error: "Could not save. Please try again." });
   });
 });

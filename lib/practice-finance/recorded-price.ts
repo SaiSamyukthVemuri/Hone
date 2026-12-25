@@ -3,8 +3,8 @@ import { resolveVisitPrice, type PriceCandidate } from "@/lib/business-analytics
 
 import type { RecordedPrice } from "./service-book";
 
-export type SettlementPriceRow = { readonly id: string; readonly appointment_id: string; readonly currency: string | null; readonly quoted_amount_cents: number | null; readonly subtotal_cents: number | null; readonly tax_cents: number | null };
-export type BillPriceRow = { readonly appointment_id: string; readonly currency: string | null; readonly total_cents: number | null; readonly tax_cents: number | null };
+export type SettlementPriceRow = { readonly id: string; readonly appointment_id: string; readonly currency: string | null; readonly amount_cents?: number | null; readonly quoted_amount_cents: number | null; readonly subtotal_cents: number | null; readonly tax_cents: number | null };
+export type BillPriceRow = { readonly appointment_id: string; readonly currency: string | null; readonly total_cents: number | null; readonly tax_cents: number | null; readonly opening_settlement_id?: string | null };
 export type TaxRateRow = { readonly sale_id: string; readonly rate_milli_pct: number };
 
 export const needsTaxRate = (s: SettlementPriceRow): boolean => (s.tax_cents ?? 0) > 0 && s.subtotal_cents !== s.quoted_amount_cents;
@@ -27,6 +27,7 @@ export function recordedPrices(input: { appointmentIds: readonly string[]; curre
   const priceOf = (id: string): RecordedPrice => {
     const sales = settlements.get(id) ?? [];
     const bill = bills.get(id)?.[0];
+    if (bill?.opening_settlement_id) return wholeVisitPrice(bill, sales.find((s) => s.id === bill.opening_settlement_id));
     const candidates: PriceCandidate[] = [...sales.map((s) => s.quoted_amount_cents), ...(bills.get(id) ?? []).map((b) => b.total_cents)].map((cents) => ({ evidence: "recorded_at_visit", cents }));
     const price = resolveVisitPrice(candidates);
     if (price.state === "missing") return { basis: null, reason: price.reason };
@@ -35,6 +36,13 @@ export function recordedPrices(input: { appointmentIds: readonly string[]; curre
     return taxes.includes(null) ? { basis: null, reason: "unreadable" } : { basis: "agreed_fee", priceCents: price.cents, taxCents: Math.max(...(taxes as number[])) };
   };
   return new Map(input.appointmentIds.map((id) => [id, priceOf(id)]));
+}
+
+// Constraint: a balance bill holds only what the first payment left, so the two are one price.
+function wholeVisitPrice(bill: BillPriceRow, opening: SettlementPriceRow | undefined): RecordedPrice {
+  if (typeof opening?.amount_cents !== "number" || bill.total_cents === null) return { basis: null, reason: "unreadable" };
+  const taxCents = (opening.tax_cents ?? 0) + (bill.tax_cents ?? 0);
+  return { basis: "visit_bill", priceCents: opening.amount_cents + bill.total_cents - taxCents, taxCents };
 }
 
 function taxOn(priceCents: number, rates: readonly TaxRateRow[]): number | null {

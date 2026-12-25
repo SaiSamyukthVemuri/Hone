@@ -97,6 +97,25 @@ describe("automatic aftercare with no per-service or per-visit settings", () => 
     expect((await run("manual", { data: NULL_ROW })).out).toBe("skipped_mode");
   });
 
+  it("before 0511, reads the settings once and never needs the release command", async () => {
+    const overrides: Overrides = { ...PRE_MIGRATION };
+    const rpcs: string[] = [];
+    const base = admin(mainRow("auto_on_complete"), overrides) as unknown as { from: unknown };
+    const db = {
+      from: base.from,
+      rpc: async (fn: string) => {
+        rpcs.push(fn);
+        if (fn !== "claim_postcare_send") return { data: [{ result: "settled" }], error: null };
+        overrides.error = { code: "57014", message: "canceling statement" };
+        return { data: [{ result: "claimed", claimed_at: CLAIM }], error: null };
+      },
+    } as never;
+    const send = vi.fn(async () => ({ ok: true as const }));
+    expect(await autoSendPostcareOnComplete(APPT, STUDIO, ACTOR, { admin: db, sendPostcare: send as never })).toBe("sent");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(rpcs).not.toContain("release_postcare_claim");
+  });
+
   it("does not send on an unreadable override row other than a missing column", async () => {
     const r = await run("auto_on_complete", { error: { code: "57014", message: "canceling statement" } });
     expect(r.out).toBe("load_error");

@@ -101,6 +101,7 @@ const scenario = {
   commandError: null as { code: string } | null,
   suppressAppointmentId: false,
   confirmationEmailOk: true,
+  holdPractitioner: PRACTITIONER_ID as string | null,
 };
 const SERVICE_ROWS = [
   {
@@ -242,7 +243,7 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
     return {
       data: {
         id: HOLD_ID, studio_id: SESSION_STUDIO, client_id: SESSION_CLIENT,
-        service_id: scenario.holdServiceId ?? SERVICE_ID, practitioner_id: PRACTITIONER_ID,
+        service_id: scenario.holdServiceId ?? SERVICE_ID, practitioner_id: scenario.holdPractitioner,
         starts_at: START_ISO, ends_at: new Date(START.getTime() + 45 * 60_000).toISOString(),
         expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
       },
@@ -283,6 +284,9 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
     };
   }
   if (table === "practitioners") {
+    if (f.role === "owner" && f.active === true && f.studio_id === SESSION_STUDIO) {
+      return { data: [{ id: "owner-1", display_name: "Synthetic owner", email: "owner@example.test" }], error: null };
+    }
     if (f.id !== PRACTITIONER_ID || f.studio_id !== SESSION_STUDIO) {
       return { data: null, error: null };
     }
@@ -842,6 +846,11 @@ describe("H. a stale or taken slot is refused", () => {
   });
 });
 describe("I. the command's availability refusals reach the client as 'pick another time'", () => {
+  it("a held Any available time that nobody can take any more asks the client to pick another", async () => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true, public_practitioner_choice_enabled: true };
+    scenario.commandResult = "no_practitioner_available";
+    expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }))).toMatchObject({ ok: false, code: "slot_taken" });
+  });
   it("never echoes a tenancy or eligibility code to the client", async () => {
     for (const code of [
       "invalid_client",
@@ -1066,6 +1075,25 @@ describe("booking confirmation route revalidation", () => {
     expect(revalidated).toEqual(paths);
   });
 
+  it.each([
+    ["nothing switched on", {}, null, false],
+    ["Any available with choice on", { public_practitioner_choice_enabled: true }, null, true],
+    ["Any available with individual hours on", { practitioner_hours_enabled: true }, null, true],
+    ["a practitioner the client chose", { public_practitioner_choice_enabled: true }, PRACTITIONER_ID, false],
+    ["Any available in capacity mode", { practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: true }, null, false],
+  ])("%s: the owner is emailed only about visits Hone assigned", async (_name, flags, chosen, ownerToo) => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true, ...flags };
+    scenario.holdPractitioner = chosen;
+    try {
+      const fd = form();
+      fd.set("holdId", HOLD_ID);
+      expect((await bookAnotherAppointmentAction(fd)).ok).toBe(true);
+      const notified = emails.filter((e) => e.kind === "practitioner_notification").map((e) => e.to);
+      expect(notified).toEqual([practitionerRow.email, ...(ownerToo ? ["owner@example.test"] : [])]);
+    } finally {
+      scenario.holdPractitioner = PRACTITIONER_ID;
+    }
+  });
   it("does not revalidate failed held bookings, and a legacy booking revalidates after the response and asks the page to refresh", async () => {
     scenario.policyFlags = { booking_steps_v6_enabled: true };
     scenario.commandResult = "time_unavailable";

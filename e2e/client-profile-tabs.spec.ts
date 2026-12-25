@@ -154,7 +154,8 @@ test.describe("client profile tabs (lane B)", () => {
     await loginAsOwner(page, seed);
     await openTab(page, clientId, "billing");
 
-    await expect(page.getByTestId("billing-metrics")).toContainText("Total paid", { timeout: T });
+    await expect(page.getByTestId("billing-net-collected")).toContainText("Net collected", { timeout: T });
+    await expect(page.getByTestId("billing-collected-breakdown")).toContainText("Gross collected");
     await expect(page.getByTestId("payment-method-card")).toBeVisible();
 
     const pricing = page.getByTestId("billing-pricing");
@@ -189,6 +190,8 @@ async function noSideScroll(page: Page) {
 test("HON-303: Send portal link from the profile header, on any tab, at desktop, tablet and mobile", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);
+  // Constraint: the fake email service refuses every address that does not ask for success.
+  await sql("update public.clients set email = 'success+' || email where id = $1", [clientId]);
   await loginAsOwner(page, seed);
 
   for (const [w, h, tab] of [[1440, 900, "sessions"], [810, 1080, "notes"], [390, 844, "overview"]] as const) {

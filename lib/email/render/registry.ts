@@ -1,6 +1,8 @@
 import type { ActionKey, FieldKey, Inline, RichText, Section, SectionKind, TemplateContent } from "./types";
 import type { SampleKind } from "./sample-data";
 
+export const MANAGE_LABEL = "Manage appointment";
+
 const t = (text: string): Inline => ({ type: "text", text });
 const f = (key: FieldKey): Inline => ({ type: "field", key });
 const para = (...children: Inline[]): RichText => [{ type: "paragraph", children }];
@@ -8,9 +10,21 @@ const para = (...children: Inline[]): RichText => [{ type: "paragraph", children
 export const TEMPLATE_KEYS = [
   "booking_confirmation", "appointment_reminder", "appointment_rescheduled", "appointment_cancelled",
   "waitlist_invitation", "waitlist_confirmation", "intake_reminder", "intake_request", "portal_message",
-  "appointment_missed", "postcare_aftercare",
+  "appointment_missed", "client_cancel_confirmation", "refund_confirmation", "waitlist_invitation_reminder",
+  "waitlist_invitation_withdrawn", "postcare_aftercare",
 ] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
+
+// Constraint: only these keys can reach a send path, so the editor says every other design is not used yet.
+export const SENDABLE_TEMPLATE_KEYS = [
+  "booking_confirmation", "appointment_reminder", "appointment_rescheduled", "appointment_cancelled",
+  "waitlist_invitation", "intake_reminder", "intake_request", "portal_message", "appointment_missed",
+] as const satisfies ReadonlyArray<TemplateKey>;
+export type SendableTemplateKey = (typeof SENDABLE_TEMPLATE_KEYS)[number];
+
+export function templateDesignIsUsed(key: TemplateKey): key is SendableTemplateKey {
+  return (SENDABLE_TEMPLATE_KEYS as ReadonlyArray<TemplateKey>).includes(key);
+}
 
 export const TEMPLATE_GROUPS = ["Booking", "Waitlist", "Intake and consent", "Portal", "Payments", "Care"] as const;
 export type TemplateGroup = (typeof TEMPLATE_GROUPS)[number];
@@ -20,6 +34,7 @@ const SAMPLE_PHRASE: Readonly<Record<SampleKind, string>> = {
   waitlist: "a sample waitlist client",
   forms: "a sample intake form request",
   portal: "a sample portal message",
+  payment: "a sample refund",
 };
 
 export function sampleCaption(key: TemplateKey): string {
@@ -31,6 +46,7 @@ export type TemplateDefinition = {
   label: string;
   group: TemplateGroup;
   sample: SampleKind;
+  notSentYet?: true;
   description: string;
   trigger: string;
   requirement: "required" | "optional";
@@ -62,7 +78,7 @@ const REMOVABLE: ReadonlyArray<SectionKind> = ["calendar", "location", "text", "
 function appointmentSections(opts: { tag: string; heading: Inline[]; portal: boolean }): Section[] {
   const sections: Section[] = [
     { id: "hero", kind: "hero", tag: [t(opts.tag)], heading: opts.heading, details: { duration: true, practitioner: true, service: false } },
-    { id: "manage", kind: "primaryAction", label: [t("Manage appointment")] },
+    { id: "manage", kind: "primaryAction", label: [t(MANAGE_LABEL)] },
     { id: "calendar", kind: "calendar", label: [t("Add to calendar")] },
     {
       id: "forms",
@@ -115,6 +131,20 @@ function cancelledSections(): Section[] {
   ];
 }
 
+function clientCancelledSections(): Section[] {
+  return [
+    { id: "hero", kind: "hero", tag: [t("Cancellation confirmed")], heading: [t("Your appointment is cancelled, "), f("client.firstName"), t(".")], details: { duration: false, practitioner: true, service: false } },
+    { id: "notice", kind: "cancellationNotice" },
+    {
+      id: "book-again",
+      kind: "bookAgain",
+      body: para(t("When you're ready, you can book a new time.")),
+      label: [t("Book a new appointment")],
+    },
+    { id: "closing", kind: "closing" },
+  ];
+}
+
 // Constraint: care wording comes from the aftercare settings; this template only frames it.
 function aftercareSections(): Section[] {
   return [
@@ -133,6 +163,8 @@ function aftercareSections(): Section[] {
     { id: "closing", kind: "closing" },
   ];
 }
+
+const NOT_SENT_YET = " Hone doesn't send it yet: it needs to be switched on first.";
 
 function missedSections(): Section[] {
   return [
@@ -153,8 +185,7 @@ function missedSections(): Section[] {
   ];
 }
 
-// Constraint: a template here has a design but no send path yet; wiring one means removing it from this list.
-export const TEMPLATES_NOT_YET_IN_USE: readonly TemplateKey[] = ["postcare_aftercare"];
+const SELF_SERVICE_ACTIONS: ReadonlyArray<ActionKey> = APPOINTMENT_ACTIONS.filter((a) => a !== "manage");
 
 export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   booking_confirmation: {
@@ -166,7 +197,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
     group: "Booking",
     description: "Sent when an appointment is booked.",
     fields: APPOINTMENT_FIELDS,
-    actions: APPOINTMENT_ACTIONS,
+    actions: SELF_SERVICE_ACTIONS,
     removableSections: REMOVABLE,
     defaultContent: () => ({
       subject: [t("Your appointment with "), f("studio.name"), t(" is confirmed")],
@@ -183,7 +214,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
     group: "Booking",
     description: "Sent before each appointment, on your reminder schedule.",
     fields: APPOINTMENT_FIELDS,
-    actions: APPOINTMENT_ACTIONS,
+    actions: SELF_SERVICE_ACTIONS,
     removableSections: REMOVABLE,
     defaultContent: () => ({
       subject: [t("Reminder: your appointment with "), f("studio.name")],
@@ -242,13 +273,100 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
       footer: { contact: true },
     }),
   },
+  client_cancel_confirmation: {
+    key: "client_cancel_confirmation",
+    sample: "booking",
+    trigger: "When a client cancels their own appointment",
+    requirement: "optional",
+    notSentYet: true,
+    label: "Cancellation confirmation",
+    group: "Booking",
+    description: "Confirms to a client that the appointment they cancelled themselves is cancelled." + NOT_SENT_YET,
+    fields: APPOINTMENT_FIELDS,
+    actions: ["bookAgain", "managePreferences"],
+    removableSections: ["text", "closing", "bookAgain"],
+    defaultContent: () => ({
+      subject: [t("You cancelled your appointment with "), f("studio.name")],
+      sections: clientCancelledSections(),
+      footer: { contact: true },
+    }),
+  },
+  refund_confirmation: {
+    key: "refund_confirmation",
+    sample: "payment",
+    trigger: "When a refund of a client's payment is completed",
+    requirement: "optional",
+    notSentYet: true,
+    label: "Refund confirmation",
+    group: "Payments",
+    description: "Tells a client a refund of their payment is complete, in full or in part." + NOT_SENT_YET,
+    fields: [...STUDIO_FIELDS, "refund.amount", "refund.originalAmount"],
+    actions: [],
+    removableSections: NOTICE_ONLY,
+    defaultContent: () => ({
+      subject: [t("Your refund from "), f("studio.name")],
+      sections: [
+        plainHero("Refund", [t("Your refund is on its way.")]),
+        { id: "lead", kind: "text", title: [], body: para(f("studio.name"), t(" refunded "), f("refund.amount"), t(" of your "), f("refund.originalAmount"), t(" payment.")) },
+        { id: "arrival", kind: "text", title: [], body: para(t("A card refund usually reaches your account in 5 to 10 business days.")) },
+        { id: "closing", kind: "closing" },
+      ],
+      footer: { contact: true },
+    }),
+  },
+  waitlist_invitation_reminder: {
+    key: "waitlist_invitation_reminder",
+    sample: "waitlist",
+    trigger: "About a day before a waitlist invitation expires, if it is still open",
+    requirement: "optional",
+    notSentYet: true,
+    label: "Waitlist invitation reminder",
+    group: "Waitlist",
+    description: "Reminds someone on your waitlist that their invitation to book expires soon. It never contains the booking link." + NOT_SENT_YET,
+    fields: STUDIO_FIELDS,
+    actions: [],
+    removableSections: NOTICE_ONLY,
+    defaultContent: () => ({
+      subject: [t("Reminder: your invitation to book with "), f("studio.name"), t(" expires soon")],
+      sections: [
+        plainHero("Waitlist opening", [t("Your invitation expires soon.")]),
+        { id: "lead", kind: "text", title: [], body: para(t("To book, open the invitation email we sent you and use the link in it. For your security, this reminder does not include the link.")) },
+        { id: "expiry", kind: "expiry" },
+        { id: "closing", kind: "closing" },
+      ],
+      footer: { contact: true },
+    }),
+  },
+  waitlist_invitation_withdrawn: {
+    key: "waitlist_invitation_withdrawn",
+    sample: "waitlist",
+    trigger: "When the studio withdraws an invitation or removes someone from the waitlist",
+    requirement: "optional",
+    notSentYet: true,
+    label: "Waitlist invitation withdrawn",
+    group: "Waitlist",
+    description: "Tells someone that you withdrew their invitation or took them off your waitlist." + NOT_SENT_YET,
+    fields: STUDIO_FIELDS,
+    actions: [],
+    removableSections: NOTICE_ONLY,
+    defaultContent: () => ({
+      subject: [t("Your invitation to book with "), f("studio.name"), t(" was withdrawn")],
+      sections: [
+        plainHero("Waitlist", [t("Your invitation was withdrawn.")]),
+        { id: "lead", kind: "text", title: [], body: para(f("studio.name"), t(" has withdrawn the invitation to book that we sent you. The link in that email no longer works.")) },
+        { id: "closing", kind: "closing" },
+      ],
+      footer: { contact: true },
+    }),
+  },
   postcare_aftercare: {
     key: "postcare_aftercare",
     sample: "booking",
     trigger: "After a visit, when aftercare is sent",
     requirement: "optional",
+    notSentYet: true,
     label: "Aftercare",
-    group: "Booking",
+    group: "Care",
     description: "Care instructions after a visit. The care wording comes from your aftercare settings, so you never enter it twice. Hone doesn't use this design for aftercare yet.",
     fields: APPOINTMENT_FIELDS,
     actions: [],
@@ -379,3 +497,6 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
 export function isTemplateKey(value: unknown): value is TemplateKey {
   return typeof value === "string" && (TEMPLATE_KEYS as readonly string[]).includes(value);
 }
+
+// Constraint: a template here has a design but no send path yet; wiring one means dropping its notSentYet mark.
+export const TEMPLATES_NOT_YET_IN_USE: readonly TemplateKey[] = TEMPLATE_KEYS.filter((key) => TEMPLATES[key].notSentYet);

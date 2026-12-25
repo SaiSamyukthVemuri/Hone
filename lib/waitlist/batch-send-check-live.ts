@@ -9,9 +9,11 @@ export function liveOpeningIo(): OpeningIo {
   return {
     now: () => new Date(),
     studio: async (studioId) => {
-      const { data, error } = await createAdminClient().from("studios").select("slug, timezone, buffer_minutes").eq("id", studioId).maybeSingle();
+      const { data, error } = await createAdminClient().from("studios").select("slug, timezone, buffer_minutes, hone_closed_at").eq("id", studioId).maybeSingle();
       if (error || !data) return null;
-      const row = data as { slug?: unknown; timezone?: unknown; buffer_minutes?: unknown };
+      const row = data as { slug?: unknown; timezone?: unknown; buffer_minutes?: unknown; hone_closed_at?: unknown };
+      // Security: a studio that Hone closed sends nothing. The invitation waits and goes when the studio is open again.
+      if (row.hone_closed_at) return null;
       if (typeof row.timezone !== "string") return null;
       return { slug: typeof row.slug === "string" && row.slug !== "" ? row.slug : null, timezone: row.timezone, bufferMinutes: Number(row.buffer_minutes ?? 0) };
     },

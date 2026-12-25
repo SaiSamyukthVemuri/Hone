@@ -138,7 +138,7 @@ export function AppointmentPreviewDrawer({
         </dl>
 
         {canMove && (
-          <EditAppointmentButton appointmentId={a.id} onSaved={onClose} />
+          <EditAppointmentButton appointmentId={a.id} onSaved={onClose} showPrices />
         )}
 
         {canMove && (

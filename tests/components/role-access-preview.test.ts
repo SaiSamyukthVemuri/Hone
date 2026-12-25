@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { RoleAccessPreview } from "@/components/team/role-access-preview";
 import { roleAccessByRole, type LiveAccess } from "@/lib/team/role-access";
 
-const gates = (on: boolean) => ({ clientBilling: on, moneyReports: on, blockTime: on, studioSettings: on, team: on, studioDownload: on });
+const gates = (on: boolean) => ({ clientBilling: on, moneyReports: on, blockTime: on, ownHours: on, studioSettings: on, team: on, studioDownload: on });
 const live = (over: Partial<LiveAccess> = {}): LiveAccess => ({
   deskOpen: true,
   gates: { owner: gates(true), practitioner: gates(false) },

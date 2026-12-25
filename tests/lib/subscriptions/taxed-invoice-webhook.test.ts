@@ -92,6 +92,21 @@ describe("a payment with tax on top opens or renews the studio", () => {
     expect(S.applied[0]).toMatchObject({ p_plan: "studio", p_kind: "initial_paid" });
   });
 
+  it("an agreed $1 price, by Hone's own coupon for this plan", async () => {
+    S.outcome = "provisioned";
+    const agreed = { reason: "subscription_create", discount: 4800, total: 113, amountPaid: 113, collected: 113, taxes: taxed(4900, [13]).taxes };
+    S.invoice = invoice({ ...agreed, coupon: "hone_1usd_solo_3m" });
+    expect(await deliver()).toBe(200);
+    expect(S.applied[0]).toMatchObject({ p_plan: "solo", p_kind: "initial_paid" });
+    for (const coupon of ["hone_1usd_studio_3m", "other", null]) {
+      S.invoice = invoice({ ...agreed, coupon });
+      await deliver("evt_" + coupon);
+    }
+    S.invoice = invoice({ reason: "subscription_create", coupon: "hone_1usd_solo_3m" });
+    await deliver("evt_undiscounted");
+    expect(S.applied).toHaveLength(1);
+  });
+
   it("a renewal", async () => {
     expect(await deliver()).toBe(200);
     expect(S.applied[0]).toMatchObject({ p_kind: "renewal_paid" });

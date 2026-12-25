@@ -29,6 +29,12 @@ export function policyPublished(at: Date, publishedOn: string = POLICY_PUBLISHED
   return !Number.isNaN(dayAt(publishedOn)) && torontoDay(at) >= publishedOn;
 }
 
+const TEST_SITE = "hone-staging-kappa.vercel.app";
+
+// Security: only this one address is the test site; a missing, wrong or unknown address counts as the live site.
+export const isTestSite = (origin = process.env.NEXT_PUBLIC_APP_ORIGIN, projectHost = process.env.VERCEL_PROJECT_PRODUCTION_URL): boolean =>
+  origin?.replace(/\/$/, "") === `https://${TEST_SITE}` && (!projectHost || projectHost.endsWith(".vercel.app"));
+
 // Security: the live site must never show a draft as Hone's Terms, so its build stops here.
 export function refuseLiveDraft(publishedOn: string = POLICY_PUBLISHED_ON, vercelEnv = process.env.VERCEL_ENV, origin = process.env.NEXT_PUBLIC_APP_ORIGIN): void {
   const testSite = !!origin && !/^https?:\/\/([^/]*\.)?hone\.care(?=[:/]|$)/i.test(origin);

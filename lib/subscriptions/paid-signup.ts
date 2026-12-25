@@ -4,6 +4,7 @@ import {
   resolvePlanPriceId,
   type SubscriptionEnv,
 } from "./plans";
+import { discountOfCoupon } from "./agreed-price";
 import { isUserId, decideBillingEvent } from "./webhook";
 import { matchesBillingMode } from "./billing-mode";
 import type { BillingStripeClient, createBillingStripeClient } from "./billing-client";
@@ -146,7 +147,7 @@ export async function acceptBillingInvoice(
     live: event.livemode,
     subscription: subscription.id,
     customer: subscription.customer,
-    terms: plan && { price: resolvePlanPriceId(plan, env) ?? "", currency: PLANS[plan].currency, amount: PLANS[plan].unitAmount, discount: 0 },
+    terms: plan && { price: resolvePlanPriceId(plan, env) ?? "", currency: PLANS[plan].currency, amount: PLANS[plan].unitAmount, discount: discountOfCoupon(plan, invoice.coupon ?? null) },
   });
   if (!verdict.ok) return refuse(verdict.reason);
   if (!plan || !invoice.customer) return 200;

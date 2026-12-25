@@ -14,7 +14,7 @@ const body = (name: string) => {
 describe("0558 chart completion state", () => {
   it("has exactly one forward correction for laser charts and a reversible completion function", () => {
     expect(countVersion("0558")).toBe(1);
-    expect(versionsAbove("0558")).toEqual(["0568", "0569", "0570", "0571", "0572", "0573", "0576", "0595", "0596", "0597", "0598", "0599", "0600", "0601", "0602", "0603", "0604", "0605", "0606", "0607", "0650", "0652", "0660"]);
+    expect(versionsAbove("0558")).toEqual(["0559", "0561", "0563", "0564", "0565", "0566", "0568", "0569", "0570", "0571", "0572", "0573", "0576", "0585", "0595", "0596", "0597", "0598", "0599", "0600", "0601", "0602", "0603", "0604", "0605", "0606", "0607", "0620", "0621", "0622", "0623", "0630", "0631", "0632", "0633", "0634", "0635", "0636", "0650", "0652", "0660", "0666"]);
     const correction = readFileSync(join(process.cwd(), "supabase/migrations/0573_laser_chart_completion.sql"), "utf8");
     const undo = readFileSync(join(process.cwd(), "supabase/rollbacks/0573_laser_chart_completion.down.sql"), "utf8");
     const prior = sql.slice(sql.indexOf("create or replace function public.complete_session_chart("), sql.indexOf("create or replace function public.reopen_session_chart("));

@@ -53,7 +53,7 @@ export async function sendDueNotices(to: NoticeReceiver, limit: number, purchase
       try {
         const sent = await deliverSubscriptionNotice(notice, {
           readInvoice: stripe.readNoticeInvoice,
-          readNext: stripe.readRenewalPreview,
+          readNext: stripe.readNextPayment,
           readCard: async (customer, subscription) => (await stripe.billingProfile(customer, subscription)).card,
           hasTaxPlace: stripe.hasTaxPlace,
           env: process.env,

@@ -38,6 +38,30 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "\"reserve_studio_texts\", [{ p_account_sid: account.accountSid, p_parts: smsParts(body) }]",
   },
   {
+    path: "lib/billing/receipt-number-issue.ts",
+    purpose: "Issue or read a client's frozen receipt number and snapshot for the client portal.",
+    why: "Portal sessions have no Supabase identity, so the portal calls issue_client_payment_receipt, granted to service_role only. The studio and client come from the validated portal session, and the SQL command re-checks that the payment's appointment belongs to that client of that studio before issuing. The owner path uses the signed-in client, not service_role.",
+    scopeGuard: "p_client_id: clientId",
+  },
+  {
+    path: "lib/portal/receipts.ts",
+    purpose: "List and render the signed-in portal client's own payment receipts.",
+    why: "Portal sessions have no Supabase identity, and service_role has no SELECT on the payment ledger tables. The studio and client come only from the validated portal session; browser input supplies only the receipt source and payment id. The list comes from list_client_payment_receipts and each non-card receipt from issue_client_payment_receipt, both service_role-only SQL commands that scope to that studio and client. A receipt is rendered only from a snapshot whose client matches the session. Nothing else is read or written.",
+    scopeGuard: "p_client_id: session.clientId",
+  },
+  {
+    path: "lib/portal/part-paid.ts",
+    purpose: "Show the signed-in portal client what they paid and what is left on their own part-paid visits.",
+    why: "Portal sessions have no Supabase identity, and service_role has no SELECT on the visit bills, external payments or refunds. The studio and client come only from the validated portal session; there is no browser input. The one read is list_client_part_paid_visits (0585), a read-only SQL command granted to service_role only, which scopes to that client of that studio and returns nothing for an archived client or a studio whose portal is off. Nothing is written.",
+    scopeGuard: "p_client_id: session.clientId",
+  },
+  {
+    path: "lib/commissions/own-source.ts",
+    purpose: "Read one practitioner's own commission records for their earnings page.",
+    why: "The records behind a shared visit can show what a colleague earns, so practitioners cannot read them through RLS. The server reads them for the signed-in person's own id only, the command checks the studio, the rollout, the owner's switch and that the person is active, and the page renders only that person's lines.",
+    scopeGuard: "signedInPractitionerId",
+  },
+  {
     path: "lib/supabase/invitation-destination.ts",
     purpose: "Preserve an explicit studio purchase when the buyer has only team invitations.",
     why: "Invitees cannot read team rows through RLS before acceptance. The check uses the verified signed-in address, returns only a routing decision for that account, and reads only one existing operator-origin invitation ID.",
@@ -68,10 +92,22 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "read_hone_billing_provider_ids",
   },
   {
+    path: "lib/subscriptions/studio-offer.ts",
+    purpose: "Read the $1 price an owner accepted, so the plan page and the restart show it.",
+    why: "The agreement tables have no browser access. The page and the restart action pass the studio id they resolved from the session after the owner check; it reads one row and writes nothing.",
+    scopeGuard: ".eq(\"studio_id\", studioId)",
+  },
+  {
     path: "lib/subscriptions/subscription-change.ts",
     purpose: "Finish an owner’s persisted tier change or cancellation.",
     why: "Only the service worker can claim a pending decision. It uses the customer, studio purchase and subscription from that decision and checks the Stripe result before applying it.",
     scopeGuard: "claim_hone_subscription_change",
+  },
+  {
+    path: "app/(app)/settings/subscription/offer-actions.ts",
+    purpose: "Accept Hone's new offer for the signed-in owner's own studio.",
+    why: "accept_current_offer is service-only. The action takes the user from the session, checks that they own the selected studio and that the offer is the one on screen, and the command checks owner, studio and version again.",
+    scopeGuard: "studio.id !== studioId",
   },
   {
     path: "app/(app)/settings/subscription/actions.ts",
@@ -138,18 +174,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "rpcAcrossStackSignatures(admin, \"studio_sms_pause_state\", [{ p_studio_id: studioId }])",
   },
   {
-    path: "lib/billing/receipt-number-issue.ts",
-    purpose: "Issue or read a client's frozen receipt number and snapshot for the client portal.",
-    why: "Portal sessions have no Supabase identity, so the portal calls issue_client_payment_receipt, granted to service_role only. The studio and client come from the validated portal session, and the SQL command re-checks that the payment's appointment belongs to that client of that studio before issuing. The owner path uses the signed-in client, not service_role.",
-    scopeGuard: "p_client_id: clientId",
-  },
-  {
-    path: "lib/portal/receipts.ts",
-    purpose: "List and render the signed-in portal client's own payment receipts.",
-    why: "Portal sessions have no Supabase identity, and service_role has no SELECT on the payment ledger tables. The studio and client come only from the validated portal session; browser input supplies only the receipt source and payment id. The list comes from list_client_payment_receipts and each receipt from issue_client_payment_receipt, both service_role-only SQL commands that scope to that studio and client. A receipt is rendered only from a snapshot whose client matches the session. Nothing else is read or written.",
-    scopeGuard: "p_client_id: session.clientId",
-  },
-  {
     path: "lib/email/render/published-snapshot.ts",
     purpose: "Read whether a studio turned on its own email templates, and its published wording and branding, when a client email is sent.",
     why: "Read-only. Sends run from crons, public booking and server actions with no owner session. Each read is scoped by the server-derived studio id of the email being sent and the fixed template key; only the published row is read, never a draft, and any failure sends the code email unchanged.",
@@ -172,6 +196,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "HON-286: the studio owner's \"Ask to sign\" button emails a client one link to sign the consent forms that need attention, off unless HONE_CONSENT_REQUEST_EMAIL_ENABLED is true.",
     why: "Runs only after the env gate, the signed-in practitioner and studio are resolved server-side and the actor is an active owner. lib/consent/consent-request-email.ts reads that studio, the client, the active non-card consent templates, the client's latest signatures, intake and next visit, every query scoped by the server-derived studio id, and calls only the two service-role claim commands of 0514 (claim_client_email_send, record_client_email_result) because those have no authenticated grant. The only write outside the claim store is the open intake's link-issued stamp, the same one the intake resend makes. It never writes a consent signature.",
     scopeGuard: "studioId: studio.id",
+  },
+  {
+    path: "lib/billing/refund-confirmation-email.ts",
+    purpose: "HON-311: email a client once when a refund of their payment settles (card or recorded cash/e-transfer, full or partial), off unless HONE_CLIENT_REFUND_EMAIL_ENABLED is exactly true.",
+    why: "Runs after a refund settles: in the owner's refund actions (studio resolved server-side), the refund runner, and the Stripe refund webhook, which has no user session. Reads one settled refund (no reason column) and its external payment only through 0557's studio-scoped service-role reads (read_payment_refund_for_email, read_payment_refund_ids_for_email), then its card payment, appointment, studio and client, every query scoped by the server-derived studio id, and calls only the two service-role claim commands of 0514. Writes no business row; a failure never changes the refund.",
+    scopeGuard: "[\"studio_id\", studioId]",
   },
   {
     path: "lib/portal/presentation-server.ts",
@@ -298,6 +328,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "session user after its role refusal, the function (export_waitlist_decline_answers) re-derives ownership and returns zero " +
       "rows to anyone else, the raw table is never read, and an error carries no body.",
     scopeGuard: "p_actor_user_id",
+  },
+  {
+    path: "lib/waitlist/client-notices.ts",
+    purpose: "HON-311: the waitlist invitation reminder and the withdrawn/removed notice to a prospect, off unless HONE_WAITLIST_CLIENT_EMAILS_ENABLED is exactly true and the studio's own 0522 switch is on.",
+    why: "Runs from the unscheduled cron sweep (no user session) and after the owner's own release or remove succeeded (studio resolved server-side). Reads the studio row by id and, through 0522's read-only functions, one invitation or entry of that studio; the sweep's list returns ids only, and each id is then read again under its own studio. Calls only the two service-role claim commands of 0514. Writes no business row; a failure never changes the release or removal.",
+    scopeGuard: "p_studio_id: studioId",
   },
   {
     path: "lib/waitlist/decline-owner-email.ts",
@@ -572,7 +608,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(app)/settings/payments/platform-fee-actions.ts",
     purpose: "Saves the studio owner's acceptance of the platform fee (HON-90).",
-    why: "accept_studio_platform_fee is service_role only. The studio and person come from the signed-in owner, never from the form, and the database checks again that this person is an active owner of a studio whose fee was prepared. It switches nothing on.",
+    why: "open_studio_platform_fee and accept_studio_platform_fee are service_role only. The studio and person come from the signed-in owner, never from the form, and the database checks again that this person is an active owner. The first one switches the fee on, only for a studio that never took a live card payment; the second switches nothing on.",
     scopeGuard: "p_studio_id: studio.id",
   },
   {
@@ -597,6 +633,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/(app)/settings/consent/actions.ts",
     purpose: "Authenticated practitioner server action/query.",
     why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",
+    scopeGuard: "getCurrentPractitionerWithStudio",
+  },
+  {
+    path: "app/(app)/settings/services/practitioner-actions.ts",
+    purpose: "HON-48 A1: the owner chooses which practitioners offer each service, through the locked whole-set set_service_practitioners_locked command (0563).",
+    why: "setServicePractitionersAction refuses a non-owner, then checks with the signed-in client that the service is the session studio's and every chosen id is an active practitioner of it, and only then calls the service-role-only RPC with the server-derived studio + actor ids; the RPC re-validates active owner, same-studio service, active same-studio practitioners and the kept owner under the studio lock, and replaces the set in one transaction.",
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
@@ -642,15 +684,39 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "admin_action_events",
   },
   {
-    path: "app/admin/ops-alerts/actions.ts",
-    purpose: "Operator-only admin console surface.",
-    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
-    scopeGuard: "isAdmin",
+    path: "lib/commercial/closed-studio.ts",
+    purpose: "The name of the studio that Hone closed, for the page a person of its team sees after signing in.",
+    why: "The person has no active place, so no policy lets them read the studio. The page passes the id of the signed-in person from auth.getUser, the command answers one name only for a studio whose team list holds that id, and it writes nothing.",
+    scopeGuard: "closed_studio_of_person",
+  },
+  {
+    path: "app/admin/business-actions.ts",
+    purpose: "Operator-only: load or remove the sample of the Kappa test site, and compare Hone's money record with Stripe.",
+    why: "No practitioner session; the tables have no client grant. Each action calls requirePlatformAdmin before the service client exists. The sample actions are also refused unless the server runs as the Kappa test site, and touch only hone_sample_rows. The comparison reads Hone's own Stripe account and only adds facts. All are written to the operator audit log.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/business/book-reads.ts",
+    purpose: "Operator-only figures of Hone's own business: subscription money and tax, Hone's fee, the history of subscriptions, and how many people use Hone.",
+    why: "Cross-studio by design. It calls the platform admin check before the service client exists. It selects the fee and never the treatment amount, counts people by id without a name or an address, reads no client and no visit, and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/business/tax-review-reads.ts",
+    purpose: "Operator-only: paid subscription invoices without tax, and what the operator recorded about them and about Hone's own tax registrations.",
+    why: "Hone's own billing records, which have no client grant. It calls the platform admin check before the service client exists, reads no client of a studio, and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/taxes/review-actions.ts",
+    purpose: "Operator-only: record what the operator found about an invoice without tax or about a tax registration of Hone.",
+    why: "The review tables have no client grant. Each action calls requirePlatformAdmin first, accepts only an invoice of the list or a known place, adds one row and an operator audit line without the registration number, and never calls Stripe. In the sample it writes only to hone_sample_rows.",
+    scopeGuard: "requirePlatformAdmin",
   },
   {
     path: "app/admin/revenue/page.tsx",
-    purpose: "Admin: the Hone platform fee taken and returned, by currency, studio and month.",
-    why: "No practitioner session; gated by the requirePlatformAdmin operator check before any read. Cross-studio access is the point, so service-role is required. It selects the fee, never the treatment amount, and writes nothing.",
+    purpose: "Admin: who is exempt from Hone's platform fee. The figures come from lib/admin/business.",
+    why: "No practitioner session; gated by the requirePlatformAdmin operator check before any read. Cross-studio access is the point, so service-role is required. It writes nothing.",
     scopeGuard: "requirePlatformAdmin",
   },
   {
@@ -722,7 +788,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/admin/leads/page.tsx",
     purpose: "Operator-only list of demo requests, early-access signups and the state of their alert emails.",
-    why: "No practitioner session; gated by the platform admin check before any read. The two lead tables belong to no studio and have no browser read.",
+    why: "No practitioner session; gated by the platform admin check before any read. The two lead tables belong to no studio and have no browser read. It also reads studio names and owner emails, to say which leads became studios.",
     scopeGuard: "requirePlatformAdmin",
   },
   {
@@ -750,6 +816,30 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
+    path: "lib/admin/texting-reads.ts",
+    purpose: "Operator-only texting state of each studio that started: its number, carrier state and answered requests.",
+    why: "Cross-studio by design. The platform admin check runs before the service client exists. The sender rows come from a service-role-only read command without provider ids. No client, consent or message is selected, and nothing is written.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/business/card-volume.ts",
+    purpose: "Operator-only total of card payments that studios took through Hone in a period, per currency.",
+    why: "Cross-studio by design. The platform admin check runs before the service client exists. Only totals leave the database: no studio, client, visit or payment is named, and nothing is written.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/support-reads.ts",
+    purpose: "Operator-only list of support access over all studios.",
+    why: "Cross-studio by design. The platform admin check runs before the service client exists. The support tables have no grant, so a service-role-only read command answers. It opens no part of a studio and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/issue-reads.ts",
+    purpose: "Operator-only Operations: open and closed alerts, the history of closed groups, and the state of a receipt email.",
+    why: "Cross-studio by design. Every read calls the platform admin check before the service client exists. No client, amount or card is selected, and nothing is written.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
     path: "lib/admin/attention-reads.ts",
     purpose: "Operator-only Overview: how many alerts, stuck payments, failed emails and demo requests wait.",
     why: "Cross-studio by design. It calls the platform admin check before the service client exists, reads counts without rows, and writes nothing.",
@@ -765,6 +855,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/admin/studios/[id]/page.tsx",
     purpose: "Operator-only admin console surface.",
     why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/studio-page-reads.ts",
+    purpose: "Operator-only facts of one studio: its team, its suspension, its pause, its deletion request and what a decision would touch.",
+    why: "The four tables of 0632 have no browser access, and hone_studio_impact is service-role only. The loader calls requirePlatformAdmin before a client exists. It returns counts, never a client or a chart.",
     scopeGuard: "requirePlatformAdmin",
   },
   {
@@ -1148,7 +1244,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/billing/payment-receipt-view.ts",
     purpose: "Read-only receipt documents for individual card attempts and receipt periods.",
-    why: "The owner loaders require an owner before reading; the single view scopes the attempt by id, studio and client, and the period view reads attempts under owner RLS in the same scope. The portal card loader runs only after the portal route's session and identity checks, scopes the attempt by id, studio and client from that session, never embeds visit_bills, and renders only a frozen snapshot issued for that same client. Identity and card last-four lookups are scoped to the studio and client, plus Stripe mode for cards. No loader writes a payment row.",
+    why: "The owner loaders require an owner before reading; the single view scopes the attempt by id, studio and client, and the period view reads attempts under owner RLS in the same scope. The portal loader takes the studio and client only from the validated portal session, scopes the attempt to both, and gets its tax and refunds from issue_client_payment_receipt and client_card_receipt_refunds, which re-check that client in SQL. Identity and card last-four lookups are scoped to the studio and client, plus Stripe mode for cards. No loader writes a payment row.",
     scopeGuard: '.eq("studio_id", args.studioId)',
   },
   {

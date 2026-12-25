@@ -9,6 +9,8 @@ import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { readOwnerBilling, readOwnerProviderIds, readSoloImpact, type ProviderIds } from "@/lib/subscriptions/owner-billing";
 import { billingRuntimeEnabled, parsePlanKey, planPriceLabel, PLANS, teamAllowance } from "@/lib/subscriptions/plans";
 import { changeSubscription, openOwnerBilling, payOutstandingInvoice, restartSubscription, updateBillingCard } from "./actions";
+import { agreedPriceLabel, offerForRestart } from "@/lib/subscriptions/agreed-price";
+import { readStudioOffer } from "@/lib/subscriptions/studio-offer";
 import { ChargeConsentCheckbox } from "@/components/billing/charge-consent";
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
@@ -20,6 +22,8 @@ import { RECORDS_KEPT } from "@/lib/subscriptions/lock-message";
 import { POLICY_CONSENT_REQUIRED, POLICY_NOT_IN_FORCE } from "@/lib/subscriptions/policy-consent";
 import { PaymentRecoveryPanel } from "./payment-recovery";
 import { ownerCanChoosePlan, readFreeAccessNotice, readOwnerAgreement } from "@/lib/commercial/owner-agreement";
+import { readNewOffer } from "@/lib/commercial/new-offer";
+import { NewOffer } from "./new-offer";
 import { StudioPlanChoice } from "./studio-plan-choice";
 
 export const maxDuration = 45;
@@ -65,11 +69,13 @@ export default async function SubscriptionPage({ searchParams }: {
   if (!runtime && practitioner.role !== "owner") notFound();
   if (practitioner.role !== "owner") return <OwnerOnlyNotice>Only studio owners can manage billing.</OwnerOnlyNotice>;
   const { billing, error } = runtime ? await readOwnerBilling(studio.id) : { billing: null, error: false };
+  const waiting = await readNewOffer(studio.id).catch(() => null);
+  const newOffer = waiting?.offer ? <NewOffer key={waiting.offer.agreementId} studioId={studio.id} offer={waiting.offer} running={waiting.running} /> : null;
   if (!error && !billing) {
     const open = await ownerCanChoosePlan();
-    if (!open && !(await readFreeAccessNotice(studio.id))) notFound();
+    if (!open && !newOffer && !(await readFreeAccessNotice(studio.id))) notFound();
     const country = open ? await getStudioPaymentJurisdiction(studio.id) : null;
-    return <StudioPlanChoice studio={studio} open={open} askCountry={country?.ok === false && country.reason === "missing"} query={await searchParams} />;
+    return <div className="grid gap-8">{newOffer}<StudioPlanChoice studio={studio} open={open} askCountry={country?.ok === false && country.reason === "missing"} query={await searchParams} agreed={waiting?.agreed ?? null} offer={open ? await readStudioOffer(studio.id) : null} /></div>;
   }
   const heading = <SettingsViewHeading title="Subscription">Your Hone subscription for {studio.name}.</SettingsViewHeading>;
   if (error || !billing || !states[billing.status] || !PLANS[billing.plan]) {
@@ -86,6 +92,8 @@ export default async function SubscriptionPage({ searchParams }: {
   const controls = { studioId: studio.id, studioName: studio.name, current: billing.plan, version: billing.change_id ?? null,
     soloImpact };
   const plan = PLANS[billing.plan];
+  const restartOffer = terminal ? offerForRestart(await readStudioOffer(studio.id), plan.key, billing.canceled_at) : null;
+  const agreed = !terminal && profile?.agreed?.plan === plan.key ? profile.agreed : null;
   const state = states[billing.status];
   const query = await searchParams;
   const unsaved = query.error === "unsaved";
@@ -100,9 +108,13 @@ export default async function SubscriptionPage({ searchParams }: {
   const pay = payOutstandingInvoice.bind(null, studio.id);
   return <section className="mx-auto w-full max-w-4xl">
     <div>{heading}</div>
+    {newOffer && <div className="my-4">{newOffer}</div>}
+    {query.notice === "offer" && <p role="status" className="my-4 text-sm">You accepted the new offer. The new price applies from your next renewal.</p>}
+    {query.notice === "offer-waiting" && <p role="status" className="my-4 text-sm">You accepted the new offer. Hone is still setting the new price at Stripe and checks it before your next renewal.</p>}
     {query.error && !(unsaved && query.to === billing.plan) && <p role="alert" className="my-4 text-sm text-danger-fg">{query.error === "invoice"
       ? "We couldn’t open that invoice for payment. Check your invoice history or try again."
       : query.error === "restart" ? "We couldn’t open a restart checkout. Sign in as the subscribing owner and try again."
+      : query.error === "restart-wait" ? "Another payment page for this studio was opened a moment ago. Please wait two minutes and try again. You were not charged."
       : query.error === "charge" ? CHARGE_CONSENT_REQUIRED
       : query.error === "consent" ? POLICY_CONSENT_REQUIRED
       : query.error === "terms" ? POLICY_NOT_IN_FORCE
@@ -124,12 +136,14 @@ export default async function SubscriptionPage({ searchParams }: {
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-xl font-semibold text-on-accent" aria-hidden="true">H</span>
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2"><h3 className="text-xl font-semibold tracking-tight">{terminal ? "Former " : ""}{plan.label} plan</h3><StatusPill tone={state.tone}>{state.label}</StatusPill></div>
-            <p className="text-sm font-medium">{terminal && "Previous rate: "}{planPriceLabel(plan.key)}</p>
+            <p className="text-sm font-medium">{terminal ? "Standard price: " + planPriceLabel(plan.key) : !agreed ? planPriceLabel(plan.key)
+              : agreedPriceLabel({ plan: plan.key, months: null }) + (agreed.until ? " until " + formatDate(agreed.until) + ", then " + planPriceLabel(plan.key) : "")}</p>
+            {!terminal && waiting?.agreed?.plan === plan.key && <p className={secondary}>Your agreement: {waiting.agreed.headline}</p>}
             {endsOn ? null : !terminal && profile?.ends ? <p className={secondary}>Scheduled to end {formatDate(profile.ends)}.</p>
               : billing.status === "active" && profile?.renews ? <p className={secondary}>Renews {formatDate(profile.renews)}.</p> : null}
           </div>
         </div>
-        {billing.status === "active" && !billing.pending && !profile?.ends && <SubscriptionControls kind="tier" {...controls} periodEnd={periodEnd} proposed={parsePlanKey(query.plan)} />}
+        {billing.status === "active" && !billing.pending && !profile?.ends && <SubscriptionControls kind="tier" {...controls} periodEnd={periodEnd} agreed={agreed !== null} proposed={parsePlanKey(query.plan)} />}
       </div>
       {billing.pending && !terminal && !(unsaved && query.to === billing.pending) && <p role="status" className="mt-4 text-sm">{billing.pending === "cancel"
         ? "We’re scheduling your cancellation with Stripe. Refresh this page to check its status."
@@ -142,7 +156,7 @@ export default async function SubscriptionPage({ searchParams }: {
         {canUndo && <form action={undo}><input type="hidden" name="target" value="resume"/><Button type="submit">Undo cancellation</Button></form>}
         {billing.status === "canceled" && (query.notice === "restarting"
           ? <div><p>Waiting for payment confirmation to reopen {studio.name}.</p><PaymentConfirmation /></div>
-          : <form action={restartSubscription.bind(null, studio.id)} className="grid max-w-prose gap-3"><ChargeConsentCheckbox plan={plan.key} /><PolicyConsentCheckbox /><PendingButton variant="primary" busyLabel="Opening checkout…">{"Restart " + plan.label + ", " + planPriceLabel(plan.key)}</PendingButton></form>)}
+          : <form action={restartSubscription.bind(null, studio.id)} className="grid max-w-prose gap-3"><ChargeConsentCheckbox plan={plan.key} offer={restartOffer} /><PolicyConsentCheckbox /><PendingButton variant="primary" busyLabel="Opening checkout…">{"Restart " + plan.label + ", " + (restartOffer ? agreedPriceLabel(restartOffer) : planPriceLabel(plan.key))}</PendingButton></form>)}
         {terminal && billing.overdue && <div className="space-y-2 border-t border-line pt-3"><p>Paying an old invoice does not reopen the studio. Restarting does.</p>
           <form action={pay}><PendingButton busyLabel="Opening invoice…">Pay outstanding invoice</PendingButton></form></div>}
       </div>}

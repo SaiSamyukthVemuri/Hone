@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { validateTreatmentImageUpload } from "@/lib/images/treatment-images";
@@ -58,6 +58,8 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
   const [retryPending, setRetryPending] = useState(false);
   const [firstDraft, setFirstDraft] = useState(() => photoDetailsFromRow({}));
   const [detailsByUpload, setDetailsByUpload] = useState<Record<string, UploadPhotoDetails>>({});
+  // Constraint: a retry names the details a failed attempt may have stored, so it never replaces someone else's edit.
+  const sentBefore = useRef<Record<string, PhotoDetails>>({});
 
   const hasSessions = sessionOptions.length > 0;
   const [contextKind, setContextKind] = useState<PhotoContextKind>("client");
@@ -124,10 +126,19 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
           fd.set("photoSide", details.side);
           fd.set("photoTakenOn", details.takenOn);
           if (details.kind !== undefined || batchStage) fd.set("photoKind", details.kind ?? batchStage);
+          const before = sentBefore.current[file.uploadId];
+          if (before) fd.set("photoSentBefore", JSON.stringify(before));
         }
         fd.set("uploadId", file.uploadId);
         fd.set("file", file.file);
-        return uploadTreatmentImageAction(fd);
+        const sent = { ...(details ?? photoDetailsFromRow({})), kind: details?.kind ?? batchStage };
+        return uploadTreatmentImageAction(fd).then((result) => {
+          if (!result.ok) sentBefore.current[file.uploadId] ??= sent;
+          return result;
+        }, (error: unknown) => {
+          sentBefore.current[file.uploadId] = sent;
+          throw error;
+        });
       },
       onProgress: setFileResults,
     });

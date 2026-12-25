@@ -165,8 +165,13 @@ describe("authoritative practitioner — no stale pre-command owner", () => {
 
   it("every practitioner-specific side effect uses the authoritative record", () => {
     expect(CODE).toMatch(/practitionerId: assignedPractitionerId/);
-    expect(CODE).toMatch(/practitionerEmail: assignedPractitioner\.email/);
-    expect(CODE).toMatch(/assignedPractitioner\?\.email &&/);
+    // The staff email starts from the authoritative record; owners are added only for a visit Hone
+    // assigned (HON-146), and only after the command committed.
+    expect(CODE).toMatch(/newBookingEmailRecipients\(admin, \{\s*studioId: studio\.id,\s*assigned: assignedPractitioner,/);
+    expect(CODE).toMatch(/practitionerEmail: recipient\.email/);
+    const committed = CODE.indexOf('admin.rpc("create_public_appointment", commitArgs)');
+    expect(committed).toBeGreaterThan(-1);
+    expect(CODE.indexOf("newBookingEmailRecipients(admin")).toBeGreaterThan(committed);
     // No `owner` identifier survives as a value anywhere.
     const codeNoComments = CODE.split("\n")
       .filter((l) => !l.trim().startsWith("//"))

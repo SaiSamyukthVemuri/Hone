@@ -2,7 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { PLATFORM_FEE_BPS, platformFeeNotInstalled, platformFeeOn, withinPlatformFeeReadLimit } from "@/lib/billing/platform-fee";
-import { PLATFORM_FEE_ACCEPT_FIRST, PLATFORM_FEE_CHECK_FAILED, PLATFORM_FEE_WORDING_VERSION } from "@/lib/billing/platform-fee-copy";
+import { PLATFORM_FEE_ACCEPT_FIRST, PLATFORM_FEE_CHECK_FAILED, PLATFORM_FEE_WORDING_VERSION, platformFeeWordingRefused } from "@/lib/billing/platform-fee-copy";
 
 type FeeCurrency = "usd" | "cad";
 // Constraint: required = no live payment without the fee: US, and Canada before the first card payment.
@@ -12,7 +12,7 @@ export type PlatformFeeStatus =
   // Constraint: told before it connects Stripe that payments are refused; it is never kept from connecting.
   | { kind: "not_open" }
   | { kind: "unreadable"; currency: FeeCurrency; required: boolean }
-  | { kind: "needs_acceptance"; currency: FeeCurrency; required: boolean }
+  | { kind: "needs_acceptance"; currency: FeeCurrency; required: boolean; startsNow: boolean }
   | { kind: "accepted"; currency: FeeCurrency; required: boolean; acceptedAt: string; enabled: boolean };
 
 // Constraint: an unknown answer counts as "it did", so a studio that takes payments today is never held up here.
@@ -48,8 +48,12 @@ export async function readPlatformFeeStatus(studioId: string): Promise<PlatformF
   if (exempt === true) return { kind: "hidden" };
   // Constraint: an exemption that cannot be read is never shown as "not open".
   if (!platformFeeOn()) return { kind: exempt === "unreadable" ? "hidden" : "not_open" };
-  const required = currency === "usd" || (await neverTookCardPayment(studioId));
+  const isNew = await neverTookCardPayment(studioId);
+  const required = currency === "usd" || isNew;
   const notPrepared: PlatformFeeStatus = { kind: required ? "not_open" : "hidden" };
+  const refused = platformFeeWordingRefused(PLATFORM_FEE_WORDING_VERSION);
+  // Constraint: a new studio's own acceptance also switches the fee on (0666); the others wait for Hone.
+  const ask: PlatformFeeStatus = { kind: "needs_acceptance", currency, required, startsNow: isNew };
   // Constraint: a failed fee read changes nothing for a Canadian studio that already takes card payments.
   const failed: PlatformFeeStatus = required ? { kind: "unreadable", currency, required } : { kind: "hidden" };
   if (exempt === "unreadable") return failed;
@@ -60,6 +64,7 @@ export async function readPlatformFeeStatus(studioId: string): Promise<PlatformF
     );
     if (platformFeeNotInstalled(setting.error)) return notPrepared;
     if (setting.error) return failed;
+    if (isNew && !refused && !setting.data) return ask;
     if (setting.data?.fee_bps !== PLATFORM_FEE_BPS) return notPrepared;
     const acceptance = await withinPlatformFeeReadLimit(
       admin.from("studio_platform_fee_acceptances").select("accepted_at").eq("studio_id", studioId).eq("fee_bps", PLATFORM_FEE_BPS)
@@ -69,7 +74,7 @@ export async function readPlatformFeeStatus(studioId: string): Promise<PlatformF
     if (acceptance.error) return failed;
     if (acceptance.data) return { kind: "accepted", currency, required, acceptedAt: String(acceptance.data.accepted_at), enabled: setting.data.enabled === true };
     // Constraint: only the wording this build shows can be accepted here.
-    return setting.data.wording_version === PLATFORM_FEE_WORDING_VERSION ? { kind: "needs_acceptance", currency, required } : notPrepared;
+    return setting.data.wording_version === PLATFORM_FEE_WORDING_VERSION && !refused ? ask : notPrepared;
   } catch {
     return failed;
   }

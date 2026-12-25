@@ -1,5 +1,7 @@
 "use server";
 
+import { practitionerHoursOn } from "@/lib/booking/practitioner-hours";
+
 import { loadSlotsForAuthorizedDates } from "@/lib/booking/public-slot-range";
 import { INTERNAL_SLOT_PACKING } from "@/lib/booking/slots";
 import { addDays, localDateString, localTimeString } from "@/lib/booking/tz";
@@ -82,11 +84,12 @@ export async function findCalendarOpeningsAction(params: FindTimeInput): Promise
     bufferMinutes: studio.buffer_minutes,
     serviceDurationMinutes: service.data.default_duration_minutes,
     practitionerCapacityEnabled: capacityOn,
+    practitionerHoursEnabled: studio.practitioner_hours_enabled === true,
   };
   const load = (id: string | null) => loadSlotsForAuthorizedDates(
     supabase, { ...context, practitionerId: id }, dates, now, { packing: INTERNAL_SLOT_PACKING },
   );
-  const shared = capacityOn ? undefined : await load(null);
+  const shared = practitionerHoursOn(studio) ? undefined : await load(null);
   if (shared && !shared.ok) return readFailure("slots");
 
   const openingsByDate = new Map<string, CalendarOpening[]>();

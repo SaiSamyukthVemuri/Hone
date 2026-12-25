@@ -156,6 +156,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "normalized_email", reason: "internal_state", note: "Generated from email, which is exported; a second copy carries no new fact." },
       { column: "sms_phone", reason: "internal_state", note: "Generated from exported `phone`; carries no additional customer fact and exists to support canonical SMS routing/eligibility. Same call as normalized_email: the export preserves the AUTHORED customer value, never a second generated copy of it. Migration 0199 added the column as `generated always as (public.sms_normalized_phone(phone)) stored`." },
       { column: "archived_by", reason: "pending_review", note: "Archive attribution; see archived_at." },
+      { column: "paused_at", reason: "pending_review", note: "0559: when the client was paused. Adding a CSV column changes the export contract, so it is decided with the export file map, not as a side effect of the migration." },
+      { column: "paused_by", reason: "pending_review", note: "0559: pause attribution; see paused_at." },
       { column: "portrait_image_id", reason: "pending_review", note: "0231 identification-portrait pointer to one of the client's own treatment_images rows; it travels with the treatment-photo export decision, not as a bare id." },
       { column: "preferred_name", reason: "pending_review", note: "0258: the name the client goes by. Studio-owned client data that belongs in this file; adding a CSV column changes the export contract (0242 file map), so it is decided with the legal identity work, not as a side effect of the migration." },
       { column: "name_revision", reason: "internal_state", note: "0281: a counter that rises when the client's name changes, used only to detect a stale save; it is not a customer fact." },
@@ -1299,6 +1301,27 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     description:
       "Probe lot inventory - size, lot number, expiry and status. Exported because electrolysis entries already carry probe_lot_id, which a studio could not resolve to a real lot from the archive alone.",
   },
+  studio_care_shortcuts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Introduced by migration 0561 (Care shortcuts): the owner's list of care shortcuts, its wording, order and archive state. Studio-owned configuration, an offer rather than a record; what a chart recorded is in session_care_actions with the wording as saved. Not exported yet: adding a file needs the governed export audit map (last redefined in migration 0454) to name it, which is its own migration.",
+  },
+  session_care_actions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    reason:
+      "Introduced by migration 0561 (Care shortcuts): care provided on a visit, one row per saved action with the wording as saved (label_snapshot), who recorded it and when, and who removed it and when. CLINICAL and studio-owned, so it belongs in the export as session_care_actions.csv joined to sessions.csv by session_id. Not exported yet: adding a file needs the governed export audit map (last redefined in migration 0454) to name it, which is its own migration.",
+  },
+  session_care_action_requests: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Introduced by migration 0561 (Care shortcuts) as a retry ledger: one row per saved Care provided request id, so a retried save records once. It holds only a session id and an opaque request id and carries no care content of its own (that is in session_care_actions), and no client role can read it. Like the other retry ledgers it is expected to stay out of the archive.",
+  },
   treatment_reading_change_events: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1436,6 +1459,78 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Cash, e-transfer and other transfer payments recorded against a visit (migration 0393), including transfers still pending confirmation and voided ones. Customer-owned financial truth with a free-text note. NOT included in this CSV export yet: field review first (the note field, and pending and voided rows).",
   },
+  commission_settings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Whether a studio tracks practitioner commissions, from which day, its pay period, and whether practitioners see their own earnings (migration 0620). Customer-owned configuration with no free text. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  commission_agreements: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Each version of a commission agreement (migration 0620): who it is for, its dates and rates. Insert-only. It shows what a colleague is paid. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  visit_contribution_sets: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The owner's answer to who worked on a visit and how its payment is split (migration 0620), with a free-text reason. Insert-only. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  visit_contributions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Each person in a visit_contribution_sets row with minutes or share (migration 0620). Exported together with its set. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  commission_statements: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Final commission statements (migration 0620): person, period and totals. Insert-only. The owner downloads these from Business > Commissions today. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  commission_statement_lines: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The lines frozen in each commission statement (migration 0620), with how each amount was worked out. The owner downloads these from Business > Commissions today. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  commission_adjustments: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Bonuses and corrections the owner added (migration 0620), with a free-text reason. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  commission_payments: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "When the owner marked a commission statement as paid outside Hone (migration 0620), with a free-text reason when undone. No bank details. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  commission_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Who changed commission records and when (migration 0620). Codes and ids only. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
   payment_refund_reviews: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1490,7 +1585,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "Introduced by migration 0501 (unified receipts). One receipt per receipted payment (card charge, studio-recorded split payment or settlement, waivers included): the studio's permanent receipt number, the issue time, the frozen snapshot of the sale as issued (amounts, currency, method, tax lines and registration, dates, service, client name and the studio's business details) and the email send state. A number and its snapshot never change. Customer-owned financial record. NOT included in this CSV export yet: field review first, with visit_bills, visit_external_payments and appointment_settlements, because the snapshot is a nested document that repeats client and studio details.",
+      "Introduced by migration 0501 (unified receipts). One receipt per receipted payment (card charge, studio-recorded split payment or settlement, waivers included): the studio's permanent receipt number, the issue time, the frozen snapshot of the sale as issued (amounts, currency, method, tax lines and registration, dates, service, client name and the studio's business details), the client's legal name as issued and the email send state. A number and its snapshot never change. Customer-owned financial record. NOT included in this CSV export yet: field review first, with visit_bills, visit_external_payments and appointment_settlements, because the snapshot is a nested document that repeats client and studio details.",
   },
   payment_receipt_counters: {
     kind: "excluded",
@@ -2378,6 +2473,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     fieldReviewRequired: true,
     reason:
       "0597: operator record of switching a studio's platform fee on or off, with free-text actor and reason. Operator records; review before any export.",
+  },
+  studio_platform_fee_stops: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0666: operator record of stopping a studio's platform fee, with free-text actor and reason. Operator records; review before any export.",
   },
   studio_platform_fee_exemptions: {
     kind: "pending",

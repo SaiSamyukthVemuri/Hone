@@ -65,8 +65,10 @@ const type = (el: HTMLInputElement, v: string) => act(() => {
 });
 const amountInput = () => host!.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
 const button = (re: RegExp) => [...host!.querySelectorAll("button")].find((b) => re.test(b.textContent ?? ""))!;
+const rest = () => act(async () => { await vi.advanceTimersByTimeAsync(750); });
 async function chargeFifty() {
   type(amountInput(), "50.00");
+  await rest();
   await act(async () => { button(/Charge card/).dispatchEvent(new MouseEvent("click", { bubbles: true })); });
   await flush();
 }
@@ -125,7 +127,7 @@ describe("the $50 + $50 sequence after an unknown outcome", () => {
   });
 });
 describe("a lost answer after the commit keeps the id: exactly one row", () => {
-  const click = async (el: Element) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await flush(); };
+  const click = async (el: Element) => { await rest(); await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await flush(); };
   const pick = async (label: RegExp) => { const l = [...host!.querySelectorAll("label")].find((x) => label.test(x.textContent ?? ""))!; await click(l.querySelector("input")!); };
   it.each([["cash", /^Cash$/, /Record cash received/], ["transfer", /^E-transfer$/, /Record transfer/]] as const)("%s", async (_n, tenderLabel, submit) => {
     mount(stateOf(ledgerOf([])));
@@ -142,7 +144,7 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
   it.each([["external refund", /Return the payment/], ["price reduction", /Reduce the price/]] as const)("%s", async (_n, kindLabel) => {
     const ext = { kind: "external" as const, id: "ex-1", method: "paid_cash" as const, amountCents: 5000, state: "confirmed" as const, at: "2026-11-27T00:00:00Z", note: null };
     mount(stateOf({ ...ledgerOf([]), externals: [ext] }));
-    await click(button(/Refund or reduce a payment/));
+    await click(button(/Refund payment/));
     await pick(kindLabel);
     const [refundAmount, reason] = [...host!.querySelectorAll<HTMLInputElement>('[data-testid="split-refund-form"] input:not([type="radio"])')];
     type(refundAmount, "20.00"); type(reason, "Customer asked for it back");
@@ -175,9 +177,11 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
     mount(stateOf(ledgerOf([])));
     type(amountInput(), "50.00");
     S.lose = true;
+    await rest();
     await act(async () => { button(/Charge card/).dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     await flush();
     expect(S.attempts).toBe(1);
+    await rest();
     await act(async () => { button(/Charge card/).dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     await flush();
     expect(S.prepareIds).toHaveLength(2);
@@ -186,7 +190,7 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
   });
   it("a BLOCKED card refund (code requested, ok:false: a pending row exists, Stripe was not asked) keeps its id", async () => {
     mount(stateOf(ledgerOf([card("att-1", "succeeded")])));
-    await click(button(/Refund or reduce a payment/));
+    await click(button(/Refund payment/));
     const [refundAmount, reason] = [...host!.querySelectorAll<HTMLInputElement>('[data-testid="split-refund-form"] input:not([type="radio"])')];
     type(refundAmount, "20.00"); type(reason, "Customer asked for it back");
     await click(button(/Record \$20\.00/));

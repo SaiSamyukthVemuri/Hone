@@ -53,6 +53,7 @@ async function render(opts: { names?: Record<string, string>; startsAt?: string;
         visitInfo: { a1: { clientName: "Synthetic Client", clientId: "client-1", serviceName: "Service", minutes: 60 }, a2: { clientName: "Other Client", clientId: null, serviceName: null, minutes: null } },
         practitionerNames: opts.names ?? { "pract-one": "Pat Synthetic", "pract-two": "Robin Example" },
         settlementQuotes: {},
+        visitBalances: {},
         noPaymentVisits: [],
       },
       currency: "cad",

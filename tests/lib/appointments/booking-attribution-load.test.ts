@@ -10,16 +10,34 @@ const A0 = "00000000-0000-4000-8000-0000000000c0";
 const A1 = "00000000-0000-4000-8000-0000000000c1";
 const A2 = "00000000-0000-4000-8000-0000000000c2";
 
+const API_MAX_ROWS = 1000;
+
 type Row = Record<string, unknown>;
 type Query = { table: string; select: string; eq: Record<string, unknown>; in: Record<string, unknown[]> };
 
-function fakeDb(tables: Record<string, Row[]>, failing: string[] = [], names: Row[] | "error" = []) {
+function fakeDb(tables: Record<string, Row[]>, failing: string[] = [], names: Row[] | "error" = [], failNamesFrom = Infinity) {
   const log: Query[] = [];
   const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const db = {
     rpc(fn: string, args: Record<string, unknown>) {
       rpcCalls.push({ fn, args });
-      return Promise.resolve(names === "error" ? { data: null, error: { code: "PGRST202" } } : { data: names, error: null });
+      let orderBy: string | null = null;
+      let from = 0;
+      let to = Infinity;
+      const run = () => {
+        if (names === "error" || from >= failNamesFrom) return { data: null, error: { code: "PGRST202" } };
+        const column = orderBy;
+        const rows = column ? [...names].sort((a, b) => String(a[column]).localeCompare(String(b[column]))) : names;
+        return { data: rows.slice(from, Math.min(to + 1, from + API_MAX_ROWS)), error: null };
+      };
+      const chain = {
+        order(column: string) { orderBy = column; return chain; },
+        range(start: number, end: number) { from = start; to = end; return chain; },
+        then(resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) {
+          return Promise.resolve(run()).then(resolve, reject);
+        },
+      };
+      return chain;
     },
     from(table: string) {
       const q: Query = { table, select: "", eq: {}, in: {} };
@@ -159,5 +177,38 @@ describe("loadBookingAttribution stored names (0519)", () => {
     const { db } = fakeDb(tables, [], "error");
     const map = await loadBookingAttribution(db, { studioId: STUDIO, appointmentIds: [A1], viewer: { practitionerId: VIEWER, role: "owner" } });
     expect(attributionSummary(map!.get(A1)!).booked).toBe("Booked by Emma Sample · Practitioner");
+  });
+  describe("with more than 1,000 stored names in one read", () => {
+    const uuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const ids = Array.from({ length: 160 }, (_, i) => uuid("aaaaaaaa", i));
+    const events = ids.flatMap((id, i) => Array.from({ length: 8 }, (_, j) => audit(id, {
+      id: uuid("eeeeeeee", i * 8 + j), action: j === 0 ? "created" : "moved", actor_practitioner_id: OTHER, actor_role: "practitioner",
+    })));
+    const many = {
+      practitioners,
+      studio_receptionists: receptionists,
+      appointments: ids.map((id) => ({ id, studio_id: STUDIO, created_at: "2026-11-01T10:00:00Z", created_by_practitioner_id: OTHER, created_by_receptionist_id: null })),
+      appointment_audit: events,
+    };
+    const stored = events.map((event) => ({ audit_id: event.id, actor_display_name: "Emma Before" })).reverse();
+    const scope = { studioId: STUDIO, appointmentIds: ids, viewer: { practitionerId: VIEWER, role: "owner" } };
+
+    it("shows the stored name on every appointment, not today's name past the API row limit", async () => {
+      expect(stored.length).toBe(1280);
+      const { db } = fakeDb(many, [], stored);
+      const map = await loadBookingAttribution(db, scope);
+      const lines = [...map!.values()].flatMap((a) => [attributionSummary(a).booked, ...attributionSummary(a).changes]);
+      expect(lines).toHaveLength(1280);
+      expect(lines.filter((line) => !line.includes("Emma Before"))).toEqual([]);
+      expect([...map!.values()].some((a) => a.storedNamesUnavailable)).toBe(false);
+    });
+
+    it("never mixes stored and current names when a later page fails, and says the names are current", async () => {
+      const { db } = fakeDb(many, [], stored, 1000);
+      const map = await loadBookingAttribution(db, scope);
+      const all = [...map!.values()];
+      expect(all.every((a) => attributionSummary(a).booked === "Booked by Emma Sample · Practitioner")).toBe(true);
+      expect(all.every((a) => a.storedNamesUnavailable === true)).toBe(true);
+    });
   });
 });

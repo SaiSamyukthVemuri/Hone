@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { actionClass } from "@/components/admin/kit";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import {
   describeLeadAlert,
@@ -225,7 +226,7 @@ export function LeadAlertCell({
 }
 
 const BUTTON =
-  "rounded-md border border-current/30 px-2 py-0.5 text-xs hover:bg-surface";
+  actionClass("light", "px-4");
 
 export function LeadAlertsCard({
   config,
@@ -240,7 +241,7 @@ export function LeadAlertsCard({
   const problem = blocked || view.loadError || view.counts.failed > 0;
   const tone = problem
     ? "border-danger-fg/30 bg-danger-surface text-danger-fg"
-    : "border-line";
+    : "border-line bg-surface";
   return (
     <section id="lead-alerts" className={`rounded-lg border p-5 ${tone}`}>
       <div className="flex items-center justify-between gap-3">
@@ -268,10 +269,10 @@ export function LeadAlertsCard({
         </p>
       ) : (
         <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-          <div className="flex gap-2"><dt className="opacity-70">Waiting</dt><dd className="tabular-nums">{view.counts.pending}</dd></div>
-          <div className="flex gap-2"><dt className="opacity-70">Sending</dt><dd className="tabular-nums">{view.counts.sending}</dd></div>
-          <div className="flex gap-2"><dt className="opacity-70">Failed</dt><dd className="tabular-nums">{view.counts.failed}</dd></div>
-          <div className="flex gap-2"><dt className="opacity-70">Accepted</dt><dd className="tabular-nums">{view.counts.accepted}</dd></div>
+          <div className="flex gap-2"><dt>Waiting</dt><dd className="tabular-nums">{view.counts.pending}</dd></div>
+          <div className="flex gap-2"><dt>Sending</dt><dd className="tabular-nums">{view.counts.sending}</dd></div>
+          <div className="flex gap-2"><dt>Failed</dt><dd className="tabular-nums">{view.counts.failed}</dd></div>
+          <div className="flex gap-2"><dt>Accepted</dt><dd className="tabular-nums">{view.counts.accepted}</dd></div>
         </dl>
       )}
       {retryNotice && (
@@ -279,7 +280,7 @@ export function LeadAlertsCard({
           {retryNotice.text}
         </p>
       )}
-      <p className="mt-2 text-xs opacity-80">
+      <p className="mt-2 text-xs">
         Accepted means the email provider accepted the message. It does not
         confirm that it reached the inbox.
       </p>
@@ -294,7 +295,7 @@ export function LeadAlertsCard({
               return (
                 <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="font-medium">{who ? `${kind}: ${who}` : kind}</span>
-                  <span className="text-xs opacity-80">
+                  <span className="text-xs">
                     saved <FormattedDateTime iso={a.created_at} />
                   </span>
                   <span className="text-xs">
@@ -333,7 +334,7 @@ export function LeadAlertsCard({
 function FailedPager({ page, shown, total }: { page: number; shown: number; total: number }) {
   if (shown === 0 && page > 1) {
     return (
-      <p className="mt-1 flex flex-wrap gap-3 text-xs opacity-80">
+      <p className="mt-1 flex flex-wrap gap-3 text-xs">
         <span>No failed alerts on this page.</span>
         <a className="underline" href="/admin/leads?leadAlertsFailedPage=1#lead-alerts">
           Back to the newest
@@ -345,7 +346,7 @@ function FailedPager({ page, shown, total }: { page: number; shown: number; tota
   const last = (page - 1) * FAILED_PAGE_SIZE + shown;
   const hasOlder = last < total;
   return (
-    <p className="mt-1 flex flex-wrap gap-3 text-xs opacity-80">
+    <p className="mt-1 flex flex-wrap gap-3 text-xs">
       <span>
         Showing {first}–{last} of {total}, most recent first.
       </span>

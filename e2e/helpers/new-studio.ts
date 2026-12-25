@@ -26,19 +26,20 @@ export async function fillStudioInformation(page: Page, studio: NewStudio): Prom
 
 export async function fillOfferUpToReview(page: Page, studio: NewStudio): Promise<void> {
   const step = (name: string) => expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
-  const next = () => page.getByRole("button", { name: "Continue" }).click();
+  const next = (to: string) => page.getByRole("button", { name: "Continue to " + to }).click();
   await step("Studio information");
   await fillStudioInformation(page, studio);
-  await next();
+  await next("plan");
   await step("Subscription plan");
   await page.locator('input[name="plan"][value="' + (studio.plan ?? "studio") + '"]').check();
-  await next();
-  await step("Commercial arrangement");
+  await next("arrangement");
+  await step("What will this studio pay?");
+  await page.locator('input[name="pays"][value="free"]').check();
   await page.locator('input[name="arrangement"][value="' + (studio.arrangement ?? "complimentary") + '"]').check();
   if (studio.freeThrough) await page.locator("#freeThrough").fill(studio.freeThrough);
-  await next();
+  await next("payment");
   await step("Payment and activation");
-  await next();
+  await next("review");
   await step("Review and send");
 }
 

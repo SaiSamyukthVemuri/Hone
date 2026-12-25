@@ -46,8 +46,8 @@ describe("sendPaymentChargeReceipt: server boundary + dependencies", () => {
     // renderReceiptEmail(buildReceiptDocument(toReceiptFacts(x))) is exactly what
     // buildPaymentReceiptEmail(x) returns.
     expect(HELPER).toMatch(/renderReceiptEmail\(receiptDoc\)/);
-    expect(HELPER).toMatch(/receiptDoc = withTax\(buildReceiptDocument\(hon58Facts\)\)/);
-    expect(HELPER).toMatch(/receiptDoc = withTax\(buildReceiptDocument\(baseFacts\)\)/);
+    expect(HELPER).toMatch(/receiptDoc = asIssued\(buildReceiptDocument\(hon58Facts\), attempt, issued\)/);
+    expect(HELPER).toMatch(/receiptDoc = asIssued\(buildReceiptDocument\(baseFacts\), attempt, issued\)/);
     expect(HELPER).toMatch(/chargeReasonLabel/);
   });
 

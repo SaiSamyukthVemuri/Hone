@@ -12,6 +12,9 @@ import { KNOWN_MODALITIES, type Service } from "@/lib/types/database";
 
 type ServiceRow = Service & { postcare_aftercare_text?: string | null; postcare_auto_send?: boolean | null };
 import { createServiceAction, toggleServiceActiveAction, updateServiceAction } from "./actions";
+import { setServicePractitionersAction } from "./practitioner-actions";
+import { ServicePractitionersForm } from "./ServicePractitionersForm";
+import { loadServicePractitionerChoices } from "./service-practitioner-choices";
 import { CalendarColorField, DurationField, ServiceVisibilityForm } from "./ServiceFormControls";
 import { AFTERCARE_TEXT_MAX, serviceAftercareChoice } from "@/lib/postcare/visit-aftercare";
 import { ServiceOrderList, ServiceSaveForm } from "./ServiceOrderList";
@@ -22,10 +25,14 @@ export default async function ServicesSettingsPage() {
     return <OwnerOnlyNotice>Only studio owners can manage services.</OwnerOnlyNotice>;
   }
 
-  const [services, calendarColorAvailable] = await Promise.all([
-    getAllServices(studio.id), servicesHaveCalendarColor(studio.id),
+  const [services, calendarColorAvailable, choices] = await Promise.all([
+    getAllServices(studio.id), servicesHaveCalendarColor(studio.id), loadServicePractitionerChoices(studio.id),
   ]);
   const timeFormat = resolveTimeFormat(studio);
+  const onlineOnly = studio.practitioner_capacity_enabled !== true && (
+    studio.practitioner_hours_enabled === true
+    || (studio.public_practitioner_choice_enabled === true && studio.booking_steps_v6_enabled === true)
+  );
   const orderedServices = sortServicesForSettings(services);
   const studioAutoSend = studio.postcare_delivery_mode === "auto_on_complete";
   return (
@@ -49,6 +56,20 @@ export default async function ServicesSettingsPage() {
           visibility: (
             <ServiceVisibilityForm action={toggleServiceActiveAction} serviceId={service.id} serviceName={service.name} active={service.active} />
           ),
+          practitioners: choices === null ? (
+            <p className="border-t border-line p-4 text-sm text-fg-muted">
+              We couldn&rsquo;t load who offers this service. Reload the page to try again.
+            </p>
+          ) : choices.practitioners.length > 1 ? (
+            <ServicePractitionersForm
+              action={setServicePractitionersAction}
+              serviceId={service.id}
+              serviceName={service.name}
+              practitioners={choices.practitioners}
+              onlineOnly={onlineOnly}
+              eligibleIds={choices.eligibleByService[service.id] ?? choices.practitioners.map((p) => p.id)}
+            />
+          ) : null,
         }))}
         createEditor={<ServiceForm calendarColorAvailable={calendarColorAvailable} timeFormat={timeFormat} />}
       />

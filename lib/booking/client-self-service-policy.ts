@@ -19,11 +19,21 @@ export type ClientSelfServicePolicyColumns = {
   client_reschedule_enabled?: unknown;
   client_portal_enabled?: unknown;
   studio_managed_appointments?: unknown;
+  hone_closed_at?: unknown;
 };
 
-export function studioManagesAppointments(studio: object | null | undefined): boolean {
+// Security: hone_closed_at is set while Hone has suspended or archived the studio. It takes no online booking.
+export function studioClosedByHone(studio: object | null | undefined): boolean {
+  return Boolean((studio as { hone_closed_at?: unknown } | null | undefined)?.hone_closed_at);
+}
+
+function managedByStudio(studio: object | null | undefined): boolean {
   const value = (studio as { studio_managed_appointments?: unknown } | null | undefined)?.studio_managed_appointments;
   return value !== undefined && value !== null && value !== false;
+}
+
+export function studioManagesAppointments(studio: object | null | undefined): boolean {
+  return studioClosedByHone(studio) || managedByStudio(studio);
 }
 
 function flag(value: unknown): boolean {
@@ -35,9 +45,10 @@ export function clientSelfServicePolicyFromStudio(
   studio: ClientSelfServicePolicyColumns | null | undefined,
 ): ClientSelfServicePolicy {
   if (!studio) return DEFAULT_CLIENT_SELF_SERVICE_POLICY;
-  if (studioManagesAppointments(studio)) {
+  if (managedByStudio(studio)) {
     return { cancellation: false, reschedule: false, portal: false };
   }
+  if (studioClosedByHone(studio)) return { cancellation: flag(studio.client_cancellation_enabled), reschedule: false, portal: false };
   return {
     cancellation: flag(studio.client_cancellation_enabled),
     reschedule: flag(studio.client_reschedule_enabled),

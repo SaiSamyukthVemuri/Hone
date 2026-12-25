@@ -2,6 +2,7 @@ import { AccountMenu } from "./AccountMenu";
 import { GlobalSearch } from "./GlobalSearch";
 import { MobileMenu } from "./MobileMenu";
 import { NotificationsBell } from "./NotificationsBell";
+import type { CommissionLink } from "@/lib/nav/business-menu";
 
 export function HeaderCluster({
   unreadPersisted,
@@ -12,6 +13,8 @@ export function HeaderCluster({
   admin,
   canSwitchStudio,
   showWaitlist,
+  showOutstanding = false,
+  commissions,
 }: {
   unreadPersisted: number;
   computedUnread: number;
@@ -21,6 +24,8 @@ export function HeaderCluster({
   admin: boolean;
   canSwitchStudio: boolean;
   showWaitlist: boolean;
+  showOutstanding?: boolean;
+  commissions: CommissionLink;
 }) {
   return (
     <>
@@ -46,6 +51,8 @@ export function HeaderCluster({
         role={role}
         canSwitchStudio={canSwitchStudio}
         showWaitlist={showWaitlist}
+        showOutstanding={showOutstanding}
+        commissions={commissions}
       />
     </div>
     </>

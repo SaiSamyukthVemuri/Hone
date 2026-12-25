@@ -10,6 +10,7 @@ export const GATE_RULES: readonly Rule[] = [
   [/^app\/api\/(notifications|sounds)|^app\/\(app\)\/notifications/, "own"],
   [/getting-started\/actions|^app\/\(app\)\/message-preview/, "settings-studio"],
   [/^app\/\(app\)\/getting-started/, "own"],
+  [/^app\/\(app\)\/earnings\//, "own"],
   [/^app\/api\/getting-started/, "settings-studio"],
 
   [/reassignOpenAppointmentAction|check-practitioner\/page|fetchEligiblePractitionersAction/, "calendar-override"],
@@ -46,7 +47,8 @@ export const GATE_RULES: readonly Rule[] = [
   [/settings\/team\//, "settings-team"],
   [/chooseDestinationMode|EventScopeUpgrade|provisionDedicated|OwnedCalendar|designateSelf/, "settings-studio"],
   [/settings\/sounds\/kappa-event-actions/, "settings-studio"],
-  [/settings\/(profile\/|sounds\/|calendar\/(page|\[view\]))/, "settings-own"],
+  [/RecurringBreakRule/, "settings-hours"],
+  [/settings\/(profile\/|sounds\/|my-availability\/|calendar\/(page|\[view\]))/, "settings-own"],
   [/^app\/\(app\)\/(settings|dashboard\/onboarding-actions)/, "settings-studio"],
 ];
 

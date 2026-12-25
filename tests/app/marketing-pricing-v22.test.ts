@@ -6,6 +6,7 @@ import {
   PRICING_PLANS,
   PRICING_ASSURANCES,
   PAYMENT_QUALIFIER,
+  CARD_FEE_LINE,
 } from "@/lib/marketing/content";
 
 // ===========================================================================
@@ -231,9 +232,9 @@ describe("the FAQ answers what it asks", () => {
 
 describe("payments may be named ONLY with its qualifier", () => {
   it("the qualifier travels in the bullet, not just the paragraph", () => {
-    // Standing rule §4 permits the payments claim exclusively WITH "Payments are
-    // enabled during guided onboarding". A bullet is the unit that gets
-    // screenshotted and excerpted, so adjacency is not compliance.
+    // Standing rule §4 permits the payments claim exclusively WITH its
+    // qualifier. A bullet is the unit that gets screenshotted and excerpted, so
+    // adjacency is not compliance.
     const page = read("app/pricing/page.tsx");
     const bullet = page
       .split("\n")
@@ -242,8 +243,18 @@ describe("payments may be named ONLY with its qualifier", () => {
     expect(bullet).toContain("PAYMENT_QUALIFIER");
   });
 
-  it("the qualifier itself is unchanged", () => {
-    expect(PAYMENT_QUALIFIER).toBe("Payments are enabled during guided onboarding.");
+  it("the qualifier says who connects Stripe and who opens card payments", () => {
+    expect(PAYMENT_QUALIFIER).toBe("You connect your own Stripe account in Hone and accept Hone's 0.5% fee on card payments.");
+  });
+
+  it("the card fee stands next to the plan prices, whether sign-up is open or not", () => {
+    expect(CARD_FEE_LINE).toBe(
+      "Card payments: Stripe's fees plus a 0.5% Hone fee on eligible client payments. The Hone fee starts for your studio only after its owner accepts it.",
+    );
+    const page = read("app/pricing/page.tsx");
+    const line = page.indexOf("{CARD_FEE_LINE}</p>");
+    expect(line).toBeGreaterThan(page.indexOf("{SELF_SERVE_PRICING_FOOTNOTE}</p>\n          )}"));
+    expect(page.indexOf("<Title>What every plan includes</Title>")).toBeGreaterThan(line);
   });
 });
 

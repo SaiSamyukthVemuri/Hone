@@ -2,7 +2,7 @@ import type { InvitationRole } from "@/lib/types/database";
 
 export type AccessLevel = "yes" | "some" | "no";
 
-export type LiveGate = "clientBilling" | "moneyReports" | "blockTime" | "studioSettings" | "team" | "studioDownload";
+export type LiveGate = "clientBilling" | "moneyReports" | "blockTime" | "ownHours" | "studioSettings" | "team" | "studioDownload";
 
 type Staff = "everyone" | "owner" | { gate: LiveGate };
 
@@ -87,6 +87,7 @@ export const ACCESS_AREAS = [
     label: "Settings",
     items: [
       { id: "settings-own", label: "Change their own profile", staff: "everyone" },
+      { id: "settings-hours", label: "Set their own hours, days off and breaks", staff: { gate: "ownHours" } },
       { id: "settings-studio", label: "Change studio settings", staff: { gate: "studioSettings" } },
       { id: "settings-team", label: "Invite or remove team members", staff: { gate: "team" } },
       { id: "settings-waitlist", label: "Manage the waitlist", staff: "owner" },

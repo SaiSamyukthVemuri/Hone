@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseReceiptSnapshot } from "@/lib/billing/receipt-snapshot";
 
 // C4 (HON-142, Sam 17 Dec): the accepted Portal V6 surface, one section called "Receipts", fed by frozen
-// receipts for every successfully recorded payment method. Live deployments stay held. Synthetic data only.
+// receipts for every successfully recorded payment method. Cash, transfer and waiver receipts stay behind the operator
+// switch (HONE_CLIENT_RECORDED_RECEIPTS_ENABLED). Synthetic data only.
 
 const m = vi.hoisted(() => ({
   live: false,
@@ -19,7 +20,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => m.live }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: m.rpc, from: m.from }) }));
 vi.mock("@/lib/billing/receipt-number-issue", () => ({ issueClientReceipts: m.issue }));
-vi.mock("@/lib/billing/payment-receipt-view", () => ({ loadPortalCardReceipt: m.card }));
+vi.mock("@/lib/billing/payment-receipt-view", () => ({ loadPortalReceipt: m.card }));
 vi.mock("@/lib/portal/session", () => ({ getCurrentPortalSession: m.session }));
 vi.mock("@/lib/portal/queries", () => ({ getPortalIdentity: m.identity }));
 
@@ -49,6 +50,7 @@ const rowsOf = (doc: { detailRows: ReadonlyArray<{ label: string; value: string 
 beforeEach(() => {
   vi.clearAllMocks();
   m.live = false;
+  vi.stubEnv("HONE_CLIENT_RECORDED_RECEIPTS_ENABLED", "true");
   m.session.mockResolvedValue(session);
   m.identity.mockResolvedValue({ studio: { name: "Willow Studio" } });
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -63,8 +65,8 @@ describe("the portal receipt list", () => {
     const { listPortalReceipts } = await import("@/lib/portal/receipts");
     const rows = await listPortalReceipts(session);
     expect(m.rpc).toHaveBeenCalledWith("list_client_payment_receipts", { p_studio_id: STUDIO, p_client_id: CLIENT });
-    expect(rows?.map((r) => [r.source, r.label])).toEqual([
-      ["charge_attempt", "Card"], ["settlement", "Cash"], ["settlement", "E-transfer"], ["visit_external_payment", "Other external"],
+    expect(rows?.map((r) => [r.source, r.title])).toEqual([
+      ["charge_attempt", "Card, $225.00 CAD"], ["settlement", "Cash, $90.40 CAD"], ["settlement", "E-transfer, $50.00 CAD"], ["visit_external_payment", "Other, $40.00 CAD"],
     ]);
   });
 
@@ -74,22 +76,13 @@ describe("the portal receipt list", () => {
     expect(await listPortalReceipts(session)).toEqual([]);
   });
 
-  it("HELD: a live deployment lists nothing until Sam signs off", async () => {
-    m.live = true;
-    m.rpc.mockResolvedValue({ data: [row("charge_attempt", "card", 22500, true, 1), row("settlement", "paid_cash", 9040, null, 2)], error: null });
-    const { listPortalReceipts } = await import("@/lib/portal/receipts");
-    expect(await listPortalReceipts(session)).toEqual([]);
-  });
-
-  it("HELD: a live deployment serves no receipt by direct link either, card or recorded", async () => {
-    m.live = true;
-    m.card.mockResolvedValue({ ok: true, document: { detailRows: [] } });
+  it("with the switch off, lists card receipts only and answers no direct link to a recorded one", async () => {
+    vi.stubEnv("HONE_CLIENT_RECORDED_RECEIPTS_ENABLED", "");
+    m.rpc.mockResolvedValue({ data: [row("charge_attempt", "card", 22500, false, 1), row("settlement", "paid_cash", 9040, null, 2)], error: null });
     m.issue.mockResolvedValue(issued(snapshot()));
-    const { loadPortalReceipt } = await import("@/lib/portal/receipts");
-    for (const source of ["charge_attempt", "settlement"]) {
-      expect(await loadPortalReceipt(session, source, PAY)).toEqual({ ok: false, reason: "not_live" });
-    }
-    expect(m.card).not.toHaveBeenCalled();
+    const { listPortalReceipts, loadPortalPaymentReceipt } = await import("@/lib/portal/receipts");
+    expect((await listPortalReceipts(session))?.map((r) => r.source)).toEqual(["charge_attempt"]);
+    expect(await loadPortalPaymentReceipt(session, "settlement", PAY)).toEqual({ ok: false, reason: "switched_off" });
     expect(m.issue).not.toHaveBeenCalled();
   });
 });
@@ -97,29 +90,29 @@ describe("the portal receipt list", () => {
 describe("one portal receipt loader", () => {
   it("a card receipt goes through the frozen card path with the session's studio and client", async () => {
     m.card.mockResolvedValue({ ok: true, document: { detailRows: [] } });
-    const { loadPortalReceipt } = await import("@/lib/portal/receipts");
-    expect((await loadPortalReceipt(session, "charge_attempt", PAY)).ok).toBe(true);
-    expect(m.card).toHaveBeenCalledWith(session, PAY);
+    const { loadPortalPaymentReceipt } = await import("@/lib/portal/receipts");
+    expect((await loadPortalPaymentReceipt(session, "charge_attempt", PAY)).ok).toBe(true);
+    expect(m.card).toHaveBeenCalledWith(PAY);
   });
 
   it("a payment on a reduced taxed bill keeps its frozen amounts, and a later refund does not change them", async () => {
     const snap = snapshot({ source: "visit_external_payment", method: "paid_e_transfer", tax_scope: "visit_bill",
       bill: { id: "44444444-4444-4444-8444-444444444444", total_cents: 6780 }, amount_paid_cents: 6780, subtotal_cents: 6000, tax_cents: 780, tax_lines: [] });
     m.issue.mockResolvedValue(issued(snap, [{ id: OTHER, amountCents: 2000, reversedTaxCents: null, confirmedAt: "2026-12-05T15:00:00Z" }]));
-    const { loadPortalReceipt } = await import("@/lib/portal/receipts");
-    const result = await loadPortalReceipt(session, "visit_external_payment", PAY);
+    const { loadPortalPaymentReceipt } = await import("@/lib/portal/receipts");
+    const result = await loadPortalPaymentReceipt(session, "visit_external_payment", PAY);
     if (!result.ok) throw new Error(result.reason);
     const r = rowsOf(result.document);
-    expect(r["Amount recorded"]).toBe("$67.80 CAD");
-    expect(r["Original visit total"]).toBe("$67.80 CAD");
-    expect(r["Visit tax"]).toBe("$7.80 CAD");
-    expect(r["Refunds recorded"]).toBe("$20.00 CAD");
+    expect(r["Amount paid"]).toBe("$67.80 CAD");
+    expect(r["Total"]).toBe("$67.80 CAD");
+    expect(r["Tax"]).toBe("$7.80 CAD");
+    expect(r["Refunded"]).toBe("$20.00 CAD");
   });
 
   it("refuses another client's receipt", async () => {
     m.issue.mockResolvedValue(issued(snapshot({ client_id: OTHER })));
-    const { loadPortalReceipt } = await import("@/lib/portal/receipts");
-    expect(await loadPortalReceipt(session, "settlement", PAY)).toEqual({ ok: false, reason: "not_found" });
+    const { loadPortalPaymentReceipt } = await import("@/lib/portal/receipts");
+    expect(await loadPortalPaymentReceipt(session, "settlement", PAY)).toEqual({ ok: false, reason: "not_found" });
     expect(m.issue).toHaveBeenCalledWith(STUDIO, CLIENT, [{ source: "settlement", id: PAY }]);
   });
 });
@@ -147,7 +140,7 @@ describe("the V6 portal section", () => {
   it("is called Receipts and links each frozen receipt to its download", async () => {
     m.rpc.mockResolvedValue({ data: [row("charge_attempt", "card", 22500, false, 1), row("settlement", "paid_cash", 9040, null, 2)], error: null });
     const { PortalDocuments } = await import("@/app/portal/PortalDocuments");
-    const html = renderToStaticMarkup(createElement("div", null, await PortalDocuments({ kind: "receipts", studioId: STUDIO, clientId: CLIENT })));
+    const html = renderToStaticMarkup(createElement("div", null, await PortalDocuments({ kind: "receipts", studioId: STUDIO, clientId: CLIENT, timezone: "America/Toronto" })));
     expect(html).toContain(">Receipts<");
     expect(html).not.toContain("Card receipts");
     expect(html).toContain(`/portal/receipts/charge_attempt/${row("", "", 0, null, 1).payment_id}/download`);
@@ -159,7 +152,7 @@ describe("the V6 portal section", () => {
   it("says when there are no receipts yet", async () => {
     m.rpc.mockResolvedValue({ data: [], error: null });
     const { PortalDocuments } = await import("@/app/portal/PortalDocuments");
-    const html = renderToStaticMarkup(createElement("div", null, await PortalDocuments({ kind: "receipts", studioId: STUDIO, clientId: CLIENT })));
+    const html = renderToStaticMarkup(createElement("div", null, await PortalDocuments({ kind: "receipts", studioId: STUDIO, clientId: CLIENT, timezone: "America/Toronto" })));
     expect(html).toContain("No receipts yet.");
   });
 });

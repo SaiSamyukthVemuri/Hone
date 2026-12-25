@@ -23,6 +23,7 @@ vi.mock("@/lib/email/templates-store", async (orig) => ({
 import Page from "@/app/(app)/settings/messages/email-templates/page";
 import { sendTestEmailAction } from "@/app/(app)/settings/messages/email-templates/actions";
 import { TEMPLATES } from "@/lib/email/render/registry";
+import { EmailTemplatesNotSetUpError } from "@/lib/email/templates-store";
 
 const owner = {
   practitioner: { id: "p-1", role: "owner", active: true },
@@ -69,6 +70,45 @@ describe("Settings > Messages > Email templates", () => {
     expect(html).toContain("Starting design");
     expect(html).toContain("Sections and order");
     expect(html).toContain("Test emails are not set up on this site.");
+    expect(send.sendEmailSafely).not.toHaveBeenCalled();
+  });
+
+  it("tells the owner of a switched-on studio that clients get what is published", async () => {
+    queries.requirePractitionerWithStudio.mockResolvedValue({ ...owner, studio: { ...owner.studio, email_templates_activated_at: "2026-12-20T00:00:00Z" } });
+    const html = renderToStaticMarkup((await resolve(await Page({ searchParams: Promise.resolve({}) }))) as ReactElement);
+    expect(html).toContain("clients get what you publish here");
+    expect(html).not.toContain("nothing you publish here is sent yet");
+  });
+
+  it.each(["waitlist_confirmation", "client_cancel_confirmation", "refund_confirmation", "waitlist_invitation_reminder", "waitlist_invitation_withdrawn", "postcare_aftercare"])("never says clients get the published design of %s, which no email uses", async (template) => {
+    for (const activated of ["2026-12-20T00:00:00Z", null]) {
+      queries.requirePractitionerWithStudio.mockResolvedValue({ ...owner, studio: { ...owner.studio, email_templates_activated_at: activated } });
+      const html = renderToStaticMarkup((await resolve(await Page({ searchParams: Promise.resolve({ template }) }))) as ReactElement);
+      expect(html).toContain("Hone doesn&#x27;t use the design you publish for this email yet");
+      expect(html).not.toContain("clients get what you publish here");
+      expect(html).not.toContain("until new emails are switched on");
+    }
+  });
+
+  it("before the template tables exist, says so instead of failing, and offers no editor", async () => {
+    store.loadStudioBranding.mockRejectedValue(new EmailTemplatesNotSetUpError("email branding read failed"));
+    const html = renderToStaticMarkup((await resolve(await Page({ searchParams: Promise.resolve({}) }))) as ReactElement);
+    expect(html).toContain("Email templates aren&#x27;t available yet.");
+    expect(html).toContain("Your clients still get Hone&#x27;s current emails");
+    expect(html).not.toContain("<iframe");
+    expect(html).not.toContain("Publish");
+  });
+
+  it("any other read failure still reaches the error page, never the not-available note", async () => {
+    store.loadTemplateState.mockRejectedValue(new Error("email template read failed"));
+    await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toThrow("email template read failed");
+  });
+
+  it("a test send whose branding cannot be read is refused, not thrown", async () => {
+    vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
+    store.loadStudioBranding.mockRejectedValue(new EmailTemplatesNotSetUpError("email branding read failed"));
+    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0, branding: {} })).toEqual({ ok: false, reason: "send_failed" });
     expect(send.sendEmailSafely).not.toHaveBeenCalled();
   });
 
@@ -137,6 +177,34 @@ describe("Settings > Messages > Email templates", () => {
     expect(arg.text).toContain("TEST EMAIL");
   });
 
+  it("a test carries the treatment-time line exactly when the studio shows it to clients", async () => {
+    vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
+    const input = { templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0 };
+    await sendTestEmailAction(input);
+    queries.requirePractitionerWithStudio.mockResolvedValue({ ...owner, studio: { ...owner.studio, show_treatment_time_to_clients: true } });
+    await sendTestEmailAction(input);
+    const [off, on] = send.sendEmailSafely.mock.calls.map((c) => c[0].text as string);
+    expect(off).not.toContain("Treatment time so far");
+    expect(on).toContain("Treatment time so far: 1h 35m");
+  });
+
+  it("a test replies to the address the real email replies to", async () => {
+    vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
+    for (const templateKey of ["booking_confirmation", "appointment_reminder", "portal_message", "intake_reminder", "intake_request", "waitlist_invitation"]) {
+      await sendTestEmailAction({ templateKey, designKey: "minimal", source: "studio", recipientIndex: 0 });
+    }
+    expect(send.sendEmailSafely.mock.calls.map((c) => c[0].studioIdentity)).toEqual([
+      { displayName: "Synthetic Studio", replyTo: "owner@synthetic.example" },
+      { displayName: "Synthetic Studio", replyTo: "owner@synthetic.example" },
+      { displayName: "Synthetic Studio", replyTo: "owner@synthetic.example" },
+      { displayName: "Synthetic Studio", replyTo: null },
+      { displayName: "Synthetic Studio", replyTo: null },
+      { displayName: "Synthetic Studio", replyTo: null },
+    ]);
+  });
+
   it("refuses on the production address, without an allowlist, or outside it", async () => {
     vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://hone.care");
@@ -188,12 +256,12 @@ describe("Settings > Messages > Email templates", () => {
     expect(send.sendEmailSafely).not.toHaveBeenCalled();
   });
 
-  it("the test email's sender name is the studio name the email shows", async () => {
+  it("the test email comes from the same sender name as real emails, while the design shows its own name", async () => {
     vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
     await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0, branding: { displayName: "Northside" } });
     const arg = send.sendEmailSafely.mock.calls[0][0];
-    expect(arg.studioIdentity.displayName).toBe("Northside");
+    expect(arg.studioIdentity.displayName).toBe("Synthetic Studio");
     expect(arg.html).toContain(">Northside</span>");
   });
 

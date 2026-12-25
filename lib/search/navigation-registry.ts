@@ -9,7 +9,7 @@ export type NavCategory =
 
 export type NavVisibility = "practitioner" | "owner";
 
-export type NavFeatureFlag = "googleCalendar";
+export type NavFeatureFlag = "googleCalendar" | "unpaidBalances";
 
 export type NavEntry = {
   id: string;
@@ -27,6 +27,7 @@ export type NavEntry = {
 export type NavSearchContext = {
   isOwner: boolean;
   googleCalendarEnabled: boolean;
+  unpaidBalancesEnabled?: boolean;
 };
 
 export const NAV_ENTRIES: readonly NavEntry[] = [
@@ -202,6 +203,17 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     visibility: "owner",
     priority: 94,
   },
+  {
+    id: "financials-outstanding",
+    title: "Outstanding balances",
+    category: "Navigation",
+    href: "/financials/outstanding",
+    description: "Clients who owe for finished visits, with Collect",
+    keywords: ["outstanding", "outstanding balances", "owed", "owing", "unpaid", "balances", "collect", "debtors", "accounts receivable"],
+    visibility: "owner",
+    requiresFlag: "unpaidBalances",
+    priority: 97,
+  },
 
   {
     id: "records-sterile",
@@ -253,6 +265,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["sounds", "sound", "play sounds", "mute sounds", "audio", "volume", "mute", "chime", "notification sound"],
     visibility: "practitioner",
     priority: 206,
+  },
+  {
+    id: "settings-my-availability",
+    title: "My availability",
+    category: "Settings",
+    href: "/settings/my-availability",
+    description: "Your own weekly hours, days off and one-off changes",
+    keywords: ["my availability", "my hours", "my schedule", "day off", "days off", "time off", "working hours", "when i work"],
+    visibility: "practitioner",
+    priority: 205,
   },
   {
     id: "settings-calendar-feed",
@@ -379,6 +401,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 330,
   },
   {
+    id: "settings-practitioner-choice",
+    title: "Let clients choose a practitioner",
+    category: "Settings",
+    href: "/settings/booking/link",
+    description: "Let new clients pick a practitioner or Any available when they book a first visit",
+    keywords: ["choose a practitioner", "pick a practitioner", "practitioner choice", "any available", "choose staff", "select practitioner"],
+    visibility: "owner",
+    priority: 333,
+  },
+  {
     id: "settings-buffer",
     title: "Time between appointments",
     category: "Settings",
@@ -417,6 +449,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["machines", "machine", "default machine", "turn on a machine", "equipment", "device", "devices", "laser", "model", "unit", "add machine", "my machines"],
     visibility: "owner",
     priority: 365,
+  },
+  {
+    id: "settings-care-shortcuts",
+    title: "Care shortcuts",
+    category: "Settings",
+    href: "/settings/care-shortcuts",
+    description: "Care your studio gives often, offered on every chart and recorded only when a practitioner saves it",
+    keywords: ["care shortcuts", "care provided", "new shortcut", "add shortcut", "shortcut", "shortcuts", "aftercare product", "post treatment", "hydraplus", "chart shortcut"],
+    visibility: "owner",
+    priority: 366,
   },
   {
     id: "settings-team",
@@ -906,6 +948,22 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "An old address: the route only redirects to Text messages, which is registered on its own.",
   },
   {
+    route: "/settings/team/commissions",
+    reason: "Owner-only Commissions is shown only to studios in the commissions rollout. Global Search cannot check that rollout, so use the gated Settings navigation.",
+  },
+  {
+    route: "/financials/commissions",
+    reason: "Owner-only Commissions is shown only to studios in the commissions rollout. Global Search cannot check that rollout, so use the gated Business menu.",
+  },
+  {
+    route: "/financials/commissions/review",
+    reason: "Visits that need an answer, reached from the owner-only Commissions page, never searched.",
+  },
+  {
+    route: "/earnings",
+    reason: "A practitioner's own commission, shown only while their studio's owner allows it. Global Search cannot check that, so use the gated menu entry.",
+  },
+  {
     route: "/clients/groups",
     reason: "A removed feature: the route only redirects to the Clients directory, so it is never offered as a destination.",
   },
@@ -1067,7 +1125,7 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   },
   {
     route: "/admin/revenue",
-    reason: "Hone platform fee revenue, cross-studio.",
+    reason: "Hone's own revenue, cross-studio.",
   },
   {
     route: "/admin/rollouts",
@@ -1086,6 +1144,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Platform studio provisioning, cross-studio.",
   },
   {
+    route: "/admin/support-access",
+    reason: "Platform list of support access over all studios, cross-studio.",
+  },
+  {
     route: "/admin/texting-requests",
     reason: "Platform review of shared-number requests, cross-studio.",
   },
@@ -1096,6 +1158,18 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   {
     route: "/admin/taxes/new",
     reason: "Starts tax collection on Hone's own subscriptions, cross-studio.",
+  },
+  {
+    route: "/admin/taxes/invoices",
+    reason: "Review of Hone's own invoices without tax, cross-studio.",
+  },
+  {
+    route: "/admin/taxes/registration",
+    reason: "Review of Hone's own tax registration, cross-studio.",
+  },
+  {
+    route: "/admin/users",
+    reason: "Platform count of people in all studios, cross-studio.",
   },
   {
     route: "/admin/terms-notice",
@@ -1127,6 +1201,7 @@ export function isNavEntryVisible(entry: NavEntry, ctx: NavSearchContext): boole
   if (entry.requiresFlag === "googleCalendar" && !ctx.googleCalendarEnabled) {
     return false;
   }
+  if (entry.requiresFlag === "unpaidBalances" && ctx.unpaidBalancesEnabled !== true) return false;
   return true;
 }
 

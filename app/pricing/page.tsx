@@ -21,7 +21,10 @@ import {
   POSITIONING,
   PRICING_PLANS,
   PRICING_ASSURANCES,
+  SELF_SERVE_ASSURANCES,
+  PLUS_TAX,
   PAYMENT_QUALIFIER,
+  CARD_FEE_LINE,
   REPLACES_STATEMENT,
   WALKTHROUGH,
   CONTACT_EMAIL,
@@ -53,7 +56,7 @@ function pricingFaq(selfServe: boolean) {
   return [
     {
       q: "How much does Hone cost?",
-      a: "Solo is US$49/month for one practitioner. Studio is US$99/month for up to three practitioners. If your studio has more than three practitioners, contact us. All prices are in US dollars (USD).",
+      a: `Solo is US$49/month for one practitioner. Studio is US$99/month for up to three practitioners. If your studio has more than three practitioners, contact us. All prices are in US dollars (USD), ${PLUS_TAX}.`,
     },
     {
       q: "Is there a setup fee?",
@@ -65,11 +68,11 @@ function pricingFaq(selfServe: boolean) {
     },
     {
       q: "Can I bring my existing client history into Hone?",
-      a: "Yes. Standard client import is free and part of guided onboarding. We help bring history over from paper cards, spreadsheets or another tool.",
+      a: `Yes. Standard client import is free${selfServe ? `. Write to ${CONTACT_EMAIL} and we` : " and part of guided onboarding. We"} help bring history over from paper cards, spreadsheets or another tool.`,
     },
     {
       q: "How do payments work?",
-      a: "Hone connects to your own Stripe account, so payments and payouts go directly to you and card details never touch Hone's servers. Payments are enabled during guided onboarding.",
+      a: `Hone connects to your own Stripe account, so payments and payouts go directly to you and card details never touch Hone's servers. ${PAYMENT_QUALIFIER}`,
     },
     {
       q: "Can my clients book online?",
@@ -103,6 +106,7 @@ function PlanColumn({ plan, choice }: { plan: (typeof PRICING_PLANS)[number]; ch
           <span className="text-[0.9375rem] text-muted"> {plan.cadence}</span>
         ) : null}
       </p>
+      {plan.priceLabel ? <p className="mt-1 text-[0.875rem] text-muted">{PLUS_TAX}</p> : null}
       {plan.seats && !choice ? (
         <p className="mt-1 text-[0.9375rem] text-muted">For {plan.seats}</p>
       ) : null}
@@ -159,7 +163,7 @@ export default function PricingPage() {
             ))}
           </div>
           <ul className="mt-6 grid grid-cols-2 gap-x-6 border-t border-[color:var(--color-hairline)] text-[0.9375rem] text-ink sm:grid-cols-4">
-            {PRICING_ASSURANCES.map((a) => (
+            {(planChoices.length > 0 ? SELF_SERVE_ASSURANCES : PRICING_ASSURANCES).map((a) => (
               <li key={a} className="border-b border-[color:var(--color-hairline)] py-3">
                 {a}
               </li>
@@ -167,12 +171,14 @@ export default function PricingPage() {
           </ul>
           {planChoices.length === 0 ? (
           <p className="mt-3 text-[0.875rem] text-muted">
-            Prices are in US dollars (USD). Setup and payment activation happen during
-            guided onboarding; there is no self-service checkout.
+            All prices are in US dollars. Any tax that applies is added at checkout. Sign-up is
+            by invitation for now, and we set up your studio with you. An invitation does not
+            start a paid plan.
           </p>
           ) : (
             <p className="mt-3 text-[0.875rem] text-muted">{SELF_SERVE_PRICING_FOOTNOTE}</p>
           )}
+          <p className="mt-2 text-[0.875rem] text-muted">{CARD_FEE_LINE}</p>
           <CTAButton
             href={WALKTHROUGH.href}
             event={ANALYTICS_EVENTS.primaryCtaClick}

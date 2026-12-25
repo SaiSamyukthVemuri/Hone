@@ -16,6 +16,8 @@ import { readNextChargeDate } from "@/lib/subscriptions/next-charge-date";
 import {
   chargeConsentGiven, costsMore, planChangeConsentValue, recordCheckoutConsents, recordPlanChangeConsent,
 } from "@/lib/subscriptions/charge-consent";
+import { offerForRestart, sameAgreedPrice, termsOfCoupon } from "@/lib/subscriptions/agreed-price";
+import { readStudioOffer, readStudioOfferStrictly } from "@/lib/subscriptions/studio-offer";
 import { policyConsentGiven, policyInForce, PolicyVersionNotSaved } from "@/lib/subscriptions/policy-consent";
 
 const billingPath = "/settings/subscription";
@@ -126,7 +128,8 @@ export async function restartSubscription(studioId: string, form: FormData) {
   const billing = await requireOwnerBilling(studioId);
   if (!restartCheckoutAllowed(process.env)) redirect(billingPath + "?error=restart");
   const plan = parsePlanKey(billing.plan);
-  if (!plan || !chargeConsentGiven(form.get("charge_consent"), plan)) redirect(billingPath + "?error=charge");
+  const offer = plan && offerForRestart(await readStudioOffer(studioId), plan, billing.canceled_at);
+  if (!plan || !chargeConsentGiven(form.get("charge_consent"), plan, offer)) redirect(billingPath + "?error=charge");
   if (!policyConsentGiven(form.get("consent"))) redirect(billingPath + "?error=consent");
   if (!policyInForce(process.env)) redirect(billingPath + "?error=terms");
   const db = await createClient();
@@ -139,34 +142,45 @@ export async function restartSubscription(studioId: string, form: FormData) {
       p_studio: studioId, p_user: user!.id, p_expired: expired,
     });
     if (error || !data || data.plan !== plan) throw new Error("restart_unavailable");
-    await recordCheckoutConsents(admin, { attempt: data.attempt, user: user!.id, restart: data.id, plan: plan! });
+    await recordCheckoutConsents(admin, { attempt: data.attempt, user: user!.id, restart: data.id, plan: plan!, offer });
     return data;
   }
   let destination = billingPath + "?error=restart";
   try {
     const client = createBillingStripeClient(process.env);
     const now = Date.now() / 1000;
+    // Constraint: an offer accepted in another tab meanwhile closes this Checkout, so nobody pays the older price.
+    const handOver = async (session: string, url: string) => {
+      if (sameAgreedPrice(offer, offerForRestart(await readStudioOfferStrictly(studioId), plan, billing.canceled_at))) destination = url;
+      else {
+        await client.closeCheckout(session);
+        destination = billingPath + "?error=charge";
+      }
+    };
     const create = async (fresh: Claim) => {
       if (now - fresh.created > 60) return;
       const result = await createSubscriptionCheckout({
         env: process.env, client, origin: getRequiredAppOrigin(), user,
         plan: fresh.plan, attemptId: fresh.attempt, nowSeconds: fresh.created,
-        restart: { id: fresh.id, customer: fresh.customer },
+        restart: { id: fresh.id, customer: fresh.customer }, offer, studio: studioId,
       });
-      if (result.ok) destination = result.url;
+      if (result.ok) await handOver(result.sessionId, result.url);
     };
     const intent = await claim(null);
-    if (now - intent.created <= 60) {
+    const age = now - intent.created;
+    // Constraint: within a minute Stripe answers the same request with the same page, also when Hone closed that page.
+    const session = age > 5 ? await client.findAttemptSession({ ...intent, session: null }) : null;
+    if (age <= 60 && !session) {
       await create(intent);
     } else {
-      const session = await client.findAttemptSession({ ...intent, session: null });
       if (session?.status === "complete" && !session.purchaseEnded) destination = billingPath + "?notice=restarting";
       else if (session?.status === "open") {
-        if (session.url && (session.expires_at ?? 0) > now + 60) destination = session.url;
-      } else if (now - intent.created >= 120) {
+        const samePrice = sameAgreedPrice(termsOfCoupon(session.metadata?.hone_offer), offer);
+        if (samePrice && session.url && (session.expires_at ?? 0) > now + 60) await handOver(session.id, session.url);
+      } else if (age >= 120) {
         const fresh = await claim(intent.id);
         if (fresh.id !== intent.id) await create(fresh);
-      }
+      } else destination = billingPath + "?error=restart-wait";
     }
   } catch (error) {
     if (error instanceof PolicyVersionNotSaved) destination = billingPath + "?error=terms";

@@ -1,3 +1,4 @@
+import type { ClientListView } from "@/lib/clients/list-view";
 import { directoryMatchRank, directorySortKey, matchesDirectoryQuery, normalizeDirectoryQuery } from "@/lib/clients/directory-search";
 import type { DirectoryIdentityRow } from "@/lib/clients/directory-rules";
 import { lastVisitMatcher, parseLastVisitFilter, type LastVisitFilter } from "@/lib/clients/last-visit-filter";
@@ -60,7 +61,7 @@ function one(raw: string | string[] | undefined): string | undefined {
 
 export function parseDirectoryParams(
   sp: Record<string, string | string[] | undefined>,
-  view: "active" | "archived" = "active",
+  view: ClientListView = "active",
 ): DirectoryParams {
   const q = normalizeDirectoryQuery(one(sp.q));
   const rawFilters = ([] as string[]).concat(sp.filter ?? []);
@@ -212,7 +213,7 @@ export function queryDirectory(
 }
 
 export function directoryHref(state: {
-  view: "active" | "archived";
+  view: ClientListView;
   q?: string;
   filters?: ReadonlyArray<DirectoryFilter>;
   sort?: DirectorySort;
@@ -221,7 +222,7 @@ export function directoryHref(state: {
   client?: string;
 }): string {
   const p = new URLSearchParams();
-  if (state.view === "archived") p.set("view", "archived");
+  if (state.view !== "active") p.set("view", state.view);
   if (state.q) p.set("q", state.q);
   for (const f of state.filters ?? []) p.append("filter", f);
   if (state.sort === "next") p.set("sort", "next");

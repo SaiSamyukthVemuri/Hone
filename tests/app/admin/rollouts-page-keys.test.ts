@@ -40,13 +40,13 @@ describe("/admin/rollouts shows every allow-listed rollout", () => {
   it("checks the operator first, then reads exactly the allow-listed keys", async () => {
     await render();
     expect(DB.admin).toBe(1);
-    expect(DB.reads).toEqual(["charting_new_view_xcell", "machine_switches", "front_desk", "studio_taxes"]);
+    expect(DB.reads).toEqual(["charting_new_view_xcell", "machine_switches", "front_desk", "studio_taxes", "commissions"]);
   });
   it("the xCell rollout keeps its current mode, Off/Pilot/All, confirm phrase, pilot studios and add list", async () => {
     const doc = await render();
     const el = section(doc, "charting_new_view_xcell");
     expect(el?.querySelector("h2")?.textContent).toBe("xCell MultiPlex rollout");
-    expect(el?.querySelector('[data-testid="rollout-mode"]')?.textContent).toBe("pilot");
+    expect(el?.querySelector('[data-testid="rollout-mode"]')?.textContent).toBe("Pilot studios only");
     expect(modeOptions(el)).toEqual(["off", "pilot", "all"]);
     expect(el?.querySelector('input[name="confirm"]')).not.toBeNull();
     expect(el?.textContent).toContain("To choose All, type ALL STUDIOS");
@@ -56,7 +56,7 @@ describe("/admin/rollouts shows every allow-listed rollout", () => {
   });
   it("the Machines rollout offers only Off and Pilot, and no confirm phrase for All", async () => {
     const el = section(await render(), "machine_switches");
-    expect(el?.querySelector('[data-testid="rollout-mode"]')?.textContent).toBe("off");
+    expect(el?.querySelector('[data-testid="rollout-mode"]')?.textContent).toBe("Off");
     expect(modeOptions(el)).toEqual(["off", "pilot"]);
     expect(el?.querySelector('input[name="confirm"]')).toBeNull();
     for (const form of el?.querySelectorAll("form") ?? []) expect((form.querySelector('input[name="key"]') as HTMLInputElement | null)?.value).toBe("machine_switches");

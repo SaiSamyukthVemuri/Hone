@@ -229,6 +229,7 @@ export async function bookAppointmentForClientAction(
             studio.default_appointment_duration_minutes,
           buffer_minutes: studio.buffer_minutes,
           practitioner_capacity_enabled: studio.practitioner_capacity_enabled,
+          practitioner_hours_enabled: studio.practitioner_hours_enabled,
         },
         dateStr,
         service.default_duration_minutes,
@@ -253,6 +254,10 @@ export async function bookAppointmentForClientAction(
     }
   }
 
+  if (studio.booking_all_card_mode != null && !await verifySavedBookingCard(studio.id, clientId, studio.booking_all_card_mode)) {
+    return { ok: false, error: "Could not verify an authorized card. Ask the client to check their card in the portal before booking." };
+  }
+
   const sameDay = await checkSameDay(supabase, {
     studioId: studio.id,
     clientId,
@@ -266,9 +271,6 @@ export async function bookAppointmentForClientAction(
     return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
   }
 
-  if (studio.booking_all_card_mode != null && !await verifySavedBookingCard(studio.id, clientId, studio.booking_all_card_mode)) {
-    return { ok: false, error: "Could not verify an authorized card. Ask the client to check their card in the portal before booking." };
-  }
   const appointmentToken = generateAppointmentToken();
   const admin = createAdminClient();
   const { data: rpcRows, error: rpcErr } = await admin.rpc(
@@ -469,7 +471,7 @@ export async function cancelAppointmentAction(formData: FormData): Promise<
   const supabase = await createClient();
   const { data: appt } = await supabase
     .from("appointments")
-    .select("client_id, starts_at, duration_minutes, service_id")
+    .select("client_id, starts_at, duration_minutes, service_id, practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name, email)")
     .eq("id", appointmentId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -503,6 +505,7 @@ export async function cancelAppointmentAction(formData: FormData): Promise<
           startsAt: new Date(appt.starts_at),
           actorName: clientFacingPractitionerName(practitioner),
           actorRole: practitioner.role === "owner" ? "owner" : "practitioner",
+          practitionerName: clientFacingPractitionerName(Array.isArray(appt.practitioner) ? appt.practitioner[0] : appt.practitioner),
           reason,
           isClient: true,
           rebookUrl: `${getRequiredAppOrigin()}/book/${studio.slug}`,
@@ -1038,7 +1041,7 @@ export async function sendPostcareEmailAction(
   }
   const claimToken = claim.claimed_at;
 
-  const current = await loadAftercareOverrides(admin, appointmentId, studio.id);
+  const current = overrides.available ? await loadAftercareOverrides(admin, appointmentId, studio.id) : overrides;
   const currentText = current.ok
     ? resolveVisitAftercare(
         { aftercareText: studioRow.postcare_aftercare_text, deliveryMode: null },

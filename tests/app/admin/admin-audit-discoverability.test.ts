@@ -9,9 +9,10 @@ const AUDIT_PAGE = read("app/admin/audit/page.tsx");
 const ADMIN_LAYOUT = read("app/admin/layout.tsx");
 const APP_LAYOUT = read("app/(app)/layout.tsx");
 describe("the admin navigation exposes the audit log", () => {
-  it("has an Audit log entry on every admin page", () => {
-    expect(ADMIN_LAYOUT).toMatch(/<AdminNav>/);
-    expect(read("app/admin/admin-nav.tsx")).toContain('{ href: "/admin/audit", label: "Audit log" }');
+  it("has an Audit history entry on every admin page", () => {
+    expect(ADMIN_LAYOUT).toContain("<AdminShell");
+    expect(read("app/admin/admin-shell.tsx")).toContain("<AdminNav");
+    expect(read("app/admin/admin-nav.tsx")).toContain('{ href: "/admin/audit", label: "Audit history" }');
   });
 });
 describe("scoped to the admin area; audit page stays admin-gated", () => {

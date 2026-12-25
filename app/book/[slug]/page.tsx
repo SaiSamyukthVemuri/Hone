@@ -24,6 +24,7 @@ import {
   isPubliclyBookable,
   UNAVAILABLE_PUBLIC_BOOKING_MESSAGE,
 } from "@/lib/booking/readiness";
+import { countOpenWeeklyDays, readOpenStudioWideWeeklyDays } from "@/lib/booking/public-readiness";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { loadFirstVisitCardConfig } from "@/lib/booking/first-visit-card";
 import { loadFirstVisitSetup } from "@/lib/booking/first-visit-setup";
@@ -60,11 +61,7 @@ export default async function PublicBookingPage({
         .order("sort_order", { ascending: true })
         .order("name")
         .order("id"),
-      admin
-        .from("studio_availability_default")
-        .select("day_of_week,is_open,open_time,close_time")
-        .eq("studio_id", studio.id)
-        .eq("is_open", true),
+      readOpenStudioWideWeeklyDays(admin, studio.id),
     ]);
   if (servicesRes.error) {
     throw new Error(`Failed to load services: ${dbErrorCode(servicesRes.error)}`);
@@ -75,12 +72,7 @@ export default async function PublicBookingPage({
     );
   }
   const services = (servicesRes.data ?? []) as Service[];
-  const openAvailabilityDaysCount = (availabilityRes.data ?? []).filter(
-    (d) =>
-      d.is_open === true &&
-      typeof d.open_time === "string" &&
-      typeof d.close_time === "string",
-  ).length;
+  const openAvailabilityDaysCount = countOpenWeeklyDays(availabilityRes.data);
 
   const publicAdmission = await getNewClientAdmissionMode(studio);
   const smsWording = await smsWordingShown(admin, studio.id, resolveStudioSmsName(admin, studio));

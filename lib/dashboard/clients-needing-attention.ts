@@ -197,7 +197,7 @@ export async function getClientsNeedingAttention(
     supabase
       .from("sessions")
       .select(
-        `id, client_id, started_at, next_session_note, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at)`,
+        `id, client_id, started_at, next_session_note, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at, paused_at)`,
       )
       .eq("studio_id", studioId)
       .is("deleted_at", null)
@@ -211,14 +211,14 @@ export async function getClientsNeedingAttention(
     started_at: string;
     next_session_note: string | null;
     client:
-      | { id: string; name: string; preferred_name?: string | null; archived_at: string | null }
-      | { id: string; name: string; preferred_name?: string | null; archived_at: string | null }[]
+      | { id: string; name: string; preferred_name?: string | null; archived_at: string | null; paused_at: string | null }
+      | { id: string; name: string; preferred_name?: string | null; archived_at: string | null; paused_at: string | null }[]
       | null;
   };
   const sessions: AttentionSessionInput[] = ((sessionRows ?? []) as unknown as Raw[])
     .map((r) => {
       const c = Array.isArray(r.client) ? (r.client[0] ?? null) : r.client;
-      return c && !c.archived_at
+      return c && !c.archived_at && !c.paused_at
         ? {
             id: r.id,
             client_id: r.client_id,

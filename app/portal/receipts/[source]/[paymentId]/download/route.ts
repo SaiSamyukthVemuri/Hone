@@ -1,6 +1,5 @@
 import { renderReceiptPdf } from "@/lib/billing/receipt-pdf";
-import { loadPortalReceipt } from "@/lib/portal/receipts";
-import { getPortalIdentity } from "@/lib/portal/queries";
+import { loadPortalPaymentReceipt } from "@/lib/portal/receipts";
 import { getCurrentPortalSession } from "@/lib/portal/session";
 
 export const dynamic = "force-dynamic";
@@ -11,11 +10,10 @@ const refuse = (status: number, message: string) => new Response(message, { stat
 export async function GET(_request: Request, { params }: { params: Promise<{ source: string; paymentId: string }> }) {
   const session = await getCurrentPortalSession();
   if (!session) return refuse(401, "Please sign in to your portal.");
-  if (!(await getPortalIdentity(session.studioId, session.clientId))) return refuse(404, "Receipt unavailable.");
   const { source, paymentId } = await params;
   try {
-    const result = await loadPortalReceipt(session, source, paymentId);
-    if (!result.ok) return result.reason === "read_failed" ? refuse(503, "The receipt could not be prepared. Try again.") : refuse(404, "Receipt unavailable.");
+    const result = await loadPortalPaymentReceipt(session, source, paymentId);
+    if (!result.ok) return refuse(404, "Receipt unavailable.");
     const pdf = await renderReceiptPdf(result.document);
     return new Response(new Uint8Array(pdf), {
       headers: { ...PRIVATE_HEADERS, "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${result.document.pdfFileName}"` },

@@ -31,6 +31,7 @@ function unavailableReason({ paymentState, cardOnFile: card, chartOpenable }: Ch
 }
 
 const isNewPayment = (state: AppointmentPaymentState) => state === "chargeable" || state === "no_session";
+const alreadyRecorded = (state: AppointmentPaymentState) => !isNewPayment(state) && state !== "free" && state !== "unavailable";
 const RECHECK_MS = 5000;
 // Constraint: the first two reads run one after the other, so this gives each about four seconds.
 const FIRST_READS_MS = 8000;
@@ -86,7 +87,9 @@ export function DashboardCheckoutEntry({
   const [announce, setAnnounce] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [picked, setPicked] = useState<CheckoutMethod | null>(null);
-  const newPayment = isNewPayment(paymentState);
+  const offered = isNewPayment(paymentState);
+  const recordedElsewhere = fresh !== null && alreadyRecorded(fresh.paymentState);
+  const newPayment = offered && !recordedElsewhere;
   const live: CheckoutLive = fresh && isNewPayment(fresh.paymentState) ? fresh : { paymentState, cardOnFile, chartOpenable };
   const existingOutcome = paymentState === "settled_owing" || paymentState === "refunded_full";
   const stripeUnavailable = unavailableReason(live);
@@ -96,11 +99,14 @@ export function DashboardCheckoutEntry({
     if (readInFlight.current === request) return Promise.resolve();
     readInFlight.current = request;
     return getDashboardCheckoutStateAction(appointmentId).then(state => {
-      if (request !== quoteRequest.current || !state || !isNewPayment(state.paymentState)) return;
+      if (request !== quoteRequest.current || !state || !(isNewPayment(state.paymentState) || alreadyRecorded(state.paymentState))) return;
       setFresh(state);
+      if (alreadyRecorded(state.paymentState)) return;
       if (!methodChosen.current && unavailableNow.current && !unavailableReason(state)) setAnnounce(true);
-      const next = defaultMethod(state);
       if (methodChosen.current && !(methodNow.current === "stripe" && unavailableReason(state))) return;
+      const found = defaultMethod(state);
+      // Constraint: a check may select Card or nothing, never a method that records.
+      const next = found === "stripe" || found === methodNow.current ? found : null;
       if (next === methodNow.current) return;
       setMethod(next);
       setReads(r => r === "in_time" ? "late" : r);
@@ -130,7 +136,7 @@ export function DashboardCheckoutEntry({
     setCurrency(null);
     setSaleTax(null);
     setSplitEnabled(false);
-    setReads(newPayment ? "checking" : "in_time");
+    setReads(offered ? "checking" : "in_time");
     press.changedByPerson();
     setFresh(null);
     methodChosen.current = false;
@@ -138,7 +144,7 @@ export function DashboardCheckoutEntry({
     readInFlight.current = null;
     setAnnounce(false);
     setDialogOpen(true);
-    if (newPayment) {
+    if (offered) {
       const firstReads = (result: FirstReads) => {
         if (request === quoteRequest.current) setReads(r => r === "checking" ? result : r);
       };
@@ -154,7 +160,7 @@ export function DashboardCheckoutEntry({
       void Promise.all([state, price]).then(() => firstReads("in_time"));
       window.setTimeout(() => firstReads("late"), FIRST_READS_MS);
     }
-    if (!newPayment) {
+    if (!offered) {
       setMethod(null);
     } else {
       setMethod(defaultMethod({ paymentState, cardOnFile, chartOpenable }));
@@ -168,7 +174,7 @@ export function DashboardCheckoutEntry({
     : dueCents;
   const freeVisit = feeDraft?.referenceCents === 0;
   const reviewCard = method === "stripe" && !freeVisit && finalCents !== 0;
-  const reviewWaiver = !freeVisit && (method === "waived" || finalCents === 0);
+  const reviewWaiver = newPayment && !freeVisit && (method === "waived" || finalCents === 0);
   const explicitWaiver = method === "waived";
   const waivedDraft = feeDraft && reviewWaiver ? {
     ...feeDraft, finalFee: "0.00", received: null, reason: explicitWaiver ? waiverReason : feeDraft.reason,
@@ -182,7 +188,7 @@ export function DashboardCheckoutEntry({
     }
     return finishVisitAndWaiveFeeAction(waivedVisitData(appointmentId, waivedDraft));
   }
-  const recordMethod = feeDraft && !freeVisit && !reviewWaiver && !splitEnabled && (reads !== "late" || picked === method)
+  const recordMethod = newPayment && feeDraft && !freeVisit && !reviewWaiver && !splitEnabled && (reads !== "late" || picked === method)
     && (isReceivedMethod(method) || method === "still_owes") ? method : null;
   async function finishAndRecord() {
     if (!recordMethod) return { ok: false as const, error: "Choose how the visit was paid." };
@@ -209,8 +215,9 @@ export function DashboardCheckoutEntry({
     : recordMethod === "still_owes" ? "Record amount owed"
     : recordMethod ? (confirmationCents === null ? "Record payment" : `Record ${formatMoney(confirmationCents, currency)}`)
     : "Complete appointment";
-  const press = usePressGuard(confirmLabel, checking);
+  const press = usePressGuard(confirmLabel, checking, true);
   const confirmDescription = checking ? "Checking the price and payment status for this visit."
+    : recordedElsewhere ? "This visit already has a payment record. Completes the appointment and shows that record."
     : freeVisit ? "Completes the appointment. No payment is due."
     : reviewWaiver ? "Completes the appointment and waives its fee."
     : reviewCard ? "Completes the appointment. You confirm the card charge next."
@@ -219,7 +226,7 @@ export function DashboardCheckoutEntry({
 
   return (
     <>
-      {(status === "completed" || !newPayment) && children}
+      {(status === "completed" || !offered) && children}
       {settleFailure && <p role="alert" className="text-xs text-red-700 dark:text-red-400">{settleFailure}</p>}
       {status === "confirmed" && (
         <MarkAppointmentCompleteControl
@@ -227,7 +234,7 @@ export function DashboardCheckoutEntry({
           startsAt={startsAt}
           buttonClassName={buttonClassName}
           externalTrigger={externalTrigger}
-          checkout={newPayment || existingOutcome ? {
+          checkout={offered || existingOutcome ? {
             visitLabel,
             confirmLabel,
             confirmDescription,
@@ -259,7 +266,8 @@ export function DashboardCheckoutEntry({
                   </p>
                 ) : null}
                 <p role="status" className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
-                  {announce && !stripeUnavailable && !picked ? "Card is now available for this visit." : null}
+                  {!method && stripeUnavailable ? `Card is not available. ${stripeUnavailable} Choose a payment method.`
+                    : announce && !stripeUnavailable && !picked ? "Card is now available for this visit." : null}
                 </p>
                 <p role="status" className="sr-only">{press.announcement}</p>
                 <CheckoutMethodPicker
@@ -285,7 +293,7 @@ export function DashboardCheckoutEntry({
         <QuickCheckoutModal
           appointmentId={appointmentId}
           open
-          initialMethod={!picked && method === "paid_e_transfer" && !stripeUnavailable ? "stripe" : method ?? undefined}
+          initialMethod={picked ? method ?? undefined : method && !stripeUnavailable ? "stripe" : undefined}
           initialFeeDraft={feeDraft}
           stayOnPage={stayOnPage}
           onClose={() => setOpen(false)}

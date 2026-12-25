@@ -110,7 +110,7 @@ describe("issue 2: the accountant export refuses to be silently incomplete", () 
   if (!pnl.ok) throw new Error("refused");
   const row = (localDate: string, type: QuickbooksRow["type"], cents: number, method: QuickbooksRow["method"]): QuickbooksRow => ({ localDate, type, cents, clientName: "Jane Client", serviceName: "Electrolysis 30", method, reference: null });
   const payments = [row("2026-11-03", "Payment", 12000, "card"), row("2026-11-10", "Payment", 9000, "cash"), row("2026-11-10", "Refund", -3000, "cash"), row("2026-11-20", "Payment", 7500, "card"), row("2026-11-20", "Refund", -7500, "card")];
-  const base: AccountantExportInput = { studioName: "Willow", currency: "CAD", taxLabel: "HST", pnl, expenses: exp, payments, receiptFiles: new Map([[exp[0]!.id, "receipts/a.jpg"]]), outstanding: { status: "not_available", reason: "The Outstanding list (#2399) is not on Hone main yet." } };
+  const base: AccountantExportInput = { studioName: "Willow", currency: "CAD", taxLabel: "HST", pnl, expenses: exp, payments, receiptFiles: new Map([[exp[0]!.id, "receipts/a.jpg"]]), outstanding: { status: "not_available", reason: "Outstanding balances are not turned on for this studio yet." } };
 
   it("exports when payments match revenue to the cent and every receipt is present", () => {
     const r = buildAccountantExport(base);
@@ -118,7 +118,7 @@ describe("issue 2: the accountant export refuses to be silently incomplete", () 
     if (!r.ok) return;
     expect(r.files.map((f) => f.name)).toEqual(["README.txt", "export-checks.csv", "summary.csv", "profit-and-loss.csv", "expenses.csv", "payments.csv", "income-outside-hone.csv", "tax-summary.csv"]);
     const text = (n: string) => r.files.find((f) => f.name === n)!.text;
-    expect(text("export-checks.csv")).toMatch(/Outstanding balances,Not included,The Outstanding list \(#2399\) is not on Hone main yet\./);
+    expect(text("export-checks.csv")).toMatch(/Outstanding balances,Not included,Outstanding balances are not turned on for this studio yet\./);
     expect(text("export-checks.csv")).toMatch(/Sales tax,Not separated/);
     expect(text("summary.csv")).toMatch(/Cash surplus, including any sales tax collected/);
     expect(text("summary.csv")).not.toMatch(/Estimated operating profit/);
@@ -157,6 +157,22 @@ describe("issue 2: the accountant export refuses to be silently incomplete", () 
     expect(text(withFee(0), "summary.csv")).toMatch(/not taken off above\)"?,0\.88/);
     expect(text(withFee(null), "summary.csv")).toMatch(/not taken off above\)"?,not known for every payment/);
     expect(text(withFee(null), "export-checks.csv")).toMatch(/not known yet for 1 payment: that cell is blank and there is no total/);
+  });
+  it("lists balances still owed in their own currency and says which ones use the current price", () => {
+    const r = buildAccountantExport({ ...base, outstanding: { status: "included", unverifiedVisits: 1, rows: [
+      { visitDate: "2026-10-01", balanceCents: 8000, currency: "cad", ageDays: 45, atCurrentPrice: false, totalCents: 8000, partPaid: null },
+      { visitDate: "2026-11-02", balanceCents: 10050, currency: "cad", ageDays: 13, atCurrentPrice: true, totalCents: 10050, partPaid: null },
+      { visitDate: "2026-11-03", balanceCents: 6300, currency: "cad", ageDays: 12, atCurrentPrice: false, serviceCents: 10000, taxCents: 1300, settledCents: 5000, totalCents: 11300, partPaid: { totalCents: 11300, paidCents: 5000, owedCents: 6300, waivedCents: 0, returnedCents: 0, unconfirmedCents: 0 } },
+    ] } });
+    if (!r.ok) throw new Error("refused");
+    const text = (n: string) => r.files.find((f) => f.name === n)!.text;
+    expect(text("outstanding.csv").trim().split(/\r?\n/)).toEqual([
+      "Visit date,Balance,Currency,Days outstanding,Based on,Service before tax,Recorded tax,Already settled,Total,Paid,Status",
+      "2026-10-01,80.00,CAD,45,Recorded fee,,,,80.00,0.00,Not paid",
+      "2026-11-02,100.50,CAD,13,Price on the export date,,,,100.50,0.00,Not paid",
+      "2026-11-03,63.00,CAD,12,Recorded fee,100.00,13.00,50.00,113.00,50.00,Part paid",
+    ]);
+    expect(text("export-checks.csv")).toMatch(/Outstanding balances,Included,3 balances; 1 finished visit left out because the amount owed isn't confirmed/);
   });
   it("payments leave out client names", () => {
     expect(paymentsCsv(payments, "cad")).not.toMatch(/Jane/);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { directoryHref, directoryQuery, findStudios, PAGE_SIZE, planGroup } from "@/lib/admin/studio-directory";
 import type { LifecycleKey } from "@/lib/admin/lifecycle";
 import type { StudioRecord } from "@/lib/admin/studios";
-import { inDays, record } from "./fixtures";
+import { inDays, NOW, record } from "./fixtures";
 
 const studios = [
   record({ id: "a", name: "Birch studio", ownerName: "Ana Example", ownerEmail: "ana@example.test", slug: "birch", lastActivityAt: inDays(-2), createdAt: inDays(-10) }),
@@ -28,8 +28,20 @@ describe("the studio directory", () => {
     expect(found({ sort: "newest" })).toEqual(["b", "c", "a"]);
     expect(found({ sort: "activity" })[0]).toBe("a");
   });
+  it("filters by plan, arrangement, country, last work and setup", () => {
+    const rows = [
+      record({ id: "a", plan: "studio", country: "US", kind: { key: "complimentary", label: "", tone: "neutral", detail: null }, lastActivityAt: inDays(-20) }),
+      record({ id: "b", country: null, missing: ["services"], lastActivityAt: null }), record({ id: "c", joined: false, lastActivityAt: "unknown", kind: { key: "unreadable", label: "", tone: "neutral", detail: null } }),
+    ];
+    const by = (params: Record<string, string>) => findStudios(rows, directoryQuery(params), NOW).shown.map((s) => s.id);
+    expect([by({ seats: "studio" }), by({ seats: "none" })]).toEqual([["a"], ["b", "c"]]);
+    expect([by({ deal: "complimentary" }), by({ deal: "none" })]).toEqual([["a"], ["b"]]);
+    expect([by({ country: "US" }), by({ country: "CA" }), by({ country: "none" })]).toEqual([["a"], ["c"], ["b"]]);
+    expect([by({ used: "week" }), by({ used: "month" }), by({ used: "never" })]).toEqual([[], ["a"], ["b"]]);
+    expect([by({ setup: "done" }), by({ setup: "open" }), by({ setup: "waiting" })]).toEqual([["a"], ["b"], ["c"]]);
+  });
   it("ignores a filter nobody knows", () => {
-    expect(directoryQuery({ status: "toString", plan: ["paid"], sort: "x", page: "-3" })).toEqual({ q: "", status: null, plan: null, sort: "name", page: 1 });
+    expect(directoryQuery({ status: "toString", plan: ["paid"], sort: "x", page: "-3" })).toEqual({ q: "", status: null, plan: null, seats: null, deal: null, country: null, used: null, setup: null, sort: "name", page: 1 });
   });
   it("pages, and a page past the end shows the last one", () => {
     const many = Array.from({ length: PAGE_SIZE + 1 }, (_, i) => record({ id: String(i), name: "Studio " + String(i).padStart(3, "0") }));

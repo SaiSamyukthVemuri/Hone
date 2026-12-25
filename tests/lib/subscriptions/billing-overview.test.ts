@@ -23,7 +23,7 @@ describe("owner billing overview", () => {
   const profile = () => readBillingProfile(stripe, customer.id, sub.id, false);
   it("returns only masked identifiers and the effective card and renewal", async () => {
     expect(await profile()).toEqual({ hasMethod: true, card: { brand: "visa", last4: "4242", expires: "03/2030" },
-      ends: null, renews: 1900000000, taxIds: [{ type: "US EIN", last4: "4567" }] });
+      ends: null, renews: 1900000000, taxIds: [{ type: "US EIN", last4: "4567" }], agreed: null });
     const getSub = vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve);
     getSub.mockResolvedValue({ ...sub, default_payment_method: null, default_source: "card_legacy", cancel_at_period_end: true });
     expect(await profile()).toMatchObject({ hasMethod: true, card: null, ends: 1900000000, renews: null });
@@ -31,6 +31,17 @@ describe("owner billing overview", () => {
     const getCustomer = vi.mocked(Object.getPrototypeOf(stripe.customers).retrieve);
     getCustomer.mockResolvedValue({ ...customer, invoice_settings: { default_payment_method: method } });
     expect(await profile()).toMatchObject({ card: { last4: "4242" }, renews: null });
+  });
+  it.each([
+    ["three months", ["hone_1usd_solo_3m"], 1890000000, { plan: "solo", until: 1890000000 }],
+    ["no end", ["hone_1usd_studio_ongoing"], null, { plan: "studio", until: null }],
+    ["a coupon that is not Hone's", ["other"], null, null],
+    ["two coupons", ["hone_1usd_solo_3m", "other"], null, null],
+  ])("reads an agreed price with %s", async (_name, coupons, end, agreed) => {
+    const getSub = vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve);
+    getSub.mockImplementation(async (_id: string, options?: { expand?: string[] }) => ({ ...sub,
+      discounts: options?.expand?.includes("discounts") ? coupons.map((coupon) => ({ id: "di_1", end, source: { coupon } })) : coupons.map(() => "di_1") }));
+    expect((await profile()).agreed).toEqual(agreed);
   });
   it("rejects mismatched profile ownership or live data", async () => {
     const getSub = vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve);

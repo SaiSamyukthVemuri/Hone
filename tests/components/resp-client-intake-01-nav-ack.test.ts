@@ -38,6 +38,7 @@ const CONVERTED = [
   { file: BILLING_TAB, href: "receiptViewHref", label: "Opening the receipt…", count: 1 },
   { file: PROFILE, href: "/edit`", label: "Opening the client editor…", count: 2 },
   { file: PROFILE, href: "/edit#client-archive`", label: "Opening client archive settings…", count: 1 },
+  { file: PROFILE, href: "/edit#client-pause`", label: "Opening client pause settings…", count: 1 },
   { file: PROFILE, href: "?view=history`", label: "Opening the statement…", count: 1 },
   { file: PROFILE, href: "&note=consultation#clinical-notes-consultation`", label: "Opening a consultation note…", count: 1 },
   { file: PROFILE, href: "/clinical-notes/print`", label: "Opening the printable notes…", count: 1 },

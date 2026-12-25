@@ -5,10 +5,12 @@ import { readGateAccount, type GateSupabase } from "@/lib/subscriptions/gate-acc
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
-import { chargeConsentGiven, recordCheckoutConsents } from "@/lib/subscriptions/charge-consent";
+import { agreedCoupon, sameAgreedPrice, type AgreedPrice } from "@/lib/subscriptions/agreed-price";
+import { chargeConsentAnswered, chargeConsentGiven, recordCheckoutConsents } from "@/lib/subscriptions/charge-consent";
 import { policyConsentGiven, policyInForce, PolicyVersionNotSaved } from "@/lib/subscriptions/policy-consent";
 import {
   createSubscriptionCheckout,
+  readAcceptedOffer,
   CHECKOUT_SESSION_TTL_SECONDS,
 } from "@/lib/subscriptions/checkout-session";
 import {
@@ -42,11 +44,12 @@ type SessionStep =
   | { kind: "ended" }
   | { kind: "open" };
 
-function existingSessionStep(session: FoundSession, attempt: Attempt, plan: string, country: string | null | undefined, other: boolean): SessionStep {
+function existingSessionStep(session: FoundSession, attempt: Attempt, plan: string, country: string | null | undefined, other: boolean, offer: AgreedPrice | null): SessionStep {
   if (session?.status === "complete") return session.purchaseEnded ? { kind: "ended" } : { kind: "wait", reason: "confirming-payment" };
   if (session?.status !== "open") return { kind: "open" };
   if (other || attempt.plan !== plan || (session.metadata?.hone_plan ?? attempt.plan) !== plan ||
-      attempt.country !== country || (session.metadata?.hone_payment_country ?? attempt.country) !== country)
+      attempt.country !== country || (session.metadata?.hone_payment_country ?? attempt.country) !== country ||
+      (session.metadata?.hone_offer ?? null) !== (offer && agreedCoupon(offer)))
     return { kind: "wait", reason: "checkout-open" };
   if (session.url && (session.expires_at ?? 0) > Date.now() / 1000 + 60) return { kind: "reuse", id: session.id, destination: session.url };
   return { kind: "wait", reason: "checkout-unavailable" };
@@ -142,7 +145,7 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
   if (!billingRuntimeEnabled(process.env)) redirect("/no-access");
   const plan = parsePlanKey(form.get("plan"));
   if (!plan) redirect(mode.at("checkout-input"));
-  if (!chargeConsentGiven(form.get("charge_consent"), plan)) redirect(mode.at("checkout-charge"));
+  if (!chargeConsentAnswered(form.get("charge_consent"), plan)) redirect(mode.at("checkout-charge"));
   if (!policyConsentGiven(form.get("consent"))) redirect(mode.at("checkout-consent"));
   const answered = parseStudioCountry(form.get("country"));
   if (!answered && !mode.studioHasCountry) redirect(mode.at("checkout-country"));
@@ -190,8 +193,22 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
     const db = admin;
     const other = mode.ours ? !mode.ours(a) : false;
     const country = answered ?? a.country;
-    if (a.state === "open" && a.plan === plan && !other && !a.held) await recordCheckoutConsents(db, { attempt: a.id, user: user.id, plan });
-    const payAt = async (url: string) => (!mode.handOver || (await mode.handOver(db, user.id, a)) ? url : mode.at("checkout-unavailable"));
+    const ownPurchase = a.state === "open" && a.plan === plan && !other && !a.held;
+    const offer = ownPurchase && a.target ? await readAcceptedOffer(db, a.id) : null;
+    if (ownPurchase && !chargeConsentGiven(form.get("charge_consent"), plan, offer)) {
+      destination = mode.at("checkout-price");
+      throw new Error("other_price");
+    }
+    if (ownPurchase) await recordCheckoutConsents(db, { attempt: a.id, user: user.id, plan, offer });
+    // Constraint: an offer accepted in another tab meanwhile closes this Checkout, so nobody pays the older price.
+    const payAt = async (session: string, url: string) => {
+      if (a.target && !sameAgreedPrice(offer, await readAcceptedOffer(db, a.id))) {
+        await client.closeCheckout(session);
+        await db.rpc("expire_hone_checkout", { p_attempt: a.id, p_user: user.id, p_session: session, p_generation: null });
+        return mode.at("checkout-price");
+      }
+      return !mode.handOver || (await mode.handOver(db, user.id, a)) ? url : mode.at("checkout-unavailable");
+    };
     const claimLease = async () => {
       const claimed = await db.rpc("claim_hone_checkout_generation", { p_attempt: a.id, p_user: user.id });
       if (claimed.error) throw new Error("generation_failed");
@@ -212,10 +229,10 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
         destination = mode.at("confirming-payment");
       } else {
         const previous = await client.findAttemptSession(a);
-        const step = existingSessionStep(previous, a, plan, country, other);
+        const step = existingSessionStep(previous, a, plan, country, other, offer);
         if (step.kind === "wait" || step.kind === "reuse") {
           await releaseLease();
-          destination = step.kind === "wait" ? mode.at(step.reason) : await payAt(step.destination);
+          destination = step.kind === "wait" ? mode.at(step.reason) : await payAt(step.id, step.destination);
         } else {
           const release = await db.rpc("expire_hone_checkout", {
             p_attempt: a.id,
@@ -232,12 +249,12 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
     } else if (other || a.plan !== plan || a.country !== country) {
       destination = mode.at("checkout-open");
     } else {
-      let step = existingSessionStep(await client.findAttemptSession(a), a, plan, country, other);
+      let step = existingSessionStep(await client.findAttemptSession(a), a, plan, country, other, offer);
       let generation: number | null = null;
       if (step.kind === "open") {
         generation = await claimLease();
         if (generation !== null && generation > 1) {
-          step = existingSessionStep(await client.findAttemptSession(a), a, plan, country, other);
+          step = existingSessionStep(await client.findAttemptSession(a), a, plan, country, other, offer);
           if (step.kind !== "open") await releaseLease();
         }
       }
@@ -259,6 +276,8 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
                 country: parseStudioCountry(a.country ?? null) ?? undefined,
                 generation,
                 nowSeconds: requestSeconds,
+                offer,
+                studio: a.target,
                 ...(mode.returnPaths ? { returnPaths: mode.returnPaths } : {}),
               });
         if (!result.ok && generation === null) destination = mode.at("confirming-payment");
@@ -272,7 +291,7 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
           });
           if (bound.error) throw new Error("bind_failed");
           destination = bound.data
-            ? await payAt(result.url)
+            ? await payAt(result.sessionId, result.url)
             : mode.at("confirming-payment");
         }
       }

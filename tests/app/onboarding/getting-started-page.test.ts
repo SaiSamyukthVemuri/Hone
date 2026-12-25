@@ -60,6 +60,13 @@ describe("the Getting started page with the setup guide", () => {
     for (const old of ["Services created", "Test booking created", "Stripe Connect (per studio)"]) expect(html).toContain(old);
   });
 
+  it("ends with an arrow, not the letters of its code", async () => {
+    h.role = "practitioner";
+    const html = await render(null);
+    expect(html).toContain("in Settings → Payments.");
+    expect(html).not.toMatch(/\\u[0-9a-f]{4}/i);
+  });
+
   it("every row the guide covers is a real row, and no empty section is left", () => {
     const all = buildGettingStarted(signals);
     const live = all.sections.flatMap((s) => s.items.map((i) => i.key));

@@ -15,6 +15,7 @@ import {
   shouldIgnoreLiveModeEvent,
 } from "@/lib/billing/payment-webhook-reconciliation";
 import {
+  ClientEmailRetryError,
   type AttemptRow,
   PaymentDeclineCleanupRetryError,
   PaymentOriginalBindingPendingError,
@@ -27,6 +28,7 @@ import { PlatformFeeWaitingError, settlePlatformFeeForEvent } from "@/lib/billin
 import { ensureCardChangeNotification } from "@/lib/billing/card-change-notification";
 import { boundedErrorLabel, dbErrorCode, stripeErrorFields, thrownErrorClass } from "@/lib/logging/error-class";
 import { logInternalError as logInternal } from "@/lib/logging/internal-error-log";
+import { notifyClientsOfStripeRefundEventSafely } from "@/lib/billing/refund-confirmation-email";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -177,7 +179,8 @@ export async function POST(req: Request): Promise<Response> {
     } else if (
       !(err instanceof PaymentOriginalBindingPendingError) &&
       !(err instanceof PaymentDeclineCleanupRetryError) &&
-      !(err instanceof PlatformFeeWaitingError)
+      !(err instanceof PlatformFeeWaitingError) &&
+      !(err instanceof ClientEmailRetryError)
     ) {
       logInternal("stripe_webhook_handler_failed", {
         eventId: event.id,
@@ -342,11 +345,15 @@ async function handleStripeEvent(
     case "refund.created":
     case "refund.updated":
     case "refund.failed": {
-      return withPlatformFee(event, ctx, (ctx) => handleRefundStatusEvent(event, ctx));
+      const handled = await withPlatformFee(event, ctx, (ctx) => handleRefundStatusEvent(event, ctx));
+      await confirmRefundToClient(event, ctx.studioId);
+      return handled;
     }
     case "charge.refunded": {
       if (paymentWebhookMaintenanceOn()) throw new PaymentWebhookMaintenanceDeferral(event.type);
-      return withPlatformFee(event, ctx, (ctx) => handleChargeRefunded(event, ctx));
+      const handled = await withPlatformFee(event, ctx, (ctx) => handleChargeRefunded(event, ctx));
+      await confirmRefundToClient(event, ctx.studioId);
+      return handled;
     }
     case "charge.dispute.created": {
       return withPlatformFee(event, ctx, (ctx) => handleChargeDisputeCreated(event, ctx));
@@ -361,6 +368,12 @@ async function handleStripeEvent(
         ignoredInPhase1: true,
       };
   }
+}
+
+// Constraint: the refund is already recorded; a retry only asks Stripe to redeliver, at most 3 sends (0514).
+async function confirmRefundToClient(event: Stripe.Event, studioId: string | null): Promise<void> {
+  const outcomes = await notifyClientsOfStripeRefundEventSafely(event, studioId);
+  if (outcomes.includes("send_retry")) throw new ClientEmailRetryError();
 }
 
 async function terminalCardRejection(

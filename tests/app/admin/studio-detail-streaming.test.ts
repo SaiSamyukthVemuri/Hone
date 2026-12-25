@@ -12,6 +12,12 @@ vi.mock("@/lib/admin/staff-sign-in", () => ({ loadStaffSignIns: vi.fn() }));
 vi.mock("@/lib/admin/studio-activity", async (original) => ({
   ...await original<typeof import("@/lib/admin/studio-activity")>(), loadStudioActivity: vi.fn(),
 }));
+vi.mock("@/lib/admin/studio-page-reads", async () => {
+  const { buildSample } = await import("@/lib/admin/business/sample");
+  const { sampleStudioPage } = await import("@/lib/admin/studio-page");
+  const book = buildSample();
+  return { loadStudioPage: async (id: string) => ({ ...sampleStudioPage(book, book.book.studios[0]!.id, 1)!, id, name: "Studio A", sample: false }) };
+});
 vi.mock("@/lib/payments/admin-payment-status", () => ({ loadStudioPaymentStatus: vi.fn() }));
 function pending<T>() {
   let resolve!: (value: T) => void;

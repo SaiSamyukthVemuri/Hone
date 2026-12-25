@@ -1,0 +1,8 @@
+@import "../../app/globals.css";
+@import "../../app/admin/admin.css";
+@source "../../components";
+@source "../../app/admin";
+@source "./";
+@font-face { font-family: "Inter Admin"; font-weight: 100 900; src: url("../../app/_fonts/inter-latin.woff2") format("woff2"); }
+@font-face { font-family: "DM Mono Admin"; font-weight: 400; src: url("../../app/_fonts/dm-mono-latin.woff2") format("woff2"); }
+:root { --font-inter: "Inter Admin"; --font-admin: "Inter Admin"; --font-admin-mono: "DM Mono Admin"; }

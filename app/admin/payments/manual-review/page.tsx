@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { actionClass, AdminHeader, Notice, SectionHead, Tag } from "@/components/admin/kit";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -17,6 +18,9 @@ import {
 } from "@/lib/billing/payment-manual-review";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Payment manual review · Admin", robots: { index: false, follow: false } };
+
+const LIST = "divide-y divide-line border-b border-line";
 
 const ATTEMPT_SELECT =
   "id, studio_id, client_id, session_id, appointment_id, charge_reason, amount_cents, currency, status, stripe_payment_intent_id, stripe_livemode, failure_code, created_at, updated_at, studio:studios(name)";
@@ -64,85 +68,20 @@ export default async function PaymentManualReviewPage() {
   );
 
   return (
-    <div className="flex flex-col gap-8">
-      <header className="flex flex-col gap-2">
-        <Link
-          href="/admin"
-          className="text-sm text-fg-muted hover:text-fg"
-        >
-          ← Admin
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Payment manual review
-        </h1>
-        <p className="max-w-prose text-sm text-fg-muted">
-          Read-only queue of payment attempts that need operator review: charges
-          stuck in <span className="font-mono">pending_stripe</span> past{" "}
-          {STUCK_PENDING_THRESHOLD_MINUTES} minutes, and unresolved{" "}
-          <strong>critical</strong> payment alerts (e.g. Stripe succeeded but
-          Hone could not persist). Warning-level reconciliation alerts stay on{" "}
-          <Link href="/admin/ops-alerts" className="underline">
-            Ops alerts
-          </Link>
-          .
-        </p>
-        <p className="rounded-md border border-warning-fg/30 bg-warning-surface px-4 py-3 text-sm text-warning-fg">
-          {MANUAL_REVIEW_NEXT_STEP}
-        </p>
-      </header>
-
-      <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-medium">
-          Stuck payment attempts
-          <span className="ml-2 text-sm font-normal text-fg-muted">
-            {stuck.length}
-          </span>
-        </h2>
-        {stuck.length === 0 ? (
-          <EmptyCard>
-            No payment attempts stuck in pending_stripe. Quiet is good.
-          </EmptyCard>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {stuck.map((a) => (
-              <StuckAttemptCard key={a.attemptId} attempt={a} />
-            ))}
-          </ul>
-        )}
+    <div>
+      <AdminHeader title="Payment manual review" facts={["Client payments of studios that a person must check", "Nothing can be changed here"]}
+        actions={<Link href="/admin/ops-alerts" className={actionClass("light")}>Go to Operations</Link>} />
+      <Notice title={MANUAL_REVIEW_NEXT_STEP} />
+      <section aria-label="Stuck payment attempts" className="mt-8">
+        <SectionHead title={`Stuck payment attempts (${stuck.length})`} />
+        <p className="max-w-[65ch] pt-3 text-sm text-fg-muted">Charges that Stripe has not answered for more than {STUCK_PENDING_THRESHOLD_MINUTES} minutes. This money belongs to the studios. It is never Hone revenue.</p>
+        {stuck.length === 0 ? <p className="py-4 text-sm">No payment attempts stuck. Nothing to do.</p> : <ul className={LIST}>{stuck.map((a) => <StuckAttemptCard key={a.attemptId} attempt={a} />)}</ul>}
       </section>
-
-      <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-medium">
-          Unresolved critical payment alerts
-          <span className="ml-2 text-sm font-normal text-fg-muted">
-            {alerts.length}
-          </span>
-        </h2>
-        {alerts.length === 0 ? (
-          <EmptyCard>No unresolved critical payment alerts.</EmptyCard>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {alerts.map((al) => (
-              <ReviewAlertCard key={al.alertId} alert={al} />
-            ))}
-          </ul>
-        )}
-        <p className="text-xs text-fg-muted">
-          Resolve an alert on the{" "}
-          <Link href="/admin/ops-alerts" className="underline">
-            Ops alerts
-          </Link>{" "}
-          page after reconciling it in Stripe and Hone.
-        </p>
+      <section aria-label="Unresolved critical payment alerts" className="mt-8">
+        <SectionHead title={`Unresolved critical payment alerts (${alerts.length})`} />
+        {alerts.length === 0 ? <p className="py-4 text-sm">No unresolved critical payment alerts.</p> : <ul className={LIST}>{alerts.map((al) => <ReviewAlertCard key={al.alertId} alert={al} />)}</ul>}
+        <p className="max-w-[65ch] pt-3 text-sm text-fg-muted">Close an alert in <Link href="/admin/ops-alerts" className="underline">Operations</Link> after it is right in Stripe and in Hone.</p>
       </section>
-    </div>
-  );
-}
-
-function EmptyCard({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="rounded-lg border border-dashed border-line-strong bg-surface-sunken px-5 py-8 text-sm text-fg-muted">
-      {children}
     </div>
   );
 }
@@ -158,11 +97,9 @@ function IdLine({ label, value }: { label: string; value: string | null }) {
 
 function StuckAttemptCard({ attempt }: { attempt: StuckAttemptView }) {
   return (
-    <li className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface p-4 wrap-anywhere">
+    <li className="flex flex-col gap-1.5 py-4 wrap-anywhere">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-full bg-warning-surface px-2 py-0.5 text-[11px] font-medium uppercase text-warning-fg">
-          {attempt.status ?? "unknown"}
-        </span>
+        <Tag tone="warning">No answer from Stripe</Tag>
         <AdminModeBadge livemode={attempt.livemode} />
         {attempt.chargeReason && (
           <span className="text-sm font-medium">{attempt.chargeReason}</span>
@@ -197,11 +134,9 @@ function StuckAttemptCard({ attempt }: { attempt: StuckAttemptView }) {
 
 function ReviewAlertCard({ alert }: { alert: ReviewAlertView }) {
   return (
-    <li className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface p-4 wrap-anywhere">
+    <li className="flex flex-col gap-1.5 py-4 wrap-anywhere">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-full bg-danger-surface px-2 py-0.5 text-[11px] font-medium uppercase text-danger-fg">
-          {alert.severity}
-        </span>
+        <Tag tone="danger">Critical</Tag>
         <span className="font-mono text-sm font-medium">{alert.event}</span>
         <span className="text-xs text-fg-muted">
           <FormattedDateTime iso={alert.createdAt} />

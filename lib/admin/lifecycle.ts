@@ -6,9 +6,12 @@ export const LIFECYCLES = {
   created: { label: "Created", tone: "neutral" },
   invited: { label: "Invited", tone: "info" },
   active: { label: "Active", tone: "success" },
+  unpaid: { label: "Waiting for payment", tone: "warning" },
   ending: { label: "Ending", tone: "warning" },
   paused: { label: "Paused", tone: "danger" },
   ended: { label: "Ended", tone: "neutral" },
+  suspended: { label: "Suspended", tone: "danger" },
+  archived: { label: "Archived", tone: "neutral" },
   unknown: { label: "Unknown", tone: "warning" },
 } as const satisfies Record<string, { label: string; tone: StatusTone }>;
 export type LifecycleKey = keyof typeof LIFECYCLES;
@@ -18,6 +21,7 @@ export const SOON_DAYS = 14;
 const DAY = 86_400_000;
 
 export type LifecycleInput = {
+  closed?: { kind: "suspended" | "archived"; at: string } | null | "unknown";
   ownerJoined: boolean;
   invited: boolean;
   kind: StudioClass["key"];
@@ -26,9 +30,11 @@ export type LifecycleInput = {
 };
 
 // Constraint: one unread fact makes the state unknown; it never reads as active.
-export function studioLifecycle({ ownerJoined, invited, kind, facts, subscription }: LifecycleInput, now: number): Lifecycle {
-  if (!facts || subscription === "unknown" || kind === "unreadable") return { key: "unknown", stopsAt: null };
+export function studioLifecycle({ closed = null, ownerJoined, invited, kind, facts, subscription }: LifecycleInput, now: number): Lifecycle {
+  if (closed && closed !== "unknown") return { key: closed.kind, stopsAt: closed.at };
+  if (closed === "unknown" || !facts || subscription === "unknown" || kind === "unreadable") return { key: "unknown", stopsAt: null };
   const stopsAt = facts.newWorkStopsAt;
+  if (ownerJoined && (kind === "standard" || kind === "one_dollar")) return { key: "unpaid", stopsAt };
   if (stopsAt && Date.parse(stopsAt) <= now) return { key: subscription?.decides && subscription.status === "paused" ? "paused" : "ended", stopsAt };
   if (!ownerJoined) return { key: invited ? "invited" : "created", stopsAt: null };
   if (subscription?.decides && subscription.cancelAt) return { key: "ending", stopsAt: subscription.cancelAt };

@@ -1,6 +1,8 @@
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import "server-only";
 import { cache } from "react";
+import { commissionAccess } from "@/lib/commissions/server";
+import { COMMISSION_SETTINGS_PATH } from "@/lib/commissions/words";
 import { studioTaxesEnabled } from "@/lib/billing/tax/settings-card-server";
 import { resolveSettingsNavWithReachable } from "./nav";
 
@@ -11,6 +13,7 @@ import { newClientWaitlistCommitIsDurable } from "@/lib/booking/new-client-waitl
 import { createClient } from "@/lib/supabase/server";
 import { hasActiveWaitlistEntries } from "@/lib/waitlist/operator-queue-presence";
 import { ownerCanChoosePlan, readFreeAccessNotice } from "@/lib/commercial/owner-agreement";
+import { readNewOffer } from "@/lib/commercial/new-offer";
 import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
 import { billingRuntimeEnabled } from "@/lib/subscriptions/plans";
 import type { SettingsNavContext, SettingsNavEntry } from "./nav";
@@ -54,6 +57,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     roles: BOTH,
     children: [
       { id: "profile-details", label: "Personal details", href: "/settings/profile" },
+      { id: "profile-availability", label: "My availability", href: "/settings/my-availability" },
       { id: "profile-sounds", label: "Sounds", href: "/settings/sounds" },
     ],
     order: 10,
@@ -90,6 +94,16 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
   { id: "studio-email-templates", group: "studio", label: "Email templates", href: "/settings/messages/email-templates", roles: OWNER, order: 25 },
   { id: "team", group: "studio", label: "Team", href: "/settings/team", roles: OWNER, order: 30 },
   {
+    id: "commissions",
+    group: "studio",
+    label: "Commissions",
+    href: COMMISSION_SETTINGS_PATH,
+    roles: OWNER,
+    visibleWhen: async ({ studio }) => (await commissionAccess(studio.id)).available,
+    reachableWhenHidden: false,
+    order: 31,
+  },
+  {
     id: "booking",
     group: "studio",
     label: "Booking",
@@ -113,6 +127,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
   { id: "availability", group: "studio", label: "Availability", href: "/settings/availability", roles: OWNER, order: 60 },
   { id: "services", group: "studio", label: "Services", href: "/settings/services", roles: OWNER, order: 70 },
   { id: "machines", group: "studio", label: "Machines", href: "/settings/machines", roles: OWNER, order: 80 },
+  { id: "care-shortcuts", group: "studio", label: "Care shortcuts", href: "/settings/care-shortcuts", roles: OWNER, order: 85 },
   { id: "consent", group: "studio", label: "Consent forms", href: "/settings/consent", roles: OWNER, order: 90 },
   {
     id: "payments",
@@ -146,7 +161,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
         const { billing, error } = await readOwnerBilling(studio.id);
         if (billing || error) return true;
       }
-      return (await ownerCanChoosePlan()) || (await readFreeAccessNotice(studio.id)) !== null;
+      return (await ownerCanChoosePlan()) || (await readFreeAccessNotice(studio.id)) !== null || (await readNewOffer(studio.id)).offer !== null;
     },
     reachableWhenHidden: false,
     order: 105,

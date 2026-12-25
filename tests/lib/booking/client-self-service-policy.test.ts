@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   clientCancellationDisabledMessage, clientManagePageAllowed,
   clientOnlineBookingDisabledMessage, clientRescheduleDisabledMessage,
-  clientSelfServicePolicyFromStudio,
+  clientSelfServicePolicyFromStudio, studioClosedByHone, studioManagesAppointments,
   DEFAULT_CLIENT_SELF_SERVICE_POLICY
 } from "@/lib/booking/client-self-service-policy";
 vi.mock("server-only", () => ({}));
@@ -136,5 +136,30 @@ describe("studio-managed override",()=>{
     expect(clientSelfServicePolicyFromStudio(row)).toEqual({cancellation:false,reschedule:false,portal:false});
     row.studio_managed_appointments=false;
     expect(clientSelfServicePolicyFromStudio(row)).toEqual({cancellation:true,reschedule:false,portal:true});
+  });
+});
+
+describe("a studio that Hone closed (0632)", () => {
+  const closed = { hone_closed_at: "2026-12-20T10:00:00Z", client_cancellation_enabled: true };
+  it("takes no online booking and no portal, and a client can still cancel", () => {
+    expect(studioManagesAppointments(closed)).toBe(true);
+    expect(clientSelfServicePolicyFromStudio(closed)).toEqual({ cancellation: true, reschedule: false, portal: false });
+  });
+  it("a studio that manages appointments itself keeps old cancel links closed while it is suspended", () => {
+    for (const managed of [true, "true", 1]) {
+      const before = clientSelfServicePolicyFromStudio({ ...closed, hone_closed_at: null, studio_managed_appointments: managed });
+      expect(before).toEqual({ cancellation: false, reschedule: false, portal: false });
+      expect(clientSelfServicePolicyFromStudio({ ...closed, studio_managed_appointments: managed })).toEqual(before);
+    }
+    expect(clientSelfServicePolicyFromStudio({ ...closed, client_cancellation_enabled: false }).cancellation).toBe(false);
+  });
+  it("the links of an open studio follow its own settings as before", () => {
+    for (const on of [true, false]) {
+      const row = { hone_closed_at: null, studio_managed_appointments: false, client_cancellation_enabled: on, client_reschedule_enabled: on, client_portal_enabled: on };
+      expect(clientSelfServicePolicyFromStudio(row)).toEqual({ cancellation: on, reschedule: on, portal: on });
+    }
+  });
+  it("an open studio, and a row from before 0632, are not closed", () => {
+    for (const row of [{ hone_closed_at: null }, {}, null, undefined]) expect(studioClosedByHone(row)).toBe(false);
   });
 });

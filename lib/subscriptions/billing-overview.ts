@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { termsOfCoupon } from "./agreed-price";
 import { hostedInvoiceUrl, invoicePdfUrl } from "./hosted-invoice-url";
 
 export type InvoiceRow = {
@@ -42,6 +43,15 @@ function amountDue(invoice: Stripe.Invoice): AmountDue {
   return { amount: invoice.amount_remaining, currency: invoice.currency, nextAttempt: invoice.next_payment_attempt ?? null };
 }
 
+// Constraint: read only when there is a discount, so a normal page needs no extra right on the key.
+async function readAgreedPrice(stripe: Stripe, sub: Stripe.Subscription) {
+  if (!sub.discounts?.length) return null;
+  const { discounts } = await stripe.subscriptions.retrieve(sub.id, { expand: ["discounts"] });
+  const [discount] = discounts;
+  const terms = discounts.length === 1 && typeof discount !== "string" ? termsOfCoupon(ref(discount.source.coupon)) : null;
+  return terms && typeof discount !== "string" ? { plan: terms.plan, until: discount.end } : null;
+}
+
 export async function readBillingProfile(stripe: Stripe, customerId: string, subscriptionId: string, live: boolean) {
   const [customer, sub] = await Promise.all([
     stripe.customers.retrieve(customerId, { expand: ["invoice_settings.default_payment_method", "tax_ids"] }),
@@ -66,11 +76,12 @@ export async function readBillingProfile(stripe: Stripe, customerId: string, sub
   const renews = sub.status === "active" && sub.collection_method === "charge_automatically" &&
     !sub.pause_collection && !end && !sub.cancel_at_period_end && sub.items.data.length === 1
     ? item?.current_period_end : null;
+  const agreed = await readAgreedPrice(stripe, sub);
   const taxIds = customer.tax_ids?.data.map(tax => {
     if (ref(tax.customer) !== customerId || tax.livemode !== live) throw new Error("Unexpected tax ID");
     return { type: tax.type.toUpperCase().replaceAll("_", " "), last4: tax.value.slice(-4) };
   });
-  return { card, hasMethod, ends: end ?? null, renews: renews ?? null, taxIds: taxIds ?? null };
+  return { card, hasMethod, ends: end ?? null, renews: renews ?? null, taxIds: taxIds ?? null, agreed };
 }
 
 export async function readBillingInvoices(stripe: Stripe, customer: string, subscription: string, live: boolean, after?: string): Promise<InvoicePage> {
