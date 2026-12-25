@@ -19,7 +19,7 @@ describe("the outstanding balances list is easy to reach, for owners only, while
 
   it("the owner-only desktop and mobile Business menus show it only when the switch is on", () => {
     const layout = src("app/(app)/layout.tsx");
-    expect(layout).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu commissions=\{commissions === "studio"\} showOutstanding=\{showOutstanding\} \/>\}/);
+    expect(layout).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu commissions=\{commissions === "studio"\} showOutstanding=\{showOutstanding\} insurance=\{insurance\?\.enabled === true\} \/>\}/);
     expect(layout).toMatch(/const showOutstanding = practitioner\.role === "owner" && unpaidBalancesEnabled\(\);/);
     expect(layout).toMatch(/<HeaderCluster[\s\S]*?showOutstanding=\{showOutstanding\}/);
     expect(src("app/(app)/HeaderCluster.tsx")).toMatch(/<MobileMenu[\s\S]*?showOutstanding=\{showOutstanding\}/);
@@ -28,8 +28,8 @@ describe("the outstanding balances list is easy to reach, for owners only, while
       expect(businessMenuItems(commissions, false)).not.toContain(OUTSTANDING_MENU_ITEM);
       expect(businessMenuItems(commissions), "off unless it is said to be on").not.toContain(OUTSTANDING_MENU_ITEM);
     }
-    expect(src("app/(app)/BusinessMenu.tsx")).toMatch(/\{businessMenuItems\(commissions, showOutstanding\)\.map\(/);
-    expect(src("app/(app)/MobileMenu.tsx")).toMatch(/\{businessMenuItems\(commissions === "studio", showOutstanding\)\.map\(\(item\) => workItem\(item, true\)\)\}/);
+    expect(src("app/(app)/BusinessMenu.tsx")).toMatch(/\{businessMenuItems\(commissions, showOutstanding, insurance\)\.map\(/);
+    expect(src("app/(app)/MobileMenu.tsx")).toMatch(/\{businessMenuItems\(commissions === "studio", showOutstanding, insurance\)\.map\(\(item\) => workItem\(item, true\)\)\}/);
   });
 
   it("is found by owner search only when the switch is on", () => {
