@@ -2241,6 +2241,78 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Introduced by migration 0435 (machine switches). An append-only audit log of changes to a studio's machine choices: which model or default changed, the new value, the practitioner account that did it and when, and the creation of a Senior 3G or Junior 3G unit when the owner switches that model on. It carries a user id and a free-form value object, so it must be reviewed field by field before it is dumped raw, which is why it is not exported yet.",
   },
+  insurance_settings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The studio's insurance settings: billing name and address, business billing numbers, procedure codes. Restricted identifiers. (migration 0660). NOT included in this CSV export yet: insurance details need a field and privacy review first.",
+  },
+  insurance_practitioners: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Provider numbers and licences used on claims, per practitioner. Restricted identifiers. (migration 0660). NOT included in this CSV export yet: insurance details need a field and privacy review first.",
+  },
+  insurance_payers: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "The insurers a studio works with and how to reach them. (migration 0660). NOT included in this CSV export yet: insurance details need a field and privacy review first.",
+  },
+  insurance_cases: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "A client's insurance: member and policy numbers, coverage dates, recorded diagnosis and billing notes. (migration 0660). NOT included in this CSV export yet: insurance details need a field and privacy review first.",
+  },
+  insurance_authorizations: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Approvals from insurers: number, dates and how much was approved. (migration 0660). NOT included in this CSV export yet: insurance details need a field and privacy review first.",
+  },
+  insurance_checks: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Eligibility checks: when, who, what the insurer said. (migration 0660). NOT included in this CSV export yet: insurance details need a field and privacy review first.",
+  },
+  insurance_documents: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Which private insurance files exist. The files are in the insurance-documents bucket. (migration 0660). NOT included in this CSV export yet: insurance details need a field and privacy review first.",
+  },
+  insurance_visits: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Which insurance and approval each visit used. (migration 0660). NOT included in this CSV export yet: insurance details need a field and privacy review first.",
+  },
+  insurance_history: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Every earlier version of the insurance records, and who opened a file. Append-only. (migration 0660). NOT included in this CSV export yet: insurance details need a field and privacy review first.",
+  },
 };
 
 export type RegistryEntry<T extends ResourceDisposition = ResourceDisposition> = {

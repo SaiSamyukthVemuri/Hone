@@ -1263,4 +1263,10 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. Callers pass the session's studio and client; every read filters on both.",
     scopeGuard: ".eq(\"client_id\", clientId)",
   },
+  {
+    path: "lib/insurance/documents.ts",
+    purpose: "Check an uploaded insurance file and mark it ready.",
+    why: "A file is hidden from everyone, its uploader included, until the server has read it and confirmed its real type and size. The caller has passed the insurance role check for the studio, and the path is built from that studio id and the document id.",
+    scopeGuard: "checkedStudioId",
+  },
 ];

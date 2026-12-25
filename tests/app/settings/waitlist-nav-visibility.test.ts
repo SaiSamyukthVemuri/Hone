@@ -47,6 +47,7 @@ vi.mock("@/lib/supabase/queries", () => {
     requirePractitionerWithStudio: identity,
   };
 });
+vi.mock("@/lib/insurance/server", () => ({ insuranceAccess: async () => ({ available: false, enabled: false, role: null }) }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     clientsBuilt += 1;

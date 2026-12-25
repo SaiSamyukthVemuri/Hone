@@ -1,0 +1,30 @@
+# Insurance
+
+What a studio records about client insurance, and how a visit's insurance status is worked out. Off for every studio until the platform rollout `insurance` names it **and** its owner turns it on in Settings > Insurance.
+
+## Rules
+
+- Hone records. It never decides coverage, never writes a diagnosis or a code, and never sends anything to an insurer.
+- "Verified" needs a recorded, recent answer that electrolysis is covered, or an approval with visits left. An active policy alone reads "Insurance". A failed or old check reads "Check", never as the last good answer.
+- The status is worked out each time (`lib/insurance/status.ts`) and never stored.
+- A finished visit keeps the insurance of its own date. Before a client's insurance changes, `insurance_keep_visits` writes down what each finished visit used.
+- A visit counts once against an approval. Cancelled visits stop counting. A visit moved by the client keeps the choice made for the first one.
+
+## Who can see it
+
+| | Owner | Practitioner | Front desk |
+|---|---|---|---|
+| Client insurance, checks, approvals, documents | Yes | Only if the owner allows it | No |
+| Insurers, billing details, provider numbers, history | Yes | No | No |
+
+The dashboard gets one word per visit. No insurer, number, diagnosis or amount is sent to it.
+
+## Files
+
+Private bucket `insurance-documents`. Storage accepts only the path a started upload names. The server reads the bytes and checks the type before the file can be opened. Each opening is noted in `insurance_history`, and its link works for one minute. Removing a file hides it from everyone; the stored bytes stay with the studio's records until a retention rule exists (HON-85).
+
+## Not claimed
+
+Hone is not verified as HIPAA compliant. Use made-up records until HON-85 is settled.
+
+Migration: `0660`. Rollback: `supabase/rollbacks/0660_insurance_records.down.sql`. To hide insurance without losing records, turn the rollout off.

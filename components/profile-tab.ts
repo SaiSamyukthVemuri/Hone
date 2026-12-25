@@ -5,6 +5,7 @@ export type ProfileTab =
   | "health"
   | "messages"
   | "notes"
+  | "insurance"
   | "billing";
 
 export function isProfileTab(value: string | null | undefined): value is ProfileTab {
@@ -15,6 +16,7 @@ export function isProfileTab(value: string | null | undefined): value is Profile
     value === "health" ||
     value === "messages" ||
     value === "notes" ||
+    value === "insurance" ||
     value === "billing"
   );
 }

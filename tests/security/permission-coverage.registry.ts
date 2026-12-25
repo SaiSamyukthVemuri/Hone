@@ -782,6 +782,18 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     fetchNextAvailableDateForRescheduleAction: "not_staff(token_link)+admin",
     rescheduleAppointmentViaTokenAction: "not_staff(token_link)+admin",
   },
+  // Insurance. insuranceStudio() asks the database for the signed-in person's role and returns a refusal unless insurance is on for the studio and the person
+  // may use it ("owner", or "staff" when the owner allows it); payers, provider numbers and removals need "owner". Every command checks again from auth.uid().
+  "app/(app)/insurance/actions.ts": {
+    saveInsuranceSettingsAction: "owner(self)",
+    saveInsuranceAction: "staff",
+    recordChecksAction: "staff",
+    setVisitInsuranceAction: "staff",
+    startDocumentAction: "staff",
+    finishDocumentAction: "staff+admin",
+    removeDocumentAction: "staff",
+  },
+  "app/(app)/insurance/documents/[id]/route.ts": { GET: "staff" },
 };
 
 // Database commands the app calls by name (`.rpc("name")`). The set is pinned so a new one needs a decision.
@@ -1067,6 +1079,16 @@ export const RPC_NAMES: readonly string[] = [
   // under the owner lock paid provisioning holds.
   "freeze_studio_welcome_email",
   "hone_admin_invite_studio_owner",
+  // Insurance (0660). Each takes the person from auth.uid(); insurance_document_ready is for the server only.
+  "insurance_access",
+  "insurance_save",
+  "insurance_record_check",
+  "insurance_set_visit",
+  "insurance_visit_facts",
+  "insurance_document_start",
+  "insurance_document_remove",
+  "insurance_note_use",
+  "insurance_document_ready",
 ];
 
 // The real EXECUTE privileges of every database command above, read from a migrated database by
@@ -1366,6 +1388,15 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   freeze_studio_welcome_email: "--sD",
   hone_admin_invite_studio_owner: "--sD",
   expire_pending_invitations: "--sD",
+  insurance_access: "-u-D",
+  insurance_save: "-u-D",
+  insurance_record_check: "-u-D",
+  insurance_set_visit: "-u-D",
+  insurance_visit_facts: "-u-D",
+  insurance_document_start: "-u-D",
+  insurance_document_remove: "-u-D",
+  insurance_note_use: "-u-D",
+  insurance_document_ready: "--sD",
 };
 
 // Call sites whose command name is not a literal, so the census cannot name the command. Each file is listed and must
