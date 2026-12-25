@@ -4,8 +4,8 @@
 |---|---|
 | **Decision** | An owner checks out a walk-in chart by linking it to one appointment of the same client. Checkout then runs on that appointment, through the one Checkout dialog. Hone does not add a second, appointment-less payment path. |
 | **Date** | 2026-12-17 |
-| **Decided by** | Sam (operator), relayed by OPS on 2026-12-17: walk-in checkout is prepared for separate review in its own pull request, with its migration HELD. |
-| **Status** | PROPOSED. The migration `0516` is HELD: it is not applied anywhere hosted, and this pull request does not merge until Sam approves the apply. |
+| **Decided by** | Sam (operator), relayed by OPS on 2026-12-17: walk-in checkout is prepared for separate review. On 2026-12-25 it became part of the complete charting release. |
+| **Status** | PROPOSED. Part of the charting release. `0516` is not applied to production, and the release does not merge, until the operator approves its apply. |
 | **Scope of this record** | The database command, its rules, and the chart screen panel that calls it. The panel ships only after `0516` is applied. |
 
 ## The problem
@@ -44,11 +44,11 @@ Callable by signed-in users only (`anon` and `service_role` are revoked). It ret
 
 Advisory locks come before row locks, in the order the other commands use, so no lock cycle is added.
 
-**Open item.** A chart start for the same visit by another practitioner or another modality uses another coalesce key. It can race the `appointment_has_chart` check, and the visit could end with two live charts. `start_session` already allows that case today, so `0516` does not make it worse. A unique index on live `sessions.appointment_id` would close it, but needs a check of hosted data first, so it is left for its own change.
+**Open item.** A chart start for the same visit by another practitioner or another modality uses another coalesce key. It can race the `appointment_has_chart` check, and the visit then has two live charts. `start_session` already gives two charts in these cases today, without a link and without a race, so `0516` does not cause it and cannot close it: the check is missing in `start_session`. The visit is still paid once, because payment is recorded per visit. The database test proves each order on two connections. A unique index on live `sessions.appointment_id` would close it, but needs a check of hosted data first, so it is left for its own change.
 
 ## Order and rollback
 
-- **ORDER:** apply `0516` before the application change that calls it. `0516` alone changes no behaviour. If `0518` or a later number is applied first, applying `0516` needs `--include-all`.
+- **ORDER:** apply `0516` before the application change that calls it. `0516` alone changes no behaviour. It sits below the highest number already applied to production, so its apply needs `--include-all`.
 - **Rollback:** `supabase/rollbacks/0516_link_chart_to_appointment.down.sql` drops the command. Links it made stay, because each is an ordinary `sessions.appointment_id` value.
 
 ## Proof

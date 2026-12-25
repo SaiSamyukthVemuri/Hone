@@ -1,16 +1,19 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { Pool, type PoolClient } from "pg";
 import {
   adminQuery,
   asRole,
   asUser,
   closePool,
+  resolveLocalDbUrl,
   seedLegacyRecordStatus,
   seedMember,
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
 import { seedQuickCheckoutScenario } from "./helpers/payment-seed";
+import { expectBlockedOn } from "./helpers/waitlist-concurrency";
 
 const LINK = "select public.link_chart_to_appointment($1, $2, $3) as result";
 let A: SeededStudio;
@@ -176,5 +179,104 @@ describe("0516 link_chart_to_appointment", () => {
         asRole(role, (q) => q(LINK, [A.studioId, randomUUID(), randomUUID()])),
       ).rejects.toMatchObject({ code: "42501" });
     }
+  });
+});
+
+const START = "select session_id, reused from public.start_session($1, $2, $3, 90, $4)";
+const chartsOn = async (visitId: string) =>
+  ((await adminQuery("select id from public.sessions where appointment_id = $1 and deleted_at is null", [visitId])).rows as { id: string }[]).map((r) => r.id);
+
+describe("0516 against a chart start at the same moment, on two connections", () => {
+  let pool: Pool;
+  beforeAll(() => { pool = new Pool({ connectionString: resolveLocalDbUrl(), max: 4 }); });
+  afterAll(async () => { await pool.end(); });
+
+  async function signedIn(userId: string): Promise<{ c: PoolClient; pid: number }> {
+    const c = await pool.connect();
+    await c.query("begin");
+    await c.query("set local role authenticated");
+    await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: userId, role: "authenticated" })]);
+    return { c, pid: (await c.query("select pg_backend_pid() as pid")).rows[0].pid as number };
+  }
+
+  // The first command runs and stays open; the second is seen waiting on it; then both commit in that order.
+  async function inOrder(first: { user: string; sql: string; args: unknown[] }, second: { user: string; sql: string; args: unknown[] }) {
+    const a = await signedIn(first.user);
+    const b = await signedIn(second.user);
+    try {
+      const one = (await a.c.query(first.sql, first.args)).rows[0];
+      const waiting = b.c.query(second.sql, second.args);
+      await expectBlockedOn(b.pid, "the second command waits for the first");
+      await a.c.query("commit");
+      const two = (await waiting).rows[0];
+      await b.c.query("commit");
+      return [one, two];
+    } finally {
+      for (const { c } of [a, b]) { await c.query("rollback").catch(() => undefined); c.release(); }
+    }
+  }
+  const linkOf = (s: string, v: string) => ({ user: A.userId, sql: LINK, args: [A.studioId, s, v] });
+  const startBy = (user: string, v: string, modality = "electrolysis") => ({ user, sql: START, args: [A.clientId, modality, v, A.studioId] });
+
+  it("the same practitioner starts a chart while the link is open: the start reuses the linked chart", async () => {
+    const s = await chart(A);
+    const v = await visit(A);
+    const [linked, started] = await inOrder(linkOf(s, v), startBy(A.userId, v));
+    expect(linked.result).toBe("linked");
+    expect(started).toEqual({ session_id: s, reused: true });
+    expect(await chartsOn(v)).toEqual([s]);
+  });
+
+  it("a colleague's chart start comes first: the link waits and is refused", async () => {
+    const colleague = await seedMember(A, "link-start-first");
+    const s = await chart(A);
+    const v = await visit(A, { practitionerId: null });
+    const [started, linked] = await inOrder(startBy(colleague.userId, v), linkOf(s, v));
+    expect(linked.result).toBe("appointment_has_chart");
+    expect(await linkedTo(s)).toBeNull();
+    expect(await chartsOn(v)).toEqual([started.session_id]);
+  });
+
+  // Known limit, not made by 0516: start_session (0241) does not look for a chart of a colleague or of the other modality.
+  it("start_session alone gives an unassigned visit two charts, with no link and no race", async () => {
+    const colleague = await seedMember(A, "link-no-race");
+    const v = await visit(A, { practitionerId: null });
+    for (const user of [A.userId, colleague.userId]) await asUser(user, (q) => q(START, [A.clientId, "electrolysis", v, A.studioId]));
+    expect(await chartsOn(v)).toHaveLength(2);
+  });
+
+  it.each(["colleague", "other modality"] as const)("a %s chart start that waits for the link still makes its chart, and the visit is still paid once", async (kind) => {
+    const colleague = await seedMember(A, "link-second-chart");
+    const s = await chart(A);
+    const v = await visit(A, { practitionerId: null });
+    const start = kind === "colleague" ? startBy(colleague.userId, v) : startBy(A.userId, v, "laser");
+    const [linked, started] = await inOrder(linkOf(s, v), start);
+    expect(linked.result).toBe("linked");
+    expect(started.reused).toBe(false);
+    expect((await chartsOn(v)).sort()).toEqual([s, started.session_id as string].sort());
+    const pay = () => asUser(A.userId, (q) => q("select result from public.record_appointment_settlement($1, $2, 'paid_cash', 4500, null, false)", [A.studioId, v]));
+    expect((await pay()).rows[0].result).toBe("recorded");
+    expect((await pay()).rows[0].result).toBe("already_settled");
+  });
+});
+
+describe("0516 and money that is already recorded", () => {
+  it("a chart with an older paid price, linked to a paid visit, cannot be paid a second time", async () => {
+    const p = await seedQuickCheckoutScenario({ label: "link-paid", withCard: true, cardStatus: "active", withTemplate: true, withSignature: true, signatureCurrent: true, connect: "enabled" });
+    await adminQuery("update public.sessions set deleted_at = now() where id = $1", [p.sessionId]);
+    const walkIn = randomUUID();
+    await adminQuery(
+      `insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, price_paid_cents)
+       select $1, s.studio_id, s.client_id, s.practitioner_id, s.modality, 4500 from public.sessions s where s.id = $2`, [walkIn, p.sessionId]);
+    const pay = (method: string) => asUser(p.practitionerUserId, (q) => q("select result from public.record_appointment_settlement($1, $2, $3, 4500, null, false)", [p.studioId, p.appointmentId, method]));
+    expect((await pay("paid_cash")).rows[0].result).toBe("recorded");
+    const money = async () => (await adminQuery(
+      `select (select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]') from public.appointment_settlements x where x.appointment_id = $1) as settlements,
+              (select price_paid_cents from public.sessions where id = $2) as price`, [p.appointmentId, walkIn])).rows[0];
+    const before = await money();
+    expect(await link(p.practitionerUserId, p.studioId, walkIn, p.appointmentId)).toBe("linked");
+    expect(await money()).toEqual(before);
+    expect((await pay("paid_e_transfer")).rows[0].result).toBe("already_settled");
+    expect(await money()).toEqual(before);
   });
 });
