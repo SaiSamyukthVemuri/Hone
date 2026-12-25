@@ -166,7 +166,7 @@ export function ProbePicker({
         <button
           type="button"
           onClick={() => setEditing(false)}
-          className="self-start text-xs text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
+          className={cx("self-start", PROBE_ACTION)}
         >
           Done
         </button>

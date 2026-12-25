@@ -96,6 +96,8 @@
 [data-charting-view="new"] .editor [data-region] button { min-height: 2rem; border-radius: .5rem; font-weight: 400; letter-spacing: -.008em; }
 [data-charting-view="new"] .editor [data-region] [data-area-choice][aria-pressed] { padding-inline: .625rem; }
 [data-charting-view="new"] .editor [data-region] [data-area-choice][aria-pressed="true"] { background: var(--color-accent) linear-gradient(currentColor, currentColor) center bottom / calc(100% - 1.125rem) 3px no-repeat; }
+/* Fields only changed the colour of their edge, which is hard to see. */
+[data-charting-view="new"] .page :is(button, summary, select, input, textarea):focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 /* The browser's own ring is one pixel and dark, so it cannot be seen around a dark choice. */
 [data-charting-view="new"] .editor [data-focus-editor] button[aria-pressed]:not([data-side-options] *):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 /* The side of a chosen area: one joined row, right under the line that holds the area. */
@@ -166,7 +168,7 @@
 [data-charting-view="new"] .status { grid-column: 1 / -1; gap: .375rem; margin-block: .125rem; }
 [data-charting-view="new"] .badgeGroup { display: inline-flex; gap: .25rem; border-radius: .375rem; padding: .1875rem .5rem; font-size: .8125rem; font-weight: 500; line-height: 1.35; background: var(--color-surface-sunken); color: var(--color-fg-muted); }
 [data-charting-view="new"] .badgeGroup[data-done="true"] { background: var(--color-success-surface); color: var(--color-success-fg); }
-[data-charting-view="new"] .badgeGroup[data-done="false"][data-testid="header-state-payment"] { background: var(--color-warning-surface); color: var(--color-warning-fg); }
+[data-charting-view="new"] .badgeGroup[data-done="false"][data-testid="header-state-payment"] { background: var(--color-warning-surface); color: var(--color-warning-fg); font-weight: 600; font-synthesis-weight: auto; }
 [data-charting-view="new"] .badge { display: inline; }
 [data-charting-view="new"] .badgeGroup small { font-size: inherit; }
 [data-charting-view="new"] .badgeGroup:not([data-done="false"][data-testid="header-state-appointment"]) small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -208,7 +210,7 @@
   border: 1px solid var(--color-line, #e5e5e5); border-radius: .75rem; padding: 1rem 1.25rem;
   background: var(--color-surface, #fff);
 }
-.paymentDue h2 { font-size: 1rem; font-weight: 600; }
+.paymentDue h2 { font-size: 1rem; font-weight: 600; font-synthesis-weight: auto; }
 .paymentDue p { font-size: .8125rem; color: var(--color-fg-muted, #737373); }
 .paymentDetails > summary { display: none; }
 [data-charting-view="new"] .paymentDetails > summary {
