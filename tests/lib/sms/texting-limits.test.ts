@@ -72,10 +72,11 @@ describe("one text against the limits", () => {
     expect(await text(US_STUDIO_ACCOUNT)).toEqual({ ok: false, error: "texting_limit_not_read", retryable: true, attempt: "refused" });
     expect(sent).not.toHaveBeenCalled();
   });
-  it("the account in use before is asked nothing, even when the limits cannot be read", async () => {
-    S.answers.reserve_studio_texts = new Error();
+  it.each([["cannot be read", new Error()], ["are all reached", row("all_month", ["all_month_stop", "studio_month_stop", "studio_day_stop"])]])("the account in use before sends, is asked nothing and alerts nobody when the limits %s", async (_name, answer) => {
+    S.answers.reserve_studio_texts = answer;
     expect(await text(LEGACY)).toMatchObject({ ok: true });
-    expect(S.calls).toEqual([]);
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect([S.calls, S.alerts]).toEqual([[], []]);
   });
 });
 
@@ -113,8 +114,9 @@ describe("the sender for a text now", () => {
     S.answers.texting_limit_state = new Error();
     expect(await limits.resolveSenderWithinLimits(admin, STUDIO)).toEqual({ ok: false, reason: "read_failed" });
   });
-  it("a studio on the account in use before is never asked about", async () => {
-    S.sender = { ok: true, source: "shared", account: LEGACY, messagingServiceSid: null, senderE164: "+16045550100" };
+  it.each(["shared", "studio"] as const)("a %s number on the account in use before is never asked about, with every limit reached", async (source) => {
+    S.sender = { ok: true, source, account: LEGACY, messagingServiceSid: null, senderE164: "+16045550100" };
+    S.answers.texting_limit_state = row("all_month", ["all_month_stop"]);
     expect(await limits.resolveSenderWithinLimits(admin, STUDIO)).toBe(S.sender);
     expect(S.calls).toEqual([]);
   });

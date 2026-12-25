@@ -1,4 +1,4 @@
-import { APPOINTMENT_SMS_PRIVACY_PATH, APPOINTMENT_SMS_TERMS_PATH, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
+import { APPOINTMENT_SMS_PRIVACY_PATH, SMS_TERMS_PATH, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
 
 export function AppointmentSmsConsent({
   text,
@@ -36,8 +36,8 @@ export function AppointmentSmsConsent({
               Privacy Policy
             </a>
             {" · "}
-            <a className="underline" href={APPOINTMENT_SMS_TERMS_PATH} target="_blank" rel="noopener noreferrer">
-              Terms
+            <a className="underline" href={SMS_TERMS_PATH} target="_blank" rel="noopener noreferrer">
+              Text messaging terms
             </a>
           </span>
         </span>

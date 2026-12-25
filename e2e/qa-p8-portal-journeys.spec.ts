@@ -108,7 +108,7 @@ test.describe("QA Phase 8 portal journeys", () => {
     const clientId = clients[0].id;
     await sql(`insert into public.client_intake_forms (studio_id, client_id, status, submitted_at) values ($1,$2,'submitted', now())`, [seed.studioId, clientId]);
     await page.reload();
-    await page.getByRole("checkbox", { name: /Text me appointment confirmations and reminders/ }).check();
+    await page.getByRole("checkbox", { name: /I agree to receive appointment confirmations/ }).check();
     await expect(page.getByRole("checkbox", { name: /help this studio measure ad performance/ })).not.toBeChecked();
     await page.getByRole("combobox", { name: /How did you hear about us/ }).selectOption("instagram");
     await page.getByLabel(/My health information is accurate/).check();

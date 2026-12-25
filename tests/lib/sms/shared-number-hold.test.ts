@@ -208,7 +208,7 @@ describe("which words a client sees", () => {
     expect(words).toEqual(held
       ? { consent: heldConsentText("Glow Studio"), waitlistLines: HELD_WAITLIST_SMS_NOTICE_LINES, held: true }
       : { consent: appointmentSmsConsentText("Glow Studio"), waitlistLines: WAITLIST_SMS_NOTICE_LINES, held: false });
-    expect((await shown(answers, env, FROM_THE_DAY)).consent.version).toBe("appointment_sms_consent_v3");
+    expect((await shown(answers, env, FROM_THE_DAY)).consent.version).toBe("appointment_sms_consent_v4");
   });
   it("the held words are production's words before this release", () => {
     expect(heldConsentText("Glow Studio")).toEqual({

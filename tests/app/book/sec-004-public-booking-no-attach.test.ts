@@ -380,7 +380,7 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
       },
     ]);
     expect(newClientConsentAt).toEqual(expect.any(String));
-    expect(String(consentLedgerCalls[0]!.p_wording_text)).toContain("Text me appointment confirmations and reminders");
+    expect(String(consentLedgerCalls[0]!.p_wording_text)).toContain("I agree to receive appointment confirmations, changes, reminders");
     expect(Object.keys(consentLedgerCalls[0]!).join(",")).not.toMatch(/verif/i);
     expect(smsCalls.length).toBe(1);
     expect(r.ok && r.smsConsentNotSaved).toBe(false);

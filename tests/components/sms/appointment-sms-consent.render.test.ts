@@ -21,6 +21,6 @@ describe("the rendered consent checkbox", () => {
     const out = html(false, true);
     expect(out.match(/<input[^>]*>/)?.[0] ?? "").toMatch(/\bdisabled\b/);
     expect(out).toContain("Example Studio");
-    expect(out).toContain("Consent isn&#x27;t a condition of booking");
+    expect(out).toContain("Consent is optional and is not required to book.");
   });
 });

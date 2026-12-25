@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  APPOINTMENT_SMS_CONSENT_DISCLOSURE,
   APPOINTMENT_SMS_CONSENT_VERSION,
   APPOINTMENT_SMS_CONSENT_VERSION_V1,
   APPOINTMENT_SMS_CONSENT_V1,
@@ -15,6 +14,7 @@ import {
   WAITLIST_SMS_AUDIENCE,
   APPOINTMENT_SMS_AUDIENCE,
   appointmentSmsConsentLabel,
+  appointmentSmsConsentWording,
   appointmentSmsConsentText,
   FREE_TEXT_STOP_EMAIL_REPLY,
   freeTextStopReply,
@@ -23,28 +23,28 @@ import {
   START_RESUMED_REPLY,
   START_STILL_BLOCKED_REPLY,
 } from "@/lib/sms/appointment-sms-copy";
+import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
 import { GSM7_SEGMENT_UNITS, gsm7Units } from "@/lib/sms/gsm7";
 import { isHelpKeyword, isStopKeyword } from "@/lib/sms/twilio";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
-const disclosure = APPOINTMENT_SMS_CONSENT_DISCLOSURE.join(" ");
 describe("the opt-in disclosure carries every required element", () => {
-  it("names the studio (server-resolved name) as the sender in the label, and not Hone", () => {
-    expect(appointmentSmsConsentLabel("Glow Studio")).toBe("Text me appointment confirmations and reminders from Glow Studio.");
-    expect(appointmentSmsConsentLabel("Glow Studio")).not.toContain("Hone");
+  it("is the owner's wording, with the server-resolved studio name as the sender and Hone only as the way", () => {
+    expect(appointmentSmsConsentWording("Glow Studio")).toBe(
+      "I agree to receive appointment confirmations, changes, reminders and requested waitlist notifications from Glow Studio through Hone.\n" +
+        "Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help.\n" +
+        "Consent is optional and is not required to book.\n" +
+        "Waitlist texts go only to people who also ask for them on the studio's waitlist.",
+    );
+    expect(appointmentSmsConsentLabel("  ")).toContain("from your studio through Hone.");
   });
-  it("names Hone only as the studio's booking software", () => {
-    expect(disclosure).toContain("Sent using Hone, the studio's booking software.");
-    expect(disclosure).not.toMatch(/from Hone|by Hone on behalf/);
+  it("promises no marketing and names no treatment", () => {
+    expect(appointmentSmsConsentWording("Glow Studio")).not.toMatch(/offer|promo|marketing|news|treatment|electrolysis|laser/i);
   });
-  it("states purpose, frequency, rates, HELP, STOP and that consent is not a condition", () => {
-    expect(disclosure).toContain("confirmations and reminders only");
-    expect(disclosure).toContain("usually up to 3 messages per booking (a confirmation and two reminders); a rescheduled booking starts again");
-    expect(disclosure).toContain("Msg & data rates may apply");
-    expect(disclosure).toContain("Reply HELP for help, STOP to opt out");
-    expect(disclosure).toContain("Consent isn't a condition of booking");
+  it("this tick stores the two appointment purposes and never one for the waitlist", () => {
+    expect(SMS_CONSENT_PURPOSES).toEqual(["appointment_confirmations", "appointment_reminders"]);
   });
-  it("has a new version (v3) and keeps the earlier versions named", () => {
-    expect(APPOINTMENT_SMS_CONSENT_VERSION).toBe("appointment_sms_consent_v3");
+  it("has a new version (v4) and keeps the earlier versions named", () => {
+    expect(APPOINTMENT_SMS_CONSENT_VERSION).toBe("appointment_sms_consent_v4");
     expect(APPOINTMENT_SMS_CONSENT_VERSION_V2).toBe("appointment_sms_consent_v2");
     expect(APPOINTMENT_SMS_CONSENT_VERSION_V1).toBe("appointment_sms_consent_v1");
     expect(APPOINTMENT_SMS_CONSENT_V1.label).toBe("Text me appointment confirmations and reminders.");

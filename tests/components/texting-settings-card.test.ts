@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const calls = vi.hoisted(() => ({ studio: vi.fn(), waitlist: vi.fn() }));
 vi.mock("@/app/(app)/settings/studio/sms-settings-actions", () => ({ setStudioSmsSettingsAction: calls.studio }));
 vi.mock("@/app/(app)/settings/waitlist/texts-actions", () => ({ setWaitlistTextsAction: calls.waitlist }));
-import { TextingSettingsCard, type CardStatus, type TextSwitches } from "@/app/(app)/settings/integrations/text-messaging/TextingSettingsCard";
+import { TextingSettingsCard, type CardStatus, type EmailSwitches, type TextSwitches } from "@/app/(app)/settings/integrations/text-messaging/TextingSettingsCard";
 
 const NUMBER = { kind: "shared", phone: "+14165550100" } as const;
 const OFF: TextSwitches = { send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false, send_waitlist_invitation_sms: false };
@@ -25,7 +25,9 @@ afterEach(async () => {
   host.remove();
   vi.unstubAllGlobals();
 });
-const show = (status: CardStatus, initial: TextSwitches) => act(async () => root.render(createElement(TextingSettingsCard, { status, number: NUMBER, initial })));
+const EMAILS: EmailSwitches = { send_confirmation_emails: true, send_24h_reminders: true, send_2h_reminders: true };
+const show = (status: CardStatus, initial: TextSwitches, emails = EMAILS) => act(async () => root.render(createElement(TextingSettingsCard, { status, number: NUMBER, initial, emails })));
+const note = () => host.querySelector('[data-testid="texting-limit-note"]')?.textContent ?? null;
 const toggle = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const states = () => [...host.querySelectorAll("button")].map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-pressed")]);
 const heading = () => host.querySelector("h3")!.textContent;
@@ -42,8 +44,8 @@ describe("the texting settings card", () => {
     ["test_site", SOME, "Texting enabled", true],
     ["on", OFF, "All texts are off", false],
     ["not_live", SOME, "Texting isn't live yet", false],
-    ["limit_day", SOME, "Today's limit of texts is reached. Emails still go out, and texts start again by tomorrow.", false],
-    ["limit_month", SOME, "This month's limit of texts is reached. Emails still go out. Contact Hone support to raise it.", false],
+    ["limit_day", SOME, "Today's limit of texts is reached", false],
+    ["limit_month", SOME, "This month's limit of texts is reached", false],
     ["paused", SOME, "Texting is paused. Contact Hone support.", false],
     ["suspended", SOME, "Your number can't send texts right now. Hone is looking into it.", false],
     ["unreadable", SOME, "Texting couldn't be checked. Reload to try again.", false],
@@ -52,6 +54,22 @@ describe("the texting settings card", () => {
     expect(heading()).toBe(text);
     expect(host.querySelector("[data-step-check]") !== null).toBe(check);
     expect(host.textContent!.includes("Test site")).toBe(status === "test_site");
+  });
+  it("at a limit, a studio that also emails reads that its emails go on", async () => {
+    await show("limit_day", SOME, { ...EMAILS, send_24h_reminders: false });
+    expect(note()).toBe("Hone has been told. Emails still go out. Texts start again by tomorrow.");
+    await show("limit_month", SOME);
+    expect(note()).toBe("Hone has been told. Emails still go out. Contact Hone support to raise the limit.");
+  });
+  it("at a limit, a studio that only texts reads what is not sent and what to do", async () => {
+    await show("limit_day", SOME, { ...EMAILS, send_confirmation_emails: false, send_2h_reminders: false });
+    expect(note()).toBe("Hone has been told. You send these only as texts, so they are not sent now: booking confirmations, 2-hour reminders. Turn on email for them too, and they go out by email. Texts start again by tomorrow.");
+  });
+  it("without a limit there is no such note", async () => {
+    for (const status of ["on", "not_live", "paused"] as const) {
+      await show(status, SOME, { ...EMAILS, send_confirmation_emails: false });
+      expect(note()).toBeNull();
+    }
   });
   it("saves at once, and sends only the switch that was pressed", async () => {
     await show("on", SOME);

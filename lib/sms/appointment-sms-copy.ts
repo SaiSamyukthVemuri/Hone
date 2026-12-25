@@ -8,7 +8,7 @@ import {
   SMS_START_KEYWORDS,
 } from "./keywords";
 
-export const APPOINTMENT_SMS_CONSENT_VERSION = "appointment_sms_consent_v3";
+export const APPOINTMENT_SMS_CONSENT_VERSION = "appointment_sms_consent_v4";
 export const APPOINTMENT_SMS_CONSENT_VERSION_V2 = "appointment_sms_consent_v2";
 
 export const APPOINTMENT_SMS_CONSENT_VERSION_FIELD = "sms_consent_version";
@@ -46,17 +46,16 @@ export const WAITLIST_SMS_NOTICE_LINES: ReadonlyArray<string> = [
 
 export function appointmentSmsConsentLabel(studioName: string): string {
   const studio = studioName.trim() || "your studio";
-  return `Text me appointment confirmations and reminders from ${studio}.`;
+  return `I agree to receive appointment confirmations, changes, reminders and requested waitlist notifications from ${studio} through Hone.`;
 }
 
 export const APPOINTMENT_SMS_FREQUENCY =
   "usually up to 3 messages per booking (a confirmation and two reminders); a rescheduled booking starts again";
 
 export const APPOINTMENT_SMS_CONSENT_DISCLOSURE: ReadonlyArray<string> = [
-  `Appointment confirmations and reminders only. Messages: ${APPOINTMENT_SMS_FREQUENCY}.`,
-  "Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
-  "Consent isn't a condition of booking. Email will still be used for appointment messages.",
-  "Sent using Hone, the studio's booking software.",
+  "Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help.",
+  "Consent is optional and is not required to book.",
+  "Waitlist texts go only to people who also ask for them on the studio's waitlist.",
 ];
 
 export type SmsConsentText = { version: string; label: string; lines: ReadonlyArray<string> };

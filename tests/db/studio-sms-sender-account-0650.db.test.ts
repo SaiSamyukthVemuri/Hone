@@ -7,6 +7,7 @@ import { makeNumberAllocator } from "./helpers/sms-numbers";
 
 const UP = readFileSync("supabase/migrations/0650_studio_sms_sender_account.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0650_studio_sms_sender_account.down.sql", "utf8");
+const LIMITS_DOWN = readFileSync("supabase/rollbacks/0660_studio_texting_limits.down.sql", "utf8");
 const inner = (sql: string) => sql.replace(/^begin;$/m, "").replace(/^commit;$/m, "");
 const numberFor = makeNumberAllocator();
 const newSid = () => `AC${randomBytes(16).toString("hex")}`;
@@ -262,6 +263,9 @@ describe("0650: applied while the older application is live, and taken back", ()
     await q("alter table public.studio_sms_senders disable trigger studio_sms_senders_account_guard");
     await q("update public.studio_sms_senders set account_owner = null, account_sid = null, account_country = null");
     await q("alter table public.studio_sms_senders enable trigger studio_sms_senders_account_guard");
+    await q("delete from public.studio_texting_days");
+    await q("delete from public.studio_texting_costs");
+    await q(inner(LIMITS_DOWN));
     await q("delete from public.studio_twilio_accounts");
     await q(inner(DOWN));
   };

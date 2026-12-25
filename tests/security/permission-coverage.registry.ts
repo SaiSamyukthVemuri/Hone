@@ -1631,7 +1631,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   reserve_studio_texts: "--sD",
   texting_cost_reads_due: "--sD",
   save_studio_texting_costs: "--sD",
-  texting_cost_overview: "--sD",
   start_studio_sms_test_verification: "--sD",
   pending_studio_sms_test_verification: "--sD",
   approve_studio_sms_test_verification: "--sD",

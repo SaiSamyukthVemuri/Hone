@@ -316,7 +316,9 @@ studio is deleted. If it is too late, close it in the Twilio Console and give th
 
 ## 12. A limit of texts or cost is reached
 
-For studios with a subaccount of their own only. The studio on the older account and the shared number have no limit here.
+For studios with a subaccount of their own only. No limit, count, stop or alert here ever touches the older account or the shared number: the
+send path asks nothing for them, and the count tables can only hold a studio's own subaccount (`tests/lib/sms/texting-limits.test.ts`,
+`tests/db/studio-texting-limits-0660.db.test.ts`).
 
 | Limit (US dollars, GMT) | Alert | Texts stop |
 |---|---|---|

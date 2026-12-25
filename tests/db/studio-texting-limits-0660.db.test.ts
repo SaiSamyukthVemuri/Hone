@@ -131,6 +131,19 @@ describe("0660: counting and stopping", () => {
       expect(await counted(q, A.sid)).toBe(0);
     });
   });
+  it("a studio without a subaccount of its own, such as one on the older account, is in no count, cost, reading or total", async () => {
+    const older = await seedStudio("texting-limits-older");
+    await inRolledBackTx(async (q) => {
+      await setLimits(q, "studio_month_alert_usd = 0.01, studio_month_stop_usd = 0.02, all_month_alert_usd = 0.01, all_month_stop_usd = 0.02, studio_day_parts = 1");
+      const rows = async (sql: string) => (await q(sql, [older.studioId])).rows;
+      expect(await rows("select 1 from public.studio_twilio_accounts where studio_id = $1")).toEqual([]);
+      expect(await rows("select 1 from public.texting_cost_overview() where studio_id = $1")).toEqual([]);
+    });
+    for (const table of ["studio_texting_days", "studio_texting_costs"]) {
+      const { rows } = await adminQuery("select confrelid::regclass::text as t from pg_constraint where conrelid = $1::regclass and contype = 'f'", [`public.${table}`]);
+      expect(rows).toEqual([{ t: "studio_twilio_accounts" }]);
+    }
+  });
   it("a text without parts is refused", async () => {
     await expect(adminQuery("select * from public.reserve_studio_texts($1, 0)", [A.sid])).rejects.toMatchObject({ code: "22023" });
   });

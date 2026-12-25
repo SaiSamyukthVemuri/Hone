@@ -134,7 +134,7 @@ export default async function TextMessagingSetupPage() {
       case "ready":
         return (
           <>
-            <TextingSettingsCard key={studio.id} status={view.texting} number={view.number} initial={switches} ownNumber={view.ownNumber} />
+            <TextingSettingsCard key={studio.id} status={view.texting} number={view.number} initial={switches} emails={studio} ownNumber={view.ownNumber} />
             {view.unfinished ? (
               <SetupFlow options={[pathForNumber(view.unfinished.phoneNumber)]} step={2} country={country} prefill={prefill} resume={view.unfinished} />
             ) : null}
@@ -146,7 +146,7 @@ export default async function TextMessagingSetupPage() {
           return <Card data-testid="setup-stopped" className="text-sm"><p role="status">{SETUP_NOTICE[view.reason]}</p></Card>;
         }
         return (
-          <TextingSettingsCard key={studio.id} status={view.reason} number={view.phone ? { kind: "own", phone: view.phone } : null} initial={switches} />
+          <TextingSettingsCard key={studio.id} status={view.reason} number={view.phone ? { kind: "own", phone: view.phone } : null} initial={switches} emails={studio} />
         );
     }
   }
