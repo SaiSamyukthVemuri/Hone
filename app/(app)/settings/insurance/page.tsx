@@ -44,7 +44,8 @@ export default async function InsuranceSettingsPage() {
         <div className="flex flex-col gap-3" data-testid="insurance-payers">
           <h3 className="text-lg font-medium text-fg">Insurers</h3>
           {payers.filter((p) => !p.archived_at).map((p) => <More key={`${p.id}${p.revision}`} label={p.name}><PayerForm payer={p} /></More>)}
-          <More label="Add an insurer" open={payers.length === 0}><PayerForm /></More>
+          <More label="Add an insurer" open={payers.every((p) => p.archived_at)}><PayerForm /></More>
+          {payers.some((p) => p.archived_at) && <More label="Insurers you stopped using">{payers.filter((p) => p.archived_at).map((p) => <More key={`${p.id}${p.revision}`} label={p.name}><PayerForm payer={p} /></More>)}</More>}
         </div>
       )}
       {on && (

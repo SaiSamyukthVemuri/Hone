@@ -40,10 +40,9 @@ export async function recordChecksAction(input: CheckInput): Promise<Outcome<{ s
       || input.cases.length === 0 || input.cases.length > 100 || !input.cases.every(isUuid)) return INVALID;
   if (input.result === "verified" && !input.details.source) return { ok: false, error: "Say where the answer came from, like the insurer's phone line or website." };
   let saved = 0;
-  for (const [i, id] of [...new Set(input.cases)].entries()) {
-    // Constraint: one request id per case, made from the form's own id, so a retry never records a check twice.
-    const request = `${input.request.slice(0, 24)}${(Number.parseInt(input.request.slice(24), 16) ^ i).toString(16).padStart(12, "0")}`;
-    const r = await command((db) => db.rpc("insurance_record_check", { p_studio_id: studio.id, p_case_id: id, p_request_id: request, p_data: { result: input.result, treatment: input.treatment, checked_at: at.toISOString(), next_check_on: input.nextOn, details: input.details } }));
+  // Constraint: the database joins this id with the case and the answers, so a retry records nothing twice.
+  for (const id of new Set(input.cases)) {
+    const r = await command((db) => db.rpc("insurance_record_check", { p_studio_id: studio.id, p_case_id: id, p_request_id: input.request, p_data: { result: input.result, treatment: input.treatment, checked_at: at.toISOString(), next_check_on: input.nextOn, details: input.details } }));
     if (!r.ok) return { ok: false, error: saved > 0 ? `${saved} saved. ${r.error}` : r.error };
     saved += 1;
   }
@@ -62,7 +61,7 @@ export async function setVisitInsuranceAction(input: { visit: string; revision: 
 }
 
 export type DocumentInput = { id: string; client: string; caseId: string; approvalId: string; kind: string; fileName: string; type: string; size: number; expiresOn: string };
-export async function startDocumentAction(input: DocumentInput): Promise<Outcome<{ url: string }>> {
+export async function startDocumentAction(input: DocumentInput): Promise<Outcome<{ url: string | null }>> {
   const studio = await insuranceStudio(await getCurrentPractitionerWithStudio(), "any");
   if ("error" in studio) return { ok: false, error: studio.error };
   const problem = fileProblem(input);
@@ -75,6 +74,8 @@ export async function startDocumentAction(input: DocumentInput): Promise<Outcome
   if (!r.ok) return r;
   const supabase = await createClient();
   const { data, error } = await supabase.storage.from(INSURANCE_BUCKET).createSignedUploadUrl(String(r.row.path));
+  // Constraint: a file that already arrived is not sent again; only the last step runs again.
+  if (error && /exist|duplicate/i.test(error.message)) return { ok: true, url: null };
   return error || !data ? { ok: false, error: "The upload couldn't start. Please try again." } : { ok: true, url: data.signedUrl };
 }
 export async function finishDocumentAction(id: string): Promise<Outcome> {

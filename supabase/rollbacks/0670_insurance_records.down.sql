@@ -22,7 +22,7 @@ begin
   execute format('alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in (%s))', (select string_agg(quote_literal(k), ', ') from unnest(v_keys) k));
 end;
 $$;
-drop function public.insurance_visit_facts(uuid, date, date, uuid, uuid), public.insurance_approval_use(uuid, uuid, timestamptz), public.insurance_keep_visits(uuid, uuid, uuid);
+drop function public.insurance_visit_facts(uuid, date, date, uuid, uuid), public.insurance_approval_use(uuid, uuid, timestamptz, uuid), public.insurance_keep_visits(uuid, uuid, uuid);
 drop function public.insurance_visit_row(uuid);
 drop table public.insurance_history, public.insurance_visits, public.insurance_documents, public.insurance_checks, public.insurance_authorizations, public.insurance_cases, public.insurance_payers, public.insurance_practitioners, public.insurance_settings cascade;
 do $$

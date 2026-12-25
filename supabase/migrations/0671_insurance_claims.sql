@@ -160,7 +160,8 @@ create table public.insurance_payments (
 create unique index insurance_payments_once on public.insurance_payments (studio_id, root_id, payer_id, lower(btrim(reference))) where reversed_at is null;
 create index insurance_payments_visit_idx on public.insurance_payments (studio_id, appointment_id);
 
-create trigger insurance_claims_history before insert or update on public.insurance_claims for each row execute function public.insurance_keep_history();
+create trigger insurance_claims_version before update on public.insurance_claims for each row execute function public.insurance_next_version();
+create trigger insurance_claims_history after insert or update on public.insurance_claims for each row execute function public.insurance_keep_history();
 create trigger insurance_claim_events_fixed before update on public.insurance_claim_events for each row execute function public.insurance_never_changes();
 create function public.insurance_money_guard() returns trigger
 language plpgsql set search_path = pg_catalog, pg_temp
@@ -192,7 +193,7 @@ revoke all on sequence public.insurance_claim_events_id_seq from public, anon, a
 -- A visit on a claim keeps its insurance; correct or close the claim to change it.
 create or replace function public.insurance_visit_locked(p_appointment_id uuid) returns boolean
 language sql stable security definer set search_path = pg_catalog, pg_temp
-as $$ select exists (select 1 from public.insurance_claims c where c.appointment_id = p_appointment_id and c.status not in ('draft', 'corrected', 'closed')) $$;
+as $$ select exists (select 1 from public.insurance_claims c where c.appointment_id = p_appointment_id and c.status not in ('corrected', 'closed')) $$;
 
 -- Whether insurance is meant to answer for this visit: what was chosen for it, or else the client's current primary insurance.
 create function public.insurance_covers(p_studio_id uuid, p_appointment_id uuid) returns boolean
@@ -409,6 +410,12 @@ begin
     select * into r from public.ensure_visit_balance_bill(p_studio_id, p_appointment_id, 1, p_livemode);
     if r.result = 'balance_changed' then select * into r from public.ensure_visit_balance_bill(p_studio_id, p_appointment_id, r.total_cents, p_livemode); end if;
   end if;
+  -- A card payment taken outside a bill settles the visit only when it covers the whole price.
+  if r.result = 'card_payment_exists' and public.appointment_quoted_amount_cents(p_studio_id, p_appointment_id) <= (
+       select coalesce(sum(coalesce(a.subtotal_cents, a.amount_cents) - case when a.refund_status = 'succeeded' then coalesce(a.refund_amount_cents, a.amount_cents) else 0 end), 0)
+         from public.payment_charge_attempts a left join public.sessions se on se.id = a.session_id and se.studio_id = a.studio_id
+        where a.studio_id = p_studio_id and coalesce(a.appointment_id, se.appointment_id) = p_appointment_id and a.charge_reason = 'session_payment' and a.status = 'succeeded'
+          and a.stripe_livemode is not distinct from p_livemode) then return 'client_paid_in_full'; end if;
   return case when r.result in ('created', 'exists') then null else r.result end;
 end;
 $$;

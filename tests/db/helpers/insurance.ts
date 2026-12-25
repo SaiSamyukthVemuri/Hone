@@ -52,7 +52,7 @@ async function ok(r: Promise<{ result: string }>) { const { result } = await r; 
 
 export async function insure(s: Studio, x: object = {}): Promise<string> {
   const id = randomUUID();
-  await ok(save(s, s.ownerUser, "case", id, null, { client_id: s.client, payer_id: s.payer, details: { member_id: "M1" }, diagnoses: [{ code: "EX00", text: "Recorded elsewhere", by: "Dr Example" }], ...x }));
+  await ok(save(s, s.ownerUser, "case", id, null, { client_id: s.client, payer_id: s.payer, starts_on: "2020-01-01", details: { member_id: "M1" }, diagnoses: [{ code: "EX00", text: "Recorded elsewhere", by: "Dr Example" }], ...x }));
   return id;
 }
 let hour = 0;
