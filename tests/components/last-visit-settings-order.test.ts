@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
 import { createElement as h, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AppointmentPrepMemoryCard } from "@/components/appointment-prep-memory-card";
 import { BeforeTodayCard } from "@/components/before-today-card";
 import { LastTreatmentMemoryCard } from "@/components/last-treatment-memory-card";
+import { AreaSummaries } from "@/components/last-session-summary";
+import { LastVisitCard } from "@/components/last-visit-card";
+import { buildLastSessionSummary, type ClinicalSummaryBlock } from "@/lib/sessions/clinical-summary";
 
 const FREQUENCY = "27.12 MHz";
 const MODE = "Thermolysis";
@@ -36,6 +40,28 @@ describe("last visit settings read MHz, mode, modality, then probe (HON-8, Chloe
     const area = { key: "a", areaLabel: "Chin", areaParts: ["Chin"], passCount: 1, setup, outcome, setupRecorded: true, settingsChangedDuringSession: false, changedPasses: [] };
     const memory = { ...base, areas: [area], notes, supersededByEmptySession: false };
     expect(order(h(AppointmentPrepMemoryCard, { clientId: "c1", memory: memory as never, embedded: dashboard, showFullChartLink: !dashboard }), wanted)).toEqual(wanted);
+  });
+
+  it("on the client page's last visit card, and on the settings line of the visit list and the start page", () => {
+    const block = {
+      sort_order: 1, block_name: null, primary_area: "Chin", side: null, custom_area_detail: null, mode: "thermo", apilus_modality: "Picoflash",
+      machine_frequency: FREQUENCY, energy_level: 14, minutes_performed: 15, probe_label: PROBE, tolerance_rating: null, reaction_type: null,
+      reaction_notes: null, caution_for_next_session: false, caution_note: null,
+    } satisfies ClinicalSummaryBlock & { machine_frequency: string };
+    const summary = buildLastSessionSummary({ blocks: [block], nextSessionNote: null });
+    const card = h(LastVisitCard, {
+      clientId: "c1", sessionId: "s0", startedAt: base.startedAt, modality: "electrolysis", performerName: null, aftercareExplainedAt: null,
+      totalMinutes: 15, isLatestSession: true, summary, unavailable: false, timeZone: "America/Toronto",
+    });
+    expect(order(card, wanted)).toEqual(wanted);
+    expect(order(h(AreaSummaries, { summary }), wanted)).toEqual(wanted);
+  });
+
+  it("the client page reads the MHz of its visits", () => {
+    const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
+    const read = page.split("\n").filter((l) => l.includes('"id, session_id, sort_order'));
+    expect(read).toHaveLength(1);
+    expect(read[0]).toContain("machine_frequency");
   });
 
   it("on the before today card, with the lot after the probe", () => {

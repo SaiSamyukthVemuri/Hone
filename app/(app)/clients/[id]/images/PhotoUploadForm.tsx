@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { OnlyOnceStarted } from "@/components/forms/only-once-started";
+import { useStudioZone } from "@/components/studio-clock";
 import { Button, buttonClasses } from "@/components/ui/button";
+import { formatStudioDate } from "@/lib/clients/last-visit";
 import { validateTreatmentImageUpload } from "@/lib/images/treatment-images";
 import { runUploadBatch, selectUploads, type SelectedUpload, type UploadFileResult } from "@/lib/images/upload-batch";
 import { canLabelPhotoAttachment } from "./photo-context";
@@ -26,9 +28,9 @@ const CAPTURE_STAGE_SUMMARY = {
   after: "Labelled: After treatment.",
 } as const;
 
-export function photoSessionDateLabel(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "session" : d.toLocaleDateString();
+export function usePhotoSessionDateLabel(): (iso: string) => string {
+  const zone = useStudioZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return (iso) => formatStudioDate(iso, zone) || "session";
 }
 
 function SelectedPhotoPreview({ file }: { file: File }) {
@@ -52,6 +54,7 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
   onBusyChange?: (busy: boolean) => void;
 }) {
   const router = useRouter();
+  const photoSessionDateLabel = usePhotoSessionDateLabel();
   const [error, setError] = useState<string | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<SelectedUpload[]>([]);
   const [uploading, setUploading] = useState(false);

@@ -109,6 +109,7 @@ export function LastVisitCard({
 function AreaTreatmentFields({ area, modality }: { area: AreaSummary; modality: string | null }) {
   const machine = area.machineSetup ? area.settingsLine : null;
   const fields: Array<[string, string | null]> = [
+    ["Frequency", area.frequency],
     ...(machine
       ? []
       : ([

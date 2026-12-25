@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { FormattedDateTime } from "@/components/formatted-date-time";
+import { ClinicalDate } from "@/components/clinical-date";
 import type { ClinicalNoteWithAuthor } from "@/lib/types/database";
 import { authorLabel } from "@/lib/attribution";
 
@@ -28,7 +28,7 @@ function NoteBlock({
         {note.body}
       </p>
       <p className="text-xs text-neutral-500">
-        <FormattedDateTime iso={note.occurred_at} />
+        <ClinicalDate iso={note.occurred_at} />
         {` · ${authorLabel(note.author_name)}`}
         {total > 1 ? ` · latest of ${total}` : ""}
       </p>

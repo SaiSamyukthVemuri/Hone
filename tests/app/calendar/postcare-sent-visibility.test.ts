@@ -16,7 +16,7 @@ describe("appointment detail postcare status", () => {
   it("shows a clear 'Postcare sent' status when a send timestamp exists", () => {
     expect(BUTTON).toMatch(/Postcare sent/);
     expect(BUTTON).toMatch(/alreadySentAt \?/);
-    expect(BUTTON).toMatch(/new Date\(alreadySentAt\)\.toLocaleString/);
+    expect(BUTTON).toMatch(/<FormattedDateTime iso=\{alreadySentAt\}/);
   });
   it("shows an explicit unsent state when there is no send timestamp", () => {
     expect(BUTTON).toMatch(/Not sent yet/);

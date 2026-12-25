@@ -12,22 +12,8 @@ type Props = {
   clientHasEmail: boolean;
   linkMaybeExpired: boolean;
   status: IntakeLinkStatus;
-  timeZone?: string;
+  timeZone: string;
 };
-
-function fmtDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-function fmtDateTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
 
 export function IntakeResendCard({
   clientId,
@@ -37,8 +23,8 @@ export function IntakeResendCard({
   status,
   timeZone,
 }: Props) {
-  const sentAt = (iso: string) => (timeZone ? formatStudioDateTime(iso, timeZone) : fmtDateTime(iso));
-  const expiresOn = (iso: string) => (timeZone ? formatStudioDate(iso, timeZone) : fmtDate(iso));
+  const sentAt = (iso: string) => formatStudioDateTime(iso, timeZone);
+  const expiresOn = (iso: string) => formatStudioDate(iso, timeZone);
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [sent, setSent] = useState(false);

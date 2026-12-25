@@ -295,6 +295,7 @@ export default async function ClientIntakePage({
             INTAKE_LINK_TTL_DAYS * 24 * 60 * 60 * 1000
           }
           status={computeIntakeLinkStatus(intake, Date.now())}
+          timeZone={studio.timezone}
         />
       )}
 

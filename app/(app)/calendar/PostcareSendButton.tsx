@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { FormattedDateTime } from "@/components/formatted-date-time";
 import { useDialogKeyboard } from "@/components/use-dialog-keyboard";
 import { sendPostcareEmailAction } from "./actions";
 import {
@@ -108,10 +109,7 @@ export function PostcareSendButton({
                 <span aria-hidden>✓</span> Postcare sent
               </span>
               <span className="text-neutral-500">
-                {new Date(alreadySentAt).toLocaleString(undefined, {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                })}
+                <FormattedDateTime iso={alreadySentAt} />
                 {sendAttempts > 1 ? ` · ${sendAttempts} attempts` : null}
               </span>
             </p>

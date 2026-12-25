@@ -25,6 +25,7 @@ export type ClinicalSummaryBlock = Pick<
   | "caution_note"
 > & {
   id?: string;
+  machine_frequency?: string | null;
   structured_areas?: ReadonlyArray<SessionBlockArea> | null;
   observation_chips_list?: ReadonlyArray<unknown>;
 };
@@ -35,6 +36,7 @@ export type AreaSummary = {
   probeLine: string | null;
   toleranceLine: string | null;
   reactionLine: string | null;
+  frequency: string | null;
   mode: string | null;
   technique: string | null;
   intensity: string | null;
@@ -58,6 +60,10 @@ function trimmedOrNull(value: string | null | undefined): string | null {
   return t && t.length > 0 ? t : null;
 }
 
+export function machineFrequencyText(block: { machine_frequency?: string | null }): string | null {
+  return trimmedOrNull(block.machine_frequency);
+}
+
 function areaName(block: ClinicalSummaryBlock, index: number): string {
   const label = blockAreasLabel(block.structured_areas, {
     primary_area: block.primary_area,
@@ -71,6 +77,8 @@ function areaName(block: ClinicalSummaryBlock, index: number): string {
 
 function settingsLine(block: ClinicalSummaryBlock): string | null {
   const parts: string[] = [];
+  const frequency = machineFrequencyText(block);
+  if (frequency) parts.push(frequency);
   if (block.mode && MODE_LABELS[block.mode]) parts.push(MODE_LABELS[block.mode]);
   if (block.apilus_modality) parts.push(apilusModalityLabel(block.apilus_modality));
   if (block.energy_level !== null && block.energy_level !== undefined) {
@@ -119,6 +127,7 @@ export function buildLastSessionSummary(input: {
         ? `${b.tolerance_rating}/5 - ${toleranceLabel(b.tolerance_rating)}`
         : null,
     reactionLine: reactionLine(b),
+    frequency: machineFrequencyText(b),
     mode: b.mode && MODE_LABELS[b.mode] ? MODE_LABELS[b.mode] : null,
     technique: b.apilus_modality ? apilusModalityLabel(b.apilus_modality) : null,
     intensity: b.energy_level !== null && b.energy_level !== undefined ? `EL ${b.energy_level}` : null,

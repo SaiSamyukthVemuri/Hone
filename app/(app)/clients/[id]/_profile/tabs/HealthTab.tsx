@@ -3,6 +3,7 @@ import { PendingLink } from "@/components/pending-link";
 import { ProfileKeyValue, ProfilePanel, PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import { buttonClasses } from "@/components/ui/button";
 import { formatStudioDate } from "@/lib/clients/last-visit";
+import { formatClinicalDate } from "@/lib/clinical-notes/clinical-date";
 import type { PractitionerSignatureSummary } from "@/lib/consent/queries";
 import { INTAKE_LINK_TTL_DAYS } from "@/lib/intake/queries";
 import { computeIntakeLinkStatus } from "@/lib/intake/link-status";
@@ -171,7 +172,7 @@ export function HealthTab({
               <dl className="grid gap-[11px]">
                 <ProfileKeyValue label="Fitzpatrick · confirmed">{fitzpatrickConfirmed}</ProfileKeyValue>
                 <ProfileKeyValue label="Self-reported intake">{fitzpatrickSelfReported}</ProfileKeyValue>
-                <ProfileKeyValue label="Latest analysis">{skin ? date(skin.occurred_at) : "Not recorded"}</ProfileKeyValue>
+                <ProfileKeyValue label="Latest analysis">{skin ? formatClinicalDate(skin.occurred_at) : "Not recorded"}</ProfileKeyValue>
               </dl>
               {skin && <p className="mt-2.5 line-clamp-3 whitespace-pre-wrap text-xs text-fg [overflow-wrap:anywhere]">{skin.body}</p>}
               <PendingLink
@@ -196,7 +197,7 @@ export function HealthTab({
               {consultation ? (
                 <>
                   <p className="line-clamp-4 whitespace-pre-wrap text-xs text-fg [overflow-wrap:anywhere]">{consultation.body}</p>
-                  <p className="mt-[7px] text-[11px] text-fg-muted">{date(consultation.occurred_at)}</p>
+                  <p className="mt-[7px] text-[11px] text-fg-muted">{formatClinicalDate(consultation.occurred_at)}</p>
                 </>
               ) : (
                 <p className="text-xs text-fg-muted">No consultation on file.</p>
