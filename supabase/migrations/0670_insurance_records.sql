@@ -72,9 +72,9 @@ create table public.insurance_settings (
   enabled             boolean not null default false,
   -- Who else may see and add client insurance: nobody, or every active practitioner.
   practitioner_access boolean not null default false,
-  -- Who bills: legal_name, address, phone, contact, email, npi, tax_id, taxonomy, place_of_service.
+  -- Who bills: business_name, address, phone, contact, email, npi, tax_id, taxonomy, place_of_service.
   practice            jsonb not null default '{}'::jsonb constraint insurance_settings_practice_check check (public.insurance_texts_valid(practice,
-                        array['legal_name', 'address', 'phone', 'contact', 'email', 'npi', 'tax_id', 'taxonomy', 'place_of_service'])),
+                        array['business_name', 'address', 'phone', 'contact', 'email', 'npi', 'tax_id', 'taxonomy', 'place_of_service'])),
   -- The studio's own procedure codes, each for a service or for everything.
   codes               jsonb not null default '[]'::jsonb constraint insurance_settings_codes_check check (public.insurance_codes_valid(codes, false)),
   track_approvals     boolean not null default true,

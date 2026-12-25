@@ -217,8 +217,7 @@ export default async function ClientCheatSheetPage({
   const viewerCanSeeBilling = canViewClientBilling(practitioner.role);
   const directoryReturnTo = sanitizeDirectoryReturnTo(sp.returnTo);
   const autoOpenBooking = sp.book === "1";
-  const insurance = await insuranceAccess(studio.id);
-  const resolved = resolveProfileTab(sp.tab, { isOwner: viewerCanSeeBilling, insurance: insurance.enabled });
+  const resolved = resolveProfileTab(sp.tab, { isOwner: viewerCanSeeBilling, insurance: true });
   if (resolved.denied || isLegacyProfileTab(sp.tab)) {
     const q = new URLSearchParams();
     if (!resolved.denied && resolved.tab !== "overview") q.set("tab", resolved.tab);
@@ -299,6 +298,7 @@ export default async function ClientCheatSheetPage({
     portalChanges,
     textConsent,
     deliveryNotice,
+    insurance,
   ] = await Promise.all([
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
@@ -375,7 +375,9 @@ export default async function ClientCheatSheetPage({
     isOverview ? renderClientPortalChanges({ studioId: studio.id, clientId: client.id, timeZone: studio.timezone }) : null,
     activeTab === "messages" ? loadClientTextConsentState(studio, client) : Promise.resolve({ state: null }),
     deliveryNoticeRead,
+    insuranceAccess(studio.id),
   ]);
+  if (activeTab === "insurance" && !insurance.enabled) redirect(`/clients/${id}`);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
   const draftsUnavailable = noteDraftLoad.status === "unavailable";
