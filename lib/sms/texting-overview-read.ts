@@ -4,7 +4,7 @@ import { readSimulatedRegistration } from "./kappa-carrier-review";
 import { isSyntheticSender, onSyntheticKappa } from "./kappa-simulation";
 import { readOwnSenderReading } from "./sender-approval-read";
 import { isTollFreeNumber, readOwnStudioSmsSender, type SenderApproval } from "./sender-status";
-import { readSharedNumberSetup, type SharedNumberState } from "./shared-number-setup";
+import { readSharedTexting, type SharedTextingState } from "./shared-texting";
 import { studioMaySendSms } from "./studio-allowlist";
 import { readStudioSmsCountry } from "./studio-country";
 import { readStudioSmsPauseState } from "./studio-pause";
@@ -33,10 +33,15 @@ async function simulatedLocalApproval(admin: SupabaseClient, studioId: string, p
 }
 
 // Constraint: the text sender's rule: Canada only; Hone's list approves on its own except on Kappa.
-async function sharedNumberState(admin: SupabaseClient, studioId: string, country: TextingFacts["country"]): Promise<SharedNumberState> {
-  if (country === "read_failed") return { kind: "unreadable" };
-  if (country !== "CA") return { kind: "not_requested" };
-  return studioMaySendSms(studioId) && !onSyntheticKappa() ? { kind: "approved" } : readSharedNumberSetup(admin, studioId);
+async function sharedNumberState(admin: SupabaseClient, studioId: string, country: TextingFacts["country"]): Promise<SharedTextingState> {
+  if (country === "read_failed") return "unreadable";
+  if (country !== "CA") return "not_canadian";
+  return studioMaySendSms(studioId) && !onSyntheticKappa() ? "on" : (await readSharedTexting(admin, studioId)).state;
+}
+
+// Constraint: off is an existing Canadian studio whose owner decides; the listed studio never sees it.
+export async function ownerCanTurnOnTexts(admin: SupabaseClient, studioId: string): Promise<boolean> {
+  return (await sharedNumberState(admin, studioId, await readStudioSmsCountry(admin, studioId))) === "off";
 }
 
 const UNREADABLE: Omit<TextingFacts, "switches"> = {
@@ -44,7 +49,7 @@ const UNREADABLE: Omit<TextingFacts, "switches"> = {
   sender: "unreadable",
   approval: "unknown",
   carrierReason: null,
-  shared: { kind: "unreadable" },
+  shared: "unreadable",
   route: { kind: "unreadable" },
   pause: "unknown",
   limit: null,

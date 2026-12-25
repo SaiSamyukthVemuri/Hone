@@ -69,7 +69,7 @@ const admin = {
     if (fn === "studio_sms_pause_state") return ok({ paused: args.p_studio_id === paused });
     if (fn === "sms_legacy_stop_sender") return ok({ sender: null });
     if (fn === "studio_sms_shared_fallback_refused") return ok(false);
-    if (fn === "studio_sms_shared_number_state") return ok({ state: "not_requested" });
+    if (fn === "shared_texting_state") return ok([{ state: "off", by_itself: true }]);
     if (fn === "waitlist_prospect_suppression_candidates") return chain(fn);
     if (claimedOnce && ["claim_sms_send", "claim_appointment_reminder_v2", "claim_reminder_sms_send", "claim_waitlist_invitation_sms"].includes(fn)) {
       const claim = `${fn}:${JSON.stringify(args)}`;
@@ -254,8 +254,8 @@ describe("the account module", () => {
     expect(JSON.stringify([await accountCredentials(US_STUDIO_ACCOUNT), await sendingCredentials(US_STUDIO_ACCOUNT)])).not.toContain(PARENT_TOKEN);
     expect(await accountCredentials({ owner: "hone", accountSid: PARENT_SID })).toEqual({ ok: false, reason: "not_configured" });
   });
-  it("a new studio of either country gets a toll-free number; the Canadian local way stays closed", () => {
-    expect(["US", "CA", "GB", null].map(ownNumberPath)).toEqual(["toll_free", "toll_free", null, null]);
+  it("only a US studio gets a toll-free number; the Canadian local way stays closed", () => {
+    expect(["US", "CA", "GB", null].map(ownNumberPath)).toEqual(["toll_free", null, null, null]);
     expect(OWN_NUMBER_WAYS.ca_local).toMatchObject({ open: false, registration: "canada_10dlc" });
   });
   it("one alert when both accounts are the same, naming no account", async () => {

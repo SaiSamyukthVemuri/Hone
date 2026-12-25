@@ -7,7 +7,7 @@ vi.mock("@/lib/sms/studio-sender", () => ({ resolveStudioSmsSender: m.resolve })
 vi.mock("@/lib/sms/studio-pause", () => ({ readStudioSmsPauseState: async () => "not_paused" }));
 vi.mock("@/lib/sms/studio-country", () => ({ readStudioSmsCountry: async () => "CA" }));
 vi.mock("@/lib/sms/sender-approval-read", () => ({ readOwnSenderReading: async () => ({ approval: "approved", texting: "none", reason: null }) }));
-vi.mock("@/lib/sms/shared-number-setup", () => ({ readSharedNumberSetup: async () => ({ kind: "not_requested" }) }));
+vi.mock("@/lib/sms/shared-texting", () => ({ readSharedTexting: async () => ({ state: "off", byItself: false }) }));
 import { textingOverview } from "@/lib/sms/texting-overview";
 import { readTextingFacts } from "@/lib/sms/texting-overview-read";
 import { outboundSmsDeliveryAuthorized } from "@/lib/sms/twilio";

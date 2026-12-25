@@ -64,6 +64,7 @@ const admin = {
     if (fn === "resolve_approved_studio_sms_sender") return Promise.resolve(senderRead);
     if (fn === "studio_sms_pause_state") return Promise.resolve(pauseRead);
     if (fn === "sms_legacy_stop_sender") return Promise.resolve(legacyRead);
+    if (fn === "shared_texting_state") return Promise.resolve({ data: [{ state: "off", by_itself: true }], error: null });
     if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve(fallbackRead);
     const permission = permissionRpc(fn, args);
     if (permission && fn === "sms_send_permission_facts") {

@@ -29,8 +29,8 @@ const FOCUS_RING =
 
 const TEXT_INPUT_CLASS = `min-h-12 w-full max-w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] outline-none ${FOCUS_RING}`;
 
-const COLLECTION_NOTICE =
-  "use the name, email and phone number you enter here, and whether you agreed to text messages, to manage this waitlist and contact you about availability.";
+const collectionNotice = (asksAboutTexts: boolean) =>
+  `use the name, email and phone number you enter here${asksAboutTexts ? ", and whether you agreed to text messages," : ""} to manage this waitlist and contact you about availability.`;
 
 export function NewClientWaitlistJoinedPanel({ studioName }: { studioName: string }) {
   return (
@@ -65,7 +65,7 @@ export function NewClientWaitlistForm({
 }: {
   slug: string;
   studioName: string;
-  smsLines?: ReadonlyArray<string>;
+  smsLines?: ReadonlyArray<string> | null;
   onContinueAsExistingClient: () => void;
 }) {
   const nameId = useId();
@@ -87,6 +87,9 @@ export function NewClientWaitlistForm({
   const [joined, setJoined] = useState(false);
   const [submitting, startSubmitting] = useTransition();
 
+  // Constraint: null means the studio can't text, so nobody is asked and no consent is recorded.
+  const asksAboutTexts = smsLines !== null;
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (submitting) return;
@@ -98,7 +101,7 @@ export function NewClientWaitlistForm({
       phoneInput.current?.focus();
       return;
     }
-    if (!smsAnswer) {
+    if (asksAboutTexts && !smsAnswer) {
       setError(NEW_CLIENT_WAITLIST_SMS_ANSWER_REQUIRED);
       return;
     }
@@ -107,7 +110,7 @@ export function NewClientWaitlistForm({
     fd.set("name", name);
     fd.set("email", email);
     fd.set("phone", phone);
-    if (smsAnswer) fd.set(SMS_CONSENT_ANSWER_FIELD, smsAnswer);
+    fd.set(SMS_CONSENT_ANSWER_FIELD, asksAboutTexts && smsAnswer ? smsAnswer : SMS_CONSENT_ANSWER_NO);
     startSubmitting(async () => {
       const result = await submitNewClientBookingWaitlistAction(fd);
       if (!result.ok) {
@@ -234,7 +237,7 @@ export function NewClientWaitlistForm({
           )}
         </div>
 
-        <WaitlistSmsConsentFieldset questionId={smsQuestionId} answer={smsAnswer} onChange={setSmsAnswer} lines={smsLines} />
+        {smsLines !== null ? <WaitlistSmsConsentFieldset questionId={smsQuestionId} answer={smsAnswer} onChange={setSmsAnswer} lines={smsLines} /> : null}
 
         <div className="flex flex-col gap-3">
           <button
@@ -249,7 +252,7 @@ export function NewClientWaitlistForm({
             {NOT_A_RESERVATION}
           </p>
           <p className="text-[13px] leading-[1.6]" style={{ color: MUTED }}>
-            {studioName} and Hone {COLLECTION_NOTICE} See Hone&rsquo;s{" "}
+            {studioName} and Hone {collectionNotice(asksAboutTexts)} See Hone&rsquo;s{" "}
             <a
               href="/privacy"
               target="_blank"

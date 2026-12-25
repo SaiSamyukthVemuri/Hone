@@ -144,10 +144,10 @@ function privilegedClient() {
     );
     return query;
   };
-  const waiting = { state: "awaiting_approval", request_id: `${PRIVILEGED}-request`, requested_at: "2026-10-24T00:00:00Z" };
+  const texting = { is_open: true, first_opened_at: "2026-10-24T00:00:00Z", changed_at: "2026-10-24T00:00:00Z", studios_if_open: 1, studios: [{ studio_id: STUDIO_B, parts_today: 1, parts_month: 1, estimated_usd: 0.02 }], failed_this_month: {} };
   const schedule = { status: "open", ends_at: "2099-01-01T00:00:00Z", timezone: "UTC", data: { rows: [{ starts_at: "2026-10-24T00:00:00Z", ends_at: "2026-10-24T01:00:00Z", status: "confirmed", practitioner: PRIVILEGED, service: PRIVILEGED }] } };
   const studios = [{ id: STUDIO_B, name: PRIVILEGED, arrangement: null, invited: false, owners: [] }];
-  const answers: Record<string, unknown> = { studio_sms_shared_number_state: waiting, hone_support_history: [], hone_support_overview: { counts: {}, rows: [] }, hone_texting_records: { senders: [], requests: [] }, open_support_part: schedule, terms_notice_studios: studios };
+  const answers: Record<string, unknown> = { shared_texting_overview: texting, texting_cost_overview: [], hone_support_history: [], hone_support_overview: { counts: {}, rows: [] }, hone_texting_records: { senders: [], requests: [] }, open_support_part: schedule, terms_notice_studios: studios };
   return { from, rpc: (fn: string) => (h.tables.push("rpc:" + fn), Promise.resolve({ data: answers[fn] ?? null, error: null })) };
 }
 
@@ -297,8 +297,8 @@ const PAGES: PageCase[] = [
     refusal: "not-found",
   },
   {
-    path: "/admin/texting-requests",
-    load: () => import("@/app/admin/texting-requests/page") as never,
+    path: "/admin/texting",
+    load: () => import("@/app/admin/texting/page") as never,
     props: () => ({ searchParams: Promise.resolve({}) }),
     refusal: "not-found",
   },
@@ -623,7 +623,7 @@ describe("SEC-002 request level: the current platform admin (positive control)",
     }
   }
 
-  it.each(["/admin/ops-alerts", "/admin/audit", "/admin/onboarding", "/admin/texting-requests", `/admin/studios/${STUDIO_B}`, `/admin/studios/${STUDIO_B}/support`, `/admin/studios/${STUDIO_B}/support/${STUDIO_B}/schedule`, "/admin/taxes"])(
+  it.each(["/admin/ops-alerts", "/admin/audit", "/admin/onboarding", "/admin/texting", `/admin/studios/${STUDIO_B}`, `/admin/studios/${STUDIO_B}/support`, `/admin/studios/${STUDIO_B}/support/${STUDIO_B}/schedule`, "/admin/taxes"])(
     "the privileged marker reaches the %s body for the admin, so the absence checks are not vacuous",
     async (path) => {
       signIn(ADMIN);

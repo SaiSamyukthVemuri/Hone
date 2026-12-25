@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { claimOpsAlertOnce } from "@/lib/ops/alerts";
 import { STUDIO_NOT_ALLOWLISTED, sharedSenderPermission } from "./studio-allowlist";
+import { readSharedTexting } from "./shared-texting";
 import { readStudioSmsPauseState } from "./studio-pause";
 
 export const ALLOWLIST_ALARM_EVENT = "sms_active_studio_not_allowlisted";
@@ -22,6 +23,7 @@ export type AllowlistAlarmOutcome =
   | "alerted"
   | "already_alerted_today"
   | "allowlisted"
+  | "ruled_by_0663"
   | "not_production"
   | "texting_disabled"
   | "studio_paused"
@@ -42,6 +44,8 @@ export async function alarmActiveStudioNotAllowlisted(
   try {
     const admin = createAdminClient();
     if ((await readStudioSmsPauseState(admin, input.studioId)) === "paused") return "studio_paused";
+    // Constraint: such a studio was never on the list; its texts end with its plan, which is no mistake.
+    if ((await readSharedTexting(admin, input.studioId)).byItself) return "ruled_by_0663";
     const since = new Date(now.getTime() - RECENT_SEND_DAYS * 86_400_000).toISOString();
     const sent = await admin
       .from("appointments")

@@ -8,9 +8,9 @@ import { stopBlocks } from "@/lib/sms/consent-ledger";
 import { readSmsPermissionFacts } from "@/lib/sms/consent-ledger-store";
 import { simulateTexts, simulatedMessageSid, type SimulatedCarrier } from "@/lib/sms/kappa-simulation";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
-import { decideSharedNumberRequest, readSharedNumberRequest, requestSharedNumber } from "@/lib/sms/shared-number-setup";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { letItText } from "./helpers/shared-texting";
 
 const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const KAPPA_FROM = "+14165550100";
@@ -27,16 +27,6 @@ const realFetch = globalThis.fetch;
 
 let A: SeededStudio;
 let B: SeededStudio;
-
-async function approve(s: SeededStudio) {
-  const asked = await requestSharedNumber(admin, {
-    studioId: s.studioId, ownerUserId: s.userId, displayName: "Maple Studio", helpContact: "help@example.test", acceptedSharedNumber: true, acceptedClientsOptIn: true,
-  });
-  expect(asked).toBe("requested");
-  expect(await resolveStudioSmsSender(admin, s.studioId)).toEqual({ ok: false, reason: "no_active_sender" });
-  const { requestId } = await readSharedNumberRequest(admin, s.studioId);
-  expect(await decideSharedNumberRequest(admin, { requestId: requestId!, decision: "approved", decidedBy: "synthetic-kappa-simulator" })).toBe("approved");
-}
 
 async function visit(s: SeededStudio, phone: string) {
   const clientId = randomUUID();
@@ -79,10 +69,9 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 afterAll(async () => { await closePool(); });
 
-describe("synthetic Kappa: two approved studios on the shared number, with only the carrier simulated", () => {
-  it("request, approval, a failed send, its retry, the duplicate, a US phone, and one STOP for both studios", async () => {
-    await approve(A);
-    await approve(B);
+describe("synthetic Kappa: two studios on the shared number, with only the carrier simulated", () => {
+  it("a failed send, its retry, the duplicate, a US phone, and one STOP for both studios", async () => {
+    for (const s of [A, B]) await letItText(s);
 
     const atA = await visit(A, CA_PHONE);
     const failed = await atA("unreachable");
@@ -114,7 +103,7 @@ describe("synthetic Kappa: two approved studios on the shared number, with only 
     expect(stopBlocks(facts.facts.keywords, KAPPA_FROM)).toBe(false);
   });
 
-  it("without the flag the same approved studio has no number, and nothing can be simulated", async () => {
+  it("without the flag the same studio has no number, and nothing can be simulated", async () => {
     vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "");
     expect(await resolveStudioSmsSender(admin, A.studioId)).toEqual({ ok: false, reason: "no_active_sender" });
     await expect(simulateTexts("accepts", async () => null)).rejects.toThrow(/synthetic Kappa only/);

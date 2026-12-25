@@ -33,9 +33,9 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "lib/sms/texting-limits.ts",
-    purpose: "Count the parts of one text against the limits of the studio's own Twilio subaccount before it is sent, or refuse it.",
-    why: "0660's reserve_studio_texts is EXECUTE-granted to service_role alone, and texts leave from cron jobs and public pages without a session. reserveText takes the account sendSmsSafely was given from the stored sender and the number of parts; the answer is one of five words. No table DML; an unreadable answer sends nothing, and the account in use before 0650 is never asked about.",
-    scopeGuard: "\"reserve_studio_texts\", [{ p_account_sid: account.accountSid, p_parts: smsParts(body) }]",
+    purpose: "Count the parts of one text against the limits of the studio before it is sent, or refuse it.",
+    why: "0660's reserve_studio_texts and 0663's reserve_shared_texts are EXECUTE-granted to service_role alone, and texts leave from cron jobs and public pages without a session. reserveText takes the account sendSmsSafely was given from the stored sender and the number of parts; the answer is one of a few words. No table DML; an unreadable answer sends nothing, and the studio on Hone's list is never asked about.",
+    scopeGuard: "\"reserve_studio_texts\", [{ p_account_sid: account.accountSid, p_parts: parts }]",
   },
   {
     path: "lib/billing/receipt-number-issue.ts",
@@ -223,15 +223,15 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
-    path: "app/(app)/settings/integrations/text-messaging/shared-number-actions.ts",
-    purpose: "HON-93: the owner's request to use Hone's shared Canadian number, through 0576's request_studio_sms_shared_number.",
-    why: "0576 grants its commands to service_role only. The action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The studio and owner come from the session, never the form. The command re-derives the active owner and the studio's country. This file makes no decision on a request and performs no table DML.",
+    path: "app/(app)/settings/integrations/text-messaging/turn-on-actions.ts",
+    purpose: "HON-93: the owner of an existing Canadian studio turns its texts on, through 0663's turn_on_shared_texting.",
+    why: "0663 grants its commands to service_role only. The action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The studio and owner come from the session, never the form. The command re-derives the active owner and asks the rule of 0663 again. This file performs no table DML.",
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
     path: "app/(app)/settings/integrations/text-messaging/simulator-actions.ts",
     purpose: "HON-93 synthetic Kappa only: the owner's simulated carrier answers, texts, delivery reports and replies.",
-    why: "simulatorOwner() refuses unless the build carries KAPPA_OWNER_ACCEPTANCE and the signed-in practitioner owns the studio, before the admin client is built. The studio comes from the session; the appointment and client are read through that session. The admin client drives only the existing service-only SMS commands, including 0576's decision on this studio's own waiting request, and one read of the studio's own ledger row. The STOP check looks up another studio on the shared number and returns only whether the phone is stopped there, never which studio. No real provider is reached: sends happen only inside simulateTexts, from a synthetic 555 number, and webhooks are signed with a per-process random key.",
+    why: "simulatorOwner() refuses unless the build carries KAPPA_OWNER_ACCEPTANCE and the signed-in practitioner owns the studio, before the admin client is built. The studio comes from the session; the appointment and client are read through that session. The admin client drives only the existing service-only SMS commands, and one read of the studio's own ledger row. The STOP check looks up another studio on the shared number and returns only whether the phone is stopped there, never which studio. No real provider is reached: sends happen only inside simulateTexts, from a synthetic 555 number, and webhooks are signed with a per-process random key.",
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
@@ -401,6 +401,22 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "guarded) or, for a toll-free number (HON-219), record_studio_sms_sender_registration (0217/0458, service_role only, compare-and-set on the " +
       "sender, the number and the record's updated_at). A failed read writes nothing. It returns counts only.",
     scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "app/api/cron/texting-setup/route.ts",
+    purpose: "HON-93 0661: every ten minutes, asks Twilio about numbers that wait for its answer, then sends the owner's emails about setting up texts.",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client. It runs the same syncCampaignBindings as the daily look, " +
+      "with the list from studio_sms_waiting_sweep_batch (0661, service_role only), so an answer is recorded and a number activated by the same commands. It returns counts only.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "lib/email/send-texting-email.ts",
+    purpose: "HON-93 0661: sends a studio's owner the news about its texting number and up to three reminders to finish setting up.",
+    why:
+      "Runs from the cron route and after an owner's own check, never with a browser value. claim_studio_texting_email (0661, service_role only) picks the studio, the kind and the " +
+      "owner's address; finish_studio_texting_email records the result under the lease it handed out. It reads no client.",
+    scopeGuard: "claim_studio_texting_email",
   },
   {
     path: "app/api/cron/stuck-fee-sweep/route.ts",
@@ -732,16 +748,10 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
-    path: "app/admin/texting-requests/page.tsx",
-    purpose: "Operator-only list of shared-number requests waiting for Hone: studio name, the name used in texts, the studio's public support contact, and when it asked.",
-    why: "No practitioner session; the requests are cross-studio by nature and their tables grant clients nothing. Gated by the platform-admin check on the page (and the layout); it reads no client data and never the owner's own contact.",
-    scopeGuard: "requirePlatformAdmin",
-  },
-  {
-    path: "app/admin/texting-requests/actions.ts",
-    purpose: "Operator-only approve or decline of one studio's shared-number request.",
-    why: "decide_studio_sms_shared_number is a service_role-only command. The action re-checks isAdmin, reads the request back to bind it to its own studio, audits every answer, and passes the actor taken from the authenticated session.",
-    scopeGuard: "isAdmin",
+    path: "app/(app)/settings/integrations/text-messaging/TextsToTurnOn.tsx",
+    purpose: "Show an existing Canadian studio's owner the button that turns its texts on, on the settings and getting-started pages.",
+    why: "0663's shared_texting_state is service_role-only. Both pages render it for the owner of the session's studio only; it reads one word for that studio, no client data, and writes nothing.",
+    scopeGuard: "ownerCanTurnOnTexts(createAdminClient(), studioId)",
   },
   {
     path: "lib/subscriptions/tax-admin.ts",

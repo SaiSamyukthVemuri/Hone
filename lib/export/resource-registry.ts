@@ -2640,7 +2640,27 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 2,
     fieldReviewRequired: true,
     reason:
-      "A studio owner's request to text from Hone's shared Canadian number and Hone's decision, live once migration 0576 is applied: who asked and when, the answer, when and by whom, and the decline reason. Studio-owned, so PENDING rather than EXCLUDED; field-review-required because requested_by is the Supabase auth user identifier and decided_by names Hone staff. Holds no client data. Revoked from every client role and the service role; written only by request_studio_sms_shared_number and decide_studio_sms_shared_number. No export surface ships yet.",
+      "A studio owner's earlier request to text from Hone's shared Canadian number and Hone's decision, live once migration 0576 is applied and written by nothing since 0663: who asked and when, the answer, when and by whom, and the decline reason. Studio-owned, so PENDING rather than EXCLUDED; field-review-required because requested_by is the Supabase auth user identifier and decided_by names Hone staff. Holds no client data. Revoked from every client role and the service role. No export surface ships yet.",
+  },
+  studio_shared_texting_agreements: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "The studio owner's agreement when they turned texts on from Hone's shared Canadian number, live once migration 0663 is applied: who, when, the version and the exact words. Studio-owned evidence, so PENDING rather than EXCLUDED; field-review-required because agreed_by is the Supabase auth user identifier. Holds no client data. Revoked from every client role and the service role; written only by turn_on_shared_texting. No export surface ships yet.",
+  },
+  studio_shared_texting_days: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "How many message parts a studio sent from Hone's shared number on a day, live once migration 0663 is applied. Counters that hold Hone's spending limits, never a record of a message or a client. Written only by reserve_shared_texts.",
+  },
+  shared_texting_switch: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's one row that opens the shared number for Canadian studios, live once migration 0663 is applied. It belongs to no studio. Written only by set_shared_texting_open.",
   },
   studio_twilio_accounts: {
     kind: "excluded",
@@ -2659,6 +2679,24 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     category: "platform",
     reason:
       "What a studio's texting cost Hone at Twilio per month, live once migration 0660 is applied. Hone's own cost, never charged to a client or shown to a studio. No message and no client data. Written only by the 0660 commands.",
+  },
+  studio_text_choices: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Which texts a studio's owner chose during set-up, live once migration 0662 is applied. A step on the way: at the approval the choice becomes the studio's own switches, which are exported with the studio. No client data. Written only by the 0662 commands.",
+  },
+  studio_texting_emails: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Which emails about setting up texts Hone sent a studio's owner, and the owner's stop of the reminders, live once migration 0661 is applied. Delivery bookkeeping: no text of an email and no client data. Written only by the 0661 commands.",
+  },
+  studios_made_before: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Which studios existed when 0661 was applied and when texting from Hone's shared number was first opened, so that neither starts anything for them. Studio ids only. Written once for each moment.",
   },
   texting_limit_settings: {
     kind: "excluded",

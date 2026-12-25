@@ -32,6 +32,7 @@ function admin(opts: { approved?: unknown[]; jurisdictions?: Record<string, Juri
     rpc: (fn: string) => {
       if (fn === "resolve_approved_studio_sms_sender") return Promise.resolve({ data: opts.approved ?? [], error: null });
       if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
+      if (fn === "shared_texting_state") return Promise.resolve({ data: [{ state: "off", by_itself: true }], error: null });
       if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve({ data: false, error: null });
       if (fn === "sms_legacy_stop_sender") return Promise.resolve({ data: { sender: null }, error: null });
       return Promise.resolve({ data: null, error: { message: `unexpected ${fn}` } });

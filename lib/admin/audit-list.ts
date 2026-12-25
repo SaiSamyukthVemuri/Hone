@@ -60,6 +60,8 @@ const ACTIONS: Record<string, readonly [Area, string]> = {
   ops_alert_resolved: ["operations", "Closed an alert"],
   receipt_sent_again: ["operations", "Sent a payment receipt again"],
   sms_shared_number_decided: ["texting", "Answered a texting request"],
+  shared_texting_switched: ["texting", "Opened or closed texting for Canada"],
+  studio_texts_paused: ["texting", "Paused or resumed a studio's texts"],
   demo_request_contacted: ["leads", "Marked a demo request as answered"],
   platform_lead_alert_retried: ["leads", "Tried a lead alert again"],
   terms_notice_choice: ["terms", "Chose who gets the Terms notice"],

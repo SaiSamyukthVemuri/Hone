@@ -12,11 +12,15 @@ export function verificationEnv(kind: "live" | "fake" | null): Readonly<Record<s
 
 // Constraint: the same checks the setup actions refuse on, so no offered number choice can dead-end.
 export function ownNumberSetupOpen(studio: SetupStudio): boolean {
-  return pickerWebhookUrls(process.env) !== null && studioMaySetUpTexts(studio) && tollFreeFormOpen();
+  return ownNumberServiceOpen() && studioMaySetUpTexts(studio);
 }
 
-// Constraint: closed to further studios until Twilio says in writing that studios may share a number.
-export const sharedNumberRequestsOpen = (studio: SetupStudio): boolean => process.env.HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED === "true" && studioMaySetUpTexts(studio);
+export function ownNumberServiceOpen(): boolean {
+  return pickerWebhookUrls(process.env) !== null && tollFreeFormOpen();
+}
+
+// Constraint: only a set-up the owner has to finish needs a reminder; in Canada texts start by themselves.
+export const textingReminderCountries = (): Array<"CA" | "US"> => (ownNumberServiceOpen() ? ["US"] : []);
 
 export function tollFreeFormOpen(): boolean {
   const kind = pickerProviderKind(process.env);

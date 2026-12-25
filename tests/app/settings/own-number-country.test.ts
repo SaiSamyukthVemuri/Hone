@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PICKER_IDLE } from "@/lib/sms/sender-picker-copy";
-import { CA_STUDIO_ACCOUNT, HONE_OPEN_ENV, US_STUDIO_ACCOUNT } from "../../fixtures/twilio-accounts";
+import { HONE_OPEN_ENV, US_STUDIO_ACCOUNT } from "../../fixtures/twilio-accounts";
 
 const m = vi.hoisted(() => {
   const reached: string[] = [];
@@ -72,45 +72,45 @@ beforeEach(() => {
 const LOCAL = "+16045550102";
 const TOLL_FREE = "+18445550123";
 const EVERY_ACTION: [string, () => Promise<{ ok: boolean; message: string | null }>][] = [
-  ["search", () => search("CA")],
+  ["search", () => search("")],
   ["search claiming the United States", () => search("US")],
-  ["select a local number", () => actions.selectSenderNumberAction(PICKER_IDLE, setup(LOCAL, "CA"))],
+  ["select a local number", () => actions.selectSenderNumberAction(PICKER_IDLE, setup(LOCAL, ""))],
   ["select a toll-free number", () => actions.selectSenderNumberAction(PICKER_IDLE, setup(TOLL_FREE, "US"))],
-  ["connect", () => actions.connectSenderNumberAction(PICKER_IDLE, setup(LOCAL, "CA"))],
-  ["retry a saved setup", () => actions.retrySavedSenderNumberAction(PICKER_IDLE, setup(LOCAL, "CA"))],
+  ["connect", () => actions.connectSenderNumberAction(PICKER_IDLE, setup(LOCAL, ""))],
+  ["retry a saved setup", () => actions.retrySavedSenderNumberAction(PICKER_IDLE, setup(LOCAL, ""))],
   ["send a mobile code", () => actions.sendTestNumberCodeAction("+16045550101")],
   ["check a mobile code", () => actions.checkTestNumberCodeAction({ verificationId: "v1", phone: "+16045550101", code: "123456" })],
 ];
 
-describe("a Canadian studio sets up its own toll-free number, and never a local one", () => {
+describe("a US studio sets up its own toll-free number, and never a local one", () => {
   beforeEach(() => {
-    m.country.mockResolvedValue({ ok: true, jurisdiction: { country: "CA", currency: "cad" } });
-    m.setup.mockResolvedValue({ ok: true, account: CA_STUDIO_ACCOUNT });
+    m.country.mockResolvedValue({ ok: true, jurisdiction: { country: "US", currency: "usd" } });
+    m.setup.mockResolvedValue({ ok: true, account: US_STUDIO_ACCOUNT });
   });
   it("Hone picks the number: with none posted, it is searched for on the studio's own account", async () => {
-    await actions.selectSenderNumberAction(PICKER_IDLE, setup("", "CA"));
+    await actions.selectSenderNumberAction(PICKER_IDLE, setup("", "US"));
     expect(m.setup).toHaveBeenCalledExactlyOnceWith({ admin: {}, studioId: "studio", kind: "live", holdsNumber: false });
     expect(m.reached).toEqual(["consents.record", "provider.searchAvailableNumbers"]);
   });
   it("a local number is refused before the agreement, the claim or Twilio", async () => {
     for (const run of [actions.selectSenderNumberAction, actions.connectSenderNumberAction]) {
-      expect(await run(PICKER_IDLE, setup(LOCAL, "CA"))).toMatchObject({ ok: false });
+      expect(await run(PICKER_IDLE, setup(LOCAL, "US"))).toMatchObject({ ok: false });
     }
     expect(m.reached).toEqual([]);
   });
   it("a number that is held already is announced, so its stored account is used", async () => {
     m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "error", phone_number: TOLL_FREE } });
-    await actions.selectSenderNumberAction(PICKER_IDLE, setup(TOLL_FREE, "CA"));
+    await actions.selectSenderNumberAction(PICKER_IDLE, setup(TOLL_FREE, "US"));
     expect(m.setup).toHaveBeenCalledWith(expect.objectContaining({ holdsNumber: true }));
   });
   it("a number that was given back is not held, so the studio starts on an account of its own", async () => {
     m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "released", phone_number: TOLL_FREE } });
-    await actions.selectSenderNumberAction(PICKER_IDLE, setup("", "CA"));
+    await actions.selectSenderNumberAction(PICKER_IDLE, setup("", "US"));
     expect(m.setup).toHaveBeenCalledWith(expect.objectContaining({ holdsNumber: false }));
   });
   it("a sender that cannot be read counts as a held number, so no new account can come of it", async () => {
     m.sender.mockResolvedValue({ ok: false });
-    await actions.selectSenderNumberAction(PICKER_IDLE, setup("", "CA"));
+    await actions.selectSenderNumberAction(PICKER_IDLE, setup("", "US"));
     expect(m.setup).toHaveBeenCalledWith(expect.objectContaining({ holdsNumber: true }));
   });
   it.each(EVERY_ACTION)("%s with a stopped account: refused, nothing is touched, and Hone really is told", async (_name, run) => {
@@ -121,8 +121,17 @@ describe("a Canadian studio sets up its own toll-free number, and never a local 
   });
   it.each(["busy", "unavailable", "country_not_confirmed"])("an account that is %s is a wait, not a call to Hone", async (reason) => {
     m.setup.mockResolvedValue({ ok: false, reason });
-    expect(await search("CA")).toMatchObject({ ok: false });
+    expect(await search("US")).toMatchObject({ ok: false });
     expect(m.told).not.toHaveBeenCalled();
+    expect(m.reached).toEqual([]);
+  });
+});
+
+describe("a Canadian studio has no number of its own to set up: it asks for Hone's shared one", () => {
+  it.each(EVERY_ACTION)("%s: refused in plain words, and no account, claim, code or text comes of it", async (_name, run) => {
+    m.country.mockResolvedValue({ ok: true, jurisdiction: { country: "CA", currency: "cad" } });
+    expect(await run()).toMatchObject({ ok: false, message: "Your studio can't get a number of its own yet. Nothing was set up. Your emails still go out." });
+    expect(m.setup).not.toHaveBeenCalled();
     expect(m.reached).toEqual([]);
   });
 });
@@ -130,7 +139,7 @@ describe("a Canadian studio sets up its own toll-free number, and never a local 
 describe("a studio whose country is not confirmed or not served", () => {
   it("a country Hone does not serve makes no account", async () => {
     m.country.mockResolvedValue({ ok: true, jurisdiction: { country: "MX", currency: "mxn" } });
-    expect(await search("")).toMatchObject({ ok: false, message: expect.stringContaining("studios in Canada and the United States") });
+    expect(await search("")).toMatchObject({ ok: false, message: expect.stringContaining("can't get a number of its own yet") });
     expect(m.setup).not.toHaveBeenCalled();
   });
   it.each(EVERY_ACTION)("%s: refused before anything is touched", async (_name, run) => {

@@ -29,7 +29,7 @@ vi.mock("@/lib/sms/delivery-ledger", async (importOriginal) => {
 });
 vi.mock("@/lib/sms/studio-sender", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sms/studio-sender")>()),
-  resolveStudioSmsSender: () => Promise.resolve({ ok: true, senderE164: "+15550001111", messagingServiceSid: `MG${"7".repeat(32)}` }),
+  resolveStudioSmsSender: () => Promise.resolve({ ok: true, account: { owner: "legacy" }, senderE164: "+15550001111", messagingServiceSid: `MG${"7".repeat(32)}` }),
 }));
 vi.mock("@/lib/sms/studio-display-name", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sms/studio-display-name")>()),

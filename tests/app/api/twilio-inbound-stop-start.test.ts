@@ -160,6 +160,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         }
         if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: h.pausedStudios.has(args.p_studio_id as string) }, error: null });
         if (fn === "sms_legacy_stop_sender") return Promise.resolve({ data: { sender: null }, error: null });
+        if (fn === "shared_texting_state") return Promise.resolve({ data: [{ state: "off", by_itself: true }], error: null });
         if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve({ data: false, error: null });
         if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
         if (fn === "waitlist_start_reply_entries") {

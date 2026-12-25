@@ -3,10 +3,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createOwnerConsentRecorder } from "@/lib/sms/owner-consent";
 import { pickerConsentFor } from "@/lib/sms/sender-picker-copy";
 import { consentDisclosures, consentNotes, SETUP_CONSENT, SMS_TERMS_UPDATED, type SetupPath } from "@/lib/sms/setup-consent";
-import { SHARED_NUMBER_CONSENT_VERSION, SHARED_NUMBER_CONSENT_WORDING } from "@/lib/sms/shared-number-setup";
+import { TURN_ON_TEXTS } from "@/lib/sms/shared-texting";
 
 const RECORDED: Record<SetupPath, { version: string; clientsOptIn: string; second: string }> = {
-  shared: { version: SHARED_NUMBER_CONSENT_VERSION, clientsOptIn: SHARED_NUMBER_CONSENT_WORDING.clientsOptIn, second: SHARED_NUMBER_CONSENT_WORDING.sharedNumber },
   dedicated: { version: pickerConsentFor(false).version, clientsOptIn: pickerConsentFor(false).wording.clientsOptIn, second: pickerConsentFor(false).wording.testText },
   toll_free: { version: pickerConsentFor(true).version, clientsOptIn: pickerConsentFor(true).wording.clientsOptIn, second: pickerConsentFor(true).wording.testText },
 };
@@ -14,7 +13,7 @@ const PATHS = Object.keys(RECORDED) as SetupPath[];
 
 describe("HON-250: an owner consent's version names exactly one wording", () => {
   it("each path has its own version, new since the wording changed", () => {
-    expect(PATHS.map((path) => RECORDED[path].version)).toEqual(["sms_sender_owner_consent_v9", "sms_sender_owner_consent_v10", "sms_sender_owner_consent_v11"]);
+    expect(PATHS.map((path) => RECORDED[path].version)).toEqual(["sms_sender_owner_consent_v10", "sms_sender_owner_consent_v11"]);
   });
 
   it.each(PATHS)("%s: the record is every word the owner was shown, within the writer's limit", (path) => {
@@ -55,10 +54,18 @@ describe("HON-250: an owner consent's version names exactly one wording", () => 
   });
 
   it("the second statement says what is particular to each number", () => {
-    expect(RECORDED.shared.second).toMatch(/shared and texts Canadian mobiles only.*every studio using it.*Hone reviews your request before any text goes out, and sends no test text/);
     expect(RECORDED.dedicated.second).toMatch(/one test text to my mobile.*Message and data rates may apply.*once the phone carrier approves.*must be your own/);
     expect(RECORDED.toll_free.second).toMatch(/No texts go to clients until the phone carrier approves.*no test text.*still go out by email/);
     expect(RECORDED.toll_free.second).not.toMatch(/shared/i);
+  });
+
+  it("an existing studio that turns on the shared number agrees to who gets texts, STOP for every studio, the SMS Terms and no marketing, and waits for nobody", () => {
+    const words = [...TURN_ON_TEXTS.lines, TURN_ON_TEXTS.agreement].join(" ");
+    expect(TURN_ON_TEXTS.version).toBe("shared_texting_agreement_v1");
+    for (const said of [/Clients who agreed to texts/, /Everyone else keeps getting email/, /names your studio/, /STOP, texts from every studio on this number stop/, /accept the SMS Terms/, /never for marketing/]) expect(words).toMatch(said);
+    expect(words).toContain(`last updated ${SMS_TERMS_UPDATED}`);
+    expect(words).not.toMatch(/request|approv|review/i);
+    expect(words.length).toBeLessThanOrEqual(2000);
   });
 
   it("the recorder sends a toll-free consent's version and exact wording to the database writer unchanged", async () => {

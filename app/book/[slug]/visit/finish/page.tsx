@@ -151,7 +151,7 @@ export default async function FinishPage({
           policyHash={finishPolicyHash({ scoped, policy: policy || null, currentHash: policyHash, carriedHash: carriedPolicyHash })}
           clientName={signaturePlaceholder}
           dueLine={quote.dueLine}
-          firstBooking={smsWording ? { smsText: smsWording.consent, smsFingerprint } : null}
+          firstBooking={smsWording ? { smsText: smsWording.consent, smsFingerprint: smsWording.offered ? smsFingerprint : null } : null}
           scopedFirstVisit={scoped}
           hiddenIntakeKeys={prefill?.hiddenKeys}
           askReferral={prefill ? prefill.askReferral : firstBooking}

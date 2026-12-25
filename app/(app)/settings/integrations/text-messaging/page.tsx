@@ -13,23 +13,26 @@ import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { ownNumberPath } from "@/lib/sms/own-number-countries";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
-import { businessFormOpen, ownNumberSetupOpen, sharedNumberRequestsOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
+import { businessFormOpen, ownNumberSetupOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
 import { readStudioSmsIdentity } from "@/lib/sms/sms-identity";
 import { correctByLabel } from "@/lib/sms/carrier-answer";
+import { readOpenTextChoice } from "@/lib/sms/text-choice";
 import { startedSender, type TextingFacts } from "@/lib/sms/texting-overview";
 import { readTextingFacts } from "@/lib/sms/texting-overview-read";
 import { studioStatusReader } from "@/lib/sms/studio-twilio";
-import { pathForNumber, textingSetupView, type Refusal } from "@/lib/sms/texting-setup-view";
+import { pathForNumber, textingSetupView, type Refusal, type TextingSetupView } from "@/lib/sms/texting-setup-view";
 import { CheckForAnswer } from "./CheckForAnswer";
+import { ReminderEmails } from "./ReminderEmails";
 import { NotApprovedYet, RequestSubmitted } from "./SetupNotices";
 import { KappaRealForm } from "./KappaRealForm";
 import { SetupFlow } from "./SetupFlow";
 import { SetupProgress } from "./SetupProgress";
-import { SharedNumberReview } from "./SharedNumberReview";
 import { readSimulatorVisits } from "./simulator-visits";
 import { SyntheticVerification } from "./SyntheticVerification";
+import { TextKindsCard } from "./TextKinds";
 import { TextingSettingsCard } from "./TextingSettingsCard";
 import { TextSimulator } from "./TextSimulator";
+import { TurnOnTexts } from "./TurnOnTexts";
 import { TollFreeVerification, type BusinessDetails, type CorrectionToSend } from "./TollFreeVerification";
 
 const SETUP_NOTICE = {
@@ -53,18 +56,20 @@ export default async function TextMessagingSetupPage() {
   const session = await createClient();
   const smsRead = await readOwnStudioSmsSender(session, studio.id);
   const admin = createAdminClient();
-  const [facts, recovery, identity] = await Promise.all([
+  const [facts, recovery, identity, reminders, openTexts] = await Promise.all([
     readTextingFacts({ session, admin, studio }),
     pickerProviderKind(process.env) && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
     readStudioSmsIdentity(admin, studio.id),
+    admin.rpc("studio_texting_reminders_state", { p_studio: studio.id }),
+    readOpenTextChoice(admin, studio.id),
   ]);
+  const texts = openTexts?.choice ?? null;
   const setupStudio = { studioId: studio.id, studioCreatedAt: studio.created_at };
   const country = facts.country === "US" ? "US" : "CA";
   const ownNumberOpen = ownNumberPath(facts.country) !== null && ownNumberSetupOpen(setupStudio);
   const resumable = recovery !== null && ownNumberOpen;
   const askTwilioAgain = waitsForAnswer(facts) && (await studioStatusReader(admin, studio.id)) !== null;
   const view = textingSetupView(facts, {
-    sharedNumberOpen: sharedNumberRequestsOpen(setupStudio),
     ownNumberOpen,
     carrierFormOpen: tollFreeFormOpen(),
     resume: resumable ? recovery.attempt : null,
@@ -99,29 +104,32 @@ export default async function TextMessagingSetupPage() {
               <p>
                 <Link href="/settings/payments/country" className={cx("inline-flex min-h-11 items-center rounded-md underline underline-offset-4", FOCUS_RING)}>Set your studio&apos;s country</Link> first.
               </p>
+            ) : view.reason === "no_plan" ? (
+              <p>
+                Texts come with a Hone plan. Email reminders still go out.{" "}
+                <Link href="/settings/subscription" className={cx("inline-flex min-h-11 items-center rounded-md underline underline-offset-4", FOCUS_RING)}>See your plan</Link>
+              </p>
             ) : (
               <p>Text setup isn&apos;t open for your studio yet. Email reminders still go out.</p>
             )}
           </Card>
         );
+      case "turn_on":
+        return <TurnOnTexts />;
       case "setup":
         if (view.step === 3) return <ApprovalForm business={business} simulated={simulated} />;
         return view.step === 1
-          ? <SetupFlow key={studio.id} options={view.options} step={1} country={country} prefill={prefill} />
-          : <SetupFlow key={studio.id} options={[view.path]} step={2} country={country} prefill={prefill} resume={view.resume} />;
+          ? <SetupFlow key={studio.id} path={view.path} step={1} country={country} prefill={prefill} texts={texts} />
+          : <SetupFlow key={studio.id} path={view.path} step={2} country={country} prefill={prefill} texts={texts} resume={view.resume} />;
       case "waiting":
         return (
           <>
             <SetupProgress step={3} />
             <RequestSubmitted path={view.path} />
-            {synthetic && view.path === "shared" ? <SharedNumberReview /> : null}
-            {simulated && view.path !== "shared" ? <SyntheticVerification form="number" recorded="Pending" /> : null}
+            {simulated ? <SyntheticVerification form="number" recorded="Pending" /> : null}
           </>
         );
       case "changes_needed":
-        if (view.path === "shared") {
-          return <SetupFlow key={studio.id} options={view.options} step={2} country={country} prefill={prefill} changes={{ reason: view.reason }} />;
-        }
         if (view.refusal.correction.kind === "with_hone") {
           return (
             <>
@@ -136,7 +144,7 @@ export default async function TextMessagingSetupPage() {
           <>
             <TextingSettingsCard key={studio.id} status={view.texting} number={view.number} initial={switches} emails={studio} ownNumber={view.ownNumber} />
             {view.unfinished ? (
-              <SetupFlow options={[pathForNumber(view.unfinished.phoneNumber)]} step={2} country={country} prefill={prefill} resume={view.unfinished} />
+              <SetupFlow path={pathForNumber(view.unfinished.phoneNumber)} step={2} country={country} prefill={prefill} resume={view.unfinished} />
             ) : null}
             {visits ? <TestSiteTools><TextSimulator visits={visits} /></TestSiteTools> : null}
           </>
@@ -155,10 +163,16 @@ export default async function TextMessagingSetupPage() {
     <section className="flex flex-col gap-10" data-setup-view={view.kind}>
       <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE} />
       <div className="flex flex-col gap-5">{content()}</div>
+      {texts && ownNumberOpen && showsChoice(view) ? <TextKindsCard choice={texts} /> : null}
+      {reminders.data === "on" && ownNumberOpen && (view.kind === "setup" || (view.kind === "changes_needed" && view.refusal.correction.kind !== "with_hone")) ? <ReminderEmails /> : null}
       {askTwilioAgain ? <CheckForAnswer /> : null}
       {showsRealForm ? <KappaRealForm state={realForm.kind === "ready" ? { kind: "ready" } : realForm} /> : null}
     </section>
   );
+}
+
+function showsChoice(view: TextingSetupView): boolean {
+  return (view.kind === "setup" && view.step === 3) || view.kind === "waiting" || view.kind === "changes_needed";
 }
 
 function sendBy({ correction }: Refusal, timeZone: string | null): string | null {

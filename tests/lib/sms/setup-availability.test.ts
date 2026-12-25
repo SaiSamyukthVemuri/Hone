@@ -3,12 +3,13 @@ vi.mock("server-only", () => ({}));
 const m = vi.hoisted(() => ({ kind: vi.fn(), webhooks: vi.fn(), listed: vi.fn() }));
 vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: m.kind, pickerWebhookUrls: m.webhooks }));
 vi.mock("@/lib/sms/studio-allowlist", () => ({ studioMaySetUpTexts: m.listed }));
-import { businessFormOpen, ownNumberSetupOpen, sharedNumberRequestsOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
+import { businessFormOpen, ownNumberSetupOpen, textingReminderCountries, tollFreeFormOpen } from "@/lib/sms/setup-availability";
 
 const STUDIO = { studioId: "studio", studioCreatedAt: "2026-12-23T00:00:00Z" };
 beforeEach(() => {
   vi.unstubAllEnvs();
   vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "");
+  vi.stubEnv("TWILIO_FROM_NUMBER", "+16045550199");
   vi.stubEnv("TWILIO_HONE_NOTIFICATION_EMAIL", "sms@example.test");
   vi.stubEnv("TWILIO_HONE_PRIMARY_PROFILE_SID", "BU" + "a".repeat(32));
   m.kind.mockReturnValue("live");
@@ -42,14 +43,9 @@ describe("a studio's own number is offered only when the actions behind it would
   });
 });
 
-describe("asking for the shared number", () => {
-  it.each([[undefined, false], ["", false], ["TRUE", false], ["true", true]] as const)("switch %s: open %s", (value, open) => {
-    vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", value);
-    expect(sharedNumberRequestsOpen(STUDIO)).toBe(open);
-  });
-  it("the switch opens it for nobody who may not set up texts", () => {
-    vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", "true");
-    m.listed.mockReturnValue(false);
-    expect(sharedNumberRequestsOpen(STUDIO)).toBe(false);
+describe("the countries whose owners are reminded", () => {
+  it.each([[true, ["US"]], [false, []]] as const)("own numbers open %s: %j; a Canadian studio has nothing to finish", (own, countries) => {
+    m.webhooks.mockReturnValue(own ? {} : null);
+    expect(textingReminderCountries()).toEqual(countries);
   });
 });
