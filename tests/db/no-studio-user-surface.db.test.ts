@@ -809,6 +809,19 @@ describe("no-studio authenticated user: what can be reached", () => {
 // refused or admitted. No other table showed a visible or writable row in the seeded local fixture. Storage is deferred to the
 // hosted catalog read. A NEW entry fails this test and must be reviewed.
 const PINNED: string[] = [
+  // 0671 insurance claims: owner only, through insurance_role().
+  "fn public.insurance_batch_sent(p_studio_id uuid, p_id uuid, p_request_id uuid, p_data jsonb)",
+  "fn public.insurance_claim_act(p_studio_id uuid, p_claim_id uuid, p_revision integer, p_action text, p_request_id uuid, p_data jsonb)",
+  "fn public.insurance_make_batch(p_studio_id uuid, p_id uuid, p_claims uuid[], p_data jsonb)",
+  "fn public.insurance_prepare_claim(p_studio_id uuid, p_appointment_id uuid, p_case_id uuid, p_request_id uuid, p_data jsonb)",
+  "fn public.insurance_record_payment(p_studio_id uuid, p_claim_id uuid, p_id uuid, p_livemode boolean, p_data jsonb)",
+  "fn public.insurance_reverse_payment(p_studio_id uuid, p_payment_id uuid, p_reason text)",
+  "fn public.insurance_review_credit(p_studio_id uuid, p_payment_id uuid, p_note text)",
+  "fn public.insurance_waiting_visits(p_studio_id uuid, p_appointment_ids uuid[])",
+  "nohelper public.insurance_batches insurance_batches_read [SELECT]",
+  "nohelper public.insurance_claim_events insurance_claim_events_read [SELECT]",
+  "nohelper public.insurance_claims insurance_claims_read [SELECT]",
+  "nohelper public.insurance_payments insurance_payments_read [SELECT]",
   // 0670 insurance: every command and policy asks insurance_role(), which needs an active practitioner of the named studio, so a no-studio user gets nothing.
   "fn public.insurance_access(p_studio_id uuid)",
   "fn public.insurance_document_remove(p_studio_id uuid, p_id uuid, p_reason text)",
