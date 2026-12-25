@@ -1,5 +1,6 @@
 import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
+import { sharedNumberHoldOn } from "./shared-number-day";
 
 
 export const SMS_CONSENT_PURPOSES = ["appointment_confirmations", "appointment_reminders"] as const;
@@ -65,13 +66,21 @@ function senderStopStands(k: SenderKeywordFacts): boolean {
 }
 
 // Constraint: a STOP blocks only its own number; an unknown-number STOP, or an unknown sender, blocks every send.
-export function stopBlocks(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string | null): boolean {
+export function stopBlocks(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string | null, shared: string | null = sharedNumberReach()): boolean {
+  const restoredAt = ms(keywords.find((k) => k.sender === sender)?.lastStartAt ?? null);
   for (const k of keywords) {
-    if (k.sender === null || sender === null || k.sender === sender) {
-      if (senderStopStands(k)) return true;
-    }
+    if (!senderStopStands(k)) continue;
+    if (k.sender === null || sender === null || k.sender === sender) return true;
+    if (shared === null || (k.sender !== shared && sender !== shared)) continue;
+    const stoppedAt = ms(k.lastStopAt);
+    if (stoppedAt === null || restoredAt === null || restoredAt <= stoppedAt) return true;
   }
   return false;
+}
+
+// Security: a STOP to the shared number reaches every number, and one to any number reaches it.
+export function sharedNumberReach(env: Record<string, string | undefined> = process.env, now: Date = new Date()): string | null {
+  return sharedNumberHoldOn(env, now) ? currentSmsSender(env) : null;
 }
 
 export function rowStopStands(
@@ -89,9 +98,10 @@ export function rowStopStands(
 export function smsSendVerdict(
   facts: SmsPermissionFacts,
   input: { purpose: SmsConsentPurpose; sender: string | null; rowStopAt?: string | null },
+  shared: string | null = sharedNumberReach(),
 ): SmsVerdict {
   if (!facts.phone) return { ok: false, reason: "invalid_phone" };
-  if (stopBlocks(facts.keywords, input.sender)) return { ok: false, reason: "stopped" };
+  if (stopBlocks(facts.keywords, input.sender, shared)) return { ok: false, reason: "stopped" };
   if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, facts.stampExplained === true)) return { ok: false, reason: "stopped" };
   if (facts.purposes.includes(input.purpose)) {
     if (facts.consentVersion !== undefined) {
