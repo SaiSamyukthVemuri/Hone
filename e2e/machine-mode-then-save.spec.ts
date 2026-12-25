@@ -4,6 +4,7 @@ import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { planContractPublication } from "../lib/machines/contract-publication";
+import { showMachinePanel } from "./helpers/machine-panel";
 const T = 20_000;
 async function noOverflow(page: Page) {
   const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
@@ -24,9 +25,7 @@ async function startSession(page: Page, clientId: string): Promise<string> {
   return page.url().match(/sessions\/([0-9a-f-]{36})/)![1]!;
 }
 async function openPanel(page: Page) {
-  await expect(page.getByTestId("machine-first-trigger")).toBeVisible({ timeout: T });
-  await page.getByTestId("machine-first-open").click();
-  await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
+  await showMachinePanel(page, T);
 }
 async function seedStudio() {
   const seed = await seedE2eStudio();
@@ -223,9 +222,9 @@ for (const which of ["senior", "junior"] as const) {
     });
   });
 }
-test.describe("a new session starts on the client's own last machine, 1280", () => {
+test.describe("an earlier visit's machine is not carried into a new session, 1280", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  test("client B on Junior, client X on the studio's registered xCell: X's next session is xCell, B's is Junior", async ({ page }) => {
+  test("client B on Junior, client X on xCell: with no studio default, each next session starts with no machine chosen", async ({ page }) => {
     const s = await seedStudio();
     await loginByMagicLink(page, s.member.email);
     await sql(`insert into public.studio_machines (id, studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,'dectro-apilus:xcell-pur',1,$3)`, [randomUUID(), s.seed.studioId, "xCell (synthetic studio)"]);
@@ -247,10 +246,10 @@ test.describe("a new session starts on the client's own last machine, 1280", () 
     await startSession(page, clientX);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openPanel(page);
-    await expect(page.getByTestId("machine-select"), "X's own last machine wins over the remembered Junior").toHaveValue("legacy:xcell", { timeout: T });
+    await expect(page.getByTestId("machine-select")).toHaveValue("", { timeout: T });
     await startSession(page, clientB);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openPanel(page);
-    await expect(page.getByTestId("machine-select")).toHaveValue(s.junior, { timeout: T });
+    await expect(page.getByTestId("machine-select")).toHaveValue("", { timeout: T });
   });
 });

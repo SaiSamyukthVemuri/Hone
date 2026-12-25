@@ -62,6 +62,8 @@ for (const device of [
           const machineName = `${profile.model} (synthetic studio)`;
           let machineId = "";
           if (REAL_PATH) {
+            await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'machine_switches' and mode = 'off'`);
+            await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('machine_switches', $1) on conflict do nothing`, [seed.studioId]);
             const published = await sql<{ mode_key: string }>(`select mode_key from public.machine_profile_mode_contract where machine_profile_id=$1 and machine_profile_version=3`, [profile.profileId]);
             expect(published.map((r) => r.mode_key).sort(), "run publish-machine-contracts.mjs --apply-local first").toEqual(mine.map((c) => c.p_mode_key).sort());
           } else {

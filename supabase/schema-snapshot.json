@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 410,
+    "count": 411,
     "last": "0623_refused_text_email_fallback.sql",
-    "sha256": "469d0df1b809f2afe88501212b035f80aa3ec7f1a927fefbc9d1051e49f25227"
+    "sha256": "22c809facb0576590f806ba21e26fee1733022586a6269c5d865b967c1f5d8cd"
   },
   "public": {
     "tables": [
@@ -962,6 +962,7 @@
       "restore_attention_item",
       "restore_attention_item_if_latest",
       "restore_email_template_default",
+      "retire_multiplex_legacy_area",
       "retire_practitioner_capacity",
       "retire_ready_card_attempts",
       "retire_studio_machine",

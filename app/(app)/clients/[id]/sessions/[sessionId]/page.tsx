@@ -10,7 +10,7 @@ import { finishPostcareSettings, loadVisitAftercareView } from "@/lib/postcare/v
 import { clientDisplayName } from "@/lib/clients/identity";
 import { notFound } from "next/navigation";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
-import { loadTodaysLinkableVisits } from "@/lib/sessions/link-chart-candidates";
+import { loadLinkableVisits } from "@/lib/sessions/link-chart-candidates";
 import {
   getClientById,
   sessionPerformerName,
@@ -75,6 +75,7 @@ import { RemovePassButton } from "@/components/remove-pass-button";
 import { previousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { recordedForReuse } from "@/lib/sessions/reuse-settings";
 import { SessionBlocksView } from "./session-blocks-view";
+import { draftScope } from "@/lib/note-drafts/scope";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { loadMultiplexOffer } from "@/lib/machines/multiplex-offer";
 import { readSoleMachine } from "@/lib/machines/sole-machine";
@@ -88,6 +89,8 @@ import {
   updateSessionPerformerAction,
 } from "./actions";
 import { createClient } from "@/lib/supabase/server";
+import { readConvertClaims } from "@/lib/machines/multiplex-convert-claims";
+import { readEarlierReadings } from "@/lib/machines/multiplex-earlier-readings-read";
 import { chartingViewForPage } from "@/lib/charting/page-view";
 import { ClassicViewOnly, NewViewOnlyStep } from "@/components/charting-view-context";
 import { ChartingViewShell, ChartingViewToggle } from "@/components/charting-view-shell";
@@ -213,6 +216,11 @@ export default async function SessionDetailPage({
     Promise.all([
       readBlockChain(),
       createClient().then((db) => loadMultiplexOffer(db as unknown as MachineDb, studio.id)),
+      createClient().then(async (db) => {
+        const claims = await readConvertClaims(db, session.id);
+        const earlier = claims.ok ? await readEarlierReadings(db, studio.id, session.id, claims.claims) : { ok: false, byNewId: {} };
+        return { ...claims, earlier };
+      }),
       readStudioMachineSwitches(studio.id, studioMachineRpc).then(async (read) => ({
         switches: read.kind === "on" ? read.settings : null,
         soleMachine: read.kind === "off" && !session.chart_completed_at ? await readSoleMachine((await createClient()) as unknown as MachineDb, studio.id) : null,
@@ -221,8 +229,8 @@ export default async function SessionDetailPage({
       getProbeLotInventory(studio.id),
       getSessionNumberForClient(studio.id, id, session.id),
       getPriorLaserSessionCount(studio.id, id, session.started_at),
-    ]).then(([blockChain, multiplexOffer, { switches: machineSwitches, soleMachine }, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
-      blockChain, multiplexOffer, machineSwitches, soleMachine, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
+    ]).then(([blockChain, multiplexOffer, convertRead, { switches: machineSwitches, soleMachine }, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
+      blockChain, multiplexOffer, convertRead, machineSwitches, soleMachine, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
     }));
 
   const [
@@ -408,6 +416,9 @@ export default async function SessionDetailPage({
   const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = electrolysisContext?.blockChain.nativeReadings ?? {};
   const nativeUnitNames: Record<string, string> = electrolysisContext?.blockChain.nativeUnitNames ?? {};
   const multiplexOffer = electrolysisContext?.multiplexOffer ?? null;
+  const convertClaims = electrolysisContext?.convertRead?.claims ?? [];
+  const convertClaimsOk = electrolysisContext?.convertRead?.ok ?? false;
+  const earlierReadings = electrolysisContext?.convertRead?.earlier ?? { ok: false, byNewId: {} };
   const machineSwitches = electrolysisContext?.machineSwitches ?? null;
   const probeLotSuggestions = electrolysisContext?.probeLotSuggestions ?? { byKey: {}, byLabel: {} };
   const probeLotInventory = electrolysisContext?.probeLotInventory ?? [];
@@ -522,19 +533,9 @@ export default async function SessionDetailPage({
 
   const isFinalized =
     session.record_status === "finalized" || session.record_status === "void";
-  const linkableVisits =
-    isOwner && !linkedAppointmentId && !isFinalized
-      ? await loadTodaysLinkableVisits(await createClient(), {
-          studioId: studio.id,
-          clientId: id,
-          practitionerId: session.practitioner_id,
-          timezone: studio.timezone,
-          timeFormat: resolveTimeFormat(studio),
-        })
-      : [];
   const careProvided = await getCareProvided(studio.id, session.id).catch(() => "unavailable" as const);
 
-  const [chartingInitialView, pinned, chartPayment] = await Promise.all([
+  const [chartingInitialView, pinned, chartPayment, linkableVisits] = await Promise.all([
     chartingViewForPage(async () => {
       const {
         data: { user: authUser },
@@ -546,6 +547,16 @@ export default async function SessionDetailPage({
       ? getAppointmentPaymentStates(studio.id, [linkedAppointmentId], studio.timezone, isOwner)
           .then((states) => ({ state: states.get(linkedAppointmentId) ?? null, partPaid: appointmentPartPaid(states, linkedAppointmentId) }))
           .catch(() => null)
+      : null,
+    isOwner && !linkedAppointmentId && !isFinalized
+      ? createClient().then((db) => loadLinkableVisits(db, {
+          studioId: studio.id,
+          clientId: id,
+          practitionerId: session.practitioner_id,
+          chartStartedAt: session.started_at,
+          timezone: studio.timezone,
+          timeFormat: resolveTimeFormat(studio),
+        }))
       : null,
   ]);
   domainSpan.end();
@@ -799,9 +810,14 @@ export default async function SessionDetailPage({
           autoEditBlockId={autoEditBlockId}
           startAdding={revealed?.field === "treatment_area"}
           multiplexOffer={multiplexOffer}
+          convertClaims={convertClaims}
+          convertClaimsOk={convertClaimsOk}
+          convertCheckFailed={electrolysisContext !== null && !convertClaimsOk}
+          earlierReadings={earlierReadings}
           openMachineForNewArea={machineSwitches !== null}
           soleMachine={electrolysisContext?.soleMachine ?? null}
           machineSwitches={machineSwitches}
+          draftScope={isFinalized ? null : draftScope(practitioner.id, studio.id)}
         />
       ) : (
         <>
@@ -1061,7 +1077,12 @@ export default async function SessionDetailPage({
       <ChartPaymentDue due={dueSummary} />
       <ChartFinishCheckout />
       {isOwner && !linkedAppointmentId && !isFinalized && (
-        <ChartUnlinkedCheckout sessionId={session.id} clientId={id} visits={linkableVisits} />
+        <ChartUnlinkedCheckout
+          sessionId={session.id}
+          clientId={id}
+          visits={linkableVisits}
+          pricePaidRecorded={(session.price_paid_cents ?? 0) > 0}
+        />
       )}
       {!isFinalized && <ChartActionBar states={states} finish={chartFinish} />}
       </div>

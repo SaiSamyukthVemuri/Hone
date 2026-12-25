@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const up = readFileSync("supabase/migrations/0520_studio_default_machine_unit.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0520_studio_default_machine_unit.down.sql", "utf8");
 

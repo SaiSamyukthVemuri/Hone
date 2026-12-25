@@ -20,12 +20,12 @@ const callersOf = async (name: string) =>
 const at = (src: string, re: RegExp) => src.search(re);
 
 describe("0435 reading-write lock order: the block row is always locked before an entry row", () => {
-  it("the functions that UPDATE an entry or a native reading are exactly the three this test reasons about", async () => {
+  it("the functions that UPDATE an entry or a native reading are exactly the four this test reasons about", async () => {
     const rows = (await adminQuery(
       `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'public' and p.prosrc ~* 'update[[:space:]]+(public\\.)?(electrolysis_entries|treatment_setup_readings)' order by 1`,
     )).rows.map((r) => r.proname);
-    expect(rows).toEqual(["_apply_electrolysis_correction", "soft_delete_session_area", "write_electrolysis_entry"]);
+    expect(rows).toEqual(["_apply_electrolysis_correction", "retire_multiplex_legacy_area", "soft_delete_session_area", "write_electrolysis_entry"]);
   });
 
   it("no runtime role can write an entry or a block directly; every write goes through a command", async () => {
@@ -43,6 +43,16 @@ describe("0435 reading-write lock order: the block row is always locked before a
     const entries = at(src!, /update\s+public\.electrolysis_entries/i);
     expect(lock).toBeGreaterThanOrEqual(0);
     expect(entries).toBeGreaterThan(lock);
+  });
+
+  it("retire_multiplex_legacy_area (0411) takes the block FOR UPDATE before it locks or updates any entry", async () => {
+    const [src] = await body("retire_multiplex_legacy_area");
+    const lock = at(src!, /from\s+public\.session_blocks[^;]*for\s+update/i);
+    const entryLock = at(src!, /from\s+public\.electrolysis_entries[^;]*for\s+update/i);
+    const entryUpdate = at(src!, /update\s+public\.electrolysis_entries/i);
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(entryLock, "the live passes are locked after the block").toBeGreaterThan(lock);
+    expect(entryUpdate, "the passes are voided after the block").toBeGreaterThan(lock);
   });
 
   it("write_electrolysis_entry is never called directly; its only UPDATE caller locks the block first", async () => {

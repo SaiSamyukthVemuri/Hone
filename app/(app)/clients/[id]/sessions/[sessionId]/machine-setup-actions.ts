@@ -169,7 +169,7 @@ export async function loadMachineSetupContext(input: {
   const inventory = await listStudioDevices(db, scope.studioId);
   const catalogue = await offeredCatalogue(db, scope.studioId, inventory.devices.map((d) => d.profileId));
 
-  // Constraint: a practitioner's last pick is never a default (Sam, 17 Dec); only one she sets on purpose would be.
+  // Constraint: a practitioner's last pick is never a default; only one set on purpose would be (HON-129).
   const remembered: MachineSetupContext["remembered"] = null;
   const rememberedUnavailable: MachineSetupContext["rememberedUnavailable"] = null;
   const persistence = DATABASE_PERSISTENCE;
@@ -211,6 +211,13 @@ export async function loadMachineSetupContext(input: {
     }
   } catch {
     legacyMachine = null;
+  }
+
+  let visitLastMachine: Awaited<ReturnType<typeof readClientLastMachine>> = null;
+  try {
+    visitLastMachine = await readClientLastMachine(input.clientId, input.sessionId);
+  } catch {
+    visitLastMachine = null;
   }
 
   let multiplexRoute: XcellMultiplexRoute | null = null;
@@ -277,6 +284,7 @@ export async function loadMachineSetupContext(input: {
     multiplexRoute = resolveXcellMultiplexOffer({
       switchState: xcellSwitch,
       clientLastUnitId,
+      designatedUnitIds: input.blockId ? [] : [visitLastMachine?.deviceId ?? null],
       route: {
         savedUnitId,
         legacyOffered: legacyMachine !== null,
@@ -297,15 +305,14 @@ export async function loadMachineSetupContext(input: {
   const xcell = await xcellStanding;
   let clientLastMachine: MachineSetupContext["clientLastMachine"] = null;
   try {
-    const last = await readClientLastMachine(input.clientId, { sessionId: input.sessionId });
     clientLastMachine = validateClientLastMachine({
-      last,
+      last: visitLastMachine,
       scope,
       devices: input.blockId ? inventory.devices : enabledUnits(inventory.devices, switches),
       catalogue,
       legacyProfileId: legacyMachine?.profileId ?? null,
       xcell,
-      storedXcellArea: last?.unnamed === true && (await hasStoredXcellArea(scope.studioId)),
+      storedXcellArea: visitLastMachine?.unnamed === true && (await hasStoredXcellArea(scope.studioId)),
     });
   } catch {
     clientLastMachine = null;

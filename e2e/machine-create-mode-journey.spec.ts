@@ -1,3 +1,4 @@
+import { disableXcellForSyntheticProfile } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
@@ -242,6 +243,7 @@ test("create mode: choose the machine, save the block, record one save, retrieve
   page,
 }) => {
   const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  await disableXcellForSyntheticProfile(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -403,6 +405,25 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await page.getByTestId("reading-current").fill("120");
     await page.getByTestId("reading-duration").fill("300.5");
     await page.getByTestId("reading-energy_shown").fill("1.25");
+  });
+
+  await test.step("2b: after a reload the typed readings come back only on that machine, only on Restore, and nothing is saved (HON-263)", async () => {
+    await page.reload();
+    const kept = page.getByTestId("kept-block-draft-readings");
+    await expect(kept).toContainText("300.5", { timeout: T });
+    await expect(kept).toHaveAttribute("data-fit", "choose");
+    expect(await openMachinePanel(page)).toBe(true);
+    await page.getByTestId("machine-select").selectOption(machineId);
+    await expect(kept).toHaveAttribute("data-fit", "fits", { timeout: T });
+    await expect(page.getByTestId("reading-current")).toHaveValue("");
+    await noOverflow(page);
+    await page.getByTestId("kept-block-draft-restore").click();
+    await expect(page.getByTestId("reading-current")).toHaveValue("120");
+    await expect(page.getByTestId("reading-duration")).toHaveValue("300.5");
+    await expect(page.getByTestId("reading-energy_shown")).toHaveValue("1.25");
+    await expect(page.getByTestId("kept-block-draft")).toHaveCount(0);
+    expect(await blockIdOf(sessionId)).toBe("");
+    expect(await readingsInStudio(seed.studioId)).toHaveLength(0);
   });
 
   await test.step("3: saving the settings block creates it, and the panel becomes recordable", async () => {
@@ -1670,7 +1691,10 @@ for (const profile of APILUS_3G_TEXT_FIXTURES) {
     expect(await counts()).toEqual({ blocks: 0, claims: 0, captures: 0, readings: 0 });
     await page.reload();
     expect(new URL(page.url()).searchParams.get("area_op")).toBe(key);
-    await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+    // Constraint: the typed text opens the form by itself (HON-263); this journey re-enters the whole draft by hand.
+    await expect(page.getByTestId("kept-block-draft")).toHaveAttribute("data-restorable", "true", { timeout: T });
+    await page.getByTestId("kept-block-draft-discard").click();
+    await page.getByTestId("confirm-dialog-confirm").click();
     await expect(page.getByTestId("initial-save-resume-choice")).toBeVisible({ timeout: T });
     await expect(page.getByTestId("save-treatment-area")).toBeDisabled();
     await page.getByTestId("initial-save-resume-choice-resume").click();

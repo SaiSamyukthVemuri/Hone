@@ -55,14 +55,23 @@ async function withTax(seed: PaymentSeed, choice: "named_tax" | "exempt") {
   await adminQuery(`update public.platform_rollouts set mode = 'pilot' where key = 'studio_taxes' and mode = 'off'`);
   await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('studio_taxes', $1) on conflict do nothing`, [seed.studioId]);
   const q = <R,>(sql: string, params: unknown[]) => asUser(owner, (run) => run(sql, params)) as Promise<R>;
-  await q(`select * from public.set_studio_tax_settings($1,0,$2,'2020-01-01'::date)`, [seed.studioId, "123456789RT0001"]);
-  await adminQuery(`select * from public.record_studio_tax_rules($1,1,'visit_date',true,true,'Synthetic accountant','2026-12-01'::date,'REF-1',$2,$3)`,
-    [seed.studioId, randomUUID(), "support@example.test"]);
-  const tax = choice === "named_tax"
-    ? (await q<{ rows: Array<{ studio_tax_id: string }> }>(`select * from public.create_studio_tax($1,'hst',13000,'2020-01-01'::date,true)`, [seed.studioId])).rows[0].studio_tax_id
-    : null;
-  await q(`select * from public.set_studio_tax_service_choice($1,$2,$3,$4,$5)`, [seed.studioId, service, choice, tax, tax ? "exclusive" : null]);
-  await q(`select * from public.set_studio_tax_collection($1,2,true)`, [seed.studioId]);
+  const tax = (await q<{ rows: Array<{ studio_tax_id: string }> }>(
+    `select * from public.create_studio_tax($1,'hst',13000,'2020-01-01'::date,true)`, [seed.studioId],
+  )).rows[0].studio_tax_id;
+  // An exempt booking exercises the exemption only if the studio actually collects tax.
+  let taxable = service;
+  if (choice === "exempt") {
+    taxable = (await adminQuery(
+      `insert into public.services (studio_id, name, default_duration_minutes, price_cents, active, modality)
+       values ($1,'Taxable test service',30,4000,true,'electrolysis') returning id`, [seed.studioId],
+    )).rows[0].id;
+    await q(`select * from public.set_studio_tax_service_choice($1,$2,'exempt',null,null)`, [seed.studioId, service]);
+  }
+  await q(`select * from public.set_studio_tax_service_choice($1,$2,'named_tax',$3,'exclusive')`, [seed.studioId, taxable, tax]);
+  const confirmation = await q<{ rows: Array<{ result: string }> }>(
+    `select * from public.confirm_studio_tax_collection($1,0,'123456789RT0001',true)`, [seed.studioId],
+  );
+  expect(confirmation.rows[0].result).toBe("on");
 }
 
 async function cleanup(seed: PaymentSeed) {
@@ -312,9 +321,12 @@ for (const w of WIDTHS) {
       }
     });
 
-    test("standalone chart: no Checkout, and a plain way to the appointment", async ({ page }) => {
+    test("standalone chart: linking it to its visit opens Checkout and takes no payment", async ({ page }) => {
       const seed = await seedVisit(`r2-solo-${w.name}`, { priceCents: 12000 });
-      await adminQuery(`update public.sessions set appointment_id = null where id = $1`, [seed.sessionId]);
+      await adminQuery(
+        `update public.sessions set appointment_id = null, started_at = (select starts_at from public.appointments where id = $2) where id = $1`,
+        [seed.sessionId, seed.appointmentId],
+      );
       try {
         await openChart(page, seed);
         const card = page.getByTestId("chart-checkout-unlinked");
@@ -324,6 +336,17 @@ for (const w of WIDTHS) {
         await expect(card.getByRole("link", { name: "Book a visit" })).toHaveAttribute("href", `/clients/${seed.clientId}?book=1`);
         await expect(card.locator('a[href="/calendar"]')).toHaveCount(0);
         await expect(checkoutButtons(page)).toHaveCount(0);
+        const link = card.getByRole("button", { name: /^Link to / });
+        await expect(link).toHaveCount(1);
+        expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+        await link.click();
+        await expect(card).toHaveCount(0, { timeout: T });
+        await expect(checkoutButtons(page).first()).toBeVisible({ timeout: T });
+        const linked = (await adminQuery(`select appointment_id from public.sessions where id = $1`, [seed.sessionId])).rows[0].appointment_id;
+        expect(linked).toBe(seed.appointmentId);
+        expect(await appointmentStatus(seed.appointmentId)).toBe("confirmed");
+        expect(await settlements(seed.appointmentId)).toHaveLength(0);
+        expect(await getSessionPaymentAttemptRows(seed.sessionId)).toHaveLength(0);
       } finally {
         await cleanup(seed);
       }

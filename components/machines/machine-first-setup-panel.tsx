@@ -2,7 +2,7 @@
 
 import { machineModelLabel, machineUnitLabel, shownUnitName } from "@/lib/machines/display-name";
 import { recordedSummary } from "@/lib/machines/recorded-count";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import type { Preselect } from "@/lib/machines/preselect";
@@ -33,6 +33,8 @@ import type {
 } from "@/lib/machines/machine-queries";
 import { LocalDraftRegistry, useDraftView, useHasDraftRegistry } from "./draft-registry";
 import { MachineReadingEntry } from "./machine-reading-entry";
+import { useKeptReadings } from "./kept-readings";
+import { keptReadingsFit, recordedCaptures, type KeptReadings, type ReadingsTarget } from "@/lib/machines/kept-readings";
 import { MachinePriorSetup } from "./machine-prior-setup";
 import { MachineRecordedSetups } from "./machine-recorded-setups";
 import {
@@ -40,7 +42,7 @@ import {
   type ParkedSettingDraft,
   MachineSettingDraftReset,
 } from "./machine-setting-draft";
-import { copyCurrentSettingGroups, type GroupSubmission } from "@/lib/machines/setting-groups";
+import { copyCurrentSettingGroups, groupsFromRecorded, type GroupSubmission } from "@/lib/machines/setting-groups";
 import type { PendingSetupIdentity, ReusedMachineSetup } from "@/lib/machines/pending-setup";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import { profileById } from "@/lib/machines/catalogue";
@@ -105,6 +107,9 @@ export type MachineFirstSetupPanelProps = {
   onMultiplexOutcome?: (seq: number, outcome: "applied" | "not_applied") => void;
   initialLegacyChosen?: boolean;
   nativeLocked?: boolean;
+  hideNativeLockedNote?: boolean;
+  convertOffered?: boolean;
+  parkStore?: { current: Map<string, ParkedSettingDraft> };
   savedDeviceId?: string | null;
   savedModeKey?: string | null;
   onKindChange?: (kind: "none" | "legacy" | "native") => void;
@@ -183,6 +188,9 @@ function MachineFirstSetupPanelImpl({
   onMultiplexOutcome,
   initialLegacyChosen = false,
   nativeLocked = false,
+  hideNativeLockedNote = false,
+  convertOffered = false,
+  parkStore,
   savedDeviceId = null,
   savedModeKey = null,
   onKindChange,
@@ -355,9 +363,11 @@ function MachineFirstSetupPanelImpl({
     : (chosen && mode) || savedUnavailable || modeUnresolved
       ? "native"
       : "none";
-  const parkedNative = useRef(new Map<string, ParkedSettingDraft>());
+  const ownParkedNative = useRef(new Map<string, ParkedSettingDraft>());
+  const parkedNative = parkStore ?? ownParkedNative;
+  const blockIdAtMount = useRef(blockId);
   useEffect(() => {
-    if (blockId) parkedNative.current.clear();
+    if (blockId && !blockIdAtMount.current) parkedNative.current.clear();
   }, [blockId]);
   const handledMultiplexSeq = useRef(applyRequestOnMount ? 0 : (multiplexRequest?.seq ?? 0));
   useEffect(() => {
@@ -427,9 +437,12 @@ function MachineFirstSetupPanelImpl({
   const readFailed = inventoryReason !== null && inventoryReason !== NO_MACHINE_READY;
   const helpInstead = isNewView && scope !== null && selectable.length === 0 && !chosen;
   const singleText = singleMachineText({ switchesOn: singleMachineAsText, creating: !blockId, options: pickerOptions, value: selectValue });
+  const [putBackCount, setPutBackCount] = useState(0);
+  const placeReadings = (content: ReactNode) => {
+    const editor = <Fragment key={putBackCount}>{content}</Fragment>;
+    return readingsHost && chosen && mode ? createPortal(editor, readingsHost) : editor;
+  };
   const noMachineReady = scope !== null && selectable.length === 0 && !legacyMachine && (inventoryReason ?? NO_MACHINE_READY) === NO_MACHINE_READY;
-  const placeReadings = (editor: ReactNode) =>
-    readingsHost && chosen && mode ? createPortal(editor, readingsHost) : editor;
   const placeModes = (picker: ReactNode) => (modeHost && chosen ? createPortal(picker, modeHost) : picker);
 
   const settingIdentity = chosen && mode ? {
@@ -439,6 +452,41 @@ function MachineFirstSetupPanelImpl({
     modeKey: mode.key,
   } : null;
   const settingKey = settingIdentity && `${settingIdentity.deviceId}::${settingIdentity.profileId}::${settingIdentity.profileVersion}::${settingIdentity.modeKey}`;
+  const readingsTarget: ReadingsTarget | null = chosen && mode && settingIdentity ? {
+    identity: settingIdentity,
+    unit: routeAsLegacy ? (legacyMachine?.label ?? chosen.device.displayName) : chosen.device.displayName,
+    mode: mode.nativeLabel,
+    captures: blockId ? recordedCaptures(recordedSetup) : [],
+    recordedGroupKeys: blockId ? groupsFromRecorded(recordedSetup, settingIdentity).filter((g) => g.recorded).map((g) => g.id) : [],
+    profile: chosen.profile,
+    fieldGroups: groups,
+  } : null;
+  const keptReadings = useKeptReadings();
+  const putBackEntry = useRef<KeptReadings | null>(null);
+  const readingsOpen = blockId ? Boolean(onRecord) && !recordedSetupUnavailable && !submissionBlocked : Boolean(onSettingDraft);
+  const fitFor = (kept: KeptReadings) => keptReadingsFit(kept, readingsOpen && !selectionPending && !identityFrozen ? readingsTarget : null);
+  const fit = keptReadings?.offer ? fitFor(keptReadings.offer) : "choose";
+  const onFit = keptReadings?.onFit;
+  useEffect(() => {
+    onFit?.(fit);
+    return () => onFit?.("choose");
+  }, [onFit, fit]);
+  useEffect(() => {
+    if (!keptReadings) return;
+    const { putBack } = keptReadings;
+    putBack.current = (kept) => {
+      if (!settingKey || fitFor(kept) !== "fits") return false;
+      if (blockId) putBackEntry.current = kept;
+      // Constraint: out-of-range confirmations are not kept, so each value is confirmed again before a save.
+      else parkedNative.current.set(settingKey, { groups: kept.groups, groupOrdinal: kept.groupOrdinal, confirmed: [], edited: true });
+      setPutBackCount((n) => n + 1);
+      return true;
+    };
+    return () => { putBack.current = null; };
+  });
+  useEffect(() => {
+    putBackEntry.current = null;
+  }, [putBackCount]);
   const restoredDraft = settingKey ? parkedNative.current.get(settingKey) : undefined;
   const onSourceMode = settingIdentity && source?.deviceId === settingIdentity.deviceId && source.modeKey === settingIdentity.modeKey;
   const copiedGroups = !restoredDraft && !blockId && reuse && settingIdentity && onSourceMode
@@ -526,9 +574,9 @@ function MachineFirstSetupPanelImpl({
           {unitNames[savedDeviceId as string] ?? "This area's machine"} is saved on this area but is no longer available. Its settings stay as recorded.
         </p>
       )}
-      {scope && nativeLocked && (
+      {scope && nativeLocked && !hideNativeLockedNote && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="machine-native-locked">
-          {xcellRouted ? "This area already has readings saved in the other modes of this machine. Add a new area to chart MultiPlex." : "This area already has Apilus xCell Pur readings. Add a new area to chart another machine."}
+          {convertOffered ? "This area already has readings. To chart MultiPlex here, choose Thermolysis, then MultiPlex under Modality. Add a new area to chart another machine." : xcellRouted ? "This area already has readings saved in the other modes of this machine. Add a new area to chart MultiPlex." : "This area already has Apilus xCell Pur readings. Add a new area to chart another machine."}
         </p>
       )}
 
@@ -656,6 +704,7 @@ function MachineFirstSetupPanelImpl({
             <MachineSettingDraft
               frozen={settingDraftFrozen}
               key={settingKey}
+              target={readingsTarget}
               profile={chosen.profile}
               mode={mode}
               restore={restoredDraft ?? (copiedGroups.length > 0 ? { groups: copiedGroups, groupOrdinal: copiedGroups.length, confirmed: [] } : null)}
@@ -665,6 +714,8 @@ function MachineFirstSetupPanelImpl({
           ) : blockId && recordAndCount && mode && !recordedSetupUnavailable ? (
             <MachineReadingEntry
               key={`${chosen.device.deviceId}::${chosen.profile.profileId}::${chosen.profile.version}::${mode.key}`}
+              target={readingsTarget}
+              restore={putBackEntry.current}
               profile={chosen.profile}
               mode={mode}
               blockId={blockId}
@@ -752,7 +803,6 @@ function MachineFirstSetupPanelImpl({
       />
 
       <PersistenceStatus
-        hasScope={scope != null}
         persistence={persistence}
         identitySaved={
           Boolean(blockId) && (savedDeviceId !== null || (initialLegacyChosen && legacyMachine !== null))
@@ -767,7 +817,6 @@ function MachineFirstSetupPanelImpl({
           !(savedAgainst !== null && savedAgainst.list === recordedSetup)
         }
         savedThisVisit={savedCount > 0}
-        rememberedDeviceId={selection.persisted}
       />
     </section>
   );
@@ -785,7 +834,6 @@ export function MachineFirstSetupPanel(props: MachineFirstSetupPanelProps) {
 }
 
 function PersistenceStatus({
-  hasScope,
   persistence,
   identitySaved,
   modeSaved,
@@ -794,9 +842,7 @@ function PersistenceStatus({
   savedThisVisit,
   earlierVersions,
   absenceOnly,
-  rememberedDeviceId,
 }: {
-  hasScope: boolean;
   persistence: PersistenceCapability;
   identitySaved: boolean;
   modeSaved: boolean;
@@ -805,7 +851,6 @@ function PersistenceStatus({
   earlierVersions: boolean;
   absenceOnly: boolean;
   savedThisVisit: boolean;
-  rememberedDeviceId: string | null;
 }) {
   return (
     <dl
@@ -813,25 +858,6 @@ function PersistenceStatus({
       data-testid="machine-first-status"
       data-persistence={persistence.kind}
     >
-      <div className="flex gap-1.5">
-        <dt className="font-medium">Remembered:</dt>
-        {persistence.persisted ? (
-          <dd>
-            {persistence.kind === "test-store"
-              ? "test store only. Not a database, and never reported to a practitioner."
-              : rememberedDeviceId
-                ? "yes, for you in this studio."
-                : "nothing yet. The machine you choose will be kept for you in this studio."}
-          </dd>
-        ) : (
-          <dd>
-            no. {persistence.reason}{" "}
-            {hasScope
-              ? ""
-              : "This surface does not know which practitioner and studio is charting either."}
-          </dd>
-        )}
-      </div>
       {identitySaved && (
         <div className="flex gap-1.5" data-testid="machine-first-status-identity">
           <dt className="font-medium">Machine:</dt>

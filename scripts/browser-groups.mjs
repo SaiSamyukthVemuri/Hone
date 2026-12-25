@@ -12,6 +12,7 @@ export const BROWSER_GROUPS = {
       "charting-usability-polish.spec.ts",
       "care-provided.spec.ts",
       "charting-new-view.spec.ts",
+      "unsaved-block-draft-restore.spec.ts",
       "client-budget-context.spec.ts",
       "clinical-notes.spec.ts",
       "conditional-numbing-notes.spec.ts",

@@ -188,8 +188,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/settings/machines/switch-actions.ts": {
     saveStudioMachinesAction: "owner(self)",
   },
-  "app/(app)/settings/machines/default-machine-actions.ts": {
-  },
   "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts": {
     loadMachineSetupContext: "staff",
     recordBlockMachineIdentityAction: "staff",
@@ -1242,6 +1240,7 @@ export const RPC_NAMES: readonly string[] = [
   "resolve_waitlist_invitation_recipient_identity",
   "restore_attention_item",
   "restore_attention_item_if_latest",
+  "retire_multiplex_legacy_area",
   "retire_studio_machine",
   "revert_appointment_outcome",
   "run_waitlist_retention_cleanup",
@@ -1665,6 +1664,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   resolve_waitlist_invitation_recipient_identity: "--sD",
   restore_attention_item: "-u-D",
   restore_attention_item_if_latest: "-u-D",
+  retire_multiplex_legacy_area: "-u-D",
   retire_studio_machine: "-u-D",
   revert_appointment_outcome: "--sD,--sD",
   run_waitlist_retention_cleanup: "--sD",

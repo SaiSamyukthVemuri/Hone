@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { useRegisterVisitSaver, useVisitSave, type SaveOutcome } from "@/components/charting-visit-save";
 import type { NextSessionNoteResult } from "./actions";
 import { NEXT_VISIT_NOTE_DRAFT, useReportVisitDraft } from "@/components/charting-visit-draft";
+import { ChartLeaveGuard } from "@/components/charting-leave-guard";
 
 type Status =
   | { kind: "idle" }
@@ -29,12 +30,14 @@ export function NextVisitNoteForm({
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [pending, startTransition] = useTransition();
   const [edits, setEdits] = useState(0);
-  const revision = useRef(0);
+  const latest = useRef(initialNote);
+  const outcomeUnknown = useRef(false);
   const visit = useVisitSave();
+  const unsaved = status.kind === "dirty" || status.kind === "saving" || status.kind === "error" || status.kind === "stale";
   useReportVisitDraft(NEXT_VISIT_NOTE_DRAFT, {
     machine: null,
     draftAreas: [],
-    unsaved: status.kind === "dirty" || status.kind === "saving" || status.kind === "error" || status.kind === "stale",
+    unsaved,
     attention: status.kind === "error" || status.kind === "stale",
     activity: `${note.length}:${edits}`,
   });
@@ -47,11 +50,11 @@ export function NextVisitNoteForm({
     formData.set("next_session_note", note);
     formData.set("expected_next_session_note", savedBase);
     const sent = note;
-    const sentRevision = revision.current;
     const result = await action(formData);
     if (result.ok) {
       setBase(sent);
-      if (revision.current !== sentRevision) {
+      outcomeUnknown.current = false;
+      if (latest.current !== sent) {
         setStatus({ kind: "dirty" });
         return { status: "held", message: "The next-visit note changed during saving. Save the newer text before finishing." };
       }
@@ -68,6 +71,7 @@ export function NextVisitNoteForm({
 
   function guardedSave(): Promise<SaveOutcome> {
     return runSave().catch(() => {
+      outcomeUnknown.current = true;
       setStatus({ kind: "error", message: "That did not save." });
       return { status: "unknown" } as SaveOutcome;
     });
@@ -94,16 +98,18 @@ export function NextVisitNoteForm({
 
   return (
     <div ref={rootRef} className="flex flex-col gap-3">
+      <ChartLeaveGuard dirty={unsaved} />
       <span data-grow={note} className="contents">
       <textarea
         rows={2}
         value={note}
         readOnly={visit?.running}
         onChange={(e) => {
-          revision.current += 1;
-          setNote(e.target.value);
+          const next = e.target.value;
+          latest.current = next;
+          setNote(next);
           setEdits((n) => n + 1);
-          if (status.kind !== "dirty") setStatus({ kind: "dirty" });
+          setStatus({ kind: next === savedBase && !pending && !outcomeUnknown.current ? "idle" : "dirty" });
         }}
         placeholder="e.g. Upper lip: start lower and check sensitivity. Chin: continue same settings."
         className="rounded-md border border-neutral-300 bg-white px-3 py-3 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"

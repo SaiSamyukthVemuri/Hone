@@ -195,14 +195,16 @@ test("End of day: a past visit is listed under its client, opens at the right pl
   await expect(visit).toContainText("Not marked completed or no-show", { timeout: T });
   await visit.getByRole("link", { name: /^Open visit/ }).click();
   await expect(page).toHaveURL(new RegExp(`/calendar/${appointmentId}`), { timeout: T });
-  await sql("update public.appointments set status = 'completed' where id = $1", [appointmentId]);
-  await page.goto("/dashboard/end-of-day");
-  await expect(visit).toContainText("Chart missing", { timeout: T });
-  await expect(visit.getByRole("link", { name: /^Start chart/ })).toHaveAttribute("href", `/clients/${clientId}/sessions/new?appointment_id=${appointmentId}`);
   await sql("update public.appointments set status = 'no_show' where id = $1", [appointmentId]);
-  await page.reload();
+  await page.goto("/dashboard/end-of-day");
   await expect(page.getByTestId("closeout-finished")).toBeVisible({ timeout: T });
   await expect(page.getByTestId("closeout-open")).toHaveCount(0);
+  const second = await seedE2eDashboardClient(studio, { label: "End of day, second visit" });
+  const treated = await seedE2eTodayAppointment(studio, { clientId: second.clientId, startsMinutesFromNow: -90, endsMinutesFromNow: -60, withService: true, status: "completed" });
+  await page.reload();
+  const missing = page.getByTestId("closeout-open").getByTestId("closeout-visit").filter({ hasText: second.name });
+  await expect(missing).toContainText("Chart missing", { timeout: T });
+  await expect(missing.getByRole("link", { name: /^Start chart/ })).toHaveAttribute("href", `/clients/${second.clientId}/sessions/new?appointment_id=${treated.appointmentId}`);
 });
 test("End of day: another practitioner's visits stay out of a practitioner's own list, and reception cannot open it", async ({ page, browser, baseURL }) => {
   const studio = await seedE2eStudio();
