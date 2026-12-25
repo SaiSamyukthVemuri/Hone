@@ -23,6 +23,12 @@ export const ADMIN_ROLLOUTS = [
     description: "All makes tax settings available to owners. Each owner must enable collection. Off stops tax collection across studios without changing past sales or owner settings.",
     modes: ["off", "all"],
   },
+  {
+    key: "commissions",
+    title: "Commission tracking",
+    description: "Off: no studio sees commissions. Pilot: only the studios listed below. All: every studio on the Studio plan. The owner still has to turn it on in Settings > Team > Commissions. This changes what the app offers; it never pays anyone and never changes a payment, and saved statements are kept in every mode.",
+    modes: ["off", "pilot", "all"],
+  },
 ] as const;
 
 export type AdminRollout = (typeof ADMIN_ROLLOUTS)[number];

@@ -33,6 +33,8 @@ import {
   requirePractitionerWithStudio,
 } from "@/lib/supabase/queries";
 import { isAdmin } from "@/lib/admin";
+import { commissionAccess } from "@/lib/commissions/server";
+import { MY_EARNINGS_ITEM } from "@/lib/nav/business-menu";
 import { todayInTz } from "@/lib/booking/tz";
 import { loadDisinfectantNotices } from "@/lib/notifications/disinfectant-alerts";
 import { AppFooter } from "@/app/_components/AppFooter";
@@ -63,7 +65,7 @@ export default async function AppLayout({
     (await timed("shell.memberships", () => listActiveStudioMemberships()))
       .length > 1;
 
-  const [unreadPersisted, overdueDisinfectantCount, showWaitlist] = await timed(
+  const [unreadPersisted, overdueDisinfectantCount, showWaitlist, access] = await timed(
     "shell.support-reads",
     () =>
       Promise.all([
@@ -75,11 +77,14 @@ export default async function AppLayout({
             studio,
           }),
         ),
+        timed("shell.commissions-nav", () => commissionAccess(studio.id)),
         practitioner.role === "owner" ? readFreeAccessNotice(studio.id) : null,
         practitioner.role === "owner" ? readSupportNotice(studio.id) : null,
       ]),
   );
   const showOutstanding = practitioner.role === "owner" && unpaidBalancesEnabled();
+
+  const commissions = !access.enabled || !access.available ? null : practitioner.role === "owner" ? "studio" : access.ownEarnings ? "own" : null;
 
   return (
     <div className="min-h-screen bg-canvas text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
@@ -161,7 +166,12 @@ export default async function AppLayout({
                 Records
               </PrimaryNavLink>
 
-              {practitioner.role === "owner" && <BusinessMenu showOutstanding={showOutstanding} />}
+              {commissions === "own" && (
+                <PrimaryNavLink href={MY_EARNINGS_ITEM.href} match="section" testId="nav-earnings" pendingLabel="Opening My earnings…">
+                  {MY_EARNINGS_ITEM.label}
+                </PrimaryNavLink>
+              )}
+              {practitioner.role === "owner" && <BusinessMenu commissions={commissions === "studio"} showOutstanding={showOutstanding} />}
             </nav>
           </div>
           <HeaderCluster
@@ -174,6 +184,7 @@ export default async function AppLayout({
             canSwitchStudio={canSwitchStudio}
             showWaitlist={showWaitlist}
             showOutstanding={showOutstanding}
+            commissions={commissions}
           />
         </div>
       </header>
