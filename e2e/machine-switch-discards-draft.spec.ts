@@ -1,3 +1,4 @@
+import { publishAlongside } from "./helpers/machine-contracts";
 import { disableXcellForSyntheticProfile, showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
@@ -69,10 +70,10 @@ async function registerUnit(
     [id, studioId, profileId, version, displayName],
   );
   for (const [modeKey, fields] of Object.entries(contracts)) {
-    await sql(
+    await publishAlongside(() => sql(
       `select public.sync_machine_profile_contract($1, $2, $3, $4, null, $5::jsonb)`,
       [profileId, version, modeKey, channels, JSON.stringify(fields)],
-    );
+    ));
   }
   return id;
 }
