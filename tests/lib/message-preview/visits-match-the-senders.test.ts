@@ -59,6 +59,7 @@ import { rescheduleAppointmentViaTokenAction } from "@/app/reschedule/[token]/ac
 import { autoSendReceiptAfterCharge } from "@/lib/billing/auto-payment-receipt";
 import { hashAppointmentToken } from "@/lib/booking/appointment-token";
 import { notifyAppointmentMoved } from "@/lib/email/notify-appointment-moved";
+import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
 import { buildJourney, type JourneyInput, type JourneyStep, type StepId } from "@/lib/message-preview/journey";
 import { deliverInvitation } from "@/lib/waitlist/invite-to-book-adapter";
 import { sendWaitlistInvitationSms } from "@/lib/waitlist/delivery/sms";
@@ -113,7 +114,7 @@ async function bookVisit(input: JourneyInput) {
   const invited = input.path === "waitlist_invited";
   const result = await publicBookAppointmentAction(form({
     slug: "willow-studio", service_id: IDS.service, starts_at, name: "Synthetic Client", email: CLIENT_EMAIL, phone: CLIENT_PHONE,
-    client_type: "new", sms_consent: String(input.agreedToTexts), ...(invited ? { invitation_token: "t", invitation_capability: "c" } : {}),
+    client_type: "new", sms_consent: String(input.agreedToTexts), [APPOINTMENT_SMS_CONSENT_VERSION_FIELD]: APPOINTMENT_SMS_CONSENT_VERSION, ...(invited ? { invitation_token: "t", invitation_capability: "c" } : {}),
   }));
   world.tables.clients![0]!.email = CLIENT_EMAIL;
   return result;

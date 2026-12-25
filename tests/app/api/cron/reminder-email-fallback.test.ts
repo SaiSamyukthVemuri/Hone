@@ -43,6 +43,7 @@ const h = vi.hoisted(() => {
     forceQuietSkip: false,
     phoneSuppressed: false,
     noSender: false,
+    limitRefusal: null as string | null,
     ledgerPurposes: ["appointment_confirmations", "appointment_reminders"],
     windowClosesAtDispatch: false,
     dispatchDenied: false,
@@ -256,6 +257,12 @@ vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
     checkpoint: async () => null, renew: async () => true, save: async () => true, release: async () => undefined,
   }) };
 });
+vi.mock("@/lib/sms/twilio", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/sms/twilio")>();
+  const sendSmsSafely: typeof actual.sendSmsSafely = async (params) =>
+    h.state.limitRefusal ? { ok: false, error: h.state.limitRefusal, retryable: h.state.limitRefusal === "texting_limit_not_read", attempt: "none" } : actual.sendSmsSafely(params);
+  return { ...actual, sendSmsSafely };
+});
 vi.mock("@/lib/sms/reminder-quiet-hours", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/sms/reminder-quiet-hours")>();
   return {
@@ -448,6 +455,16 @@ describe("Codex findings on #2330", () => {
     await run();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.due24).not.toBeNull();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+
+  it.each(["texting_limit_reached", "texting_limit_not_read"])("a reminder that no longer fits the texting limit (%s) goes by email, once, and never by text later", async (error) => {
+    h.state.limitRefusal = error;
+    await run();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    h.state.limitRefusal = null;
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.emailSends).toEqual(["client@example.test"]);
   });
 

@@ -182,7 +182,7 @@ vi.mock("@/lib/booking/tokens", () => ({
 vi.mock("@/lib/email/send-appointment", () => ({
   sendCancellationEmail: ownerEmail,
 }));
-vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: recoveryAlert }));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: (...args: Parameters<typeof recoveryAlert>) => recoveryAlert(...args) }));
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: () => undefined,
 }));

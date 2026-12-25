@@ -87,6 +87,10 @@ describe("deliverConfirmation", () => {
     await deliverConfirmation({ fallback: true, sendEmail, sendSms: async () => ({ ok: false as const, error: "timeout", retryable: true }) });
     expect(sendEmail).not.toHaveBeenCalled();
   });
+  it.each(["texting_limit_reached", "texting_limit_not_read"])("with a fallback sends the email when a text no longer fits the limit (%s)", async (error) => {
+    const out = await deliverConfirmation({ fallback: true, sendEmail: async () => "sent", sendSms: async () => ({ ok: false as const, error, retryable: false }) });
+    expect(out.email).toBe("sent");
+  });
   it("with a fallback sends the email when the text is refused before handoff", async () => {
     const sendEmail = vi.fn(async () => "sent");
     const out = await deliverConfirmation({ fallback: true, sendEmail, sendSms: async () => ({ ok: false as const, skipped: true as const, reason: "client_no_consent" }) });
@@ -126,7 +130,7 @@ describe("reminderEmailHeldForText", () => {
 
 describe("Codex finding: refusals before the provider was asked", () => {
   it("falls back for errors raised before the request to the provider", () => {
-    for (const error of ["sms_destination_unsupported", "sms_fenced_non_production", "twilio_not_configured", "twilio_missing_sender", "sms_render_failed"]) {
+    for (const error of ["sms_destination_unsupported", "sms_fenced_non_production", "twilio_not_configured", "twilio_missing_sender", "sms_render_failed", "texting_limit_reached", "texting_limit_not_read"]) {
       expect(smsRefusedBeforeHandoff({ ok: false, error, retryable: false })).toBe(true);
     }
   });
