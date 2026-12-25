@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 // COMMS-01B — source contracts for the SMS provisioning boundary.
@@ -131,7 +131,6 @@ describe("provider calls live in exactly one place", () => {
     const hosts = /https:\/\/(api|messaging|lookups|verify)\.twilio\.com/;
 
     // Walk the source tree without shelling out.
-    const { readdirSync, statSync } = require("node:fs") as typeof import("node:fs");
     const offenders: string[] = [];
     const walk = (dir: string) => {
       for (const entry of readdirSync(path.join(ROOT, dir))) {

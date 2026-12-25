@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 // The verification provider boundary, guarded at the source. Behavioural tests execute the code and never read its
@@ -220,7 +220,6 @@ describe("the live path is reachable only through the flag", () => {
     // Every matcher in this file runs over codeOf(): this boundary quotes its own past bypasses in comments.
     const offenders: string[] = [];
     const walk = (dir: string) => {
-      const { readdirSync, statSync } = require("node:fs") as typeof import("node:fs");
       for (const entry of readdirSync(path.join(ROOT, dir))) {
         if (entry === "node_modules" || entry === ".next" || entry.startsWith(".")) continue;
         const rel = `${dir}/${entry}`;
@@ -396,7 +395,6 @@ describe("the promoting command still has exactly one caller", () => {
     let callSites = 0;
     const offenders: string[] = [];
     const walk = (dir: string) => {
-      const { readdirSync, statSync } = require("node:fs") as typeof import("node:fs");
       for (const entry of readdirSync(path.join(ROOT, dir))) {
         if (entry === "node_modules" || entry === ".next" || entry.startsWith(".")) continue;
         const rel = `${dir}/${entry}`;

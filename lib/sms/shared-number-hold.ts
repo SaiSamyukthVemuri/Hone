@@ -90,7 +90,7 @@ export async function smsWordingShown(
 ): Promise<SmsWordingShown> {
   const [uses, name] = await Promise.all([olderAccountUse(admin, studioId, env), smsName]);
   const held = uses.sharedNumber && sharedNumberHoldOn(env, now);
-  // Constraint: clients of a studio on the older account read the same words as today, also after the day (owner, 25 Dec).
+  // Constraint: on the older account clients go on reading today's words, also after the day (owner, 25 Dec).
   return uses.olderAccount
     ? { consent: heldConsentText(name), waitlistLines: HELD_WAITLIST_SMS_NOTICE_LINES, held }
     : { consent: appointmentSmsConsentText(name), waitlistLines: WAITLIST_SMS_NOTICE_LINES, held };
