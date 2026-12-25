@@ -32,9 +32,9 @@ export function MarketingSurface({
       className={`marketing-surface min-h-screen outline-none ${marketingSans.variable} ${className}`}
     >
       {children}
+      <PrivacyNotice />
       <BackToTop />
       <MarketingAnalytics />
-      <PrivacyNotice />
     </div>
   );
 }

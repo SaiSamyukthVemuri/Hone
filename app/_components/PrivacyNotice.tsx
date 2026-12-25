@@ -52,7 +52,7 @@ export function PrivacyNotice() {
       aria-labelledby="privacy-notice-title"
       data-testid="privacy-notice"
       onKeyDown={(e) => { if (e.key === "Escape" && preferences) close(); }}
-      className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-xl border border-line bg-white p-4 text-fg shadow-lift sm:right-auto sm:left-4 sm:w-[23rem] print:hidden"
+      className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[45] max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-xl border border-line bg-white p-4 text-fg shadow-lift sm:right-auto sm:left-4 sm:w-[23rem] print:hidden"
     >
       <h2 id="privacy-notice-title" ref={heading} tabIndex={-1} className="text-base font-semibold outline-hidden">
         {preferences ? "Cookie preferences" : "Your privacy matters"}
