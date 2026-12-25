@@ -321,6 +321,7 @@ export const PUBLIC_BOOKING_SPECS = [
   "twilio-egress-fake.spec.ts",
   "ui-r01-interaction-foundations.spec.ts",
   "ui03-blocked-reason.spec.ts",
+  "studio-clock-old-browser.spec.ts",
 ];
 
 export const VITEST_TEST_FILE = /^tests\/.+\.test\.tsx?$/;
