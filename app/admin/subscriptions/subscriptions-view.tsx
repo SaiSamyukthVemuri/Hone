@@ -74,10 +74,12 @@ export function SubscriptionsView({ book, sampleMissing, filters, query, control
           {others > 0 ? <p className="pt-4 text-[0.8125rem] text-warning-fg">{countText(others, "paying studio")} in another currency or without a known price.</p> : null}
         </Card>
         <Card title="Paying studios">
+          {unknown ? <p className="py-4 text-[0.9375rem] text-fg-muted">Unknown. {historyNote(book)}.</p> : <>
           <dl className={cx("grid gap-x-4 gap-y-3 pt-6", steps.length > 4 ? "grid-cols-3" : "grid-cols-4")}>
             {steps.map(({ name, value, color }, i) => <div key={i}><dt className="admin-mono text-xs uppercase leading-5 text-fg-muted">{name}</dt><dd className={cx("m-0 pt-1.5 text-[1.375rem] font-bold leading-8", color)}>{value}</dd></div>)}
           </dl>
-          <p className="pt-4 text-sm text-fg-muted">{unknown ? "The history is not known yet." : `${move.joined.length + move.returned.length} joined and ${move.lost.length} left ${period.key === "mtd" ? "this month" : "in this period"}.${move.unpaid.length > 0 ? ` ${countText(move.unpaid.length, "studio")} could not pay.` : ""}`}</p>
+          <p className="pt-4 text-sm text-fg-muted">{`${move.joined.length + move.returned.length} joined and ${move.lost.length} left ${period.key === "mtd" ? "this month" : "in this period"}.${move.unpaid.length > 0 ? ` ${countText(move.unpaid.length, "studio")} could not pay.` : ""}`}</p>
+          </>}
         </Card>
       </div>
       {held}
