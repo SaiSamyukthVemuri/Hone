@@ -40,7 +40,7 @@ afterEach(() => { act(() => root.unmount()); host.remove(); });
 describe("Booked ahead on Financials", () => {
   it("shows the total, seven days and what is left out", async () => {
     const text = words(renderToStaticMarkup((await section())!));
-    for (const part of ["Projected service revenue", "Sun, Dec 27, 2026 to Sat, Jan 2, 2027", "$1,234.56 CAD", "3 appointments booked", "2 without a price, not in the amount", "Mon, Dec 28 2 appointments, 1 without a price $1,234.56 CAD", "Tue, Dec 29 Closed", "Wed, Dec 30 No bookings", "4 h 30 min booked 1 h 30 min open 75% booked", "Fri, Jan 1 1 appointment, 1 without a price No price"]) expect(text, part).toContain(part);
+    for (const part of ["Projected service revenue", "Sun, Dec 27, 2026 to Sat, Jan 2, 2027", "$1,234.56 CAD", "3 appointments booked", "Uses clients' own prices", "2 without a price, not in the amount", "Mon, Dec 28 2 appointments, 1 without a price $1,234.56 CAD", "Tue, Dec 29 Closed", "Wed, Dec 30 No bookings", "4 h 30 min booked 1 h 30 min open 75% booked", "Fri, Jan 1 1 appointment, 1 without a price No price"]) expect(text, part).toContain(part);
     expect(text).not.toContain("$0.00");
   });
   it("offers this week and the week after next, and keeps the chosen period below", async () => {
@@ -62,6 +62,14 @@ describe("Booked ahead on Financials", () => {
       expect(text).not.toContain("%");
       expect(text).toContain("Tue, Dec 29 No bookings");
     }
+  });
+  it("own hours on one shared calendar are not available, never the studio's hours", async () => {
+    const text = words(renderToStaticMarkup((await section({ studio: { ...studio, practitioner_hours_enabled: true } }))!));
+    for (const part of ["$1,234.56 CAD", "Hours not available", "Tue, Dec 29 No bookings"]) expect(text, part).toContain(part);
+    expect(text).not.toMatch(/Closed|%/);
+    expect(h.open).not.toHaveBeenCalled();
+    const ownCalendars = { ...studio, practitioner_hours_enabled: true, practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: true };
+    expect(words(renderToStaticMarkup((await section({ studio: ownCalendars }))!))).toContain("75% booked");
   });
   it("a week off is closed and has no share", async () => {
     h.load.mockResolvedValue({ ...loaded, ahead: buildAhead("next", days, [], studio.timezone) });

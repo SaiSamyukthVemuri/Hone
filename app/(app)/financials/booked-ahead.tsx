@@ -4,6 +4,7 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { currencyLabel, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { AHEAD_WEEKS, aheadDays, type AheadWeek, type ReportingPeriod } from "@/lib/booking/reporting-period";
+import { practitionerHoursOn } from "@/lib/booking/practitioner-hours";
 import { formatTimeForStudio, localDateString, resolveTimeFormat } from "@/lib/booking/tz";
 import { formatInsightHours } from "@/lib/calendar/time-insights";
 import { loadOpenTime, type OpenTime } from "@/lib/dashboard/open-time";
@@ -15,7 +16,7 @@ import { UNKNOWN_EXPLANATION } from "@/lib/finance/financial-copy";
 
 import { AheadDays } from "./ahead-days";
 
-type AheadStudio = Pick<Studio, "id" | "timezone" | "buffer_minutes" | "practitioner_capacity_enabled" | "practitioner_capacity_booking_enabled"> & { time_format_preference?: string | null };
+type AheadStudio = Pick<Studio, "id" | "timezone" | "buffer_minutes" | "practitioner_capacity_enabled" | "practitioner_capacity_booking_enabled" | "practitioner_hours_enabled"> & { time_format_preference?: string | null };
 type Viewer = { id: string; role: string };
 const day = (date: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(new Date(date + "T12:00:00Z"));
 const range = (days: readonly string[]) => [...new Set([days[0]!, days.at(-1)!])].map((d) => day(d, { weekday: "short", month: "short", day: "numeric", year: "numeric" })).join(" to ");
@@ -44,9 +45,9 @@ export const BookedAheadPending = ({ week, period }: { week: AheadWeek; period: 
   </section>
 );
 
-// Constraint: hours that cannot be read never hold back the amount.
-const openHours = (viewer: Viewer, studio: AheadStudio, week: AheadWeek, now: Date) =>
-  loadOpenTime(viewer, studio, "everyone", now, aheadDays(localDateString(now, studio.timezone), week)).catch(() => null);
+// Constraint: hours that cannot be read or added up (own hours, one calendar) never hold back the amount.
+const openHours = async (viewer: Viewer, studio: AheadStudio, week: AheadWeek, now: Date) =>
+  practitionerHoursOn(studio) && studio.practitioner_capacity_enabled !== true ? null : loadOpenTime(viewer, studio, "everyone", now, aheadDays(localDateString(now, studio.timezone), week)).catch(() => null);
 
 export async function BookedAhead({ studio, viewer, week, period }: { studio: AheadStudio; viewer: Viewer; week: AheadWeek; period: ReportingPeriod }) {
   if (viewer.role !== "owner") return null;
@@ -70,6 +71,7 @@ export async function BookedAhead({ studio, viewer, week, period }: { studio: Ah
       <div className="flex flex-col gap-1">
         <p className="text-4xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere]">{ahead.cents === null ? "No price" : money(ahead.cents)}</p>
         <p className="text-sm text-fg">{ahead.visits === 0 ? "No appointments booked" : appointments(ahead.visits) + " booked"}</p>
+        {ahead.visits > 0 && <p className="text-sm text-fg-muted">Uses clients&apos; own prices</p>}
         {ahead.withoutPrice > 0 && <p className="text-sm text-fg-muted">{withoutPrice(ahead.withoutPrice)}, not in the amount</p>}
         {currency === null && <p className="text-sm text-fg-muted">Payment currency not set</p>}
       </div>
