@@ -299,7 +299,6 @@ beforeAll(async () => {
   await adminQuery(
     `insert into public.studio_intake_questions (studio_id, questions) values ($1,'[]'::jsonb)`, [A.studioId],
   );
-  await adminQuery("insert into public.treatment_photo_gallery_details (image_id, photo_title) values ($1, 'Photo gallery role probe')", [imageId]);
   // The Hone subscription record (0387-0389, 0602) for studio A, so the owner-only commands have a real paid row to reach and the five tables below hold a row.
   const attemptId = randomUUID();
   await adminQuery(
