@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 403,
+    "count": 404,
     "last": "0670_insurance_records.sql",
-    "sha256": "b86b1ae9c9e4ab3fad730e695e1270325c51d17f0dcfe3fe0c17a7949102ec48"
+    "sha256": "7eaa52b0d082eaf46c2f663759834ef217253afe36d70853347dd7418c7d0bdf"
   },
   "public": {
     "tables": [
@@ -470,6 +470,7 @@
       "consume_studio_sms_test_verification",
       "copy_session_setup",
       "correct_finalized_session",
+      "correct_visit_payment",
       "count_competing_waitlist_invitations",
       "count_waitlist_competing_invitations_internal",
       "count_waitlist_times_feedback",
@@ -543,6 +544,7 @@
       "enqueue_calendar_outbound",
       "enqueue_calendar_outbound_on_delete",
       "ensure_unspecified_machine",
+      "ensure_visit_balance_bill",
       "ensure_visit_bill",
       "erase_waitlist_decline_answers",
       "expire_hone_checkout",
@@ -778,6 +780,7 @@
       "payment_charge_attempts_jurisdiction_guard",
       "payment_charge_attempts_money_immutable",
       "payment_charge_attempts_platform_fee_immutable",
+      "payment_charge_attempts_shown_balance",
       "payment_charge_attempts_status_transition_guard",
       "payment_charge_attempts_touch_updated_at",
       "payment_charge_attempts_visit_bill_guard",
@@ -881,6 +884,7 @@
       "record_adjusted_appointment_settlement",
       "record_appointment_reminder_v2",
       "record_appointment_settlement",
+      "record_balance_payment",
       "record_block_area_set_change",
       "record_block_machine_identity",
       "record_calendar_sync_result",
@@ -1203,10 +1207,12 @@
       "visit_bill_reduction_tax",
       "visit_bill_supersede",
       "visit_bills_guard",
+      "visit_bills_opening_guard",
       "visit_card_money_elsewhere",
       "visit_external_payments_guard",
       "visit_payment_position",
       "visit_payment_refusal",
+      "visit_takes_bill_payments",
       "void_commission_payment",
       "void_visit_external_payment",
       "waitlist_admission_round_consumed",
