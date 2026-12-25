@@ -9,9 +9,18 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 const TOOLS = /\/(_vercel\/(insights|speed-insights)|ingest)\//;
 const POSTHOG = Boolean(process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN);
+// The sign-up page answers 404 until paid sign-up is open, so it is checked when the run opens it.
+const PAGES = process.env.HONE_SELF_SERVE_CHECKOUT_ENABLED === "true" ? ["/", "/signup?plan=solo"] : ["/"];
 
 async function watch(page: Page) {
   const sent: string[] = [];
+  // PostHog drops every event of an automated browser. Without this, "nothing was sent" would prove nothing.
+  await page.addInitScript(() => {
+    const as = (key: string, value: unknown) => Object.defineProperty(navigator, key, { get: () => value });
+    as("webdriver", false);
+    as("userAgent", navigator.userAgent.replace("HeadlessChrome", "Chrome"));
+    as("userAgentData", undefined);
+  });
   await page.route(TOOLS, (route) => {
     sent.push(new URL(route.request().url()).pathname);
     return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
@@ -142,7 +151,7 @@ for (const [size, viewport] of [
 ] as const) {
   test(`${size}: compact, inside the screen, equal choices`, async ({ page }, info) => {
     await page.setViewportSize(viewport);
-    for (const path of ["/", "/signup?plan=solo"]) {
+    for (const path of PAGES) {
       await page.goto(path);
       await expect(notice(page)).toBeVisible();
       const box = (await notice(page).boundingBox())!;
