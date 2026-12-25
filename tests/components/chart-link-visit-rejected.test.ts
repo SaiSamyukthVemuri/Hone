@@ -48,6 +48,16 @@ describe("Link to visit when the request rejects", () => {
     expect(host.querySelector<HTMLButtonElement>('form button[type="submit"]')!.disabled).toBe(false);
   });
 
+  it("while linking, the button keeps its label's width, so the next button does not move under a second press", async () => {
+    let answer!: (value: { ok: true }) => void;
+    link.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    await pressLink();
+    const [label, busy] = [...host.querySelectorAll('form button[type="submit"] > span')];
+    expect([label!.textContent, label!.className]).toEqual(["Link to today's 2:00 PM visit", "invisible"]);
+    expect([busy!.textContent, busy!.className]).toEqual(["Linking…", "absolute"]);
+    await act(async () => answer({ ok: true }));
+  });
+
   it("lets a Next.js redirect through", async () => {
     link.mockImplementationOnce(async () => redirect("/login"));
     await pressLink();

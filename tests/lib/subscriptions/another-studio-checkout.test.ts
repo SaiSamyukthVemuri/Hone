@@ -204,7 +204,7 @@ describe("create another studio: intentional only", () => {
     expect(hooks.rpc.mock.calls[0][0]).toBe("claim_hone_signup");
     expect(stripe.calls.createCheckoutSession[0]).toMatchObject({
       successUrl: "https://sandbox.example.test/no-access?reason=confirming-payment",
-      cancelUrl: "https://sandbox.example.test/no-access?plan=solo",
+      cancelUrl: "https://sandbox.example.test/no-access?plan=solo&country=US",
     });
   });
 });

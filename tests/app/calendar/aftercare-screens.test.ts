@@ -102,6 +102,13 @@ describe("visit aftercare control", () => {
     expect(html).toContain('data-testid="postcare-not-completed"');
   });
 
+  it("does not promise an automatic send for a consultation, which is never sent automatically", () => {
+    const html = section({ serviceModality: "consultation" });
+    expect(html).toContain("Sends only when you send it. Uses your studio aftercare.");
+    expect(html).toContain("Edit for this visit");
+    expect(html).not.toMatch(/Sends automatically|Skip automatic send/);
+  });
+
   it("disappears once aftercare was sent, when there is no client email, or before 0511", () => {
     expect(section({ postcareEmailSentAt: "2026-08-10T13:00:00Z", appointmentStatus: "completed" })).not.toContain('data-testid="visit-aftercare"');
     expect(section({ clientEmail: null })).not.toContain('data-testid="visit-aftercare"');

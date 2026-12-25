@@ -21,11 +21,13 @@ export function OnboardingSurface({
   model,
   initialOpen,
   studioName,
+  studioAddress,
   ownerName,
 }: {
   model: OnboardingModel;
   initialOpen: boolean;
   studioName?: string;
+  studioAddress?: string;
   ownerName?: string;
 }) {
   const router = useRouter();
@@ -112,6 +114,7 @@ export function OnboardingSurface({
         initialStep={wizardKey > 0 && model.timezoneUnconfirmed ? "timezone" : undefined}
         model={model}
         studioName={studioName}
+        studioAddress={studioAddress}
         ownerName={ownerName}
         open={open}
         onDismiss={handleDismiss}

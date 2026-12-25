@@ -8,6 +8,12 @@ const ORIGIN = "https://hone.example.test";
 const req = (pathAndQuery: string) => new NextRequest(new URL(pathAndQuery, ORIGIN));
 beforeEach(() => vi.clearAllMocks());
 describe("signed-out redirect", () => {
+  it.each(["/terms/2026-11-22", "/privacy/2026-11-22"])("%s opens without signing in", async (path) => {
+    expect((await updateSession(req(path))).status).toBe(200);
+  });
+  it("only the published earlier versions are open, not everything below /terms", async () => {
+    expect((await updateSession(req("/terms/other"))).status).toBe(307);
+  });
   it("permanently forwards an old link and applies sign-in on the new route", async () => {
     const first = await middleware(req("/settings/waitlist?followup=1"));
     expect(first.status).toBe(308);

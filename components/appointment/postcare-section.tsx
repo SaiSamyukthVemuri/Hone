@@ -63,7 +63,7 @@ export function PostcareSection(props: {
         </p>
       )}
       {hasClientEmail && props.visit?.editable && !props.postcareEmailSentAt && (
-        <VisitAftercareControl appointmentId={props.appointmentId} view={props.visit} />
+        <VisitAftercareControl appointmentId={props.appointmentId} view={isConsultation ? { ...props.visit, autoSend: false } : props.visit} />
       )}
       {!hasClientEmail ? (
         <p

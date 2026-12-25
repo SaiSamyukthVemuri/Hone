@@ -95,6 +95,14 @@ describe("the welcome step collects the studio details after payment", () => {
     expect(w.host.textContent).toContain(TIMEZONE_TITLE);
   });
 
+  it("sends the public address only when the owner typed one", async () => {
+    A.save.mockResolvedValue({ ok: true });
+    const w = await mount();
+    w.fill(w.field("Studio address (optional)"), "1 Main St, Ottawa");
+    await w.start();
+    expect(A.save).toHaveBeenCalledWith("Twin owner's studio", "Twin Owner", "1 Main St, Ottawa");
+  });
+
   // SENTRY-FETCH-01 / e2e onboarding "a request lost in transit": the welcome step's only best-effort write is the
   // acknowledgement. Details the owner did not change need no write, so a lost request cannot hold the wizard.
   it("unchanged details are not written: the wizard acknowledges and moves on", async () => {

@@ -9,6 +9,7 @@ const ctx = vi.hoisted(() => ({
   listError: null as { code: string; message: string } | null,
   calls: [] as string[],
 }));
+vi.mock("@/lib/supabase/queries", () => ({ listActiveStudioMemberships: async () => [] }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`REDIRECT:${to}`); } }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({

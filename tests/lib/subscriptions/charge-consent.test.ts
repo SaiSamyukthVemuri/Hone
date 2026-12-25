@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import {
-  CHARGE_CONSENT_LABEL, CHARGE_CONSENT_VERSION, chargeConsentDetails, chargeConsentGiven, chargeConsentValue,
+  CHARGE_CONSENT_LABEL, CHARGE_CONSENT_VERSION, chargeConsentDetails, chargeConsentGiven, chargeConsentLines, chargeConsentValue,
   costsMore, OFFER_CONSENT_VERSION, PLAN_CHANGE_CONSENT_VERSION, PLAN_CHANGE_DETAILS, planChangeConsentLabel, planChangeConsentValue, recordCheckoutConsents, recordPlanChangeConsent,
 } from "@/lib/subscriptions/charge-consent";
 import { PLAN_KEYS, PLANS } from "@/lib/subscriptions/plans";
@@ -30,6 +30,19 @@ it("the words of each version stay the words owners were given", () => {
       "until you cancel. You can cancel at any time in Settings, Subscription, and keep full access until the end of your current paid billing period.",
   });
   expect(PLAN_KEYS.map((plan) => [PLANS[plan].currency, PLANS[plan].interval, PLANS[plan].unitAmount % 100])).toEqual([["usd", "month", 0], ["usd", "month", 0]]);
+});
+
+it("the lines of the review step, read in order, are the saved words", () => {
+  expect(chargeConsentLines("solo")).toEqual({
+    today: "Today you pay $49 USD for the first month of the Solo plan, plus applicable taxes.",
+    taxes: "Stripe shows the taxes and the total before you pay.",
+    renewal: "Your subscription renews one month after you pay and then every month, at $49 USD a month plus applicable taxes, until you cancel.",
+    cancel: "You can cancel at any time in Settings, Subscription, and keep full access until the end of your current paid billing period.",
+  });
+  for (const plan of PLAN_KEYS) {
+    const { today, taxes, renewal, cancel } = chargeConsentLines(plan);
+    expect(chargeConsentDetails(plan)).toBe([today, taxes, renewal, cancel].join(" "));
+  }
 });
 
 it("only the ticked box of this plan, with today's words, is an authorization", () => {

@@ -1,11 +1,11 @@
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { beginStudioCheckout } from "./checkout-action";
-import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
-import { PlanChoice } from "@/components/billing/plan-choice";
+import { PendingButton } from "@/components/pending-button";
+import { PurchaseReview } from "@/components/billing/purchase-review";
+import { SignupFrame } from "@/components/billing/signup-frame";
 import { CHARGE_CONSENT_REQUIRED } from "@/lib/subscriptions/charge-consent";
 import { POLICY_CONSENT_REQUIRED, POLICY_NOT_IN_FORCE } from "@/lib/subscriptions/policy-consent";
-import { STUDIO_COUNTRY_REQUIRED } from "@/lib/billing/signup-country";
-import { StudioCountryChoice } from "@/components/billing/studio-country-choice";
+import { parseStudioCountry, STUDIO_COUNTRY_REQUIRED } from "@/lib/billing/signup-country";
 import {
   checkoutAllowedFor,
   isSelfServeCheckoutEnabled,
@@ -24,10 +24,12 @@ import { signOutFromGate, switchStudioAction } from "./actions";
 
 export const maxDuration = 45;
 
-export const metadata = {
-  title: "No studio access yet",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ plan?: string }> }) {
+  return {
+    title: parsePlanKey((await searchParams).plan) ? "Review your subscription" : "No studio access yet",
+    robots: { index: false, follow: false },
+  };
+}
 
 const PALETTE = {
   bg: "#FAFAF7",
@@ -39,9 +41,9 @@ const PALETTE = {
 export default async function NoAccessPage({
   searchParams,
 }: {
-  searchParams: Promise<{ reason?: string; plan?: string }>;
+  searchParams: Promise<{ reason?: string; plan?: string; country?: string }>;
 }) {
-  const { reason, plan: queryPlan } = await searchParams;
+  const { reason, plan: queryPlan, country } = await searchParams;
   const plan = parsePlanKey(queryPlan);
   const supabase = await createClient();
   const {
@@ -106,6 +108,8 @@ export default async function NoAccessPage({
       "You already have an open checkout for another plan or country. Resume it or try again after it expires.",
     "checkout-expired":
       "Your previous checkout has ended. Choose your plan again.",
+    "checkout-close":
+      "Stripe did not confirm that your earlier payment page is closed, so we opened no new one. Try again in a few minutes.",
     "checkout-unavailable":
       "Checkout is temporarily unavailable. Please try again.",
     "checkout-consent": POLICY_CONSENT_REQUIRED,
@@ -116,6 +120,46 @@ export default async function NoAccessPage({
       ? `You have an invitation to ${gate.ownerInvitationStudio}, so this account can’t buy a new studio. Accept your invitation to open it.`
       : "This account can’t start a new studio. Email hello@hone.care.",
   };
+
+  if (purchase) {
+    const account = (
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <span className="min-w-0 break-words">Signed in as {user.email}</span>
+        <span className="flex gap-4">
+          <EndIdentityForm action={signOutFromGate}>
+            <button type="submit" className="inline-flex min-h-[44px] cursor-pointer items-center underline underline-offset-2">Sign out</button>
+          </EndIdentityForm>
+          <a href="mailto:hello@hone.care" className="inline-flex min-h-[44px] items-center underline underline-offset-2">Contact Hone</a>
+        </span>
+      </div>
+    );
+    if (pending) {
+      return (
+        <SignupFrame step={3} title="Confirming your payment" intro="Once Stripe confirms your payment, Hone will open your studio setup automatically." footer={account}>
+          <PaymentConfirmation />
+        </SignupFrame>
+      );
+    }
+    return (
+      <SignupFrame wide step={2} title="Review your subscription" intro="Next, Stripe asks for your card and billing address. You add your studio details after you pay." footer={account}>
+        <form action={beginStudioCheckout} className="grid gap-6">
+          {reason && checkoutMessage[reason] && (
+            <p role="alert" className="rounded-lg border border-line-strong bg-surface px-4 py-3 text-sm">{checkoutMessage[reason]}</p>
+          )}
+          {reason === "another-ineligible" && gate?.ownerInvitationStudio && (
+            <Link href="/accept-invitation" prefetch={false} className="text-sm underline">
+              Accept your invitation
+            </Link>
+          )}
+          {gate?.receptionistKind === "invitation" && (
+            <p className="text-sm text-fg-muted">You also have a front desk invitation from a studio; buying your own studio cancels it.</p>
+          )}
+          <PurchaseReview plan={plan} country={parseStudioCountry(country ?? null)} />
+          <PendingButton variant="primary" fullWidth>Continue to Stripe</PendingButton>
+        </form>
+      </SignupFrame>
+    );
+  }
 
   return (
     <main
@@ -138,13 +182,7 @@ export default async function NoAccessPage({
           className="font-[var(--font-fraunces)] mb-6 text-[32px] font-bold leading-[1.05]"
           style={{ letterSpacing: "-0.02em", color: PALETTE.ink }}
         >
-          {readyStudio !== null
-            ? "Your studio is ready"
-            : pending
-              ? "Confirming your payment"
-              : purchase
-                ? "Start your studio"
-                : heading}
+          {readyStudio !== null ? "Your studio is ready" : heading}
         </h1>
 
         <p
@@ -153,14 +191,7 @@ export default async function NoAccessPage({
         >
           {readyStudio !== null
             ? `Your payment is confirmed and ${readyStudio} is ready. Accept your owner invitation to open it.`
-            : pending
-              ? "Once Stripe confirms your payment, Hone will open your studio setup automatically."
-              : purchase
-                ? "Choose your plan and pay with Stripe. You add your studio details after payment." +
-                  (gate?.receptionistKind === "invitation"
-                    ? " You also have a front desk invitation from a studio; buying your own studio cancels it."
-                    : "")
-                : (receptionistBody ?? body)}
+            : (receptionistBody ?? body)}
         </p>
 
         {readyStudio !== null && (
@@ -177,34 +208,6 @@ export default async function NoAccessPage({
               If Hone emailed you an invitation, its link opens the same page.
             </p>
           </div>
-        )}
-        {pending && (
-          <PaymentConfirmation />
-        )}
-        {purchase && !pending && (
-          <form
-            action={beginStudioCheckout}
-            className="mb-8 grid gap-4 text-left"
-          >
-            <PlanChoice plan={plan}>
-              <StudioCountryChoice />
-            </PlanChoice>
-            <PolicyConsentCheckbox />
-            {reason && checkoutMessage[reason] && (
-              <p role="alert">{checkoutMessage[reason]}</p>
-            )}
-            {reason === "another-ineligible" && gate?.ownerInvitationStudio && (
-              <Link href="/accept-invitation" prefetch={false} className="text-center underline">
-                Accept your invitation
-              </Link>
-            )}
-            <button
-              className="rounded bg-neutral-900 p-3 text-white"
-              type="submit"
-            >
-              Continue to Stripe
-            </button>
-          </form>
         )}
         {multiple && (
           <div className="mb-10 flex flex-col items-stretch gap-3">
@@ -249,8 +252,8 @@ export default async function NoAccessPage({
               className="w-full px-7 py-3 text-[14px] font-medium uppercase transition-opacity hover:opacity-90 sm:w-auto"
               style={{
                 border: `1px solid ${PALETTE.ink}`,
-                backgroundColor: purchase || readyStudio !== null ? "transparent" : PALETTE.ink,
-                color: purchase || readyStudio !== null ? PALETTE.ink : PALETTE.bg,
+                backgroundColor: readyStudio !== null ? "transparent" : PALETTE.ink,
+                color: readyStudio !== null ? PALETTE.ink : PALETTE.bg,
                 letterSpacing: "0.12em",
               }}
             >

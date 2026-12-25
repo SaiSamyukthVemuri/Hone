@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { planPriceLabel, checkoutAllowedFor, isSelfServeCheckoutEnabled, signupPageOpen } from "@/lib/subscriptions/plans";
 import { selectedPlanFromQuery, signedInBuyerPlanChoices } from "@/lib/subscriptions/plan-selection";
+import { SignupFrame } from "@/components/billing/signup-frame";
+import { cx, INTERACTIVE_CARD } from "@/components/ui/control-base";
 import { botCheckSiteKey } from "@/lib/auth/bot-check";
 import { createClient } from "@/lib/supabase/server";
 import { listActiveStudioMemberships } from "@/lib/supabase/queries";
@@ -58,19 +60,17 @@ export default async function SignupPage({
 
 function PlanChoiceForBuyer() {
   return (
-    <main className="mx-auto grid min-h-screen max-w-md content-center gap-5 px-6">
-      <h1 className="text-3xl font-semibold">Choose your plan</h1>
-      <p>You add your studio details after payment.</p>
+    <SignupFrame step={2} title="Choose your plan">
       <ul className="grid gap-3">
         {signedInBuyerPlanChoices().map((choice) => (
           <li key={choice.plan}>
-            <Link href={choice.href} prefetch={false} className="block rounded border p-3">
-              <strong>{choice.label}</strong>
-              <span className="block text-sm">{planPriceLabel(choice.plan)}</span>
+            <Link href={choice.href} prefetch={false} className={cx("block rounded-xl border border-line-strong bg-surface px-4 py-3 text-sm", INTERACTIVE_CARD)}>
+              <strong className="font-semibold">{choice.label}</strong>
+              <span className="block text-fg-muted">{planPriceLabel(choice.plan)}</span>
             </Link>
           </li>
         ))}
       </ul>
-    </main>
+    </SignupFrame>
   );
 }

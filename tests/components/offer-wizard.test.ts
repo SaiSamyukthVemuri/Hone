@@ -116,6 +116,17 @@ describe("the five steps", () => {
     expect((document.getElementById("timezone") as HTMLSelectElement).value).toBe("Pacific/Honolulu");
   });
 
+  it("changing the plan returns the team to that plan's own size", async () => {
+    await mount(full);
+    await toStep(1);
+    await click(document.querySelector<HTMLElement>('[role="switch"], input[type="checkbox"]')!);
+    expect((document.getElementById("practitioners") as HTMLInputElement).value).toBe("3");
+    await click(radio("plan", "solo"));
+    expect(document.getElementById("practitioners")).toBeNull();
+    expect(preview()).toContain("1 practitioner, no receptionist");
+    expect(preview()).not.toContain("Up to 3 practitioners");
+  });
+
   it("$1 asks how long, and the owner preview names the later price before anything is sent", async () => {
     await mount({ ...full, plan: "solo", arrangement: "" });
     await toStep(2);
