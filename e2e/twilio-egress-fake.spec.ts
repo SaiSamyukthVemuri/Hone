@@ -46,16 +46,19 @@ async function seedApprovedSender(studioId: string): Promise<void> {
     [studioId],
   );
   // A number from before 0650: that migration wrote its owner, and only the database may, so this row goes in past the guard.
-  const [{ id: senderId }] = await sql<{ id: string }>(
-    `with past as materialized (select set_config('session_replication_role', 'replica', true) as the_guard)
+  // Supabase allows this setting only as a SET command, so the values, all made here, are written into the text.
+  await sql(
+    `begin;
+     set local session_replication_role = replica;
      insert into public.studio_sms_senders
        (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
         messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
         provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at, account_owner, account_country)
-     select $1::uuid,'twilio','active','CA',$2,$2,$3,$4,$5,now(),$6::uuid,1, now(), now(), 'legacy', 'CA' from past where the_guard = 'replica'
-     returning id::text as id`,
-    [studioId, number, `PN${hex(32)}`, messagingServiceSid, `hone-sms-${hex(32)}`, practitionerId],
+     values ('${studioId}','twilio','active','CA','${number}','${number}','PN${hex(32)}','${messagingServiceSid}','hone-sms-${hex(32)}',now(),
+       '${practitionerId}',1,now(),now(),'legacy','CA');
+     commit;`,
   );
+  const [{ id: senderId }] = await sql<{ id: string }>(`select id::text as id from public.studio_sms_senders where phone_number = $1`, [number]);
   await sql(
     `insert into public.studio_sms_sender_campaign_bindings
        (studio_id, sender_id, phone_number, messaging_service_sid, campaign_sid, campaign_status, context, checked_at, verified_at)
@@ -250,7 +253,7 @@ test.describe.serial("HON-93 shared notification number: listed Canadian studios
   test("HELP to the shared number names Hone, never a studio (STOP and START across studios are proved on the database: tests/db/sms-shared-number-reminders)", async ({ request }) => {
     const help = await inboundSms(request, "HELP");
     expect(help.status()).toBe(200);
-    expect(await help.text()).toContain("Hone, booking software");
+    expect(await help.text()).toContain("Hone appointment and waitlist texts: sent by Hone on behalf of your studio.");
   });
   test("the same studio never sends to a US phone from the shared number: skipped before any claim, no provider call", async ({ page }) => {
     const seed = await seedSharedNumberStudio(E2E_SMS_STUDIO_IDS[2], "CA");
