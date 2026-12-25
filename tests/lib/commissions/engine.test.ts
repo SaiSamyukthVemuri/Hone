@@ -201,6 +201,13 @@ describe("who did the work is never guessed", () => {
 });
 
 describe("tax", () => {
+  it("follows the bill each payment was taken on, and never leaves the range of the payment", () => {
+    const cents = { total: 3, tax: 0 }, bill = { total: 11300, tax: 1300 };
+    const nets = netEvents([pay("p", 3, "2026-03-10", { bill: cents }), pay("q", 5647, "2026-03-11", { bill }), pay("r", 5650, "2026-03-12", { bill })])!;
+    expect(nets.map((n) => n.net)).toEqual([3, 4997, 5000]);
+    const tiny = netEvents([pay("p", 8, "2026-03-10", { bill: { total: 8, tax: 0 } }), pay("q", 1, "2026-03-11", { bill: { total: 100, tax: 90 } })])!;
+    expect(tiny.map((n) => n.net)).toEqual([8, 0]);
+  });
   it("splits a bill's tax across its payments without losing a cent", () => {
     const bill = { total: 11300, tax: 1300 };
     const nets = netEvents([pay("p", 3333, "2026-03-10", { bill }), pay("q", 3333, "2026-03-11", { bill }), pay("r", 4634, "2026-03-12", { bill })])!;

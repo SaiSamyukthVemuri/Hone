@@ -184,6 +184,31 @@ describe("Hone's own payment records become commission", () => {
     const entries = openBook((await read(t.ownerUser, t))!).entries;
     expect(entries.map((e) => [e.on, e.amount]).sort()).toEqual([["2026-03-10", 4000], ["2026-04-02", -4000], ["2026-04-02", 3200]]);
   });
+  it("takes the tax share from the bill a payment was taken on, after a mistyped first payment was corrected", async () => {
+    // Needs 0622, which adds the balance bill of a part-paid visit.
+    const t = await studio();
+    await enable(t);
+    await agree(t, t.dov, PCT(4000));
+    const v = await visit(t, t.dov, "2026-03-10");
+    const mistyped = await recorded(t, v, 11297, "2026-03-10T16:00:00Z");
+    const right = randomUUID(), cents = randomUUID(), bill = randomUUID(), less = randomUUID();
+    await raw(`update public.appointment_settlements set superseded_at = '2026-03-11T15:00:00Z', superseded_by_settlement_id = $2 where id = $1`, [mistyped, right]);
+    await raw(`insert into public.appointment_settlements (id, studio_id, appointment_id, method, amount_cents, currency, recorded_by_practitioner_id, recorded_at, supersedes_id, supersede_reason) values ($1,$2,$3,'paid_cash',1000,'cad',$4,'2026-03-11T15:00:00Z',$5,'typed wrong')`, [right, t.id, v, t.owner, mistyped]);
+    const settings = randomUUID();
+    const version = (id: string, total: number, tax: number, opening: string, before: string | null, next: string | null, at: string) =>
+      raw(`insert into public.visit_bills (id, studio_id, appointment_id, currency, total_cents, subtotal_cents, tax_cents, tax_settings_id, tax_date, created_by_practitioner_id, created_at, supersedes_id, supersede_reason, superseded_at, superseded_by_id, opening_settlement_id)
+           values ($1,$2,$3,'cad',$4::int,$4::int - $5::int,$5::int,$6,'2026-03-10',$7,$8::timestamptz,$9::uuid,case when $9::uuid is null then null else 'x' end,case when $10::uuid is null then null else now() end,$10::uuid,$11)`,
+        [id, t.id, v, total, tax, settings, t.owner, at, before, next, opening]);
+    await version(cents, 3, 3, mistyped, null, bill, "2026-03-10T16:00:00Z");
+    await version(bill, 11300, 1300, right, cents, less, "2026-03-11T15:00:00Z");
+    await version(less, 5650, 650, right, bill, null, "2026-03-13T15:00:00Z");
+    const paid = (on: string, amount: number, at: string) =>
+      raw(`insert into public.visit_external_payments (studio_id, appointment_id, bill_id, method, amount_cents, currency, state, submission_id, recorded_by_practitioner_id, recorded_at, confirmed_by_practitioner_id, confirmed_at) values ($1,$2,$3,'paid_cash',$4,'cad','confirmed',$5,$6,$7::timestamptz,$6,$7::timestamptz)`, [t.id, v, on, amount, randomUUID(), t.owner, at]);
+    await paid(bill, 2260, "2026-03-12T16:00:00Z");
+    await paid(less, 3390, "2026-03-14T16:00:00Z");
+    const entries = openBook((await read(t.ownerUser, t))!).entries.filter((e) => e.on >= "2026-03-12");
+    expect(entries.map((e) => [e.on, e.amount])).toEqual([["2026-03-12", 800], ["2026-03-14", 1200]]);
+  });
   it("a refund row can only name a payment, never another refund", async () => {
     const cols = (await adminQuery(`select column_name from information_schema.columns where table_name = 'payment_refunds' and column_name like '%refund_id%'`)).rows.map((r) => r.column_name);
     expect(cols).toEqual(["stripe_refund_id"]);
