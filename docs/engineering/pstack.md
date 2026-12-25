@@ -73,6 +73,11 @@ with upstream defaults. Apply these adaptations before executing a playbook:
   `@vitest-environment` and similar), and comments that explain clinical,
   security, payment, or compatibility constraints. If a source guard reads a
   comment you want to remove, state what the guard protects before changing it.
+- **Screens.** Anything a person sees (page, component, style, email, wording) is
+  planned, built, delegated and reviewed with `.claude/skills/hone-design/SKILL.md`,
+  also when the edit is made through the shell and again after a compaction. Every
+  brief for such work names that file. It judges the design; pstack runs the work
+  and the normal checks prove the function. Backend-only work skips it.
 - **Proof.** Use Hone's existing unit, component, DB, browser, and provider-fake
   harnesses. Do not generate a competing verification framework. Check the
   committed artifact before publishing with `npm run verify:prepush`.

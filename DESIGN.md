@@ -135,10 +135,11 @@ wrongly.
 18. **Simplicity is a product requirement.** Electrolysis takes long, close
     concentration. Hone must cost a practitioner as little attention as possible,
     and must stay simple as it gains features. Put the person's immediate task
-    first. Leave out statistics, cards, headings, labels and bold text that do not
-    help with it. Show each piece of information once. Keep intentional white
-    space, readable type and touch targets. *(Owner decision, 2026-12-22, from
-    studio feedback.)*
+    first. Leave out statistics, counts, timestamps, cards, headings, labels and
+    bold text that do not support a decision or an action. Show each fact once per
+    page. Hide a section that does not apply. Keep intentional white space,
+    readable type and touch targets. *(Owner decisions, 2026-12-22, from studio
+    feedback, and 2026-12-23.)*
 19. **Home is a resting point between sessions.** At a glance the dashboard
     answers three questions: who needs to be checked out, who is coming next, and
     whether anything important needs attention. Everything else on it opens on
@@ -148,7 +149,29 @@ wrongly.
     do not.** Analytics and supporting detail sit behind a clear control, one
     press away. Clinical and operational warnings are never hidden, and frequent
     actions stay directly accessible. A calmer look never costs safety or
-    function. *(Owner decision, 2026-12-22, from studio feedback.)*
+    function, and what is behind a control opens by press and by keyboard, never by
+    hover alone. *(Owner decisions, 2026-12-22, from studio feedback, and
+    2026-12-23.)*
+21. **Words are plain, literal and few.** Use the customer's word, and one word per
+    concept. A button names its exact action. An input has one clear label, with
+    help text only when people get it wrong without it. No slogans, decorative
+    headings or marketing contrasts. *(Owner decision, 2026-12-23.)*
+22. **Spacing groups; borders and colour are spent.** Related things sit close,
+    separate groups sit apart, and a control sits beside what it changes. Use the
+    fewest borders that work, and do not nest bordered boxes. Colour and badges
+    mark a state or an exception, never decoration. *(Owner decision, 2026-12-23.)*
+23. **The page holds still.** Loading, selecting and hovering move nothing. Loading
+    shows one skeleton in the shape of the result, and never an empty state first.
+    *(Owner decision, 2026-12-23.)*
+
+**These never give way to a simpler look:** allergies and contraindications;
+treatment history and clinical accuracy; consent and privacy wording; payment
+amounts, fees, tax and renewal terms; appointment dates and times; who the
+practitioner and the studio are; touch targets, keyboard use and visible focus;
+error recovery and the safeguards on destructive actions.
+
+How to work within these laws, step by step: `.claude/skills/hone-design/SKILL.md`.
+It adds no law. Where it and this file disagree, this file wins.
 
 ---
 
@@ -425,6 +448,7 @@ None of these is decided. None may be smuggled into a polish PR.
 - Add a panel, tile or statistic to the dashboard that does not answer one of its
   three questions, unless it opens on demand (LAWS 19 and 20).
 - Hide a clinical or operational warning to make a screen calmer (LAW 20).
+- Start a substantial redesign before the owner has chosen a design.
 
 ---
 

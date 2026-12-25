@@ -5,6 +5,9 @@ Use pstack for all Hone development work. Before starting a task, read
 entry point and the relevant playbook as directed there. Apply it to the current
 task; do not require the operator to repeat a slash command.
 
+Before you plan, change or review anything a person sees, read
+[the Hone design skill](.claude/skills/hone-design/SKILL.md).
+
 `ENGINEERING_STANDARDS.md`, `DESIGN.md`, repository delivery rules, and the
 operator's current authorization take precedence over upstream defaults.
 
