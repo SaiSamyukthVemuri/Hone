@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
 import { loadSample } from "@/lib/admin/business/book-reads";
 import { loadTextingRecords } from "@/lib/admin/texting-reads";
@@ -15,7 +16,8 @@ export default async function TextingRequestsPage({ searchParams }: { searchPara
   await requirePlatformAdmin();
   const notice = decisionNotice((await searchParams).result);
   const [list, sample] = await Promise.all([listWaitingSharedNumberRequests(createAdminClient()), loadSample()]);
-  const records = <Suspense fallback={<p role="status" className="mt-8 text-sm text-fg-muted">Reading the state of each studio…</p>}><Records /></Suspense>;
+  // Constraint: a new key each time; Next hangs when an answered form goes while this section is reused.
+  const records = <Suspense key={randomUUID()} fallback={<p role="status" className="mt-8 text-sm text-fg-muted">Reading the state of each studio…</p>}><Records /></Suspense>;
   return <TextingView list={list} notice={notice} sample={sample !== null} records={records} />;
 }
 

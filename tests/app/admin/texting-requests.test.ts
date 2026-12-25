@@ -167,6 +167,12 @@ describe("the list", () => {
     expect((await page("declined")).querySelector('[data-testid="texting-request-notice"]')!.textContent).toBe("Declined. The owner has a notice and sees your reason.");
     for (const made of ["constructor", "<b>x</b>"]) expect((await page(made)).querySelector('[data-testid="texting-request-notice"]')).toBeNull();
   });
+  it("the section below the requests is new on each answer, so the page never waits on the old one", async () => {
+    const records = async () => ((await TextingRequestsPage({ searchParams: Promise.resolve({}) })).props as { records: { key: string | null } }).records.key;
+    const first = await records();
+    expect(first).toBeTruthy();
+    expect(await records()).not.toBe(first);
+  });
   it("refuses anyone who is not a platform admin before it reads", async () => {
     S.user = { id: "22222222-2222-4222-8222-222222222222", email: "owner@example.invalid" };
     await expect(page()).rejects.toThrow("NOT_FOUND");
