@@ -250,6 +250,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     chooseOverviewAction: "staff",
     chooseAttentionAction: "staff",
   },
+  "app/(app)/dashboard/projected-revenue-action.ts": {
+    showProjectedRevenueAction: "owner(self)",
+  },
   "app/(app)/dashboard/onboarding-actions.ts": {
     setOnboardingStepAction: "owner?(requireOnboardingOwner)",
     acknowledgeWelcomeAction: "owner?(requireOnboardingOwner)",

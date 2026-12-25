@@ -94,6 +94,7 @@ describe("Team page: the count of future appointments comes before any removal",
     }));
     vi.doMock("@/lib/supabase/server", () => ({
       createClient: async () => ({
+        rpc: async () => ({ data: null, error: null }),
         from: () => {
           const chain: Record<string, unknown> = {};
           const done = { data: [], error: null };

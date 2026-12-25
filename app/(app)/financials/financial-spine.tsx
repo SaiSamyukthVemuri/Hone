@@ -133,25 +133,23 @@ function datesLabel(from: string, to: string): string {
   return from === to ? formatLocalDateLabel(from) : `${formatLocalDateLabel(from)} to ${formatLocalDateLabel(to)}`;
 }
 
-export function FinancialSpine({ briefing, showOutstanding = false, week, ahead, children }: { briefing: FinancialBriefing; showOutstanding?: boolean; week?: string; ahead?: React.ReactNode; children?: React.ReactNode }) {
+export function FinancialSpine({ briefing, showOutstanding = false, children }: { briefing: FinancialBriefing; showOutstanding?: boolean; children?: React.ReactNode }) {
   const { calendar, startLocal, todayLocal } = briefing;
   const throughLocal = briefing.endLocalInclusive < todayLocal ? briefing.endLocalInclusive : todayLocal;
   const analytics = `/financials/analytics?period=custom&from=${startLocal}&to=${throughLocal}`;
   const dates = datesLabel(startLocal, throughLocal);
   return (
     <div className="flex w-full max-w-[920px] flex-col gap-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Financials</h1>
+      <header className="flex flex-col gap-4">
+        <h1 className="text-2xl font-semibold tracking-tight">Financials</h1>
 
-      {ahead}
-
-      <header className={cx("flex flex-col gap-4", ahead ? "mt-4 border-t border-line-strong pt-8" : null)}>
         <nav className={`${SEGMENT_TRACK} self-start`} aria-label="Reporting period">
           {PERIODS.map((p) => {
             const active = p.key === briefing.period;
             return (
               <Link
                 key={p.key}
-                href={`/financials?period=${p.key}${week && week !== "next" ? `&ahead=${week}` : ""}`}
+                href={`/financials?period=${p.key}`}
                 aria-current={active ? "page" : undefined}
                 className={segmentClass(active)}
               >

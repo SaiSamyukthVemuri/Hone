@@ -770,21 +770,36 @@ describe("before the shared number's set day (no day set)", () => {
   const written = () => h.keywordArgs.map((a) => [a.p_kind, a.p_sender, a.p_message_sid]);
   beforeEach(() => void vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", ""));
   afterEach(() => void vi.unstubAllEnvs());
-  it("a STOP to the shared number is recorded with no sender, and the rows are stamped as always", async () => {
+  it("a STOP to the shared number is recorded for that number, and the rows are stamped as always", async () => {
     h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
     expect((await sayTo(TO, "STOP")).status).toBe(200);
-    expect(written()).toEqual([["stop", null, "SM1"]]);
+    expect(written()).toEqual([["stop", TO, "SM1"]]);
     expect(h.stamps).toHaveLength(1);
   });
-  it("a STOP to a studio's own number is recorded for the shared number too", async () => {
+  it("a STOP to a studio's own number is recorded once, for that number", async () => {
     expect((await sayTo(OWN, "STOP")).status).toBe(200);
-    expect(written()).toEqual([["stop", TO, "SM1shared"], ["stop", OWN, "SM1"]]);
+    expect(written()).toEqual([["stop", OWN, "SM1"]]);
   });
-  it("a START to the shared number reads nothing, writes nothing and gets no answer", async () => {
+  it("a START to the shared number that lifts nothing gets no answer, as in production today", async () => {
+    h.keywordAnswer = "noop";
     const res = await sayTo(TO, "START");
     expect(res.status).toBe(200);
     expect(await res.text()).not.toContain("<Message>");
-    expect(h.calls).toEqual([]);
+    expect(written()).toEqual([["start", TO, "SM1"]]);
+  });
+  it("a START to the shared number that lifts a STOP and brings texts back is answered", async () => {
+    h.keywordAnswer = "restored";
+    h.phoneRows = [{ studio_id: "s1", sms_consent_at: "2026-11-01T00:00:00Z", sms_opted_out_at: "2026-12-01T10:00:00Z", sms_opt_out_source: "twilio_stop", archived_at: null }];
+    h.keywords = [{ sender: TO, last_stop_at: "2026-12-01T10:00:00Z", last_start_at: "2026-12-05T10:00:00Z" }];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    expect(await (await sayTo(TO, "START")).text()).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
+  });
+  it("a START to the shared number that brings nothing back gets no answer: the kept copy of an old STOP still stands", async () => {
+    h.keywordAnswer = "restored";
+    h.keywords = [{ sender: TO, last_stop_at: "2026-06-01T10:00:00Z", last_start_at: "2026-12-26T10:00:00Z" }, { sender: null, last_stop_at: "2026-06-01T10:00:00Z", last_start_at: null }];
+    const res = await sayTo(TO, "START");
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain("<Message>");
   });
   it("a START to a studio's own number is still recorded for that number", async () => {
     h.keywordAnswer = "restored";

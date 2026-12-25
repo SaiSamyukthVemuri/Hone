@@ -8,21 +8,20 @@ vi.mock("@/app/text-consent/[token]/actions", () => ({ confirmTextConsentFormAct
 import { TextConsentDone } from "@/app/text-consent/[token]/TextConsentForm";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
 import { WAITLIST_SMS_NOTICE_LINES, appointmentSmsConsentText, smsConsentShown, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
-import { decideStart, decideStop, smsSendVerdict, type SenderKeywordFacts, type SmsPermissionFacts } from "@/lib/sms/consent-ledger";
+import { decideStart, decideStop, sharedNumberReach, smsSendVerdict, type SenderKeywordFacts, type SmsPermissionFacts } from "@/lib/sms/consent-ledger";
 import { noteProviderOptOut, recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
 import {
   HELD_WAITLIST_SMS_NOTICE_LINES,
   heldConsentText,
-  sharedNumberHoldDay,
-  sharedNumberHoldOn,
   sharedNumberStartException,
   sharedNumberStopException,
   smsConsentTextSeen,
   smsWordingShown,
-  startHasNoEffectYet,
-  stopRecords,
+  sharedNumberStaysSilent,
+  stopSender,
   studioTextingName,
 } from "@/lib/sms/shared-number-hold";
+import { sharedNumberHoldDay, sharedNumberHoldOn } from "@/lib/sms/shared-number-day";
 
 const SHARED = "+16045550100";
 const A = "+18885550111";
@@ -46,25 +45,19 @@ describe("the day comes from one setting, and nothing readable keeps the hold on
   });
 });
 
-describe("what a STOP and a START do before the day", () => {
-  it("a STOP to the shared number names no number, so it blocks all of them; one to a studio's own number also stops the shared one", () => {
-    expect(stopRecords(SHARED, ENV, BEFORE)).toEqual([{ sender: null, idSuffix: "" }]);
-    expect(stopRecords(A, ENV, BEFORE)).toEqual([{ sender: SHARED, idSuffix: "shared" }, { sender: A, idSuffix: "" }]);
-    for (const to of [SHARED, A]) expect(stopRecords(to, ENV, FROM_THE_DAY)).toEqual([{ sender: to, idSuffix: "" }]);
+describe("which number a STOP is written for", () => {
+  it("the number it was sent to, before the day and after it", () => {
+    for (const to of [SHARED, A]) for (const now of [BEFORE, FROM_THE_DAY]) expect(stopSender(to, ENV, now)).toBe(to);
   });
-  it("a START to the shared number has no effect; one to a studio's own number works", () => {
-    expect(startHasNoEffectYet(SHARED, ENV, BEFORE)).toBe(true);
-    expect(startHasNoEffectYet(A, ENV, BEFORE)).toBe(false);
-    expect(startHasNoEffectYet(SHARED, ENV, FROM_THE_DAY)).toBe(false);
-  });
-  it.each([undefined, "", "not a number"])("with no usable shared number set (%s), every number may be it: the stricter side", (from) => {
-    const env = { ...ENV, TWILIO_FROM_NUMBER: from };
-    expect(stopRecords(A, env, BEFORE)).toEqual([{ sender: null, idSuffix: "" }]);
-    expect(startHasNoEffectYet(A, env, BEFORE)).toBe(true);
+  it.each([undefined, "", "not a number"])("with no usable shared number set (%s), every number may be it: no number, so it blocks all", (from) => {
+    expect(stopSender(A, { ...ENV, TWILIO_FROM_NUMBER: from }, BEFORE)).toBeNull();
   });
   it("an unusable number the message came to is treated the same way", () => {
-    expect(stopRecords("", ENV, BEFORE)).toEqual([{ sender: null, idSuffix: "" }]);
-    expect(startHasNoEffectYet(null, ENV, BEFORE)).toBe(true);
+    expect(stopSender("", ENV, BEFORE)).toBeNull();
+  });
+  it("only the shared number stays silent, and only before the day", () => {
+    expect([SHARED, A].map((to) => sharedNumberStaysSilent(to, ENV, BEFORE))).toEqual([true, false]);
+    expect(sharedNumberStaysSilent(SHARED, ENV, FROM_THE_DAY)).toBe(false);
   });
 });
 
@@ -91,48 +84,71 @@ function ledgerAfter(messages: Message[], dayPassesAt: number, env: Record<strin
     const input = { messageSid: null, senderPhone: CLIENT, studioNumber: m.to, recordedMessageSids: new Set<string>() };
     if (m.kind === "stop") {
       if (decideStop(input).outcome !== "recorded") throw new Error("a STOP was not recorded");
-      for (const { sender } of stopRecords(m.to, env, now)) ledger.set(sender, { sender, lastStopAt: at, lastStartAt: ledger.get(sender)?.lastStartAt ?? null });
-      return;
+      const sender = stopSender(m.to, env, now);
+      return void ledger.set(sender, { sender, lastStopAt: at, lastStartAt: ledger.get(sender)?.lastStartAt ?? null });
     }
-    if (startHasNoEffectYet(m.to, env, now)) return;
     if (decideStart({ ...input, agreedPurposes: ["appointment_reminders"], keywords: [...ledger.values()] }).outcome !== "restored") return;
     ledger.set(m.to, { sender: m.to, lastStopAt: ledger.get(m.to)!.lastStopAt, lastStartAt: at });
   });
   return [...ledger.values()];
 }
-const mayText = (keywords: SenderKeywordFacts[], sender: string) => smsSendVerdict(facts(keywords), { purpose: "appointment_reminders", sender }).ok;
+const mayText = (keywords: SenderKeywordFacts[], sender: string, now = FROM_THE_DAY) =>
+  smsSendVerdict(facts(keywords), { purpose: "appointment_reminders", sender }, sharedNumberReach(ENV, now)).ok;
 
-describe("the hold is only ever stricter for a client than the lasting rule", () => {
-  const LASTING = { ...ENV, HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: "2026-01-01" };
-  const all = sequences(4);
-  it("in every order of up to four messages, with the day passing anywhere between them", () => {
+describe("before the day, START works and a STOP reaches as far as it does today", () => {
+  const can = (messages: Message[]) => {
+    const ledger = ledgerAfter(messages, messages.length, ENV);
+    return Object.fromEntries([["shared", SHARED], ["a", A], ["b", B]].map(([name, sender]) => [name, mayText(ledger, sender!, BEFORE)]));
+  };
+  const stop = (to: string | null): Message => ({ kind: "stop", to });
+  const start = (to: string | null): Message => ({ kind: "start", to });
+  const [ALL, NONE] = [{ shared: true, a: true, b: true }, { shared: false, a: false, b: false }];
+  it.each<[string, Message[], Record<string, boolean>]>([
+    ["a STOP to the shared number stops every number", [stop(SHARED)], NONE],
+    ["START to it turns them all back on", [stop(SHARED), start(SHARED)], ALL],
+    ["so does one START after two STOPs", [stop(SHARED), stop(SHARED), start(SHARED)], ALL],
+    ["START to another number does not", [stop(SHARED), start(A)], NONE],
+    ["a STOP to a studio's own number also stops the shared one, and no other studio's", [stop(A)], { shared: false, a: false, b: true }],
+    ["START to that own number turns both back on", [stop(A), start(A)], ALL],
+    ["START to the shared number does not", [stop(A), start(SHARED)], { shared: false, a: false, b: true }],
+    ["a STOP that names no number stops all, and no START helps", [stop(null), start(SHARED), start(A)], NONE],
+    ["START without a STOP changes nothing", [start(SHARED)], ALL],
+  ])("%s", (_name, messages, expected) => {
+    expect(can(messages)).toEqual(expected);
+  });
+  it("in every order of up to four messages it is never looser than the lasting rule", () => {
+    const all = sequences(4);
     let stricter = 0;
     for (const messages of all) {
-      const lasting = ledgerAfter(messages, 0, LASTING);
-      for (let day = 0; day <= messages.length; day += 1) {
-        const held = ledgerAfter(messages, day, ENV);
-        for (const sender of [SHARED, A, B]) {
-          const [withHold, without] = [mayText(held, sender), mayText(lasting, sender)];
-          if (withHold && !without) throw new Error(`texts from ${sender} only with the hold: ${JSON.stringify(messages)}, day before message ${day}`);
-          if (!withHold && without) stricter += 1;
-        }
+      const ledger = ledgerAfter(messages, messages.length, ENV);
+      for (const sender of [SHARED, A, B]) {
+        const [now, lasting] = [mayText(ledger, sender, BEFORE), mayText(ledger, sender)];
+        if (now && !lasting) throw new Error(`texts from ${sender} only before the day: ${JSON.stringify(messages)}`);
+        if (!now && lasting) stricter += 1;
       }
     }
     expect(all).toHaveLength(1 + 7 + 7 ** 2 + 7 ** 3 + 7 ** 4);
     expect(stricter).toBeGreaterThan(0);
   });
-  it("a STOP sent to the shared number before the day stops every number, and no later message changes that", () => {
-    for (const later of sequences(3)) {
-      const messages: Message[] = [{ kind: "stop", to: SHARED }, ...later];
-      for (let day = 1; day <= messages.length; day += 1) {
-        for (const sender of [SHARED, A, B]) expect(mayText(ledgerAfter(messages, day, ENV), sender)).toBe(false);
-      }
-    }
+  it("a STOP copied to a studio's new number does not keep the shared one stopped after START", () => {
+    const at = (minute: number) => new Date(Date.UTC(2027, 0, 1, 0, minute)).toISOString();
+    const ledger = [{ sender: SHARED, lastStopAt: at(1), lastStartAt: at(5) }, { sender: A, lastStopAt: at(1), lastStartAt: null }];
+    expect([SHARED, A].map((sender) => mayText(ledger, sender, BEFORE))).toEqual([true, false]);
+  });
+  it("while nobody knows which number is shared, any STOP that stands blocks every number", () => {
+    const reach = sharedNumberReach({ ...ENV, TWILIO_FROM_NUMBER: "" }, BEFORE);
+    expect([SHARED, A, B].map((sender) => smsSendVerdict(facts(ledgerAfter([stop(A)], 1, ENV)), { purpose: "appointment_reminders", sender }, reach).ok)).toEqual([false, false, false]);
+  });
+  it("on the test site the made-up number is the shared one, also with no setting", () => {
+    vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "true");
+    expect(sharedNumberReach({}, BEFORE)).toEqual({ number: "+14165550100" });
+    expect(stopSender("+14165550100", {}, BEFORE)).toBe("+14165550100");
+    vi.unstubAllEnvs();
+    expect(sharedNumberReach({}, BEFORE)).toBe("unknown");
   });
   it("from the day on, a STOP and a START to the shared number act on that number only", () => {
-    const stop: Message = { kind: "stop", to: SHARED };
-    expect([SHARED, A, B].map((s) => mayText(ledgerAfter([stop], 0, ENV), s))).toEqual([false, true, true]);
-    expect([SHARED, A, B].map((s) => mayText(ledgerAfter([stop, { kind: "start", to: SHARED }], 0, ENV), s))).toEqual([true, true, true]);
+    expect([SHARED, A, B].map((s) => mayText(ledgerAfter([stop(SHARED)], 0, ENV), s))).toEqual([false, true, true]);
+    expect([SHARED, A, B].map((s) => mayText(ledgerAfter([stop(SHARED), start(SHARED)], 0, ENV), s))).toEqual([true, true, true]);
   });
 });
 
@@ -153,33 +169,24 @@ describe("the ledger writes", () => {
     vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", "");
   });
   afterEach(() => vi.unstubAllEnvs());
-  it("own number: the shared number first, under its own id, then the number itself under the message's id", async () => {
+  it.each([["own", A], ["shared", SHARED]])("%s number: one write, for that number, under the message's id", async (_name, to) => {
     const { db, calls } = admin([]);
-    expect(await stop(db, A)).toBe("recorded");
-    expect(calls.map((c) => [c.sender, c.sid])).toEqual([[SHARED, "SM1shared"], [A, "SM1"]]);
+    expect(await stop(db, to)).toBe("recorded");
+    expect(calls.map((c) => [c.sender, c.sid])).toEqual([[to, "SM1"]]);
   });
-  it("a retry after a lost answer finishes the second write", async () => {
-    const { db, calls } = admin([{ data: "duplicate", error: null }]);
-    expect(await stop(db, A)).toBe("recorded");
-    expect(calls).toHaveLength(2);
+  it("a failed write is an error, so the rows are held and Twilio sends it again", async () => {
+    expect(await stop(admin([{ data: null, error: { code: "08006" } }]).db, SHARED)).toBe("error");
   });
-  it("if the first write fails, the message's own id stays unrecorded, so its rows are held and Twilio sends it again", async () => {
-    const { db, calls } = admin([{ data: null, error: { code: "08006" } }]);
-    expect(await stop(db, A)).toBe("error");
-    expect(calls.map((c) => c.sid)).toEqual(["SM1shared"]);
-  });
-  it("shared number: one write, with no sender", async () => {
-    const { db, calls } = admin([]);
-    await stop(db, SHARED);
-    expect(calls.map((c) => [c.sender, c.sid])).toEqual([[null, "SM1"]]);
-  });
-  it("an opt-out Twilio reports on a send (21610) is recorded the same way", async () => {
-    const { db, calls } = admin([]);
-    await noteProviderOptOut(db, CLIENT, { ok: false, providerErrorCode: 21610 }, A);
-    await noteProviderOptOut(db, CLIENT, { ok: false, providerErrorCode: 21610 }, SHARED);
-    expect(calls.map((c) => [c.fn, c.sender])).toEqual([
-      ["record_sms_provider_stop", SHARED], ["record_sms_provider_stop", A], ["record_sms_provider_stop", null],
-    ]);
+  const standing = [{ sender: SHARED, last_stop_at: "2027-01-01T00:00:00Z", last_start_at: null }];
+  it.each<[string, string, unknown[], Array<string | null>]>([
+    ["on a studio's own number: that number", A, [], [A]],
+    ["on the shared number, never seen by Hone: no number, so no START lifts it", SHARED, [], [null]],
+    ["on the shared number, with the client's STOP recorded: that STOP", SHARED, standing, [SHARED]],
+  ])("an opt-out Twilio reports on a send (21610) %s", async (_name, to, keywords, expected) => {
+    const facts = { data: { phone: CLIENT, purposes: [], unworded_consent: false, keywords }, error: null };
+    const { db, calls } = admin(to === SHARED ? [facts] : []);
+    await noteProviderOptOut(db, CLIENT, { ok: false, providerErrorCode: 21610 }, to);
+    expect(calls.filter((c) => c.fn === "record_sms_provider_stop").map((c) => c.sender)).toEqual(expected);
   });
 });
 
@@ -277,9 +284,8 @@ describe("what the pages say", () => {
     const [dated, undated] = [ENV, { ...ENV, HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: undefined }].map((env) =>
       [sharedNumberStopException(env), sharedNumberStartException(env)].join(" "));
     expect(dated).toContain("Hone's shared number is an exception until January 24, 2027.");
-    expect(dated).toContain("A START never undoes a STOP that was sent to this number before January 24, 2027.");
     expect(undated).toContain("Hone's shared number is an exception for now.");
-    for (const page of [dated, undated]) expect(page).toContain("START cannot undo it, and neither can agreeing to texts again: that person gets email instead, if the studio has an email address for them.");
+    for (const page of [dated, undated]) expect(page).toContain("A STOP from the time when START did not work there yet stays: START cannot undo it, and neither can agreeing to texts again: that person gets email instead, if the studio has an email address for them.");
     expect(undated).not.toMatch(/\d|until|before/);
   });
   it("a client who agrees while START can't help is never told to reply START", () => {

@@ -48,7 +48,7 @@ const ALWAYS: Row = { agreed: YES, agreed_no_email: YES, agreed_then_changed_pho
 
 // Texts of each kind a person gets for one appointment. 1 is sent once, 0 is not sent.
 // started_on_new sent STOP before the release and START after it. 0409 copies no consent over a STOP, so START alone does not
-// bring texts back, as in today's application; the reply says so. A STOP taken after the release can be undone (stage 5).
+// bring texts back and gets no answer, as in today's application. A STOP taken after the release can be undone (stage 5).
 export const EXPECTED: Record<Exclude<Stage, "6-failures">, Row> = {
   "1-today": { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_in_the_gap: YES, stopped_on_new: YES, stopped_in_the_rollback: YES, changed_phone_after_the_apply: YES, started_on_new: NO },
   "2-today-after-migrations": { ...ALWAYS, agreed_us_phone: YES, stopped_then_started: NO, stopped_in_the_gap: NO, stopped_on_new: YES, stopped_in_the_rollback: YES, agreed_in_the_gap: YES, changed_phone_after_the_apply: YES, started_on_new: NO },

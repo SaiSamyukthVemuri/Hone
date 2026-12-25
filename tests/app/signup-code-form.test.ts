@@ -43,13 +43,13 @@ it("keeps the Studio tier while an owner requests, retries, and submits the emai
     await submit();
     expect(h.start).toHaveBeenCalledWith("studio", "owner@example.test");
     h.confirm.mockResolvedValue({ ok: false, error: "That code expired." });
-    fill(host.querySelector('input[autocomplete="one-time-code"]')!, "123456");
+    fill(host.querySelector('input[autocomplete="one-time-code"]')!, "12345678");
     await submit();
     expect(host.textContent).toContain("That code expired.");
     expect(h.confirm).toHaveBeenCalledWith(
       "studio",
       "owner@example.test",
-      "123456",
+      "12345678",
     );
     expect(host.querySelector("select")).toBeNull();
   } finally {
@@ -90,15 +90,15 @@ it("changes the plan in place, keeping the email and the code already entered, a
     h.start.mockResolvedValue({ ok: true });
     f.fill(f.host.querySelector('input[type="email"]')!, "owner@example.test");
     await f.submit();
-    f.fill(f.host.querySelector('input[autocomplete="one-time-code"]')!, "654321");
+    f.fill(f.host.querySelector('input[autocomplete="one-time-code"]')!, "87654321");
     await f.click(f.button("Change plan")!);
     await f.click(f.radio("studio")!);
     expect(f.host.textContent).toContain("$99 USD/month");
     expect(f.host.querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe("owner@example.test");
-    expect(f.host.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!.value).toBe("654321");
+    expect(f.host.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!.value).toBe("87654321");
     h.confirm.mockResolvedValue({ ok: false, error: "That code expired." });
     await f.submit();
-    expect(h.confirm).toHaveBeenCalledWith("studio", "owner@example.test", "654321");
+    expect(h.confirm).toHaveBeenCalledWith("studio", "owner@example.test", "87654321");
   } finally {
     f.done();
   }

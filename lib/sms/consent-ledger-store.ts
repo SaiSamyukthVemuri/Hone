@@ -4,11 +4,12 @@ import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
 import { ledgerPhoneMode } from "./phone-hash";
 import { passesConsentGate, type ConsentGateInput } from "./consent-gate";
-import { stopRecords } from "./shared-number-hold";
+import { sharedNumberStaysSilent, stopSender } from "./shared-number-hold";
 import { resolveStudioSmsSender } from "./studio-sender";
 import { rpcAcrossStackSignatures, smsStackObjectAbsent } from "./stack-objects";
 import {
   rowStopStands,
+  stopBlocks,
   unknownSenderStopStands,
   parseSmsPermissionFacts,
   purposeForSmsType,
@@ -108,15 +109,11 @@ export async function recordSmsKeyword(
 ): Promise<KeywordRecord> {
   const mode = ledgerPhoneMode(input.phone);
   if (!mode.ok) return "error";
-  let answer: KeywordRecord = "error";
-  for (const { sender, idSuffix } of input.kind === "stop" ? stopRecords(input.sender) : [{ sender: input.sender, idSuffix: "" }]) {
-    const base = { p_sender: sender, p_phone: input.phone, p_kind: input.kind, p_message_sid: input.messageSid && `${input.messageSid}${idSuffix}` };
-    const r = await rpcAcrossStackSignatures(admin, "record_sms_keyword", mode.hashed ? [{ ...base, ...mode.hashed }, base] : [base]);
-    if (!r.ok) return r.notApplied ? "not_applied" : "error";
-    if (typeof r.data !== "string" || !KEYWORD_RECORDS.has(r.data)) return "error";
-    answer = r.data as KeywordRecord;
-  }
-  return answer;
+  const sender = input.kind === "stop" ? stopSender(input.sender) : input.sender;
+  const base = { p_sender: sender, p_phone: input.phone, p_kind: input.kind, p_message_sid: input.messageSid };
+  const r = await rpcAcrossStackSignatures(admin, "record_sms_keyword", mode.hashed ? [{ ...base, ...mode.hashed }, base] : [base]);
+  if (!r.ok) return r.notApplied ? "not_applied" : "error";
+  return typeof r.data === "string" && KEYWORD_RECORDS.has(r.data) ? (r.data as KeywordRecord) : "error";
 }
 
 export async function recordSmsConsent(
@@ -200,10 +197,15 @@ export async function noteProviderOptOut(
   if (result.ok || result.providerErrorCode !== PROVIDER_UNSUBSCRIBED_ERROR) return;
   const mode = ledgerPhoneMode(to);
   if (!mode.ok) return;
-  for (const record of stopRecords(sender)) {
-    const base = { p_sender: record.sender, p_phone: to };
-    await rpcAcrossStackSignatures(admin, "record_sms_provider_stop", mode.hashed ? [{ ...base, ...mode.hashed }, base] : [base]);
-  }
+  const base = { p_sender: await providerStopSender(admin, to, sender), p_phone: to };
+  await rpcAcrossStackSignatures(admin, "record_sms_provider_stop", mode.hashed ? [{ ...base, ...mode.hashed }, base] : [base]);
+}
+
+// Security: on the shared number an opt-out that Hone never saw counts as old, so no START lifts it.
+async function providerStopSender(admin: SupabaseClient, phone: string, sender: string | null): Promise<string | null> {
+  if (!sharedNumberStaysSilent(sender)) return sender;
+  const read = await readSmsPermissionFacts(admin, null, phone);
+  return read.ok && sender !== null && stopBlocks(read.facts.keywords.filter((k) => k.sender === sender), sender) ? sender : null;
 }
 
 export async function readTextingResumes(

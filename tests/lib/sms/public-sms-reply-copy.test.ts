@@ -183,7 +183,8 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     expect(start).toContain(`it replies: "${START_STILL_BLOCKED_REPLY}"`);
     expect(start).toContain("if we cannot check, no reply is sent.");
     const t = flat("app/privacy/page.tsx");
-    expect(t).toContain("Reply STOP at any time to opt out. {PUBLIC_SMS_STOP_SCOPE} {sharedNumberStopException()} Email may still be used for appointment messages. See section 9 for what we keep so that we can honour it.");
+    expect(t).toContain("Reply STOP at any time to opt out. {PUBLIC_SMS_STOP_SCOPE} Hone's shared number works differently. The");
+    expect(t).toContain("say how. Email may still be used for appointment messages. See section 9 for what we keep so that we can honour it.");
   });
   it("the sends resolve the studio's own approved sender (the wording above is written for that)", () => {
     for (const f of ["lib/sms/send-appointment.ts", "lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {

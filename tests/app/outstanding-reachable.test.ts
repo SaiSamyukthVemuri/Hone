@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { BUSINESS_MENU_ITEMS, OUTSTANDING_MENU_ITEM, isBusinessPath } = await import("@/lib/nav/business-menu");
+const { BUSINESS_MENU_ITEMS, businessMenuItems, OUTSTANDING_MENU_ITEM, isBusinessPath } = await import("@/lib/nav/business-menu");
 const { NAV_ENTRIES, NON_SEARCHABLE_ROUTES, isNavEntryVisible } = await import("@/lib/search/navigation-registry");
 
 const src = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
@@ -19,12 +19,17 @@ describe("the outstanding balances list is easy to reach, for owners only, while
 
   it("the owner-only desktop and mobile Business menus show it only when the switch is on", () => {
     const layout = src("app/(app)/layout.tsx");
-    expect(layout).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu showOutstanding=\{showOutstanding\} \/>\}/);
+    expect(layout).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu commissions=\{commissions === "studio"\} showOutstanding=\{showOutstanding\} \/>\}/);
     expect(layout).toMatch(/const showOutstanding = practitioner\.role === "owner" && unpaidBalancesEnabled\(\);/);
     expect(layout).toMatch(/<HeaderCluster[\s\S]*?showOutstanding=\{showOutstanding\}/);
     expect(src("app/(app)/HeaderCluster.tsx")).toMatch(/<MobileMenu[\s\S]*?showOutstanding=\{showOutstanding\}/);
-    expect(src("app/(app)/BusinessMenu.tsx")).toMatch(/showOutstanding \? \[OUTSTANDING_MENU_ITEM\] : \[\]/);
-    expect(src("app/(app)/MobileMenu.tsx")).toMatch(/BUSINESS_MENU_ITEMS\.map\(\(item\) => workItem\(item, true\)\)\}\s*\{showOutstanding && workItem\(OUTSTANDING_MENU_ITEM, true\)\}/);
+    for (const commissions of [true, false]) {
+      expect(businessMenuItems(commissions, true)).toContain(OUTSTANDING_MENU_ITEM);
+      expect(businessMenuItems(commissions, false)).not.toContain(OUTSTANDING_MENU_ITEM);
+      expect(businessMenuItems(commissions), "off unless it is said to be on").not.toContain(OUTSTANDING_MENU_ITEM);
+    }
+    expect(src("app/(app)/BusinessMenu.tsx")).toMatch(/\{businessMenuItems\(commissions, showOutstanding\)\.map\(/);
+    expect(src("app/(app)/MobileMenu.tsx")).toMatch(/\{businessMenuItems\(commissions === "studio", showOutstanding\)\.map\(\(item\) => workItem\(item, true\)\)\}/);
   });
 
   it("is found by owner search only when the switch is on", () => {

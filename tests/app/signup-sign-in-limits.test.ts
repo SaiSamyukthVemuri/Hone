@@ -261,7 +261,7 @@ describe("/signup email code: one answer whether or not the address has an accou
 describe("/signup code check: limited like /login", () => {
   it("checks the code limiter with the normalised address before verifying", async () => {
     const { confirmOwnerCode } = await actions();
-    await confirmOwnerCode("solo", " Owner@Example.TEST", "123456");
+    await confirmOwnerCode("solo", " Owner@Example.TEST", "12345678");
     expect(S.codeArgs).toEqual([expect.objectContaining({ email: "owner@example.test" })]);
     expect(S.verifyCalls).toBe(1);
   });
@@ -269,7 +269,7 @@ describe("/signup code check: limited like /login", () => {
   it("refuses with the ordinary invalid-code answer when the limiter says no, and verifies nothing", async () => {
     S.code = { allowed: false, retryAfterSeconds: 60 };
     const { confirmOwnerCode } = await actions();
-    expect(await confirmOwnerCode("solo", "owner@example.test", "123456")).toEqual({
+    expect(await confirmOwnerCode("solo", "owner@example.test", "12345678")).toEqual({
       ok: false,
       error: "That code is invalid or expired. Try again or request a new code.",
     });
@@ -283,10 +283,10 @@ describe("/signup trusted browser: the same signed cookie and own bucket as /log
     const { SIGN_IN_BROWSER_COOKIE, signInBrowserId } = await import("@/lib/auth/sign-in-browser");
     const { confirmOwnerCode } = await actions();
     S.code = { allowed: false, retryAfterSeconds: 60 };
-    await confirmOwnerCode("signin", "owner@example.test", "123456");
+    await confirmOwnerCode("signin", "owner@example.test", "12345678");
     expect(S.set).toEqual([]);
     S.code = { allowed: true };
-    await confirmOwnerCode("signin", "owner@example.test", "123456");
+    await confirmOwnerCode("signin", "owner@example.test", "12345678");
     expect(S.set.map((c) => c.name)).toEqual([SIGN_IN_BROWSER_COOKIE]);
     expect(signInBrowserId(S.set[0].value, "owner@example.test")).not.toBeNull();
   });
@@ -298,7 +298,7 @@ describe("/signup trusted browser: the same signed cookie and own bucket as /log
     vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", SECRET);
     S.verifyError = { message };
     const { confirmOwnerCode } = await actions();
-    expect(await confirmOwnerCode("signin", "owner@example.test", "654321")).toEqual({
+    expect(await confirmOwnerCode("signin", "owner@example.test", "87654321")).toEqual({
       ok: false,
       error: "That code is invalid or expired. Try again or request a new code.",
     });
@@ -314,7 +314,7 @@ describe("/signup trusted browser: the same signed cookie and own bucket as /log
     const { startOwnerSignIn, confirmOwnerCode } = await actions();
     expect(await startOwnerSignIn("signin", "owner@example.test")).toEqual({ ok: true });
     expect(S.otpCalls).toBe(1);
-    expect(await confirmOwnerCode("signin", "owner@example.test", "123456")).toMatchObject({ ok: true });
+    expect(await confirmOwnerCode("signin", "owner@example.test", "12345678")).toMatchObject({ ok: true });
     expect(S.linkArgs[0].browserId).toEqual(expect.any(String));
     expect(S.codeArgs[0].browserId).toBe(S.linkArgs[0].browserId);
   });
@@ -343,9 +343,9 @@ describe("/signup trusted browser: the same signed cookie and own bucket as /log
     vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", "");
     const { startOwnerSignIn, confirmOwnerCode } = await actions();
     expect(await startOwnerSignIn("signin", "owner@example.test")).toEqual({ ok: true });
-    expect(await confirmOwnerCode("signin", "owner@example.test", "123456")).toMatchObject({ ok: true });
+    expect(await confirmOwnerCode("signin", "owner@example.test", "12345678")).toMatchObject({ ok: true });
     expect(S.linkArgs[0].browserId ?? null).toBeNull();
     expect(S.codeArgs[0].browserId ?? null).toBeNull();
-    expect(S.set).toEqual([]);
+    expect(S.set.filter((cookie) => cookie.name === SIGN_IN_BROWSER_COOKIE)).toEqual([]);
   });
 });

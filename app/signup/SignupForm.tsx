@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { Option, OptionGroup } from "@/components/ui/option";
 import { startOwnerSignIn, confirmOwnerCode } from "./actions";
+import { EMAIL_CODE_FIELD, EMAIL_CODE_WORDS } from "@/lib/auth/email-code";
 import { PLUS_TAX } from "@/lib/marketing/content";
 import { PLAN_KEYS, planPriceLabel, PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
 
@@ -65,7 +66,7 @@ export function SignupForm({
         setSent(true);
         setCode("");
         setWait(RESEND_WAIT_SECONDS);
-        setMessage("Check your email for your sign-in code. Only the newest code works.");
+        setMessage(`Check your email for your ${EMAIL_CODE_WORDS}. Only the newest code works.`);
       }
     } catch {
       setMessage("We couldn’t reach Hone. Try again.");
@@ -160,11 +161,9 @@ export function SignupForm({
             <FieldLabel label="Email code">
               <input
                 className={fieldControlClass({ className: "tabular-nums tracking-[0.2em]" })}
-                inputMode="numeric"
-                autoComplete="one-time-code"
+                {...EMAIL_CODE_FIELD}
                 autoFocus
                 required
-                pattern="[0-9]{6,10}"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
               />

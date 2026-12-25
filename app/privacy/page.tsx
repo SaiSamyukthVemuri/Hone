@@ -8,7 +8,6 @@ import {
 } from "@/app/_components/PolicyLayout";
 import { PUBLIC_SMS_STOP_SCOPE, SHARED_NUMBER_OPT_OUT_LINE } from "@/lib/sms/appointment-sms-copy";
 import { SMS_TERMS_UPDATED } from "@/lib/sms/setup-consent";
-import { sharedNumberStopException } from "@/lib/sms/shared-number-hold";
 import { PolicyVersionNote } from "@/app/_components/PolicyVersionNote";
 import { policyDates } from "@/lib/legal/policy-dates";
 
@@ -312,7 +311,11 @@ export default function PrivacyPolicyPage() {
         <li>
           <strong>Help and opting out:</strong> reply <strong>HELP</strong> for
           how to opt out and where to get help, or email Hone support at support@hone.care. Reply <strong>STOP</strong> at any
-          time to opt out. {PUBLIC_SMS_STOP_SCOPE} {sharedNumberStopException()} Email may still be used for
+          time to opt out. {PUBLIC_SMS_STOP_SCOPE} Hone&rsquo;s shared number works differently. The{" "}
+          <a className="underline" href="/sms-terms">
+            SMS Terms
+          </a>{" "}
+          say how. Email may still be used for
           appointment messages. See section 9 for what we keep so that we can
           honour it.
         </li>

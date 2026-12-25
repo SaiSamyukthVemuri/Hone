@@ -402,6 +402,7 @@ async function settingsPage() {
       number: html.includes("(604) 555-0100"),
       switches: [...html.matchAll(/aria-pressed="(true|false)" aria-label="([^"]+)"/g)].map((m) => `${m[2]}: ${m[1] === "true" ? "on" : "off"}`),
       asks: /<form|type="checkbox"|Request|approval/i.test(html),
+      emails_go_on: html.includes("Email reminders still go out."),
     };
   };
   const listed = await look();
@@ -413,11 +414,12 @@ async function settingsPage() {
   session.studioId = w.studio.studioId;
   found.settings_page = { listed_studio: listed, requests_on_file: requests, brand_new_canadian_studio: brandNew };
   expect(listed).toEqual({
-    view: "ready", heading: "Texting enabled", number: true, asks: false,
+    view: "ready", heading: "Texting enabled", number: true, asks: false, emails_go_on: false,
     switches: ["Booking confirmations: on", "24-hour reminders: on", `2-hour reminders: ${TWO_HOUR_TEXTS ? "on" : "off"}`, "Waitlist notifications: on"],
   });
   expect(requests).toBe(0);
-  expect(brandNew.view).toBe("setup");
+  // Canada is closed on release day: nothing to request, nothing to press, and no word that texts work (owner, 25 Dec 2026).
+  expect(brandNew).toEqual({ view: "closed", heading: undefined, number: false, switches: [], asks: false, emails_go_on: true });
 }
 
 async function failures() {

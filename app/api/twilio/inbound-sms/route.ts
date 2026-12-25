@@ -42,7 +42,7 @@ import { chooseFreeTextStopReply, chooseStartReply, unknownSenderStopStands } fr
 import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
-import { startHasNoEffectYet } from "@/lib/sms/shared-number-hold";
+import { sharedNumberStaysSilent } from "@/lib/sms/shared-number-hold";
 import { noteUncheckedInbound } from "@/lib/sms/inbound-recovery";
 import type { TwilioAccount } from "@/lib/sms/twilio-account";
 import { inboundWord, wordForAccount } from "@/lib/sms/inbound-word";
@@ -181,15 +181,15 @@ export async function POST(req: Request): Promise<Response> {
 
   if (word === "start") {
     if (crossed) return twimlResponse(EMPTY_TWIML);
-    if (startHasNoEffectYet(to)) {
-      logEvent("twilio_inbound_start_shared_hold", { messageSid });
-      return twimlResponse(EMPTY_TWIML);
-    }
     const startAdmin = createAdminClient();
     const recorded = owner === "unreadable" ? "error" : await recordSmsKeyword(startAdmin, { sender: to, phone: from, kind: "start", messageSid });
     // Constraint: before 0410 is applied START changes nothing, as in production today.
     if (recorded === "not_applied") {
       logEvent("twilio_inbound_start_not_applied", { messageSid });
+      return twimlResponse(EMPTY_TWIML);
+    }
+    if (recorded === "noop" && sharedNumberStaysSilent(to)) {
+      logEvent("twilio_inbound_start_shared_noop", { messageSid });
       return twimlResponse(EMPTY_TWIML);
     }
     if (recorded === "error") {
@@ -234,7 +234,7 @@ export async function POST(req: Request): Promise<Response> {
               ? startEmailOnlyKeptReply(studio)
               : reply === "resumed_email_only"
                 ? `${START_RESUMED_REPLY} ${startEmailOnlyKeptReply(studio)}`
-                : reply === "still_blocked"
+                : reply === "still_blocked" && !sharedNumberStaysSilent(to)
                   ? START_STILL_BLOCKED_REPLY
                   : null;
     return twimlResponse(text === null ? EMPTY_TWIML : messageTwiml(text));

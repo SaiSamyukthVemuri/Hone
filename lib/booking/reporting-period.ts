@@ -34,7 +34,7 @@ export function resolvePeriodRange(
   return { startLocal, endLocalExclusive: nextMonth, label: "this month" };
 }
 
-export const AHEAD_WEEKS = { this: "Rest of this week", next: "Next week", after: "Week after next" } as const;
+export const AHEAD_WEEKS = { this: "Rest of this week", next: "Next week", after: "Week after" } as const;
 export type AheadWeek = keyof typeof AHEAD_WEEKS;
 export const readAheadWeek = (value: string | string[] | undefined): AheadWeek => {
   const one = Array.isArray(value) ? value[0] : value;

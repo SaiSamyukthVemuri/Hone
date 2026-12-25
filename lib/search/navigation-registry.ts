@@ -184,6 +184,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 96,
   },
   {
+    id: "financials-overview",
+    title: "Overview",
+    category: "Navigation",
+    href: "/financials/overview",
+    description: "Projected revenue for the coming weeks",
+    keywords: ["projected revenue", "next week", "booked ahead", "business overview", "forecast"],
+    visibility: "owner",
+    priority: 92,
+  },
+  {
     id: "financials",
     title: "Financials",
     category: "Navigation",

@@ -5,9 +5,10 @@ import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL, isBusinessPath } from "@/lib/
 import { matchNavEntries, NAV_ENTRIES, NON_SEARCHABLE_ROUTES, type NavSearchContext } from "@/lib/search/navigation-registry";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 describe("the Business menu's destinations", () => {
-  it("lists Financials, Statements, Analytics and Books in Business", () => {
+  it("lists Overview, Financials, Statements, Analytics and Books in Business", () => {
     expect(BUSINESS_MENU_LABEL).toBe("Business");
     expect(BUSINESS_MENU_ITEMS.map((i) => [i.label, i.href])).toEqual([
+      ["Overview", "/financials/overview"],
       ["Financials", "/financials"],
       ["Statements", "/financials/statement"],
       ["Analytics", "/financials/analytics"],

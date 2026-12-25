@@ -272,7 +272,7 @@ studios that have no approved number of their own:
   | b | A waitlist invitation is not texted in quiet hours; it goes by email only. | Owner, 13 Dec 2026 |
   | c | The shared number texts Canadian phones only. | Owner, 13 Dec 2026 |
   | d | A text needs a consent in the ledger. `0409` copies the existing ones; consents the old application takes between the apply and the deploy are copied by the gap step (§6). | Part of the release; count before and after |
-  | e | None while `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` is empty. From a day set there, STOP and START work per number. | A later decision of its own |
+  | e | START to the shared number lifts a STOP that was recorded since this release, and is answered. How far a STOP reaches stays as today while `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` is empty. | START: owner, 25 Dec 2026. The reach: a later decision of its own |
   | f | None on release day. Texts use a texting name only after the studio confirmed one; `0429` starts that table empty. | Part of the release |
   | U1, U2 | None. The pages a text links to (manage, intake, thank-you, invitation) are byte for byte those of production `0066ba594c` (`tests/app/older-account-pages.test.ts`). The studio's name as a heading, "To stop texts from …" and the short footer appear for a studio on an account of its own, and for one with no texting number at all. | Owner condition, 25 Dec 2026 |
   | U3 | **Open.** A waitlist invitation is no longer texted to a person whose consent the owner recorded; it goes by email only. See below. | The owner |
@@ -298,10 +298,21 @@ studios that have no approved number of their own:
   The account whose key signed the text picks the rule, so a failed read cannot pick the wrong one. If the older account signs and the
   owner of the receiving number cannot be read, Hone gives no answer, as today, and still records a wider opt-out, so that nothing the
   person refused is sent. If a studio's own key cannot be read, the text is answered 503 and read again later (`sms-account-suspension.md`).
-- **Until the day in `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL`, today's rules stay on for the shared number** (`lib/sms/shared-number-hold.ts`; unset keeps
-  them on). A STOP to it stops texts to that phone from every studio for good: it is recorded with no sender, and no START lifts it, also
-  after that day. A START to it changes nothing and gets no answer. A STOP to a studio's own number is recorded for the shared number too,
-  and a START to that own number turns only that number back on.
+- **Until the day in `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL`, a STOP reaches as far as today** (`lib/sms/shared-number-day.ts`; unset keeps
+  it so). A STOP to the shared number stops texts to that phone from every studio, and a STOP to a studio's own number stops the shared
+  number too. A START to the number that got the STOP lifts it.
+- **START on the shared number works from this release on, without a setting (owner, 25 Dec 2026).** Each STOP carries its own proof. The
+  released application records the number a STOP was sent to, and only such a STOP can be lifted. `0410` records every earlier STOP without
+  a number, and no START lifts one of those, also not after a second STOP. A STOP that arrives after `0410` and before the new application
+  leaves only the mark on the client, so it counts as old too. So does an opt-out that only Twilio knows (error 21610). A START gives nobody
+  a consent. On the shared number a START that brings nothing back gets no answer, as today, also when it lifts a new STOP while an older
+  one still stands.
+- **Stop conditions.** (1) Set no day in `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` before a STOP from before that day keeps blocking every number,
+  a studio's own number included. Today's code would stop doing that on the day. (2) Do not replace `TWILIO_FROM_NUMBER` by another number
+  before STOPs on the old one keep reaching the studios' own numbers. (3) Never call the database function `attribute_legacy_sms_stops`
+  directly, only through `scripts/sms-platform-number.mjs`: the script first keeps a copy of each old STOP without a number, and only that
+  copy keeps START from lifting it.
+- **Test site.** Without `TWILIO_FROM_NUMBER` it uses one made-up number for sending, STOP and START.
 - **From that day STOP and START are per number (0427).** A STOP to the shared number stops texts to that phone from **every** studio that
   uses the shared number; a START to it restores them. A STOP to a studio's own number never touches the shared number.
 - **The carry (0427, 0458):** a STOP still standing on the shared number is copied onto a studio's own number when that number is

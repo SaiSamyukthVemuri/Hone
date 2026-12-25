@@ -37,9 +37,10 @@ export function buildCalendarReturnParams(ctx: CalendarReturnContext): string {
 }
 
 export function appointmentReturn(ctx: CalendarReturnContext & { from?: ParamValue; ahead?: ParamValue }): { href: string; label: string } {
-  if (firstValue(ctx.from) !== "financials") return { href: calendarReturnHref(ctx), label: "Calendar" };
+  const from = firstValue(ctx.from);
+  if (from !== "overview") return { href: calendarReturnHref(ctx), label: "Calendar" };
   const day = firstValue(ctx.day);
-  return { href: `/financials?ahead=${readAheadWeek(firstValue(ctx.ahead) ?? undefined)}${day && DATE_RE.test(day) ? `&day=${day}` : ""}`, label: "Financials" };
+  return { href: `/financials/overview?ahead=${readAheadWeek(firstValue(ctx.ahead) ?? undefined)}${day && DATE_RE.test(day) ? `&day=${day}` : ""}`, label: "Overview" };
 }
 
 export function calendarReturnHref(ctx: CalendarReturnContext): string {

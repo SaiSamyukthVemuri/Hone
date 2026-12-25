@@ -16,7 +16,7 @@ export type TrendPoint = { key: string; label: string; tick?: string; values: Re
 const TICK_CHAR_PX = 6;
 const UNKNOWN_COLUMN = "bg-[repeating-linear-gradient(135deg,var(--color-line)_0_1px,transparent_1px_6px)]";
 
-const scheduledFill = (color: string) => `repeating-linear-gradient(135deg, ${color} 0 2px, color-mix(in srgb, ${color} 22%, transparent) 2px 6px)`;
+export const scheduledFill = (color: string) => `repeating-linear-gradient(135deg, ${color} 0 2px, color-mix(in srgb, ${color} 22%, transparent) 2px 6px)`;
 
 function Bar({ value, series, zero, span }: { value: number | null; series: TrendSeries; zero: number; span: number }) {
   if (value === null) return null;

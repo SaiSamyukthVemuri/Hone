@@ -37,7 +37,7 @@ import { returnToDestination } from "@/lib/auth/return-to";
 const USER = "11111111-2222-4333-8444-555555555555";
 const EMAIL = "twin-owner-1@twin.example.com";
 const FAILED = { ok: false, error: LOGIN_CODE_FAILED_MESSAGE };
-async function landing(email = EMAIL, code = "123456"): Promise<string> {
+async function landing(email = EMAIL, code = "12345678"): Promise<string> {
   try {
     const r = await verifyLoginCodeAction(email, code);
     return `RETURNED:${JSON.stringify(r)}`;
@@ -69,15 +69,15 @@ afterEach(() => vi.unstubAllEnvs());
 describe("flag off", () => {
   it.each([undefined, "false", "1", ""])("refuses a crafted call without calling Supabase (HONE_LOGIN_CODE_ENTRY_ENABLED=%j)", async (v) => {
     vi.stubEnv("HONE_LOGIN_CODE_ENTRY_ENABLED", v);
-    expect(await verifyLoginCodeAction(EMAIL, "123456")).toEqual(FAILED);
+    expect(await verifyLoginCodeAction(EMAIL, "12345678")).toEqual(FAILED);
     expect(h.verifyOtp).not.toHaveBeenCalled();
     expect(h.redirect).not.toHaveBeenCalled();
   });
 });
 describe("success lands where the emailed link would", () => {
   it("verifies the trimmed, lower-cased email with type \"email\" (never a signup)", async () => {
-    await landing("  Twin-Owner-1@Twin.Example.com ", " 123 456 ");
-    expect(h.verifyOtp).toHaveBeenCalledWith({ email: EMAIL, token: "123456", type: "email" });
+    await landing("  Twin-Owner-1@Twin.Example.com ", " 1234 5678 ");
+    expect(h.verifyOtp).toHaveBeenCalledWith({ email: EMAIL, token: "12345678", type: "email" });
   });
   it("owner (practitioner row) lands on /dashboard", async () => {
     expect(await landing()).toBe("/dashboard");
@@ -118,13 +118,13 @@ describe("failure is generic", () => {
     ["User not found"],
   ])("Supabase error %j returns the fixed message, never its text", async (message) => {
     h.verifyOtp.mockResolvedValue({ data: { user: null, session: null }, error: { message } });
-    const r = await verifyLoginCodeAction(EMAIL, "123456");
+    const r = await verifyLoginCodeAction(EMAIL, "12345678");
     expect(r).toEqual(FAILED);
     expect(JSON.stringify(r)).not.toContain(message);
     expect(h.redirect).not.toHaveBeenCalled();
   });
   it.each([
-    ["not-an-email", "123456"],
+    ["not-an-email", "12345678"],
     [EMAIL, "12345"],
     [EMAIL, "abcdef"],
     [EMAIL, "12345678901"],
@@ -134,9 +134,9 @@ describe("failure is generic", () => {
   });
   it("an unknown address and a wrong code read the same", async () => {
     h.verifyOtp.mockResolvedValue({ data: { user: null, session: null }, error: { message: "Signups not allowed for otp" } });
-    const unknown = await verifyLoginCodeAction("nobody@twin.example.com", "123456");
+    const unknown = await verifyLoginCodeAction("nobody@twin.example.com", "12345678");
     h.verifyOtp.mockResolvedValue({ data: { user: null, session: null }, error: { message: "Token has expired or is invalid" } });
-    const wrong = await verifyLoginCodeAction(EMAIL, "654321");
+    const wrong = await verifyLoginCodeAction(EMAIL, "87654321");
     expect(unknown).toEqual(wrong);
   });
 });

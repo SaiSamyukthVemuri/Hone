@@ -8,6 +8,7 @@ import {
 } from "./plans";
 
 export const SIGNUP_PATH = "/signup";
+export const SIGNUP_CHOICE_COOKIE = "hone_signup_choice";
 
 export const SELF_SERVE_PRICING_FOOTNOTE =
   "All prices are in US dollars, plus tax where it applies. Choose a plan, confirm your email address and pay with Stripe. Your studio opens when the payment goes through, and you set it up in a few steps. An account without a plan is free and gives no studio access. For more than three practitioners, write to hello@hone.care.";

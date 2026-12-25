@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { planPriceLabel, checkoutAllowedFor, isSelfServeCheckoutEnabled, signupPageOpen } from "@/lib/subscriptions/plans";
-import { selectedPlanFromQuery, signedInBuyerPlanChoices } from "@/lib/subscriptions/plan-selection";
+import { planPriceLabel, checkoutAllowedFor, isSelfServeCheckoutEnabled, parsePlanKey, signupPageOpen } from "@/lib/subscriptions/plans";
+import { selectedPlanFromQuery, SIGNUP_CHOICE_COOKIE, signedInBuyerPlanChoices } from "@/lib/subscriptions/plan-selection";
 import { SignupFrame } from "@/components/billing/signup-frame";
 import { cx, INTERACTIVE_CARD } from "@/components/ui/control-base";
 import { botCheckSiteKey } from "@/lib/auth/bot-check";
@@ -27,8 +28,12 @@ export default async function SignupPage({
 }) {
   if (!signupPageOpen(process.env)) notFound();
   const query = await searchParams;
-  const plan = selectedPlanFromQuery(query.plan);
-  const returning = query.returning === "1";
+  const asked = selectedPlanFromQuery(query.plan);
+  const fromEmail = query.code !== undefined || query.error_code !== undefined;
+  const remembered =
+    fromEmail && !asked && query.returning === undefined ? (await cookies()).get(SIGNUP_CHOICE_COOKIE)?.value : undefined;
+  const plan = asked ?? parsePlanKey(remembered);
+  const returning = query.returning === "1" || remembered === "signin";
   const db = await createClient();
   const {
     data: { user },
@@ -46,7 +51,10 @@ export default async function SignupPage({
     return await ExistingStudioChoice({ plan, studios: owned, reason });
   }
   // Constraint: an email that also carries a link lands here; the callback signs the buyer in and brings them back.
-  if (typeof query.code === "string") redirect("/auth/callback?next=/signup&code=" + encodeURIComponent(query.code));
+  if (typeof query.code === "string") {
+    const back = returning ? "/signup?returning=1" : plan ? "/signup?plan=" + plan : "/signup";
+    redirect("/auth/callback?next=" + encodeURIComponent(back) + "&code=" + encodeURIComponent(query.code));
+  }
   return (
     <SignupForm
       plan={returning ? null : plan}

@@ -7,7 +7,8 @@ import { SMS_STUDIO_ALLOWLIST_ENV, sharedSenderPermission, studioMaySendSms } fr
 import { SMS_SHARED_SENDER_COUNTRIES_ENV, sharedSenderCountries } from "./shared-sender-countries";
 import { readStudioSmsCountry } from "./studio-country";
 import { readLegacyStopSender, readStudioSmsPauseState } from "./studio-pause";
-import { onSyntheticKappa, syntheticSharedSender } from "./kappa-simulation";
+import { onSyntheticKappa } from "./kappa-simulation";
+import { syntheticSharedSender } from "./synthetic-number";
 import { readSharedTexting } from "./shared-texting";
 import { senderAccountFor } from "./sender-account";
 import { alertIfSameAccount, LEGACY_ACCOUNT, sendingOpen, type TwilioAccount } from "./twilio-account";

@@ -6,6 +6,7 @@ import { findPendingInvitationId } from "@/lib/auth/pending-invitation-lookup";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { parseEmailCode } from "@/lib/auth/email-code";
 import { isLoginCodeEntryEnabled, LOGIN_CODE_FAILED_MESSAGE } from "@/lib/auth/sign-in-options";
 import { RETURN_TO_COOKIE, returnToDestination } from "@/lib/auth/return-to";
 import { resolvePostSignInDestination, sameOriginDestination } from "@/lib/auth/post-sign-in";
@@ -71,8 +72,6 @@ export async function requestPractitionerMagicLinkAction(
 
 export type LoginCodeResult = { ok: false; error: string };
 
-const CODE_RE = /^\d{6,10}$/;
-
 export async function verifyLoginCodeAction(
   email: string,
   code: string,
@@ -81,8 +80,8 @@ export async function verifyLoginCodeAction(
     return { ok: false, error: LOGIN_CODE_FAILED_MESSAGE };
   }
   const normalized = String(email ?? "").trim().toLowerCase();
-  const token = String(code ?? "").replace(/\s+/g, "");
-  if (!EMAIL_RE.test(normalized) || !CODE_RE.test(token)) {
+  const token = parseEmailCode(code);
+  if (!EMAIL_RE.test(normalized) || token === null) {
     return { ok: false, error: LOGIN_CODE_FAILED_MESSAGE };
   }
 

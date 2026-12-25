@@ -41,6 +41,12 @@ export async function GET(request: Request) {
     }
   }
 
+  // Constraint: a buyer whose link fails goes back to sign-up with the plan; the login page is for invited people.
+  if (explicitNext !== null && /^\/signup(\?|$)/.test(explicitNext)) {
+    const signup = sameOriginDestination(explicitNext, origin);
+    signup.searchParams.set("error_code", "link");
+    return clearReturnKey(request, NextResponse.redirect(signup));
+  }
   return clearReturnKey(request, NextResponse.redirect(`${origin}/login?error=auth`));
 }
 
