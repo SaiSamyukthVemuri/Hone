@@ -1,6 +1,8 @@
+import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { beginStudioCheckout } from "@/app/(auth)/no-access/checkout-action";
-import { CHARGE_CONSENT_DETAILS, CHARGE_CONSENT_VERSION, chargeConsentLabel, chargeConsentValue } from "@/lib/subscriptions/charge-consent";
+import { CHARGE_CONSENT_LABEL, CHARGE_CONSENT_VERSION, chargeConsentDetails, chargeConsentValue } from "@/lib/subscriptions/charge-consent";
+import { COMMERCIAL_AGREEMENT } from "@/lib/subscriptions/policy-consent";
 import {
   fakeBilling,
   price,
@@ -79,7 +81,7 @@ function submit(plan = "solo") {
   form.set("studio", "Sandbox studio");
   form.set("owner", "Test owner");
   form.set("charge_consent", chargeConsentValue(plan as "solo" | "studio"));
-  form.set("consent", "on");
+  form.set("consent", POLICY_PUBLISHED_ON);
   form.set("country", "US");
   return beginStudioCheckout(form);
 }
@@ -162,7 +164,7 @@ it.each([
   hooks.billing.mockReturnValue(stripe);
   const form = new FormData();
   form.set("plan", "solo");
-  form.set("consent", "on");
+  form.set("consent", POLICY_PUBLISHED_ON);
   form.set("country", "US");
   if (value !== null) form.set("charge_consent", value);
   await expect(beginStudioCheckout(form)).rejects.toThrow(/^redirect \/no-access\?reason=checkout-charge&plan=solo$/);
@@ -184,7 +186,7 @@ it.each([["solo", SOLO_PRICE, 4900], ["studio", STUDIO_PRICE, 9900]] as const)(
     await expect(submit(plan)).rejects.toThrow("redirect " + checkoutUrl);
     expect(hooks.consents.mock.calls).toEqual([[{
       p_attempt: attempt().id, p_user: user.id, p_restart: null, p_plan: plan, p_price_minor: amount, p_price_currency: "usd",
-      p_charge_version: CHARGE_CONSENT_VERSION, p_charge_text: chargeConsentLabel(plan) + " " + CHARGE_CONSENT_DETAILS,
+      p_charge_version: CHARGE_CONSENT_VERSION, p_charge_text: [COMMERCIAL_AGREEMENT, CHARGE_CONSENT_LABEL, chargeConsentDetails(plan)].join(" "),
     }]]);
   },
 );
@@ -202,14 +204,14 @@ it.each([
   expect(stripe.calls.createCheckoutSession).toHaveLength(0);
 });
 
-it("an acceptance sent as \"true\" is accepted like the box's own \"on\", and no policy version comes from the browser", async () => {
+it("no policy version of the browser's own is passed on", async () => {
   const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
   hooks.billing.mockReturnValue(stripe);
   hooks.rpc.mockResolvedValueOnce({ data: attempt() }).mockResolvedValueOnce({ data: 1 }).mockResolvedValueOnce({ data: true });
   const form = new FormData();
   form.set("plan", "solo");
   form.set("charge_consent", chargeConsentValue("solo"));
-  form.set("consent", "true");
+  form.set("consent", POLICY_PUBLISHED_ON);
   form.set("country", "US");
   form.set("terms_version", "1999-01-01");
   await expect(beginStudioCheckout(form)).rejects.toThrow("redirect " + checkoutUrl);
@@ -711,7 +713,7 @@ describe("names come from the account until onboarding", () => {
     const form = new FormData();
     form.set("plan", plan);
     form.set("charge_consent", chargeConsentValue(plan as "solo" | "studio"));
-    form.set("consent", "on");
+    form.set("consent", POLICY_PUBLISHED_ON);
     form.set("country", "US");
     return beginStudioCheckout(form);
   };

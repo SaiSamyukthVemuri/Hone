@@ -2,12 +2,18 @@ import { POLICY_PUBLISHED_ON, policyPublished } from "@/lib/legal/policy-dates";
 import { billingMode } from "./billing-mode";
 import type { SubscriptionEnv } from "./plans";
 
-export const POLICY_CONSENT_REQUIRED = "Please confirm you agree to the current Terms of Service and Privacy Policy.";
+// Constraint: saved with the charge under its version, so new words here need a new CHARGE_CONSENT_VERSION.
+export const COMMERCIAL_AGREEMENT =
+  "I confirm that I am authorized to subscribe on behalf of this business. I agree to Hone's Terms of Service and acknowledge its Privacy Policy.";
+
+export const POLICY_CONSENT_REQUIRED =
+  "Please confirm that you may subscribe for this business and that you agree to the current Terms of Service.";
 export const POLICY_NOT_IN_FORCE =
   "Hone's new Terms of Service are not in effect yet, so you can't subscribe today. You were not charged. Please try again later or email hello@hone.care.";
 
+// Security: a page opened before new Terms were published names the older ones, and agrees to nothing new.
 export function policyConsentGiven(value: FormDataEntryValue | null): boolean {
-  return value === "on" || value === "true";
+  return value === POLICY_PUBLISHED_ON;
 }
 
 // Constraint: only a test key may buy before the publish day, so the purchase can be rehearsed without real money.

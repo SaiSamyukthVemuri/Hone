@@ -57,15 +57,15 @@ describe("Settings, Subscription for a studio without one", () => {
     h.offer = { data: { plan: "solo", offer_months: 3, accepted_at: "2026-12-25T00:00:00Z" }, error: null };
     const html = await page();
     expect(html).toContain("Solo, $1 USD/month for 3 months, then $49 USD/month");
-    expect(html).toContain("$1 USD every month for the first 3 months of the Solo plan, and then $49 USD every month");
+    expect(html).toContain("at $1 USD a month for the first 3 months and at $49 USD a month after them");
     expect(html).toContain("Studio, $99 USD/month");
-    expect(await page({ plan: "studio" })).toContain("$99 USD every month for the Studio plan");
+    expect(await page({ plan: "studio" })).toContain("Today you pay $99 USD for the first month of the Studio plan");
   });
 
   it("an accepted agreement at the standard price has its plan chosen already", async () => {
     openFor(h.email);
     h.answers.my_new_offer = { offer: null, agreed: { plan: "solo", headline: "Solo for $49 USD per month." }, running: false };
-    expect(await page()).toContain("$49 USD every month for the Solo plan");
+    expect(await page()).toContain("Today you pay $49 USD for the first month of the Solo plan");
   });
 
   it("a database without offers yet shows the plans as before", async () => {

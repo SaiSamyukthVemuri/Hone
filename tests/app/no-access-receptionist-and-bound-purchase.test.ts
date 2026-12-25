@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHARGE_CONSENT_LABEL } from "@/lib/subscriptions/charge-consent";
+import { COMMERCIAL_AGREEMENT } from "@/lib/subscriptions/policy-consent";
 
 // /no-access with self-serve checkout on (HON-70, Sam's rules of 6 Dec 2026).
 //  1. A receptionist always follows their Front Desk journey and is NEVER offered owner signup or payment, whatever the state of their
@@ -156,7 +158,7 @@ describe("with self-serve checkout on, an active receptionist never sees the pai
     expect(box).toMatch(/type="checkbox"/);
     expect(box).toMatch(/required/);
     expect(box).not.toMatch(/checked/);
-    expect(textOf(form)).toContain("I agree to the current Terms of Service and Privacy Policy.");
+    expect(textOf(form)).toContain(COMMERCIAL_AGREEMENT.replace("'", "&#x27;"));
     expect(form).toContain('href="/terms"');
     expect(form).toContain('href="/privacy"');
   });
@@ -171,10 +173,10 @@ describe("with self-serve checkout on, an active receptionist never sees the pai
       expect(box).not.toMatch(/checked/);
       const words = textOf(form).slice(textOf(form).indexOf("I authorize"));
       expect(words).toBe(
-        `I authorize Hone to charge my card ${amount} USD every month for the ${label} plan, plus any tax that applies, until I cancel.` +
-          "Any tax that applies is added at checkout. Your subscription renews automatically every month, and we charge your card " +
-          "each time, until you cancel. You can cancel at any time in Settings, Subscription, and keep full access until the end " +
-          "of your current paid billing period.I agree to the current Terms of Service and Privacy Policy.",
+        CHARGE_CONSENT_LABEL +
+          `Today you pay ${amount} USD for the first month of the ${label} plan, plus applicable taxes. Stripe shows the taxes and the total before you pay. ` +
+          `Your subscription renews one month after you pay and then every month, at ${amount} USD a month plus applicable taxes, until you cancel. ` +
+          "You can cancel at any time in Settings, Subscription, and keep full access until the end of your current paid billing period." + COMMERCIAL_AGREEMENT.replace("'", "&#x27;"),
       );
       expect(words).not.toContain(other);
     });
@@ -214,7 +216,7 @@ describe("with self-serve checkout on, an active receptionist never sees the pai
 
   it("a purchase refused for a missing acceptance says why", async () => {
     const html = await render({ plan: "solo", reason: "checkout-consent" });
-    expect(html).toContain("Please confirm you agree to the current Terms of Service and Privacy Policy.");
+    expect(html).toContain("Please confirm that you may subscribe for this business and that you agree to the current Terms of Service.");
   });
 });
 

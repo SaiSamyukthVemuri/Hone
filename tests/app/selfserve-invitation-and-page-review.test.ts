@@ -1,3 +1,4 @@
+import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { chargeConsentValue } from "@/lib/subscriptions/charge-consent";
 
@@ -105,7 +106,7 @@ async function checkout(): Promise<string> {
   const f = new FormData();
   f.set("plan", "solo");
   f.set("charge_consent", chargeConsentValue("solo"));
-  f.set("consent", "on");
+  f.set("consent", POLICY_PUBLISHED_ON);
   f.set("country", "US");
   try {
     await beginStudioCheckout(f);

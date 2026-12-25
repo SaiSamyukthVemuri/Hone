@@ -59,13 +59,13 @@ it("a dearer plan needs an empty box to be ticked, beside its price, tax, first 
   const box = consent(host);
   expect([box.type, box.required, box.checked]).toEqual(["checkbox", true, false]);
   expect(box.closest("label")!.textContent).toBe(
-    "I authorize Hone to charge my card $99 USD every month for the Studio plan, plus any tax that applies, starting January 24, 2027, until I cancel.",
+    "I authorize Hone Care, Inc. to charge my card $99 USD every month for the Studio plan, plus any tax that applies, starting January 24, 2027, until I cancel.",
   );
   expect(document.getElementById(box.getAttribute("aria-describedby")!)!.textContent).toContain("There is no charge or credit today.");
   const form = host.querySelector("form")!;
   expect([form.checkValidity(), new FormData(form).get("charge_consent")]).toEqual([false, null]);
   await act(async () => box.click());
-  expect([form.checkValidity(), new FormData(form).get("charge_consent")]).toEqual([true, "plan change 2026-12-24.studio.January 24, 2027"]);
+  expect([form.checkValidity(), new FormData(form).get("charge_consent")]).toEqual([true, "plan change 2026-12-26.studio.January 24, 2027"]);
   expect(host.textContent).toContain("There is no charge or credit today. Your subscription renews automatically every month");
   expect(host.textContent).toContain("You can cancel at any time in Settings, Subscription");
   expect(confirm(host).disabled).toBe(false);
@@ -85,7 +85,7 @@ it("a cheaper plan keeps the whole sentence and the button, without a box", asyn
   const host = await mount({ current: "studio", proposed: "solo", soloImpact: { version: "t1", owner: "Test owner", members: [], invitations: [], can_confirm: true } });
   expect(consent(host).type).toBe("hidden");
   expect(host.textContent).toContain(
-    "By confirming, you authorize Hone to charge your card $49 USD every month for the Solo plan, plus any tax that applies, starting January 24, 2027, until you cancel.",
+    "By confirming, you authorize Hone Care, Inc. to charge your card $49 USD every month for the Solo plan, plus any tax that applies, starting January 24, 2027, until you cancel.",
   );
   expect(host.querySelector('input[type="checkbox"]')).toBeNull();
   expect([host.querySelector("form")!.checkValidity(), confirm(host).disabled]).toEqual([true, false]);

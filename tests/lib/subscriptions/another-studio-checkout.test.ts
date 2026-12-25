@@ -1,3 +1,4 @@
+import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBilling, price, SOLO_PRICE, STUDIO_PRICE, ENV_ON } from "./helpers/fake-billing-client";
 import { savedPolicy } from "./helpers/saved-policy";
@@ -50,7 +51,7 @@ const attempt = (over: Record<string, unknown> = {}) => ({
 function submit(fields: Record<string, string> = {}) {
   const form = new FormData();
   const charge_consent = chargeConsentValue(fields.plan === "studio" ? "studio" : "solo");
-  for (const [k, v] of Object.entries({ plan: "solo", confirm_another: "yes", request: TOKEN, charge_consent, consent: "on", country: "US", ...fields })) form.set(k, v);
+  for (const [k, v] of Object.entries({ plan: "solo", confirm_another: "yes", request: TOKEN, charge_consent, consent: POLICY_PUBLISHED_ON, country: "US", ...fields })) form.set(k, v);
   return beginAnotherStudioCheckout(form);
 }
 
@@ -197,7 +198,7 @@ describe("create another studio: intentional only", () => {
     const form = new FormData();
     form.set("plan", "solo");
     form.set("charge_consent", chargeConsentValue("solo"));
-    form.set("consent", "on");
+    form.set("consent", POLICY_PUBLISHED_ON);
     form.set("country", "US");
     await expect(beginStudioCheckout(form)).rejects.toThrow("redirect " + checkoutUrl);
     expect(hooks.rpc.mock.calls[0][0]).toBe("claim_hone_signup");

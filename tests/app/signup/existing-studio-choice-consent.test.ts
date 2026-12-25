@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { CHARGE_CONSENT_LABEL, chargeConsentDetails } from "@/lib/subscriptions/charge-consent";
+import { COMMERCIAL_AGREEMENT } from "@/lib/subscriptions/policy-consent";
 
 vi.mock("@/app/(auth)/no-access/checkout-action", () => ({ beginAnotherStudioCheckout: async () => {} }));
 vi.mock("@/app/signup/existing-actions", () => ({ openOwnedStudio: async () => {} }));
@@ -30,7 +32,7 @@ describe("create another studio: the current-policies acceptance", () => {
     expect(box).toMatch(/type="checkbox"/);
     expect(box).toMatch(/required/);
     expect(box).not.toMatch(/checked/);
-    expect(textOf(form)).toContain("I agree to the current Terms of Service and Privacy Policy.");
+    expect(textOf(form)).toContain(COMMERCIAL_AGREEMENT.replace("'", "&#x27;"));
     expect(form).toContain('href="/terms"');
     expect(form).toContain('href="/privacy"');
   });
@@ -40,10 +42,7 @@ describe("create another studio: the current-policies acceptance", () => {
     const end = html.indexOf("Continue to payment for a new studio");
     const form = html.slice(html.lastIndexOf("<form", end), end);
     expect(textOf(form)).toContain(
-      "I authorize Hone to charge my card $49 USD every month for the Solo plan, plus any tax that applies, until I cancel." +
-        "Any tax that applies is added at checkout. Your subscription renews automatically every month, and we charge your card " +
-        "each time, until you cancel. You can cancel at any time in Settings, Subscription, and keep full access until the end " +
-        "of your current paid billing period.I agree to the current Terms of Service and Privacy Policy.",
+      CHARGE_CONSENT_LABEL + chargeConsentDetails("solo") + COMMERCIAL_AGREEMENT.replace("'", "&#x27;"),
     );
     expect(textOf(form)).not.toContain("$99");
     const box = form.match(/<input[^>]*name="charge_consent"[^>]*>/)?.[0] ?? "";
@@ -56,6 +55,6 @@ describe("create another studio: the current-policies acceptance", () => {
 
   it("a purchase refused for a missing acceptance says why", async () => {
     expect(await render("checkout-charge")).toContain("Please confirm the monthly charge for your plan.");
-    expect(await render("checkout-consent")).toContain("Please confirm you agree to the current Terms of Service and Privacy Policy.");
+    expect(await render("checkout-consent")).toContain("Please confirm that you may subscribe for this business and that you agree to the current Terms of Service.");
   });
 });

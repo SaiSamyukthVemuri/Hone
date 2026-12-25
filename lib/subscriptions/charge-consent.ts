@@ -1,23 +1,19 @@
-import { AGREED_CENTS, agreedChargeLabel, agreedCoupon, termsOfCoupon, type AgreedPrice } from "./agreed-price";
+import { AGREED_CENTS, agreedChargeWords, agreedCoupon, termsOfCoupon, type AgreedPrice } from "./agreed-price";
 import { planAmountLabel, PLANS, type PlanKey } from "./plans";
-import { requireCurrentPolicySaved, type ConsentRows } from "./policy-consent";
+import { COMMERCIAL_AGREEMENT, requireCurrentPolicySaved, type ConsentRows } from "./policy-consent";
 
 // Constraint: new words here need a new version; saved authorizations name the version they were given for.
-export const CHARGE_CONSENT_VERSION = "checkout 2026-12-24";
-export const OFFER_CONSENT_VERSION = "checkout offer 2026-12-25";
-export const PLAN_CHANGE_CONSENT_VERSION = "plan change 2026-12-24";
+export const CHARGE_CONSENT_VERSION = "checkout 2026-12-26";
+export const OFFER_CONSENT_VERSION = "checkout offer 2026-12-26";
+export const PLAN_CHANGE_CONSENT_VERSION = "plan change 2026-12-26";
 
 export const CHARGE_CONSENT_REQUIRED = "Please confirm the monthly charge for your plan.";
 
 const RENEWAL_AND_CANCELLATION =
   "You can cancel at any time in Settings, Subscription, and keep full access until the end of your current paid billing period.";
 
-export const CHARGE_CONSENT_DETAILS =
-  "Any tax that applies is added at checkout. Your subscription renews automatically every month, and we charge your card each time, until you cancel. " +
-  RENEWAL_AND_CANCELLATION;
-
-export const OFFER_CONSENT_DETAILS =
-  CHARGE_CONSENT_DETAILS + " The $1 price ends if you change your plan or your subscription ends.";
+export const CHARGE_CONSENT_LABEL =
+  "I authorize Hone Care, Inc. to charge the amount shown today and automatically renew my subscription each month at the displayed subscription price plus applicable taxes until I cancel.";
 
 export const PLAN_CHANGE_DETAILS =
   "There is no charge or credit today. Your subscription renews automatically every month, and we charge your card each time, until you cancel. " +
@@ -25,9 +21,13 @@ export const PLAN_CHANGE_DETAILS =
 
 type Agreed = Pick<AgreedPrice, "plan" | "months"> | null;
 
-export function chargeConsentLabel(plan: PlanKey, offer: Agreed = null): string {
-  if (offer) return agreedChargeLabel(offer);
-  return `I authorize Hone to charge my card ${planAmountLabel(plan)} every month for the ${PLANS[plan].label} plan, plus any tax that applies, until I cancel.`;
+// Constraint: the label says "shown" and "displayed", so this names today, each month, taxes and cancelling.
+export function chargeConsentDetails(plan: PlanKey, offer: Agreed = null): string {
+  const price = planAmountLabel(plan);
+  const { today, renews } = offer ? agreedChargeWords(offer) : { today: price, renews: `and then every month, at ${price} a month` };
+  return `Today you pay ${today} for the first month of the ${PLANS[plan].label} plan, plus applicable taxes. Stripe shows the taxes and the total before you pay. ` +
+    `Your subscription renews one month after you pay ${renews} plus applicable taxes, until you cancel. ` +
+    RENEWAL_AND_CANCELLATION + (offer ? " The $1 price ends if you change your plan or your subscription ends." : "");
 }
 
 export function costsMore(from: PlanKey, to: PlanKey): boolean {
@@ -38,7 +38,7 @@ export function planChangeConsentLabel(from: PlanKey, to: PlanKey, startsOn: str
   const [authorize, card, until] = costsMore(from, to)
     ? ["I authorize", "my card", "I cancel"]
     : ["By confirming, you authorize", "your card", "you cancel"];
-  return `${authorize} Hone to charge ${card} ${planAmountLabel(to)} every month for the ${PLANS[to].label} plan, plus any tax that applies, starting ${startsOn}, until ${until}.`;
+  return `${authorize} Hone Care, Inc. to charge ${card} ${planAmountLabel(to)} every month for the ${PLANS[to].label} plan, plus any tax that applies, starting ${startsOn}, until ${until}.`;
 }
 
 export function chargeConsentValue(plan: PlanKey, offer: Agreed = null): string {
@@ -77,7 +77,7 @@ export async function recordCheckoutConsents(
   { attempt, user, restart = null, plan, offer = null }: { attempt: string; user: string; restart?: string | null; plan: PlanKey; offer?: AgreedPrice | null },
 ): Promise<void> {
   const standard = charge(plan, offer ? OFFER_CONSENT_VERSION : CHARGE_CONSENT_VERSION,
-    chargeConsentLabel(plan, offer) + " " + (offer ? OFFER_CONSENT_DETAILS : CHARGE_CONSENT_DETAILS));
+    [COMMERCIAL_AGREEMENT, CHARGE_CONSENT_LABEL, chargeConsentDetails(plan, offer)].join(" "));
   // Constraint: the amount is what recurs without an end. The words name the first months too.
   const terms = offer?.months === null ? { ...standard, p_price_minor: AGREED_CENTS } : standard;
   requireSaved(await db.rpc("record_hone_checkout_consents", { p_attempt: attempt, p_user: user, p_restart: restart, ...terms }));

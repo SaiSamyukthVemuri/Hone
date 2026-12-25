@@ -1,3 +1,4 @@
+import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ENV_ON, fakeBilling, price, SOLO_PRICE, STUDIO_PRICE } from "./helpers/fake-billing-client";
 import { savedPolicy } from "./helpers/saved-policy";
@@ -32,7 +33,7 @@ const attempt = (over: Record<string, unknown> = {}) => ({
 });
 function form(fields: Record<string, string> = {}) {
   const data = new FormData();
-  for (const [k, v] of Object.entries({ plan: "studio", request: TOKEN, charge_consent: chargeConsentValue("studio"), consent: "on", ...fields })) data.set(k, v);
+  for (const [k, v] of Object.entries({ plan: "studio", request: TOKEN, charge_consent: chargeConsentValue("studio"), consent: POLICY_PUBLISHED_ON, ...fields })) data.set(k, v);
   return data;
 }
 const choose = (fields?: Record<string, string>, studio = STUDIO) => beginStudioPlanCheckout(studio, form(fields));
@@ -118,7 +119,7 @@ describe("a plan for the studio the owner has", () => {
       await expect(choose(yes)).rejects.toThrow("redirect " + url);
       expect(hooks.offer).toHaveBeenCalledWith({ p_attempt: attempt().id });
       expect(hooks.consents).toHaveBeenCalledWith(expect.objectContaining({
-        p_price_minor: 9900, p_charge_text: expect.stringContaining("$1 USD every month for the first 3 months of the Studio plan, and then $99 USD every month"),
+        p_price_minor: 9900, p_charge_text: expect.stringContaining("at $1 USD a month for the first 3 months and at $99 USD a month after them"),
       }));
       expect(stripe.calls.createCheckoutSession).toEqual([expect.objectContaining({ coupon: row.coupon, metadata: expect.objectContaining({ hone_offer: row.coupon }) })]);
     });
