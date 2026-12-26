@@ -178,10 +178,13 @@ export type AppointmentWithPractitionerColor = Appointment & {
   } | null;
 };
 
+type AppointmentRangeOptions = { endsAfterIso?: string };
+
 export async function getAppointmentsForRange(
   studioId: string,
   startIso: string,
   endIso: string,
+  options?: AppointmentRangeOptions,
 ): Promise<AppointmentWithPractitionerColor[]> {
   const supabase = await createClient();
   const baseFor = (withPreferred: boolean) =>
@@ -194,6 +197,7 @@ export async function getAppointmentsForRange(
       .eq("studio_id", studioId)
       .gte("starts_at", startIso)
       .lt("starts_at", endIso);
+    if (options?.endsAfterIso !== undefined) query = query.gt("ends_at", options.endsAfterIso);
     if (afterId !== null) query = query.gt("id", afterId);
     return query.order("id").range(0, 999);
   };
