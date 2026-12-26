@@ -23,10 +23,7 @@ import {
   type AppointmentPaymentState,
 } from "@/lib/billing/appointment-payment-state";
 import { timed } from "@/lib/observability/perf-timing";
-import {
-  requirePractitionerWithStudio,
-  getPractitionersForStudio,
-} from "@/lib/supabase/queries";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import {
   getActiveServices,
 } from "@/lib/booking/queries";
@@ -120,6 +117,7 @@ import { loadOpenTime } from "@/lib/dashboard/open-time";
 import { loadDaysAhead } from "@/lib/dashboard/tile-figures";
 import { UnfinishedVisitsNote } from "./unfinished-visits-note";
 import { endOfDayHref } from "@/lib/closeout/end-of-day-model";
+import { hasMultipleActivePractitioners } from "./has-multiple-active-practitioners";
 import { RosterScopeToggle } from "./roster-scope-toggle";
 import {
   practitionerFilterForScope,
@@ -335,6 +333,7 @@ export default async function DashboardPage({
   const startUtc = utcInstantFromLocal(selectedDayLocal, "00:00", studio.timezone);
   const endUtc = utcInstantFromLocal(selectedDayEndLocal, "00:00", studio.timezone);
 
+  const teamPromise = settleLater(hasMultipleActivePractitioners(studio.id));
   const boundaryRowsPromise = viewingToday || !overviewOpen
     ? null
     : timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(() => null);
@@ -402,7 +401,7 @@ export default async function DashboardPage({
 
   const bulkPromise = settleLater(
     timed("dashboard.bulk", () => Promise.all([
-      getPractitionersForStudio(studio.id),
+      teamPromise,
       getPinnedNotesByClient(studio.id, selectedDayClientIds),
       loadIntakeStatusByClient(supabase, studio.id, selectedDayClientIds),
       isOwner
@@ -453,7 +452,7 @@ export default async function DashboardPage({
     string,
     { sessionId: string; hasChartedArea: boolean }
   >();
-  if (apptIds.length > 0) {
+  if (visibleAppointments.length > 0) {
     const { data: linkedSessions, error: linkedError } = await timed("dashboard.linked-sessions", async () => await supabase
       .from("sessions")
       .select("id, appointment_id")
@@ -487,7 +486,7 @@ export default async function DashboardPage({
     }
   }
 
-  const [practitioners, pinnedByClient, intakeByClient, cardOnFileLoad, nextVisits] =
+  const [team, pinnedByClient, intakeByClient, cardOnFileLoad, nextVisits] =
     await bulkPromise;
   const boundaryCrossers = await boundaryRowsPromise;
 
@@ -644,7 +643,7 @@ export default async function DashboardPage({
           isPartPaid: appointmentPartPaid(paymentStates, appt.id) !== null,
           isOwner,
           portalEnabled: clientSelfServicePolicyFromStudio(studio).portal,
-          namesPractitioner: (rosterScope === "everyone" && practitioners.length > 1) || appt.practitioner?.id !== practitioner.id,
+          namesPractitioner: (rosterScope === "everyone" && team) || appt.practitioner?.id !== practitioner.id,
           historyAsked: viewingToday,
           isCurrent: currentAppointmentIdSet.has(appt.id),
           hasEnded: new Date(appt.ends_at).getTime() <= renderNow.getTime(),
@@ -750,7 +749,7 @@ export default async function DashboardPage({
             )}
           </nav>
         }
-        scopeChoice={practitioners.length > 1 && (
+        scopeChoice={team && (
           <RosterScopeToggle
             scope={rosterScope}
             mineHref={rosterScopeHrefs({ day: selectedDayLocal, todayLocal, period, isOwner }).mine}

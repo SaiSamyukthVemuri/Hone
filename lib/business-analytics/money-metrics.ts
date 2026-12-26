@@ -92,7 +92,7 @@ export function collectedCaveats(statement: Statement): CollectedCaveats {
   };
 }
 
-export type PaidVisit = { appointmentId: string; state: VisitState; paidCents: number };
+export type PaidVisit = { appointmentId: string; state: VisitState; paidCents: number; onlyFeeLeft?: boolean };
 
 export type AveragePaid = {
   averageCents: Fact<number>;
@@ -116,6 +116,7 @@ export function averagePaidPerVisit(visits: readonly PaidVisit[]): AveragePaid {
       unknownCount++;
       continue;
     }
+    if (v.onlyFeeLeft) continue;
     num += v.paidCents;
     den++;
   }

@@ -16,6 +16,7 @@ import type { ImportBatch, InboxReceipt, PracticeFinanceData } from "./data";
 import { canRecoverTax, registrationAt, type TaxPolicy, type RegistrationPeriod, type ExpenseDraft, type ExpenseLine, type PracticeExpense } from "./expense";
 import type { ExternalIncome } from "./income";
 import type { ActivityBook, AppointmentFact, EntryMode } from "./profitability";
+import { ACTIVITY_LOADING, firstMonths, olderUnavailable, type OlderBooks } from "./older-books";
 import { hasUnpostedExpenses, planRecurring, type RecurringExpense } from "./recurring";
 import { revenueMonthFromStatement, unavailableMonth, type RevenueBook, type RevenueEntry, type RevenueMonth } from "./revenue";
 import { booksStripeFeesOn, loadStripeFees } from "./stripe-records";
@@ -161,8 +162,8 @@ export async function readTaxEvidence(supabase: SupabaseClient, studioId: string
   if (!sessions.ok) return null;
   const sessionToAppt = new Map<string, string>();
   for (const r of sessions.rows) if (r.appointment_id) sessionToAppt.set(r.id, r.appointment_id);
-  type Charge = { id: string; appointment_id: string | null; session_id: string | null; status: string | null; stripe_livemode: boolean | null; amount_cents: number | null; tax_settings_id: string | null; tax_cents: number | null };
-  const chargeCols = "id, appointment_id, session_id, status, stripe_livemode, amount_cents, tax_settings_id, tax_cents";
+  type Charge = { id: string; appointment_id: string | null; session_id: string | null; charge_reason: string | null; status: string | null; stripe_livemode: boolean | null; amount_cents: number | null; tax_settings_id: string | null; tax_cents: number | null };
+  const chargeCols = "id, appointment_id, session_id, charge_reason, status, stripe_livemode, amount_cents, tax_settings_id, tax_cents";
   const [byAppt, bySession, settlements, externals, refunds] = await Promise.all([
     readInChunks<Charge>(appointmentIds, (chunk) => supabase.from("payment_charge_attempts").select(chargeCols).eq("studio_id", studioId).in("appointment_id", chunk)),
     sessionToAppt.size === 0 ? Promise.resolve({ ok: true as const, rows: [] as Charge[] }) : readInChunks<Charge>([...sessionToAppt.keys()], (chunk) => supabase.from("payment_charge_attempts").select(chargeCols).eq("studio_id", studioId).in("session_id", chunk)),
@@ -170,19 +171,20 @@ export async function readTaxEvidence(supabase: SupabaseClient, studioId: string
       supabase.from("appointment_settlements").select("appointment_id, method, amount_cents, tax_settings_id, tax_cents").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk)),
     readInChunks<{ appointment_id: string; state: string; amount_cents: number | null }>(appointmentIds, (chunk) =>
       supabase.from("visit_external_payments").select("appointment_id, state, amount_cents").eq("studio_id", studioId).in("appointment_id", chunk)),
-    readInChunks<{ appointment_id: string | null; status: string; legacy: boolean; amount_cents: number | null; reversed_tax_cents: number | null }>(appointmentIds, (chunk) =>
-      supabase.from("payment_refunds").select("appointment_id, status, legacy, amount_cents, reversed_tax_cents").eq("studio_id", studioId).in("appointment_id", chunk)),
+    readInChunks<{ appointment_id: string | null; attempt_id: string | null; status: string; legacy: boolean; amount_cents: number | null; reversed_tax_cents: number | null }>(appointmentIds, (chunk) =>
+      supabase.from("payment_refunds").select("appointment_id, attempt_id, status, legacy, amount_cents, reversed_tax_cents").eq("studio_id", studioId).in("appointment_id", chunk)),
   ]);
   if (!byAppt.ok || !bySession.ok || !settlements.ok || !externals.ok || !refunds.ok) return null;
   const charges = [...new Map([...byAppt.rows, ...bySession.rows].map((c) => [c.id, c] as const)).values()].flatMap((c) => {
     const appointmentId = c.appointment_id ?? (c.session_id ? sessionToAppt.get(c.session_id) ?? null : null);
     return appointmentId ? [{ appointmentId, status: c.status, livemode: c.stripe_livemode, amountCents: c.amount_cents, taxSettingsId: c.tax_settings_id, taxCents: c.tax_cents }] : [];
   });
+  const feeCharges = new Set([...byAppt.rows, ...bySession.rows].filter((c) => c.charge_reason === "no_show_fee" || c.charge_reason === "late_cancellation_fee").map((c) => c.id));
   return taxEvidenceByVisit({
     charges,
     settlements: settlements.rows.map((r) => ({ appointmentId: r.appointment_id, method: r.method, amountCents: r.amount_cents, taxSettingsId: r.tax_settings_id, taxCents: r.tax_cents })),
     externalPayments: externals.rows.map((r) => ({ appointmentId: r.appointment_id, state: r.state, amountCents: r.amount_cents })),
-    refunds: refunds.rows.map((r) => ({ appointmentId: r.appointment_id, status: r.status, legacy: r.legacy, amountCents: r.amount_cents, reversedTaxCents: r.reversed_tax_cents })),
+    refunds: refunds.rows.map((r) => ({ appointmentId: r.appointment_id, status: r.status, legacy: r.legacy, amountCents: r.amount_cents, reversedTaxCents: r.reversed_tax_cents, ofFee: r.attempt_id !== null && feeCharges.has(r.attempt_id) })),
   });
 }
 
@@ -321,23 +323,28 @@ export async function loadPracticeFinance(
   if (who.practitioner.role !== "owner") return { access: "refused" };
   const supabase = supabaseClient ?? (await createClient());
   const todayLocal = localDateString(new Date(), who.studio.timezone);
-  const taxPeriods = await readTaxPeriods(supabase, who.studio.id, who.studio.timezone);
+  const currency = jurisdiction.currency.toUpperCase();
+  const [taxPeriods, schedules] = await Promise.all([readTaxPeriods(supabase, who.studio.id, who.studio.timezone), readRecurring(supabase, who.studio.id)]);
   if (!taxPeriods) return { access: "granted", ok: false };
   const registered = registrationAt(taxPeriods, todayLocal);
-  await materializeRecurring(supabase, who, todayLocal, jurisdiction.currency, { country: jurisdiction.country, registered, periods: taxPeriods });
+  let recurring = schedules;
+  if (!schedules || hasUnpostedExpenses(schedules, todayLocal, currency)) {
+    await materializeRecurring(supabase, who, todayLocal, jurisdiction.currency, { country: jurisdiction.country, registered, periods: taxPeriods });
+    recurring = await readRecurring(supabase, who.studio.id);
+  }
   const thisMonth = yearMonthOf(todayLocal);
   const span = Math.max(monthsBack, 24);
   const allMonths = Array.from({ length: span }, (_, i) => shiftYearMonth(thisMonth, i - span + 1));
   const months = allMonths.slice(-monthsBack);
   const fromLocal = `${allMonths[0]}-01`;
-  const currency = jurisdiction.currency.toUpperCase();
-  const recurring = await readRecurring(supabase, who.studio.id);
+  const first = firstMonths(thisMonth);
+  const loadingMonths = allMonths.filter((m) => !first.includes(m));
   if (!recurring || hasUnpostedExpenses(recurring, todayLocal, currency)) {
     return { access: "granted", ok: false, recurringIncomplete: true };
   }
   const [expenses, revenue, team, categories, income, budgets, inbox, batches, studioRow, fees] = await Promise.all([
     readExpenses(supabase, who.studio.id, fromLocal, addDays(todayLocal, 0)),
-    readRevenueBook(who, jurisdiction.currency, allMonths, supabase),
+    readRevenueBook(who, jurisdiction.currency, first, supabase),
     supabase.from("practitioners").select("id, display_name, active").eq("studio_id", who.studio.id).limit(200),
     readCategories(supabase, who.studio.id),
     readIncome(supabase, who.studio.id, fromLocal),
@@ -349,16 +356,21 @@ export async function loadPracticeFinance(
   ]);
   if (fees === null || !expenses || !categories || !income || !budgets || !inbox || !batches || team.error || studioRow.error) return { access: "granted", ok: false };
   const names = Object.fromEntries((team.data ?? []).map((p: { id: string; display_name: string | null }) => [p.id, p.display_name ?? "Practitioner"]));
-  const activity = await readActivity(supabase, who.studio.id, who.studio.timezone, fromLocal, names);
+  // Constraint: older months start after the current period; the two reads run in turn to limit the load.
+  const readOlder = async (): Promise<OlderBooks> => {
+    const book = await readRevenueBook(who, jurisdiction.currency, loadingMonths, supabase);
+    return { revenue: book, activity: await readActivity(supabase, who.studio.id, who.studio.timezone, fromLocal, names) };
+  };
+  const older = readOlder().catch(() => olderUnavailable(loadingMonths));
   const created = studioRow.data?.created_at as string | undefined;
   return {
     access: "granted",
     ok: true,
     data: {
       studio: { name: who.studio.name, currency, country: jurisdiction.country, timezone: who.studio.timezone, taxLabel: jurisdiction.country === "CA" ? "GST/HST" : "Sales tax", taxRegistered: registered, taxPeriods, practitionerCount: Math.max(1, (team.data ?? []).filter((p: { active: boolean }) => p.active).length) },
-      todayLocal, expenses, recurring, revenue, months, receiptReadingEnabled: false,
+      todayLocal, expenses, recurring, revenue, months, loadingMonths, older, receiptReadingEnabled: false,
       outstandingHref: unpaidBalancesEnabled() ? "/financials/outstanding" : null,
-      categories, income, budgets: budgets ?? EMPTY_PLAN, activity, inbox, importBatches: batches,
+      categories, income, budgets: budgets ?? EMPTY_PLAN, activity: ACTIVITY_LOADING, inbox, importBatches: batches,
       honeRevenueFrom: created ? localDateString(new Date(created), who.studio.timezone) : null,
       stripeFees: fees?.book ?? null,
     },

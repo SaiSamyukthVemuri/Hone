@@ -5,6 +5,7 @@ import {
   requirePractitionerWithStudio,
 } from "@/lib/supabase/queries";
 import { clientDisplayName } from "@/lib/clients/identity";
+import type { ServiceMenuItem } from "@/lib/booking/format";
 import {
   getActiveServices,
   getAppointmentsForRange,
@@ -107,8 +108,34 @@ function findTimeServices(services: Service[]) {
   return services.map(({ id, name, default_duration_minutes }) => ({ id, name, default_duration_minutes }));
 }
 
+function quickBookService(service: Service): ServiceMenuItem {
+  return {
+    id: service.id,
+    name: service.name,
+    modality: service.modality,
+    sort_order: service.sort_order,
+    default_duration_minutes: service.default_duration_minutes,
+    price_cents: service.price_cents,
+  };
+}
+
 function parseView(raw: string | undefined): "day" | "week" | "month" {
   return raw === "month" ? "month" : raw === "day" ? "day" : "week";
+}
+
+function startGridReads(studioId: string) {
+  const domain = startPerfSpan("calendar.domain");
+  const practitioners = getPractitionersForStudio(studioId);
+  const grid = Promise.all([
+    practitioners,
+    getBlockouts(studioId),
+    getActiveServices(studioId),
+    getClientsForStudio(studioId, "calendar"),
+    getAvailabilityDefaults(studioId),
+  ]);
+  // Constraint: a read may reject while we await the roster. Both views await the original promise.
+  grid.catch(() => undefined);
+  return { domain, practitioners, grid };
 }
 
 export default async function CalendarPage({
@@ -142,13 +169,14 @@ export default async function CalendarPage({
   }
   let view = parseView(params.view);
 
-  if (isInitialCalendarEntry(params) && studio.practitioner_capacity_enabled === true) {
-    const active = await getPractitionersForStudio(studio.id);
-    if (isTeamCalendar(true, active)) view = "day";
-  }
+  const initialReads = isInitialCalendarEntry(params) && studio.practitioner_capacity_enabled === true
+    ? startGridReads(studio.id)
+    : undefined;
+  if (initialReads && isTeamCalendar(true, await initialReads.practitioners)) view = "day";
 
   if (view === "day") {
     return renderTeamDayView({
+      initialReads,
       rebook,
       studio,
       timeFormat,
@@ -187,36 +215,30 @@ export default async function CalendarPage({
     day ?? (today >= weekStart && today <= weekEnd ? today : weekStart);
 
   const { startUtc, endUtc } = calendarLoadRange("week", weekStart, studio.timezone);
+  const reads = initialReads ?? startGridReads(studio.id);
 
-  const domain = startPerfSpan("calendar.domain");
   const [
     appointments,
-    blockouts,
+    [activePractitioners, blockouts, services, clients, availabilityDefaults],
     timedBlocks,
     recurringOccurrences,
-    services,
-    clients,
-    availabilityDefaults,
     availabilityOverrides,
-    activePractitioners,
     boundaryCrossers,
+    rebookSource,
   ] = await Promise.all([
     getAppointmentsForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
-    getBlockouts(studio.id),
+    reads.grid,
     getTimedBlocksForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
     getRecurringBreakOccurrencesForRange(
       studio.id,
       startUtc.toISOString(),
       endUtc.toISOString(),
     ),
-    getActiveServices(studio.id),
-    getClientsForStudio(studio.id),
-    getAvailabilityDefaults(studio.id),
     getOverridesForRange(studio.id, weekStart, weekEnd),
-    getPractitionersForStudio(studio.id),
     getBoundaryCrossingAppointments(studio.id, startUtc),
+    getCalendarRebookSource(studio.id, params.rebook),
   ]);
-  domain.end();
+  reads.domain.end();
   const changeProbe = {
     view: "week" as const,
     anchor: weekStart,
@@ -247,6 +269,7 @@ export default async function CalendarPage({
     return availabilityForDate(date, dow).closedDay;
   }
 
+  const drawerServices = services.map(quickBookService);
   const drawerClients = clients.map((c) => ({
     id: c.id,
     name: c.name,
@@ -311,7 +334,6 @@ export default async function CalendarPage({
     isToday: date === today,
   }));
 
-  const rebookSource = await getCalendarRebookSource(studio.id, params.rebook);
   const hasDayViewForStudio = hasDayView(activePractitioners);
   const shownPeople = selectedPractitioners(sidebar.practitioners, sidebar.selection);
   const multiPersonWeek = isTeamCalendar(studio.practitioner_capacity_enabled === true, activePractitioners) && shownPeople.length > 1;
@@ -363,7 +385,7 @@ export default async function CalendarPage({
         <CalendarBlockTime key={initialSelectedDate} showTrigger={byPractitioner} date={initialSelectedDate} studioTimezone={studio.timezone} blockScopeNames={blockScopeNames} isOwner={isOwner} currentPractitionerId={practitioner.id} currentPractitionerName={practitioner.display_name} />
       </CalendarToolbar>
       <CalendarOpeningBooking date={initialSelectedDate} clientId={rebookSource?.clientId} clients={drawerClients}
-        services={services} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
+        services={drawerServices} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
         capacityEnabled={studio.practitioner_capacity_enabled === true} viewer={{id: practitioner.id, name: practitioner.display_name}} />
       {multiPersonWeek && <SegmentedControl
         kind="links"
@@ -405,7 +427,7 @@ export default async function CalendarPage({
         currentPractitionerId={practitioner.id}
         currentPractitionerName={practitioner.display_name}
         clients={drawerClients}
-        services={services}
+        services={drawerServices}
         returnTo={returnTo}
         blockScopeNames={blockScopeNames}
         selectionParam={sidebar.param}
@@ -492,7 +514,7 @@ export default async function CalendarPage({
                 currentPractitionerId={practitioner.id}
                 currentPractitionerName={practitioner.display_name}
                 clients={drawerClients}
-                services={services}
+                services={drawerServices}
                 isToday={date === today}
                 availability={availabilityForDate(date, i).availability}
                 closedDay={isClosedDate(date, i)}
@@ -554,6 +576,7 @@ async function renderMonthView(opts: {
     activePractitioners,
     services,
     boundaryCrossers,
+    rebookSource,
   ] = await Promise.all([
     getAppointmentsForRange(
       studio.id,
@@ -572,6 +595,7 @@ async function renderMonthView(opts: {
     getPractitionersForStudio(studio.id),
     getActiveServices(studio.id),
     getBoundaryCrossingAppointments(studio.id, startUtc),
+    getCalendarRebookSource(studio.id, opts.rebookId),
   ]);
   domain.end();
   const changeProbe = {
@@ -644,7 +668,7 @@ async function renderMonthView(opts: {
       ownFirstId={ownFirstId}
       insights={insights}
       findTime={{ services: findTimeServices(services), isOwner, timeFormat, hasDayView: hasDayViewForStudio,
-        rebookId: opts.rebookId, rebook: await getCalendarRebookSource(studio.id, opts.rebookId) }}
+        rebookId: opts.rebookId, rebook: rebookSource }}
     >
     <div className="flex min-w-0 flex-col gap-4">
       <CalendarToolbar
@@ -701,6 +725,7 @@ async function renderMonthView(opts: {
 }
 
 async function renderTeamDayView(opts: {
+  initialReads?: ReturnType<typeof startGridReads>;
   rebook: DashboardRebook | null;
   studio: { id: string; timezone: string; practitioner_capacity_enabled?: boolean };
   timeFormat: TimeFormat;
@@ -719,36 +744,35 @@ async function renderTeamDayView(opts: {
   const [y, m, d] = date.split("-").map(Number);
   const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   const { startUtc, endUtc } = calendarLoadRange("day", date, studio.timezone);
+  const reads = opts.initialReads ?? startGridReads(studio.id);
 
-  const domain = startPerfSpan("calendar.domain");
+  const rebookLookup = opts.rebookId
+    ? reads.practitioners.then(active =>
+        hasDayView(active) ? getCalendarRebookSource(studio.id, opts.rebookId) : null,
+      )
+    : null;
   const [
     appointments,
-    blockouts,
+    [activePractitioners, blockouts, services, clients, availabilityDefaults],
     timedBlocks,
     recurringOccurrences,
-    services,
-    clients,
-    availabilityDefaults,
     availabilityOverrides,
-    activePractitioners,
     boundaryCrossers,
+    rebookSource,
   ] = await Promise.all([
     getAppointmentsForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
-    getBlockouts(studio.id),
+    reads.grid,
     getTimedBlocksForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
     getRecurringBreakOccurrencesForRange(
       studio.id,
       startUtc.toISOString(),
       endUtc.toISOString(),
     ),
-    getActiveServices(studio.id),
-    getClientsForStudio(studio.id),
-    getAvailabilityDefaults(studio.id),
     getOverridesForRange(studio.id, date, date),
-    getPractitionersForStudio(studio.id),
     getBoundaryCrossingAppointments(studio.id, startUtc),
+    rebookLookup,
   ]);
-  domain.end();
+  reads.domain.end();
   const changeProbe = {
     view: "day" as const,
     anchor: date,
@@ -790,6 +814,7 @@ async function renderTeamDayView(opts: {
   });
 
   const blockout = blockouts.find((b) => b.starts_on <= date && date <= b.ends_on) ?? null;
+  const drawerServices = services.map(quickBookService);
   const drawerClients = clients.map((c) => ({
     id: c.id,
     name: c.name,
@@ -802,7 +827,6 @@ async function renderTeamDayView(opts: {
   const blockScopeNames = blockScopeNamesFor(capacityEnabled, activePractitioners);
   const gridColumns = teamDayGridTemplate(columns.length);
 
-  const rebookSource = await getCalendarRebookSource(studio.id, opts.rebookId);
   return (
     <CalendarSidebar
       rebook={rebook}
@@ -842,7 +866,7 @@ async function renderTeamDayView(opts: {
           currentPractitionerId={practitioner.id} currentPractitionerName={practitioner.display_name} />
       </CalendarToolbar>
       <CalendarOpeningBooking date={date} clientId={rebookSource?.clientId} clients={drawerClients}
-        services={services} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
+        services={drawerServices} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
         capacityEnabled={capacityEnabled} viewer={{id: practitioner.id, name: practitioner.display_name}} />
       {notWorking.length > 0 && (
         <p data-testid="team-day-not-working" className="text-sm text-neutral-600 dark:text-neutral-400">
@@ -918,7 +942,7 @@ async function renderTeamDayView(opts: {
                   currentPractitionerId={practitioner.id}
                   currentPractitionerName={practitioner.display_name}
                   clients={drawerClients}
-                  services={services}
+                  services={drawerServices}
                   isToday={date === today}
                   availability={c.availability}
                   closedDay={c.closedDay}

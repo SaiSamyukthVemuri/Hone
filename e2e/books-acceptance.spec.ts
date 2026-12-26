@@ -155,6 +155,17 @@ test.describe("Books acceptance in a real browser", () => {
     await expect(page.getByText("Reports are paused")).toHaveCount(0);
   });
 
+  test("the earlier months arrive after the page has opened, and a whole year can be totalled", async ({ page }) => {
+    await loginAsOwner(page, cad);
+    await books(page);
+    await expect(page.getByText("The earlier months are still loading.")).toHaveCount(0, { timeout: 30_000 });
+    await tab(page, "Profit and loss");
+    await page.locator("#pf-period").selectOption("this-year");
+    await expect(page.getByText("Loading the earlier months.")).toHaveCount(0);
+    await expect(page.getByText(/^Treatment revenue for .* isn't available here/)).toHaveCount(0);
+    await expect(page.getByRole("row", { name: /^Operating expenses/ })).toBeVisible();
+  });
+
   test("staff in either studio can't see Books", async ({ page }) => {
     test.skip(!["chromium", "books-desktop-chromium"].includes(projectName()), "Role check; run once.");
     const member = await seedE2eMember(cad);
@@ -274,9 +285,9 @@ test("Stripe's fees and Hone's fee: from the first month on, each cost once, and
     // Admin counts the money of the site it runs on: test payments on this one. So it gets its own payment that is not compared yet, next to the compared one.
     const unchecked = await pay(5, day(17), false);
     await admin.goto(`/admin/revenue?period=last-month&currency=CAD&q=${encodeURIComponent(s.studioName)}`);
-    const own = admin.getByRole("table", { name: "Revenue by studio" }).getByRole("row", { name: new RegExp(`^${s.studioName}`) });
-    await expect(own).toContainText("1 not complete");
-    await expect(own.getByRole("cell").last()).toHaveText("$1.00");
+    const own = admin.getByRole("table", { name: "Revenue by studio" }).getByRole("row").filter({ has: admin.getByRole("link", { name: s.studioName, exact: true }) });
+    await expect(own.getByRole("rowheader")).toContainText("1 record not complete");
+    await expect(own.getByRole("cell").nth(1)).toHaveText(/^\$1\.00\s*Not complete$/);
     await expect(admin.getByText("Stripe test money").first()).toBeVisible();
     for (const width of [1280, 390]) {
       await admin.setViewportSize({ width, height: 900 });

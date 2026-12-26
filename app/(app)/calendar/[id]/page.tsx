@@ -12,7 +12,7 @@ import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { getClientTags } from "@/lib/client-tags/queries";
 import { getLatestIntakeForClient } from "@/lib/intake/queries";
 import { practitionerIntakeReviewHref } from "@/lib/dashboard/today-intake";
-import { getTreatmentPlansForClient } from "@/lib/treatment-plans/queries";
+import { getTreatmentPlansWithCountsForClient, type TreatmentPlanWithCount } from "@/lib/treatment-plans/queries";
 import { FITZPATRICK_TYPES } from "@/lib/constants";
 import { referralSourceLabel } from "@/lib/booking/referral-source";
 import { localDateString, resolveTimeFormat } from "@/lib/booking/tz";
@@ -73,7 +73,6 @@ import type {
   Practitioner,
   Service,
   Session,
-  TreatmentPlan,
 } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { readClientEmailFailing, readOwnerNoticeSender, readOwnerSmsDeliveryFailures, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
@@ -156,6 +155,7 @@ export default async function AppointmentDetailPage({
     ? readClientEmailFailing({ studioId: studio.id, clientId: data.client.id, isOwner })
     : Promise.resolve(false);
 
+  const isCancelled = data.status === "cancelled";
   const clientWave = data.client
     ? (() => {
         const clientId = data.client.id;
@@ -163,24 +163,26 @@ export default async function AppointmentDetailPage({
           getPinnedNotesForClient(studio.id, clientId),
           getClientTags(studio.id, clientId),
           getLatestIntakeForClient(studio.id, clientId),
-          getTreatmentPlansForClient(studio.id, clientId),
+          getTreatmentPlansWithCountsForClient(studio.id, clientId),
           loadLastChartedTreatmentForClient({
             studioId: studio.id,
             clientId,
             before: data.starts_at,
             excludeAppointmentId: id,
           }),
-          supabase
-            .from("sessions")
-            .select("id, started_at, modality")
-            .eq("studio_id", studio.id)
-            .eq("client_id", clientId)
-            .eq("appointment_id", id)
-            .is("deleted_at", null)
-            .order("started_at", { ascending: false })
-            .limit(1)
-            .maybeSingle(),
-          getClinicalNotesSummary(clientId),
+          isCancelled
+            ? { data: null, error: null }
+            : supabase
+                .from("sessions")
+                .select("id, started_at, modality")
+                .eq("studio_id", studio.id)
+                .eq("client_id", clientId)
+                .eq("appointment_id", id)
+                .is("deleted_at", null)
+                .order("started_at", { ascending: false })
+                .limit(1)
+                .maybeSingle(),
+          isCancelled ? null : getClinicalNotesSummary(clientId),
         ]);
         wave.catch(() => undefined);
         return wave;
@@ -192,8 +194,6 @@ export default async function AppointmentDetailPage({
     appointmentIds: [id],
     viewer: { practitionerId: practitioner.id, role: practitioner.role },
   }).then((map) => map?.get(id) ?? null);
-
-  const isCancelled = data.status === "cancelled";
 
   type CancellationAuditDetails = {
     source?: string;
@@ -286,9 +286,7 @@ export default async function AppointmentDetailPage({
   let pinnedNotes: Awaited<ReturnType<typeof getPinnedNotesForClient>> = [];
   let tags: ClientTag[] = [];
   let intake: ClientIntakeForm | null = null;
-  let treatmentPlans: Awaited<
-    ReturnType<typeof getTreatmentPlansForClient>
-  > = [];
+  let treatmentPlans: TreatmentPlanWithCount[] = [];
   let prepMemory: AppointmentPrepMemory | null = null;
   let prepUnavailable = false;
   let prepNarrative: AppointmentPrepLoad["narrative"] = {
@@ -343,7 +341,9 @@ export default async function AppointmentDetailPage({
   const emailFailing = await emailFailingRead;
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);
 
-  const visitAftercare = await loadVisitAftercareView(supabase, id, studio);
+  const visitAftercare = data.client?.email?.trim()
+    ? await loadVisitAftercareView(supabase, id, studio)
+    : null;
   return (
     <div className="flex flex-col gap-6">
       <Link
@@ -521,7 +521,7 @@ export default async function AppointmentDetailPage({
             null
           }
           studioTimezone={studio.timezone}
-          aftercareText={visitAftercare.aftercareText}
+          aftercareText={visitAftercare?.aftercareText ?? null}
           visit={visitAftercare}
           warningSignsText={studio.postcare_warning_signs_text}
           productRecommendationsText={
@@ -1250,7 +1250,7 @@ function TreatmentPlanCard({
   plans,
   clientId,
 }: {
-  plans: ReadonlyArray<TreatmentPlan & { attached_count: number }>;
+  plans: ReadonlyArray<TreatmentPlanWithCount>;
   clientId: string | null;
 }) {
   if (plans.length === 0) {

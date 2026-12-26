@@ -1,6 +1,6 @@
 import { localDateString } from "@/lib/booking/tz";
 import { type Fact } from "@/lib/dashboard/owner-capacity-model";
-import { COLLECTED_KINDS } from "@/lib/finance/statement";
+import { COLLECTED_KINDS, onlyFeeLeft } from "@/lib/finance/statement";
 import { classifyVisit, keptCents, type DocumentVisitInput } from "@/lib/finance/statement-document";
 import { assembleClientInputs, type AssembleAppointment, type AssembleResult } from "@/lib/finance/statement-document-assemble";
 import type { MoneyRows } from "@/lib/finance/statement-money-read";
@@ -204,7 +204,7 @@ function lifetimePaid(data: WindowData, o: { timezone: string; currency: string;
   const treatment = r.visits.filter((v) => v.eligibility === undefined || v.eligibility === "treatment");
   const paid: PaidVisit[] = treatment.map((v) => {
     const d = classifyForAnalytics(v);
-    return { appointmentId: v.appointmentId, state: d.state, paidCents: keptCents(d) };
+    return { appointmentId: v.appointmentId, state: d.state, paidCents: keptCents(d), onlyFeeLeft: onlyFeeLeft(d.lines) };
   });
   return paidByClient(paid, new Map(data.appointments.map((a) => [a.id, a.clientId] as const))).byClient;
 }
@@ -268,7 +268,7 @@ function computeWindow(data: WindowData, w: PeriodWindow, o: Pick<OverviewInput,
   const treatment = f.visits.filter((v) => v.eligibility === undefined || v.eligibility === "treatment");
   const paid: PaidVisit[] = treatment.map((v) => {
     const d = classifyForAnalytics(v);
-    return { appointmentId: v.appointmentId, state: d.state, paidCents: keptCents(d) };
+    return { appointmentId: v.appointmentId, state: d.state, paidCents: keptCents(d), onlyFeeLeft: onlyFeeLeft(d.lines) };
   });
   const { byClient: clientPaid, noClientCents: noClientPaidCents } = paidByClient(paid, new Map(facts.map((x) => [x.appointmentId, x.clientId] as const)));
   const localDateByAppointment = new Map(facts.filter((x) => ids.has(x.appointmentId)).map((x) => [x.appointmentId, x.localDate]));
@@ -368,7 +368,9 @@ function historyFigures(input: OverviewInput, currentData: WindowData): Pick<Ove
   return { returning, interval, noNextBooking: next, beyondUsual: beyond };
 }
 
-export function candidateClientIds(input: OverviewInput): string[] {
+export function candidateClientIds(
+  input: Pick<OverviewInput, "timezone" | "filter" | "period"> & { current: FigureRead<HistoryData> },
+): string[] {
   if (!input.current.ok) return [];
   return activeClientIds(visitsOf(factsOf(input.current.value.appointments, input.timezone), input.filter), input.period.current);
 }

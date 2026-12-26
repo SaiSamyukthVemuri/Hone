@@ -34,6 +34,7 @@ import { OverviewPanel } from "./overview-panel";
 import { PeriodRefused } from "./period-refused";
 import { ProfitabilityPanel } from "./profitability-panel";
 import { ProfitLossPanel } from "./profit-loss-panel";
+import { ReceiptPreview } from "./receipt-preview";
 import { DrillList, Sheet } from "./sheet";
 import { StripeFeesCard } from "./stripe-fees-card";
 import { CameraCaptureButton } from "./vendor/camera-capture";
@@ -156,12 +157,12 @@ export function PracticeFinanceApp({ data, api, reads, initialTab = "overview", 
       {!reportsPaused && tab === "overview" ? (
         <OverviewHome data={data} api={api} reads={reads} period={period} overview={overview}>
           <OverviewPanel overview={overview} currency={currency} taxLabel={taxLabel} multi={data.studio.practitionerCount > 1}
-            profitability={profitability} budgets={budgetStatus} onDrill={onDrill} onGoProfitability={() => setTab("profitability")} onGoBudgets={() => setTab("budgets")} onGoFees={() => setTab("pnl")} period={period} />
+            loading={data.loadingMonths} profitability={profitability} budgets={budgetStatus} onDrill={onDrill} onGoProfitability={() => setTab("profitability")} onGoBudgets={() => setTab("budgets")} onGoFees={() => setTab("pnl")} period={period} />
         </OverviewHome>
       ) : null}
       {!reportsPaused && tab === "profitability" ? (
         profitability ? <ProfitabilityPanel p={profitability} currency={currency} assumptions={assumptions} onAssumptions={setAssumptions} onDrill={onDrill} period={period} />
-          : !pnl.ok ? <PeriodRefused reason={pnl.reason} months={pnl.months} /> : null
+          : !pnl.ok ? <PeriodRefused reason={pnl.reason} months={pnl.months} loading={data.loadingMonths} /> : null
       ) : null}
       {tab === "expenses" ? (
         <div className="flex flex-col gap-4">
@@ -187,7 +188,7 @@ export function PracticeFinanceApp({ data, api, reads, initialTab = "overview", 
       ) : null}
       {!reportsPaused && tab === "pnl" ? (
         <>
-          <ProfitLossPanel result={pnl} lastYear={lastYear} taxLabel={taxLabel} onDrill={onDrill} />
+          <ProfitLossPanel result={pnl} loading={data.loadingMonths} lastYear={lastYear} taxLabel={taxLabel} onDrill={onDrill} />
           {stripeFees ? <StripeFeesCard api={api} book={stripeFees} fees={pnl.ok ? pnl.total.paymentFees : null} currency={currency} categories={categories} expenses={expenses} todayLocal={data.todayLocal} onFees={setStripeFees} onExpenses={upsertExpenses} /> : null}
         </>
       ) : null}
@@ -227,8 +228,10 @@ export function PracticeFinanceApp({ data, api, reads, initialTab = "overview", 
   );
 }
 
-function ReceiptStart({ api, onDetails, onLater }: { api: PracticeFinanceApi; onDetails: (r: Extract<UploadReceiptResult, { ok: true }>) => void; onLater: (r: Extract<UploadReceiptResult, { ok: true }>, file: File) => void }) {
-  const [state, setState] = useState<{ status: "idle" } | { status: "saving" } | { status: "saved"; r: Extract<UploadReceiptResult, { ok: true }>; file: File } | { status: "error"; message: string }>({ status: "idle" });
+type LocalReceipt = Extract<UploadReceiptResult, { ok: true }>;
+
+function ReceiptStart({ api, onDetails, onLater }: { api: PracticeFinanceApi; onDetails: (r: LocalReceipt) => void; onLater: (r: LocalReceipt, file: File) => void }) {
+  const [state, setState] = useState<{ status: "idle" } | { status: "saving" } | { status: "saved"; r: LocalReceipt; file: File } | { status: "error"; message: string }>({ status: "idle" });
   const input = useRef<HTMLInputElement>(null);
   const uploading = useRef(false);
   async function take(file: File) {
@@ -247,8 +250,7 @@ function ReceiptStart({ api, onDetails, onLater }: { api: PracticeFinanceApi; on
   if (state.status === "saved") {
     return (
       <div className="flex flex-col gap-3">
-        {/* eslint-disable-next-line @next/next/no-img-element -- local object URL preview of the owner's own upload */}
-        {state.r.previewUrl ? <img src={state.r.previewUrl} alt="The receipt you added" className="max-h-64 w-fit rounded-md border border-line object-contain" /> : <p className="text-sm">PDF saved.</p>}
+        {state.r.previewFile ? <ReceiptPreview file={state.r.previewFile} className="max-h-64 w-fit rounded-md border border-line object-contain" /> : <p className="text-sm">PDF saved.</p>}
         <p className="text-sm text-fg-muted">The receipt is saved privately. Add its details now, or keep it in your inbox for later.</p>
         <div className="flex flex-wrap gap-2"><Button variant="primary" onClick={() => onDetails(state.r)}>Add details now</Button><Button onClick={() => onLater(state.r, state.file)}>Save for later</Button></div>
       </div>

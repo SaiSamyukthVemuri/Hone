@@ -56,6 +56,17 @@ describe("last visit (R2): the later of a live non-void past session and a compl
   });
 });
 describe("directory reads", () => {
+  it.each([49_000, 49_001, 50_000, 50_001])("clients: all %i are read, each once", async (total) => {
+    const id = (n: number) => String(n).padStart(6, "0");
+    const { supabase } = fake((c) => {
+      const after = c.ops.find(([m]) => m === "gt")?.[1][1];
+      const from = after === undefined ? 0 : Number(after) + 1;
+      return { data: Array.from({ length: Math.min(1000, total - from) }, (_, i) => ({ id: id(from + i) })), error: null };
+    });
+    const rows = await readDirectoryClients(supabase, "s", "active");
+    expect(rows).toHaveLength(total);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(total);
+  });
   it("clients: explicit columns, fixed error message with no values in it (S6)", async () => {
     expect(DIRECTORY_CLIENT_COLUMNS).toBe("id, name, pronouns, email, phone, archived_at");
     const { supabase, calls } = fake((c) => ({ data: c.ops.some(([m]) => m === "gt") ? [] : [{ id: "1", name: "N" }], error: null }));

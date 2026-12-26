@@ -78,6 +78,10 @@ export function Change({ bp, goodWhenUp = true }: { bp: number | null; goodWhenU
   );
 }
 
+export function MonthsLoading() {
+  return <p role="status" className="text-sm text-fg-muted">Loading the earlier months. The totals for these dates show when all of them are here.</p>;
+}
+
 export function Notice({ children, tone = "info" }: { children: ReactNode; tone?: "info" | "warning" }) {
   return (
     <p className={cx("rounded-md border px-3 py-2 text-sm", tone === "warning" ? "border-warning-fg/25 bg-warning-surface text-warning-fg" : "border-line bg-surface-sunken text-fg")}>

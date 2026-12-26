@@ -17,6 +17,7 @@ import { revenueForPeriod } from "@/lib/practice-finance/revenue";
 import { covers, overviewRange, type ServiceBook, type ServiceBookRead } from "@/lib/practice-finance/service-book";
 
 import type { OverviewReads, PracticeFinanceApi } from "./api";
+import { MonthsLoading } from "./bits";
 import { Collected } from "./collected";
 import { FitTogether } from "./fit-together";
 import { LookingAhead } from "./looking-ahead";
@@ -83,7 +84,7 @@ export function OverviewHome({ data, api, reads, period, overview, children }: {
         <Suspense fallback={<ServiceValueSkeleton />}>{withBook("Service value", (book) => <ServiceValue book={book} currency={currency} onOpen={openDrill} />)}</Suspense>
       </section>
 
-      <Collected revenue={data.revenue} period={period} today={today} currency={currency} taxLabel={taxLabel} moneyIn={overview.ok ? overview.current : null} onOpen={openDrill} />
+      <Collected loading={data.loadingMonths} revenue={data.revenue} period={period} today={today} currency={currency} taxLabel={taxLabel} moneyIn={overview.ok ? overview.current : null} onOpen={openDrill} />
 
       <Panel title="Outstanding payments" aside={<Suspense fallback={null}><Loaded read={owed}>{(r) => (r.status === "ok" ? outstandingReach(r) : null)}</Loaded></Suspense>}>
         <Suspense fallback={<PanelSkeleton label="Loading balances" className="h-64" />}>
@@ -102,7 +103,7 @@ export function OverviewHome({ data, api, reads, period, overview, children }: {
       </Panel>
 
       <Panel title="How the numbers fit together" aside={rangeLabel(period)}>
-        {!paid.ok ? <p className="text-sm text-fg-muted">Payments aren&apos;t available for all of these dates, so the steps can&apos;t be shown.</p>
+        {!paid.ok && paid.months.some((x) => data.loadingMonths?.includes(x)) ? <MonthsLoading /> : !paid.ok ? <p className="text-sm text-fg-muted">Payments aren&apos;t available for all of these dates, so the steps can&apos;t be shown.</p>
           : !paid.entriesComplete ? <p className="text-sm text-fg-muted">Some payments in these dates are only known as a monthly total, so they can&apos;t be matched to visits.</p>
             : stepsRead === null ? (
               <>

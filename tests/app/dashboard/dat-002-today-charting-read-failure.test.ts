@@ -1,17 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement } from "react";
 
-// DAT-002: today's charting status on the dashboard is derived from two reads
-// in app/(app)/dashboard/page.tsx (sessions, then session_blocks). Their errors
-// used to be discarded, so a failed read presented a completed, already charted
-// visit as "needs charting" (no linked session) or "started" (no charted area).
-// A failed read now refuses the page through the route error boundary (the
-// #981 pattern). The page is invoked with a fake client; child components are
-// not rendered. Synthetic ids only.
+// A failed read must never present an already charted visit as "needs charting" or "started".
+const chartQueries = ["sessions(id,appointment_id)", "session_blocks(session_id)"];
+const paymentSessions = "sessions(id,appointment_id,deleted_at)";
 
 const state = vi.hoisted(() => ({
   failTable: null as string | null,
   appt: null as Record<string, unknown> | null,
+  reads: [] as string[],
 }));
 
 vi.mock("next/headers", () => ({
@@ -28,18 +25,27 @@ function fakeClient() {
     return [];
   };
   const builder = (table: string) => {
-    const settle = () =>
-      state.failTable === table
+    let columns = "";
+    const settle = () => {
+      state.reads.push(`${table}(${columns})`);
+      return state.failTable === table
         ? { data: null, error: { code: "57014", message: "synthetic read failure" }, count: null }
         : { data: rowsFor(table), error: null, count: 0 };
+    };
     const proxy: unknown = new Proxy({}, {
       get(_t, prop) {
+        if (prop === "select") {
+          return (fields = "*") => {
+            columns = fields.replaceAll(" ", "");
+            return proxy;
+          };
+        }
         if (prop === "then") {
           return (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
             Promise.resolve().then(settle).then(resolve, reject);
         }
         if (prop === "maybeSingle" || prop === "single") {
-          return async () => ({ data: null, error: state.failTable === table ? settle().error : null });
+          return async () => ({ data: null, error: settle().error });
         }
         return () => proxy;
       },
@@ -68,7 +74,6 @@ vi.mock("@/lib/supabase/queries", async (orig) => ({
 
 const { default: DashboardPage } = await import("@/app/(app)/dashboard/page");
 
-// Every props object in the returned tree (child components are not invoked).
 function collectProps(node: unknown, out: Array<Record<string, unknown>> = [], seen = new Set<unknown>()) {
   if (!node || typeof node !== "object" || seen.has(node)) return out;
   seen.add(node);
@@ -85,15 +90,17 @@ function collectProps(node: unknown, out: Array<Record<string, unknown>> = [], s
   return out;
 }
 
-async function chartingFor() {
-  const tree = await DashboardPage({ searchParams: Promise.resolve({}) });
+async function chartingFor(who?: "mine" | "everyone") {
+  const tree = await DashboardPage({ searchParams: Promise.resolve({ who }) });
   const props = collectProps(tree);
   const linked = props.map((p) => p.linkedSession).filter((v) => v !== undefined);
-  return { linked };
+  const chartReads = state.reads.filter((read) => chartQueries.includes(read));
+  return { linked, chartReads };
 }
 
 beforeEach(() => {
   state.failTable = null;
+  state.reads = [];
   const now = new Date();
   state.appt = {
     id: "appt-1", studio_id: "studio-1", client_id: "client-1", practitioner_id: "prac-1",
@@ -106,10 +113,22 @@ beforeEach(() => {
   };
 });
 
-describe("DAT-002 today's charting status after a failed read", () => {
+describe("DAT-002 today's charting status", () => {
   it("control: successful reads show the charted session", async () => {
     const r = await chartingFor();
     expect(r.linked).toContainEqual({ sessionId: "sess-1", hasChartedArea: true });
+    expect(r.chartReads).toEqual(chartQueries);
+  });
+
+  it.each([
+    ["everyone", { status: "cancelled" }],
+    ["mine", { practitioner_id: "prac-2", practitioner: { id: "prac-2" } }],
+  ] as const)("skips chart reads when no visits are visible on %s", async (who, changes) => {
+    state.appt = { ...state.appt, ...changes };
+    const r = await chartingFor(who);
+    expect(r.linked).toEqual([]);
+    expect(state.reads).toContain(paymentSessions);
+    expect(r.chartReads).toEqual([]);
   });
 
   it.each(["sessions", "session_blocks"])(

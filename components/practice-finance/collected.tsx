@@ -16,6 +16,7 @@ import type { Period } from "@/lib/practice-finance/period";
 import type { PnlColumn } from "@/lib/practice-finance/profit-and-loss";
 import { revenueForPeriod, type PaymentMethodKey, type RevenueBook } from "@/lib/practice-finance/revenue";
 
+import { MonthsLoading } from "./bits";
 import { visitCount } from "./service-value";
 import { collectedLines, type OpenDrill } from "./visit-lines";
 
@@ -28,12 +29,13 @@ const METHOD: ReadonlyArray<{ key: PaymentMethodKey; label: string; tone: DataTo
 ];
 const MOST_TICKS = 8;
 
-export function Collected({ revenue, period, today, currency, taxLabel, moneyIn, onOpen }: { revenue: RevenueBook; period: Period; today: string; currency: string; taxLabel: string; moneyIn: PnlColumn | null; onOpen: OpenDrill }) {
+export function Collected({ revenue, period, today, currency, taxLabel, moneyIn, onOpen, loading = [] }: { loading?: readonly string[]; revenue: RevenueBook; period: Period; today: string; currency: string; taxLabel: string; moneyIn: PnlColumn | null; onOpen: OpenDrill }) {
   const [picked, setPicked] = useState<CollectionUnit | null>(null);
   const unit = picked && unitFits(picked, period) ? picked : defaultUnit(period);
   const r = useMemo(() => revenueForPeriod(revenue, period), [revenue, period]);
   const buckets = useMemo(() => collectionBuckets(revenue, period, unit, today), [revenue, period, unit, today]);
   const m = (cents: number) => money(cents, currency);
+  if (!r.ok && r.months.some((x) => loading.includes(x))) return <Panel title="Money collected"><MonthsLoading /></Panel>;
   if (!r.ok) return <Panel title="Money collected"><p className="text-sm text-fg-muted">Money collected isn&apos;t available for all of these dates, so no total is shown.</p></Panel>;
   const t = r.totals;
   const open = (title: string, view: CollectedView, totalCents: number, from: Period = period) => (r.entriesComplete

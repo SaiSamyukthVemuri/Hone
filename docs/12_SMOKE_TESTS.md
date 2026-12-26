@@ -43,7 +43,7 @@ The public homepage (`/`) is positioned around treatment memory; after PR #244 t
 
 1. Open `https://hone.care/book/willow-electrolysis`. Expect `200`.
 2. Pick "Next available day". Expect a date with at least one slot.
-3. Fill the form as a new client. Verify the service picker only shows consultation modalities.
+3. Fill the form as a new client. Verify the service picker only shows consultations. Check their order, durations and prices. On a synthetic studio, confirm the initial page response omits the service's pre-care and aftercare text.
 4. Submit. Expect a confirmation banner and a confirmation email in the inbox.
 5. SQL:
    ```sql

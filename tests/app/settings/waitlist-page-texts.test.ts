@@ -42,7 +42,9 @@ describe("the waitlist page's text switch", () => {
       studio: { id: "11111111-1111-4111-8111-111111111111", timezone: "UTC", slug: "synthetic", created_at, send_waitlist_invitation_sms: on },
     });
     const html = renderToStaticMarkup(await WaitlistPage({ searchParams: Promise.resolve({}) }));
-    expect(html).toMatch(new RegExp(`aria-pressed="${on}"[^>]*aria-label="Waitlist texts"`));
+    expect(html).toContain('aria-level="2">Waitlist texts</span>');
+    const texts = [...html.matchAll(/<input\b[^>]*role="switch"[^>]*>/g)].map(([input]) => input);
+    expect(texts.map((input) => /\schecked=/.test(input))).toEqual([on]);
     expect(html).toContain("Turning this on does not send anything by itself.");
     expect(html).not.toMatch(/being prepared/i);
   });

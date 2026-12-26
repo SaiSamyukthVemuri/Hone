@@ -10,8 +10,6 @@ import type { AheadDayView, AheadHours, AheadView } from "@/lib/finance/booked-a
 
 type ShownView = Extract<AheadView, { ok: true }>;
 
-export const AHEAD_WEEK_SEGMENTS = "[&>*]:font-normal max-sm:flex max-sm:w-full max-sm:[&>*]:flex-auto max-sm:[&>*]:px-1 max-sm:[&>*]:text-xs";
-
 export type AheadCardProps = {
   view: AheadView;
   controls: ReactNode;
@@ -104,7 +102,7 @@ export function AheadBars({ days, openDay, onDay, small = false }: { days: reado
 
 function DayColumn({ day, small, open, onPress }: { day: AheadDayView; small: boolean; open: boolean; onPress?: () => void }) {
   const words = `${day.label}: ${day.count}${day.amount ? `, ${day.amount}` : ""}`;
-  const box = "grid w-full min-w-0 grid-rows-[16px_minmax(0,1fr)_18px] rounded-md text-center text-[11px]/4 tabular-nums";
+  const box = "grid w-full min-w-0 grid-rows-[16px_minmax(0,1fr)_18px] rounded-md text-center text-[11px]/4 tabular-nums max-[379px]:text-[10px] max-[379px]:tracking-tighter";
   const inside = (
     <>
       <span className={cx("truncate", day.state !== "booked" && "text-fg-muted")}>{day.above}</span>

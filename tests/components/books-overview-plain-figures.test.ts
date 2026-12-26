@@ -21,6 +21,7 @@ import { loadOverview } from "@/lib/business-analytics/server/overview-read";
 import { loadPracticeMoneyFigures } from "@/lib/finance/practice-money";
 import { loadStatementView } from "@/lib/finance/statement-read";
 import { money } from "@/lib/practice-finance/format";
+import { withOlder } from "@/lib/practice-finance/older-books";
 import { loadOutstanding } from "@/lib/practice-finance/outstanding-read";
 import { loadPracticeFinance } from "@/lib/practice-finance/repository";
 import { overviewRange } from "@/lib/practice-finance/service-book";
@@ -41,7 +42,7 @@ async function read(region: Region, k: StudioKit, local: string) {
   const today = localDateString(now, region.timezone);
   const [service, owed, books] = [await loadServiceBook(who(), region.currency, overviewRange(today), now), await loadOutstanding(who(), region.currency, now), await loadPracticeFinance(who(), { country: region.country, currency: region.currency } as never)];
   if (books.access !== "granted" || !books.ok) throw new Error("books not available");
-  return { today, service, owed, data: books.data };
+  return { today, service, owed, data: withOlder(books.data, await books.data.older!) };
 }
 type Page = Awaited<ReturnType<typeof read>>;
 

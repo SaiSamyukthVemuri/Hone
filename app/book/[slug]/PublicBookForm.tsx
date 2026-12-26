@@ -3,11 +3,11 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { requestPortalMagicLinkAction } from "@/app/portal/login/actions";
 import { addDays } from "@/lib/booking/tz";
-import type { Service } from "@/lib/types/database";
 import {
   formatServiceDetail,
   formatServiceLabel,
   groupServicesByModality,
+  type ServiceMenuItem,
 } from "@/lib/booking/format";
 import { clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
 import { UNAVAILABLE_PUBLIC_BOOKING_MESSAGE } from "@/lib/booking/readiness";
@@ -58,7 +58,7 @@ type Props = {
   smsConsentText?: SmsConsentText | null;
   waitlistSmsLines?: ReadonlyArray<string> | null;
   studioAddress: string | null;
-  services: Service[];
+  services: ServiceMenuItem[];
   defaultDate: string;
   minDate: string;
   maxDate: string;
@@ -74,7 +74,7 @@ type Props = {
 type Confirmation = {
   when: string;
   dateLocal: string;
-  service: Service | null;
+  service: ServiceMenuItem | null;
   email: string;
   manageUrl: string | null;
   emailStatus: ConfirmationEmailStatus;
@@ -162,6 +162,7 @@ export function PublicBookForm({
 
   const isNewClient = clientType === "new";
   const verifyFirst = stepsFirst && isNewClient;
+  const showFirstVisit = verifyFirst && newClientAdmission === "open" && firstVisitSetup !== null;
   const waitlistNewClient = isNewClient && newClientAdmission === "waitlist";
   const closedToNewClient = isNewClient && newClientAdmission === "closed";
   const unknownForNewClient = isNewClient && newClientAdmission === "unknown";
@@ -219,7 +220,7 @@ export function PublicBookForm({
   }, [clientType, visibleServices, serviceId]);
 
   useEffect(() => {
-    if (done || submitLockRef.current) return;
+    if (done || submitLockRef.current || showFirstVisit) return;
     if (clientType !== "new" || newClientBlocked || !serviceId || !weekStart || !consultationServices.some((s) => s.id === serviceId)) {
       setDays([]);
       setPicked(null);
@@ -250,7 +251,7 @@ export function PublicBookForm({
     return () => {
       cancelled = true;
     };
-  }, [slug, serviceId, weekStart, clientType, newClientBlocked, slotsRetry, consultationServices, done]);
+  }, [slug, serviceId, weekStart, clientType, newClientBlocked, showFirstVisit, slotsRetry, consultationServices, done]);
 
   useEffect(() => {
     setDateHistory([]);
@@ -618,7 +619,7 @@ export function PublicBookForm({
     );
   }
 
-  if (verifyFirst && newClientAdmission === "open" && firstVisitSetup) {
+  if (showFirstVisit) {
     return (
       <FirstVisitBooking
         slug={slug}

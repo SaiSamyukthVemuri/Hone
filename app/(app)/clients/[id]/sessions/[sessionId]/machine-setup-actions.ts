@@ -39,6 +39,7 @@ import { readStudioMachineSwitches, type StudioMachineSettings } from "@/lib/mac
 import { applyEnabledMachines, enabledUnits, hasRegisteredUnit } from "@/lib/machines/enabled-machines";
 import type { Preselect } from "@/lib/machines/preselect";
 import { listUnspecifiedMachines, unspecifiedDeviceFor } from "@/lib/machines/unspecified-machine";
+import { findSetupDevice } from "@/lib/machines/setup-device";
 import {
   restoreSelectionFromRecordedSetup,
   type RestoredSelection,
@@ -204,15 +205,6 @@ export async function loadMachineSetupContext(input: {
     catalogue,
   });
 
-  let legacyMachine: LegacyMachineOffer | null = null;
-  try {
-    if (await studioHasLegacyMachineHistory(scope.studioId, LEGACY_MACHINE_PROFILE_ID)) {
-      legacyMachine = legacyMachineOffer(catalogue);
-    }
-  } catch {
-    legacyMachine = null;
-  }
-
   let visitLastMachine: Awaited<ReturnType<typeof readClientLastMachine>> = null;
   try {
     visitLastMachine = await readClientLastMachine(input.clientId, input.sessionId);
@@ -233,13 +225,25 @@ export async function loadMachineSetupContext(input: {
     switchesUnreadable = true;
   }
   const xcellSwitch: XcellModelSwitch = switches ? { available: true, enabled: switches.enabled.includes(XCELL_PUR_PROFILE_ID) } : { available: false };
-  if (xcellSwitch.available && xcellSwitch.enabled && !legacyMachine) legacyMachine = legacyMachineOffer(catalogue);
   const xcellOffForNewArea = xcellSwitch.available && !xcellSwitch.enabled && !input.blockId;
-  if (xcellOffForNewArea) legacyMachine = null;
+  let legacyMachine: LegacyMachineOffer | null = null;
+  if (xcellSwitch.available && xcellSwitch.enabled) {
+    legacyMachine = legacyMachineOffer(catalogue);
+  } else if (!xcellOffForNewArea) {
+    try {
+      if (await studioHasLegacyMachineHistory(scope.studioId, LEGACY_MACHINE_PROFILE_ID)) {
+        legacyMachine = legacyMachineOffer(catalogue);
+      }
+    } catch {
+      legacyMachine = null;
+    }
+  }
+
   let rolloutUnavailable = false;
   let rolloutOff = false;
   let registeredUnitAllowed = false;
-  const hasLiveXcellUnit = inventory.devices.some((d) => d.profileId === XCELL_PUR_PROFILE_ID && d.retiredAt === null);
+  const liveXcellUnitCount = inventory.devices.filter((d) => d.profileId === XCELL_PUR_PROFILE_ID && d.retiredAt === null).length;
+  const hasLiveXcellUnit = liveXcellUnitCount > 0;
   if (legacyMachine || hasLiveXcellUnit) {
     const existingUsesXcellPur = input.blockId ? await blockUsesXcellPur(db, input.blockId, input.sessionId) : false;
     const rollout = existingUsesXcellPur ? "on" : await readChartingRollout(scope.studioId);
@@ -274,7 +278,7 @@ export async function loadMachineSetupContext(input: {
     unspecifiedUnits = placeholders.ok ? placeholders.value : [];
     const savedUnitId = input.blockId ? await blockStoredUnitId(db, input.blockId, input.sessionId) : null;
     let clientLastUnitId: string | null = null;
-    if (xcellSwitch.available && xcellSwitch.enabled) {
+    if (xcellSwitch.available && xcellSwitch.enabled && liveXcellUnitCount > 1) {
       try {
         clientLastUnitId = (await readClientLastMachine(input.clientId))?.deviceId ?? null;
       } catch {
@@ -618,9 +622,7 @@ export async function recordSetupSubmissionAction(input: {
   }
 
   const db = await machineDb();
-  const inventory = await listStudioDevices(db, scope.studioId);
-  const placeholders = await listUnspecifiedMachines(db, scope.studioId);
-  const device = [...inventory.devices, ...(placeholders.ok ? placeholders.value : [])].find((d) => d.deviceId === input.machineId);
+  const device = await findSetupDevice(db, scope.studioId, input.machineId);
   if (!device) {
     return {
       ok: false,
