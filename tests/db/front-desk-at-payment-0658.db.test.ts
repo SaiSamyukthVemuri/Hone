@@ -37,7 +37,8 @@ async function receptionist(s: Awaited<ReturnType<typeof studio>>) {
   const user = await person(email);
   return (await one("select public.add_studio_receptionist($1,$2,$3,'Desk',$4) as id", [s.studioId, s.practitionerId, user, email])).id as string;
 }
-const leaves = (id: string) => adminQuery("update public.studio_receptionists set active=false where id=$1", [id]);
+const leaves = async (s: { studioId: string; practitionerId: string }, id: string) =>
+  expect((await one("select public.set_studio_receptionist_active($1,$2,$3,false) as r", [s.studioId, s.practitionerId, id])).r).toBe("updated");
 const HELD = { state: "open", studio_id: null, held_reason: "seat_limit" };
 
 describe("0658, a Solo payment and the front desk", () => {
@@ -53,7 +54,7 @@ describe("0658, a Solo payment and the front desk", () => {
     expect((await one("select public.hone_held_purchase($1) as h", [a.id])).h).toEqual({ reason: "seat_limit", intent: "existing", studio: s.studioId });
     expect(await resolve(a.id, s.studioId)).toBe("refused");
     expect(await seated(s.studioId, desk)).toBe(true);
-    await leaves(desk);
+    await leaves(s, desk);
     expect(await resolve(a.id, s.studioId)).toBe("bound_existing");
     expect(await purchase(a.id)).toMatchObject({ state: "paid", studio_id: s.studioId });
     expect(await places(s.studioId)).toBe(0);
@@ -136,7 +137,7 @@ describe("0658, at the same moment", () => {
     const a = await choose(s, "solo");
     const desk = await receptionist(s);
     expect(await pay(a.id, s.userId, "solo")).toBe("held");
-    await leaves(desk);
+    await leaves(s, desk);
     const [, linked] = await during((q) => invite(s.studioId, randomUUID() + "@example.test", q), (q) => resolve(a.id, s.studioId, q));
     expect(linked).toEqual({ status: "fulfilled", value: "refused" });
     expect(await purchase(a.id)).toEqual(HELD);
