@@ -14,6 +14,7 @@ import { execFileSync } from "node:child_process";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import * as untypedBrowserGroups from "../../scripts/browser-groups.mjs";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
+import { EMAIL_CODE_DIGITS } from "@/lib/auth/email-code";
 
 // Real-time bound, intrinsic: these cases spawn real `git`/`node` subprocesses
 // and scan the checkout, which measured 5-11 s each on a loaded host against
@@ -1107,7 +1108,7 @@ describe("PR CI — path-aware lane selection", () => {
     // this red rather than silently reinstating the cancellation.
     expect(budget("db-integration")).toBeGreaterThan(12);
     expect(budget("db-integration")).toBeLessThanOrEqual(20);
-    // payment-browser-e2e: TARGET ~10 min, HARD TIMEOUT 23 (was 18). It carried a single
+    // payment-browser-e2e: TARGET ~10 min, HARD TIMEOUT 30 (was 23, before that 18). It carried a single
     // 10 that served as both, which is precisely the shape the comment below
     // warns about. F-PAY-002 measured the lane at 9.6-10.4 min locally across
     // repeated runs of 57 serial specs — i.e. the ceiling and the observed run
@@ -1121,8 +1122,11 @@ describe("PR CI — path-aware lane selection", () => {
     expect(budget("payment-browser-e2e")).toBeGreaterThan(14);
     // 18 -> 23 (2026-11-23): nightly run 44565261584 took 15.8 min (10.1 min of setup + 9.2 min of tests); 15.8 + the 6 min install
     // ceiling + 1 = 22.8. Pinned exactly so shaving it back to just above one observation fails.
-    expect(budget("payment-browser-e2e")).toBe(23);
-    expect(budget("payment-browser-e2e")).toBeGreaterThanOrEqual(15.8 + 6 + 1);
+    // 23 -> 30 (2026-12-26): 136 tests, slowest green run 19.6 min; 19.6 + 6 + 1 = 26.6. A slow runner on main was cancelled at 23.3
+    // with 133 of 136 passed and zero failures, about 24.5 for all of them.
+    expect(budget("payment-browser-e2e")).toBe(30);
+    expect(budget("payment-browser-e2e")).toBeGreaterThanOrEqual(19.6 + 6 + 1);
+    expect(budget("payment-browser-e2e")).toBeGreaterThanOrEqual(24.5 + 5);
     // google-browser-e2e: TARGET unchanged, HARD TIMEOUT 15. On head 2a23e3e7
     // `npm ci` alone consumed ~5 min; the Supabase stack then started, the full
     // migration chain applied from scratch, and Playwright reported
@@ -1384,6 +1388,28 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
       expect((body.match(/run: docker logout ghcr\.io/g) ?? []).length).toBe(n);
       expect((body.match(/scripts\/ci\/supabase-start-bind-retry\.sh --after-failed-start/g) ?? []).length).toBe(n);
     }
+  });
+});
+
+describe("the browser shards keep the tracked supabase/config.toml", () => {
+  it("their config step changes only the app address and pg-delta, and keeps the sign-in code at the app's length", () => {
+    const jobs = (yaml.load(CI) as { jobs: Record<string, { steps: Array<{ name?: string; run?: string }> }> }).jobs;
+    const run = jobs["browser-e2e-shard"].steps.find((s) => s.name === "Configure local auth for the E2E origin")?.run ?? "";
+    expect(run).not.toContain("supabase init");
+    const dir = makeTmpDir("ci-shard-config-");
+    mkdirSync(path.join(dir, "supabase"));
+    const before = readFileSync("supabase/config.toml", "utf8");
+    const target = path.join(dir, "supabase", "config.toml");
+    writeFileSync(target, before);
+    execFileSync("bash", ["-euo", "pipefail", "-c", run.replaceAll("sed -i ", "sed -i.bak ")], { cwd: dir });
+    const after = readFileSync(target, "utf8");
+    const section = (name: string) => after.split(/^(?=\[)/m).find((s) => s.startsWith(`[${name}]\n`)) ?? "";
+    expect(section("auth")).toContain('site_url = "http://localhost:3111"');
+    expect(section("auth.email")).toMatch(new RegExp(`^otp_length = ${EMAIL_CODE_DIGITS}$`, "m"));
+    expect(section("experimental.pgdelta")).toMatch(/^enabled = false$/m);
+    const kept = (s: string) => s.split("\n").filter((l) => !/^(site_url|additional_redirect_urls) = /.test(l));
+    const was = kept(before);
+    expect(kept(after).filter((l, i) => l !== was[i])).toEqual(["enabled = false"]);
   });
 });
 

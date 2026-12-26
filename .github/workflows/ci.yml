@@ -1319,13 +1319,16 @@ jobs:
           version: 2.102.0
 
       - name: Configure local auth for the E2E origin
-        # supabase/config.toml is untracked (CLI convention via
-        # supabase/.gitignore), so CI materializes the default config
-        # and allow-lists the local E2E app origin for the magic-link
-        # redirect. Local-only setting; no production project involved.
+        # The TRACKED supabase/config.toml, with its 8-digit sign-in code.
+        # `supabase init --force` stood here from the time before the file was
+        # tracked (b2f20466) and replaced it with the CLI's default, which
+        # sends 6 digits. pg-delta is off, as in that default: with it on,
+        # `supabase start` runs a script that loads npm packages, inside the
+        # registry login below.
+        # Local-only setting; no production project involved.
         run: |
-          supabase init --force --with-intellij-settings=false --with-vscode-settings=false >/dev/null 2>&1 || supabase init >/dev/null 2>&1 || true
           test -f supabase/config.toml
+          sed -i '/^\[experimental\.pgdelta\]$/,/^\[/s/^enabled = true$/enabled = false/' supabase/config.toml
           sed -i 's|^site_url = .*|site_url = "http://localhost:3111"|' supabase/config.toml
           sed -i 's|^additional_redirect_urls = .*|additional_redirect_urls = ["http://localhost:3111/**", "http://127.0.0.1:3111/**"]|' supabase/config.toml
 
@@ -1958,7 +1961,10 @@ jobs:
     permissions:
       contents: read
       packages: read
-    # TARGET ~10 min · HARD TIMEOUT 23 min (was 18, raised 2026-11-23). Separate numbers, deliberately.
+    # TARGET ~10 min · HARD TIMEOUT 30 min (was 23, raised 2026-12-26; 18 before 2026-11-23). Separate numbers, deliberately.
+    # 23 -> 30: the lane grew to 136 tests and took 16.6, 16.9 and 19.6 min green. On main (fdeab5ae99) a slow runner was
+    # cancelled at 23.3 min with 133 of 136 passed and zero failures; it needed about 24.5. The rule below gives
+    # 19.6 + 6 + 1 = 26.6, and 30 leaves that slow runner more than 5 min.
     # 18 -> 23: nightly run 44565261584 took 15.8 min (10.1 min of setup before the first test, then 66 passed in 9.2 min, zero
     # failures) and a cold local run measured 6.1 min of build plus 10.3 min of tests, so 18 left about 2 min. 15.8 + the 6 min
     # install-step ceiling + 1 = 22.8. PR-CI runs of this lane took 9.3-9.4 min; the ceiling is for a slow runner, not a target.
@@ -1973,7 +1979,7 @@ jobs:
     # Playwright's webServer have been measured ~4 minutes apart across runners
     # before the first test executes. 18 clears a slow-runner setup plus the
     # full suite; ~10 is the number to watch for real slowdown.
-    timeout-minutes: 23
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository

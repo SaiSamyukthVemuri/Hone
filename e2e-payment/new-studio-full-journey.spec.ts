@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { seedOperatorAuthUser, getClientIdByEmail, getIntakeTokenForClient, getStudioWeeklyDefaults } from "../e2e/helpers/seed";
+import { fillOfferUpToReview, studioBySlug } from "../e2e/helpers/new-studio";
 import { markResendLedger } from "../e2e/helpers/resend-ledger";
 import { chartOneBlock, ledgerFor, signInAnywhere } from "../e2e/practitioner-journey-support/journey";
 import { adminQuery, cleanupPaymentScenario, closePool, getSessionPaymentAttemptRows, idempotencySelectorForAttempt } from "./helpers/payment-fixture";
@@ -311,17 +312,10 @@ for (const steps of [true, false]) test(`a new studio goes from sign-up to a rep
     const { email } = await seedOperatorAuthUser();
     await signInAnywhere(operator.page, email);
     await operator.page.goto("/admin/studios/new");
-    await operator.page.locator("#name").fill(STUDIO);
-    await operator.page.locator("#slug").fill(SLUG);
-    await operator.page.locator("#owner_display_name").fill(`Journey Owner ${run}`);
-    await operator.page.locator("#owner_email").fill(OWNER_EMAIL);
-    await operator.page.locator("#timezone").selectOption("America/Toronto");
-    await operator.page.getByLabel("Payment country and currency").selectOption("CA");
-    await operator.page.getByLabel("Billing arrangement").selectOption("complimentary");
-    await operator.page.getByLabel("Plan", { exact: true }).selectOption("solo");
-    await operator.page.getByRole("button", { name: /create studio & owner invitation/i }).click();
-    await expect(operator.page.getByRole("heading", { name: "Studio created", level: 1 })).toBeVisible({ timeout: T });
-    await expect(operator.page.getByText("CA · CAD")).toBeVisible();
+    await fillOfferUpToReview(operator.page, { name: STUDIO, slug: SLUG, ownerEmail: OWNER_EMAIL, country: "CA", region: "ON", timezone: "America/Toronto", plan: "solo", arrangement: "complimentary" });
+    await operator.page.getByRole("button", { name: "Create studio and send invitation" }).click();
+    await operator.page.waitForURL(/\/admin\/studios\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+    expect(await studioBySlug(SLUG)).toMatchObject({ country: "CA", currency: "cad", timezone: "America/Toronto" });
     const created = await one<{ id: string; steps: boolean }>("select id, booking_steps_v6_enabled as steps from public.studios where slug = $1", [SLUG]);
     studioId = created.id;
     expect(created.steps, "a new studio starts with the booking steps").toBe(true);
@@ -333,8 +327,8 @@ for (const steps of [true, false]) test(`a new studio goes from sign-up to a rep
     await signInAnywhere(owner.page, OWNER_EMAIL);
     await owner.page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
     await expect(owner.page.getByText(STUDIO).first()).toBeVisible();
-    await owner.page.getByLabel(/I agree to the current/).check();
-    await owner.page.getByRole("button", { name: /Join .* as/ }).click();
+    await owner.page.getByLabel(/I accept this agreement/).check();
+    await owner.page.getByRole("button", { name: "Accept and open my studio" }).click();
     await owner.page.waitForURL(/\/dashboard/, { timeout: 30_000 });
   });
 
