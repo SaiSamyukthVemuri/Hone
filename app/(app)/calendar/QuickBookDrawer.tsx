@@ -10,7 +10,7 @@ import {
   groupServicesByModality,
 } from "@/lib/booking/format";
 import { formatClockLabel, type TimeFormat } from "@/lib/booking/tz";
-import { rankDrawerClients } from "@/lib/clients/drawer-matches";
+import { createDrawerRoster, rankDrawerClients } from "@/lib/clients/drawer-matches";
 import { clientDisplayName } from "@/lib/clients/identity";
 import {
   fetchSlotsForClientBookingAction,
@@ -359,7 +359,7 @@ export function QuickBookDrawer({
   }, [open, draft?.localDate, draft?.localTime, serviceId, showSelector, target]);
 
   const allClients = useMemo(
-    () => [...extraClients, ...clients],
+    () => createDrawerRoster([...extraClients, ...clients]),
     [extraClients, clients],
   );
 
