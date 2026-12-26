@@ -6,7 +6,7 @@ const READS = "separate" as const;
 const SERVER_MAX_ROWS = 1000;
 type Result = { data: unknown; error: unknown };
 type Call = { table: string; method: string; args: unknown[] };
-function recording(results: Record<string, Result | Result[]>) {
+function recording(results: Record<string, Result | Result[]>, beforeRead?: (table: string) => Promise<void> | undefined) {
   const calls: Call[] = [];
   const queues = new Map<string, Result[]>();
   for (const [t, r] of Object.entries(results)) queues.set(t, Array.isArray(r) ? [...r] : [r]);
@@ -20,7 +20,8 @@ function recording(results: Record<string, Result | Result[]>) {
               const q = queues.get(table) ?? [{ data: [], error: null }];
               const r = q.length > 1 ? q.shift() : q[0];
               const cap = Math.min(asked ?? SERVER_MAX_ROWS, SERVER_MAX_ROWS);
-              res(r && Array.isArray(r.data) && r.data.length > cap ? { ...r, data: r.data.slice(0, cap) } : r);
+              const response = r && Array.isArray(r.data) && r.data.length > cap ? { ...r, data: r.data.slice(0, cap) } : r;
+              return Promise.resolve(beforeRead?.(table)).then(() => res(response));
             };
           return (...args: unknown[]) => {
             if (prop === "limit" && typeof args[0] === "number") asked = args[0];
@@ -86,6 +87,28 @@ describe("the Overview read: whole or nothing, studio-scoped, never writing", ()
     expect(r).toMatchObject({ access: "granted", ok: true });
     const view = (r as { view: { namedClients: { available: boolean; value?: { mostVisits: Array<{ name: string }> } } } }).view;
     expect(view.namedClients.value?.mostVisits.map((x) => x.name)).toEqual(["Rowan Client"]);
+  });
+  it("loads confirmed visit names while the money reads are pending", async () => {
+    const read = new Set<string>();
+    let releaseMoney!: () => void;
+    const money = new Promise<void>((resolve) => { releaseMoney = resolve; });
+    const { client } = recording({
+      ...healthy(),
+      clients: ok([{ id: "c1", name: "Rowan Client" }]),
+    }, (table) => {
+      read.add(table);
+      return table === "visit_bills" ? money : undefined;
+    });
+    const pending = load("owner", client);
+    try {
+      await vi.waitFor(() => expect(read.has("visit_bills")).toBe(true));
+      expect(read.has("clients")).toBe(true);
+    } finally {
+      releaseMoney();
+    }
+    const r = await pending;
+    expect(r.access === "granted" && r.ok && r.view.namedClients.available
+      && r.view.namedClients.value.mostVisits.map((row) => row.name)).toEqual(["Rowan Client"]);
   });
   it("never reads client names when asked not to (the printed page and the spreadsheet), and still returns the view", async () => {
     const res = healthy();

@@ -156,11 +156,19 @@ export async function loadOverview(
   const sets = await timed("analytics.appointments", async () => (strategy === "shared" ? await readSetsShared(supabase, studio.id, studio.timezone, period, now) : null) ?? (await readSetsSeparately(supabase, studio.id, studio.timezone, period, now)));
   const history = historyFrom(sets.history);
   const followThrough = followThroughFrom(sets.past, sets.future);
-  const [current, comparison, lifetimeHistory, sources] = await Promise.all([
+  const [current, comparison, lifetimeHistory, sources, names] = await Promise.all([
     windowFrom(supabase, studio.id, sets.current),
     windowFrom(supabase, studio.id, sets.comparison),
     opts.clients ? readLifetimeHistory(supabase, studio.id, history, sets.current) : Promise.resolve(undefined),
     opts.sources ? sourcesFor(supabase, studio.id, sets.current) : Promise.resolve(undefined),
+    opts.names === false
+      ? Promise.resolve<NameLookup>({ ok: false })
+      : timed("analytics.names", () => readClientNames(supabase, studio.id, candidateClientIds({
+          timezone: studio.timezone,
+          period,
+          filter: parsed.params.practitioner,
+          current: historyFrom(sets.current),
+        }))),
   ]);
   const input = {
     timezone: studio.timezone,
@@ -175,7 +183,6 @@ export async function loadOverview(
     practitioners: people.rows,
     classesRead: CLASSES_READ,
   };
-  const names: NameLookup = opts.names === false ? { ok: false } : await timed("analytics.names", () => readClientNames(supabase, studio.id, candidateClientIds(input)));
   const clients = opts.clients && lifetimeHistory ? { ...opts.clients, lifetimeHistory } : undefined;
   const view = await timed("analytics.build", async () => buildOverview({ ...input, names, clients, ...(sources ? { sources } : {}) }));
   const practitionerOptions = optionsFor(people.rows, parsed.params);

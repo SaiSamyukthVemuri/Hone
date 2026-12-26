@@ -365,7 +365,9 @@ function historyFigures(input: OverviewInput, currentData: WindowData): Pick<Ove
   return { returning, interval, noNextBooking: next, beyondUsual: beyond };
 }
 
-export function candidateClientIds(input: OverviewInput): string[] {
+export function candidateClientIds(
+  input: Pick<OverviewInput, "timezone" | "filter" | "period"> & { current: FigureRead<HistoryData> },
+): string[] {
   if (!input.current.ok) return [];
   return activeClientIds(visitsOf(factsOf(input.current.value.appointments, input.timezone), input.filter), input.period.current);
 }
