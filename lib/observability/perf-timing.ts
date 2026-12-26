@@ -79,6 +79,7 @@ export const PERF_SPAN_IDS = [
   "session-chart.aftercare",
   "session-chart.view",
   "session-chart.pinned",
+  "session-chart.care-provided",
   "session-chart.payment-state",
   "session-chart.linkable-visits",
   "session-chart.electrolysis-context",

@@ -63,7 +63,7 @@ describe("directory reads", () => {
       const from = after === undefined ? 0 : Number(after) + 1;
       return { data: Array.from({ length: Math.min(1000, total - from) }, (_, i) => ({ id: id(from + i) })), error: null };
     });
-    const rows = await readDirectoryClients(supabase, "s", false);
+    const rows = await readDirectoryClients(supabase, "s", "active");
     expect(rows).toHaveLength(total);
     expect(new Set(rows.map((r) => r.id)).size).toBe(total);
   });

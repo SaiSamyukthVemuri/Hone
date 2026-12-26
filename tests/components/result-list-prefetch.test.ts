@@ -64,7 +64,7 @@ describe("signed-in result lists leave record details for activation", () => {
   });
 
   it("skips rebooking profiles but keeps the Analytics tab eligible", async () => {
-    renderToStaticMarkup(await PracticeCapacityPage());
+    renderToStaticMarkup(await PracticeCapacityPage({}));
     expect(prefetchFor("/financials/analytics")).toEqual([undefined]);
     expect(prefetchFor("/clients/c1")).toEqual([false]);
   });
@@ -85,7 +85,7 @@ describe("signed-in result lists leave record details for activation", () => {
   });
 
   it("skips both links to the same monthly statement but keeps month navigation eligible", () => {
-    const totals = { visitCount: 1, paidCents: 0, awaitingCount: 0 };
+    const totals = { visitCount: 1, netCollectedCents: 0, awaitingCount: 0 };
     const rows = [{ ...totals, clientId: "c1", name: "Example", unconfirmedFeeCount: 0 }];
     const reconciliation = {
       clientsSpendCents: 0, studioCollectedCents: 0, offDocumentWithMoney: 0, offDocumentCollectedCents: 0, reconciled: true,

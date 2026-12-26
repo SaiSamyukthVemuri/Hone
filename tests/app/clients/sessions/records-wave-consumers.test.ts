@@ -48,8 +48,9 @@ const PAIRING: Array<[string, RegExp]> = [
   ["visitAftercare", /linkedAppointmentId \? timed\("session-chart\.aftercare".*loadVisitAftercareView/],
   ["chartingInitialView", /chartingViewForPage\(getRequestUserMetadata\)/],
   ["pinned", /getPinnedNotesForClient\(studio.id, id\)/],
-  ["chartPaymentState", /isOwner && linkedAppointmentId \? timed\("session-chart\.payment-state".*getAppointmentPaymentStates/],
+  ["chartPayment", /isOwner && linkedAppointmentId \? timed\("session-chart\.payment-state".*getAppointmentPaymentStates/],
   ["linkableVisits", /isOwner && !linkedAppointmentId && !isFinalized \? timed\("session-chart\.linkable-visits".*loadLinkableVisits/],
+  ["careProvided", /getCareProvided\(studio\.id, session\.id\)/],
 ];
 describe("Records wave: each consumer gets its own result", () => {
   it("destructured names and wave elements are the same length and pair up one to one, in order", () => {

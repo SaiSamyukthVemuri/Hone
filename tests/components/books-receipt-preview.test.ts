@@ -6,7 +6,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { uploadReceiptAction } from "@/app/(app)/financials/books/actions";
 import { BooksClient } from "@/app/(app)/financials/books/books-client";
 import { syntheticStudio } from "@/preview/financials/synthetic";
+import { syntheticReads } from "@/preview/financials/synthetic-overview";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/(app)/financials/books/overview-actions", () => ({}));
 vi.mock("@/app/(app)/financials/books/actions", () => ({ uploadReceiptAction: vi.fn() }));
 
 const saved = { ok: true, receiptId: "saved", sha256: "hash", read: { status: "off" } } as const;
@@ -30,8 +33,9 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const { data } = syntheticStudio({ multi: false, taxKnown: false });
-  act(() => root.render(createElement(StrictMode, null, createElement(BooksClient, { data, studioId: "demo" }))));
+  const { data, visits } = syntheticStudio({ multi: false, taxKnown: false });
+  const { reads } = syntheticReads(data, visits, false);
+  act(() => root.render(createElement(StrictMode, null, createElement(BooksClient, { data, reads, studioId: "demo" }))));
 });
 
 afterEach(() => {

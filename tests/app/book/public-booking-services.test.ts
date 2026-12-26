@@ -49,6 +49,8 @@ it.each([false, true])("sends only menu fields and displays consultations in ord
     }]);
     if (pathname === "/rest/v1/studio_availability_default") return Response.json([{ is_open: true, open_time: "09:00", close_time: "17:00" }]);
     if (pathname === "/rest/v1/consent_form_templates") return Response.json([]);
+    if (pathname === "/rest/v1/studio_sms_identities") return Response.json([]);
+    if (pathname.startsWith("/rest/v1/rpc/")) return Response.json(null);
     if (pathname !== "/rest/v1/services") throw new Error(`Unexpected request for ${pathname}`);
     queries.push(searchParams);
     const columns = (searchParams.get("select") ?? "*").split(",");
