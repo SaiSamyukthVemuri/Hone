@@ -75,6 +75,12 @@ export function buildImportGraph(root) {
   return { root, files: new Set(files), importedBy, outsideImporters };
 }
 
+const graphs = new Map();
+export const graphFor = (root) => {
+  if (!graphs.has(root)) graphs.set(root, buildImportGraph(root));
+  return graphs.get(root);
+};
+
 export function reachingEntries(graph, file) {
   const seen = new Set([file]);
   const stack = [file];
@@ -165,7 +171,7 @@ export function forwardClosure(root, seeds) {
 }
 
 export function reverseClosure(root, seeds) {
-  const g = buildImportGraph(root);
+  const g = graphFor(root);
   const seen = new Set(seeds);
   const stack = [...seeds];
   while (stack.length) {

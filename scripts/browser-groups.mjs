@@ -261,7 +261,7 @@ export const BROWSER_GROUPS = {
 };
 
 import { fileURLToPath } from "node:url";
-import { buildImportGraph, reachingEntries } from "./import-graph.mjs";
+import { graphFor, reachingEntries } from "./import-graph.mjs";
 
 export const EXTENDED = "__extended__";
 
@@ -362,11 +362,6 @@ export function browserShardTotal({ extended, specCount }) {
 
 export const VERIFIED_ROUTES = [/^app\/\(app\)\/financials\/analytics\//, /^app\/\(desk\)\//];
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
-const graphs = new Map();
-const graphFor = (root) => {
-  if (!graphs.has(root)) graphs.set(root, buildImportGraph(root));
-  return graphs.get(root);
-};
 const pathGroupsOf = (f) => {
   const g = new Set();
   if (SHARED_PATTERNS.some((re) => re.test(f))) return g;
