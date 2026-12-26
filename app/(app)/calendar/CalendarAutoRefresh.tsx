@@ -157,8 +157,8 @@ export function CalendarAutoRefresh({ probe }: { probe?: ChangeProbeProps }) {
       } catch {
         result = { kind: "transient" };
       }
-      window.clearTimeout(timeout);
       if (controller !== c) return;
+      window.clearTimeout(timeout);
       controller = null;
       run({ type: "probed", nowMs: Date.now(), env: readEnv(), result, jitter: Math.random() });
     }
