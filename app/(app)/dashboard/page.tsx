@@ -104,7 +104,7 @@ import {
   type TodayIntake,
   type TodayWorkflowInput,
 } from "@/lib/dashboard/today-workflow";
-import { memorySourceLabels } from "@/lib/dashboard/memory-source-labels";
+import { createMemorySourceLabels } from "@/lib/dashboard/memory-source-labels";
 import {
   selectCurrentIntakeByClient,
   type TodayIntakeRow,
@@ -509,12 +509,13 @@ export default async function DashboardPage({
     );
   }
 
-  const nowIsoForLabels = renderNow.toISOString();
+  const sourceLabels = createMemorySourceLabels(renderNow.toISOString(), studio.timezone);
   const todayWorkflowInputs: TodayWorkflowInput[] = (
     viewingToday ? visibleAppointments : []
   ).map(
     (appt) => {
       const preview = beforeTodayPreviews.get(appt.id) ?? null;
+      const labels = sourceLabels(preview?.sources);
       const linked = sessionByAppointment.get(appt.id) ?? null;
       const charting: TodayCharting = todayChartingState(linked, appt.status);
       const intakeStatus = intakeByClient.get(appt.client_id) ?? null;
@@ -532,10 +533,8 @@ export default async function DashboardPage({
         cautionNote: preview?.cautionNote ?? null,
         cautionNotes: preview?.cautionNotes ?? [],
         setupLine: preview?.setupLine ?? null,
-        ...(() => {
-          const l = memorySourceLabels(preview?.sources, nowIsoForLabels, studio.timezone);
-          return { notesSourceLabel: l.notes, setupSourceLabel: l.setup };
-        })(),
+        notesSourceLabel: labels.notes,
+        setupSourceLabel: labels.setup,
         reminders: preview?.reminders ?? [],
         intake,
         charting,

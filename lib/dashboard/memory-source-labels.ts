@@ -14,31 +14,55 @@ export const NO_MEMORY_SOURCES: MemorySources = { latestAt: null, notes: null, s
 
 export type MemorySourceLabels = { notes: string | null; setup: string | null };
 
-export function studioDayLabel(iso: string, nowIso: string, timeZone: string): string | null {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return null;
-  const fmt = (tz: string, opts: Intl.DateTimeFormatOptions, d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, ...opts }).format(d);
-  const run = (tz: string) => {
-    const year = fmt(tz, { year: "numeric" }, at);
-    const nowYear = fmt(tz, { year: "numeric" }, new Date(nowIso));
-    return fmt(tz, year === nowYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" }, at);
-  };
+function studioFormatter(locale: string, timeZone: string, options: Intl.DateTimeFormatOptions) {
   try {
-    return run(timeZone);
+    return new Intl.DateTimeFormat(locale, { timeZone, ...options });
   } catch {
-    return run("UTC");
+    return new Intl.DateTimeFormat(locale, { timeZone: "UTC", ...options });
   }
 }
 
+function createDayLabel(nowIso: string, timeZone: string) {
+  let year: Intl.DateTimeFormat | undefined;
+  let currentYear: string | undefined;
+  let day: Intl.DateTimeFormat | undefined;
+  let dayWithYear: Intl.DateTimeFormat | undefined;
+  return (iso: string) => {
+    const at = new Date(iso);
+    if (Number.isNaN(at.getTime())) return null;
+    year ??= studioFormatter("en-GB", timeZone, { year: "numeric" });
+    currentYear ??= year.format(new Date(nowIso));
+    if (year.format(at) === currentYear) {
+      day ??= studioFormatter("en-GB", timeZone, { day: "numeric", month: "short" });
+      return day.format(at);
+    }
+    dayWithYear ??= studioFormatter("en-GB", timeZone, { day: "numeric", month: "short", year: "numeric" });
+    return dayWithYear.format(at);
+  };
+}
+
+function createDayKey(timeZone: string) {
+  let key: Intl.DateTimeFormat | undefined;
+  return (iso: string) => {
+    const at = new Date(iso);
+    if (Number.isNaN(at.getTime())) return null;
+    key ??= studioFormatter("en-CA", timeZone, { year: "numeric", month: "2-digit", day: "2-digit" });
+    return key.format(at);
+  };
+}
+
+export function studioDayLabel(iso: string, nowIso: string, timeZone: string): string | null {
+  return createDayLabel(nowIso, timeZone)(iso);
+}
+
 export function studioDayKey(iso: string, timeZone: string): string | null {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return null;
-  const run = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
-  try {
-    return run(timeZone);
-  } catch {
-    return run("UTC");
-  }
+  return createDayKey(timeZone)(iso);
+}
+
+export function createMemorySourceLabels(nowIso: string, timeZone: string) {
+  const dayLabel = createDayLabel(nowIso, timeZone);
+  const dayKey = createDayKey(timeZone);
+  return (sources: MemorySources | null | undefined) => formatMemorySources(sources, dayLabel, dayKey);
 }
 
 export function memorySourceLabels(
@@ -46,16 +70,24 @@ export function memorySourceLabels(
   nowIso: string,
   timeZone: string,
 ): MemorySourceLabels {
+  return createMemorySourceLabels(nowIso, timeZone)(sources);
+}
+
+function formatMemorySources(
+  sources: MemorySources | null | undefined,
+  dayLabel: (iso: string) => string | null,
+  dayKey: (iso: string) => string | null,
+): MemorySourceLabels {
   if (!sources) return { notes: null, setup: null };
-  const latest = sources.latestAt ? studioDayLabel(sources.latestAt, nowIso, timeZone) : null;
+  const latest = sources.latestAt ? dayLabel(sources.latestAt) : null;
   const label = (what: string, point: MemorySourcePoint | null, missing: string): string | null => {
     if (!point) return null;
-    const day = studioDayLabel(point.at, nowIso, timeZone);
+    const day = dayLabel(point.at);
     if (!day) return null;
     if (point.isLatest) return `${what} from ${day}`;
     if (!latest) return `${what} from ${day} (an earlier visit)`;
-    const latestKey = sources.latestAt ? studioDayKey(sources.latestAt, timeZone) : null;
-    if (latestKey !== null && latestKey === studioDayKey(point.at, timeZone)) return `${what} from ${day}`;
+    const latestKey = sources.latestAt ? dayKey(sources.latestAt) : null;
+    if (latestKey !== null && latestKey === dayKey(point.at)) return `${what} from ${day}`;
     return `${what} from ${day} (the latest visit on ${latest} ${missing})`;
   };
   return {

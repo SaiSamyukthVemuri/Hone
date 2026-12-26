@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { memorySourceLabels, studioDayKey, studioDayLabel, type MemorySources } from "@/lib/dashboard/memory-source-labels";
+import { createMemorySourceLabels, memorySourceLabels, studioDayKey, studioDayLabel, type MemorySources } from "@/lib/dashboard/memory-source-labels";
 import { compactSummary } from "@/lib/dashboard/today-treatment-summary";
 import { toDashboardPrepSummary, toDisclosureSummary } from "@/lib/dashboard/dashboard-prep-summary";
 import { buildTodayWorkflow, type TodayWorkflowInput } from "@/lib/dashboard/today-workflow";
@@ -48,6 +48,63 @@ describe("memorySourceLabels", () => {
     expect(studioDayLabel("not a date", NOW, TZ)).toBeNull();
     expect(studioDayLabel("2026-10-03T15:00:00Z", NOW, "Not/AZone")).toBe("3 Oct");
     expect(memorySourceLabels(src({ notes: { at: "nope", isLatest: false } }), NOW, TZ).notes).toBeNull();
+  });
+});
+describe("Dashboard source labels across visits", () => {
+  it("builds formatters only for the dates needed and reuses them across rows", () => {
+    const original = Intl.DateTimeFormat;
+    let built = 0;
+    Intl.DateTimeFormat = new Proxy(original, {
+      construct(target, args) {
+        built++;
+        return Reflect.construct(target, args);
+      },
+    });
+    try {
+      const labels = createMemorySourceLabels(NOW, TZ);
+      expect(labels(undefined)).toEqual({ notes: null, setup: null });
+      expect(built).toBe(0);
+      for (const day of ["11", "12", "13"]) {
+        const notes = { at: `2025-10-${day}T15:00:00Z`, isLatest: false };
+        expect(labels(src({ notes })).notes).toBe(`Notes from ${day} Oct 2025 (the latest visit on 10 Nov has no notes)`);
+      }
+      expect(built).toBeGreaterThan(0);
+      expect(built).toBeLessThanOrEqual(4);
+    } finally {
+      Intl.DateTimeFormat = original;
+    }
+  });
+  it("uses each render's studio day and current year, even when renders interleave", () => {
+    const now = "2027-01-01T04:59:59Z";
+    const newYork = createMemorySourceLabels(now, TZ);
+    const utc = createMemorySourceLabels(now, "UTC");
+    const nextYear = createMemorySourceLabels("2027-01-01T05:00:00Z", TZ);
+    const sources = src({
+      latestAt: "2027-01-01T00:01:00Z",
+      notes: { at: "2026-12-31T23:59:00Z", isLatest: false },
+      setup: { at: "2027-01-01T00:01:00Z", isLatest: true },
+    });
+
+    expect(newYork(sources)).toEqual({ notes: "Notes from 31 Dec", setup: "Setup from 31 Dec" });
+    expect(utc(sources)).toEqual({
+      notes: "Notes from 31 Dec 2026 (the latest visit on 1 Jan has no notes)",
+      setup: "Setup from 1 Jan",
+    });
+    expect(nextYear(sources)).toEqual({ notes: "Notes from 31 Dec 2026", setup: "Setup from 31 Dec 2026" });
+    expect(newYork(src({ setup: { at: "2026-01-02T03:00:00Z", isLatest: true } }))).toEqual({
+      notes: null,
+      setup: "Setup from 1 Jan",
+    });
+  });
+  it("falls back to UTC for the labels and day comparison without retaining a previous source", () => {
+    const labels = createMemorySourceLabels("2027-01-01T00:10:00Z", "Not/AZone");
+    const notes = { at: "2026-12-31T23:58:00Z", isLatest: false };
+    expect(labels(src({ latestAt: "2026-12-31T23:59:00Z", notes })).notes).toBe("Notes from 31 Dec 2026");
+    expect(labels(src({ latestAt: "2027-01-01T00:00:00Z", notes })).notes).toBe(
+      "Notes from 31 Dec 2026 (the latest visit on 1 Jan has no notes)",
+    );
+    expect(labels(src({ latestAt: "invalid", notes }))).toEqual({ notes: "Notes from 31 Dec 2026 (an earlier visit)", setup: null });
+    expect(labels(undefined)).toEqual({ notes: null, setup: null });
   });
 });
 describe("the labels reach the row through the workflow, and only with something to label", () => {
@@ -108,7 +165,9 @@ describe("Codex P2: the off-Today plan label names what is actually missing", ()
 describe("the dashboard dates the caution and scopes its one-visit plan separately", () => {
   it("uses the studio-local source label only on a verified clinical caution", () => {
     const page = DASHBOARD_WITH_ROWS;
-    expect(page).toMatch(/memorySourceLabels\(preview\?\.sources, nowIsoForLabels, studio\.timezone\)/);
+    expect(page).toContain("const sourceLabels = createMemorySourceLabels(renderNow.toISOString(), studio.timezone);");
+    expect(page).toContain("const labels = sourceLabels(preview?.sources);");
+    expect(page).toContain("notesSourceLabel: labels.notes");
     expect(page).toContain("=> (workflow && !workflow.unavailable && workflow.hasHistory ? workflow : null);");
     expect(page).toContain("const history = readableHistory(row);");
     expect(page).toContain("cautionSource={history?.notesSourceLabel ?? null}");
@@ -143,7 +202,8 @@ describe("HON-10: the same-day check compares a studio date key", () => {
     expect(studioDayKey("2026-10-04T02:30:00Z", "Not/AZone")).toBe("2026-10-04");
     expect(studioDayLabel("2026-10-04T02:30:00Z", NOW, "Not/AZone")).toBe("4 Oct");
   });
-  const labelFor = (latestAt: string, at: string) => memorySourceLabels({ latestAt, notes: { at, isLatest: false }, setup: null }, NOW, TZ).notes;
+  const labels = createMemorySourceLabels(NOW, TZ);
+  const labelFor = (latestAt: string, at: string) => labels({ latestAt, notes: { at, isLatest: false }, setup: null }).notes;
   it("FALL-BACK day (New York, 1 Nov 2026, 25 hours): 00:30 and 23:59 are one studio day although they are 24h29m apart; 00:00 the next morning is another", () => {
     expect(labelFor("2026-11-02T04:59:00Z", "2026-11-01T04:30:00Z")).toBe("Notes from 1 Nov");
     expect(labelFor("2026-11-02T05:00:00Z", "2026-11-01T04:30:00Z")).toBe("Notes from 1 Nov (the latest visit on 2 Nov has no notes)");
