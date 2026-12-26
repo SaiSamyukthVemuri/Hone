@@ -13,7 +13,7 @@ import type { ProbeLotOption } from "@/lib/record-keeping/probe-lot-inventory";
 import type { ElectrolysisEntry } from "@/lib/types/database";
 import { resolveBlockAreas } from "@/lib/sessions/block-areas";
 import { blockAreaTitle } from "@/lib/sessions/area-title";
-import { recordedForReuse, reuseSources, type RecordedForReuse, type ReuseSource } from "@/lib/sessions/reuse-settings";
+import { recordedForReuse, reuseSources, type RecordedForReuse, type ReuseProfile, type ReuseSource } from "@/lib/sessions/reuse-settings";
 import { useOpenForKeptDraft } from "@/lib/sessions/use-block-draft";
 import type {
   SessionBlockWithEntries,
@@ -60,6 +60,7 @@ type Props = {
   sessionId: string;
   clientId: string;
   blocks: SessionBlockWithEntries[];
+  extraReuseProfiles?: readonly ReuseProfile[];
   nativeReadings?: Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
   nativeUnitNames?: Record<string, string>;
   orphanEntries: ElectrolysisEntry[];
@@ -85,6 +86,7 @@ export function SessionBlocksView({
   sessionId,
   clientId,
   blocks,
+  extraReuseProfiles,
   nativeReadings = {},
   nativeUnitNames = {},
   orphanEntries,
@@ -204,7 +206,10 @@ export function SessionBlocksView({
   const pendingConversions = pendingMultiplexConversions(blocks, convertClaims, convertClaimsOk);
   const stillPending = new Set(pendingConversions.values());
   const switchedTarget = (id: string) => convertClaimsOk && convertClaims.some((c) => c.newId === id) && !stillPending.has(id);
-  const sources = useMemo(() => reuseSources(recordedForReuse(blocks), nativeReadings, nativeUnitNames), [blocks, nativeReadings, nativeUnitNames]);
+  const sources = useMemo(
+    () => reuseSources(recordedForReuse(blocks), nativeReadings, nativeUnitNames, extraReuseProfiles),
+    [blocks, nativeReadings, nativeUnitNames, extraReuseProfiles],
+  );
   const last = useMemo((): LastVisitOffer => {
     const scope = { clientId, sessionId, draftScope };
     let lastRead: ReuseSource[] | null = null;
@@ -222,12 +227,12 @@ export function SessionBlocksView({
       load: machineBlocks.length === 0 ? null : async () => {
         if (lastRead) return lastRead;
         const { read, names } = await lastVisitReadings(clientId, lastSessionId, machineBlocks.map(({ block }) => block.id));
-        const loaded = reuseSources(recorded, read, names);
+        const loaded = reuseSources(recorded, read, names, extraReuseProfiles);
         if (loaded.every((s) => !s.unavailable)) lastRead = loaded;
         return loaded;
       },
     };
-  }, [lastVisit, clientId, sessionId, draftScope]);
+  }, [lastVisit, clientId, sessionId, draftScope, extraReuseProfiles]);
   const offer: ReuseOffer = { visit: sources, last: { ...last, bringAll: !canCopyLastVisit || blocks.length > 0 ? null : canCopyLastVisit === "unavailable" ? "unavailable" : () => setBringing(true) } };
 
   useEffect(() => {

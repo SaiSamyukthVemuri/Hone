@@ -110,7 +110,13 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
             <li key={source.key}>
               <button type="button" onClick={() => take(source)} disabled={source.unavailable} data-testid="reuse-choice" className="flex min-h-11 w-full flex-col gap-0.5 rounded-lg border border-line-strong bg-surface px-3 py-2 text-left text-sm hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-60">
                 <SourceDetails source={source} />
-                {source.unavailable && <span className="text-xs">Its settings could not be loaded. Reload to try again.</span>}
+                {source.unavailable && (
+                  <span className="text-xs">
+                    {source.machineMismatch
+                      ? "The readings do not match this machine or mode."
+                      : "Its settings could not be loaded. Reload to try again."}
+                  </span>
+                )}
               </button>
             </li>
           ))}

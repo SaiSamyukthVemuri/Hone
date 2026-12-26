@@ -23,7 +23,7 @@ import type { MachineSetupContext } from "@/app/(app)/clients/[id]/sessions/[ses
 import * as blockActions from "@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions";
 import * as entryActions from "@/app/(app)/clients/[id]/sessions/[sessionId]/actions";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
-import { SYNTHETIC_SINGLE_PROBE } from "@/lib/machines/synthetic-profile";
+import { extraReuseProfiles, SYNTHETIC_SINGLE_PROBE } from "@/lib/machines/synthetic-profile";
 import { LEGACY_MACHINE_PROFILE_ID } from "@/lib/machines/legacy-machine";
 import { currentProfile } from "@/lib/machines/profile-contract";
 import { NO_PERSISTENCE } from "@/lib/machines/selection-store";
@@ -339,7 +339,9 @@ describe("Copy last visit", () => {
     await open();
     expect(choices().map((c) => c.disabled)).toEqual([true]);
     await answer("Cancel");
-    await show([block], { ...data, extraReuseProfiles: [profile] });
+    const local = { NODE_ENV: "test", HONE_SYNTHETIC_MACHINE_PROFILE: "1", NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:64821" } as const;
+    expect(extraReuseProfiles("studio", { ...local, VERCEL: "1" })).toBeUndefined();
+    await show([block], { ...data, extraReuseProfiles: extraReuseProfiles("studio", local) });
     await open();
     if (action === "reuse") {
       expect(choices().map((c) => c.disabled)).toEqual([false]);
