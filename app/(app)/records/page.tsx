@@ -1095,7 +1095,7 @@ function LotTraceabilityPanel({
                   <li key={u.blockId} className="grid grid-cols-2 items-start gap-3 p-4 lg:grid-cols-[1fr_.85fr_1.5fr_1fr_.7fr] lg:items-center">
                     <span>
                       {u.clientId ? (
-                        <Link href={`/clients/${u.clientId}`} className="font-semibold hover:underline">{u.clientName === null ? "Client" : clientDisplayName({ name: u.clientName, preferred_name: u.clientPreferredName })}</Link>
+                        <Link prefetch={false} href={`/clients/${u.clientId}`} className="font-semibold hover:underline">{u.clientName === null ? "Client" : clientDisplayName({ name: u.clientName, preferred_name: u.clientPreferredName })}</Link>
                       ) : (
                         <strong>{u.clientName === null ? "Client not recorded" : clientDisplayName({ name: u.clientName, preferred_name: u.clientPreferredName })}</strong>
                       )}
@@ -1109,7 +1109,7 @@ function LotTraceabilityPanel({
                     </span>
                     <span className="text-xs">{u.aftercareExplainedAt ? "Aftercare marked" : "Aftercare not marked"}</span>
                     {u.clientId && (
-                      <Link href={`/clients/${u.clientId}/sessions/${u.sessionId}`} className="inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4">Open session</Link>
+                      <Link prefetch={false} href={`/clients/${u.clientId}/sessions/${u.sessionId}`} className="inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4">Open session</Link>
                     )}
                   </li>
                 ))}
