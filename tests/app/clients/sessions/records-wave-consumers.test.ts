@@ -38,7 +38,7 @@ const PAIRING: Array<[string, RegExp]> = [
   ["settlementLoad", /getAppointmentSettlements/],
   ["apptResult", /"session-chart\.appointment",readLinkedAppointment|"session-chart\.appointment", readLinkedAppointment/],
   ["electrolysisContext", /"session-chart\.electrolysis-context", readElectrolysisContext/],
-  ["[activePlansForClient,attachedPlan]", /getActiveTreatmentPlansForClient.*getTreatmentPlanWithCount/],
+  ["[activePlansForClient,attachedPlan]", /"session-chart\.plans", \(\) => Promise\.all\(\[ getActiveTreatmentPlansForClient\(studio\.id, id\), attachedPlanPromise,/],
   ["previousVisit", /"session-chart\.previous-note", readPreviousVisit/],
   ["lastTreatmentResult", /loadLastChartedTreatment/],
   ["copyDescriptorResult", /"session-chart\.copy-descriptor", readCopyDescriptor/],
@@ -50,6 +50,7 @@ describe("Records wave: each consumer gets its own result", () => {
     const { names, elements } = wave();
     expect(names).toBe(PAIRING.map(([n]) => n).join(","));
     expect(elements.length).toBe(PAIRING.length);
+    expect(SRC).toMatch(/const attachedPlanPromise = session\.treatment_plan_id\s*\? getTreatmentPlanWithCount\(studio\.id, session\.treatment_plan_id\)\s*: null;/);
     PAIRING.forEach(([name, re], i) => expect(elements[i], `${name} must come from its own read`).toMatch(re));
   });
   it("each result is consumed where it belongs", () => {
