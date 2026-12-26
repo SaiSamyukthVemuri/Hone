@@ -114,7 +114,6 @@ function settingsOf(block: ReuseBlock, entry: ReuseEntry | null, kind: ReuseSour
 function readingsForReuse(block: ReuseBlock, read: NativeReadings[string], extraProfiles?: readonly ReuseProfile[]) {
   const profileId = block.machine_profile_id;
   if (!profileId) return null;
-  // A current-visit device can have no readings yet. The editor still checks the device and requires a valid mode.
   if (!read.readings.length) return { readings: [] };
   const profile = extraProfiles?.find((p) => p.profileId === profileId) ?? profileById(profileId);
   const modeKey = block.machine_mode_key;
