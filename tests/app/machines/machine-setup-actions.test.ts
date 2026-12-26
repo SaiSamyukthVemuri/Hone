@@ -46,11 +46,12 @@ const DB = vi.hoisted(() => ({
   filterRetired: false,
 }));
 
-/** Whether the studio has legacy xCell history (the offer's precondition); the default keeps every existing case as it was (no offer). */
 const HISTORY = vi.hoisted(() => ({ value: false }));
+const readHistory = vi.hoisted(() => vi.fn(async () => HISTORY.value));
+beforeEach(() => { readHistory.mockReset(); });
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => SESSION.current,
-  studioHasLegacyMachineHistory: async () => HISTORY.value,
+  studioHasLegacyMachineHistory: readHistory,
 }));
 
 /**
@@ -2436,6 +2437,46 @@ describe("loadMachineSetupContext and the platform rollout", () => {
   const purRow = (over: Record<string, unknown> = {}) => ({
     id: PUR_UNIT_ID, studio_id: "studio-fett", machine_profile_id: "dectro-apilus:xcell-pur",
     machine_profile_version: 1, display_name: "Dectro xCell", installed_options: [], retired_at: null, ...over,
+  });
+
+  it.each([NEW_SETUP, EXISTING])("offers enabled Pur without reading legacy history for %o", async (input) => {
+    signIn("studio-fett", "pract-owner-a");
+    SWITCH.value = { available: true, enabled: true };
+    const ctx = await actions.loadMachineSetupContext(input);
+    expect(ctx.legacyMachine?.profileId).toBe("dectro-apilus:xcell");
+    expect(readHistory).not.toHaveBeenCalled();
+  });
+
+  it("withholds disabled Pur on a new area without reading legacy history", async () => {
+    signIn("studio-fett", "pract-owner-a");
+    SWITCH.value = { available: true, enabled: false };
+    HISTORY.value = true;
+    const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+    expect(ctx.legacyMachine).toBeNull();
+    expect(readHistory).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { switches: { available: true, enabled: false }, input: EXISTING, manual: false },
+    { switches: { available: false }, input: NEW_SETUP, manual: false },
+    { switches: { failed: true }, input: NEW_SETUP, manual: true },
+  ] as const)("uses legacy history with $switches for $input", async ({ switches, input, manual }) => {
+    signIn("studio-fett", "pract-owner-a");
+    SWITCH.value = switches;
+    HISTORY.value = true;
+    const ctx = await actions.loadMachineSetupContext(input);
+    expect(ctx.legacyMachine?.profileId).toBe("dectro-apilus:xcell");
+    expect(ctx.manualMachineOnly).toBe(manual);
+    expect(readHistory).toHaveBeenCalledExactlyOnceWith("studio-fett", "dectro-apilus:xcell");
+  });
+
+  it("still loads an existing area without an offer if disabled Pur needs history and the read throws", async () => {
+    signIn("studio-fett", "pract-owner-a");
+    SWITCH.value = { available: true, enabled: false };
+    readHistory.mockRejectedValueOnce(new Error("history unavailable"));
+    const ctx = await actions.loadMachineSetupContext(EXISTING);
+    expect(ctx.legacyMachine).toBeNull();
+    expect(readHistory).toHaveBeenCalledOnce();
   });
 
   it("THE SWITCH OFF applies to a NEW area (history alone no longer offers the xCell choice; MultiPlex stays offered with the placeholder) and an EXISTING area keeps its offer", async () => {

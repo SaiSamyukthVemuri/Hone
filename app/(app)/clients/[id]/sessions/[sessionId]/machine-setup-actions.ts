@@ -204,15 +204,6 @@ export async function loadMachineSetupContext(input: {
     catalogue,
   });
 
-  let legacyMachine: LegacyMachineOffer | null = null;
-  try {
-    if (await studioHasLegacyMachineHistory(scope.studioId, LEGACY_MACHINE_PROFILE_ID)) {
-      legacyMachine = legacyMachineOffer(catalogue);
-    }
-  } catch {
-    legacyMachine = null;
-  }
-
   let visitLastMachine: Awaited<ReturnType<typeof readClientLastMachine>> = null;
   try {
     visitLastMachine = await readClientLastMachine(input.clientId, input.sessionId);
@@ -233,9 +224,20 @@ export async function loadMachineSetupContext(input: {
     switchesUnreadable = true;
   }
   const xcellSwitch: XcellModelSwitch = switches ? { available: true, enabled: switches.enabled.includes(XCELL_PUR_PROFILE_ID) } : { available: false };
-  if (xcellSwitch.available && xcellSwitch.enabled && !legacyMachine) legacyMachine = legacyMachineOffer(catalogue);
   const xcellOffForNewArea = xcellSwitch.available && !xcellSwitch.enabled && !input.blockId;
-  if (xcellOffForNewArea) legacyMachine = null;
+  let legacyMachine: LegacyMachineOffer | null = null;
+  if (xcellSwitch.available && xcellSwitch.enabled) {
+    legacyMachine = legacyMachineOffer(catalogue);
+  } else if (!xcellOffForNewArea) {
+    try {
+      if (await studioHasLegacyMachineHistory(scope.studioId, LEGACY_MACHINE_PROFILE_ID)) {
+        legacyMachine = legacyMachineOffer(catalogue);
+      }
+    } catch {
+      legacyMachine = null;
+    }
+  }
+
   let rolloutUnavailable = false;
   let rolloutOff = false;
   let registeredUnitAllowed = false;
