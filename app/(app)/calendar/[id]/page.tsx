@@ -340,7 +340,9 @@ export default async function AppointmentDetailPage({
   const emailFailing = await emailFailingRead;
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);
 
-  const visitAftercare = await loadVisitAftercareView(supabase, id, studio);
+  const visitAftercare = data.client?.email?.trim()
+    ? await loadVisitAftercareView(supabase, id, studio)
+    : null;
   return (
     <div className="flex flex-col gap-6">
       <Link
@@ -516,7 +518,7 @@ export default async function AppointmentDetailPage({
             null
           }
           studioTimezone={studio.timezone}
-          aftercareText={visitAftercare.aftercareText}
+          aftercareText={visitAftercare?.aftercareText ?? null}
           visit={visitAftercare}
           warningSignsText={studio.postcare_warning_signs_text}
           productRecommendationsText={
