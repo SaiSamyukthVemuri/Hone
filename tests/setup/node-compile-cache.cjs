@@ -1,12 +1,10 @@
 "use strict";
 /* eslint-disable @typescript-eslint/no-require-imports -- a CommonJS preload, loaded by `node --require` */
-// Preloaded into every unit-lane worker by vitest.config.ts (`test.execArgv`).
+// The unit and DB lanes preload this file in each Vitest fork via `test.execArgv`.
 //
-// With `pool: "forks"` and isolation on, each of the ~1,700 test files gets a
-// new Node process that compiles the same dependencies again (vitest's runtime,
-// react-dom, next, @sentry/nextjs, stripe, jsdom ...). This turns on Node's
-// compile cache (https://nodejs.org/api/module.html#module-compile-cache) so a
-// worker reuses the V8 bytecode an earlier worker made for the same file.
+// Each isolated test file runs in a new Node process. Node's compile cache
+// lets later workers reuse V8 bytecode for dependencies such as Vitest itself.
+// https://nodejs.org/api/module.html#module-compile-cache
 //
 // It changes no test, pool, isolation or module behaviour: Node checks each
 // entry against the file's current source and recompiles on a mismatch, so a
