@@ -45,7 +45,7 @@ const context: MachineSetupContext = {
   defaultMachine: null, manualMachineOnly: false,
 };
 const legacyBlock = saved as unknown as SessionBlockWithEntries;
-const nativeBlock: SessionBlockWithEntries = { ...legacyBlock, studio_machine_id: sourceDevice.deviceId, machine_mode_key: "thermolysis", mode: null, energy_level: null };
+const nativeBlock: SessionBlockWithEntries = { ...legacyBlock, studio_machine_id: sourceDevice.deviceId, machine_profile_id: sourceDevice.profileId, machine_mode_key: "thermolysis", mode: null, energy_level: null };
 const readings: RecordedReading[] = [
   { key: "hf_pulse_time", value: 0.3, unit: "s", decimals: 1 },
   { key: "hf_intensity", value: 42, unit: "%", decimals: 0 },
@@ -91,7 +91,7 @@ afterEach(async () => {
   host.remove();
 });
 
-async function reuseFrom(block: SessionBlockWithEntries, sourceReadings: RecordedReading[] = []) {
+async function openReuse(block: SessionBlockWithEntries, sourceReadings: RecordedReading[]) {
   await act(async () => root.render(h(ChartingViewContext.Provider, { value: { view: "new", setView: vi.fn(), notice: null } },
     h(ChartRailProvider, null,
       h(SessionBlocksView, {
@@ -102,6 +102,10 @@ async function reuseFrom(block: SessionBlockWithEntries, sourceReadings: Recorde
     ),
   )));
   await press("Reuse settings");
+}
+
+async function reuseFrom(block: SessionBlockWithEntries, sourceReadings: RecordedReading[] = []) {
+  await openReuse(block, sourceReadings);
   await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="reuse-choice"]')!.click());
   expect(host.textContent).toContain("Settings copied from");
 }
@@ -127,6 +131,15 @@ describe("Focus reuse retains the source setup", () => {
       areas: [expect.objectContaining({ area: "Upper lip" })], minutesPerformed: null, toleranceRating: null, reactionNotes: null,
       mode: "blend", energyLevel: 8, machineIdentity: { machineId: null, modeKey: null, profileId: LEGACY_MACHINE_PROFILE_ID },
     }));
+  });
+
+  it("does not copy readings if the block is missing its machine profile", async () => {
+    await openReuse({ ...nativeBlock, machine_profile_id: null }, readings);
+    const choice = document.querySelector<HTMLButtonElement>('[data-testid="reuse-choice"]')!;
+    expect(choice.disabled).toBe(true);
+    expect(choice.textContent).toContain("The readings do not match this machine or mode.");
+    expect(choice.textContent).not.toContain("Reload");
+    expect(actions.createArea).not.toHaveBeenCalled();
   });
 
   it("sends editable current native settings as fresh captures on the exact device and mode", async () => {
