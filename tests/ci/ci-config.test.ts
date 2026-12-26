@@ -1436,11 +1436,15 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(e2e).toHaveLength(2);
     expect(e2e[0].run).toBe("npx playwright test e2e/availability-hours-editor.spec.ts e2e/webkit-time-input-key-probe.spec.ts e2e/finish-appointment-mobile.spec.ts e2e/fett-photos-touch-floor.spec.ts --project=webkit-hon-62 --project=webkit-cln-006");
     expect(e2e[1].run).toBe("npx playwright test --config playwright.payment.config.ts e2e-payment/quick-checkout-payment.spec.ts --project=webkit-cln-006-payment --output=test-results-payment");
-    // The payment step reports whatever the first step did, and arms only the
-    // WebKit marker: the fake-Stripe markers come from the payment config alone.
+    expect(e2e[0].id).toBe("webkit_ordinary");
+    expect(e2e[1].id).toBe("webkit_payment");
+    expect(job.steps.indexOf(e2e[1])).toBe(job.steps.indexOf(e2e[0]) + 1);
     expect(e2e[1].if).toBe("${{ !cancelled() }}");
-    for (const st of e2e) expect(st.env?.HONE_E2E_WEBKIT).toBe("1");
-    expect(JSON.stringify(e2e[1].env)).not.toMatch(/STRIPE|RUN_ID/);
+    expect(e2e[0].env).toEqual({ HONE_E2E_WEBKIT: "1", HONE_E2E_FAKE_RESEND: "1" });
+    expect(e2e[1].env).toEqual({
+      ...e2e[0].env,
+      HONE_E2E_REUSE_BUILD: "${{ steps.webkit_ordinary.outcome == 'success' && '1' || '0' }}",
+    });
     // Nothing else in any workflow arms the WebKit projects.
     const code = CI.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
     expect((code.match(/HONE_E2E_WEBKIT/g) ?? []).length).toBe(2);
@@ -1460,6 +1464,50 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect((PAY.match(/projects:/g) ?? []).length).toBe(1);
     expect(PAY).toContain('name: "webkit-cln-006-payment",');
     expect(PAY).toContain("grep: /keyboard reaches native details and wraps/,");
+  });
+
+  it("uses the same build inputs and starts a fresh fake-Stripe server for WebKit checkout", async () => {
+    const { isValidE2eRunId } = await import("@/lib/stripe/e2e-fake-guard");
+    const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+    expect(scripts.start).toBe("next start");
+    try {
+      for (const key of [
+        "NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_DB_URL", "HONE_LOCAL_DB_URL", "E2E_SUPABASE_URL",
+        "STRIPE_SECRET_KEY", "STRIPE_ALLOW_LIVE_MODE", "HONE_E2E_PAID_SIGNUP_STRIPE_TEST",
+        "HONE_E2E_PORTAL_RECOVERY_MAILBOX", "HONE_E2E_PORTAL_SIGNUP_MAILBOX", "HONE_E2E_REUSE_BUILD",
+      ]) vi.stubEnv(key, undefined);
+      vi.stubEnv("HONE_E2E_WEBKIT", "1");
+      vi.stubEnv("HONE_E2E_FAKE_RESEND", "1");
+      const { E2E_WEB_SERVER_ENV } = await import("../../e2e/helpers/local-env");
+      expect(E2E_WEB_SERVER_ENV).not.toHaveProperty("HONE_E2E_FAKE_STRIPE");
+      expect(E2E_WEB_SERVER_ENV).not.toHaveProperty("HONE_E2E_RUN_ID");
+      const ordinary = (await import("../../playwright.config")).default.webServer;
+      expect(ordinary).toEqual(expect.objectContaining({
+        command: "npm run e2e:server",
+        reuseExistingServer: false,
+        env: {
+          ...E2E_WEB_SERVER_ENV,
+          HONE_E2E_PORTAL_RECOVERY_MAILBOX: expect.any(String),
+          HONE_E2E_PORTAL_SIGNUP_MAILBOX: expect.any(String),
+        },
+      }));
+
+      for (const [reuse, command] of [["0", "npm run e2e:payment-server"], ["1", "npm run start"]]) {
+        vi.resetModules();
+        vi.stubEnv("HONE_E2E_RUN_ID", undefined);
+        vi.stubEnv("HONE_E2E_REUSE_BUILD", reuse);
+        const payment = (await import("../../playwright.payment.config")).default.webServer;
+        expect(isValidE2eRunId(process.env.HONE_E2E_RUN_ID)).toBe(true);
+        expect(payment).toEqual(expect.objectContaining({
+          command,
+          reuseExistingServer: false,
+          env: { ...E2E_WEB_SERVER_ENV, HONE_E2E_FAKE_STRIPE: "1", HONE_E2E_RUN_ID: process.env.HONE_E2E_RUN_ID },
+        }));
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("the shared WebKit helper is used only on the WebKit path, and its handler is the availability spec's, byte for byte", () => {
@@ -3266,17 +3314,14 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
   });
 
 
-  it("reuses the ordinary pass's build only in the native step, and nowhere else", () => {
+  it("limits build reuse to the native, exclusive and WebKit payment passes", () => {
     // Only a step that runs AFTER a full `next build` in the same job may skip the build.
     const setters = Object.entries(doc.jobs).flatMap(([name, j]) =>
       (j.steps ?? []).filter((step) => (step.env as Record<string, string> | undefined)?.HONE_E2E_REUSE_BUILD !== undefined).map((step) => `${name}/${String(step.id)}`),
     );
-    expect(setters).toEqual(["browser-e2e-shard/native3g"]);
+    expect(setters).toEqual(["browser-e2e-shard/native3g", "webkit-hon-62/webkit_payment"]);
     expect(doc.env?.HONE_E2E_REUSE_BUILD).toBeUndefined();
-    expect(job.env?.HONE_E2E_REUSE_BUILD).toBeUndefined();
-    // Saturate then shard: the ONE other reuse is inline, on the @exclusive pass
-    // of the e2e step, which runs strictly AFTER that step's own parallel pass
-    // built the app. Nothing else in ci.yml names the flag.
+    for (const j of Object.values(doc.jobs)) expect(j.env?.HONE_E2E_REUSE_BUILD).toBeUndefined();
     const e2e = job.steps.find((step) => step.id === "e2e")!;
     const e2eRun = String(e2e.run);
     const reuseLines = e2eRun.split("\n").filter((l) => l.includes("HONE_E2E_REUSE_BUILD"));
@@ -3284,7 +3329,7 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
     expect(reuseLines[0].trim()).toMatch(/^HONE_E2E_REUSE_BUILD=1 PLAYWRIGHT_HTML_OUTPUT_DIR=\S+ npx playwright test .*--grep @exclusive/);
     expect(e2eRun.indexOf("--grep-invert @exclusive")).toBeGreaterThan(-1);
     expect(e2eRun.indexOf("--grep-invert @exclusive")).toBeLessThan(e2eRun.indexOf(reuseLines[0]));
-    expect(CI.match(/HONE_E2E_REUSE_BUILD/g)?.length).toBe(2);
+    expect(CI.match(/HONE_E2E_REUSE_BUILD/g)?.length).toBe(3);
     expect((native.env as Record<string, string>).HONE_E2E_REUSE_BUILD).toBe("1");
     // The ordinary pass still compiles: the default command is the production build.
     const config = readFileSync(path.join(process.cwd(), "playwright.config.ts"), "utf8");
