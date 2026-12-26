@@ -29,6 +29,49 @@ async function readRowsByChunk<T>(
   return rows;
 }
 
+type AppointmentCandidate = { id?: unknown; client_id?: unknown; starts_at?: unknown; created_at?: unknown };
+
+function appointmentCandidates(db: SupabaseClient, studioId: string, startsAt: string, options?: { count: "exact" }) {
+  return db
+    .from("appointments")
+    .select("id,client_id,starts_at,created_at,status", options)
+    .eq("studio_id", studioId)
+    .neq("status", "cancelled")
+    .gte("starts_at", startsAt)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
+}
+
+async function readAppointmentGroup(db: SupabaseClient, studioId: string, startsAt: string, clientIds: string[]) {
+  const limit = clientIds.length * (CAP_APPOINTMENTS + 1);
+  try {
+    const { data, error, count } = await appointmentCandidates(db, studioId, startsAt, { count: "exact" })
+      .in("client_id", clientIds)
+      .limit(limit);
+    if (error || !Array.isArray(data) || count !== data.length || data.length > limit) return null;
+
+    const byClient = new Map<string, AppointmentCandidate[]>(clientIds.map((id) => [id, []]));
+    for (const row of data as AppointmentCandidate[]) {
+      if (typeof row?.client_id !== "string") return null;
+      const candidates = byClient.get(row.client_id);
+      if (!candidates) return null;
+      if (candidates.length < CAP_APPOINTMENTS + 1) candidates.push(row);
+    }
+    return byClient;
+  } catch {
+    return null;
+  }
+}
+
+function summarizeCandidates(rows: AppointmentCandidate[]) {
+  const appts = rows.flatMap((row) =>
+    typeof row.id === "string" && typeof row.starts_at === "string" && typeof row.created_at === "string"
+      ? [{ id: row.id, starts_at: row.starts_at, created_at: row.created_at }]
+      : [],
+  );
+  return { appts: appts.slice(0, CAP_APPOINTMENTS), more: rows.length > CAP_APPOINTMENTS };
+}
+
 export async function loadLinkableAppointments(
   db: SupabaseClient,
   studioId: string,
@@ -64,30 +107,30 @@ export async function loadLinkableAppointments(
     }
     const allClientIds = [...new Set([...clientIdsByEmail.values()].flat())];
     if (allClientIds.length === 0) return out;
-    const apptsByClient = new Map<string, { appts: Array<{ id: string; starts_at: string; created_at: string }>; more: boolean }>();
-    for (const part of chunks(allClientIds, PARALLEL)) {
+    const startsAt = new Date(now.getTime() - 86_400_000).toISOString();
+    const apptsByClient = new Map<string, ReturnType<typeof summarizeCandidates>>();
+    const fallbackIds: string[] = [];
+    for (const batch of chunks(chunks(allClientIds, ID_CHUNK), PARALLEL)) {
+      const groups = await Promise.all(
+        batch.map((ids) => ids.length === 1 ? null : readAppointmentGroup(db, studioId, startsAt, ids)),
+      );
+      groups.forEach((group, idx) => {
+        if (group === null) {
+          fallbackIds.push(...batch[idx]);
+          return;
+        }
+        for (const [clientId, candidates] of group) apptsByClient.set(clientId, summarizeCandidates(candidates));
+      });
+    }
+    for (const part of chunks(fallbackIds, PARALLEL)) {
       const results = await Promise.all(
         part.map((clientId) =>
-          db
-            .from("appointments")
-            .select("id,client_id,starts_at,created_at,status")
-            .eq("studio_id", studioId)
-            .eq("client_id", clientId)
-            .neq("status", "cancelled")
-            .gte("starts_at", new Date(now.getTime() - 86_400_000).toISOString())
-            .order("created_at", { ascending: false })
-            .order("id", { ascending: false })
-            .limit(CAP_APPOINTMENTS + 1),
+          appointmentCandidates(db, studioId, startsAt).eq("client_id", clientId).limit(CAP_APPOINTMENTS + 1),
         ),
       );
       results.forEach((res, idx) => {
         if (res.error || !Array.isArray(res.data)) return;
-        const got = (res.data as Array<{ id?: unknown; starts_at?: unknown; created_at?: unknown }>).flatMap((a) =>
-          typeof a.id === "string" && typeof a.starts_at === "string" && typeof a.created_at === "string"
-            ? [{ id: a.id, starts_at: a.starts_at, created_at: a.created_at }]
-            : [],
-        );
-        apptsByClient.set(part[idx], { appts: got.slice(0, CAP_APPOINTMENTS), more: res.data.length > CAP_APPOINTMENTS });
+        apptsByClient.set(part[idx], summarizeCandidates(res.data as AppointmentCandidate[]));
       });
     }
     const fmt = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
