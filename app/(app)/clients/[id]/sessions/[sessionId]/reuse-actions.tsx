@@ -73,6 +73,7 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
   }, [last.scope.clientId, last.scope.sessionId, last.scope.draftScope, onAsk]);
 
   const reuseButton = useRef<HTMLButtonElement>(null);
+  const reasonRef = useRef<HTMLParagraphElement>(null);
   const choosingLast = pendingChoice?.from === last.scope;
   const sameChoices = pendingChoice?.from === "visit" && pendingChoice.sources.length === visit.length
     && pendingChoice.sources.every((s, i) => sameSource(s, visit[i]));
@@ -80,12 +81,12 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
   const stillOffered = request?.from === "visit" && visit.some((s) => !s.unavailable && sameSource(request.source, s));
   const asked = request && !held && (request.from === last.scope || stillOffered) ? request.source : null;
   useLayoutEffect(() => {
+    const withdrewVisit = (pendingChoice?.from === "visit" && !choice) || (request?.from === "visit" && !asked);
     if (pendingChoice && !choice) setChoice(null);
-    if (request && !asked) {
-      onAsk(null);
-      if (request.from === "visit" && !held && document.activeElement === document.body) {
-        reuseButton.current?.focus({ preventScroll: true });
-      }
+    if (request && !asked) onAsk(null);
+    if (withdrewVisit && !held && document.activeElement === document.body) {
+      const target = reuseButton.current?.disabled ? reasonRef.current : reuseButton.current;
+      target?.focus({ preventScroll: true });
     }
   }, [pendingChoice, choice, request, asked, onAsk, held]);
 
@@ -124,7 +125,7 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
       <button ref={reuseButton} type="button" onClick={() => setChoice({ from: "visit", sources: visit })} disabled={held || visitNone !== null} aria-describedby={visitNone ? reasonId : undefined} data-testid="reuse-settings" className={buttonClasses({ size: "sm" })}>
         <Icon name="repeat" />Reuse settings
       </button>
-      {reasons && <p id={reasonId} data-testid="reuse-unavailable" className="w-full text-right text-xs text-fg-muted">{reasons}</p>}
+      {reasons && <p ref={reasonRef} tabIndex={-1} id={reasonId} data-testid="reuse-unavailable" className="w-full text-right text-xs text-fg-muted">{reasons}</p>}
       <ConfirmDialog
         open={choice !== null}
         title={choosingLast ? "Copy last visit" : "Reuse settings"}

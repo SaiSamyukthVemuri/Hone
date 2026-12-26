@@ -323,6 +323,43 @@ describe("Copy last visit", () => {
     expect(submitted?.some((r) => r.fieldKey === "displayed_ul")).toBe(false);
   });
 
+  it.each(["chooser", "replacement"])("focuses the unavailable reason when a refresh removes the last Reuse source during a %s", async (step) => {
+    await show([native]);
+    if (step === "replacement") await press(byId("reuse-area-neck"));
+    const opener = button("reuse-settings");
+    opener.focus();
+    await press(opener);
+    expect(document.activeElement).toBe(choices()[0]);
+    if (step === "replacement") {
+      await press(choices()[0]);
+      expect(document.activeElement).toBe(button("confirm-dialog-confirm"));
+    }
+
+    await show([]);
+    expect(byId("confirm-dialog")).toBeNull();
+    expect(button("reuse-settings").disabled).toBe(true);
+    const reason = byId("reuse-unavailable")!;
+    expect(reason.textContent).toContain("Nothing is recorded in this visit yet.");
+    expect(document.activeElement).toBe(reason);
+    expect(reason.tabIndex).toBe(-1);
+    if (step === "replacement") expect(pulses()).toBe("3");
+    nothingSaved();
+  });
+
+  it("leaves focus with the editor when a refresh withdraws the Reuse chooser", async () => {
+    await show([native]);
+    const opener = button("reuse-settings");
+    opener.focus();
+    await press(opener);
+    const notes = byId("additional-notes")!;
+    notes.focus();
+    expect(document.activeElement).toBe(notes);
+    await show([]);
+    expect(byId("confirm-dialog")).toBeNull();
+    expect(document.activeElement).toBe(notes);
+    nothingSaved();
+  });
+
   it.each(["removed", "changed", "unavailable"])("dismisses a Reuse chooser when a treatment is %s", async (change) => {
     await show([chin, native], cardReadings(foreign));
     const opener = button("reuse-settings");
