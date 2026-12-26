@@ -5,17 +5,15 @@ import { useChartingView } from "@/components/charting-view-context";
 import { disabledInSettings } from "@/lib/machines/enabled-machines";
 import type { StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { FAST_CHART_PARAM } from "@/lib/sessions/fast-chart-start";
 import type { ProbeLotSuggestions } from "@/lib/record-keeping/probe-lot-suggestion";
 import type { ProbeLotOption } from "@/lib/record-keeping/probe-lot-inventory";
-import type {
-  ElectrolysisEntry,
-  SessionBlock,
-  SessionBlockArea,
-} from "@/lib/types/database";
-import { resolveBlockAreas, formatAreaLabel } from "@/lib/sessions/block-areas";
-import { displayArea } from "@/lib/sessions/display-area";
+import type { ElectrolysisEntry } from "@/lib/types/database";
+import { resolveBlockAreas } from "@/lib/sessions/block-areas";
+import { blockAreaTitle } from "@/lib/sessions/area-title";
+import { recordedForReuse, reuseSources, type NativeReadings, type RecordedForReuse, type ReuseSource } from "@/lib/sessions/reuse-settings";
+import { useOpenForKeptDraft } from "@/lib/sessions/use-block-draft";
 import type {
   SessionBlockWithEntries,
   TreatmentParams,
@@ -28,16 +26,21 @@ import {
   toleranceLabel,
 } from "@/lib/sessions/clinical-response";
 import { reactionLabelsFromChips } from "@/lib/sessions/reaction-unified";
-import { sessionBlockSideLabel } from "@/lib/sessions/side-labels";
 import { ElectrolysisEntryRow } from "@/components/entry-row";
 import { MachineRecordedSetups } from "@/components/machines/machine-recorded-setups";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
-import { BlockSetupForm } from "./block-setup-form";
+import { BlockSetupForm, savedAreaOf, type OpenForm, type OpenForms } from "./block-setup-form";
+import { CopyPreviousAreasPanel } from "./CopyPreviousAreasPanel";
+import { Movable } from "./movable";
+import { RecordedCard, RecordedHeading } from "./recorded-card";
+import type { LastVisitOffer, ReuseOffer } from "./reuse-actions";
 import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
 import { finishCarriedSplit, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
-import { pendingMultiplexConversions } from "@/lib/machines/multiplex-convert";
+import { pendingMultiplexConversions, type ConvertClaim } from "@/lib/machines/multiplex-convert";
+import { XCELL_MULTIPLEX_MODE_KEY } from "@/lib/machines/xcell-route";
+import { EARLIER_READINGS_TITLE, EARLIER_READINGS_UNAVAILABLE, earlierReadingGroups, type EarlierReadings } from "@/lib/machines/multiplex-earlier-readings";
 import { SimplifiedEntryForm } from "./simplified-entry-form";
 import { RemovePassButton } from "@/components/remove-pass-button";
 import { RemoveAreaButton } from "@/components/remove-area-button";
@@ -46,42 +49,13 @@ import { removeSessionAreaAction } from "./block-actions";
 import { SectionLabel } from "@/components/ui/section-label";
 import { SessionTreatmentTime } from "@/components/session-treatment-time";
 
-function areaTitle(
-  block: SessionBlock & { structured_areas?: SessionBlockArea[] },
-): { text: string; placeholder: boolean } {
-  const structured = resolveBlockAreas(block.structured_areas ?? [], {
-    primary_area: block.primary_area,
-    side: block.side,
-  });
-  if ((block.structured_areas?.length ?? 0) > 0 && structured.length > 0) {
-    const base = structured.map((a) => formatAreaLabel(a)).join(" · ");
-    const detail = block.custom_area_detail?.trim();
-    return {
-      text: detail ? `${base} · ${detail}` : base,
-      placeholder: false,
-    };
-  }
-  const area = displayArea(block.primary_area?.trim() ?? "");
-  if (area && area.length > 0) {
-    const extras: string[] = [];
-    if (block.side && block.side !== "n/a") {
-      const label = sessionBlockSideLabel(block.side);
-      if (label) extras.push(label);
-    }
-    const detail = block.custom_area_detail?.trim();
-    if (detail && detail.length > 0) extras.push(detail);
-    return {
-      text: extras.length > 0 ? `${area} · ${extras.join(" · ")}` : area,
-      placeholder: false,
-    };
-  }
-  const name = block.block_name?.trim();
-  if (name && name.length > 0) return { text: name, placeholder: false };
-  return { text: `Treatment area ${block.sort_order}`, placeholder: true };
-}
+export type LastVisitRecord = { sessionId: string; startedAt: string; recorded: RecordedForReuse[] };
 
 type Props = {
   priorProbe?: PreviousVisitProbe | null;
+  lastVisit?: LastVisitRecord | "unavailable" | null;
+  canCopyLastVisit?: boolean | "unavailable";
+  chartFinished?: boolean;
   sessionId: string;
   clientId: string;
   blocks: SessionBlockWithEntries[];
@@ -92,12 +66,18 @@ type Props = {
   defaultPrimaryArea?: string | null;
   defaultMachineFrequency?: string | null;
   multiplexOffer?: { deviceId: string } | null;
+  convertClaims?: ReadonlyArray<ConvertClaim>;
+  convertClaimsOk?: boolean;
+  convertCheckFailed?: boolean;
+  earlierReadings?: { ok: boolean; byNewId: Record<string, EarlierReadings> };
   openMachineForNewArea?: boolean;
+  soleMachine?: string | null;
   machineSwitches?: StudioMachineSettings | null;
   probeLotSuggestions?: ProbeLotSuggestions;
   probeLotInventory?: ProbeLotOption[];
   autoEditBlockId?: string | null;
   startAdding?: boolean;
+  draftScope?: string | null;
 };
 
 export function SessionBlocksView({
@@ -111,52 +91,148 @@ export function SessionBlocksView({
   defaultPrimaryArea = null,
   defaultMachineFrequency = null,
   multiplexOffer = null,
+  convertClaims = [],
+  convertClaimsOk = false,
+  convertCheckFailed = false,
+  earlierReadings = { ok: true, byNewId: {} },
   openMachineForNewArea = false,
+  soleMachine = null,
   machineSwitches = null,
   priorProbe,
+  lastVisit = null,
+  canCopyLastVisit = false,
+  chartFinished = false,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
   autoEditBlockId = null,
   startAdding = false,
+  draftScope = null,
 }: Props) {
   const view = useChartingView();
-  const [adding, setAdding] = useState(() => startAdding || (view === "new" && blocks.length === 0));
+  const opensReady = blocks.length === 0 || (!chartFinished && !autoEditBlockId);
+  const [adding, setAdding] = useState(() => startAdding || (view === "new" && opensReady));
   const [seenView, setSeenView] = useState(view);
   if (seenView !== view) {
     setSeenView(view);
-    if (view === "new" && blocks.length === 0) setAdding(true);
+    if (view === "new" && opensReady) setAdding(true);
   }
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [slotted, setSlotted] = useState<{ id: string; name: string } | null>(null);
+  const [reuseSource, setReuseSource] = useState<ReuseSource | null>(null);
+  const [bringing, setBringing] = useState(false);
+  const lastRead = useRef<ReuseSource[] | null>(null);
   const railRequest = useChartRailRequest();
   const [seenRail, setSeenRail] = useState(railRequest?.n ?? 0);
   const [reuseFrom, setReuseFrom] = useState<SessionBlockWithEntries | null>(null);
   const [reselectFrom, setReselectFrom] = useState(false);
   const [formKey, setFormKey] = useState(0);
-  if (railRequest && railRequest.n !== seenRail) {
-    setSeenRail(railRequest.n);
-    if (!adding) {
-      const copies = railRequest.kind === "reuse" || railRequest.kind === "reselect";
-      setReuseFrom(copies ? blocks.find((b) => b.id === railRequest.blockId) ?? null : null);
-      setReselectFrom(railRequest.kind === "reselect");
-      setFormKey((k) => k + 1);
-      setAdding(true);
+  const [openedAfterSave, setOpenedAfterSave] = useState(false);
+  const [planAreaUsed, setPlanAreaUsed] = useState(false);
+  // Constraint: in the New view one form is open for typing. An open form with changes stays, and says so.
+  const openForms = useRef(new Set<OpenForm>());
+  const closeOthers = useCallback(() => view !== "new" || [...openForms.current].every((form) => form.close()), [view]);
+  const keptOpened = useRef(Boolean(autoEditBlockId));
+  const openKept = (open: () => void) => {
+    if (view === "new") {
+      if (keptOpened.current || !closeOthers()) return;
+      keptOpened.current = true;
     }
-  }
+    open();
+  };
+  useOpenForKeptDraft(
+    draftScope ? { scope: draftScope, clientId, sessionId, blockId: null } : null,
+    blocks.map((b) => savedAreaOf(b, nativeReadings)),
+    () => { if (!adding) openKept(() => setAdding(true)); },
+  );
+  const reuseFromCard = (source: ReuseSource) => {
+    if ([...openForms.current].some((form) => form.take(source)) || !closeOthers()) return;
+    setReuseFrom(null);
+    setReselectFrom(false);
+    setReuseSource(source);
+    setFormKey((k) => k + 1);
+    setAdding(true);
+  };
+  useEffect(() => {
+    if (!railRequest || railRequest.n === seenRail) return;
+    setSeenRail(railRequest.n);
+    if (adding || !closeOthers()) return;
+    setReuseFrom(railRequest.kind === "reselect" ? blocks.find((b) => b.id === railRequest.blockId) ?? null : null);
+    setReselectFrom(railRequest.kind === "reselect");
+    setReuseSource(null);
+    setFormKey((k) => k + 1);
+    setAdding(true);
+  }, [railRequest, seenRail, adding, blocks, closeOthers]);
   const [wasAdding, setWasAdding] = useState(adding);
   if (wasAdding !== adding) {
     setWasAdding(adding);
     if (!adding) {
       setReuseFrom(null);
       setReselectFrom(false);
+      setReuseSource(null);
+      setBringing(false);
+      setOpenedAfterSave(false);
     }
   }
   useEffect(() => {
     if (seenRail === 0) return;
     document.getElementById("new-settings-block")?.scrollIntoView({ block: "start" });
   }, [seenRail]);
+  const openForm = slotted ? `saved-${slotted.id}` : adding ? `new-${formKey}` : null;
+  const shown = useRef({ form: openForm, view });
+  useEffect(() => {
+    const form = openForm;
+    const before = shown.current;
+    shown.current = { form, view };
+    if (form === null || form === before.form || view !== "new" || before.view !== view) return;
+    const start = document.getElementById("new-settings-block");
+    start?.scrollIntoView({ block: "start" });
+    start?.focus({ preventScroll: true });
+  }, [openForm, view]);
+  const countAtOpen = useRef<number | null>(null);
+  useEffect(() => {
+    if (adding) {
+      countAtOpen.current ??= blocks.length;
+      return;
+    }
+    if (countAtOpen.current === null || blocks.length <= countAtOpen.current || view !== "new" || autoEditBlockId) return;
+    countAtOpen.current = null;
+    document.getElementById(`area-${blocks[blocks.length - 1].id}`)?.scrollIntoView({ block: "nearest" });
+  }, [adding, blocks, view, autoEditBlockId]);
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
   const reuseDeviceId = reuseFrom?.studio_machine_id ?? null;
   const reuseReadings = reuseFrom && reuseDeviceId ? nativeReadings[reuseFrom.id] : null;
-  const pendingConversions = pendingMultiplexConversions(blocks);
+  const pendingConversions = pendingMultiplexConversions(blocks, convertClaims, convertClaimsOk);
+  const stillPending = new Set(pendingConversions.values());
+  const switchedTarget = (id: string) => convertClaimsOk && convertClaims.some((c) => c.newId === id) && !stillPending.has(id);
+  const sources = useMemo(() => reuseSources(recordedForReuse(blocks), nativeReadings, nativeUnitNames), [blocks, nativeReadings, nativeUnitNames]);
+  const last = useMemo((): LastVisitOffer => {
+    if (lastVisit === "unavailable") return { startedAt: null, sources: [], load: null, none: "The last visit could not be loaded. Reload to try again.", bringAll: null };
+    if (!lastVisit) return { startedAt: null, sources: [], load: null, none: "There is no earlier visit to copy.", bringAll: null };
+    const { recorded, sessionId: lastSessionId } = lastVisit;
+    const known = reuseSources(recorded, {}, {});
+    const machineBlocks = recorded.filter(({ block }) => block.studio_machine_id);
+    return {
+      startedAt: lastVisit.startedAt,
+      sources: known,
+      none: known.length === 0 ? "The last visit has no settings to copy." : null,
+      bringAll: null,
+      load: machineBlocks.length === 0 ? null : async () => {
+        if (lastRead.current) return lastRead.current;
+        const { readingsForBlockAction } = await import("./machine-setup-actions");
+        const read: Record<string, NativeReadings[string]> = {};
+        const names: Record<string, string> = {};
+        await Promise.all(machineBlocks.map(async ({ block }) => {
+          const got = await readingsForBlockAction({ blockId: block.id, clientId, sessionId: lastSessionId }).catch(() => ({ ok: false as const }));
+          read[block.id] = got.ok ? { readings: got.readings, unavailable: got.readings.length === 0 } : { readings: [], unavailable: true };
+          if (got.ok) Object.assign(names, got.unitNames);
+        }));
+        const loaded = reuseSources(recorded, read, names);
+        if (loaded.every((s) => !s.unavailable)) lastRead.current = loaded;
+        return loaded;
+      },
+    };
+  }, [lastVisit, clientId]);
+  const offer: ReuseOffer = { visit: sources, last: { ...last, bringAll: !canCopyLastVisit || blocks.length > 0 ? null : canCopyLastVisit === "unavailable" ? "unavailable" : () => setBringing(true) } };
 
   useEffect(() => {
     if (!autoEditBlockId || typeof window === "undefined") return;
@@ -166,9 +242,35 @@ export function SessionBlocksView({
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }, [autoEditBlockId]);
 
-  return (
-    <div className="flex flex-col gap-6">
-      <SessionTreatmentTime blocks={blocks} />
+  const openBlank = () => {
+    if (!closeOthers()) return;
+    setReuseFrom(null);
+    setReselectFrom(false);
+    setReuseSource(null);
+    setFormKey((k) => k + 1);
+    setAdding(true);
+  };
+  const addButton = (
+    <button
+      type="button"
+      onClick={openBlank}
+      data-testid="add-settings-block-cta"
+      className="self-start rounded-md border border-dashed border-neutral-300 px-4 py-3 text-sm font-medium text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
+    >
+      {blocks.length === 0
+        ? "+ Add settings block to start charting"
+        : "+ Add settings block"}
+    </button>
+  );
+
+  const recorded = (
+    <div key="recorded" data-recorded="" className="contents">
+      {view === "new" ? <RecordedHeading blocks={blocks} /> : <SessionTreatmentTime blocks={blocks} />}
+      {convertCheckFailed && blocks.some((b) => b.machine_mode_key === XCELL_MULTIPLEX_MODE_KEY) && (
+        <p role="status" data-testid="earlier-readings-unchecked" className={`text-sm text-amber-700 dark:text-amber-400 ${view === "new" ? "px-4 pb-2.5" : ""}`}>
+          Could not check for earlier readings on the MultiPlex areas. Reload to try again.
+        </p>
+      )}
       {blocks.map((block) => (
         <BlockSection
           key={block.id}
@@ -185,7 +287,18 @@ export function SessionBlocksView({
           pendingTwinId={pendingConversions.get(block.id) ?? null}
           disabledInSettings={disabledInSettings(block, machineSwitches)}
           pendingTwin={blocks.find((b) => b.id === pendingConversions.get(block.id)) ?? null}
+          earlier={switchedTarget(block.id) ? (earlierReadings.byNewId[block.id] ?? null) : null}
+          earlierUnavailable={switchedTarget(block.id) && !earlierReadings.ok}
           newAreaOpen={adding}
+          openForms={openForms}
+          closeOthers={closeOthers}
+          slot={view === "new" ? slot : null}
+          onSlotted={setSlotted}
+          reuseOffer={offer}
+          sources={sources.filter((s) => s.blockId === block.id)}
+          onReuse={reuseFromCard}
+          draftScope={draftScope}
+          openKept={openKept}
         />
       ))}
 
@@ -207,13 +320,22 @@ export function SessionBlocksView({
           </ul>
         </section>
       )}
+      {view === "new" && (!adding || blocks.length > 0) && addButton}
+    </div>
+  );
 
-      {adding && <div id="new-settings-block" className="scroll-mt-28" aria-hidden="true" />}
+  const editor = (
+    <div key="editor" data-new-editor={adding || slotted ? "open" : ""} className="contents">
+      {(adding || slotted) && <div id="new-settings-block" tabIndex={-1} aria-label={slotted ? slotted.name : "New treatment block"} role="group" className="scroll-mt-28 outline-hidden" />}
+      <div ref={setSlot} data-editor-slot="" className="contents" />
+      {bringing && <CopyPreviousAreasPanel clientId={clientId} sessionId={sessionId} previewOnly onClose={() => setBringing(false)} />}
       {adding ? (
         <BlockSetupForm
           key={formKey}
           copyLandingId={formKey === 0 && blocks.some((b) => b.id === autoEditBlockId) ? autoEditBlockId : null}
           copyFrom={reuseFrom}
+          reuseFrom={reuseSource}
+          reuseOffer={offer}
           reselect={reselectFrom}
           copyFromSetup={reuseDeviceId ? {
             readings: reuseReadings?.readings ?? [],
@@ -227,26 +349,31 @@ export function SessionBlocksView({
           priorProbe={priorProbe}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
-          defaultPrimaryArea={blocks.length === 0 ? defaultPrimaryArea : null}
+          defaultPrimaryArea={blocks.length === 0 && !planAreaUsed ? defaultPrimaryArea : null}
           defaultMachineFrequency={defaultMachineFrequency ?? null}
           multiplexOffer={multiplexOffer}
           openMachineForNewArea={openMachineForNewArea}
+          soleMachine={soleMachine}
+          openForms={openForms}
+          draftScope={draftScope}
+          nativeReadings={nativeReadings}
           onCancel={() => setAdding(false)}
+          onSavedAddAnother={() => {
+            setReuseSource(null);
+            setReuseFrom(null);
+            setReselectFrom(false);
+            setOpenedAfterSave(true);
+            setPlanAreaUsed(true);
+            setFormKey((k) => k + 1);
+            setAdding(true);
+          }}
+          openedAfterSave={openedAfterSave}
         />
-      ) : (
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          data-testid="add-settings-block-cta"
-          className="self-start rounded-md border border-dashed border-neutral-300 px-4 py-3 text-sm font-medium text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
-        >
-          {blocks.length === 0
-            ? "+ Add settings block to start charting"
-            : "+ Add settings block"}
-        </button>
-      )}
+      ) : view !== "new" && addButton}
     </div>
   );
+
+  return <div data-chart-blocks="" className="flex flex-col gap-6">{view === "new" ? [editor, recorded] : [recorded, editor]}</div>;
 }
 
 function BlockSection({
@@ -262,10 +389,32 @@ function BlockSection({
   multiplexConvertOffer = null,
   pendingTwinId = null,
   pendingTwin = null,
+  earlier = null,
+  earlierUnavailable = false,
   disabledInSettings: markedDisabled = false,
   newAreaOpen = false,
+  openForms,
+  closeOthers,
+  slot,
+  onSlotted,
+  reuseOffer,
+  sources,
+  onReuse,
+  draftScope = null,
+  openKept,
 }: {
+  earlier?: EarlierReadings | null;
+  earlierUnavailable?: boolean;
+  draftScope?: string | null;
+  openKept: (open: () => void) => void;
+  slot: HTMLElement | null;
+  onSlotted: Dispatch<SetStateAction<{ id: string; name: string } | null>>;
+  reuseOffer: ReuseOffer;
+  sources: ReuseSource[];
+  onReuse: (source: ReuseSource) => void;
   newAreaOpen?: boolean;
+  openForms: OpenForms;
+  closeOthers: () => boolean;
   disabledInSettings?: boolean;
   pendingTwinId?: string | null;
   pendingTwin?: Props["blocks"][number] | null;
@@ -282,15 +431,28 @@ function BlockSection({
 }) {
   const [editing, setEditing] = useState(autoEdit);
   const sectionRef = useRef<HTMLElement | null>(null);
+  const isNewView = useChartingView() === "new";
+  const wasEditing = useRef(editing);
+  useEffect(() => {
+    if (wasEditing.current === editing) return;
+    wasEditing.current = editing;
+  }, [editing]);
 
   useEffect(() => {
-    if (!autoEdit) return;
+    if (!autoEdit || isNewView) return;
     sectionRef.current?.scrollIntoView({ block: "start" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    if (autoEdit) setEditing(true);
+    if (autoEdit && !wasEditing.current && closeOthers()) setEditing(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoEdit]);
+  useOpenForKeptDraft(
+    // Constraint: an interrupted switch shows its Finish offer, which the open form would hide.
+    draftScope && !pendingTwinId ? { scope: draftScope, clientId, sessionId, blockId: block.id } : null,
+    [{ ...savedAreaOf(block, nativeReadings), version: block.updated_at ?? "" }],
+    () => { if (!editing) openKept(() => setEditing(true)); },
+  );
   const [addingPass, setAddingPass] = useState(false);
 
   const params: TreatmentParams = useMemo(
@@ -306,7 +468,7 @@ function BlockSection({
     [block],
   );
 
-  const hideFrequency = useChartingView() === "new";
+  const hideFrequency = isNewView;
   const paramsLine = useMemo(() => {
     const parts: string[] = [];
     const mLabel = ELECTROLYSIS_MODES.find((m) => m.value === block.mode)?.label;
@@ -345,9 +507,42 @@ function BlockSection({
     [block.electrolysis_entries],
   );
 
-  const title = areaTitle(block);
+  const title = blockAreaTitle(block);
+  const open = editing ? `Edit ${title.text}` : addingPass ? `Add pass to ${title.text}` : null;
+  useEffect(() => {
+    if (!isNewView || !open) return;
+    onSlotted({ id: block.id, name: open });
+    return () => onSlotted((now) => (now?.id === block.id ? null : now));
+  }, [isNewView, open, block.id, onSlotted]);
 
   const flat = Boolean(block.primary_area && block.primary_area.trim().length > 0);
+  const machineRecord = isNativeMachineBlock(block) && nativeReadings[block.id] ? (
+    <MachineRecordedSetups
+      readings={nativeReadings[block.id]!.readings}
+      unavailable={nativeReadings[block.id]!.unavailable}
+      catalogue={MACHINE_CATALOGUE}
+      unitNames={nativeUnitNames}
+    />
+  ) : null;
+  const removeArea = (
+    <RemoveAreaButton
+      action={removeSessionAreaAction}
+      blockId={block.id}
+      sessionId={sessionId}
+      clientId={clientId}
+      areaLabel={title.text}
+      passCount={block.electrolysis_entries.length}
+    />
+  );
+  const removePass = (e: ElectrolysisEntry, idx: number) => (
+    <RemovePassButton
+      action={deleteElectrolysisEntryAction}
+      entryId={e.id}
+      sessionId={sessionId}
+      clientId={clientId}
+      ariaLabel={entriesSorted.length > 1 ? `Remove pass ${idx + 1}` : "Remove pass"}
+    />
+  );
 
   return (
     <section
@@ -355,23 +550,26 @@ function BlockSection({
       id={`area-${block.id}`}
       data-testid={`area-section-${block.id}`}
       data-editing={editing ? "true" : "false"}
+      data-recorded-card={isNewView ? "" : undefined}
       className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
     >
-      {pendingTwinId && !editing && (() => {
+      {pendingTwinId && (isNewView || !editing) && (() => {
         const split = finishCarriedSplit(block, entriesSorted, pendingTwin, pendingTwin?.electrolysis_entries ?? []);
         const groups = legacyReadingGroups(block, entriesSorted);
         return (
-          <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} twinBlockId={pendingTwinId} carried={split.carried} groups={split.history.length > 0 ? [{ title: "Values the MultiPlex area does not hold", rows: split.history }, ...groups] : groups} passCount={legacyPassCount(entriesSorted)} />
+          <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} legacyUpdatedAt={block.updated_at} legacyPassIds={entriesSorted.filter((e) => !e.deleted_at).map((e) => e.id)} twinBlockId={pendingTwinId} carried={split.carried} groups={split.history.length > 0 ? [{ title: "Values the MultiPlex area does not hold", rows: split.history }, ...groups] : groups} passCount={legacyPassCount(entriesSorted.filter((e) => !e.deleted_at))} />
         );
       })()}
-      {editing ? (
+      {editing && (
+        <Movable key="edit" to={slot}>
         <BlockSetupForm
+          reuseOffer={reuseOffer}
           sessionId={sessionId}
           clientId={clientId}
           previousBlock={null}
           block={block}
           firstEntry={entriesSorted[0] ?? null}
-          allEntries={entriesSorted}
+          livePassIds={entriesSorted.filter((e) => !e.deleted_at).map((e) => e.id)}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
           initialAreas={resolveBlockAreas(block.structured_areas ?? [], {
@@ -380,14 +578,36 @@ function BlockSection({
           })}
           multiplexConvertOffer={multiplexConvertOffer}
           newAreaOpen={newAreaOpen}
+          openForms={openForms}
+          draftScope={draftScope}
+          nativeReadings={nativeReadings}
           onCancel={() => setEditing(false)}
         />
-      ) : (
+        </Movable>
+      )}
+      {isNewView ? (
+        <RecordedCard
+          block={block}
+          title={title}
+          entries={entriesSorted}
+          probeLine={probeLine ? `Probe: ${probeLine}` : null}
+          disabledInSettings={markedDisabled}
+          native={isNativeMachineBlock(block) ? nativeReadings[block.id] ?? null : null}
+          unitName={block.studio_machine_id ? nativeUnitNames[block.studio_machine_id] ?? null : null}
+          sources={sources}
+          onEdit={() => { if (editing || closeOthers()) setEditing(true); }}
+          onAddPass={() => { if (addingPass || closeOthers()) setAddingPass(true); }}
+          onReuse={onReuse}
+          record={machineRecord}
+          removePass={removePass}
+          removeArea={removeArea}
+        />
+      ) : !editing && (
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <div className="flex flex-col gap-0.5">
               <SectionLabel size="caption">
-                {title.placeholder ? "Area not recorded" : "Recorded area"}
+                <span data-recorded-label={title.placeholder ? "missing" : ""}>{title.placeholder ? "Area not recorded" : "Recorded area"}</span>
               </SectionLabel>
               <h3
                 className={
@@ -407,20 +627,13 @@ function BlockSection({
             <div className="flex flex-wrap items-start justify-end gap-3">
               <button
                 type="button"
-                onClick={() => setEditing(true)}
+                onClick={() => { if (closeOthers()) setEditing(true); }}
                 data-testid={`edit-area-${block.id}`}
                 className="text-xs text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
               >
                 Edit
               </button>
-              <RemoveAreaButton
-                action={removeSessionAreaAction}
-                blockId={block.id}
-                sessionId={sessionId}
-                clientId={clientId}
-                areaLabel={title.text}
-                passCount={block.electrolysis_entries.length}
-              />
+              {removeArea}
             </div>
           </div>
 
@@ -443,7 +656,7 @@ function BlockSection({
             );
             if (!numbing) return null;
             return (
-              <div className="text-sm text-neutral-600 dark:text-neutral-400">
+              <div data-recorded-short="" className="text-sm text-neutral-600 dark:text-neutral-400">
                 <p>{numbing.label}</p>
                 {numbing.note && (
                   <p className="whitespace-pre-wrap text-neutral-500">
@@ -455,7 +668,7 @@ function BlockSection({
           })()}
 
           {block.tolerance_rating != null && (
-            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            <p data-recorded-short="" className="text-sm text-neutral-600 dark:text-neutral-400">
               <span className="text-neutral-500">Client tolerance: </span>
               {toleranceLabel(block.tolerance_rating)}
             </p>
@@ -494,14 +707,7 @@ function BlockSection({
             </p>
           )}
 
-          {isNativeMachineBlock(block) && nativeReadings[block.id] ? (
-            <MachineRecordedSetups
-              readings={nativeReadings[block.id]!.readings}
-              unavailable={nativeReadings[block.id]!.unavailable}
-              catalogue={MACHINE_CATALOGUE}
-              unitNames={nativeUnitNames}
-            />
-          ) : null}
+          {machineRecord}
 
           {entriesSorted.length === 0 ? (
             <p className="text-xs text-neutral-500">No entries yet.</p>
@@ -533,19 +739,7 @@ function BlockSection({
                           ? `Pass ${idx + 1}`
                           : undefined
                       }
-                      action={
-                        <RemovePassButton
-                          action={deleteElectrolysisEntryAction}
-                          entryId={e.id}
-                          sessionId={sessionId}
-                          clientId={clientId}
-                          ariaLabel={
-                            entriesSorted.length > 1
-                              ? `Remove pass ${idx + 1}`
-                              : "Remove pass"
-                          }
-                        />
-                      }
+                      action={removePass(e, idx)}
                     />
                   </li>
                 );
@@ -554,23 +748,7 @@ function BlockSection({
             </>
           )}
 
-          {addingPass ? (
-            <div className="flex flex-col gap-2">
-              <SimplifiedEntryForm
-                block={block}
-                sessionId={sessionId}
-                clientId={clientId}
-                clientTagLabels={clientTagLabels}
-              />
-              <button
-                type="button"
-                onClick={() => setAddingPass(false)}
-                className="self-start text-xs text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
-              >
-                Done
-              </button>
-            </div>
-          ) : (
+          {!addingPass && (
             <button
               type="button"
               onClick={() => setAddingPass(true)}
@@ -581,6 +759,61 @@ function BlockSection({
             </button>
           )}
         </>
+      )}
+      {addingPass && (isNewView || !editing) && (
+        <Movable key="pass" to={slot}>
+          <div data-pass-editor="" className={isNewView ? "contents" : "flex flex-col gap-2"}>
+            <SimplifiedEntryForm
+              block={block}
+              areaLabel={title.text}
+              ownAreas={resolveBlockAreas(block.structured_areas ?? [], { primary_area: block.primary_area, side: block.side }).map((a) => a.area)}
+              reuseOffer={reuseOffer}
+              openForms={openForms}
+              onClose={() => setAddingPass(false)}
+              sessionId={sessionId}
+              clientId={clientId}
+              clientTagLabels={clientTagLabels}
+            />
+            {!isNewView && (
+              <button
+                type="button"
+                onClick={() => setAddingPass(false)}
+                className="self-start text-xs text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
+              >
+                Done
+              </button>
+            )}
+          </div>
+        </Movable>
+      )}
+      {(earlier || earlierUnavailable) && <EarlierReadingsSection blockId={block.id} earlier={earlier} />}
+    </section>
+  );
+}
+
+function EarlierReadingsSection({ blockId, earlier }: { blockId: string; earlier: EarlierReadings | null }) {
+  const groups = earlier ? earlierReadingGroups(earlier) : [];
+  return (
+    <section data-testid={`earlier-readings-${blockId}`} aria-label={EARLIER_READINGS_TITLE} className="flex flex-col gap-3 rounded-md border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900">
+      <h4 className="text-sm font-semibold">{EARLIER_READINGS_TITLE}</h4>
+      {!earlier ? (
+        <p className="text-sm text-amber-700 dark:text-amber-400">{EARLIER_READINGS_UNAVAILABLE}</p>
+      ) : groups.length === 0 ? (
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">No readings were recorded on the earlier area.</p>
+      ) : (
+        groups.map((g) => (
+          <div key={g.title} className="flex flex-col gap-1">
+            <h5 className="text-sm font-medium">{g.title}</h5>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm text-neutral-700 dark:text-neutral-300">
+              {g.rows.map((r, i) => (
+                <div key={`${r.label}-${i}`} className="contents">
+                  <dt className="text-neutral-500 dark:text-neutral-400">{r.label}</dt>
+                  <dd>{r.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))
       )}
     </section>
   );

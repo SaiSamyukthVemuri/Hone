@@ -14,12 +14,15 @@ export type ClientLastMachine = {
   unnamed?: true;
 };
 
+// Constraint: with a session, only that visit is read; an earlier visit's machine is not carried.
 export async function readClientLastMachine(clientId: string, sessionId?: string): Promise<ClientLastMachine | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("session_blocks")
     .select("machine_profile_id, studio_machine_id, machine_mode_key, mode, session_id, sessions!inner(client_id)")
-    .eq("sessions.client_id", clientId)
+    .eq("sessions.client_id", clientId);
+  if (sessionId) query = query.eq("session_id", sessionId);
+  const { data, error } = await query
     .is("sessions.deleted_at", null)
     .neq("sessions.record_status", "void")
     .is("deleted_at", null)
@@ -48,10 +51,12 @@ function markVisit(saved: ClientLastMachine, savedIn: string, sessionId?: string
 
 async function readLegacyOnlyLastMachine(clientId: string, sessionId?: string): Promise<ClientLastMachine | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("session_blocks")
     .select("mode, session_id, sessions!inner(client_id)")
-    .eq("sessions.client_id", clientId)
+    .eq("sessions.client_id", clientId);
+  if (sessionId) query = query.eq("session_id", sessionId);
+  const { data, error } = await query
     .is("sessions.deleted_at", null)
     .neq("sessions.record_status", "void")
     .is("deleted_at", null)

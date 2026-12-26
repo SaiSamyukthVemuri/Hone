@@ -1,16 +1,21 @@
 "use client";
 
-import { createContext, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useActionState, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { DashboardCheckoutEntry } from "@/components/dashboard-checkout-entry";
 import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
 import { useChartingView } from "@/components/charting-view-context";
+import { useKeyboardInset } from "@/components/use-keyboard-inset";
+import { useVisitDraftSummary } from "@/components/charting-visit-draft";
 import { useVisitSave } from "@/components/charting-visit-save";
 import { markAftercareExplainedAction } from "@/app/(app)/records/actions";
 import { DoneChartingButton } from "./DoneChartingButton";
 import type { PaymentDueSummary, VisitStates } from "./visit-states";
-import { FOCUS_RING } from "@/components/ui/control-base";
+import { cx, FOCUS_RING } from "@/components/ui/control-base";
+import { linkChartToVisitAction } from "./link-visit-actions";
+import type { LinkableVisit, LinkChartOutcome } from "@/lib/sessions/link-chart-to-visit";
+import { actionFailureMessage } from "@/lib/actions/action-result";
 import type { ChartCheckoutEntry } from "./chart-checkout-entry";
 import styles from "./workspace.module.css";
 
@@ -107,17 +112,64 @@ export function ChartPaymentDue({ due }: { due: PaymentDueSummary | null }) {
   );
 }
 
-export function ChartUnlinkedCheckout() {
-  if (useChartingView() !== "new") return null;
+const PANEL_BUTTON = "inline-flex min-h-11 items-center justify-center rounded-lg px-5 py-2 text-sm font-medium";
+
+function LinkVisitForm({ sessionId, clientId, visit }: { sessionId: string; clientId: string; visit: LinkableVisit }) {
+  const [state, action, pending] = useActionState(async (prev: LinkChartOutcome | null, formData: FormData): Promise<LinkChartOutcome> => {
+    try {
+      return await linkChartToVisitAction(prev, formData);
+    } catch (error) {
+      unstable_rethrow(error);
+      return { ok: false, error: actionFailureMessage(error, "Could not link this chart. Check your connection and that you are signed in, then try again.") };
+    }
+  }, null);
+  // Constraint: the hidden label keeps the button's width, so "Book a visit" does not move under a second press.
+  const label = visit.dateLabel ? `Link to the ${visit.timeLabel} visit on ${visit.dateLabel}` : `Link to today's ${visit.timeLabel} visit`;
+  return (
+    <form action={action} className="flex flex-col gap-1">
+      <input type="hidden" name="session_id" value={sessionId} />
+      <input type="hidden" name="client_id" value={clientId} />
+      <input type="hidden" name="appointment_id" value={visit.id} />
+      <button type="submit" disabled={pending} className={cx(PANEL_BUTTON, "relative bg-neutral-900 text-white hover:bg-neutral-800 disabled:opacity-60 dark:bg-white dark:text-neutral-900", FOCUS_RING)}>
+        <span className={pending ? "invisible" : undefined}>{label}</span>
+        {pending && <span className="absolute">Linking…</span>}
+      </button>
+      {state && !state.ok && <p role="alert" className="text-sm text-danger-fg">{state.error}</p>}
+    </form>
+  );
+}
+
+export function ChartUnlinkedCheckout({ sessionId, clientId, visits, pricePaidRecorded = false }: {
+  sessionId: string;
+  clientId: string;
+  visits: readonly LinkableVisit[] | null;
+  pricePaidRecorded?: boolean;
+}) {
   return (
     <section className={styles.paymentDue} data-testid="chart-checkout-unlinked">
       <div>
-        <h2>Not linked to an appointment</h2>
-        <p>Checkout needs an appointment. Check out from the client&rsquo;s appointment on the Calendar.</p>
+        <h2>Not linked to a visit</h2>
+        <p>
+          {visits === null
+            ? "Checkout runs on a visit, but this client's visits could not be loaded. Reload the page to try again."
+            : visits.length > 0
+              ? "Checkout runs on a visit. Link this chart to the visit it belongs to. A link cannot be changed later."
+              : "Checkout runs on a visit, and there is none this chart can use. Book one for today with the practitioner on this chart, then link it here."}
+        </p>
+        {pricePaidRecorded && (
+          <p>This chart already has a price recorded as paid. Check it before you take payment again.</p>
+        )}
       </div>
-      <Link href="/calendar" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-neutral-300 px-5 py-2 text-sm font-medium dark:border-neutral-700">
-        Open Calendar
-      </Link>
+      {visits !== null && (
+        <div className="flex flex-wrap items-start gap-2">
+          {visits.map((visit) => (
+            <LinkVisitForm key={visit.id} sessionId={sessionId} clientId={clientId} visit={visit} />
+          ))}
+          <Link href={`/clients/${clientId}?book=1`} className={cx(PANEL_BUTTON, "border border-neutral-300 dark:border-neutral-700", FOCUS_RING)}>
+            Book a visit
+          </Link>
+        </div>
+      )}
     </section>
   );
 }
@@ -140,6 +192,7 @@ export type ChartFinish = {
   sessionId: string;
   doneHref: string;
   aftercareExplained: boolean;
+  finished?: boolean;
 };
 
 const UNSAVED = new Set(["held", "failed", "unknown"]);
@@ -147,6 +200,7 @@ const UNSAVED = new Set(["held", "failed", "unknown"]);
 // Constraint: Finish chart saves open sections first; it never completes the appointment or takes payment.
 export function FinishChartButton({ finish, view }: { finish: ChartFinish; view: "new" | "classic" }) {
   const save = useVisitSave();
+  const { unsavedTreatment } = useVisitDraftSummary();
   if ((useChartingView() === "new") !== (view === "new")) return null;
   async function saveFirst() {
     const results = save?.hasSections ? await save.saveVisit() : [];
@@ -161,6 +215,7 @@ export function FinishChartButton({ finish, view }: { finish: ChartFinish; view:
       aftercareExplained={finish.aftercareExplained}
       markAction={markAftercareExplainedAction}
       beforeDone={saveFirst}
+      openBlock={view === "new" && unsavedTreatment}
       completeAction={finish.completion?.action}
       clientId={finish.completion?.clientId}
       label="Finish chart"
@@ -188,12 +243,26 @@ export function VisitStateStrip({ states, placement = "bar" }: { states: VisitSt
 }
 
 export function ChartActionBar({ states, finish }: { states: VisitStates; finish: ChartFinish }) {
-  if (useChartingView() !== "new") return null;
+  useKeyboardInset();
+  const canCheckOut = useContext(OpenCheckout) !== null;
+  const isNew = useChartingView() === "new" && (canCheckOut || !finish.finished);
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isNew || !bar.current || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    const watch = new ResizeObserver(([entry]) => root.style.setProperty("--chart-bar", `${(entry.target as HTMLElement).offsetHeight}px`));
+    watch.observe(bar.current, { box: "border-box" });
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty("--chart-bar");
+    };
+  }, [isNew]);
+  if (!isNew) return null;
   return (
-    <div className={styles.actions}>
+    <div ref={bar} className={styles.actions} data-testid="chart-action-bar">
       <VisitStateStrip states={states} />
       <ChartCheckoutButton />
-      <FinishChartButton finish={finish} view="new" />
+      {!finish.finished && <span data-finish-chart="" className="contents"><FinishChartButton finish={finish} view="new" /></span>}
     </div>
   );
 }

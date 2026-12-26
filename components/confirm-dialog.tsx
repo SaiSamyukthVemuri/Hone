@@ -8,14 +8,14 @@ export type ConfirmDialogProps = {
   title: string;
   description: string;
   children?: ReactNode;
-  confirmLabel: string;
+  confirmLabel?: string;
   cancelLabel?: string;
   busyLabel?: string;
   tone?: "default" | "danger";
   pending?: boolean;
   error?: string | null;
   confirmProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, "aria-disabled" | "aria-describedby" | "onPointerDown" | "onKeyDown">;
-  onConfirm: () => void;
+  onConfirm?: () => void;
   onCancel: () => void;
 };
 
@@ -49,7 +49,7 @@ export function ConfirmDialog({
     openerRef.current = document.activeElement;
     const firstChoice = choicesRef.current?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled)');
     if (firstChoice) firstChoice.focus();
-    else confirmRef.current?.focus();
+    else (confirmRef.current ?? panelRef.current)?.focus();
     return () => {
       const opener = openerRef.current;
       if (opener instanceof HTMLElement) opener.focus();
@@ -147,7 +147,7 @@ export function ConfirmDialog({
           >
             {cancelLabel}
           </button>
-          <button
+          {confirmLabel !== undefined && <button
             ref={confirmRef}
             type="button"
             onClick={onConfirm}
@@ -157,7 +157,7 @@ export function ConfirmDialog({
             className={buttonClasses({ variant: tone === "danger" ? "danger" : "primary", className: "min-h-[44px] aria-disabled:cursor-not-allowed aria-disabled:opacity-50" })}
           >
             {pending ? busyLabel ?? "Working…" : confirmLabel}
-          </button>
+          </button>}
         </div>
       </div>
     </div>

@@ -11,6 +11,7 @@ import {
 } from "@/lib/probes";
 import { CHIP_BASE, CHIP_OFF, CHIP_ON } from "@/lib/sessions/charting-input-styles";
 import { CONTROL_COMPACT_FINE_POINTER, CONTROL_MIN_TOUCH, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
+import { useChartingView } from "@/components/charting-view-context";
 
 const PROBE_ACTION = cx(
   CONTROL_MIN_TOUCH,
@@ -28,6 +29,7 @@ export function ProbePicker({
   onChange: (key: string) => void;
   onReselect?: () => void;
 }) {
+  const newView = useChartingView() === "new";
   const selected = findProbeOptionByKey(value);
 
   const [editing, setEditing] = useState(!selected);
@@ -129,10 +131,17 @@ export function ProbePicker({
         </div>
       )}
 
+      {newView && !(brand && material) && (
+        <p data-probe-next="">
+          <span>{brand ? "Size" : "Material and size"}</span>
+          <span>{brand ? "Choose a material first" : "Choose a brand first"}</span>
+        </p>
+      )}
+
       {brand && material && (
         <div className="flex flex-col gap-1.5">
           <span className="text-xs font-medium uppercase tracking-wider text-neutral-500">
-            Probe
+            {newView ? "Size" : "Probe"}
           </span>
           <div className="flex flex-wrap gap-1.5">
             {options.map((o) => (

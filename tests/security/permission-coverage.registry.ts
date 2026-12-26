@@ -67,6 +67,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     createClientForCalendarBookingAction: "staff",
     fetchLastServiceForClientAction: "staff",
     sendPostcareEmailAction: "staff+admin",
+    setVisitAftercareAction: "staff+admin",
   },
   "app/(app)/calendar/appointment-repair-actions.ts": {
     loadAppointmentRepairStateAction: "staff+admin",
@@ -123,6 +124,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     archiveTreatmentImageAction: "staff",
     setClientPortraitAction: "staff",
     setTreatmentImageCaptureStageAction: "staff",
+    updateTreatmentImageDetailsAction: "staff",
   },
   "app/(app)/clients/[id]/intake/actions.ts": {
     markIntakeReviewedAction: "staff",
@@ -186,8 +188,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts": {
     loadMachineSetupContext: "staff",
-    rememberMachineSelectionAction: "staff",
-    clearMachineSelectionAction: "staff",
     recordBlockMachineIdentityAction: "staff",
     retireMachineAction: "staff",
     recordReadingsAction: "staff",
@@ -195,6 +195,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     readingsForBlockAction: "staff",
     listSelectableForCaller: "staff",
     lookupAreaCreateClaimAction: "staff",
+  },
+  // Links a walk-in chart to a visit. The inline owner check runs before the command, and the command
+  // (link_chart_to_appointment, 0516) re-checks the owner in the server-derived studio.
+  "app/(app)/clients/[id]/sessions/[sessionId]/link-visit-actions.ts": {
+    linkChartToVisitAction: "owner(self)",
   },
   "app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts": {
     prepareSessionPaymentChargeAction: "owner(self)+admin",
@@ -992,6 +997,10 @@ export const RPC_NAMES: readonly string[] = [
   "resolve_waitlist_invitation_recipient_identity",
   "restore_attention_item",
   "restore_attention_item_if_latest",
+  "link_chart_to_appointment",
+  "create_treatment_image_with_details",
+  "set_treatment_image_details",
+  "retire_multiplex_legacy_area",
   "retire_studio_machine",
   "revert_appointment_outcome",
   "run_waitlist_retention_cleanup",
@@ -1021,6 +1030,8 @@ export const RPC_NAMES: readonly string[] = [
   "set_treatment_image_note",
   "set_waitlist_entry_availability",
   "settle_postcare_send",
+  "set_postcare_visit_override",
+  "release_postcare_claim",
   "settle_sms_message",
   "settle_waitlist_batch_item",
   "setup_readings_for_block",
@@ -1295,6 +1306,10 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   resolve_waitlist_invitation_recipient_identity: "--sD",
   restore_attention_item: "-u-D",
   restore_attention_item_if_latest: "-u-D",
+  link_chart_to_appointment: "-u-D",
+  create_treatment_image_with_details: "-u-I",
+  set_treatment_image_details: "-u-D",
+  retire_multiplex_legacy_area: "-u-D",
   retire_studio_machine: "-u-D",
   revert_appointment_outcome: "--sD",
   run_waitlist_retention_cleanup: "--sD",
@@ -1326,6 +1341,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   set_treatment_image_note: "-u-D,-u-D",
   set_waitlist_entry_availability: "--sD",
   settle_postcare_send: "--sD",
+  set_postcare_visit_override: "--sD",
+  release_postcare_claim: "--sD",
   settle_sms_message: "--sD",
   settle_waitlist_batch_item: "--sD",
   setup_readings_for_block: "-u-I",

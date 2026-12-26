@@ -67,6 +67,9 @@ export type PointOfCareBlock = {
   machine_frequency?: string | null;
   probe_key?: string | null;
   probe_inventory_item_id?: string | null;
+  studio_machine_id?: string | null;
+  machine_profile_id?: string | null;
+  machine_mode_key?: string | null;
   probe_label?: string | null;
   probe_type?: string | null;
   probe_size?: string | null;

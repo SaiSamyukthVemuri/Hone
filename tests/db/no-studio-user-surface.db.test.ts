@@ -845,6 +845,9 @@ const PINNED: string[] = [
   "fn public.is_studio_member(target_studio_id uuid)",
   "fn public.is_studio_owner(target_studio_id uuid)",
   "fn public.latest_setup_for_client(p_studio_id uuid, p_client_id uuid, p_exclude_session_id uuid)",
+  // 0516 (HON-129): GATED COMMAND, CONSTANT REFUSAL. Answers the text not_owner unless the caller is an active owner of the studio,
+  // checked before any read or write, so a no-studio user gets that one word and nothing else.
+  "fn public.link_chart_to_appointment(p_studio_id uuid, p_session_id uuid, p_appointment_id uuid)",
   "fn public.list_dismissed_attention(p_studio uuid)",
   "fn public.member_owns_scoped_timed_block(p_studio_id uuid, p_practitioner_id uuid)",
   // Paid studio signup (0387-0389). Each is executable by any signed-in account, and a stranger with no studio gets nothing back: null, or false for the
@@ -878,6 +881,7 @@ const PINNED: string[] = [
   // 0518 (HON-307): GATED COMMAND, CONSTANT REFUSAL. is_studio_member is checked before any read or write, so a no-studio user
   // gets the row (not_member, null) and nothing else.
   "fn public.set_sterile_item_used_up(p_studio_id uuid, p_item_id uuid, p_used_up boolean)",
+  "fn public.set_treatment_image_details(p_image_id uuid, p_client_id uuid, p_title text, p_note text, p_area text, p_side text, p_taken_on date, ",
   "fn public.set_treatment_image_note(p_image_id uuid, p_client_id uuid, p_note text)",
   "fn public.set_treatment_image_note(p_image_id uuid, p_client_id uuid, p_note text, p_expected_note text)",
   "fn public.setup_capture_history_for_block(p_block_id uuid)",

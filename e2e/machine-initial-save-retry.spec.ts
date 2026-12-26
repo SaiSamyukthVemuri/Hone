@@ -1,4 +1,4 @@
-import { disableXcellForSyntheticProfile, showMachinePanel } from "./helpers/machine-panel";
+import { disableXcellForSyntheticProfile, pickMachine, showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
@@ -197,7 +197,7 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
   });
 
   await test.step("1: the settings are entered, and the first Save's answer is LOST", async () => {
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
@@ -575,7 +575,7 @@ test("a setup write that is not this route's is refused, and SAID @390px", async
   const gateOpen = await openMachinePanel(page);
   test.skip(!gateOpen, "the machine panel is gated off in this environment");
 
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await page.getByTestId("save-treatment-area").click({ timeout: T });
 
   let blockId = "";
@@ -734,7 +734,7 @@ test("another client's recorded captures never render on this chart @390px", asy
     [seed.studioId, victimBlockId, machineId],
   );
 
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await page.getByTestId("save-treatment-area").click({ timeout: T });
 
   let blockId = "";
@@ -859,7 +859,7 @@ test("POSITIVE CONTROL: her OWN block reads and renders normally @390px", async 
     return;
   }
 
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
     timeout: T,
   });
@@ -1028,7 +1028,7 @@ test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
     // these buttons; if they do not exist, every one of those assertions
     // passes without checking anything. This is the guard that makes the
     // rest of the test falsifiable.
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 2 single", {
       timeout: T,
     });
@@ -1200,7 +1200,7 @@ test("a lost response SURVIVES a reload: she is told the area exists @390px", as
   let carried: string | null = null;
 
   await test.step("1: the settings are entered and the first Save's answer is LOST", async () => {
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
@@ -1304,7 +1304,7 @@ test("SAM'S RULE: a deliberate identical second area is still TWO areas @390px",
 
   /** Enter the SAME readings and save, from a form that is already open. */
   async function saveIdentical() {
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
@@ -1419,7 +1419,7 @@ async function unsettledThenClose(
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await requireGateOpen(page);
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
     timeout: T,
   });
@@ -1447,18 +1447,17 @@ async function unsettledThenClose(
   // and came back.
   await page.reload();
 
-  // AND THE RELOAD LEAVES THE FORM CLOSED. The create form only exists after
-  // an Add click, so there is nothing on screen yet - the key lives in the
-  // URL, not in a mounted component. Asserting the choice here was my second
-  // wrong shape; it cannot appear until the form is opened.
   expect(
     areaOpOf(page.url()),
     "the reload lost the key, so there is no operation left to resume",
   ).toBe(key);
 
-  // OPEN IT: now the claim lookup runs, answers `absent`, and the choice
-  // appears.
-  await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+  // THE UNSAVED READINGS OPEN THE FORM (HON-263), so the claim lookup runs,
+  // answers `absent`, and the choice appears. The kept readings are discarded
+  // here: these journeys enter the values again by hand.
+  await expect(page.getByTestId("kept-block-draft-readings")).toContainText("300.5", { timeout: T });
+  await page.getByTestId("kept-block-draft-discard").click();
+  await page.getByTestId("confirm-dialog-confirm").click();
   await expect(page.getByTestId("initial-save-resume-choice")).toBeVisible({
     timeout: T,
   });
@@ -1476,7 +1475,7 @@ async function unsettledThenClose(
 
 /** Enter the same readings the unsettled save carried. */
 async function enterIdentical(page: Page, machineId: string) {
-  await page.getByTestId("machine-select").selectOption(machineId);
+  await pickMachine(page, machineId);
   await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
     timeout: T,
   });
@@ -1708,7 +1707,7 @@ test("an abandoned save does not poison the next one @390px", async ({ page }) =
   });
 
   await test.step("a save is started, then abandoned with Cancel", async () => {
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await page.getByTestId("reading-current").fill("120");
     await page.getByTestId("reading-duration").fill("300.5");
     await page.getByTestId("reading-energy_shown").fill("1.25");

@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Studio } from "@/lib/types/database";
 
 // Sam (6 Dec, #1878): Settings > Subscription. Cancel is a red destructive action that takes effect at the END of the paid
@@ -32,6 +32,7 @@ let status: Record<string, unknown> = active;
 let decision: Record<string, unknown> | null = null;
 const requests: unknown[] = [];
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-10T12:00:00Z") });
   vi.resetAllMocks();
   requests.length = 0;
   status = active;
@@ -47,6 +48,8 @@ beforeEach(() => {
   h.process.mockResolvedValue("scheduled");
   h.profile.mockResolvedValue({ hasMethod: true, taxIds: [], renews: 1798200000, ends: null });
 });
+
+afterEach(() => vi.useRealTimers());
 
 const form = (entries: Record<string, string>) => {
   const f = new FormData();
