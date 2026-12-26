@@ -44,7 +44,7 @@ it.each([false, true])("sends only menu fields and displays consultations in ord
   postgrest.mockImplementation(async (input) => {
     const { pathname, searchParams } = new URL(String(input));
     if (pathname === "/rest/v1/studios") return Response.json([{
-      id: "studio", slug: "willow", name: "Willow", timezone: "America/Toronto", public_booking_horizon_months: 3,
+      id: "studio", slug: "demo-studio", name: "Demo Studio", timezone: "America/Toronto", public_booking_horizon_months: 3,
       booking_steps_v6_enabled: stepsFirst, new_client_admission_mode: "open", new_client_admission_mode_set_at: "2026-01-01",
     }]);
     if (pathname === "/rest/v1/studio_availability_default") return Response.json([{ is_open: true, open_time: "09:00", close_time: "17:00" }]);
@@ -60,7 +60,7 @@ it.each([false, true])("sends only menu fields and displays consultations in ord
   const host = document.createElement("div");
   const root = createRoot(host);
   try {
-    const page = await PublicBookingPage({ params: Promise.resolve({ slug: "willow" }) });
+    const page = await PublicBookingPage({ params: Promise.resolve({ slug: "demo-studio" }) });
     await act(async () => root.render(page));
     expect(queries).toHaveLength(1);
     expect(Object.fromEntries(queries[0])).toMatchObject({
