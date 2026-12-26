@@ -6,7 +6,7 @@ import { MULTIPLEX_CONVERT_UNKNOWN } from "@/lib/machines/multiplex-convert";
 import { convertAreaToMultiplexAction } from "./convert-multiplex-actions";
 import { EMPTY_BLOCK_DRAFT as EMPTY, type BlockDraft as Draft } from "@/lib/sessions/block-draft";
 import { applyReusedSettings, blockSettingsEntered, reuseSourceName, sourcesForSavedBlock, type ReuseSource } from "@/lib/sessions/reuse-settings";
-import { LAST_OTHER_MACHINE, NO_OTHER_BLOCK, NO_VISIT_BLOCKS, OTHER_MACHINE, ReuseActions, SAVED_MACHINE_SETTINGS, type ReuseOffer } from "./reuse-actions";
+import { LAST_OTHER_MACHINE, NO_OTHER_BLOCK, NO_VISIT_BLOCKS, OTHER_MACHINE, ReuseActions, SAVED_MACHINE_SETTINGS, type ReuseOffer, type ReuseRequest } from "./reuse-actions";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useTransition, type RefObject } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -1021,7 +1021,7 @@ export function BlockSetupForm({
     }
   }
 
-  const [askedReuse, setAskedReuse] = useState<ReuseSource | null>(null);
+  const [askedReuse, setAskedReuse] = useState<ReuseRequest | null>(null);
   const settingsEntered = blockSettingsEntered(draft, isEdit ? null : defaultMachineFrequency) ||
     machineDraftHasEntries(machineDraft) || identityDirty ||
     reuse?.kind === "native" ||
@@ -1051,7 +1051,7 @@ export function BlockSetupForm({
   useEffect(() => {
     takeFromCard.current = (source) => {
       if (reuseHeld || usable([source]).length === 0) return false;
-      if (settingsEntered) setAskedReuse(source);
+      if (settingsEntered) setAskedReuse({ from: "visit", source });
       else reuseSettings(source);
       formRef.current?.scrollIntoView({ block: "start" });
       return true;

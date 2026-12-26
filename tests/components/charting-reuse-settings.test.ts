@@ -367,7 +367,7 @@ describe("Copy last visit", () => {
     if (change === "new practitioner") await show([chin, native], { ...cardReadings(foreign), draftScope: "p2:studio" });
     if (change === "new capture") {
       const updated = cardReadings(foreign);
-      for (const r of updated.nativeReadings.neck.readings) r.captureId = "recaptured";
+      for (const r of updated.nativeReadings.neck.readings) if (r.deviceId === unit.deviceId) r.captureId = "recaptured";
       await show([chin, native], updated);
     }
     expect(byId("confirm-dialog")).toBeNull();

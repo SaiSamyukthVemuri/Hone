@@ -17,6 +17,14 @@ export type LastVisitOffer = {
 };
 export type ReuseOffer = { visit: ReuseSource[]; last: LastVisitOffer };
 
+type ReuseOrigin = "visit" | LastVisitOffer["scope"];
+export type ReuseRequest = { from: ReuseOrigin; source: ReuseSource };
+
+// Constraint: a refresh can replace a capture or copied settings without changing the block and pass IDs.
+function sameSource(before: ReuseSource, now: ReuseSource) {
+  return before === now || (before.key === now.key && JSON.stringify(before) === JSON.stringify(now));
+}
+
 export const NO_VISIT_BLOCKS = "Nothing is recorded in this visit yet.";
 export const NO_OTHER_BLOCK = "No other block is recorded in this visit.";
 export const OTHER_MACHINE = "The other blocks are on another machine.";
@@ -38,7 +46,7 @@ export function SourceDetails({ source }: { source: ReuseSource }) {
   );
 }
 
-export function ReuseActions({ readingsOnly = false, visit, visitNone, last, held, entered, onCopy, asked, onAsk }: {
+export function ReuseActions({ readingsOnly = false, visit, visitNone, last, held, entered, onCopy, asked: request, onAsk }: {
   readingsOnly?: boolean;
   visit: ReuseSource[];
   visitNone: string | null;
@@ -46,25 +54,45 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
   held: boolean;
   entered: boolean;
   onCopy: (source: ReuseSource) => void;
-  asked: ReuseSource | null;
-  onAsk: (source: ReuseSource | null) => void;
+  asked: ReuseRequest | null;
+  onAsk: (request: ReuseRequest | null) => void;
 }) {
-  const [choice, setChoice] = useState<{ from: "visit" | "last"; sources: ReuseSource[] } | null>(null);
+  const [pendingChoice, setChoice] = useState<{ from: ReuseOrigin; sources: ReuseSource[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const active = useRef<LastVisitOffer["scope"] | null>(null);
   useLayoutEffect(() => {
     active.current = last.scope;
     return () => {
       active.current = null;
-      setChoice(null);
       setLoading(false);
-      onAsk(null);
     };
-  }, [last.scope, onAsk]);
-  const reasonId = useId();
-  const take = (source: ReuseSource) => {
+  }, [last.scope]);
+  useLayoutEffect(() => () => {
     setChoice(null);
-    if (entered) onAsk(source);
+    onAsk(null);
+  }, [last.scope.clientId, last.scope.sessionId, last.scope.draftScope, onAsk]);
+
+  const reuseButton = useRef<HTMLButtonElement>(null);
+  const choosingLast = pendingChoice?.from === last.scope;
+  const sameChoices = pendingChoice?.from === "visit" && pendingChoice.sources.length === visit.length
+    && pendingChoice.sources.every((s, i) => sameSource(s, visit[i]));
+  const choice = !held && (choosingLast || sameChoices) ? pendingChoice : null;
+  const stillOffered = request?.from === "visit" && visit.some((s) => !s.unavailable && sameSource(request.source, s));
+  const asked = request && !held && (request.from === last.scope || stillOffered) ? request.source : null;
+  useLayoutEffect(() => {
+    if (pendingChoice && !choice) setChoice(null);
+    if (request && !asked) {
+      onAsk(null);
+      if (request.from === "visit" && !held && document.activeElement === document.body) {
+        reuseButton.current?.focus({ preventScroll: true });
+      }
+    }
+  }, [pendingChoice, choice, request, asked, onAsk, held]);
+
+  const reasonId = useId();
+  const take = (source: ReuseSource, from: ReuseOrigin) => {
+    setChoice(null);
+    if (entered) onAsk({ source, from });
     else onCopy(source);
   };
   // Constraint: A save, edit or another chooser can start while the source is loading.
@@ -83,18 +111,17 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
       }
     }
     if (active.current !== last.scope || latest.current.held) return;
-    if (sources.length === 1 && !sources[0].unavailable) latest.current.take(sources[0]);
-    else setChoice({ from: "last", sources });
+    if (sources.length === 1 && !sources[0].unavailable) latest.current.take(sources[0], last.scope);
+    else setChoice({ from: last.scope, sources });
   };
   const reasons = [...new Set([last.none, visitNone])].filter(Boolean).join(" ");
-  const choosingLast = choice?.from === "last";
   const bringAll = typeof last.bringAll === "function" ? last.bringAll : null;
   return (
     <div data-reuse-actions="" className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
       <button type="button" onClick={() => void openLast()} disabled={held || loading || last.none !== null} aria-describedby={last.none ? reasonId : undefined} data-testid="copy-last-visit" className={buttonClasses({ size: "sm" })}>
         <Icon name="copy" />{loading ? "Loading…" : "Copy last visit"}
       </button>
-      <button type="button" onClick={() => setChoice({ from: "visit", sources: visit })} disabled={held || visitNone !== null} aria-describedby={visitNone ? reasonId : undefined} data-testid="reuse-settings" className={buttonClasses({ size: "sm" })}>
+      <button ref={reuseButton} type="button" onClick={() => setChoice({ from: "visit", sources: visit })} disabled={held || visitNone !== null} aria-describedby={visitNone ? reasonId : undefined} data-testid="reuse-settings" className={buttonClasses({ size: "sm" })}>
         <Icon name="repeat" />Reuse settings
       </button>
       {reasons && <p id={reasonId} data-testid="reuse-unavailable" className="w-full text-right text-xs text-fg-muted">{reasons}</p>}
@@ -106,9 +133,9 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
       >
         {choosingLast && last.startedAt && <p className="mt-1 text-xs text-fg-muted">Visit on <FormattedDateTime iso={last.startedAt} format="date" /></p>}
         <ul className="mt-3 flex flex-col gap-2" data-testid="reuse-choices">
-          {(choice?.sources ?? []).map((source) => (
+          {choice?.sources.map((source) => (
             <li key={source.key}>
-              <button type="button" onClick={() => take(source)} disabled={source.unavailable} data-testid="reuse-choice" className="flex min-h-11 w-full flex-col gap-0.5 rounded-lg border border-line-strong bg-surface px-3 py-2 text-left text-sm hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-60">
+              <button type="button" onClick={() => take(source, choice.from)} disabled={source.unavailable} data-testid="reuse-choice" className="flex min-h-11 w-full flex-col gap-0.5 rounded-lg border border-line-strong bg-surface px-3 py-2 text-left text-sm hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-60">
                 <SourceDetails source={source} />
                 {source.unavailable && (
                   <span className="text-xs">

@@ -41,7 +41,7 @@ import { displayArea } from "@/lib/sessions/display-area";
 import { recordedSettings } from "@/lib/sessions/recorded-settings";
 import type { OpenForm, OpenForms } from "./block-setup-form";
 import { ReadingName } from "./reading-name";
-import { LAST_OTHER_MACHINE, NO_SAME_SETUP, PASS_MACHINE_READINGS, ReuseActions, type ReuseOffer } from "./reuse-actions";
+import { LAST_OTHER_MACHINE, NO_SAME_SETUP, PASS_MACHINE_READINGS, ReuseActions, type ReuseOffer, type ReuseRequest } from "./reuse-actions";
 import { ChartLeaveGuard } from "@/components/charting-leave-guard";
 
 type Props = {
@@ -123,7 +123,7 @@ export function SimplifiedEntryForm({
   const unchanged = JSON.stringify(draft) === JSON.stringify(blank);
   const [stayed, setStayed] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
-  const [askedReuse, setAskedReuse] = useState<ReuseSource | null>(null);
+  const [askedReuse, setAskedReuse] = useState<ReuseRequest | null>(null);
   const kept = { areas: draft.areas, hairs_treated: draft.hairs_treated, comments: draft.comments, observationChips: draft.observationChips };
   const readingsEntered = JSON.stringify(draft) !== JSON.stringify({ ...emptyDraft(), ...kept });
   const sameSetup = (s: ReuseSource) => s.kind !== "native" && Boolean(block.mode) && s.settings.mode === block.mode
@@ -156,7 +156,7 @@ export function SimplifiedEntryForm({
       },
       take: (source) => {
         if (pending || recovery !== null || !sameSetup(source)) return false;
-        if (readingsEntered) setAskedReuse(source);
+        if (readingsEntered) setAskedReuse({ from: "visit", source });
         else reuseReadings(source);
         rootRef.current?.scrollIntoView({ block: "start" });
         return true;
