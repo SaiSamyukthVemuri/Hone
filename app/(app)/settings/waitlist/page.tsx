@@ -423,11 +423,13 @@ export default async function WaitlistSettingsPage({
   }
   const rows = SECTIONS.flatMap(({ status }) => bySection.get(status)?.rows ?? []);
   const active = SECTIONS.reduce((n, { status }) => n + (bySection.get(status)?.total ?? 0), 0);
-  const cycleIds = rows
+  const viewDeclined = firstParam(params.view) === DECLINED_VIEW;
+  const showQueueSections = !viewDeclined && visibleSections.length > 0;
+  const queueRows = showQueueSections ? rows : [];
+  const cycleIds = queueRows
     .filter((r) => r.status === "invited" || r.status === "released")
     .map((r) => r.id);
 
-  const viewDeclined = firstParam(params.view) === DECLINED_VIEW;
   const declinedTotal = declinedCount(declineRecords);
   const allDeclined = declineRecords.kind === "ok" ? latestDeclinePerPerson(declineRecords.rows) : [];
   const declinedWindow = declinedPageWindow(allDeclined.length, firstParam((params as Record<string, string | string[] | undefined>)[DECLINED_PAGE_PARAM]));
@@ -457,7 +459,7 @@ export default async function WaitlistSettingsPage({
   }
 
   const [preferenceRead, cycleReads, declinedView] = await Promise.all([
-    rows.length === 0
+    queueRows.length === 0
       ? null
       : supabase
           .from("new_client_waitlist_entry_preferences")
@@ -465,7 +467,7 @@ export default async function WaitlistSettingsPage({
           .eq("studio_id", studio.id)
           .in(
             "entry_id",
-            rows.map((r) => r.id),
+            queueRows.map((r) => r.id),
           ),
     cycleIds.length === 0
       ? null
@@ -888,7 +890,7 @@ export default async function WaitlistSettingsPage({
           <EmptyState title="Nobody is waiting right now." description="New-client requests from your booking page will appear here." />
         </div>
       )}
-      {!viewDeclined && visibleSections.map(({ status, heading }) => {
+      {showQueueSections && visibleSections.map(({ status, heading }) => {
             const group = bySection.get(status);
             if (!group) return null;
             const focused = focusedStatus === status;
