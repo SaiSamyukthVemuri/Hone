@@ -444,9 +444,10 @@ test("a page whose connection breaks says so and is whole again after a reload",
     await expect(notice).toBeVisible({ timeout: 40_000 });
     expect(await page.evaluate(() => document.readyState)).toBe("loading");
     await notice.getByRole("button", { name: "Reload page" }).click();
-    await expect(main.getByText("The earlier months are still loading.")).toHaveCount(0, { timeout: 30_000 });
+    await page.waitForFunction(() => document.readyState === "complete", null, { timeout: 60_000 });
+    await expect(main.getByText("No unpaid visits").or(main.getByText("Total outstanding")).first()).toBeVisible({ timeout: 30_000 });
+    await expect(main.getByText("The earlier months are still loading.")).toHaveCount(0);
     await expect(notice).toHaveCount(0);
-    expect(await page.evaluate(() => document.readyState)).toBe("complete");
   } finally {
     proxy.close();
   }

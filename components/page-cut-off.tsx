@@ -9,14 +9,17 @@ const WAIT_MS = 20_000;
 export function PageCutOff() {
   const pathname = usePathname();
   const opened = useRef(pathname);
+  const left = useRef(false);
   const [cutOff, setCutOff] = useState(false);
   useEffect(() => {
-    if (document.readyState !== "loading") return;
+    // Constraint: a page opened later inside the app arrives whole while readyState stays "loading".
+    if (pathname !== opened.current) { left.current = true; setCutOff(false); }
+    if (left.current || document.readyState !== "loading") return;
     const timer = window.setTimeout(() => setCutOff(true), WAIT_MS);
     const arrived = () => { window.clearTimeout(timer); setCutOff(false); };
     document.addEventListener("DOMContentLoaded", arrived);
     return () => { window.clearTimeout(timer); document.removeEventListener("DOMContentLoaded", arrived); };
-  }, []);
+  }, [pathname]);
   if (!cutOff || pathname !== opened.current) return null;
   return (
     <aside role="status" className="sticky bottom-0 z-20 border-t border-line-strong bg-surface text-fg print:hidden">

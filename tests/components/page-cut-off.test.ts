@@ -59,10 +59,14 @@ it("stays away on a page that had arrived before", () => {
   expect(host.textContent).toBe("");
 });
 
-it("goes away when the person opens another page", () => {
+it.each([["before the 20 seconds are over", 5_000], ["after the line has shown", 20_000]])("stays away for good when the person opens another page %s and comes back", (_when, ms) => {
   show();
-  pass(20_000);
+  pass(ms);
   h.path = "/calendar";
   show();
+  expect(host.textContent).toBe("");
+  h.path = "/financials/books";
+  show();
+  pass(60_000);
   expect(host.textContent).toBe("");
 });
