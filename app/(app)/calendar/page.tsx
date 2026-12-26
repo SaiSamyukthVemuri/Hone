@@ -111,6 +111,21 @@ function parseView(raw: string | undefined): "day" | "week" | "month" {
 
 const DATE_PARAM_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+function startGridReads(studioId: string) {
+  const domain = startPerfSpan("calendar.domain");
+  const practitioners = getPractitionersForStudio(studioId);
+  const grid = Promise.all([
+    practitioners,
+    getBlockouts(studioId),
+    getActiveServices(studioId),
+    getClientsForStudio(studioId),
+    getAvailabilityDefaults(studioId),
+  ]);
+  // Constraint: a read may reject while we await the roster. Both views await the original promise.
+  grid.catch(() => undefined);
+  return { domain, practitioners, grid };
+}
+
 export default async function CalendarPage({
   searchParams,
 }: {
@@ -140,13 +155,14 @@ export default async function CalendarPage({
   }
   let view = parseView(params.view);
 
-  if (isInitialCalendarEntry(params) && studio.practitioner_capacity_enabled === true) {
-    const active = await getPractitionersForStudio(studio.id);
-    if (isTeamCalendar(true, active)) view = "day";
-  }
+  const initialReads = isInitialCalendarEntry(params) && studio.practitioner_capacity_enabled === true
+    ? startGridReads(studio.id)
+    : undefined;
+  if (initialReads && isTeamCalendar(true, await initialReads.practitioners)) view = "day";
 
   if (view === "day") {
     return renderTeamDayView({
+      initialReads,
       rebook,
       studio,
       timeFormat,
@@ -185,36 +201,30 @@ export default async function CalendarPage({
     params.day ?? (today >= weekStart && today <= weekEnd ? today : weekStart);
 
   const { startUtc, endUtc } = calendarLoadRange("week", weekStart, studio.timezone);
+  const reads = initialReads ?? startGridReads(studio.id);
 
-  const domain = startPerfSpan("calendar.domain");
   const [
     appointments,
-    blockouts,
+    [activePractitioners, blockouts, services, clients, availabilityDefaults],
     timedBlocks,
     recurringOccurrences,
-    services,
-    clients,
-    availabilityDefaults,
     availabilityOverrides,
-    activePractitioners,
     boundaryCrossers,
+    rebookSource,
   ] = await Promise.all([
     getAppointmentsForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
-    getBlockouts(studio.id),
+    reads.grid,
     getTimedBlocksForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
     getRecurringBreakOccurrencesForRange(
       studio.id,
       startUtc.toISOString(),
       endUtc.toISOString(),
     ),
-    getActiveServices(studio.id),
-    getClientsForStudio(studio.id),
-    getAvailabilityDefaults(studio.id),
     getOverridesForRange(studio.id, weekStart, weekEnd),
-    getPractitionersForStudio(studio.id),
     getBoundaryCrossingAppointments(studio.id, startUtc),
+    getCalendarRebookSource(studio.id, params.rebook),
   ]);
-  domain.end();
+  reads.domain.end();
   const changeProbe = {
     view: "week" as const,
     anchor: weekStart,
@@ -309,7 +319,6 @@ export default async function CalendarPage({
     isToday: date === today,
   }));
 
-  const rebookSource = await getCalendarRebookSource(studio.id, params.rebook);
   const hasDayViewForStudio = hasDayView(activePractitioners);
   const shownPeople = selectedPractitioners(sidebar.practitioners, sidebar.selection);
   const multiPersonWeek = isTeamCalendar(studio.practitioner_capacity_enabled === true, activePractitioners) && shownPeople.length > 1;
@@ -552,6 +561,7 @@ async function renderMonthView(opts: {
     activePractitioners,
     services,
     boundaryCrossers,
+    rebookSource,
   ] = await Promise.all([
     getAppointmentsForRange(
       studio.id,
@@ -570,6 +580,7 @@ async function renderMonthView(opts: {
     getPractitionersForStudio(studio.id),
     getActiveServices(studio.id),
     getBoundaryCrossingAppointments(studio.id, startUtc),
+    getCalendarRebookSource(studio.id, opts.rebookId),
   ]);
   domain.end();
   const changeProbe = {
@@ -642,7 +653,7 @@ async function renderMonthView(opts: {
       ownFirstId={ownFirstId}
       insights={insights}
       findTime={{ services: findTimeServices(services), isOwner, timeFormat, hasDayView: hasDayViewForStudio,
-        rebookId: opts.rebookId, rebook: await getCalendarRebookSource(studio.id, opts.rebookId) }}
+        rebookId: opts.rebookId, rebook: rebookSource }}
     >
     <div className="flex min-w-0 flex-col gap-4">
       <CalendarToolbar
@@ -699,6 +710,7 @@ async function renderMonthView(opts: {
 }
 
 async function renderTeamDayView(opts: {
+  initialReads?: ReturnType<typeof startGridReads>;
   rebook: DashboardRebook | null;
   studio: { id: string; timezone: string; practitioner_capacity_enabled?: boolean };
   timeFormat: TimeFormat;
@@ -717,36 +729,35 @@ async function renderTeamDayView(opts: {
   const [y, m, d] = date.split("-").map(Number);
   const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   const { startUtc, endUtc } = calendarLoadRange("day", date, studio.timezone);
+  const reads = opts.initialReads ?? startGridReads(studio.id);
 
-  const domain = startPerfSpan("calendar.domain");
+  const rebookLookup = opts.rebookId
+    ? reads.practitioners.then(active =>
+        hasDayView(active) ? getCalendarRebookSource(studio.id, opts.rebookId) : null,
+      )
+    : null;
   const [
     appointments,
-    blockouts,
+    [activePractitioners, blockouts, services, clients, availabilityDefaults],
     timedBlocks,
     recurringOccurrences,
-    services,
-    clients,
-    availabilityDefaults,
     availabilityOverrides,
-    activePractitioners,
     boundaryCrossers,
+    rebookSource,
   ] = await Promise.all([
     getAppointmentsForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
-    getBlockouts(studio.id),
+    reads.grid,
     getTimedBlocksForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
     getRecurringBreakOccurrencesForRange(
       studio.id,
       startUtc.toISOString(),
       endUtc.toISOString(),
     ),
-    getActiveServices(studio.id),
-    getClientsForStudio(studio.id),
-    getAvailabilityDefaults(studio.id),
     getOverridesForRange(studio.id, date, date),
-    getPractitionersForStudio(studio.id),
     getBoundaryCrossingAppointments(studio.id, startUtc),
+    rebookLookup,
   ]);
-  domain.end();
+  reads.domain.end();
   const changeProbe = {
     view: "day" as const,
     anchor: date,
@@ -799,7 +810,6 @@ async function renderTeamDayView(opts: {
   const blockScopeNames = blockScopeNamesFor(capacityEnabled, activePractitioners);
   const gridColumns = teamDayGridTemplate(columns.length);
 
-  const rebookSource = await getCalendarRebookSource(studio.id, opts.rebookId);
   return (
     <CalendarSidebar
       rebook={rebook}
