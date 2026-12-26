@@ -1018,7 +1018,10 @@ export function BlockSetupForm({
   }
 
   const [askedReuse, setAskedReuse] = useState<ReuseSource | null>(null);
-  const settingsEntered = blockSettingsEntered(draft, isEdit ? null : defaultMachineFrequency) || machineDraftHasEntries(machineDraft) || identityDirty;
+  const settingsEntered = blockSettingsEntered(draft, isEdit ? null : defaultMachineFrequency) ||
+    machineDraftHasEntries(machineDraft) || identityDirty ||
+    (reuse?.kind === "native" && reuse.machine.readings.length > 0) ||
+    (!block && convertParkStore.current.size > 0);
   const reuseHeld = draftFrozen || multiplexLoad === "loading" || revisionUnresolved || identityWritePending || resume.state === "checking" || resume.state === "saved" || resumeChoicePending;
   function clearMachineChoice(kind: "none" | "legacy" | "native") {
     setMachineKind(kind);

@@ -93,6 +93,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  window.history.replaceState(null, "", "/");
 });
 
 describe("Copy last visit and Reuse settings in the editor's header", () => {
@@ -188,24 +189,27 @@ describe("Copy last visit", () => {
     await press(choices()[0]);
   };
 
-  it("keeps a native choice made while Copy last visit and the machine details are loading", async () => {
-    const reply = Promise.withResolvers<unknown>();
-    const details = Promise.withResolvers<MachineSetupContext>();
-    actions.readings.mockReturnValueOnce(reply.promise);
-    actions.loadMachines.mockReturnValue(details.promise);
-    await show([native], lastNeck);
-    await press(button("copy-last-visit"));
-    await chooseLeftNeck();
-    expect(actions.loadMachines).toHaveBeenCalled();
-    expect(pulses()).toBeUndefined();
-    await act(async () => reply.resolve(fivePulses));
-    expect(byId("confirm-dialog")?.textContent ?? "").toContain("Replace these settings?");
-    await answer("Cancel");
-    await act(async () => details.resolve(context));
-    expect(pulses()).toBe("3");
-    expect(note()).toContain("Left Neck");
-    nothingSaved();
-  });
+  it.each([["Cancel", "3", "Left Neck"], ["Copy settings", "5", "Right Neck"]])(
+    "asks before replacing a native choice while machine details load and honors %s",
+    async (answerLabel, expected, area) => {
+      const reply = Promise.withResolvers<unknown>();
+      const details = Promise.withResolvers<MachineSetupContext>();
+      actions.readings.mockReturnValueOnce(reply.promise);
+      actions.loadMachines.mockReturnValue(details.promise);
+      await show([native], lastNeck);
+      await press(button("copy-last-visit"));
+      await chooseLeftNeck();
+      expect(actions.loadMachines).toHaveBeenCalled();
+      expect(pulses()).toBeUndefined();
+      await act(async () => reply.resolve(fivePulses));
+      expect(byId("confirm-dialog")?.textContent ?? "").toContain("Replace these settings?");
+      await answer(answerLabel);
+      await act(async () => details.resolve(context));
+      expect(pulses()).toBe(expected);
+      expect(note()).toContain(area);
+      nothingSaved();
+    },
+  );
 
   it("shows and submits only the confirmed source readings for the same machine and mode", async () => {
     actions.readings.mockResolvedValueOnce(fivePulses);
