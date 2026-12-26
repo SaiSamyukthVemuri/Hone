@@ -85,6 +85,35 @@ describe("creating an appointment in a day column", () => {
     expect(draft()).toBeNull();
   });
 
+  it("refreshes an ended card when the clock moves back and keeps the drag through a visit update", () => {
+    const visit = {
+      id: "visit", status: "confirmed", starts_at: "2030-03-04T09:00:00Z",
+      ends_at: "2030-03-04T10:00:00Z", duration_minutes: 60, client: { id: "client", name: "Sample" },
+    } as Props["appts"][number];
+    render({ teamColumn, appts: [visit] });
+    const button = grid();
+    button.setPointerCapture = vi.fn();
+    button.releasePointerCapture = vi.fn();
+    pointer("pointerdown", 32);
+    pointer("pointermove", 58);
+    expect(button.setPointerCapture).toHaveBeenCalledWith(7);
+    expect(host.textContent).toContain("Done");
+
+    vi.setSystemTime(new Date("2030-03-04T09:59:59Z"));
+    pointer("pointermove", 77);
+    expect(host.textContent).toContain("Sample");
+    expect(host.textContent).not.toContain("Done");
+    expect(host.textContent).toContain("6:30 AM to 7:30 AM · 60 min");
+
+    render({ teamColumn, appts: [{ ...visit, status: "no_show" }] });
+    expect(host.textContent).toContain("No-show");
+    expect(host.textContent).toContain("6:30 AM to 7:30 AM · 60 min");
+    expect(draft()).toBeNull();
+    pointer("pointerup", 91);
+    expect(button.releasePointerCapture).toHaveBeenCalledWith(7);
+    expect(draft()).toEqual({ localDate: date, localTime: "06:30", durationMinutes: 75, preferredPractitionerId: "staff" });
+  });
+
   it.each(["Book appointment", "Block time"])("captures a reverse drag and sends the released range to %s", action => {
     render();
     const button = grid();
@@ -140,6 +169,30 @@ describe("creating an appointment in a day column", () => {
     pointer("pointerup", 60);
     expect(host.textContent).not.toContain("30 min");
     expect(draft()).toBeNull();
+  });
+
+  it("discards a captured drag when creation is revoked, even if permission returns before release", () => {
+    render({ teamColumn });
+    const button = grid();
+    button.setPointerCapture = vi.fn();
+    pointer("pointerdown", 30);
+    pointer("pointermove", 60);
+    expect(button.setPointerCapture).toHaveBeenCalledWith(7);
+    expect(host.textContent).toContain("6:30 AM to 7:00 AM · 30 min");
+
+    render({ teamColumn: { ...teamColumn, allowCreate: false } });
+    expect(host.querySelector("button")).toBeNull();
+    expect(host.textContent).not.toContain("30 min");
+    expect(draft()).toBeNull();
+    render({ teamColumn });
+    expect(host.textContent).not.toContain("30 min");
+    pointer("pointerup", 75);
+    expect(dialog()).toBeNull();
+    expect(draft()).toBeNull();
+
+    pointer("pointerdown", 95);
+    pointer("pointerup", 120);
+    expect(draft()).toEqual({ localDate: date, localTime: "07:30", durationMinutes: 30, preferredPractitionerId: "staff" });
   });
 
   it("only offers creation in allowed team columns and books directly with that practitioner", () => {
