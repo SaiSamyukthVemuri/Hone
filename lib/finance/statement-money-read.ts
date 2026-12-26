@@ -117,14 +117,10 @@ export async function readMoneyForAppointments(
   const withRefs = opts.references === true;
   const ref = (reference: string | null | undefined, via?: MoneyVia) => (withRefs ? { reference: reference ?? null, ...(via ? { via } : {}) } : {});
   if (ids.length === 0) return { ok: true, cardRows: [], settlementRows: [], legacyFeeRows: [] };
-  const sessions = await readInChunks<{ id: string; appointment_id: string | null }>(ids, (chunk) =>
-    supabase.from("sessions").select("id, appointment_id").eq("studio_id", studioId).in("appointment_id", chunk),
-  );
-  if (!sessions.ok) return { ok: false };
-  const sessionToAppt = new Map<string, string>();
-  for (const s of sessions.rows) if (s.appointment_id) sessionToAppt.set(s.id, s.appointment_id);
-
-  const [bills, externals, refunds, reviews] = await Promise.all([
+  const [sessions, bills, externals, refunds, reviews] = await Promise.all([
+    readInChunks<{ id: string; appointment_id: string | null }>(ids, (chunk) =>
+      supabase.from("sessions").select("id, appointment_id").eq("studio_id", studioId).in("appointment_id", chunk),
+    ),
     readInChunks<{ appointment_id: string; total_cents: number | null; currency: string | null; tax_settings_id?: string | null; subtotal_cents?: number | null; tax_cents?: number | null; opening_settlement_id?: string | null }>(ids, (chunk) =>
       supabase.from("visit_bills").select("appointment_id, total_cents, currency, tax_settings_id, subtotal_cents, tax_cents, opening_settlement_id").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk),
     ),
@@ -142,7 +138,9 @@ export async function readMoneyForAppointments(
       supabase.from("payment_refund_reviews").select("appointment_id, attempt_id, amount_cents, currency").eq("studio_id", studioId).is("resolved_at", null).in("appointment_id", chunk),
     ),
   ]);
-  if (!bills.ok || !externals.ok || !refunds.ok || !reviews.ok) return { ok: false };
+  if (!sessions.ok || !bills.ok || !externals.ok || !refunds.ok || !reviews.ok) return { ok: false };
+  const sessionToAppt = new Map<string, string>();
+  for (const s of sessions.rows) if (s.appointment_id) sessionToAppt.set(s.id, s.appointment_id);
   const ledgerRows: AssembleSettlementRow[] = [];
   for (const e of externals.rows) {
     if (e.state === "voided") continue;
