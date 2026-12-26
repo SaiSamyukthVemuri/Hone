@@ -8,9 +8,9 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 
-type Row = Appointment & {
-  client: (Pick<Client, "id" | "name" | "email" | "phone"> & { preferred_name?: string | null }) | null;
-  service: Pick<Service, "id" | "name"> | null;
+type Row = Pick<Appointment, "id" | "starts_at" | "duration_minutes"> & {
+  client: Pick<Client, "name" | "preferred_name"> | null;
+  service: Pick<Service, "name"> | null;
 };
 
 export default async function UpcomingPage() {
@@ -25,7 +25,7 @@ export default async function UpcomingPage() {
   const { data, error } = await readWithPreferredName((includePreferred) =>
     supabase
       .from("appointments")
-      .select(`*, client:clients(id, name, ${preferredNameColumn(includePreferred)}email, phone), service:services(id, name)`)
+      .select(`id, starts_at, duration_minutes, client:clients(${preferredNameColumn(includePreferred)}name), service:services(name)`)
       .eq("studio_id", studio.id)
       .eq("status", "confirmed")
       .gte("starts_at", startUtc.toISOString())
