@@ -1066,29 +1066,27 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     });
   });
 
-  void (async () => {
-    try {
-      const { error: consentErr } = await admin
-        .from("booking_tracking_consents")
-        .insert(
-          buildBookingMarketingConsentRow({
-            studioId: studio.id,
-            appointmentId: createdId,
-            clientId,
-            consent: marketingConsent,
-          }),
-        );
-      if (consentErr) {
-        logInternalBookingError("public_booking_marketing_consent_insert_failed", {
-          code: dbErrorCode(consentErr),
+  // Constraint: the ad-conversion event goes out only after the marketing choice is saved; booking still succeeds.
+  const consentSaved = await postCommit("public_booking_marketing_consent_insert_threw", false, async () => {
+    const { error: consentErr } = await admin
+      .from("booking_tracking_consents")
+      .insert(
+        buildBookingMarketingConsentRow({
           studioId: studio.id,
-        });
-      }
-    } catch {
-    }
-  })();
+          appointmentId: createdId,
+          clientId,
+          consent: marketingConsent,
+        }),
+      );
+    if (!consentErr) return true;
+    logInternalBookingError("public_booking_marketing_consent_insert_failed", {
+      code: dbErrorCode(consentErr),
+      studioId: studio.id,
+    });
+    return false;
+  });
 
-  void dispatchBookingConversion({
+  if (consentSaved) void dispatchBookingConversion({
     studioId: studio.id,
     appointmentId: createdId,
     eventTimeUnixSeconds: Math.floor(
