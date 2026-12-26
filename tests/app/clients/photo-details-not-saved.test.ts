@@ -15,7 +15,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("URL", class extends URL {
     static createObjectURL() { return "blob:synthetic-photo"; }
-    static revokeObjectURL() {}
+    static revokeObjectURL = vi.fn();
   });
   host = document.createElement("div");
   document.body.append(host);
@@ -59,18 +59,24 @@ function expectKept() {
   expect(host.textContent).not.toMatch(/not uploaded yet|failed upload/);
 }
 
-it("a failed save after a lost answer keeps the typed details, and the next try sends them for the same photo and visit", async () => {
+it("keeps the lazy preview and typed details through a lost answer and a failed save for the same photo and visit", async () => {
   upload.mockRejectedValueOnce(new TypeError("Failed to fetch"))
     .mockResolvedValueOnce({ ok: true, detailsNotSaved: true })
     .mockResolvedValueOnce({ ok: true });
+  const preview = () => photo()?.querySelector("img");
+  expect(preview()?.getAttribute("loading")).toBe("lazy");
+  expect(preview()).toMatchObject({ src: "blob:synthetic-photo", alt: "" });
   await submit();
   expect(host.textContent).toContain("1 image not uploaded yet");
   await submit();
   expectKept();
+  expect(preview()?.src).toBe("blob:synthetic-photo");
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   await submit();
   expect(sent(2)).toMatchObject({ sessionId: "visit-a", photoTitle: "Day one", photoNote: "Left cheek" });
   expect(sent(2)).toEqual(sent(1));
   expect(photo()).toBeNull();
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:synthetic-photo");
   expect(host.textContent).not.toContain("details not saved");
 });
 
