@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, Profiler, Suspense, use, type ReactNode } from "react";
+import { act, createElement, Profiler, Suspense, use, type ComponentProps, type ReactNode } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -7,8 +7,17 @@ import { NotificationsBell } from "@/app/(app)/NotificationsBell";
 import { NotificationsProvider } from "@/app/(app)/NotificationsProvider";
 import { HistoryRow } from "@/app/(app)/notifications/HistoryRow";
 import { OpenNotificationLink } from "@/app/(app)/notifications/OpenNotificationLink";
+import { StudioClockProvider } from "@/components/studio-clock";
 
 const mark = vi.hoisted(() => vi.fn<(id: string) => Promise<{ ok: boolean }>>());
+const dateCommits = vi.hoisted(() => vi.fn());
+vi.mock("@/components/formatted-date-time", async (original) => {
+  const { FormattedDateTime } = await original<typeof import("@/components/formatted-date-time")>();
+  return {
+    FormattedDateTime: (props: ComponentProps<typeof FormattedDateTime>) =>
+      createElement(Profiler, { id: props.iso, onRender: dateCommits }, createElement(FormattedDateTime, props)),
+  };
+});
 vi.mock("@/app/(app)/notifications/actions", () => ({ markNotificationReadAction: mark, markAllNotificationsAsReadAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard", useRouter: () => ({ refresh: vi.fn() }) }));
 
@@ -145,4 +154,75 @@ it("can still mark an unread server row without a provider", async () => {
   expect(host.querySelectorAll("button")).toHaveLength(1);
   await press();
   expect(mark.mock.calls).toEqual([[second]]);
+});
+
+it("skips unchanged row content on a fresh page and still updates every displayed field and the studio clock", async () => {
+  root = createRoot(host);
+  const item = { id: first, title: "Booking", body: "Updated", created_at: time, read_at: null };
+  type Item = ComponentProps<typeof HistoryRow>["notification"];
+  const render = (entry: Item, timeZone = "UTC") => {
+    const children = createElement("ul", null, createElement(HistoryRow, { notification: { ...entry } }));
+    const props = { clock: { timeZone, until: 0, offsets: [] }, children };
+    return act(async () => root.render(page(createElement(StudioClockProvider, props))));
+  };
+  await render(item);
+  const anchor = host.querySelector("a")!;
+  dateCommits.mockClear();
+  await render(item);
+  expect(dateCommits).not.toHaveBeenCalled();
+
+  const renamed = { ...item, title: "Moved" };
+  await render(renamed);
+  expect(anchor.textContent).toContain("Moved");
+  expect(host.querySelector("button")?.getAttribute("aria-label")).toBe("Mark as read: Moved");
+  const edited = { ...renamed, body: "New time" };
+  await render(edited);
+  expect(anchor.textContent).toContain("New time");
+  expect(anchor.textContent).not.toContain("Updated");
+  const original = anchor.textContent;
+  const later = { ...edited, created_at: "2026-12-25T10:00:00Z" };
+  await render(later);
+  expect(dateCommits.mock.calls.some(([iso]) => iso === later.created_at)).toBe(true);
+  expect(anchor.textContent).not.toBe(original);
+  const utc = anchor.textContent;
+  await render(later, "America/Toronto");
+  expect(anchor.textContent).not.toBe(utc);
+  await render({ ...later, read_at: time }, "America/Toronto");
+  expect(host.querySelector("button")).toBeNull();
+  expect(anchor.textContent).not.toContain("Unread.");
+  await render(later);
+  await render({ ...later, id: second });
+  expect(host.querySelector("a")?.getAttribute("href")).toBe(`/notifications/${second}`);
+  await press();
+  expect(mark.mock.calls).toEqual([[second]]);
+});
+
+it("keeps overlapping saves, rollback and focus tied to their rows across refresh and paging", async () => {
+  const pending = Promise.withResolvers<{ ok: boolean }>();
+  mark.mockReturnValueOnce(pending.promise);
+  vi.mocked(fetch).mockResolvedValueOnce(summary(first));
+  root = createRoot(host);
+  const render = (...ids: string[]) => {
+    const rows = ids.map((id) => createElement(HistoryRow, {
+      key: id, notification: { id, title: "Booking", body: null, created_at: time, read_at: null },
+    }));
+    return act(async () => root.render(page(createElement("ul", null, rows))));
+  };
+  await render(first, second);
+  await press();
+  await press();
+  const focused = host.querySelector("li:last-child a");
+  expect(document.activeElement).toBe(focused);
+  await render(first, second);
+  expect(document.activeElement).toBe(focused);
+  expect(host.querySelectorAll("button")).toHaveLength(0);
+  await act(async () => pending.resolve({ ok: false }));
+  expect(host.querySelector("li:first-child [role=alert]")).not.toBeNull();
+  expect(host.querySelector("li:last-child button")).toBeNull();
+  await render(second);
+  expect(host.querySelector("[role=alert]")).toBeNull();
+  await render(second, first);
+  expect(host.querySelector("li:first-child button")).toBeNull();
+  await press();
+  expect(mark.mock.calls).toEqual([[first], [second], [first]]);
 });

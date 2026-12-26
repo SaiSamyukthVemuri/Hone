@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { useNotificationRead } from "@/app/(app)/NotificationsProvider";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { cx } from "@/components/ui/control-base";
@@ -13,6 +13,10 @@ import { useMarkRead } from "./use-mark-read";
 type HistoryItem = Pick<PractitionerNotification, "id" | "title" | "body" | "created_at" | "read_at">;
 
 export function HistoryRow({ notification: n }: { notification: HistoryItem }) {
+  return <HistoryRowBody id={n.id} title={n.title} body={n.body} created_at={n.created_at} read_at={n.read_at} />;
+}
+
+const HistoryRowBody = memo(function HistoryRowBody(n: HistoryItem) {
   const read = useNotificationRead(n.id);
   const markRead = useMarkRead();
   const link = useRef<HTMLAnchorElement>(null);
@@ -43,4 +47,4 @@ export function HistoryRow({ notification: n }: { notification: HistoryItem }) {
       {failed && unread ? <p role="alert" className="px-4 pb-2 text-xs text-danger-fg">Not marked as read. Try again.</p> : null}
     </li>
   );
-}
+});
