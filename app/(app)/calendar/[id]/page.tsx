@@ -155,6 +155,7 @@ export default async function AppointmentDetailPage({
     ? readClientEmailFailing({ studioId: studio.id, clientId: data.client.id, isOwner })
     : Promise.resolve(false);
 
+  const isCancelled = data.status === "cancelled";
   const clientWave = data.client
     ? (() => {
         const clientId = data.client.id;
@@ -169,17 +170,19 @@ export default async function AppointmentDetailPage({
             before: data.starts_at,
             excludeAppointmentId: id,
           }),
-          supabase
-            .from("sessions")
-            .select("id, started_at, modality")
-            .eq("studio_id", studio.id)
-            .eq("client_id", clientId)
-            .eq("appointment_id", id)
-            .is("deleted_at", null)
-            .order("started_at", { ascending: false })
-            .limit(1)
-            .maybeSingle(),
-          getClinicalNotesSummary(clientId),
+          isCancelled
+            ? { data: null, error: null }
+            : supabase
+                .from("sessions")
+                .select("id, started_at, modality")
+                .eq("studio_id", studio.id)
+                .eq("client_id", clientId)
+                .eq("appointment_id", id)
+                .is("deleted_at", null)
+                .order("started_at", { ascending: false })
+                .limit(1)
+                .maybeSingle(),
+          isCancelled ? null : getClinicalNotesSummary(clientId),
         ]);
         wave.catch(() => undefined);
         return wave;
@@ -191,8 +194,6 @@ export default async function AppointmentDetailPage({
     appointmentIds: [id],
     viewer: { practitionerId: practitioner.id, role: practitioner.role },
   }).then((map) => map?.get(id) ?? null);
-
-  const isCancelled = data.status === "cancelled";
 
   type CancellationAuditDetails = {
     source?: string;
