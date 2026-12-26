@@ -3,7 +3,7 @@ import { servedOffsetMinutes } from "./studio-clock";
 export type ZonedFormat = Omit<Intl.DateTimeFormatOptions, "timeZone" | "timeZoneName" | "timeStyle"> & { timeStyle?: "short" | "medium" };
 
 // Constraint: a browser's zone rules can be out of date, so the offset the server sent wins here.
-function onStudioClock(d: Date, tz: string): { at: Date; zone: string } {
+export function onStudioClock(d: Date, tz: string): { at: Date; zone: string } {
   const minutes = servedOffsetMinutes(d, tz);
   return minutes === null ? { at: d, zone: tz } : { at: new Date(d.getTime() + minutes * 60_000), zone: "UTC" };
 }
@@ -14,16 +14,21 @@ export function formatInZone(d: Date, tz: string, locale: string | undefined, op
 }
 
 // Constraint: a browser with old rules knows the wrong short name too, so it says the offset instead.
-export function zoneLabel(d: Date, tz: string): string {
+export function zoneLabel(d: Date, tz: string, formatter = makeFormatter): string {
   const clock: ZonedFormat = { dateStyle: "short", timeStyle: "short" };
-  const own = new Intl.DateTimeFormat("en-CA", { ...clock, timeZone: tz }).format(d);
-  if (own === formatInZone(d, tz, "en-CA", clock)) {
-    const parts = new Intl.DateTimeFormat(undefined, { timeZone: tz, hour: "numeric", timeZoneName: "short" }).formatToParts(d);
+  const own = formatter("en-CA", { ...clock, timeZone: tz }).format(d);
+  const { at, zone } = onStudioClock(d, tz);
+  if (own === formatter("en-CA", { ...clock, timeZone: zone }).format(at)) {
+    const parts = formatter(undefined, { timeZone: tz, hour: "numeric", timeZoneName: "short" }).formatToParts(d);
     return parts.find((p) => p.type === "timeZoneName")?.value ?? "";
   }
   const minutes = tzOffsetMinutes(d, tz);
   const size = Math.abs(minutes);
   return `GMT${minutes < 0 ? "-" : "+"}${Math.floor(size / 60)}${size % 60 ? `:${size % 60}` : ""}`;
+}
+
+function makeFormatter(locale: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(locale, options);
 }
 
 const PARTS_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
