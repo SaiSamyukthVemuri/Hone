@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import type { Service } from "@/lib/types/database";
 import {
   formatServiceLabel,
   groupServicesByModality,
+  type ServiceMenuItem,
 } from "@/lib/booking/format";
 import {
   fetchSlotsForClientBookingAction,
@@ -19,7 +19,7 @@ type Slot = { start: string; end: string; startLabel: string };
 
 type Props = {
   clientId: string;
-  services: Service[];
+  services: ServiceMenuItem[];
   defaultDate: string;
   timezone: string;
   isOwner: boolean;

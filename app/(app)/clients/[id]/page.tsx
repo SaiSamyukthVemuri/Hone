@@ -41,7 +41,7 @@ import { otherStudioRecordOrNotFound } from "@/components/other-studio-record-no
 import { FITZPATRICK_TYPES } from "@/lib/constants";
 import { ClientPinnedNotesCard } from "@/components/client-pinned-notes-card";
 import { TreatmentPlansCard } from "@/components/treatment-plans-card";
-import { getActiveServices } from "@/lib/booking/queries";
+import { getActiveServices } from "@/lib/clients/profile-booking";
 import { resolveTimeFormat, todayInTz } from "@/lib/booking/tz";
 import { formatStudioDate } from "@/lib/clients/last-visit";
 import {
