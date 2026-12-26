@@ -111,13 +111,13 @@ function addOneDayLocal(localDate: string): string {
   return `${yy}-${mm}-${dd}`;
 }
 
-function formatLocalDate(localDate: string): string {
+function formatLocalDate(localDate: string, currentYear = new Date().getFullYear()): string {
   const [y, m, d] = localDate.split("-").map(Number);
   if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
     return localDate;
   }
   const date = new Date(y, m - 1, d);
-  const sameYear = date.getFullYear() === new Date().getFullYear();
+  const sameYear = date.getFullYear() === currentYear;
   return date.toLocaleDateString(undefined, {
     weekday: "long",
     month: "long",
@@ -179,7 +179,15 @@ export function PublicBookForm({
   const [date, setDate] = useState(defaultDate);
   const [weekStart, setWeekStart] = useState(defaultDate);
   const [days, setDays] = useState<{ date: string; slots: Slot[] }[]>([]);
-  const slots = days.find((day) => day.date === date)?.slots ?? [];
+  const currentYear = new Date().getFullYear();
+  const weekDays = useMemo(() => {
+    if (verifyFirst && firstVisitSetup) return [];
+    return days.map((day) => ({
+      ...day,
+      dateLabel: formatLocalDate(day.date, currentYear),
+      weekday: new Date(day.date + "T12:00:00Z").toLocaleDateString("en-CA", { weekday: "short", timeZone: "UTC" }),
+    }));
+  }, [days, currentYear, verifyFirst, firstVisitSetup]);
   const [slotsFailed, setSlotsFailed] = useState(false);
   const [slotsRetry, setSlotsRetry] = useState(0);
   const [picked, setPicked] = useState<Slot | null>(null);
@@ -620,6 +628,10 @@ export function PublicBookForm({
     );
   }
 
+  const selectedDay = weekDays.find((day) => day.date === date);
+  const slots = selectedDay?.slots ?? [];
+  const dateLabel = selectedDay?.dateLabel ?? formatLocalDate(date, currentYear);
+
   return (
     <form onSubmit={submit} className="flex flex-col gap-8">
       {progress && <BookingProgress progress={progress} />}
@@ -680,7 +692,7 @@ export function PublicBookForm({
       </div>
 
       {loadingSlots && <WeekLoading />}
-      {!loadingSlots && !slotsFailed && days.length > 0 && (
+      {!loadingSlots && !slotsFailed && weekDays.length > 0 && (
         <div role="group" aria-label="Week availability" className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2 text-xs">
             <button type="button" disabled={findingNext || submitting || weekStart <= minDate}
@@ -696,13 +708,13 @@ export function PublicBookForm({
             </button>
           </div>
           <div className="grid grid-cols-7 gap-1 sm:gap-2">
-            {days.map((day) => (
+            {weekDays.map((day) => (
               <button type="button" key={day.date} aria-pressed={day.date === date}
-                aria-label={`${formatLocalDate(day.date)}, ${day.slots.length} times`}
+                aria-label={`${day.dateLabel}, ${day.slots.length} times`}
                 disabled={findingNext || submitting}
                 className={cx("flex min-h-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-[#dedfd8] bg-white text-xs tabular-nums hover:border-[#8b8d84] aria-pressed:border-[#171914] aria-pressed:bg-[#171914] aria-pressed:text-white", !day.slots.length && "text-[#5F5F5A]", FOCUS_RING, UI_TRANSITION)}
                 onClick={() => onDate(day.date)}>
-                <span>{new Date(day.date + "T12:00:00Z").toLocaleDateString("en-CA", { weekday: "short", timeZone: "UTC" })}</span>
+                <span>{day.weekday}</span>
                 <span className="text-lg font-medium">{Number(day.date.slice(-2))}</span>
                 <span className={cx("text-[11px]", day.slots.length > 0 && "opacity-80")}>{day.slots.length || "None"}</span>
               </button>
@@ -716,7 +728,7 @@ export function PublicBookForm({
           className="text-[13px] font-medium"
           style={{ color: "#6B6B6B" }}
         >
-          {`Available times for ${formatLocalDate(date)}`}
+          {`Available times for ${dateLabel}`}
         </span>
         {loadingSlots ? (
           <div role="status" className={TIME_GRID}>
@@ -726,7 +738,7 @@ export function PublicBookForm({
         ) : slotsFailed ? (
           <div className="flex flex-col gap-3" role="alert" data-testid="slots-load-failed">
             <p className="text-sm text-[#6B6B6B]">
-              {`Times for ${formatLocalDate(date)} could not be loaded. This is not the same as no availability.`}
+              {`Times for ${dateLabel} could not be loaded. This is not the same as no availability.`}
             </p>
             <button
               type="button"
@@ -739,7 +751,7 @@ export function PublicBookForm({
         ) : slots.length === 0 ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm text-[#6B6B6B]">
-              {`No availability on ${formatLocalDate(date)}.`}
+              {`No availability on ${dateLabel}.`}
             </p>
             {noneInHorizon ? (
               <p className="text-sm text-[#6B6B6B]">
