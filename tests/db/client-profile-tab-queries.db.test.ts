@@ -435,6 +435,27 @@ describe("Client Profile — real per-tab query behaviour", () => {
     }, 30_000);
   }
 
+  it.each([
+    { tab: "overview", latest: ["status"], submitted: ["*"] },
+    { tab: "messages", latest: ["status"], submitted: [] },
+    { tab: "health", latest: ["*"], submitted: ["*"] },
+    { tab: "notes", latest: [], submitted: ["*"] },
+  ])("keeps the latest and submitted intake reads distinct on $tab", async ({ tab, latest, submitted }) => {
+    const reads = (await requestsFor(tab)).filter((read) => read.table === "client_intake_forms");
+    const current = reads.filter((read) => !queryParams(read).has("status"));
+    const history = reads.filter((read) => queryParams(read).get("status") === "in.(submitted,reviewed)");
+    expect(current.map((read) => read.select)).toEqual(latest);
+    expect(history.map((read) => read.select)).toEqual(submitted);
+    for (const read of reads) {
+      const params = queryParams(read);
+      expect(params.get("studio_id")).toBe(`eq.${studioId}`);
+      expect(params.get("client_id")).toBe(`eq.${clientId}`);
+      expect(params.get("deleted_at")).toBe("is.null");
+      expect(params.get("order")).toBe("created_at.desc");
+      expect(params.get("limit")).toBe("1");
+    }
+  }, 30_000);
+
   it("keeps the Photos gallery and upload session chooser scoped and bounded", async () => {
     const reads = await requestsFor("photos");
     const gallery = reads.filter((read) => read.table === "treatment_images");
