@@ -19,10 +19,7 @@ import {
   type AppointmentPaymentState,
 } from "@/lib/billing/appointment-payment-state";
 import { timed } from "@/lib/observability/perf-timing";
-import {
-  requirePractitionerWithStudio,
-  getPractitionersForStudio,
-} from "@/lib/supabase/queries";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import {
   getActiveServices,
 } from "@/lib/booking/queries";
@@ -114,6 +111,7 @@ import { loadClientsWithNoNextBooking } from "@/lib/dashboard/no-next-visit";
 import { loadOpenTime } from "@/lib/dashboard/open-time";
 import { loadDaysAhead } from "@/lib/dashboard/tile-figures";
 import { UnfinishedVisitsNote } from "./unfinished-visits-note";
+import { hasMultipleActivePractitioners } from "./has-multiple-active-practitioners";
 import { RosterScopeToggle } from "./roster-scope-toggle";
 import {
   practitionerFilterForScope,
@@ -390,7 +388,7 @@ export default async function DashboardPage({
 
   const bulkPromise = settleLater(
     timed("dashboard.bulk", () => Promise.all([
-      getPractitionersForStudio(studio.id),
+      hasMultipleActivePractitioners(studio.id),
       getPinnedNotesByClient(studio.id, selectedDayClientIds),
       loadIntakeStatusByClient(supabase, studio.id, selectedDayClientIds),
       isOwner
@@ -475,7 +473,7 @@ export default async function DashboardPage({
     }
   }
 
-  const [practitioners, pinnedByClient, intakeByClient, cardOnFileLoad, nextVisits] =
+  const [team, pinnedByClient, intakeByClient, cardOnFileLoad, nextVisits] =
     await bulkPromise;
   const boundaryCrossers = await boundaryRowsPromise;
 
@@ -619,7 +617,7 @@ export default async function DashboardPage({
           refundReviewedNote: refundReviewedNote(paymentStates, appt.id),
           isOwner,
           portalEnabled: clientSelfServicePolicyFromStudio(studio).portal,
-          namesPractitioner: (rosterScope === "everyone" && practitioners.length > 1) || appt.practitioner?.id !== practitioner.id,
+          namesPractitioner: (rosterScope === "everyone" && team) || appt.practitioner?.id !== practitioner.id,
           historyAsked: viewingToday,
           isCurrent: currentAppointmentIdSet.has(appt.id),
           hasEnded: new Date(appt.ends_at).getTime() <= renderNow.getTime(),
@@ -721,7 +719,7 @@ export default async function DashboardPage({
             )}
           </nav>
         }
-        scopeChoice={practitioners.length > 1 && (
+        scopeChoice={team && (
           <RosterScopeToggle
             scope={rosterScope}
             mineHref={rosterScopeHrefs({ day: selectedDayLocal, todayLocal, period, isOwner }).mine}
