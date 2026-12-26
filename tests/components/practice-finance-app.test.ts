@@ -8,7 +8,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Donut } from "@/components/practice-finance/charts";
 import { PracticeFinanceApp } from "@/components/practice-finance/practice-finance-app";
+import { DEFAULT_CATEGORIES } from "@/lib/practice-finance/categories";
 import type { PracticeExpense } from "@/lib/practice-finance/expense";
+import type { ExternalIncome } from "@/lib/practice-finance/income";
 import { sumEntries } from "@/lib/practice-finance/revenue";
 import { memoryApi } from "@/preview/financials/memory-api";
 import { syntheticStudio } from "@/preview/financials/synthetic";
@@ -381,6 +383,78 @@ it("opens the saved expense without reusing the duplicate draft or its warning",
   await click(button("Open existing"));
   expect(labelled("Notes", dialog()).value).toBe("Saved note");
   expect(dialog().textContent).not.toContain("Save anyway");
+});
+
+it("keeps income history out of draft edits and refreshes it when only categories change", async () => {
+  const readAmount = vi.fn(() => -1700);
+  const { api } = mount(false, false, (data) => {
+    const refund: ExternalIncome = {
+      id: "refund", receivedOn: "2026-12-10", categoryKey: "retail", description: "Return",
+      get amountCents() { return readAmount(); },
+      taxCents: 0, currency: "CAD", importBatchId: "batch", voidedAt: null,
+    };
+    Object.assign(data, { categories: DEFAULT_CATEGORIES, income: [refund] });
+  });
+  await tab("Expenses");
+  readAmount.mockClear();
+  await section("Income outside Hone");
+  const row = () => host!.querySelector("li")!.textContent;
+  expect(row()).toContain("Retail · imported");
+  expect(row()).toContain("-$17.00");
+  expect(readAmount).toHaveBeenCalled();
+
+  readAmount.mockClear();
+  const description = labelled("Description");
+  description.focus();
+  setValue(description, "S");
+  setValue(description, "Sale");
+  setValue(labelled("Amount received"), "12");
+  expect(document.activeElement).toBe(description);
+  expect(readAmount).not.toHaveBeenCalled();
+
+  vi.spyOn(api, "saveCategories").mockImplementation(async (set) => ({
+    ok: true,
+    set: set.map((c) => c.key === "retail" ? { ...c, label: "Products" } : c),
+  }));
+  setValue(labelled("Income category"), "__new");
+  setValue(host!.querySelector<HTMLInputElement>('[aria-label="New category name"]')!, "Classes");
+  await click(button("Add and choose"));
+  expect(row()).toContain("Products · imported");
+  expect(row()).toContain("-$17.00");
+  expect(labelled("Description").value).toBe("Sale");
+  expect(labelled("Amount received").value).toBe("12");
+});
+
+it("updates income history only after successful saves and confirmed removals", async () => {
+  const { api } = mount(false, false, (data) => Object.assign(data, { income: [] }));
+  const save = vi.spyOn(api, "saveIncome").mockRejectedValueOnce(new Error("offline"));
+  const remove = vi.spyOn(api, "voidIncome").mockResolvedValueOnce({ ok: false, message: "Removal failed" });
+  await tab("Expenses");
+  await section("Income outside Hone");
+  setValue(labelled("Description"), "Retail sale");
+  setValue(labelled("Amount received"), "12");
+  await click(button("Save income"));
+  expect(text()).toContain("Could not confirm the save");
+  expect(text()).toContain("No income recorded outside Hone.");
+  expect(labelled("Description").value).toBe("Retail sale");
+  await click(button("Save income"));
+  expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+  expect(labelled("Description").value).toBe("");
+  expect(host!.querySelector("li")!.textContent).toContain("Retail sale");
+  expect(host!.querySelector("li")!.textContent).toContain("$12.00");
+
+  await click(button("Remove"));
+  await click(button("Cancel"));
+  expect(remove).not.toHaveBeenCalled();
+  await click(button("Remove"));
+  await click(button("Remove income"));
+  expect(text()).toContain("Removal failed");
+  expect(host!.querySelector("li")!.textContent).toContain("Retail sale");
+  await click(button("Remove"));
+  await click(button("Remove income"));
+  expect(remove).toHaveBeenCalledTimes(2);
+  expect(remove.mock.calls[1]).toEqual(remove.mock.calls[0]);
+  expect(text()).toContain("No income recorded outside Hone.");
 });
 
 it("serializes income submissions and keeps the amount immutable while saving", async () => {

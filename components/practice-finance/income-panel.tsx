@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,24 @@ export function IncomePanel({ api, categories, onCategories, income, currency, t
   const req = useRef<{ id: string; draft: string } | null>(null);
   const saving = useRef(false);
   const [pending, setPending] = useState(false);
-  const live = income.filter((i) => i.voidedAt === null).slice().sort((a, b) => b.receivedOn.localeCompare(a.receivedOn));
+  const history = useMemo(() => {
+    const live = income
+      .filter((i) => i.voidedAt === null)
+      .sort((a, b) => b.receivedOn.localeCompare(a.receivedOn));
+    return live.length ? (
+      <ul className="flex flex-col rounded-lg border border-line">
+        {live.map((i) => (
+          <li key={i.id} className="flex items-center gap-3 border-t border-line px-4 py-2.5 text-sm first:border-t-0">
+            <span className="w-[92px] shrink-0 text-xs tabular-nums text-fg-muted">{shortDate(i.receivedOn)}</span>
+            <span className="min-w-0 flex-1"><span className="block truncate font-medium">{i.description ?? "Income"}</span><span className="block text-xs text-fg-muted">{resolveCategory(i.categoryKey, categories).label}{i.importBatchId ? " · imported" : ""}</span></span>
+            <span className="text-right tabular-nums">{money(i.amountCents, i.currency)}{i.originalCurrency && i.originalAmountCents ? <span className="block text-xs text-fg-muted">{currencyLabel(i.originalCurrency)}{(Math.abs(i.originalAmountCents) / 100).toFixed(2)}</span> : null}</span>
+            <Button size="sm" variant="quiet" aria-label={`Remove income on ${shortDate(i.receivedOn)}`} onClick={() => setRemoving(i)}>Remove</Button>
+          </li>
+        ))}
+      </ul>
+    ) : <p className="rounded-lg bg-surface-sunken px-4 py-6 text-center text-sm text-fg-muted">No income recorded outside Hone.</p>;
+  }, [income, categories]);
+
   return (
     <div className="flex max-w-[760px] flex-col gap-4">
       <p className="text-sm text-fg-muted">Record money that didn&apos;t go through Hone, such as retail sales or treatments from before you used Hone.{honeRevenueFrom ? ` Treatment payments from ${shortDate(honeRevenueFrom)} on are already in Hone Statements, so they can't be added here.` : ""}</p>
@@ -70,18 +87,7 @@ export function IncomePanel({ api, categories, onCategories, income, currency, t
         </fieldset>
       </form>
       {msg ? <Notice>{msg}</Notice> : null}
-      {live.length ? (
-        <ul className="flex flex-col rounded-lg border border-line">
-          {live.map((i) => (
-            <li key={i.id} className="flex items-center gap-3 border-t border-line px-4 py-2.5 text-sm first:border-t-0">
-              <span className="w-[92px] shrink-0 text-xs tabular-nums text-fg-muted">{shortDate(i.receivedOn)}</span>
-              <span className="min-w-0 flex-1"><span className="block truncate font-medium">{i.description ?? "Income"}</span><span className="block text-xs text-fg-muted">{resolveCategory(i.categoryKey, categories).label}{i.importBatchId ? " · imported" : ""}</span></span>
-              <span className="text-right tabular-nums">{money(i.amountCents, i.currency)}{i.originalCurrency && i.originalAmountCents ? <span className="block text-xs text-fg-muted">{currencyLabel(i.originalCurrency)}{(Math.abs(i.originalAmountCents) / 100).toFixed(2)}</span> : null}</span>
-              <Button size="sm" variant="quiet" aria-label={`Remove income on ${shortDate(i.receivedOn)}`} onClick={() => setRemoving(i)}>Remove</Button>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="rounded-lg bg-surface-sunken px-4 py-6 text-center text-sm text-fg-muted">No income recorded outside Hone.</p>}
+      {history}
       <ConfirmDialog open={removing !== null} title="Remove this income?" description="It stays in the history but no longer counts in your books." confirmLabel="Remove income" tone="danger" onCancel={() => setRemoving(null)} onConfirm={async () => {
         if (!removing) return;
         const r = await api.voidIncome(removing.id);
