@@ -84,6 +84,8 @@ describe("base rules for controls", () => {
     ["a button", "<button data-t>x</button>"],
     ["a summary", "<details><summary data-t>x</summary></details>"],
     ["a tab", '<div data-t role="tab">x</div>'],
+    ["a standalone switch", '<input data-t type="checkbox" role="switch">'],
+    ["a switch row", '<label data-t><input type="checkbox" role="switch">x</label>'],
     ["a radio tile", '<label data-t><input type="radio">x</label>'],
   ])("reach %s", (_, html) => expect(matches(html)).toBe(true));
   it.each([
@@ -91,6 +93,9 @@ describe("base rules for controls", () => {
     ["a card", '<div data-t class="rounded-lg border">x</div>'],
     ["an anchor that goes nowhere", "<a data-t>x</a>"],
     ["the label of a text field", '<label data-t>Name <input type="text"></label>'],
+    ["a busy switch row", '<label data-t><input type="checkbox" aria-disabled="true" aria-busy="true"></label>'],
+    ["a disabled option", '<label data-t><input type="radio" disabled></label>'],
+    ["a closed menu", '<div inert><button data-t>x</button></div>'],
     ["a disabled button", "<button data-t disabled>x</button>"],
     ["an aria-disabled link", '<a data-t href="/x" aria-disabled="true">x</a>'],
     ["the public website", '<div class="marketing-surface"><button data-t>x</button></div>'],
@@ -215,12 +220,35 @@ describe("a choice that turns from dark on light to light on dark", () => {
     return out;
   };
   // The last matching rule wins here: every base rule has zero specificity, and the shared classes sit outside the layers.
-  const eases = (html: string) => {
-    document.body.innerHTML = html;
-    const el = document.querySelector("[data-t]")!;
+  const easesColour = (el: Element) => {
     const hit = compiled().filter((r) => el.matches(r.selector));
     return (hit.filter((r) => !r.base).at(-1) ?? hit.at(-1))?.eases;
   };
+  const eases = (html: string) => {
+    document.body.innerHTML = html;
+    return easesColour(document.querySelector("[data-t]")!);
+  };
+  it("only switches off colour easing for direct siblings as the current choice moves", () => {
+    document.body.innerHTML = `
+      <nav>
+        <button>First</button><span>or</span><a href="/next">Next</a>
+        <div><button>Nested</button></div>
+      </nav>
+      <button>Outside</button>`;
+    const controls = Array.from(document.querySelectorAll("button, a"));
+    const [first, next, nested] = controls;
+    expect(controls.map(easesColour)).toEqual([true, true, true, true]);
+    first.setAttribute("aria-current", "page");
+    expect(controls.map(easesColour)).toEqual([false, false, true, true]);
+    first.removeAttribute("aria-current");
+    next.setAttribute("aria-current", "page");
+    expect(controls.map(easesColour)).toEqual([false, false, true, true]);
+    next.remove();
+    expect(easesColour(first)).toBe(true);
+    nested.parentElement!.setAttribute("aria-current", "page");
+    expect(easesColour(first)).toBe(false);
+    expect(easesColour(nested)).toBe(true);
+  });
   it.each([
     ["a toggle, chosen", '<button data-t aria-pressed="true">x</button>'],
     ["a toggle, no longer chosen", '<button data-t aria-pressed="false">x</button>'],

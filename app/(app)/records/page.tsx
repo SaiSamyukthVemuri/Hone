@@ -812,7 +812,7 @@ async function ClientProcedureRecordsSection({
     timezone,
   );
   const domain = startPerfSpan("records.domain");
-  const clients = await getClientsForStudio(studioId);
+  const clients = await getClientsForStudio(studioId, "procedures");
   const filteredClient = filter.clientId
     ? (clients.find((c) => c.id === filter.clientId) ?? null)
     : null;

@@ -186,6 +186,32 @@ export function computeEffectiveOverrides(
   );
 }
 
+export function startAvailabilityRange(
+  supabase: SupabaseClient,
+  studioId: string,
+  startDate: string,
+  endDate: string,
+) {
+  const studio = Promise.all([
+    studioWideDefaults(supabase, studioId),
+    studioWideOverrides(supabase, studioId, startDate, endDate),
+  ]).then(([week, overrides]) => ({ week, overrides }));
+
+  async function forPractitioner(practitionerId: string) {
+    const [base, defaults, overrides] = await Promise.all([
+      studio,
+      practitionerDefaults(supabase, studioId, practitionerId),
+      practitionerOverrides(supabase, studioId, practitionerId, startDate, endDate),
+    ]);
+    return {
+      week: computeEffectiveWeek(base.week, defaults),
+      overrides: computeEffectiveOverrides(base.overrides, overrides),
+    };
+  }
+
+  return { studio, forPractitioner };
+}
+
 export async function loadScopedAvailability(
   supabase: SupabaseClient,
   studioId: string,
@@ -193,22 +219,11 @@ export async function loadScopedAvailability(
   startDate: string,
   endDate: string,
 ): Promise<{ week: EffectiveDay[]; overrides: EffectiveOverride[] }> {
-  const [studioDefaults, studioOverrides] = await Promise.all([
-    studioWideDefaults(supabase, studioId),
-    studioWideOverrides(supabase, studioId, startDate, endDate),
-  ]);
-  if (scope.kind === "studio") {
-    return {
-      week: computeEffectiveWeek(studioDefaults, null),
-      overrides: computeEffectiveOverrides(studioOverrides, null),
-    };
-  }
-  const [pDefaults, pOverrides] = await Promise.all([
-    practitionerDefaults(supabase, studioId, scope.practitionerId),
-    practitionerOverrides(supabase, studioId, scope.practitionerId, startDate, endDate),
-  ]);
+  const range = startAvailabilityRange(supabase, studioId, startDate, endDate);
+  if (scope.kind === "practitioner") return range.forPractitioner(scope.practitionerId);
+  const { week, overrides } = await range.studio;
   return {
-    week: computeEffectiveWeek(studioDefaults, pDefaults),
-    overrides: computeEffectiveOverrides(studioOverrides, pOverrides),
+    week: computeEffectiveWeek(week, null),
+    overrides: computeEffectiveOverrides(overrides, null),
   };
 }

@@ -18,6 +18,8 @@ export type DirectorySupabase = { from: (t: string) => { select: (cols: string) 
 
 const BLOCK = 1000;
 const MAX_BLOCKS = 50;
+// Constraint: every read starts after the last id, so this only stops a read that never ends.
+const MAX_CLIENT_BLOCKS = 500;
 
 export async function readDirectoryClients(
   supabase: DirectorySupabase,
@@ -28,7 +30,7 @@ export async function readDirectoryClients(
   const out: DirectorySourceClient[] = [];
   const seen = new Set<string>();
   let afterId: string | null = null;
-  for (let block = 0; block < MAX_BLOCKS; block += 1) {
+  for (let block = 0; block < MAX_CLIENT_BLOCKS; block += 1) {
     const res: Result = await readWithPreferredName((includePreferred) => {
       let q = supabase
         .from("clients")

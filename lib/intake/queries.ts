@@ -8,22 +8,34 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 
 export const INTAKE_LINK_TTL_DAYS = 14;
 
+type IntakeStatusRow = Pick<ClientIntakeForm, "status">;
+
+export function getLatestIntakeForClient(
+  studioId: string,
+  clientId: string,
+  columns: "status",
+): Promise<IntakeStatusRow | null>;
+export function getLatestIntakeForClient(
+  studioId: string,
+  clientId: string,
+): Promise<ClientIntakeForm | null>;
 export async function getLatestIntakeForClient(
   studioId: string,
   clientId: string,
-): Promise<ClientIntakeForm | null> {
+  columns: "*" | "status" = "*",
+) {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("client_intake_forms")
-    .select("*")
+    .select(columns)
     .eq("studio_id", studioId)
     .eq("client_id", clientId)
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .limit(1)
-    .maybeSingle();
+    .maybeSingle<ClientIntakeForm | IntakeStatusRow>();
   if (error) throw new Error(`Failed to load intake: ${dbErrorCode(error)}`);
-  return (data ?? null) as ClientIntakeForm | null;
+  return data ?? null;
 }
 
 export async function getLatestSubmittedOrReviewedIntakeForClient(
