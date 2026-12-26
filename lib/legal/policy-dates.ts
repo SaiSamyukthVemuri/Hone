@@ -1,5 +1,5 @@
 // Constraint: saved with each acceptance; "draft-" is unpublished. scripts/set-policy-publish-day.mjs sets it.
-export const POLICY_PUBLISHED_ON: string = "2026-12-26";
+export const POLICY_PUBLISHED_ON: string = "2026-12-27";
 
 // Constraint: counted from the day a person's own email was sent; 30 days are promised, one is spare.
 const NOTICE_DAYS = 31;
@@ -9,7 +9,7 @@ const NO_DAY = "Set the publish day of the Terms with scripts/set-policy-publish
 const long = (ms: number) => new Date(ms).toLocaleDateString("en-US", { timeZone: "UTC", dateStyle: "long" });
 
 // Constraint: names the corrected version; its address never changes.
-export const CORRECTED_DAY: string = "2026-12-26";
+export const CORRECTED_DAY: string = "2026-12-27";
 export const POLICY_CORRECTED_ON = long(Date.parse(CORRECTED_DAY + "T00:00:00Z"));
 export const PREVIOUS_POLICY = `November 22, 2026, corrected on ${POLICY_CORRECTED_ON}`;
 export const PREVIOUS_POLICY_PATHS = { terms: "/terms/2026-11-22-corrected", privacy: "/privacy/2026-11-22-corrected" } as const;
