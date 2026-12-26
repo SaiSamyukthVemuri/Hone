@@ -16,8 +16,8 @@ export function KeepSaved({ children }: { children: ReactNode }) {
 }
 
 // Constraint: what was typed stays in the form when a save fails, so a retry never starts again.
-export function SaveForm({ onSave, label = "Save", saved = "Saved", children, onDone, testId, extra }: {
-  onSave: () => Promise<Result>; label?: string; saved?: string; children: ReactNode; onDone?: () => void; testId?: string; extra?: ReactNode;
+export function SaveForm({ onSave, label = "Save", saved = "Saved", children, onDone, onFresh, testId, extra }: {
+  onSave: () => Promise<Result>; label?: string; saved?: string; children: ReactNode; onDone?: () => void; onFresh?: () => void; testId?: string; extra?: ReactNode | ((busy: boolean) => ReactNode);
 }) {
   const router = useRouter();
   const [pending, run] = useTransition();
@@ -31,7 +31,7 @@ export function SaveForm({ onSave, label = "Save", saved = "Saved", children, on
       try { r = await onSave(); } catch { r = { ok: false, error: "We couldn't reach Hone. What you typed is still here. Please try again." }; }
       setMessage(r);
       // Constraint: busy until the new data is here, so nothing acts on the version from before.
-      if (r.ok) { onDone?.(); run(() => router.refresh()); }
+      if (r.ok) { onDone?.(); run(() => { router.refresh(); onFresh?.(); }); }
     });
   };
   return (
@@ -39,7 +39,7 @@ export function SaveForm({ onSave, label = "Save", saved = "Saved", children, on
       {children}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant="primary" pending={pending} busyLabel="Saving…">{label}</Button>
-        {extra}
+        {typeof extra === "function" ? extra(pending) : extra}
         {message && <p role={message.ok ? "status" : "alert"} className={message.ok ? "text-sm text-fg-muted" : "text-sm text-danger-fg"}>{message.ok ? saved : message.error}</p>}
       </div>
     </form>

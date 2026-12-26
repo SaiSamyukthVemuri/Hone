@@ -179,6 +179,10 @@ test("the copay is taken, then the claim is prepared, listed, sent, part paid, d
   await pay(page, { reference: "EX-PAY-2", paid: "100.00", writtenOff: "20.00", share: "30.00" });
   await expect(page.getByTestId("insurance-payments")).toContainText(/\$20\.00 [A-Z]{3} written off/);
   await expect(page.getByRole("main").getByText("Paid", { exact: true }).first()).toBeVisible();
+  // Confirming the share as it stands changes nothing, and the step still closes.
+  await page.getByTestId("claim-steps").getByRole("button", { name: "Set the client's share" }).click();
+  await page.getByTestId("claim-client_share").getByRole("button", { name: "Set the client's share" }).click();
+  await expect(page.getByTestId("claim-steps")).toBeVisible();
   await shot(page, info, "paid");
   await page.goto(first);
   await page.getByText("History", { exact: true }).click();

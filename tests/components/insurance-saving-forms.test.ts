@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement as h } from "react";
+import { act, createElement as h, startTransition, Suspense, use, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -56,16 +56,55 @@ it("the answer stays when a form is built again after its own save", async () =>
   expect(host.querySelector('[role="status"]')?.textContent).toBe("Saved");
 });
 
+// A page as Next builds it: refresh keeps the old one on the screen until the next version has arrived.
+type Shown = { revision: number; share: number };
+let arrive: (next: Shown) => void;
+function ClaimPage({ first }: { first: Promise<Shown> }) {
+  const [page, setPage] = useState(first);
+  m.refresh.mockImplementation(() => startTransition(() => setPage(new Promise<Shown>((done) => { arrive = done; }))));
+  const { revision, share } = use(page);
+  const steps = revision === 5 ? ["denied", "corrected", "client_share"] as const : ["corrected", "client_share"] as const;
+  return h(ClaimSteps, { key: revision, claim: { id: "claim-1", revision }, steps, today: "2026-12-26", submitBy: "office_ally", share });
+}
+const open = () => render(h(Suspense, { fallback: "loading" }, h(ClaimPage, { first: Promise.resolve({ revision: 5, share: 3000 }) })));
+const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => act(async () => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); });
+
 it("a claim's step stays closed to a second click until the new version is on the page", async () => {
   m.step.mockResolvedValue({ ok: true, claim: "claim-1" });
-  const steps = (revision: number) => h(ClaimSteps, { key: revision, claim: { id: "claim-1", revision }, steps: revision === 5 ? ["denied", "corrected"] : ["corrected"], today: "2026-12-26", submitBy: "office_ally", share: null });
-  await render(steps(5));
+  await open();
   await act(async () => button("Denied")!.click());
-  const reason = host.querySelector("textarea")!;
-  await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(reason, "The referral is missing"); reason.dispatchEvent(new Event("input", { bubbles: true })); });
+  await type(host.querySelector("textarea")!, "The referral is missing");
   await submit();
-  expect(m.refresh).toHaveBeenCalled();
+  expect(m.refresh).toHaveBeenCalledTimes(1);
   expect(button("Correct and send again")).toBeUndefined();
-  await render(steps(6));
+  expect(button("Cancel")!.disabled).toBe(true);
+  await act(async () => arrive({ revision: 6, share: 3000 }));
   expect(button("Correct and send again")).toBeDefined();
+  expect(button("Denied")).toBeUndefined();
+});
+
+it("a share that is confirmed unchanged closes its step, and the next one is a new request", async () => {
+  m.step.mockResolvedValue({ ok: true, claim: "claim-1" });
+  await open();
+  await act(async () => button("Set the client's share")!.click());
+  await submit();
+  await act(async () => arrive({ revision: 5, share: 3000 }));
+  expect(host.querySelector("form")).toBeNull();
+  await act(async () => button("Set the client's share")!.click());
+  await type(host.querySelector("input")!, "45.00");
+  await submit();
+  const [before, after] = m.step.mock.calls.map(([sent]) => sent);
+  expect([before.share, after.share]).toEqual([3000, 4500]);
+  expect(after.request).not.toBe(before.request);
+  await act(async () => arrive({ revision: 6, share: 4500 }));
+});
+
+it("a refused step stays open with its reason, and Cancel works again", async () => {
+  m.step.mockResolvedValue({ ok: false, error: "Someone changed this" });
+  await open();
+  await act(async () => button("Set the client's share")!.click());
+  await submit();
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Someone changed this");
+  expect(button("Cancel")!.disabled).toBe(false);
+  expect(m.refresh).not.toHaveBeenCalled();
 });

@@ -83,7 +83,7 @@ function StepForm({ claim, step, today, submitBy, share, onClose }: { claim: Cla
   const [f, setF] = useState({ reason: "", on: today, by: submitBy as string, reference: "", share: minorText(share) });
   const [request] = useState(() => crypto.randomUUID());
   return (
-    <SaveForm testId={`claim-${step}`} label={words.button} saved={words.done} extra={<Button type="button" variant="quiet" onClick={onClose}>Cancel</Button>} onSave={async () => {
+    <SaveForm testId={`claim-${step}`} label={words.button} saved={words.done} onFresh={onClose} extra={(busy) => <Button type="button" variant="quiet" disabled={busy} onClick={onClose}>Cancel</Button>} onSave={async () => {
       const amount = step === "client_share" ? minorFrom(f.share) : null;
       if (amount === undefined) return { ok: false, error: AMOUNT };
       if (words.reason && f.reason.trim() === "") return { ok: false, error: "Write a short reason." };
