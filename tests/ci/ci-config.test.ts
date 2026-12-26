@@ -509,18 +509,19 @@ describe("PR CI — path-aware lane selection", () => {
     // expression that produces it.
     //
     // 4 -> 3 (saturate then shard): two workers per runner carry the work a
-    // fourth runner and its setup used to. Payment has its own matrix.
+    // fourth runner and its setup used to. NO literal divisor remains on any
+    // ci.yml --shard flag: every one reads the published total.
     expect(BG.EXTENDED_SHARDS).toBe(3);
     expect(CI).toContain("const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });");
     expect(CI).toMatch(/fromJson\(needs\.changes\.outputs\.browser_shards\)/);
     // Commands only: a comment may describe the flag's shape (`--shard=N/`).
-    const commands = CI.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
-    const shardFlags = commands.match(/--shard=(?:\$\{\{[^}]*\}\}|\S)+/g) ?? [];
-    expect(shardFlags).toEqual([
-      "--shard=${{ matrix.shard }}/${SHARD_TOTAL}",
-      "--shard=${{ matrix.shard }}/${SHARD_TOTAL}",
-      "--shard=${{ matrix.shard }}/${{ strategy.job-total }}",
-    ]);
+    const browser = CI.slice(CI.indexOf("\n  browser-e2e-shard:"), CI.indexOf("\n  browser-e2e:"));
+    const flags = (text: string) => text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")
+      .match(/--shard=(?:\$\{\{[^}]*\}\}|\S)+/g) ?? [];
+    const shardFlags = flags(browser);
+    for (const f of flags(CI.replace(browser, ""))) expect(f).toBe("--shard=${{ matrix.shard }}/${{ strategy.job-total }}");
+    expect(shardFlags.length, "the parallel pass and the native 3G pass").toBe(2);
+    for (const f of shardFlags) expect(f).toBe("--shard=${{ matrix.shard }}/${SHARD_TOTAL}");
     expect(CI).not.toMatch(/SHARD_TOTAL=\d/);
     const setters = CI.match(/SHARD_TOTAL=.*/g) ?? [];
     expect(setters.length).toBeGreaterThan(0);
