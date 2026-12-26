@@ -3,7 +3,7 @@
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 import { PendingButton } from "@/components/pending-button";
 import { actionFailureMessage, type ActionResult } from "@/lib/actions/action-result";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { memo, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type {
   StudioAvailabilityDefault,
   StudioAvailabilityOverride,
@@ -872,7 +872,7 @@ function RemoveRowForm({ action, id }: { action: (fd: FormData) => Promise<Actio
   );
 }
 
-function OverridesSection({
+const OverridesSection = memo(function OverridesSection({
   overrides,
 }: {
   overrides: StudioAvailabilityOverride[];
@@ -933,7 +933,7 @@ function OverridesSection({
       )}
     </section>
   );
-}
+});
 
 function AddOverrideForm({ onDone }: { onDone: () => void }) {
   const [date, setDate] = useState("");
@@ -1068,7 +1068,11 @@ function AddOverrideForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-function BlockoutsSection({ blockouts }: { blockouts: StudioBlockout[] }) {
+const BlockoutsSection = memo(function BlockoutsSection({
+  blockouts,
+}: {
+  blockouts: StudioBlockout[];
+}) {
   const [adding, setAdding] = useState(false);
 
   return (
@@ -1123,7 +1127,7 @@ function BlockoutsSection({ blockouts }: { blockouts: StudioBlockout[] }) {
       )}
     </section>
   );
-}
+});
 
 function AddBlockoutForm({ onDone }: { onDone: () => void }) {
   const [starts, setStarts] = useState("");
