@@ -1107,11 +1107,23 @@ jobs:
         if: steps.sb_start.outcome == 'failure'
         run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector,storage-api
 
+      - name: Rehearse pinned migrations on the disposable PR database
+        id: rehearsal
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 3
+        env:
+          QUALIFY_HEAD: ${{ github.event.pull_request.head.sha }}
+          QUALIFY_RUNNER: ${{ runner.environment }}
+        run: python3 -I -B scripts/ci/rehearse-local.py
+
       - name: Install dependencies
+        id: db_install
+        if: ${{ !cancelled() && (success() || steps.rehearsal.outcome == 'failure') }}
         run: npm ci
 
       - name: Apply full migration chain from scratch
         id: db_chain
+        if: ${{ !cancelled() && steps.db_install.outcome == 'success' }}
         # Fails the job if ANY migration 0001-current cannot apply to
         # an empty database, or if any policy/function/trigger SQL
         # fails to compile. This is itself a guarantee no static test
@@ -1125,12 +1137,12 @@ jobs:
         # (42883) while extensions.<fn> succeeds. Together with the static
         # extension-qualification guard this proves the whole chain (through 0151)
         # applies fresh-managed-like. Runs against the local supabase Postgres only.
+        if: ${{ !cancelled() && steps.db_chain.outcome == 'success' }}
         run: npm run check:fresh-managed
 
       - name: DB/RLS integration tests
         # THE MIRROR RULE: a VERIFICATION must not hide a TEST either.
-        # `Fresh-managed extension proof` runs just above with no `if:`, so a
-        # red extension proof used to SKIP this entire suite — one check
+        # A red extension proof used to SKIP this entire suite — one check
         # costing every DB/RLS result in the lane. Gated on the migration chain
         # (transitively: install, start, reset) and NOT on the proof above it.
         if: ${{ !cancelled() && steps.db_chain.outcome == 'success' }}
