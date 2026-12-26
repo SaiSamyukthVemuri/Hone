@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useNotificationsLive } from "@/app/(app)/NotificationsProvider";
+import { useNotificationRead } from "@/app/(app)/NotificationsProvider";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { cx } from "@/components/ui/control-base";
 import { DataDot } from "@/components/ui/data-dot";
@@ -13,11 +13,11 @@ import { useMarkRead } from "./use-mark-read";
 type HistoryItem = Pick<PractitionerNotification, "id" | "title" | "body" | "created_at" | "read_at">;
 
 export function HistoryRow({ notification: n }: { notification: HistoryItem }) {
-  const live = useNotificationsLive();
+  const read = useNotificationRead(n.id);
   const markRead = useMarkRead();
   const link = useRef<HTMLAnchorElement>(null);
   const [failed, setFailed] = useState(false);
-  const unread = n.read_at === null && !live?.isRead(n.id);
+  const unread = n.read_at === null && !read;
 
   async function markOnly() {
     setFailed(false);
