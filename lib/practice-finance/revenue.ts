@@ -1,5 +1,5 @@
 import { localDateString } from "@/lib/booking/tz";
-import { COLLECTED_KINDS, type Statement, type StatementBucket, type StatementKind, type StatementMoneyLine } from "@/lib/finance/statement";
+import { COLLECTED_KINDS, treatmentMoney, type Statement, type StatementBucket, type StatementKind, type StatementMoneyLine } from "@/lib/finance/statement";
 import type { YearMonth } from "@/lib/finance/statement-period";
 
 import { monthSegments, type Period } from "./period";
@@ -159,7 +159,7 @@ export function revenueMonthFromStatement(input: {
   taxEvidence?: ReadonlyMap<string, VisitTaxEvidence> | null;
 }): { month: RevenueMonth; entries: RevenueEntry[] } {
   const entries: RevenueEntry[] = input.statement.visits.map((v) => {
-    let collected = 0, fullRefund = 0, partial = 0, waived = 0, unresolved = 0, feeLines = 0, feeCents = 0, feeRefundCents = 0, otherMoney = 0;
+    let collected = 0, fullRefund = 0, partial = 0, waived = 0, unresolved = 0, feeLines = 0, feeCents = 0;
     let methods: MethodCents = {};
     for (const l of v.lines) {
       const method = METHOD_OF[l.kind];
@@ -167,8 +167,7 @@ export function revenueMonthFromStatement(input: {
       if (l.kind === "collected_card_fee" || l.kind === "refunded_card_fee") {
         feeLines += 1;
         feeCents += cents(l);
-        if (l.kind === "refunded_card_fee") feeRefundCents += cents(l);
-      } else if (COLLECTED.has(l.kind) || FULL_REFUND.has(l.kind) || l.kind === "waived") otherMoney += 1;
+      }
       if (COLLECTED.has(l.kind)) collected += cents(l);
       else if (FULL_REFUND.has(l.kind)) fullRefund += cents(l);
       else if (l.kind === "refunded_partial") partial += cents(l);
@@ -177,14 +176,15 @@ export function revenueMonthFromStatement(input: {
     }
     const gross = collected + fullRefund;
     const refunds = fullRefund + partial;
+    const treatment = treatmentMoney(v.lines);
     const counted = v.lines.filter((l) => l.kind !== "excluded");
     const evidence = input.taxEvidence?.get(v.appointmentId);
-    const money = { grossCollectedCents: gross, refundsCents: refunds, feeCollectedCents: feeCents, feeRefundsCents: feeRefundCents, unresolvedCount: unresolved };
+    const money = { grossCollectedCents: gross, refundsCents: refunds, feeCollectedCents: feeCents, feeRefundsCents: treatment.feeRefundedCents, unresolvedCount: unresolved };
     const taxBefore = refunds > 0 ? taxBeforeRefunds(evidence, money) : null;
     return {
       appointmentId: v.appointmentId,
       practitionerId: v.practitionerId,
-      feeOnly: feeLines > 0 && otherMoney === 0,
+      feeOnly: feeLines > 0 && waived === 0 && treatment.keptCents !== null && treatment.keptCents <= 0,
       date: localDateString(new Date(v.startsAt), input.timezone),
       practitioner: v.practitionerId ? input.practitionerNames[v.practitionerId] ?? "Practitioner" : "Unassigned",
       grossCollectedCents: gross,
