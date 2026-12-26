@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { LEAF_CONTROL_PRESS } from "@/components/ui/control-base";
 import { createClient } from "@/lib/supabase/client";
 import { requestPractitionerMagicLinkAction, verifyLoginCodeAction } from "./actions";
+import { LEAF_CONTROL_PRESS } from "@/components/ui/control-base";
 
 const PALETTE = {
   bg: "#FAFAF7",

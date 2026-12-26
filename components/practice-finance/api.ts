@@ -17,8 +17,8 @@ type SavedReceipt = {
   read: { status: "read"; fields: ReceiptFields } | { status: "off" } | { status: "failed" };
 };
 type UploadFailure = { ok: false; message: string };
-export type UploadReceiptActionResult = SavedReceipt | UploadFailure;
-export type UploadReceiptResult = (SavedReceipt & { previewFile: File | null }) | UploadFailure;
+export type UploadReceiptResult = SavedReceipt | UploadFailure;
+export type UploadReceiptWithPreview = (SavedReceipt & { previewFile: File | null }) | UploadFailure;
 
 export type SaveRecurringInput = { clientRequestId: string; frequency: string; firstDate: string; endDate: string | null; form: ExpenseFormInput };
 
@@ -31,7 +31,7 @@ export interface PracticeFinanceApi {
   importHistory(start: string, end: string): Promise<{ expenses: ImportInputs["existingExpenses"]; income: ImportInputs["existingIncome"] } | null>;
   saveExpense(input: { id?: string; clientRequestId: string; form: ExpenseFormInput }): Promise<SaveExpenseResult>;
   voidExpense(id: string): Promise<{ ok: boolean }>;
-  uploadReceipt(file: File): Promise<UploadReceiptResult>;
+  uploadReceipt(file: File): Promise<UploadReceiptWithPreview>;
   discardReceipt(id: string): Promise<Done>;
   saveRecurring(input: SaveRecurringInput): Promise<{ ok: true; recurring: RecurringExpense; created: PracticeExpense[] } | { ok: false; saved?: true; message: string }>;
   exportForAccountant(range: { from: string; to: string }): Promise<{ ok: boolean; message?: string }>;

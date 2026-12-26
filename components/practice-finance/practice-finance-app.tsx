@@ -19,7 +19,7 @@ import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { hasUnpostedExpenses, type RecurringExpense } from "@/lib/practice-finance/recurring";
 import { revenueForPeriod } from "@/lib/practice-finance/revenue";
 
-import type { PracticeFinanceApi, UploadReceiptResult } from "./api";
+import type { PracticeFinanceApi, UploadReceiptWithPreview } from "./api";
 import { Notice, PeriodPicker } from "./bits";
 import { BudgetsPanel } from "./budgets-panel";
 import { CategoriesPanel } from "./categories-panel";
@@ -213,7 +213,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
   );
 }
 
-type LocalReceipt = Extract<UploadReceiptResult, { ok: true }>;
+type LocalReceipt = Extract<UploadReceiptWithPreview, { ok: true }>;
 
 function ReceiptStart({ api, onDetails, onLater }: { api: PracticeFinanceApi; onDetails: (r: LocalReceipt) => void; onLater: (r: LocalReceipt, file: File) => void }) {
   const [state, setState] = useState<{ status: "idle" } | { status: "saving" } | { status: "saved"; r: LocalReceipt; file: File } | { status: "error"; message: string }>({ status: "idle" });
