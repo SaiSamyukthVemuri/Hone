@@ -351,8 +351,8 @@ export const BROWSER_WORKERS = Math.max(1, Math.floor(BROWSER_RUNNER_VCPUS / 2))
 
 export const TARGETED_SPECS_PER_SHARD = 25 * BROWSER_WORKERS;
 
-// Constraint: worst suite 56.9 min at 2 workers / 3 + 8.5 setup + native 3G = ~30.5 min < 35 ceiling.
-export const EXTENDED_SHARDS = 3;
+// Four shards divide the 24 native 3G cases evenly and keep two workers per browser runner.
+export const EXTENDED_SHARDS = 4;
 
 export function browserShardTotal({ extended, specCount }) {
   if (extended) return EXTENDED_SHARDS;

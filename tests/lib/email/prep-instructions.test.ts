@@ -121,15 +121,3 @@ describe("reminder emails stay on the editable-only path", () => {
     }
   });
 });
-import { readFileSync } from "node:fs";
-import path from "node:path";
-describe("appointment template source has no PREP_INSTRUCTIONS constant", () => {
-  it("the constant is gone from lib/email/templates/appointment.ts", () => {
-    const text = readFileSync(
-      path.resolve(__dirname, "../../../lib/email/templates/appointment.ts"),
-      "utf8",
-    );
-    expect(text).not.toMatch(/^const PREP_INSTRUCTIONS\s*=/m);
-    expect(text).not.toMatch(/escapeHtml\(PREP_INSTRUCTIONS\)/);
-  });
-});

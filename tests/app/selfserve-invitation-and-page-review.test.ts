@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { generateMetadata } from "@/app/book/[slug]/page";
 
 // Sam, 7 Dec. AUD1878-06: a pending invitation does not block a self-serve purchase (the database side is
 // tests/db/paid-signup-team-invitations-0437.db.test.ts). AUD1878-07: a self-serve studio's booking page is noindex
@@ -133,8 +134,7 @@ describe("checkout with a pending invitation from a studio", () => {
   });
 });
 
-async function metadata(slug: string) {
-  const { generateMetadata } = await import("@/app/book/[slug]/page");
+function metadata(slug: string) {
   return generateMetadata({ params: Promise.resolve({ slug }) });
 }
 

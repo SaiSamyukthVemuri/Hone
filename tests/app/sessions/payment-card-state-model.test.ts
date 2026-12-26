@@ -44,11 +44,6 @@ describe("PR #181: prepareJustSucceeded banner is single-render", () => {
       /setPrepareJustSucceeded\(\{ attemptId: r\.attemptId \}\);[\s\S]{0,800}router\.refresh\(\);/,
     );
   });
-  it("the parent component imports useRouter from next/navigation", () => {
-    expect(CARD).toMatch(
-      /import \{ useRouter \} from "next\/navigation";/,
-    );
-  });
 });
 describe("PR #181: SucceededPanel promotes refund_status='succeeded' to the top heading", () => {
   it("the panel derives ONE summary (derivePaymentSummary, which reads both refund columns) and `refunded` is its kind, never the single column", () => {

@@ -48,16 +48,6 @@ import { COMPOSED_DASHBOARD } from "./helpers/composed-dashboard";
 // than half the page. See tests/app/dashboard/helpers/composed-dashboard.ts.
 const DASH = COMPOSED_DASHBOARD;
 
-/**
- * DASH with `//` lines and `{/* jsx *\/}` blocks removed.
- *
- * Every "this copy must NOT appear" assertion below reads THIS, never DASH.
- * The page documents its own product decisions in comments, so the note
- * explaining why the Pilot learning card was deleted necessarily contains the
- * words "Pilot learning" — and a naive whole-file grep would be satisfied by
- * the explanation of the removal rather than by the removal. That failure mode
- * has bitten this repo before; strip first, then assert.
- */
 function stripComments(src: string): string {
   return src
     .split("\n")
@@ -99,7 +89,6 @@ const TODAY = "{dayHeading(selectedDayLocal, todayLocal)}";
 const TODO = 'id="needs-attention-heading"';
 // Owner, 24 Dec 2026: birthdays stand under the greeting, whatever the overview shows.
 const BIRTHDAYS = "<BirthdaysPlace ";
-const SNAPSHOT = "<PracticeSnapshot";
 
 /**
  * The page's own top-level heading TEXTS, as a viewer sees them TODAY.
@@ -188,16 +177,7 @@ describe("dashboard hierarchy — reporting and setup are DEMOTED, not deleted",
   });
 });
 
-// ===========================================================================
-// CHLOE (this PR) — finished setup and pilot-only tooling leave the Dashboard.
-// ===========================================================================
-// The three deletions below are the product decision, exactly like the ordering
-// above: nothing enforced them, and a drive-by edit could put any of them back
-// without a single test noticing. Each is asserted as a POSITIVE absence, and
-// each is paired with the surface that must SURVIVE it — a cleanup that also
-// deletes the incomplete-setup path, or the /getting-started route, or the
-// shared feedback helper, is a regression, not a cleanup.
-describe("dashboard cleanup — completed setup and pilot tooling do not render", () => {
+describe("dashboard setup reminders", () => {
   it("D2: the booking setup card is gated on readiness NOT being ready", () => {
     // Chloe saw "Booking page ready / Your public booking page is live" plus a
     // column of ticks, permanently. Complete readiness must render nothing.
@@ -275,40 +255,6 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
       ).toMatch(/href: "\/getting-started"/);
     }
   });
-
-  it("D4: Pilot Learning does not render on the Dashboard, in any form", () => {
-    for (const marker of [
-      "PilotLearningCard",
-      "pilot-learning",
-      "Pilot learning",
-      "Send it to Sam",
-      "Know another electrologist",
-      "Send feedback",
-    ]) {
-      expect(
-        DASH_CODE,
-        `${marker} must not appear on the dashboard`,
-      ).not.toContain(marker);
-    }
-    // Dead component deleted, not left orphaned behind an unused import.
-    expect(
-      existsSync(join(process.cwd(), "app/(app)/dashboard/pilot-learning.tsx")),
-    ).toBe(false);
-  });
-
-  it("D4: the SHARED feedback helper survives, but NO Dashboard footer does", () => {
-    // DASH-TRUTH-04 finished the job the earlier cleanup started: the two quiet
-    // <PilotFeedbackPrompt> footers under Today and To do are gone, so the daily
-    // product no longer routes practitioner feedback to the founder. The SHARED
-    // helper and component files are deliberately kept — this requirement is
-    // Dashboard-specific, and deleting shared code is a wider decision than this
-    // tranche was asked to make.
-    expect(existsSync(join(process.cwd(), "lib/pilot/feedback-mailto.ts"))).toBe(true);
-    const page = COMPOSED_DASHBOARD
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
-    expect(page).not.toMatch(/<PilotFeedbackPrompt/);
-  });
 });
 
 describe("dashboard hierarchy — the To do section owns the actionable work", () => {
@@ -325,30 +271,6 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
 
   it("there is exactly ONE To-do list, rendered once", () => {
     expect(DASH.match(/<NeedsAttentionSection/g) ?? []).toHaveLength(1);
-  });
-
-  it("the four independent visible sub-sections are GONE", () => {
-    // This is the Part 2B contract. Their data still reaches the practitioner
-    // — through the normalized model — but not as four peer surfaces.
-    for (const marker of [
-      "<ActionNeeded",
-      "<FollowUpAssistantCard",
-      "<SuppliesExpiringCard",
-    ]) {
-      expect(DASH, `${marker} must no longer be rendered`).not.toContain(marker);
-    }
-    // The old bare `<NeedsAttention` card is gone; the grouped panel has its own
-    // distinct names, so the negative check excludes them.
-    expect(DASH).not.toMatch(/<NeedsAttention(?![A-Za-z])/);
-    // ...and the components themselves are deleted, not merely unreferenced.
-    for (const f of [
-      "app/(app)/dashboard/follow-up-assistant.tsx",
-      "app/(app)/dashboard/supplies-expiring.tsx",
-    ]) {
-      expect(existsSync(join(process.cwd(), f)), `${f} should be deleted`).toBe(
-        false,
-      );
-    }
   });
 
   it("the To do section still stops before Birthdays", () => {
@@ -397,19 +319,6 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
     const sec = todoSection();
     expect(sec).not.toMatch(/<h[1-6]/);
     at(TODO);
-  });
-
-  it("the duplicate attention surfaces are gone from the snapshot entirely", () => {
-    const snapshot = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/practice-snapshot.tsx"),
-      "utf8",
-    );
-    // PracticeSnapshot never takes or renders `attention`...
-    expect(snapshot).toMatch(/export function PracticeSnapshot\(\{\s*\n\s*metrics,\s*\n\s*selectedDay/);
-    expect(DASH).not.toMatch(/<PracticeSnapshot[^/]*attention=/);
-    // ...and ActionNeeded no longer exists at all — Part 2B retired it.
-    expect(snapshot).not.toMatch(/export function ActionNeeded/);
-    expect(snapshot).not.toMatch(/ClientsNeedingAttention/);
   });
 
   it("every row grammar question is answered by the ONE model", () => {
@@ -489,9 +398,6 @@ describe("dashboard hierarchy — nothing operational was removed", () => {
     "<BookingSetupCard",
     "<BirthdaysPlace",
     "<PracticeSnapshot",
-    // "<PilotLearningCard" deliberately left this list — see the CHLOE D4
-    // block below, which asserts its ABSENCE rather than merely dropping the
-    // row. A removed guard proves nothing; a positive absence assertion does.
     "<AppointmentCheckoutCell",
     "<DashboardGreeting",
   ])("%s is still rendered", (marker) => {

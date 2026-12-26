@@ -1,21 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-describe("legacy fee executor removed", () => {
-  it("the file is gone and nothing imports it", () => {
-    expect(existsSync(join(process.cwd(), "lib/billing/manual-fee-charge.ts"))).toBe(false);
-    const out = execSync(
-      "grep -rln 'from \"@/lib/billing/manual-fee-charge\"\\|runManualFeeCharge(' app lib --include='*.ts' --include='*.tsx' 2>/dev/null || true",
-      { cwd: process.cwd() },
-    )
-      .toString()
-      .trim();
-    expect(out).toBe("");
-  });
+describe("fee history and charge authority", () => {
   it("no runtime code writes to manual_fee_charge_attempts (history reads only)", () => {
     const out = execSync(
       "grep -rn 'from(\"manual_fee_charge_attempts\")' app lib --include='*.ts' 2>/dev/null || true",

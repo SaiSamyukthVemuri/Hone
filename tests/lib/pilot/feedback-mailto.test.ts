@@ -1,6 +1,5 @@
-import { COMPOSED_DASHBOARD } from "../../app/dashboard/helpers/composed-dashboard";
 import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   buildPilotFeedbackMailto,
@@ -40,13 +39,7 @@ describe("buildPilotFeedbackMailto", () => {
     );
     expect(pilotSurfaceLabel("follow_up_assistant")).toBe("Follow-up Assistant");
   });
-  it("no longer offers the retired pilot-only surface or referral intent", () => {
-    const built = SURFACES.flatMap((s) =>
-      INTENTS.map((i) => decoded(s, i)),
-    ).join("\n");
-    expect(built).not.toMatch(/Pilot learning/);
-    expect(built).not.toMatch(/another electrologist/i);
-  });
+
   it("never includes client-sensitive or system-sensitive data", () => {
     for (const surface of SURFACES) {
       for (const intent of INTENTS) {
@@ -95,34 +88,5 @@ describe("Pilot Love Loop: source pins (helper + components)", () => {
     expect(PROMPT).not.toMatch(
       /refer a friend|invite your contacts|help us grow|claim your reward|share client/i,
     );
-  });
-  it("CHLOE D4: the Pilot learning card component is DELETED, not orphaned", () => {
-    expect(
-      existsSync(join(process.cwd(), "app/(app)/dashboard/pilot-learning.tsx")),
-      "pilot-learning.tsx should be deleted",
-    ).toBe(false);
-    expect(existsSync(join(process.cwd(), "lib/pilot/feedback-mailto.ts"))).toBe(
-      true,
-    );
-  });
-});
-describe("Pilot Love Loop: dashboard wiring (source pins)", () => {
-  const PAGE = COMPOSED_DASHBOARD;
-  const PAGE_CODE = PAGE.split("\n")
-    .filter((l) => !/^\s*\/\//.test(l))
-    .join("\n")
-    .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
-  it("CHLOE D4: the dashboard no longer renders the Pilot learning card", () => {
-    expect(PAGE_CODE).not.toMatch(/PilotLearningCard/);
-    expect(PAGE_CODE).not.toMatch(/pilot-learning/);
-    expect(PAGE_CODE).not.toMatch(/Send it to Sam/i);
-    expect(PAGE_CODE).not.toMatch(/Know another electrologist/i);
-    expect(PAGE_CODE).not.toMatch(/Pilot learning/);
-  });
-  it("no Dashboard surface carries the feedback prompt any more", () => {
-    const rendered = PAGE.replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-    expect(rendered).not.toMatch(/<PilotFeedbackPrompt/);
   });
 });

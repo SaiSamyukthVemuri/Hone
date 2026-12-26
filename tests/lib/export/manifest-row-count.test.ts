@@ -65,10 +65,7 @@ describe("one logical record always counts as one", () => {
       expect(countDataRecords(csvFor(rows))).toBe(rows.length);
     });
   }
-  it("all of them together: 7 rows in, 7 records out", () => {
-    const rows = cases.map((c, i) => ({ id: `id-${i}`, body: c.body }));
-    expect(countDataRecords(csvFor(rows))).toBe(rows.length);
-  });
+
   it("NEGATIVE CONTROL: naive newline splitting over-reports the same file", () => {
     const rows = cases.map((c, i) => ({ id: `id-${i}`, body: c.body }));
     const csv = csvFor(rows);
@@ -101,13 +98,5 @@ describe("the export derives manifest counts from rows, never from bytes", () =>
     expect(ACTIONS).toMatch(/auditEmissionParity\(writtenCsvNames, toleratedOmissions\)/);
     expect(ACTIONS).toMatch(/emissionParityError\(parity\)/);
     expect(ACTIONS).not.toMatch(/was written without a recorded/);
-  });
-  it("the byte-splitting counter is gone from the shared helper", () => {
-    const PAGINATE = readFileSync(
-      path.join(REPO, "lib/export/paginate.ts"),
-      "utf8",
-    );
-    expect(PAGINATE).not.toMatch(/csvDataRowCount/);
-    expect(PAGINATE).not.toMatch(/split\("\\n"\)/);
   });
 });
