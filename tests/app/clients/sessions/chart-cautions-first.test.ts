@@ -12,6 +12,14 @@ const state = vi.hoisted(() => ({
   copySource: { data: null, error: null } as { data: unknown; error: { code: string } | null },
   note: { note: null, unavailable: false, session: null } as { note: string | null; unavailable: boolean; session: null },
   view: "new" as "new" | "current",
+  auditGate: null as Promise<void> | null,
+  metadata: vi.fn(),
+  pinned: vi.fn(),
+  role: "practitioner",
+  billed: vi.fn(),
+  ledger: vi.fn(),
+  paymentStates: vi.fn(),
+  linkable: vi.fn(),
   plan: null as Record<string, unknown> | null,
 }));
 const swap = vi.hoisted(() => async (orig: () => Promise<unknown>, own: Record<string, unknown>) => ({ ...((await orig()) as Record<string, unknown>), ...own }));
@@ -25,7 +33,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/supabase/queries", (orig) => swap(orig, {
   requirePractitionerWithStudio: async () => ({
-    practitioner: { id: "p1", role: "practitioner", display_name: "Test Practitioner", default_machine_frequency: null },
+    practitioner: { id: "p1", role: state.role, display_name: "Test Practitioner", default_machine_frequency: null },
     studio: { id: "st1", name: "Test Studio", timezone: "America/Toronto", owner_email: null, postcare_delivery_mode: "manual" },
   }),
   getClientById: async () => ({ client: state.client, pricing: [], sessions: state.sessions, practitioners: [], attributionRoster: [] }),
@@ -34,7 +42,11 @@ vi.mock("@/lib/supabase/queries", (orig) => swap(orig, {
   getLaserTreatmentCountsForClient: async () => ({}),
   getPriorLaserSessionCount: async () => 0,
   getRecentEntryForClient: async () => null,
-  getSessionAudit: async () => [],
+  getSessionAudit: async () => {
+    if (state.auditGate) await state.auditGate;
+    return [];
+  },
+  getRequestUserMetadata: state.metadata,
 }));
 vi.mock("@/lib/supabase/server", (orig) => swap(orig, {
   createClient: async () => {
@@ -52,7 +64,14 @@ vi.mock("@/lib/supabase/server", (orig) => swap(orig, {
     };
   },
 }));
-vi.mock("@/lib/client-pinned-notes/queries", (orig) => swap(orig, { getPinnedNotesForClient: async () => [] }));
+vi.mock("@/lib/client-pinned-notes/queries", (orig) => swap(orig, { getPinnedNotesForClient: state.pinned }));
+vi.mock("@/lib/billing/visit-payments", (orig) => swap(orig, { visitIsBilled: state.billed, loadVisitLedger: state.ledger }));
+vi.mock("@/lib/billing/appointment-payment-state", (orig) => swap(orig, { getAppointmentPaymentStates: state.paymentStates }));
+vi.mock("@/lib/billing/session-payment-eligibility", (orig) => swap(orig, { getSessionPaymentEligibility: async () => null }));
+vi.mock("@/lib/billing/authoritative-session-payment", (orig) => swap(orig, { getAuthoritativeSessionPaymentAmount: async () => null }));
+vi.mock("@/lib/billing/tax/sale-tax-rate-server", (orig) => swap(orig, { getAppointmentSaleTax: async () => null }));
+vi.mock("@/lib/billing/appointment-settlement", (orig) => swap(orig, { getAppointmentSettlements: async () => null }));
+vi.mock("@/lib/sessions/link-chart-candidates", (orig) => swap(orig, { loadLinkableVisits: state.linkable }));
 vi.mock("@/lib/client-tags/queries", (orig) => swap(orig, { getClientTags: async () => [] }));
 vi.mock("@/lib/treatment-plans/queries", (orig) => swap(orig, {
   getActiveTreatmentPlansForClient: async () => [],
@@ -68,7 +87,12 @@ vi.mock("@/lib/machines/studio-machine-settings", (orig) => swap(orig, { readStu
 vi.mock("@/lib/clinical-notes/section-data", (orig) => swap(orig, { buildClinicalNoteSections: async () => [] }));
 vi.mock("@/lib/sessions/previous-visit-note", (orig) => swap(orig, { loadPreviousVisitNote: async () => state.note }));
 vi.mock("@/lib/sessions/chart-completion", (orig) => swap(orig, { chartEditedAfterCompletion: async () => false }));
-vi.mock("@/lib/charting/page-view", (orig) => swap(orig, { chartingViewForPage: async () => state.view }));
+vi.mock("@/lib/charting/page-view", (orig) => swap(orig, {
+  chartingViewForPage: async (readMetadata: () => Promise<unknown>) => {
+    await readMetadata();
+    return state.view;
+  },
+}));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/session-photos", (orig) => swap(orig, { signedSessionPhotos: async () => [] }));
 
 import SessionDetailPage from "@/app/(app)/clients/[id]/sessions/[sessionId]/page";
@@ -103,6 +127,14 @@ beforeEach(() => {
   state.copySource = { data: null, error: null };
   state.note = { note: null, unavailable: false, session: null };
   state.view = "new";
+  state.auditGate = null;
+  state.metadata.mockReset().mockResolvedValue({});
+  state.pinned.mockReset().mockResolvedValue([]);
+  state.role = "practitioner";
+  state.billed.mockReset().mockResolvedValue(false);
+  state.ledger.mockReset().mockResolvedValue({ ok: false });
+  state.paymentStates.mockReset().mockResolvedValue(new Map());
+  state.linkable.mockReset().mockResolvedValue([]);
   state.plan = { id: "tp1", name: "Synthetic plan", status: "active", suggested_visit_count: 10, attached_count: 2, primary_area: "Chin", treatment_areas: ["Chin"], estimated_timeline_months_min: null, estimated_timeline_months_max: null, budget_notes: null, practitioner_notes: null };
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -113,8 +145,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const readChart = () => SessionDetailPage({ params: Promise.resolve({ id: "c1", sessionId: "s1" }) });
 const open = async () => {
-  const node = await SessionDetailPage({ params: Promise.resolve({ id: "c1", sessionId: "s1" }) });
+  const node = await readChart();
   await act(async () => root.render(node));
 };
 const warnings = () => host.querySelector<HTMLElement>('[data-testid="chart-warnings"]');
@@ -127,6 +160,58 @@ const CHARTS = {
   "a laser chart": { modality: "laser" },
   "an archived chart": { record_status: "finalized" },
 };
+
+it("reads the saved view and pinned notes while audit is pending, but waits for the complete chart", async () => {
+  let release!: () => void;
+  state.auditGate = new Promise<void>((resolve) => { release = resolve; });
+  let finished = false;
+  const page = readChart().then(() => { finished = true; });
+  try {
+    await vi.waitFor(() => {
+      expect(state.pinned).toHaveBeenCalledWith("st1", "c1");
+      expect(state.metadata).toHaveBeenCalledTimes(1);
+    });
+    expect(finished).toBe(false);
+  } finally {
+    release();
+    await page;
+  }
+  expect(finished).toBe(true);
+  expect(state.billed).not.toHaveBeenCalled();
+  expect(state.ledger).not.toHaveBeenCalled();
+  expect(state.paymentStates).not.toHaveBeenCalled();
+  expect(state.linkable).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("checks the owner's bill before requesting any ledger (billed %s)", async (billed) => {
+  state.role = "owner";
+  let resolveBill!: (value: boolean) => void;
+  state.billed.mockReturnValueOnce(new Promise<boolean>((resolve) => { resolveBill = resolve; }));
+  const page = readChart();
+  try {
+    await vi.waitFor(() => {
+      expect(state.billed).toHaveBeenCalledWith("st1", "ap1");
+      expect(state.paymentStates).toHaveBeenCalledWith("st1", ["ap1"], "America/Toronto", true);
+    });
+    expect(state.ledger).not.toHaveBeenCalled();
+  } finally {
+    resolveBill(billed);
+    await page;
+  }
+  expect(state.ledger).toHaveBeenCalledTimes(billed ? 1 : 0);
+  if (billed) expect(state.ledger).toHaveBeenCalledWith("st1", "ap1");
+  expect(state.linkable).not.toHaveBeenCalled();
+});
+
+it.each(["draft", "finalized", "void"])("limits walk-in visit candidates to an owner's open chart (%s)", async (status) => {
+  state.role = "owner";
+  state.session = session({ appointment_id: null, record_status: status });
+  await readChart();
+  expect(state.linkable).toHaveBeenCalledTimes(status === "draft" ? 1 : 0);
+  expect(state.billed).not.toHaveBeenCalled();
+  expect(state.ledger).not.toHaveBeenCalled();
+  expect(state.paymentStates).not.toHaveBeenCalled();
+});
 
 describe.each(["new", "current"] as const)("the chart in the %s view", (view) => {
   beforeEach(() => { state.view = view; });
