@@ -112,11 +112,6 @@ export function PortalMessagesCard({
     });
   }
 
-  function archive(messageId: string) {
-    setArchiveError(null);
-    setArchiveTarget(messageId);
-  }
-
   function runArchive() {
     if (!archiveTarget) return;
     const fd = new FormData();
@@ -134,8 +129,64 @@ export function PortalMessagesCard({
     });
   }
 
-  const activeMessages = messages.filter((m) => m.archived_at == null);
-  const archivedMessages = messages.filter((m) => m.archived_at != null);
+  const history = useMemo(() => {
+    function archive(messageId: string) {
+      setArchiveError(null);
+      setArchiveTarget(messageId);
+    }
+
+    const activeMessages = messages.filter((m) => m.archived_at == null);
+    const archivedMessages = messages.filter((m) => m.archived_at != null);
+
+    return activeMessages.length === 0 && archivedMessages.length === 0 ? (
+      <div data-testid="portal-messages-empty" className="grid min-h-[160px] content-center justify-items-center gap-2 px-5 py-8 text-center text-fg-muted">
+        <svg aria-hidden viewBox="0 0 24 24" className="size-5 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:1.65]">
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <path d="m3 7 9 6 9-6" />
+        </svg>
+        <h3 className="text-sm font-semibold text-fg">No messages yet</h3>
+        <p className="text-xs">No portal messages yet. Messages will appear here when you send one or the client replies.</p>
+      </div>
+    ) : (
+      <ul className="flex flex-col gap-3">
+        {activeMessages.map((m) => (
+          <li key={m.id}>
+            <MessageRow
+              m={m}
+              replies={repliesByMessageId.get(m.id) ?? []}
+              clientId={clientId}
+              practitionerNames={practitionerNames}
+              onArchive={() => archive(m.id)}
+              archiveDisabled={archivePending}
+              markReplySeenAction={markReplySeenAction}
+            />
+          </li>
+        ))}
+        {archivedMessages.length > 0 && (
+          <li className="flex flex-col gap-2">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-400">
+              Archived
+            </p>
+            <ul className="flex flex-col gap-3">
+              {archivedMessages.map((m) => (
+                <li key={m.id}>
+                  <MessageRow
+                    m={m}
+                    replies={repliesByMessageId.get(m.id) ?? []}
+                    clientId={clientId}
+                    practitionerNames={practitionerNames}
+                    onArchive={null}
+                    archiveDisabled={false}
+                    markReplySeenAction={markReplySeenAction}
+                  />
+                </li>
+              ))}
+            </ul>
+          </li>
+        )}
+      </ul>
+    );
+  }, [messages, repliesByMessageId, clientId, practitionerNames, archivePending, markReplySeenAction]);
 
   return (
     <section data-testid="portal-messages-card" className={cx(PROFILE_PANEL, "flex flex-col gap-4")}>
@@ -296,54 +347,7 @@ export function PortalMessagesCard({
         }}
       />
 
-      {activeMessages.length === 0 && archivedMessages.length === 0 ? (
-        <div data-testid="portal-messages-empty" className="grid min-h-[160px] content-center justify-items-center gap-2 px-5 py-8 text-center text-fg-muted">
-          <svg aria-hidden viewBox="0 0 24 24" className="size-5 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:1.65]">
-            <rect x="3" y="5" width="18" height="14" rx="2" />
-            <path d="m3 7 9 6 9-6" />
-          </svg>
-          <h3 className="text-sm font-semibold text-fg">No messages yet</h3>
-          <p className="text-xs">No portal messages yet. Messages will appear here when you send one or the client replies.</p>
-        </div>
-      ) : (
-        <ul className="flex flex-col gap-3">
-          {activeMessages.map((m) => (
-            <li key={m.id}>
-              <MessageRow
-                m={m}
-                replies={repliesByMessageId.get(m.id) ?? []}
-                clientId={clientId}
-                practitionerNames={practitionerNames}
-                onArchive={() => archive(m.id)}
-                archiveDisabled={archivePending}
-                markReplySeenAction={markReplySeenAction}
-              />
-            </li>
-          ))}
-          {archivedMessages.length > 0 && (
-            <li className="flex flex-col gap-2">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-400">
-                Archived
-              </p>
-              <ul className="flex flex-col gap-3">
-                {archivedMessages.map((m) => (
-                  <li key={m.id}>
-                    <MessageRow
-                      m={m}
-                      replies={repliesByMessageId.get(m.id) ?? []}
-                      clientId={clientId}
-                      practitionerNames={practitionerNames}
-                      onArchive={null}
-                      archiveDisabled={false}
-                      markReplySeenAction={markReplySeenAction}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </li>
-          )}
-        </ul>
-      )}
+      {history}
     </section>
   );
 }
