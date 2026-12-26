@@ -1308,6 +1308,10 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
     }
   });
 
+  it("keeps Realtime and Storage running for nightly's service-dependent DB and photo tests", () => {
+    expect(prepulls(NIGHTLY).map(excludeOf)).toEqual(["studio,imgproxy,edge-runtime,logflare,vector"]);
+  });
+
   it("the pre-pull bodies are identical across jobs except the exclusion list (and nightly's condition)", () => {
     const norm = (s: string) => s.replace(/EXCLUDE='[^']*'/, "EXCLUDE='…'").replace(/\n        if: matrix\.needs_supabase/, "");
     expect(new Set(real.map(norm)).size).toBe(1);
@@ -1703,6 +1707,21 @@ describe("nightly / manual full matrix", () => {
     expect(NIGHTLY).toMatch(/if: matrix\.needs_supabase/);
     expect(NIGHTLY).toMatch(/if: matrix\.needs_browsers/);
     expect(NIGHTLY).toMatch(/needs_supabase: false/);
+  });
+
+  it("fetches full history only for the unit lane that enforces production records", () => {
+    type Lane = { command: string; needs_supabase: boolean };
+    type MatrixJob = { strategy: { matrix: { include: Lane[] } }; steps: Step[] };
+    const doc = yaml.load(NIGHTLY) as { jobs: Record<string, MatrixJob> };
+    const { strategy, steps } = doc.jobs["full-matrix"];
+    const lanes = strategy.matrix.include;
+    const checkouts = executableUses("nightly.yml", doc).filter((s) => s.value.startsWith("actions/checkout@"));
+    expect(checkouts.map((s) => s.with?.["fetch-depth"])).toEqual(["${{ matrix.needs_supabase && '1' || '0' }}"]);
+    expect(lanes.filter((l) => l.needs_supabase === true)).toHaveLength(BG.EXTENDED_SHARDS + 4);
+    expect(lanes.filter((l) => !l.needs_supabase)).toMatchObject([
+      { command: expect.stringContaining("&& npm test &&"), needs_supabase: false },
+    ]);
+    expect(steps.find((s) => s.run === "${{ matrix.command }}")?.env?.CANONICAL_FRESHNESS).toBe("enforce");
   });
 
   it("caches Playwright browsers and uploads traces only on failure", () => {
