@@ -168,6 +168,129 @@ describe("Copy last visit and Reuse settings in the editor's header", () => {
 describe("Copy last visit", () => {
   const lastVisit = (blocks: unknown[]) => ({ sessionId: "s0", startedAt: "2026-12-01T10:00:00Z", recorded: recordedForReuse(blocks as never) });
 
+  const previousNeck = { ...native, id: "previous", structured_areas: [{ area: "Neck", laterality: "right" }] };
+  const lastNeck = { lastVisit: lastVisit([previousNeck]) };
+  const fivePulses = {
+    ok: true, unitNames: { "unit-1": "xCell Pur room 1" },
+    readings: multiplex.map((r) => ({
+      ...r, blockId: previousNeck.id, value: r.fieldKey === "snap_count" ? { kind: "value", value: 5 } : r.value,
+    })),
+  };
+  const selectMachine = (value: string) => act(async () => {
+    const machine = byId<HTMLSelectElement>("machine-select")!;
+    machine.value = value;
+    expect(machine.value).toBe(value);
+    machine.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const pulses = () => byId<HTMLInputElement>("reading-snap_count")?.value;
+  const chooseLeftNeck = async () => {
+    await press(button("reuse-settings"));
+    await press(choices()[0]);
+  };
+
+  it("keeps a native choice made while Copy last visit and the machine details are loading", async () => {
+    const reply = Promise.withResolvers<unknown>();
+    const details = Promise.withResolvers<MachineSetupContext>();
+    actions.readings.mockReturnValueOnce(reply.promise);
+    actions.loadMachines.mockReturnValue(details.promise);
+    await show([native], lastNeck);
+    await press(button("copy-last-visit"));
+    await chooseLeftNeck();
+    expect(actions.loadMachines).toHaveBeenCalled();
+    expect(pulses()).toBeUndefined();
+    await act(async () => reply.resolve(fivePulses));
+    expect(byId("confirm-dialog")?.textContent ?? "").toContain("Replace these settings?");
+    await answer("Cancel");
+    await act(async () => details.resolve(context));
+    expect(pulses()).toBe("3");
+    expect(note()).toContain("Left Neck");
+    nothingSaved();
+  });
+
+  it("shows and submits only the confirmed source readings for the same machine and mode", async () => {
+    actions.readings.mockResolvedValueOnce(fivePulses);
+    await show([native], lastNeck);
+    await chooseLeftNeck();
+    expect(pulses()).toBe("3");
+    await press(button("copy-last-visit"));
+    expect(byId("confirm-dialog")?.textContent ?? "").toContain("5 pulses");
+    await answer("Copy settings");
+    expect(note()).toContain("Right Neck");
+    expect(pulses()).toBe("5");
+    nothingSaved();
+
+    const create = vi.mocked(blockActions.createTreatmentAreaWithEntryAction);
+    create.mockResolvedValueOnce({ ok: false, error: "Save rejected", unresolved: false });
+    await press([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Jawline"));
+    await press(button("save-treatment-area"));
+    expect(create).toHaveBeenCalledTimes(1);
+    const sent = create.mock.calls[0][0];
+    expect(sent.machineIdentity).toEqual({ machineId: "unit-1", profileId: null, modeKey: "multiplex" });
+    expect(sent.initialSetup).toMatchObject({ machineId: "unit-1", modeKey: "multiplex" });
+    expect(sent.initialSetup?.groups.flatMap((g) => g.readings).filter((r) => r.fieldKey === "snap_count"))
+      .toEqual([expect.objectContaining({ stageKey: "snap", value: { kind: "value", value: 5 } })]);
+    expect(pulses()).toBe("5");
+  });
+
+  it("asks before replacing a draft parked by clearing the machine and keeps it on cancel", async () => {
+    actions.readings.mockResolvedValueOnce(fivePulses);
+    actions.loadMachines.mockResolvedValue({ ...context, legacyMachine: null });
+    await show([], lastNeck);
+    await press(button("machine-first-open"));
+    await selectMachine("unit-1");
+    await type(byId("reading-snap_count")!, "4");
+    await selectMachine("");
+    expect(pulses()).toBeUndefined();
+    await press(button("copy-last-visit"));
+    expect(byId("confirm-dialog")?.textContent ?? "").toContain("Replace these settings?");
+    await answer("Cancel");
+    await selectMachine("unit-1");
+    expect(pulses()).toBe("4");
+    nothingSaved();
+  });
+
+  it("keeps other units and modes parked and restores subsequent edits after a confirmed copy", async () => {
+    const senior = { ...unit, deviceId: "senior", profileId: "dectro-apilus:senior-3g", profileVersion: 3, displayName: "Senior room" };
+    actions.loadMachines.mockResolvedValue({ ...context, legacyMachine: null, devices: [unit, senior] });
+    actions.readings.mockResolvedValueOnce(fivePulses);
+    await show([native], lastNeck);
+    await chooseLeftNeck();
+    const firstInput = () => byId("machine-setting-draft")!.querySelector<HTMLInputElement>('input[type="number"]')!;
+    await selectMachine("senior");
+    await press(button("machine-mode-flash"));
+    await type(firstInput(), "11");
+    await press(button("machine-mode-microflash"));
+    await type(firstInput(), "22");
+    await selectMachine("unit-1");
+    expect(pulses()).toBe("3");
+    await press(button("copy-last-visit"));
+    await answer("Copy settings");
+    expect(pulses()).toBe("5");
+    await type(byId("reading-snap_count")!, "6");
+    await selectMachine("senior");
+    await press(button("machine-mode-flash"));
+    expect(firstInput().value).toBe("11");
+    await press(button("machine-mode-microflash"));
+    expect(firstInput().value).toBe("22");
+    await selectMachine("unit-1");
+    expect(pulses()).toBe("6");
+    nothingSaved();
+  });
+
+  it("never substitutes a parked reading when the confirmed source has an incompatible profile version", async () => {
+    actions.readings.mockResolvedValueOnce({
+      ...fivePulses, readings: fivePulses.readings.map((r) => ({ ...r, profileVersion: r.profileVersion + 1 })),
+    });
+    await show([native], lastNeck);
+    await chooseLeftNeck();
+    expect(pulses()).toBe("3");
+    await press(button("copy-last-visit"));
+    await answer("Copy settings");
+    expect(host.textContent).toContain("The source settings could not be applied");
+    expect(pulses()).toBe("");
+    nothingSaved();
+  });
+
   it("copies the only treatment of the last visit at once, into an unsaved draft", async () => {
     await show([], { lastVisit: lastVisit([chin]) });
     await press(button("copy-last-visit"));
