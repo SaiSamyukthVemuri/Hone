@@ -162,6 +162,7 @@ export function PublicBookForm({
 
   const isNewClient = clientType === "new";
   const verifyFirst = stepsFirst && isNewClient;
+  const showFirstVisit = verifyFirst && newClientAdmission === "open" && firstVisitSetup !== null;
   const waitlistNewClient = isNewClient && newClientAdmission === "waitlist";
   const closedToNewClient = isNewClient && newClientAdmission === "closed";
   const unknownForNewClient = isNewClient && newClientAdmission === "unknown";
@@ -219,7 +220,7 @@ export function PublicBookForm({
   }, [clientType, visibleServices, serviceId]);
 
   useEffect(() => {
-    if (done || submitLockRef.current) return;
+    if (done || submitLockRef.current || showFirstVisit) return;
     if (clientType !== "new" || newClientBlocked || !serviceId || !weekStart || !consultationServices.some((s) => s.id === serviceId)) {
       setDays([]);
       setPicked(null);
@@ -250,7 +251,7 @@ export function PublicBookForm({
     return () => {
       cancelled = true;
     };
-  }, [slug, serviceId, weekStart, clientType, newClientBlocked, slotsRetry, consultationServices, done]);
+  }, [slug, serviceId, weekStart, clientType, newClientBlocked, showFirstVisit, slotsRetry, consultationServices, done]);
 
   useEffect(() => {
     setDateHistory([]);
@@ -618,7 +619,7 @@ export function PublicBookForm({
     );
   }
 
-  if (verifyFirst && newClientAdmission === "open" && firstVisitSetup) {
+  if (showFirstVisit) {
     return (
       <FirstVisitBooking
         slug={slug}
