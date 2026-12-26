@@ -70,12 +70,12 @@ import { previousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { recordedForReuse } from "@/lib/sessions/reuse-settings";
 import { SessionBlocksView } from "./session-blocks-view";
 import { draftScope } from "@/lib/note-drafts/scope";
-import { extraReuseProfiles } from "@/lib/machines/synthetic-profile";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { loadMultiplexOffer } from "@/lib/machines/multiplex-offer";
 import { readSoleMachine } from "@/lib/machines/sole-machine";
 import { readStudioMachineSwitches } from "@/lib/machines/studio-machine-settings";
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
+import { extraReuseProfiles } from "@/lib/machines/synthetic-profile";
 import { readingsForBlock, machinesByIds, type MachineDb, type RecordedReading } from "@/lib/machines/machine-queries";
 import {
   addLaserEntryAction,
