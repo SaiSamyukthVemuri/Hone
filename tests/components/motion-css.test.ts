@@ -215,12 +215,35 @@ describe("a choice that turns from dark on light to light on dark", () => {
     return out;
   };
   // The last matching rule wins here: every base rule has zero specificity, and the shared classes sit outside the layers.
-  const eases = (html: string) => {
-    document.body.innerHTML = html;
-    const el = document.querySelector("[data-t]")!;
+  const easesColour = (el: Element) => {
     const hit = compiled().filter((r) => el.matches(r.selector));
     return (hit.filter((r) => !r.base).at(-1) ?? hit.at(-1))?.eases;
   };
+  const eases = (html: string) => {
+    document.body.innerHTML = html;
+    return easesColour(document.querySelector("[data-t]")!);
+  };
+  it("only switches off colour easing for direct siblings as the current choice moves", () => {
+    document.body.innerHTML = `
+      <nav>
+        <button>First</button><span>or</span><a href="/next">Next</a>
+        <div><button>Nested</button></div>
+      </nav>
+      <button>Outside</button>`;
+    const controls = Array.from(document.querySelectorAll("button, a"));
+    const [first, next, nested] = controls;
+    expect(controls.map(easesColour)).toEqual([true, true, true, true]);
+    first.setAttribute("aria-current", "page");
+    expect(controls.map(easesColour)).toEqual([false, false, true, true]);
+    first.removeAttribute("aria-current");
+    next.setAttribute("aria-current", "page");
+    expect(controls.map(easesColour)).toEqual([false, false, true, true]);
+    next.remove();
+    expect(easesColour(first)).toBe(true);
+    nested.parentElement!.setAttribute("aria-current", "page");
+    expect(easesColour(first)).toBe(false);
+    expect(easesColour(nested)).toBe(true);
+  });
   it.each([
     ["a toggle, chosen", '<button data-t aria-pressed="true">x</button>'],
     ["a toggle, no longer chosen", '<button data-t aria-pressed="false">x</button>'],

@@ -121,8 +121,15 @@ function timeFormatterFor(tz: string): Intl.DateTimeFormat {
   return f;
 }
 
+const TIME_12H_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 export function localTimeString12h(d: Date, tz: string): string {
-  return formatInZone(d, tz, "en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+  const { at, zone } = onStudioClock(d, tz);
+  let formatter = TIME_12H_FORMATTERS.get(zone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit", hour12: true });
+    if (TIME_12H_FORMATTERS.size < MAX_FORMATTERS_PER_KIND) TIME_12H_FORMATTERS.set(zone, formatter);
+  }
+  return formatter.format(at);
 }
 
 export type TimeFormat = "12h" | "24h";

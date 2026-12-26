@@ -69,7 +69,8 @@
           [aria-checked],
           [aria-selected],
           [aria-current],
-          :has(> [aria-current]) > *,
+          [aria-current] ~ *,
+          :has(~ [aria-current]),
           label
         ) {
         transition-property: border-color, box-shadow, opacity, scale;
