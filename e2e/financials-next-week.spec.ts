@@ -116,6 +116,8 @@ test("the owner sees next week on the Business overview, opens a day and an appo
       await small.setViewportSize({ width: across, height: tall });
       const tops = await Promise.all(["Rest of this week", "Next week", "Week after"].map(async (name) => Math.round((await inside.getByRole("link", { name }).boundingBox())!.y)));
       expect(new Set(tops).size, "week selector lines at " + across).toBe(1);
+      const cut = await inside.getByRole("list").locator("span").evaluateAll((all) => all.filter((s) => s.childElementCount === 0 && s.scrollWidth > s.clientWidth && getComputedStyle(s).display !== "inline").map((s) => s.textContent));
+      expect(cut, "cut day labels at " + across).toEqual([]);
       await fits("overview-week-" + across);
     }
     await small.setViewportSize({ width, height: tall });
@@ -147,10 +149,19 @@ test("the dashboard keeps the amount covered until the owner presses Show, and c
   expect(await page.content()).not.toMatch(/\$335|33500/);
   await row.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("dashboard-covered-1440.png") });
-  const answer = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/dashboard"));
+  // The browser may drop an answer's text before a test reads it, so the answer is read on its way in.
+  const answers: string[] = [];
+  await page.route(/\/dashboard/, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const response = await route.fetch();
+    answers.push(await response.text());
+    return route.fulfill({ response });
+  });
   await row.getByRole("button", { name: "Show" }).click();
   await expect(row).toContainText("$335 CAD");
-  expect(await (await answer).text()).not.toMatch(/Mara Lindqvist|Theo Okafor/);
+  expect(answers.join("")).toContain("$335");
+  expect(answers.join("")).not.toMatch(/Mara Lindqvist|Theo Okafor/);
+  await page.unroute(/\/dashboard/);
   await expect(row.getByRole("listitem")).toHaveCount(7);
   await page.screenshot({ path: info.outputPath("dashboard-shown-1440.png") });
   await row.getByRole("button", { name: "Hide" }).click();

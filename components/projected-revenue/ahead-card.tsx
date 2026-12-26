@@ -102,7 +102,7 @@ export function AheadBars({ days, openDay, onDay, small = false }: { days: reado
 
 function DayColumn({ day, small, open, onPress }: { day: AheadDayView; small: boolean; open: boolean; onPress?: () => void }) {
   const words = `${day.label}: ${day.count}${day.amount ? `, ${day.amount}` : ""}`;
-  const box = "grid w-full min-w-0 grid-rows-[16px_minmax(0,1fr)_18px] rounded-md text-center text-[11px]/4 tabular-nums";
+  const box = "grid w-full min-w-0 grid-rows-[16px_minmax(0,1fr)_18px] rounded-md text-center text-[11px]/4 tabular-nums max-[379px]:text-[10px] max-[379px]:tracking-tighter";
   const inside = (
     <>
       <span className={cx("truncate", day.state !== "booked" && "text-fg-muted")}>{day.above}</span>
