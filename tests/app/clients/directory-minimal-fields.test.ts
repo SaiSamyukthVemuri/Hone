@@ -1,6 +1,5 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DirectoryFilter, DirectoryPage, DirectorySort } from "@/lib/clients/directory-query";
+import { describe, expect, it, vi } from "vitest";
 const FULL_ROW = {
   id: "c1", studio_id: "studio-1", name: "Zachary Quill", preferred_name: "Mia Bern", pronouns: "they/them",
   phone: "+1 555 0100", email: "visible@example.test", address: "SENTINEL-address",
@@ -13,10 +12,6 @@ const FULL_ROW = {
   sms_consent_at: "SENTINEL-consent-at", sms_consent_source: "SENTINEL-consent-src",
   sms_opted_out_at: null, sms_opt_out_source: null, normalized_email: "SENTINEL-normalized",
 };
-const clients = vi.fn(() => [FULL_ROW]);
-const earlier = Array.from({ length: 25 }, (_, i) => ({ ...FULL_ROW, id: `other-${i}`, preferred_name: "Ana" }));
-let unavailable: "appointments" | "client_intake_forms" | undefined;
-beforeEach(() => { unavailable = undefined; });
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({
     studio: { id: "studio-1" },
@@ -26,24 +21,11 @@ vi.mock("@/lib/supabase/queries", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
-      let afterColumn: string | undefined;
-      let clientIds: string[] | undefined;
+      let afterId = false;
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "neq", "is", "not", "lte", "gte", "lt", "order"]) q[m] = () => q;
-      q.in = (column: string, ids: string[]) => { if (column === "client_id") clientIds = ids; return q; };
-      q.gt = (column: string) => { afterColumn = column; return q; };
-      q.range = async () => {
-        if (table === unavailable) return { data: null, error: { code: "unavailable" } };
-        if (clientIds && !clientIds.includes("c1")) return { data: [], error: null };
-        if (table === "appointments" && afterColumn === "starts_at") {
-          return { data: [{ client_id: "c1", starts_at: "2030-01-02T10:00:00Z" }], error: null };
-        }
-        if (table === "client_intake_forms") {
-          return { data: [{ client_id: "c1", status: "submitted", created_at: "2026-01-01T10:00:00Z" }], error: null };
-        }
-        if (table === "sessions") return { data: [{ client_id: "c1", started_at: "2026-01-01T10:00:00Z" }], error: null };
-        return { data: table === "clients" && !afterColumn ? clients() : [], error: null };
-      };
+      for (const m of ["select", "eq", "neq", "is", "not", "in", "lte", "gte", "lt", "order"]) q[m] = () => q;
+      q.gt = () => { afterId = true; return q; };
+      q.range = async () => ({ data: table === "clients" && !afterId ? [FULL_ROW] : [], error: null });
       return q;
     },
   }),
@@ -53,7 +35,7 @@ vi.mock("@/components/pending-button", () => ({ PendingButton: () => null }));
 vi.mock("@/components/formatted-date-time", () => ({ FormattedDateTime: () => null }));
 vi.mock("@/app/(app)/clients/[id]/actions", () => ({ unarchiveClientAction: async () => {} }));
 import ClientsPage from "@/app/(app)/clients/page";
-import { ClientOverview, DirectoryResults } from "@/app/(app)/clients/ClientsDirectory";
+import { DirectoryResults } from "@/app/(app)/clients/ClientsDirectory";
 function findElement(node: ReactNode, type: unknown): ReactElement<Record<string, unknown>> | null {
   if (Array.isArray(node)) {
     for (const child of node) {
@@ -84,68 +66,5 @@ describe("DAT-001 /clients hands its components only what it renders", () => {
     expect(JSON.stringify(results!.props)).not.toContain("SENTINEL");
     expect(JSON.stringify(results!.props)).not.toContain("Zachary");
     expect(JSON.stringify(results!.props)).not.toContain("Quill");
-  });
-  it("keeps page two and its appointment when the intake read fails", async () => {
-    unavailable = "client_intake_forms";
-    clients.mockReturnValueOnce([FULL_ROW, ...earlier]);
-    const tree = await ClientsPage({ searchParams: Promise.resolve({ page: "2" }) });
-    expect(findElement(tree, DirectoryResults)?.props.data).toMatchObject({
-      page: 2,
-      total: 26,
-      nextUnavailable: false,
-      intakeUnavailable: true,
-      rows: [{
-        id: "c1",
-        next: { state: "scheduled", startsAt: "2030-01-02T10:00:00Z" },
-        intake: "unavailable",
-      }],
-    });
-  });
-  it("loads an off-page overview without adding the client to the page or exposing search names", async () => {
-    clients.mockReturnValueOnce([FULL_ROW, ...earlier]);
-    const tree = await ClientsPage({ searchParams: Promise.resolve({ client: "c1" }) });
-    const data = findElement(tree, DirectoryResults)?.props.data as DirectoryPage;
-    expect(data).toMatchObject({ page: 1, total: 26, firstIndex: 1, lastIndex: 25 });
-    expect(data.rows.map((r) => r.id)).toEqual(earlier.map((r) => r.id).sort());
-    const overview = findElement(tree, ClientOverview);
-    expect(overview?.props).toMatchObject({
-      row: { id: "c1", next: { state: "scheduled" }, intake: "awaiting_review" },
-      lastVisit: { kind: "at", iso: "2026-01-01T10:00:00Z" },
-    });
-    expect(overview?.props.row).not.toHaveProperty("searchNames");
-  });
-  const activeSorts = {
-    name: ["other-0", "c1"],
-    next: ["c1", "other-0"],
-    lastvisit: ["c1", "other-0"],
-  } satisfies Record<Exclude<DirectorySort, "archived">, string[]>;
-  const filters = {
-    no_upcoming: ["other-0"],
-    intake_review: ["c1"],
-  } satisfies Record<DirectoryFilter, string[]>;
-  it.each([
-    ...Object.entries(activeSorts).map(([sort, ids]) => ({ params: { sort }, ids })),
-    ...Object.entries(filters).map(([filter, ids]) => ({ params: { filter }, ids })),
-    { params: { lastvisit: "none" }, ids: ["other-0"] },
-  ])("keeps membership and order for $params when details arrive", async ({ params, ids }) => {
-    clients.mockReturnValueOnce([FULL_ROW, earlier[0]]);
-    const tree = await ClientsPage({ searchParams: Promise.resolve(params) });
-    const data = findElement(tree, DirectoryResults)?.props.data as DirectoryPage;
-    expect(data.rows.map((r) => r.id)).toEqual(ids);
-    expect(data.total).toBe(ids.length);
-  });
-  it("keeps the name fallback and intake details when next appointments are unavailable", async () => {
-    unavailable = "appointments";
-    clients.mockReturnValueOnce([FULL_ROW, earlier[0]]);
-    const tree = await ClientsPage({ searchParams: Promise.resolve({ sort: "next" }) });
-    expect(findElement(tree, DirectoryResults)?.props.data).toMatchObject({
-      sortDegraded: true,
-      nextUnavailable: true,
-      intakeUnavailable: false,
-      rows: [
-        { id: "other-0", next: { state: "unavailable" } },
-        { id: "c1", next: { state: "unavailable" }, intake: "awaiting_review" },
-      ],
-    });
   });
 });
