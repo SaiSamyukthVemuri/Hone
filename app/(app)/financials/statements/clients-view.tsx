@@ -85,7 +85,7 @@ export function ClientsView({ month, monthLabel, maxMonth, timezone, notice, pag
                   {paged.rows.map((r) => (
                     <tr key={r.clientId} className="border-t border-line hover:bg-surface-sunken">
                       <th scope="row" className="px-[18px] py-3 text-left font-normal">
-                        <PendingLink href={clientStatementHref(r.clientId, month)} className={cx("inline-flex items-center font-semibold text-fg underline underline-offset-[3px]", CONTROL_MIN_TOUCH, FOCUS_RING)}>{r.name}</PendingLink>
+                        <PendingLink href={clientStatementHref(r.clientId, month)} prefetch={false} className={cx("inline-flex items-center font-semibold text-fg underline underline-offset-[3px]", CONTROL_MIN_TOUCH, FOCUS_RING)}>{r.name}</PendingLink>
                       </th>
                       <td className="px-3 py-3 tabular-nums text-fg">{r.visitCount} {r.visitCount === 1 ? "visit" : "visits"}</td>
                       <td className="px-[18px] py-3 text-right tabular-nums">
@@ -93,7 +93,7 @@ export function ClientsView({ month, monthLabel, maxMonth, timezone, notice, pag
                         <span className="block text-xs text-fg-muted">{rowStatusText(r)}</span>
                       </td>
                       <td className="px-[18px] py-3 text-right">
-                        <PendingLink href={clientStatementHref(r.clientId, month)} aria-label={`Statement for ${r.name}`} className={cx("inline-flex items-center rounded-lg border border-line-strong bg-white px-3 text-sm text-fg hover:bg-surface-sunken", CONTROL_MIN_TOUCH, FOCUS_RING)}>Statement</PendingLink>
+                        <PendingLink href={clientStatementHref(r.clientId, month)} prefetch={false} aria-label={`Statement for ${r.name}`} className={cx("inline-flex items-center rounded-lg border border-line-strong bg-white px-3 text-sm text-fg hover:bg-surface-sunken", CONTROL_MIN_TOUCH, FOCUS_RING)}>Statement</PendingLink>
                       </td>
                     </tr>
                   ))}
