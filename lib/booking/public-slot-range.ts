@@ -288,9 +288,13 @@ async function loadScopeSlots(
       .lte("starts_on", last)
       .gte("ends_on", first),
     fetchAllRows<ReservationRow>((from, to) => {
-      const query = supabase
-        .from("studio_calendar_reservations")
-        .select("starts_at, ends_at, source_kind, source_id")
+      const table = supabase.from("studio_calendar_reservations");
+      const selection = ctx.excludeReservation !== undefined
+        ? table.select("starts_at, ends_at, source_kind, source_id")
+        : (ctx.bufferMinutes ?? 0) > 0
+          ? table.select("starts_at, ends_at, source_kind")
+          : table.select("starts_at, ends_at");
+      const query = selection
         .eq("studio_id", ctx.studioId)
         .lt("starts_at", rangeEndUtc.toISOString())
         .gt(

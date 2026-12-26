@@ -15,8 +15,9 @@ const scenario = {
   overrides: [] as Array<Record<string, unknown>>,
   blockouts: [] as Array<Record<string, unknown>>,
   reservations: [] as Array<Record<string, unknown>>,
+  reservationColumns: [] as Set<string>[],
   blockoutError: null as { code: string } | null,
-  reservationError: null as { code: string } | null,
+  reservationError: null as { code: string; from?: number } | null,
   servicesError: null as { code: string } | null,
   defaultsThrow: false,
   personalDefaults: [] as Array<Record<string, unknown>>,
@@ -76,7 +77,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         if (table === "studio_blockouts") {
           return { data: scenario.blockouts, error: scenario.blockoutError };
         }
-        if (scenario.reservationError) {
+        if (scenario.reservationError && (page?.from ?? 0) === (scenario.reservationError.from ?? 0)) {
           return { data: null, error: scenario.reservationError };
         }
         const MAX_ROWS = 1000;
@@ -87,7 +88,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         return { data: rows.slice(from, to + 1), error: null };
       };
       Object.assign(chain, {
-        select: self, eq: (key: string, value: unknown) => { filters.push([key, value]); return chain; }, lte: self, gte: self, lt: self, gt: self, is: self,
+        select: (columns: string) => {
+          if (table === "studio_calendar_reservations") {
+            scenario.reservationColumns.push(new Set(columns.split(",").map((column) => column.trim())));
+          }
+          return chain;
+        },
+        eq: (key: string, value: unknown) => { filters.push([key, value]); return chain; }, lte: self, gte: self, lt: self, gt: self, is: self,
         in: (_key: string, values: unknown[]) => { roles = values; return chain; },
         order: self,
         range: (from: number, to: number) => {
@@ -138,6 +145,7 @@ beforeEach(() => {
   scenario.overrides = [];
   scenario.blockouts = [];
   scenario.reservations = [];
+  scenario.reservationColumns = [];
   scenario.blockoutError = null;
   scenario.reservationError = null;
   scenario.servicesError = null;
@@ -240,6 +248,38 @@ describe("the weekday comes from the STUDIO-LOCAL date", () => {
     expect(out.ok).toBe(true);
     if (!out.ok) throw new Error("unreachable");
     expect(out.slots).toHaveLength(0);
+  });
+});
+describe("reservation fields for range searches", () => {
+  const date = "2026-10-05";
+  const context = { studioId: "studio-1", timezone: "UTC", publicBookingHorizonMonths: 3, serviceDurationMinutes: 60 };
+  const appointment = {
+    starts_at: "2026-10-05T09:00:00Z", ends_at: "2026-10-05T10:00:00Z", source_kind: "appointment", source_id: "a",
+  };
+  it.each([null, -5, 0, 15])("reads the kind only for a positive buffer (%s minutes)", async (bufferMinutes) => {
+    scenario.reservations = [
+      appointment,
+      { starts_at: "2026-10-05T12:00:00Z", ends_at: "2026-10-05T13:00:00Z", source_kind: "timed_block", source_id: "b" },
+    ];
+    const out = await loadPublicSlotsByDate(createAdminClient(), { ...context, bufferMinutes }, [date]);
+    if (!out.ok) throw new Error(out.error);
+    const starts = out.byDate[0].slots.map((slot) => slot.start);
+    expect(starts[0]).toBe(bufferMinutes === 15 ? "2026-10-05T10:15:00.000Z" : "2026-10-05T10:00:00.000Z");
+    expect(starts).toContain("2026-10-05T13:00:00.000Z");
+    const fields = bufferMinutes === 15 ? ["starts_at", "ends_at", "source_kind"] : ["starts_at", "ends_at"];
+    expect(scenario.reservationColumns).toEqual([new Set(fields)]);
+  });
+  it("refuses an early opening when a later reservation page fails", async () => {
+    scenario.reservations = Array(1000).fill({
+      ...appointment, starts_at: "2026-10-07T09:00:00Z", ends_at: "2026-10-07T10:00:00Z",
+    });
+    scenario.reservationError = { code: "57014", from: 1000 };
+    const out = await loadPublicSlotsByDate(
+      createAdminClient(), { ...context, bufferMinutes: 0 }, range(date, "2026-10-07"), new Date(), { stopAfterFirstMatch: true },
+    );
+    expect(out).toEqual({ ok: false, error: "Availability could not be read." });
+    const timestamps = new Set(["starts_at", "ends_at"]);
+    expect(scenario.reservationColumns).toEqual([timestamps, timestamps]);
   });
 });
 describe("the reservation read is PAGINATED, so it cannot invent availability", () => {
@@ -353,6 +393,7 @@ describe("SCH-003 reschedule range preserves the original appointment timeline",
     expect(out.ok).toBe(true);
     if (out.ok) expect(out.byDate[0]?.slots.map((s) => s.start)).toEqual(["2026-10-05T13:00:00.000Z"]);
     const q = scopedFilters.find((q) => q.table === "studio_calendar_reservations");
+    expect(scenario.reservationColumns).toEqual([new Set(["starts_at", "ends_at", "source_kind", "source_id"])]);
     expect(q?.filters).toContainEqual(["studio_id", "studio-1"]);
     expect(q?.filters).toContainEqual(["resource_key", "P"]);
   });
