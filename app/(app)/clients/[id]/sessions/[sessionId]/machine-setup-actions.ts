@@ -239,7 +239,8 @@ export async function loadMachineSetupContext(input: {
   let rolloutUnavailable = false;
   let rolloutOff = false;
   let registeredUnitAllowed = false;
-  const hasLiveXcellUnit = inventory.devices.some((d) => d.profileId === XCELL_PUR_PROFILE_ID && d.retiredAt === null);
+  const liveXcellUnitCount = inventory.devices.filter((d) => d.profileId === XCELL_PUR_PROFILE_ID && d.retiredAt === null).length;
+  const hasLiveXcellUnit = liveXcellUnitCount > 0;
   if (legacyMachine || hasLiveXcellUnit) {
     const existingUsesXcellPur = input.blockId ? await blockUsesXcellPur(db, input.blockId, input.sessionId) : false;
     const rollout = existingUsesXcellPur ? "on" : await readChartingRollout(scope.studioId);
@@ -274,7 +275,7 @@ export async function loadMachineSetupContext(input: {
     unspecifiedUnits = placeholders.ok ? placeholders.value : [];
     const savedUnitId = input.blockId ? await blockStoredUnitId(db, input.blockId, input.sessionId) : null;
     let clientLastUnitId: string | null = null;
-    if (xcellSwitch.available && xcellSwitch.enabled) {
+    if (xcellSwitch.available && xcellSwitch.enabled && liveXcellUnitCount > 1) {
       try {
         clientLastUnitId = (await readClientLastMachine(input.clientId))?.deviceId ?? null;
       } catch {
