@@ -121,7 +121,6 @@ export function SessionBlocksView({
   const [slotted, setSlotted] = useState<{ id: string; name: string } | null>(null);
   const [reuseSource, setReuseSource] = useState<ReuseSource | null>(null);
   const [bringing, setBringing] = useState(false);
-  const lastRead = useRef<ReuseSource[] | null>(null);
   const railRequest = useChartRailRequest();
   const [seenRail, setSeenRail] = useState(railRequest?.n ?? 0);
   const [reuseFrom, setReuseFrom] = useState<SessionBlockWithEntries | null>(null);
@@ -207,25 +206,28 @@ export function SessionBlocksView({
   const switchedTarget = (id: string) => convertClaimsOk && convertClaims.some((c) => c.newId === id) && !stillPending.has(id);
   const sources = useMemo(() => reuseSources(recordedForReuse(blocks), nativeReadings, nativeUnitNames), [blocks, nativeReadings, nativeUnitNames]);
   const last = useMemo((): LastVisitOffer => {
-    if (lastVisit === "unavailable") return { startedAt: null, sources: [], load: null, none: "The last visit could not be loaded. Reload to try again.", bringAll: null };
-    if (!lastVisit) return { startedAt: null, sources: [], load: null, none: "There is no earlier visit to copy.", bringAll: null };
+    const scope = { clientId, sessionId, draftScope };
+    let lastRead: ReuseSource[] | null = null;
+    if (lastVisit === "unavailable") return { scope, startedAt: null, sources: [], load: null, none: "The last visit could not be loaded. Reload to try again.", bringAll: null };
+    if (!lastVisit) return { scope, startedAt: null, sources: [], load: null, none: "There is no earlier visit to copy.", bringAll: null };
     const { recorded, sessionId: lastSessionId } = lastVisit;
     const known = reuseSources(recorded, {}, {});
     const machineBlocks = recorded.filter(({ block }) => block.studio_machine_id);
     return {
+      scope,
       startedAt: lastVisit.startedAt,
       sources: known,
       none: known.length === 0 ? "The last visit has no settings to copy." : null,
       bringAll: null,
       load: machineBlocks.length === 0 ? null : async () => {
-        if (lastRead.current) return lastRead.current;
+        if (lastRead) return lastRead;
         const { read, names } = await lastVisitReadings(clientId, lastSessionId, machineBlocks.map(({ block }) => block.id));
         const loaded = reuseSources(recorded, read, names);
-        if (loaded.every((s) => !s.unavailable)) lastRead.current = loaded;
+        if (loaded.every((s) => !s.unavailable)) lastRead = loaded;
         return loaded;
       },
     };
-  }, [lastVisit, clientId]);
+  }, [lastVisit, clientId, sessionId, draftScope]);
   const offer: ReuseOffer = { visit: sources, last: { ...last, bringAll: !canCopyLastVisit || blocks.length > 0 ? null : canCopyLastVisit === "unavailable" ? "unavailable" : () => setBringing(true) } };
 
   useEffect(() => {

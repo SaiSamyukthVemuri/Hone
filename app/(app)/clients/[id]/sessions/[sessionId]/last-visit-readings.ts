@@ -20,18 +20,14 @@ export async function lastVisitReadings(clientId: string, sessionId: string, blo
     const second = blockIds[i + 1];
     try {
       const pair = await actions.readingsForBlockPairAction({ clientId, sessionId, blockIds: [first, second] });
-      if (pair) {
-        collect(first, pair[first]);
-        collect(second, pair[second]);
-        i += 2;
-        continue;
-      }
+      collect(first, pair?.[first]);
+      collect(second, pair?.[second]);
+      i += 2;
     } catch (error) {
-      if (unstable_isUnrecognizedActionError(error)) break;
+      // Constraint: A refused pair is final. Only a missing action or lost reply falls back to single reads.
+      if (!unstable_isUnrecognizedActionError(error)) i++;
+      break;
     }
-    // Constraint: A lost reply leaves the first unavailable. Reauthorize the rest one at a time.
-    i++;
-    break;
   }
   for (const blockId of blockIds.slice(i)) {
     collect(blockId, await actions.readingsForBlockAction({ blockId, clientId, sessionId }).catch(() => undefined));

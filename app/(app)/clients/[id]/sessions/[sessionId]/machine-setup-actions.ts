@@ -5,6 +5,7 @@ import { isUuid } from "@/lib/sessions/probe-lot-validation";
 import { readClientLastMachine } from "@/lib/sessions/client-last-machine";
 import { validateClientLastMachine } from "@/lib/machines/client-last-machine";
 import { createClient } from "@/lib/supabase/server";
+import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { isAreaOperationId } from "@/lib/machines/area-operation";
 import { SETUP_GROUPS_MOVED } from "@/lib/machines/pending-setup";
 import { recordedGroupsMoved } from "@/lib/machines/setting-groups";
@@ -77,6 +78,7 @@ import { readChartingRollout, ROLLOUT_UNAVAILABLE_MESSAGE, xcellRouteDecision } 
 import { machinesByIds, recordBlockMachineIdentity } from "@/lib/machines/machine-queries";
 import {
   assertSessionForClient,
+  liveReuseBlockIds,
   SessionLineageError,
 } from "@/lib/sessions/session-lineage";
 
@@ -741,7 +743,10 @@ export async function readingsForBlockPairAction(input: {
   sessionId: string;
   blockIds: [string, string];
 }): Promise<Record<string, ReadingsRead> | null> {
-  const scope = await identity();
+  const scope = await identity().catch((error: unknown) => {
+    if (error instanceof IdentityRefusalError) return null;
+    throw error;
+  });
   if (!scope || !Array.isArray(input?.blockIds) || input.blockIds.length !== 2) return null;
   const [first, second] = input.blockIds;
   const validIds = [input.clientId, input.sessionId, first, second].every(
@@ -760,7 +765,16 @@ export async function readingsForBlockPairAction(input: {
   const read = (blockId: string) =>
     readBlock(db, scope, { blockId, sessionId: input.sessionId }).catch(() => ({ ok: false as const }));
   const [left, right] = await Promise.all([read(first), read(second)]);
-  return { [first]: left, [second]: right };
+  const pair: Record<string, ReadingsRead> = { [first]: left, [second]: right };
+  const successful = input.blockIds.filter((id) => pair[id].ok);
+  if (!successful.length) return pair;
+
+  // Security: Historical reads can outlive deletion. Return a refusal so the client never retries it.
+  const live = await liveReuseBlockIds(scope.studioId, input.clientId, input.sessionId, successful);
+  for (const id of successful) {
+    if (!live.includes(id)) pair[id] = { ok: false, refused: "unavailable" };
+  }
+  return pair;
 }
 
 async function readBlock(

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { buttonClasses } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { Icon } from "./icons";
 import { reuseSourceName, type ReuseSource } from "@/lib/sessions/reuse-settings";
 
 export type LastVisitOffer = {
+  scope: { clientId: string; sessionId: string; draftScope: string | null };
   startedAt: string | null;
   sources: ReuseSource[];
   load: (() => Promise<ReuseSource[]>) | null;
@@ -49,6 +50,16 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
 }) {
   const [choice, setChoice] = useState<{ from: "visit" | "last"; sources: ReuseSource[] } | null>(null);
   const [loading, setLoading] = useState(false);
+  const active = useRef<LastVisitOffer["scope"] | null>(null);
+  useLayoutEffect(() => {
+    active.current = last.scope;
+    return () => {
+      active.current = null;
+      setChoice(null);
+      setLoading(false);
+      onAsk(null);
+    };
+  }, [last.scope, onAsk]);
   const reasonId = useId();
   const take = (source: ReuseSource) => {
     setChoice(null);
@@ -62,9 +73,10 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
       try {
         sources = await last.load();
       } finally {
-        setLoading(false);
+        if (active.current === last.scope) setLoading(false);
       }
     }
+    if (active.current !== last.scope) return;
     if (sources.length === 1 && !sources[0].unavailable) take(sources[0]);
     else setChoice({ from: "last", sources });
   };

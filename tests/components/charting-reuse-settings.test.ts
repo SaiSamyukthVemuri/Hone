@@ -227,6 +227,98 @@ describe("Copy last visit", () => {
     },
   );
 
+  const previous = lastVisit([native, right]);
+  const current = { lastVisit: previous, draftScope: "p1:studio1" };
+  const changed = [
+    { change: "visit", props: { lastVisit: { ...previous, sessionId: "older", startedAt: "2026-11-15T10:00:00Z" } } },
+    { change: "recorded blocks", props: { lastVisit: lastVisit([right, native]) } },
+    { change: "client", props: { clientId: "c2" } },
+    { change: "current session", props: { sessionId: "s2" } },
+    { change: "practitioner", props: { draftScope: "p2:studio1" } },
+    { change: "studio", props: { draftScope: "p1:studio2" } },
+  ];
+  const refreshed = { neck: success("neck", "unit-1", 45), right: success("right", "unit-2", 56) };
+  const energies = () => choices().map((c) => c.textContent?.match(/EL (\d+)/)?.[1]);
+
+  it.each(changed)("drops a complete cache when the $change changes", async ({ change, props }) => {
+    actions.pair.mockResolvedValueOnce({ neck: leftRead, right: rightRead }).mockResolvedValueOnce(refreshed);
+    await show([], current);
+    await press(button("copy-last-visit"));
+    expect(energies()).toEqual(["12", "23"]);
+    await answer("Cancel");
+    await show([], { ...current, ...props });
+    await press(button("copy-last-visit"));
+    expect(energies()).toEqual(change === "recorded blocks" ? ["56", "45"] : ["45", "56"]);
+    expect(actions.pair).toHaveBeenCalledTimes(2);
+    nothingSaved();
+  });
+
+  it.each(changed)("ignores a pending success across a change of $change without losing the draft", async ({ change, props }) => {
+    const old = Promise.withResolvers<unknown>();
+    actions.pair.mockReturnValueOnce(old.promise).mockResolvedValueOnce(refreshed);
+    await show([], current);
+    await type(byId("additional-notes")!, "Keep typing");
+    await press(button("copy-last-visit"));
+    expect(button("copy-last-visit").disabled).toBe(true);
+    await show([], { ...current, ...props });
+    await act(async () => old.resolve({ neck: leftRead, right: rightRead }));
+    expect(byId("confirm-dialog")).toBeNull();
+    await press(button("copy-last-visit"));
+    expect(energies()).toEqual(change === "recorded blocks" ? ["56", "45"] : ["45", "56"]);
+    expect(byId<HTMLTextAreaElement>("additional-notes")!.value).toBe("Keep typing");
+    nothingSaved();
+  });
+
+  it("keeps the new request pending when an older visit returns during its load", async () => {
+    const old = Promise.withResolvers<unknown>();
+    const fresh = Promise.withResolvers<unknown>();
+    actions.pair.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+    await show([], current);
+    await press(button("copy-last-visit"));
+    await show([], { ...current, lastVisit: { ...previous, sessionId: "another" } });
+    await press(button("copy-last-visit"));
+    expect(actions.pair).toHaveBeenLastCalledWith({ clientId: "c1", sessionId: "another", blockIds: ["neck", "right"] });
+    await act(async () => old.resolve({ neck: leftRead, right: rightRead }));
+    expect(button("copy-last-visit").disabled).toBe(true);
+    expect(byId("confirm-dialog")).toBeNull();
+    await act(async () => fresh.resolve(refreshed));
+    expect(energies()).toEqual(["45", "56"]);
+    await answer("Cancel");
+    await press(button("copy-last-visit"));
+    expect(energies()).toEqual(["45", "56"]);
+    expect(actions.pair).toHaveBeenCalledTimes(2);
+  });
+
+  it("closes stale choices and replacement prompts without resetting entered settings", async () => {
+    actions.pair.mockResolvedValueOnce({ neck: leftRead, right: rightRead }).mockResolvedValueOnce(refreshed);
+    await show([lip], current);
+    await press(button("reuse-settings"));
+    await press(choices()[0]);
+    await press(button("copy-last-visit"));
+    expect(energies()).toEqual(["12", "23"]);
+    await show([lip], { ...current, draftScope: "p2:studio1" });
+    expect(byId("confirm-dialog")).toBeNull();
+    await press(button("copy-last-visit"));
+    await press(choices()[1]);
+    expect(byId("confirm-dialog")!.textContent).toContain("Replace these settings?");
+    await show([lip], { ...current, lastVisit: null });
+    expect(byId("confirm-dialog")).toBeNull();
+    expect(field("Thermolysis duration").value).toBe("0.08");
+    nothingSaved();
+  });
+
+  it("never applies a single pending source automatically after a visit change", async () => {
+    const old = Promise.withResolvers<unknown>();
+    actions.readings.mockReturnValueOnce(old.promise);
+    await show([], { lastVisit: lastVisit([native]) });
+    await press(button("copy-last-visit"));
+    await show([], { lastVisit: previous });
+    await act(async () => old.resolve(leftRead));
+    expect(note()).toBeNull();
+    expect(byId("confirm-dialog")).toBeNull();
+    nothingSaved();
+  });
+
   it("keeps a partial single fallback retryable after the lost pair finishes late", async () => {
     const server = Promise.withResolvers<unknown>();
     const lost = Promise.withResolvers<never>();
@@ -251,11 +343,26 @@ describe("Copy last visit", () => {
     nothingSaved();
   });
 
-  it.each(["lost request", "lost reply", "timeout", "lineage failure"])(
+  it("keeps a refused pair unavailable and rechecks on reopening", async () => {
+    const refused = { ok: false, refused: "unavailable" };
+    actions.pair.mockResolvedValueOnce(null).mockResolvedValueOnce({ neck: refused, right: refused }).mockResolvedValueOnce(refreshed);
+    await show([], current);
+    for (let click = 0; click < 2; click++) {
+      await press(button("copy-last-visit"));
+      expect(choices().map((c) => c.disabled)).toEqual([true, true]);
+      expect(energies()).toEqual([undefined, undefined]);
+      await answer("Cancel");
+    }
+    await press(button("copy-last-visit"));
+    expect(energies()).toEqual(["45", "56"]);
+    expect(actions.pair).toHaveBeenCalledTimes(3);
+    expect(actions.readings).not.toHaveBeenCalled();
+  });
+
+  it.each(["lost request", "lost reply", "timeout"])(
     "after a %s keeps the first unavailable and reads only the remaining blocks individually", async (failure) => {
       const blocks = [native, right, { ...native, id: "third" }, { ...right, id: "fourth" }];
-      if (failure === "lineage failure") actions.pair.mockResolvedValueOnce(null);
-      else actions.pair.mockRejectedValueOnce(new Error(failure));
+      actions.pair.mockRejectedValueOnce(new Error(failure));
       actions.readings.mockResolvedValueOnce(rightRead).mockRejectedValueOnce(new Error("offline"))
         .mockResolvedValueOnce(success("fourth", "unit-2", 34));
       await show([], { lastVisit: lastVisit(blocks) });

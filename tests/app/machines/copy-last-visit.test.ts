@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { lastVisitReadings } from "@/app/(app)/clients/[id]/sessions/[sessionId]/last-visit-readings";
+import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { reuseSources } from "@/lib/sessions/reuse-settings";
 import * as actions from "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions";
 
@@ -13,7 +14,9 @@ const id = (n: number) => `abcdef01-0000-4000-8000-${String(n).padStart(12, "0")
 const [studioId, clientId, sessionId, a, b, machineA, machineB] = [1, 2, 3, 4, 5, 6, 7].map(id);
 const staff = { studio: { id: studioId }, practitioner: { id: id(8) } };
 const input = { clientId, sessionId, blockIds: [a, b] as [string, string] };
-const session = { id: sessionId, studio_id: studioId, client_id: clientId, deleted_at: null as string | null };
+const session = { id: sessionId, studio_id: studioId, client_id: clientId, record_status: "finalized", deleted_at: null as string | null };
+const sourceBlocks = [a, b].map((id) => ({ id, studio_id: studioId, session_id: sessionId, deleted_at: null as string | null }));
+const liveBlocks = vi.fn();
 const machines = [machineA, machineB].map((machine, i) => ({
   id: machine, studio_id: studioId, machine_profile_id: "fixture", display_name: `Room ${i + 1}`, retired_at: null,
 }));
@@ -24,27 +27,52 @@ const rows = (blockId: string, machineId = blockId === a ? machineA : machineB) 
 
 beforeEach(() => {
   vi.resetAllMocks();
-  session.deleted_at = null;
+  Object.assign(session, { deleted_at: null, studio_id: studioId, client_id: clientId, record_status: "finalized" });
+  for (const block of sourceBlocks) Object.assign(block, { deleted_at: null, session_id: sessionId });
+  liveBlocks.mockImplementation((filters, excluded) => ({
+    data: sourceBlocks.filter((block) => {
+      const row: Record<string, unknown> = {
+        ...block, "sessions.client_id": session.client_id, "sessions.deleted_at": session.deleted_at,
+        "sessions.record_status": session.record_status,
+      };
+      return block.studio_id === session.studio_id &&
+        Object.entries(filters).every(([key, value]) => Array.isArray(value) ? value.includes(row[key]) : row[key] === value)
+        && Object.entries(excluded).every(([key, value]) => row[key] !== value);
+    }),
+    error: null,
+  }));
   db.identity.mockResolvedValue(staff);
   db.from.mockImplementation((table: string) => {
     const filters: Record<string, unknown> = {};
+    const excluded: Record<string, unknown> = {};
     const filter = (key: string, value: unknown) => {
       filters[key] = value;
       return query;
     };
+    let inner = false;
     const query = {
-      select: () => query,
+      select: (columns: string) => {
+        inner = columns.includes("sessions!inner(");
+        return query;
+      },
       eq: filter,
+      neq: (key: string, value: unknown) => { excluded[key] = value; return query; },
       is: filter,
       in: filter,
       maybeSingle: async () => ({
         data: table === "sessions" && Object.entries(filters).every(([key, value]) => session[key as keyof typeof session] === value)
           ? { id: sessionId } : null,
       }),
-      limit: async () => ({
-        data: table === "studio_machines" && filters.studio_id === studioId
-          ? machines.filter((m) => (filters.id as string[]).includes(m.id)) : [],
-      }),
+      limit: async () => {
+        if (table === "session_blocks") {
+          if (!inner) return { data: sourceBlocks, error: null };
+          return liveBlocks(filters, excluded);
+        }
+        return {
+          data: table === "studio_machines" && filters.studio_id === studioId
+            ? machines.filter((m) => (filters.id as string[]).includes(m.id)) : [],
+        };
+      },
     };
     return query;
   });
@@ -94,7 +122,7 @@ it("discards a late first pair when the single fallback runs in another studio",
   expect(db.rpc).toHaveBeenCalledTimes(2);
 });
 
-describe("Copy last visit reauthorizes the single read after a denied second pair", () => {
+describe("Copy last visit reauthorizes the single read after an interrupted second identity lookup", () => {
   const [c, d] = [id(9), id(10)];
   const blocks = [a, b, c, d];
   const machineFor = (blockId: string) => blockId === a || blockId === b ? machineA : machineB;
@@ -135,6 +163,87 @@ describe("Copy last visit reauthorizes the single read after a denied second pai
 });
 
 describe("Copy last visit reads two blocks under one checked route", () => {
+  it.each(["no-active-practitioner", "studio-choice-required", "studio-switched"] as const)(
+    "treats a %s refusal as final even if a single would be authorized", async (kind) => {
+      db.identity.mockRejectedValueOnce(new IdentityRefusalError(kind, "refused"));
+      expect(await lastVisitReadings(clientId, sessionId, [a, b])).toEqual({ read: {}, names: {} });
+      expect(db.identity).toHaveBeenCalledTimes(1);
+      expect(db.from).not.toHaveBeenCalled();
+      expect(db.rpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not turn a refused pair into a single under a different identity", async () => {
+    db.identity.mockResolvedValueOnce({ studio: { id: id(9) }, practitioner: { id: id(10) } });
+    expect(await lastVisitReadings(clientId, sessionId, [a, b])).toEqual({ read: {}, names: {} });
+    expect(db.identity).toHaveBeenCalledTimes(1);
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it("withholds both readings and labels if the source is deleted during a settings retry", async () => {
+    const first = Promise.withResolvers<ReturnType<typeof rows>>();
+    const retry = Promise.withResolvers<void>();
+    db.rpc.mockReturnValueOnce(first.promise).mockImplementationOnce(async () => {
+      session.deleted_at = "2026-01-02";
+      return { data: null, error: { message: "connection lost" } };
+    }).mockImplementationOnce(async () => {
+      retry.resolve();
+      return rows(b);
+    });
+
+    const pending = lastVisitReadings(clientId, sessionId, [a, b]);
+    await retry.promise;
+    first.resolve(rows(a));
+    expect(await pending).toEqual({ read: {}, names: {} });
+    expect(db.rpc.mock.calls.map(([, args]) => args.p_block_id)).toEqual([a, b, b]);
+    expect(db.identity).toHaveBeenCalledTimes(1);
+    expect(db.from.mock.calls.filter(([table]) => table === "studio_machines")).toHaveLength(2);
+  });
+
+  it.each(["RLS denial", "query error", "timeout", "void", "studio switch", "different client"])(
+    "cannot recover withheld labels or readings via a single after a final %s", async (failure) => {
+      db.rpc.mockImplementationOnce(async () => {
+        if (failure === "RLS denial") liveBlocks.mockResolvedValueOnce({ data: [], error: null });
+        if (failure === "query error") liveBlocks.mockResolvedValueOnce({ data: sourceBlocks, error: { code: "42501" } });
+        if (failure === "timeout") liveBlocks.mockRejectedValueOnce(new Error("timeout"));
+        if (failure === "void") session.record_status = "void";
+        if (failure === "studio switch") session.studio_id = id(10);
+        if (failure === "different client") session.client_id = id(10);
+        return rows(a);
+      });
+      const result = await lastVisitReadings(clientId, sessionId, [a, b]);
+      expect(result).toEqual({ read: {}, names: {} });
+      expect(liveBlocks).toHaveBeenCalledTimes(1);
+      expect(db.identity).toHaveBeenCalledTimes(1);
+      expect(db.rpc).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("checks the remaining success after a sibling refusal and withholds its label on deletion", async () => {
+    db.rpc.mockImplementationOnce(async () => {
+      session.deleted_at = "2026-01-02";
+      return { data: null, error: { code: "42501" } };
+    });
+    const result = await lastVisitReadings(clientId, sessionId, [a, b]);
+    expect(result).toEqual({ read: {}, names: {} });
+    expect(liveBlocks).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: [b], studio_id: studioId, session_id: sessionId }), expect.anything(),
+    );
+    expect(db.rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["removed", "moved to another session"])("keeps a live sibling when one block was %s", async (change) => {
+    db.rpc.mockImplementationOnce(async () => {
+      if (change === "removed") sourceBlocks[0].deleted_at = "2026-01-02";
+      else sourceBlocks[0].session_id = id(11);
+      return rows(a);
+    });
+    const { read, names } = await lastVisitReadings(clientId, sessionId, [a, b]);
+    expect(Object.keys(read)).toEqual([b]);
+    expect(names).toEqual({ [machineB]: "Room 2" });
+    expect(db.rpc).toHaveBeenCalledTimes(2);
+  });
+
   it("matches the single-block API with distinct readings and unit labels even if the second finishes first", async () => {
     const single = (blockId: string) => readingsForBlockAction({ clientId, sessionId, blockId });
     const expected = { [a]: await single(a), [b]: await single(b) };
