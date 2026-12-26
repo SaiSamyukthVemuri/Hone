@@ -10,6 +10,8 @@ const server: { maxRows: number; failClientsAt: ((offset: number) => boolean) | 
   hasPreferredColumn: true,
 };
 const clientSelects: string[] = [];
+const clientPages: { offset: number; exact: boolean }[] = [];
+let omitCount = false;
 const orCalls: Array<{ table: string; col: string; pattern: string; arity: number }> = [];
 const RE_METACHARS = /[.*+?^${}()|[\]\\]/g;
 function likeToRegExp(pattern: string): RegExp {
@@ -29,7 +31,7 @@ function likeToRegExp(pattern: string): RegExp {
 function matchesIlike(value: unknown, pattern: string): boolean {
   return typeof value === "string" && likeToRegExp(pattern).test(value);
 }
-function builder(table: string, selectList = "") {
+function builder(table: string, selectList = "", exact = false) {
   let namesPreferred = selectList.includes("preferred_name");
   const predicates: Array<(r: Row) => boolean> = [];
   const orderCols: string[] = [];
@@ -85,6 +87,7 @@ function builder(table: string, selectList = "") {
       return chain;
     },
     range(from: number, to: number) {
+      if (table === "clients") clientPages.push({ offset: from, exact });
       range = [from, to];
       return chain;
     },
@@ -110,10 +113,11 @@ function builder(table: string, selectList = "") {
           return 0;
         });
       }
+      const count = exact && !omitCount ? rows.length : null;
       if (range) rows = rows.slice(range[0], range[1] + 1);
       if (limit != null) rows = rows.slice(0, limit);
       rows = rows.slice(0, server.maxRows);
-      return Promise.resolve({ data: rows, error: null }).then(resolve as never);
+      return Promise.resolve({ data: rows, error: null, count }).then(resolve as never);
     },
   };
   return chain;
@@ -121,9 +125,9 @@ function builder(table: string, selectList = "") {
 const fakeSupabase = {
   from(table: string) {
     return {
-      select: (list?: string) => {
+      select: (list?: string, options?: { count?: string }) => {
         if (table === "clients") clientSelects.push(String(list ?? ""));
-        return builder(table, String(list ?? ""));
+        return builder(table, String(list ?? ""), options?.count === "exact");
       },
     };
   },
@@ -163,6 +167,8 @@ beforeEach(() => {
   for (const key of Object.keys(tables)) delete tables[key];
   ilikeCalls.length = 0;
   clientSelects.length = 0;
+  clientPages.length = 0;
+  omitCount = false;
   orCalls.length = 0;
   server.hasPreferredColumn = true;
   server.maxRows = 1000;
@@ -313,6 +319,28 @@ describe("global search: punctuation stays literal and direct rows are confirmed
     const ids = await recordIdsFor("a(b");
     expect(ids).toContain("record:sterile:s-real");
     expect(ids).not.toContain("record:sterile:s-wild");
+  });
+});
+describe("global search: first-page totals", () => {
+  it("stops at a full first page when its exact count proves completion", async () => {
+    tables.clients = [client("c-one", "Jane Smith")];
+    server.maxRows = 1;
+    expect(await clientIdsFor("Jane")).toEqual(["c-one"]);
+    expect(clientPages.length).toBeGreaterThan(0);
+    expect(clientPages.every((p) => p.offset === 0 && p.exact)).toBe(true);
+  });
+  it("keeps paging through a smaller server cap without counting every page", async () => {
+    tables.clients = [client("c-one", "Jane Smith"), client("c-two", "Jane West")];
+    server.maxRows = 1;
+    expect(await clientIdsFor("Jane")).toEqual(["c-one", "c-two"]);
+    expect(clientPages.some((p) => p.offset === 1)).toBe(true);
+    expect(clientPages.some((p) => p.offset > 0 && p.exact)).toBe(false);
+  });
+  it("keeps probing to empty when the database omits the count", async () => {
+    omitCount = true;
+    tables.clients = [client("c-one", "Jane Smith")];
+    expect(await clientIdsFor("Jane")).toEqual(["c-one"]);
+    expect(clientPages.some((p) => p.offset === 1)).toBe(true);
   });
 });
 describe("global search: a failed client read is never shown as nothing", () => {

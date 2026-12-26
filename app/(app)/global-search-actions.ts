@@ -126,19 +126,22 @@ async function searchClientRowsWith(
   like: string,
   includePreferred: boolean,
 ): Promise<ClientSearch | null> {
-  const base = () =>
+  const base = (offset: number) =>
     supabase
       .from("clients")
-      .select(`id, name, ${preferredNameColumn(includePreferred)}email, phone`)
+      .select(
+        `id, name, ${preferredNameColumn(includePreferred)}email, phone`,
+        offset === 0 ? { count: "exact" } : undefined,
+      )
       .eq("studio_id", studioId)
       .is("archived_at", null);
 
   const confirmed = async (
-    read: () => ReturnType<typeof base>,
+    read: (candidates: ReturnType<typeof base>) => ReturnType<typeof base>,
   ): Promise<ClientSearch | null> => {
     let found: ClientSearchRow[] = [];
     for (let offset = 0; ; ) {
-      const { data, error } = await read()
+      const { data, error, count } = await read(base(offset))
         .order("name")
         .order("id")
         .range(offset, Math.min(offset + CLIENT_CANDIDATE_PAGE - 1, CLIENT_SCAN_CAP_PER_READ));
@@ -154,6 +157,7 @@ async function searchClientRowsWith(
         found.push(row);
       }
       found = sortByMatchRank(found, query).slice(0, CLIENT_CAP);
+      if (offset === 0 && count === page.length) return { rows: found, truncated: false };
       offset += page.length;
     }
   };
@@ -163,22 +167,21 @@ async function searchClientRowsWith(
   const none = Promise.resolve<ClientSearch>({ rows: [], truncated: false });
 
   const [direct, asciiNamed, otherNamed, phoned, otherPreferred] = await Promise.all([
-    confirmed(() =>
-      base().or(orIlike(includePreferred ? ["name", "preferred_name", "email", "phone"] : ["name", "email", "phone"], like)),
+    confirmed((q) =>
+      q.or(orIlike(includePreferred ? ["name", "preferred_name", "email", "phone"] : ["name", "email", "phone"], like)),
     ),
     namePatterns.length > 0
-      ? confirmed(() => {
-          let q = base();
+      ? confirmed((q) => {
           for (const pattern of namePatterns) {
             q = includePreferred ? q.or(orIlike(["name", "preferred_name"], pattern)) : q.ilike("name", pattern);
           }
           return q;
         })
       : none,
-    hasNameQuery(query) ? confirmed(() => base().filter("name", "match", NON_ASCII_NAME_REGEX)) : none,
-    phonePattern ? confirmed(() => base().ilike("phone", phonePattern)) : none,
+    hasNameQuery(query) ? confirmed((q) => q.filter("name", "match", NON_ASCII_NAME_REGEX)) : none,
+    phonePattern ? confirmed((q) => q.ilike("phone", phonePattern)) : none,
     includePreferred && hasNameQuery(query)
-      ? confirmed(() => base().filter("preferred_name", "match", NON_ASCII_NAME_REGEX))
+      ? confirmed((q) => q.filter("preferred_name", "match", NON_ASCII_NAME_REGEX))
       : none,
   ]);
   if (!direct || !asciiNamed || !otherNamed || !phoned || !otherPreferred) return null;
@@ -244,6 +247,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
     noteRows,
     sterileRows,
     disinfectantRows,
+    serviceRows,
   ] = await Promise.all([
     searchClientRows(supabase, studioId, query, like),
     supabase
@@ -296,6 +300,13 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
       .order("date_prepared", { ascending: false })
       .limit(2)
       .then(rowsOrFail),
+    supabase
+      .from("services")
+      .select("id")
+      .eq("studio_id", studioId)
+      .ilike("name", like)
+      .limit(3)
+      .then(rowsOrFail),
   ]);
   if (clientSearch === null) return { ok: false };
   const clientRows = clientSearch.rows;
@@ -309,14 +320,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
         .filter((id): id is string => typeof id === "string" && id !== ""),
     ),
   ];
-  const [serviceRows, apptByClient, apptByStatus, childBlockRows] = await Promise.all([
-    supabase
-      .from("services")
-      .select("id, name")
-      .eq("studio_id", studioId)
-      .ilike("name", like)
-      .limit(3)
-      .then(rowsOrFail),
+  const [apptByClient, apptByService, apptByStatus, childBlockRows] = await Promise.all([
     clientIds.length > 0
       ? supabase
           .from("appointments")
@@ -327,6 +331,18 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
           .in("client_id", clientIds)
           .order("starts_at", { ascending: false })
           .limit(APPOINTMENT_CAP)
+          .then(rowsOrFail)
+      : Promise.resolve([]),
+    serviceRows.length > 0
+      ? supabase
+          .from("appointments")
+          .select(
+            "id, starts_at, status, client:clients(name, preferred_name), service:services(name)",
+          )
+          .eq("studio_id", studioId)
+          .in("service_id", serviceRows.map((s) => s.id as string))
+          .order("starts_at", { ascending: false })
+          .limit(3)
           .then(rowsOrFail)
       : Promise.resolve([]),
     status
@@ -355,19 +371,6 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
           .then(rowsOrFail)
       : Promise.resolve([]),
   ]);
-  const apptByService =
-    serviceRows.length > 0
-      ? await supabase
-          .from("appointments")
-          .select(
-            "id, starts_at, status, client:clients(name, preferred_name), service:services(name)",
-          )
-          .eq("studio_id", studioId)
-          .in("service_id", serviceRows.map((s) => s.id as string))
-          .order("starts_at", { ascending: false })
-          .limit(3)
-          .then(rowsOrFail)
-      : [];
 
   const results: SearchResult[] = [];
 
