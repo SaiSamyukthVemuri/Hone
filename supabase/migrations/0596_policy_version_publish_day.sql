@@ -20,11 +20,11 @@ end $$;
 create or replace function public.current_terms_version()
 returns text language sql immutable
 set search_path = pg_catalog, pg_temp
-as $$ select '2026-12-26'::text $$;
+as $$ select '2026-12-27'::text $$;
 
 create or replace function public.current_privacy_version()
 returns text language sql immutable
 set search_path = pg_catalog, pg_temp
-as $$ select '2026-12-26'::text $$;
+as $$ select '2026-12-27'::text $$;
 
 commit;
