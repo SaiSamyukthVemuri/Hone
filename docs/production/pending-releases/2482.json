@@ -1,0 +1,26 @@
+{
+  "pr": 2482,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0597_platform_fee.sql",
+    "supabase/migrations/0598_books_stripe_fees.sql",
+    "supabase/migrations/0599_studio_agreements.sql",
+    "supabase/migrations/0600_studio_agreement_rules.sql",
+    "supabase/migrations/0601_plan_for_an_existing_studio.sql",
+    "supabase/migrations/0602_subscription_tax_and_consent.sql",
+    "supabase/migrations/0603_late_payment_agreement.sql",
+    "supabase/migrations/0604_tax_start_names_its_taxes.sql",
+    "supabase/migrations/0605_admin_console_reads.sql",
+    "supabase/migrations/0606_support_access.sql",
+    "supabase/migrations/0607_terms_notice.sql",
+    "supabase/migrations/0652_billing_emails_at_once.sql",
+    "supabase/migrations/0654_signup_alert_claim_limit.sql",
+    "supabase/migrations/0656_price_change_notice.sql",
+    "supabase/migrations/0666_platform_fee_self_service.sql",
+    "supabase/migrations/0668_terms_notice_team.sql",
+    "supabase/migrations/0669_platform_fee_notice.sql"
+  ],
+  "release_receipt": "01-ops/2482-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The application reads and calls what these files add, so they are applied before this change ships. The application running today works with each of them."
+}
