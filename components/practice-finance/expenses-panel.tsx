@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
@@ -69,7 +69,14 @@ export function ExpensesPanel({
   }, [expenses, query, category, receipts, start, end, categories]);
   const counted = visible.reduce((a, e) => a + expenseParts(e, categories).filter((p) => p.kind === "operating" && (!category || p.categoryKey === category)).reduce((x, p) => x + p.costCents, 0), 0);
   const missing = visible.filter((e) => e.receiptId === null).length;
-  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggle = useCallback((id: string) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
   const splitSelected = visible.filter((e) => selected.has(e.id) && e.lines && e.lines.length >= 2).length;
 
   return (
@@ -135,29 +142,16 @@ export function ExpensesPanel({
       ) : (
         <ul className="flex flex-col rounded-lg border border-line">
           {visible.map((e) => (
-            <li key={e.id} className="flex items-center gap-2 border-t border-line px-3 py-2.5 first:border-t-0">
-              <input type="checkbox" aria-label={`Select ${e.vendor ?? label(e.categoryKey)} on ${shortDate(e.incurredOn)}`} checked={selected.has(e.id)} onChange={() => toggle(e.id)} className="h-5 w-5 shrink-0" />
-              <button type="button" onClick={() => onEdit(e)} className={cx("flex min-w-0 flex-1 items-center gap-3 text-left", FOCUS_RING)}>
-                <span className="hidden w-[88px] shrink-0 text-xs tabular-nums text-fg-muted sm:block">{shortDate(e.incurredOn)}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{e.vendor ?? e.description ?? label(e.categoryKey)}</span>
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
-                    <span className="sm:hidden">{shortDate(e.incurredOn)}</span>
-                    <span>{e.lines && e.lines.length >= 2 ? `Split: ${e.lines.map((l) => label(l.categoryKey)).join(", ")}` : label(e.categoryKey)}</span>
-                    {e.description && e.vendor ? <span className="truncate">{e.description}</span> : null}
-                    {e.recurringTemplateId ? <span>repeats</span> : null}
-                    {e.businessUsePercent < 100 ? <span>{e.businessUsePercent}% business</span> : null}
-                    {e.receiptId ? <span>receipt kept</span> : <StatusPill tone="warning">No receipt</StatusPill>}
-                  </span>
-                </span>
-                <span className="text-right text-sm font-medium tabular-nums">
-                  {e.currency.toUpperCase() === currency.toUpperCase() ? money(e.totalCents, currency) : `${e.totalCents < 0 ? "-" : ""}${currencyLabel(e.currency)}${(Math.abs(e.totalCents) / 100).toFixed(2)}`}
-                  {e.totalCents < 0 ? <span className="block text-xs font-normal text-fg-muted">Refund</span> : null}
-                  {e.originalCurrency && e.originalAmountCents ? <span className="block text-xs font-normal text-fg-muted">Receipt: {currencyLabel(e.originalCurrency)}{(Math.abs(e.originalAmountCents) / 100).toFixed(2)}</span> : null}
-                </span>
-              </button>
-              <Button size="sm" variant="quiet" aria-label={`Remove ${e.vendor ?? "expense"} on ${shortDate(e.incurredOn)}`} onClick={() => setRemoving(e)}>Remove</Button>
-            </li>
+            <ExpenseRow
+              key={e.id}
+              expense={e}
+              categories={categories}
+              currency={currency}
+              checked={selected.has(e.id)}
+              onToggle={toggle}
+              onEdit={onEdit}
+              onRemove={setRemoving}
+            />
           ))}
         </ul>
       )}
@@ -203,3 +197,42 @@ export function ExpensesPanel({
     </div>
   );
 }
+
+const ExpenseRow = memo(function ExpenseRow({
+  expense: e, categories, currency, checked, onToggle, onEdit, onRemove,
+}: {
+  expense: PracticeExpense;
+  categories: CategorySet;
+  currency: string;
+  checked: boolean;
+  onToggle: (id: string) => void;
+  onEdit: (expense: PracticeExpense) => void;
+  onRemove: (expense: PracticeExpense) => void;
+}) {
+  const label = (key: string) => categoryFor(key, categories).label;
+  return (
+    <li className="flex items-center gap-2 border-t border-line px-3 py-2.5 first:border-t-0">
+      <input type="checkbox" aria-label={`Select ${e.vendor ?? label(e.categoryKey)} on ${shortDate(e.incurredOn)}`} checked={checked} onChange={() => onToggle(e.id)} className="h-5 w-5 shrink-0" />
+      <button type="button" onClick={() => onEdit(e)} className={cx("flex min-w-0 flex-1 items-center gap-3 text-left", FOCUS_RING)}>
+        <span className="hidden w-[88px] shrink-0 text-xs tabular-nums text-fg-muted sm:block">{shortDate(e.incurredOn)}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{e.vendor ?? e.description ?? label(e.categoryKey)}</span>
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
+            <span className="sm:hidden">{shortDate(e.incurredOn)}</span>
+            <span>{e.lines && e.lines.length >= 2 ? `Split: ${e.lines.map((l) => label(l.categoryKey)).join(", ")}` : label(e.categoryKey)}</span>
+            {e.description && e.vendor ? <span className="truncate">{e.description}</span> : null}
+            {e.recurringTemplateId ? <span>repeats</span> : null}
+            {e.businessUsePercent < 100 ? <span>{e.businessUsePercent}% business</span> : null}
+            {e.receiptId ? <span>receipt kept</span> : <StatusPill tone="warning">No receipt</StatusPill>}
+          </span>
+        </span>
+        <span className="text-right text-sm font-medium tabular-nums">
+          {e.currency.toUpperCase() === currency.toUpperCase() ? money(e.totalCents, currency) : `${e.totalCents < 0 ? "-" : ""}${currencyLabel(e.currency)}${(Math.abs(e.totalCents) / 100).toFixed(2)}`}
+          {e.totalCents < 0 ? <span className="block text-xs font-normal text-fg-muted">Refund</span> : null}
+          {e.originalCurrency && e.originalAmountCents ? <span className="block text-xs font-normal text-fg-muted">Receipt: {currencyLabel(e.originalCurrency)}{(Math.abs(e.originalAmountCents) / 100).toFixed(2)}</span> : null}
+        </span>
+      </button>
+      <Button size="sm" variant="quiet" aria-label={`Remove ${e.vendor ?? "expense"} on ${shortDate(e.incurredOn)}`} onClick={() => onRemove(e)}>Remove</Button>
+    </li>
+  );
+});
