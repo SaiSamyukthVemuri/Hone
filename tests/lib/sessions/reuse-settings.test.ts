@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_BLOCK_DRAFT, type BlockDraft } from "@/lib/sessions/block-draft";
 import { applyReusedSettings, blockSettingsEntered, REUSE_RULE, reuseSources, sourcesForSavedBlock } from "@/lib/sessions/reuse-settings";
+import { recordedSettings } from "@/lib/sessions/recorded-settings";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { LEGACY_MACHINE_PROFILE_ID } from "@/lib/machines/legacy-machine";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
@@ -115,6 +116,24 @@ describe("the choice of recorded settings", () => {
     expect(list[1].settings.thermolysisDurationSeconds).toBe("0.1");
     for (const s of list) for (const lot of CLEARED) expect(s.settings).not.toHaveProperty(lot);
   });
+
+  it("limits Copy to the block identity without rewriting the recorded history", () => {
+    const other = { ...reading("snap", "snap_count", 5, "count", 0), deviceId: "unit-2", captureId: "cap-2", recordedAt: "2026-12-13T10:01:00Z" };
+    const readings = [...multiplex, other];
+    const original = structuredClone(readings);
+    const [copy] = reuseSources([{ block: chin, entries: [] }], { [chin.id]: { readings, unavailable: false } }, {});
+    expect(copy.machine.readings).toEqual(multiplex);
+    expect(copy.readings.join(" ")).toContain("3 pulses");
+    expect(readings).toEqual(original);
+    expect(recordedSettings(chin, null, { readings, unitName: null }).readings.join(" ")).toContain("5 pulses");
+  });
+
+  it.each([{ machine_profile_id: null }, { machine_mode_key: null }, { machine_mode_key: "unknown" }])(
+    "does not infer a missing or unknown source identity from the readings (%j)", (missing) => {
+      const [copy] = reuseSources([{ block: { ...chin, ...missing }, entries: [] }], { [chin.id]: { readings: multiplex, unavailable: false } }, {});
+      expect(copy).toMatchObject({ unavailable: true, readings: [], machine: { readings: [] } });
+    },
+  );
 
   it("a MultiPlex block carries its machine and readings, and no value in the other fields", () => {
     expect(list[2].machine).toMatchObject({ identity: { deviceId: "unit-1", modeKey: "multiplex" }, unitName: "xCell Pur room 1" });

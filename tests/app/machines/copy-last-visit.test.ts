@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { lastVisitReadings } from "@/app/(app)/clients/[id]/sessions/[sessionId]/last-visit-readings";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
+import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { reuseSources } from "@/lib/sessions/reuse-settings";
 import * as actions from "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions";
 
@@ -17,11 +18,17 @@ const input = { clientId, sessionId, blockIds: [a, b] as [string, string] };
 const session = { id: sessionId, studio_id: studioId, client_id: clientId, record_status: "finalized", deleted_at: null as string | null };
 const sourceBlocks = [a, b, id(9), id(10)].map((id) => ({ id, studio_id: studioId, session_id: sessionId, deleted_at: null as string | null }));
 const liveBlocks = vi.fn();
+const profile = { machine_profile_id: XCELL_PUR_PROFILE_ID, machine_mode_key: "multiplex" };
 const machines = [machineA, machineB].map((machine, i) => ({
-  id: machine, studio_id: studioId, machine_profile_id: "fixture", display_name: `Room ${i + 1}`, retired_at: null,
+  id: machine, studio_id: studioId, machine_profile_id: profile.machine_profile_id, display_name: `Room ${i + 1}`, retired_at: null,
 }));
 const rows = (blockId: string, machineId = blockId === a ? machineA : machineB) => ({
-  data: [{ session_block_id: blockId, studio_machine_id: machineId, value_numeric: blockId === a ? "13" : "29" }],
+  data: [{
+    session_block_id: blockId, studio_machine_id: machineId, machine_profile_id: profile.machine_profile_id,
+    machine_profile_version: 1, mode_key: profile.machine_mode_key, group_key: "g1", stage_key: "snap",
+    field_key: "snap_count", native_unit: "count", decimals: 0, value_numeric: blockId === a ? "13" : "29",
+    recorded_at: "2026-12-01T10:00:00Z",
+  }],
   error: null,
 });
 
@@ -81,7 +88,7 @@ beforeEach(() => {
 
 describe("Copy checks live eligibility even for a single historical reading", () => {
   const recorded = [a, b].map((blockId) => ({
-    block: { id: blockId, studio_machine_id: blockId === a ? machineA : machineB }, entries: [],
+    block: { ...profile, id: blockId, studio_machine_id: blockId === a ? machineA : machineB }, entries: [],
   }));
 
   it("rejects malformed or missing single IDs before reading any clinical data", async () => {
@@ -187,7 +194,7 @@ describe("Copy last visit reauthorizes the single read after an interrupted seco
   const blocks = [a, b, c, d];
   const machineFor = (blockId: string) => blockId === a || blockId === b ? machineA : machineB;
   const recorded = blocks.map((blockId) => ({
-    block: { id: blockId, studio_machine_id: machineFor(blockId) },
+    block: { ...profile, id: blockId, studio_machine_id: machineFor(blockId) },
     entries: [],
   }));
 

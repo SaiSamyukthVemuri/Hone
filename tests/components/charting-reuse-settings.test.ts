@@ -278,6 +278,68 @@ describe("Copy last visit", () => {
     expect(pulses()).toBe("5");
   });
 
+  const fourPulses = fivePulses.readings.map((r) =>
+    r.fieldKey === "snap_count" ? { ...r, value: { kind: "value", value: 4 } } : r);
+  const laterCapture = (overrides: Partial<typeof fivePulses.readings[number]>) =>
+    fivePulses.readings.map((r) => ({
+      ...r, captureId: "later", groupKey: "g2", recordedAt: "2026-12-14T10:00:00Z", ...overrides,
+    }));
+
+  it.each([
+    ["no other capture", []],
+    ["another unit", laterCapture({ deviceId: "unit-2" })],
+    ["another profile", laterCapture({ profileId: "dectro-apilus:senior-3g" })],
+    ["another version", laterCapture({ profileVersion: unit.profileVersion + 1 })],
+    ["another mode", laterCapture({ modeKey: "flash" })],
+  ] as const)("previews, applies and submits the same capture with %s", async (_, newer) => {
+    actions.readings.mockResolvedValueOnce({ ...fivePulses, readings: [...fourPulses, ...newer] });
+    await show([native], lastNeck);
+    await chooseLeftNeck();
+    await press(button("copy-last-visit"));
+    const preview = byId("confirm-dialog")!.textContent;
+    expect(preview).toContain("4 pulses");
+    expect(preview).not.toContain("5 pulses");
+    await answer("Copy settings");
+    expect(pulses()).toBe("4");
+    const sent = await saveArea();
+    expect(sent.machineIdentity).toMatchObject({ machineId: "unit-1", modeKey: "multiplex" });
+    expect(sent.initialSetup?.groups.map((g) => g.readings.find((r) => r.fieldKey === "snap_count")?.value))
+      .toEqual([{ kind: "value", value: 4 }]);
+  });
+
+  it("keeps all matching groups even when the newest capture is from another unit", async () => {
+    const second = laterCapture({ captureId: "second", recordedAt: "2026-12-13T11:00:00Z" });
+    const foreign = laterCapture({ deviceId: "unit-2", groupKey: "g3" });
+    actions.readings.mockResolvedValueOnce({ ...fivePulses, readings: [...fourPulses, ...second, ...foreign] });
+    await show([native], lastNeck);
+    await chooseLeftNeck();
+    await press(button("copy-last-visit"));
+    expect(byId("confirm-dialog")!.textContent).toMatch(/g1 .*Pulse count 4.*g2 .*Pulse count 5/);
+    await answer("Copy settings");
+    expect(["g1", "g2"].map((id) => byId<HTMLInputElement>(`reading-${id}-snap_count`)!.value)).toEqual(["4", "5"]);
+    const sent = await saveArea();
+    expect(sent.initialSetup?.groups.map((g) => g.readings.find((r) => r.fieldKey === "snap_count")?.value))
+      .toEqual([{ kind: "value", value: 4 }, { kind: "value", value: 5 }]);
+  });
+
+  it("disables a history with no matching machine instead of guessing or caching it", async () => {
+    actions.readings.mockResolvedValueOnce({ ...fivePulses, readings: laterCapture({ deviceId: "unit-2" }) })
+      .mockResolvedValueOnce(fivePulses);
+    await show([native], lastNeck);
+    await chooseLeftNeck();
+    await press(button("copy-last-visit"));
+    expect(choices().map((c) => c.disabled)).toEqual([true]);
+    expect(choices()[0].textContent).not.toContain("5 pulses");
+    await answer("Cancel");
+    expect(pulses()).toBe("3");
+    await press(button("copy-last-visit"));
+    expect(actions.readings).toHaveBeenCalledTimes(2);
+    expect(byId("confirm-dialog")!.textContent).toContain("5 pulses");
+    await answer("Cancel");
+    expect(pulses()).toBe("3");
+    nothingSaved();
+  });
+
   it("asks before replacing a draft parked by clearing the machine and keeps it on cancel", async () => {
     actions.readings.mockResolvedValueOnce(fivePulses);
     actions.loadMachines.mockResolvedValue({ ...context, legacyMachine: null });
@@ -332,6 +394,10 @@ describe("Copy last visit", () => {
     await chooseLeftNeck();
     expect(pulses()).toBe("3");
     await press(button("copy-last-visit"));
+    if (kind !== "compatible") {
+      expect(byId("confirm-dialog")!.textContent).not.toContain("5 pulses");
+      expect(byId("confirm-dialog")!.textContent).toContain("Enter the readings again");
+    }
     await answer("Copy settings");
     if (kind !== "compatible") expect(host.textContent).toContain("The source settings could not be applied");
     expect(pulses()).toBe(kind === "compatible" ? "5" : "");
