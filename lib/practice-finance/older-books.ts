@@ -2,11 +2,16 @@ import { shiftYearMonth, type YearMonth } from "@/lib/finance/statement-period";
 
 import type { PracticeFinanceData } from "./data";
 import type { ActivityBook } from "./profitability";
-import type { RevenueBook } from "./revenue";
+import { unavailableMonth, type RevenueBook } from "./revenue";
 
 export type OlderBooks = { readonly revenue: RevenueBook; readonly activity: ActivityBook };
 
 export const ACTIVITY_LOADING: ActivityBook = { status: "unavailable", reason: "Appointments are still loading." };
+
+export const olderUnavailable = (months: readonly YearMonth[]): OlderBooks => ({
+  revenue: { months: months.map(unavailableMonth), entries: [] },
+  activity: { status: "unavailable", reason: "Appointments couldn't be read just now." },
+});
 
 export function firstMonths(thisMonth: YearMonth): YearMonth[] {
   return [shiftYearMonth(thisMonth, -12), shiftYearMonth(thisMonth, -1), thisMonth];

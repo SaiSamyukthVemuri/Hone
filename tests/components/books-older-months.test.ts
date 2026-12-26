@@ -25,9 +25,10 @@ const olderPart: OlderBooks = { revenue: { months: data.revenue.months.filter((m
 
 function split() {
   let arrive!: (v: OlderBooks) => void;
-  const older = new Promise<OlderBooks>((r) => { arrive = r; });
+  let fail!: (e: Error) => void;
+  const older = new Promise<OlderBooks>((r, no) => { arrive = r; fail = no; });
   const part: PracticeFinanceData = { ...data, revenue: { months: data.revenue.months.filter((m) => early(m.month)), entries: data.revenue.entries.filter((e) => early(e.date)) }, activity: ACTIVITY_LOADING, loadingMonths: olderPart.revenue.months.map((m) => m.month), older };
-  return { part, arrive: () => act(async () => { arrive(olderPart); await older; }) };
+  return { part, breakOff: () => act(async () => { fail(new Error("connection lost")); await older.catch(() => {}); }), arrive: () => act(async () => { arrive(olderPart); await older; }) };
 }
 let root: Root;
 let host: HTMLElement;
@@ -79,6 +80,15 @@ it("does not say that there is no comparison while the month to compare with is 
   expect(text()).not.toContain("Not available");
   await arrive();
   expect(tiles()).toMatch(/Up|Down|No change/);
+});
+
+it("says that the months are not available when the connection breaks before they arrive", async () => {
+  const { part, breakOff } = split();
+  await show(part);
+  await choose("this-year");
+  await breakOff();
+  expect(text()).not.toContain("Loading the earlier months.");
+  expect(text()).toContain("isn't available");
 });
 
 it("after a refresh the months already shown stay until the new ones arrive", async () => {

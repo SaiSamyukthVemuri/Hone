@@ -16,7 +16,7 @@ import type { ImportBatch, InboxReceipt, PracticeFinanceData } from "./data";
 import { canRecoverTax, registrationAt, type TaxPolicy, type RegistrationPeriod, type ExpenseDraft, type ExpenseLine, type PracticeExpense } from "./expense";
 import type { ExternalIncome } from "./income";
 import type { ActivityBook, AppointmentFact, EntryMode } from "./profitability";
-import { ACTIVITY_LOADING, firstMonths, type OlderBooks } from "./older-books";
+import { ACTIVITY_LOADING, firstMonths, olderUnavailable, type OlderBooks } from "./older-books";
 import { hasUnpostedExpenses, planRecurring, type RecurringExpense } from "./recurring";
 import { revenueMonthFromStatement, unavailableMonth, type RevenueBook, type RevenueEntry, type RevenueMonth } from "./revenue";
 import { booksStripeFeesOn, loadStripeFees } from "./stripe-records";
@@ -361,10 +361,7 @@ export async function loadPracticeFinance(
     const book = await readRevenueBook(who, jurisdiction.currency, loadingMonths, supabase);
     return { revenue: book, activity: await readActivity(supabase, who.studio.id, who.studio.timezone, fromLocal, names) };
   };
-  const older = readOlder().catch((): OlderBooks => ({
-    revenue: { months: loadingMonths.map(unavailableMonth), entries: [] },
-    activity: { status: "unavailable", reason: "Appointments couldn't be read just now." },
-  }));
+  const older = readOlder().catch(() => olderUnavailable(loadingMonths));
   const created = studioRow.data?.created_at as string | undefined;
   return {
     access: "granted",
