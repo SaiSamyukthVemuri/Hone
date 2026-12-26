@@ -1,4 +1,6 @@
+import { profileById } from "@/lib/machines/catalogue";
 import { copyPatchForMachine, legacySettingsEntered, type ReusedMachineSetup } from "@/lib/machines/pending-setup";
+import { findMode } from "@/lib/machines/profile-contract";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { blockAreaTitle, type TitledBlock } from "@/lib/sessions/area-title";
 import { EMPTY_BLOCK_DRAFT, type BlockDraft } from "@/lib/sessions/block-draft";
@@ -106,6 +108,21 @@ function settingsOf(block: ReuseBlock, entry: ReuseEntry | null, kind: ReuseSour
   return Object.fromEntries(COPIED.map((f) => [f, patch[f]])) as ReusedSettings;
 }
 
+// Constraint: history can span machines. Preview and entry must use the same profile version and groups.
+function readingsForReuse(block: ReuseBlock, read: NativeReadings[string] | undefined) {
+  const profile = block.machine_profile_id && profileById(block.machine_profile_id);
+  const modeKey = block.machine_mode_key;
+  if (!read || read.unavailable || !profile || !modeKey || !findMode(profile, modeKey)) return null;
+  if (!read.readings.length) return { readings: [] };
+  const matching = read.readings.filter((r) =>
+    r.blockId === block.id && r.deviceId === block.studio_machine_id &&
+    r.profileId === profile.profileId && r.modeKey === modeKey,
+  );
+  if (!matching.length) return null;
+  const readings = matching.filter((r) => r.profileVersion === profile.version);
+  return readings.length ? { readings } : { readings, requiresEntry: true };
+}
+
 export function reuseSources(
   recorded: readonly { block: ReuseBlock; entries: readonly ReuseEntry[] }[],
   nativeReadings: NativeReadings,
@@ -115,11 +132,11 @@ export function reuseSources(
     const deviceId = block.studio_machine_id ?? null;
     const profileId = block.machine_profile_id ?? null;
     const kind = deviceId ? "native" as const : profileId ? "legacy" as const : "none" as const;
-    const read = deviceId ? nativeReadings[block.id] : undefined;
+    const read = deviceId ? readingsForReuse(block, nativeReadings[block.id]) : null;
     const unitName = deviceId ? (unitNames[deviceId] ?? null) : null;
     const machine: ReusedMachineSetup = {
       identity: deviceId || profileId ? { deviceId, profileId, modeKey: block.machine_mode_key ?? null } : null,
-      readings: read?.readings ?? [],
+      ...(read ?? { readings: [] }),
       unitName,
     };
     const live = entries.filter((e) => e.deleted_at == null).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
@@ -140,7 +157,7 @@ export function reuseSources(
         kind,
         settings,
         machine,
-        unavailable: kind === "native" && (read?.unavailable ?? true),
+        unavailable: kind === "native" && !read,
       }];
     });
   });

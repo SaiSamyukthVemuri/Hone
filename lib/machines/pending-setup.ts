@@ -6,6 +6,7 @@ export type ReusedMachineSetup = {
   identity: { deviceId: string | null; modeKey: string | null; profileId: string | null } | null;
   unitName: string | null;
   readings: readonly RecordedReading[];
+  requiresEntry?: boolean;
 };
 
 export type PendingSetupIdentity = {

@@ -28,7 +28,8 @@ export const SAVED_MACHINE_SETTINGS = "This machine's settings are saved as you 
 const line = (s: ReuseSource) => [s.modality, s.energyLevel].filter(Boolean).join(" · ");
 
 function SourceDetails({ source }: { source: ReuseSource }) {
-  const details = [...source.readings, source.probe ? `Probe ${source.probe}` : null].filter(Boolean).join(" · ");
+  const readings = source.machine.requiresEntry ? ["Enter the readings again for this machine."] : source.readings;
+  const details = [...readings, source.probe ? `Probe ${source.probe}` : null].filter(Boolean).join(" · ");
   return (
     <>
       <span className="font-medium">{[reuseSourceName(source), line(source)].filter(Boolean).join(" · ")}</span>
@@ -126,7 +127,9 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
       <ConfirmDialog
         open={asked !== null}
         title="Replace these settings?"
-        description={readingsOnly
+        description={asked?.machine.requiresEntry
+          ? `The machine and probe change to those from ${reuseSourceName(asked)}. The current readings and probe lot are cleared. Your areas, observations, notes, minutes and hairs stay. Nothing is saved yet.`
+          : readingsOnly
           ? `The readings change to those from ${asked ? reuseSourceName(asked) : "that treatment"}. Your areas, observations, notes and hairs stay. Nothing is saved yet.`
           : `The machine, probe and readings change to those from ${asked ? reuseSourceName(asked) : "that treatment"}. The probe lot is cleared. Your areas, observations, notes, minutes and hairs stay. Nothing is saved yet.`}
         confirmLabel="Copy settings"

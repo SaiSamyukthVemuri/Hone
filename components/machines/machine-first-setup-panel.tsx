@@ -506,7 +506,7 @@ function MachineFirstSetupPanelImpl({
     reading.deviceId === source.deviceId && reading.modeKey === source.modeKey && reading.value.kind !== "absent",
   );
   const settingsNeedEntry = (legacyChosen && Boolean(source?.deviceId)) || (
-    Boolean(source && settingIdentity) && !restoredDraft && copiedGroups.length === 0 && (!onSourceMode || sourceHasReadings)
+    Boolean(source && settingIdentity) && !restoredDraft && copiedGroups.length === 0 && (!onSourceMode || sourceHasReadings || reuse?.requiresEntry)
   );
 
   return (

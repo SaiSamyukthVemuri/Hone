@@ -397,9 +397,15 @@ describe("Copy last visit", () => {
     if (kind !== "compatible") {
       expect(byId("confirm-dialog")!.textContent).not.toContain("5 pulses");
       expect(byId("confirm-dialog")!.textContent).toContain("Enter the readings again");
+      await answer("Cancel");
+      expect(pulses()).toBe("3");
+      await press(button("copy-last-visit"));
     }
     await answer("Copy settings");
-    if (kind !== "compatible") expect(host.textContent).toContain("The source settings could not be applied");
+    if (kind !== "compatible") {
+      expect(note()).toContain("Readings from Right Neck could not be copied");
+      expect(host.textContent).toContain("The source settings could not be applied");
+    }
     expect(pulses()).toBe(kind === "compatible" ? "5" : "");
     nothingSaved();
     if (kind === "edited") await type(byId("reading-snap_count")!, "6");

@@ -253,8 +253,12 @@ const legacySettingsOf = (d: Draft): LegacySettings => ({
 const appliedReuse = (source: ReuseSource, seq: number): AppliedReuse => ({
   seq, name: reuseSourceName(source), kind: source.kind, machine: source.machine, reselected: null, settingsUnavailable: source.unavailable,
 });
-const reuseNote = (source: ReuseSource) =>
-  `Settings copied from ${reuseSourceName(source)}. Check the readings${source.settings.probeKey ? " and choose the probe lot in use" : ""}. Not saved yet.`;
+function reuseNote(source: ReuseSource) {
+  const message = source.machine.requiresEntry
+    ? `Readings from ${reuseSourceName(source)} could not be copied. Enter the readings again`
+    : `Settings copied from ${reuseSourceName(source)}. Check the readings`;
+  return `${message}${source.settings.probeKey ? " and choose the probe lot in use" : ""}. Not saved yet.`;
+}
 
 function initialDraft(
   block: SessionBlock | null | undefined,
