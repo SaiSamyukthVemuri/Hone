@@ -280,13 +280,13 @@ export default async function DashboardPage({
   const expiringSuppliesPromise = settleLater(
     timed("dashboard.supplies", () => getExpiringSterileItems(studio.id, todayLocal)),
   );
-  const gettingStartedSignalsPromise = settleLater(
-    timed("dashboard.getting-started", () => getGettingStartedSignals(
-      { id: studio.id, name: studio.name, slug: studio.slug },
-      practitioner.display_name?.trim() || practitioner.email,
-      { viewerIsOwner: isOwner },
-    )),
-  );
+  const gettingStartedSignalsPromise = isOwner && !onboardingV2On
+    ? settleLater(timed("dashboard.getting-started", () => getGettingStartedSignals(
+        { id: studio.id, name: studio.name, slug: studio.slug },
+        practitioner.display_name?.trim() || practitioner.email,
+        { viewerIsOwner: isOwner },
+      )))
+    : null;
 
   const unpaidHrefs = (() => {
     const base = new URLSearchParams();
@@ -798,7 +798,6 @@ export default async function DashboardPage({
             staffManaged={staffManagedPromise}
             bookingReadiness={bookingReadinessPromise}
             gettingStartedSignals={gettingStartedSignalsPromise}
-            onboardingV2On={onboardingV2On}
           />
         </Suspense>
       )}

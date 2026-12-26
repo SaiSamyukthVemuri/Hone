@@ -1,7 +1,14 @@
 import { isValidElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ role: "owner", overview: undefined as string | undefined, reads: [] as string[], loaders: [] as string[] }));
+const state = vi.hoisted(() => ({
+  role: "owner",
+  overview: undefined as string | undefined,
+  onboardingV2: undefined as boolean | undefined,
+  reads: [] as string[],
+  loaders: [] as string[],
+}));
 const counted = vi.hoisted(() => (name: string, value: unknown) => async () => {
   state.loaders.push(name);
   return value;
@@ -22,7 +29,8 @@ function countingClient() {
         if (prop === "then") {
           return (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
             state.reads.push(key);
-            return Promise.resolve({ data: [], error: null, count: 0 }).then(resolve, reject);
+            const data = key === "services" ? [{ id: "service-1" }] : [];
+            return Promise.resolve({ data, error: null, count: data.length }).then(resolve, reject);
           };
         }
         if (prop === "maybeSingle" || prop === "single") {
@@ -51,7 +59,7 @@ vi.mock("@/lib/supabase/queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/supabase/queries")>()),
   requirePractitionerWithStudio: async () => ({
     practitioner: { id: "prac-1", role: state.role, display_name: "Person", email: "person@example.test" },
-    studio: { id: "studio-1", name: "Studio", slug: "studio", timezone: "UTC", practitioner_capacity_enabled: false },
+    studio: { id: "studio-1", name: "Studio", slug: "studio", timezone: "UTC", practitioner_capacity_enabled: false, onboarding_v2_enabled: state.onboardingV2 },
   }),
 }));
 vi.mock("@/lib/dashboard/tile-figures", async (orig) => ({ ...(await orig<object>()), loadDaysAhead: counted("days ahead", null) }));
@@ -69,11 +77,13 @@ vi.mock("@/lib/dashboard/practice-metrics", async (orig) => ({
 
 const { default: DashboardPage } = await import("@/app/(app)/dashboard/page");
 const { Overview, OverviewPart } = await import("@/app/(app)/dashboard/overview");
+const { NeedsAttentionSection, SetupReminders } = await import("@/app/(app)/dashboard/secondary-stack");
+const { OnboardingSurface } = await import("@/app/(app)/dashboard/onboarding/OnboardingSurface");
 
-function all(node: unknown, type: unknown, found: Array<Record<string, unknown>> = []): Array<Record<string, unknown>> {
+function all<P extends object>(node: unknown, type: (props: P) => unknown, found: P[] = []): P[] {
   if (Array.isArray(node)) node.forEach((n) => all(n, type, found));
-  else if (isValidElement(node)) {
-    const props = node.props as Record<string, unknown>;
+  else if (isValidElement<P>(node)) {
+    const props = node.props;
     if (node.type === type) found.push(props);
     for (const value of Object.values(props)) all(value, type, found);
   }
@@ -88,7 +98,31 @@ async function open(role: "owner" | "practitioner", overview: string | undefined
 const OTHER_DAY = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
 
 beforeEach(() => {
+  state.onboardingV2 = undefined;
   vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+describe("dashboard setup reminders", () => {
+  it.each([
+    ["practitioner", false, false],
+    ["practitioner", true, false],
+    ["owner", true, false],
+    ["owner", false, true],
+    ["owner", undefined, true],
+  ] as const)("%s with onboarding V2 = %s only reads the checklist when shown", async (role, v2, showSteps) => {
+    state.onboardingV2 = v2;
+    const { page } = await open(role, undefined);
+    const reminders = all(page, SetupReminders);
+    const html = reminders.length ? renderToStaticMarkup(await SetupReminders(reminders[0])) : "";
+    const [, activeServices] = await all(page, NeedsAttentionSection)[0].attentionSources;
+    expect(activeServices).toBe(1);
+    expect(reminders).toHaveLength(role === "owner" ? 1 : 0);
+    expect(html.includes('data-testid="booking-setup-card"')).toBe(role === "owner");
+    expect(all(page, OnboardingSurface)).toHaveLength(role === "owner" && v2 ? 1 : 0);
+    expect(html.includes('href="/getting-started"')).toBe(showSteps);
+    if (showSteps) expect(html).toContain("4 of 18 steps complete");
+    expect(state.reads.filter((key) => key === "record_keeping_disinfectants")).toHaveLength(showSteps ? 1 : 0);
+  });
 });
 
 describe("a closed overview reads nothing that only the overview shows", () => {

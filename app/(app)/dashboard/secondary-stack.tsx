@@ -32,7 +32,7 @@ import type { IntakeAwaitingReview } from "@/lib/dashboard/intakes-awaiting-revi
 import {
   buildGettingStarted,
   isGettingStartedComplete,
-  getGettingStartedSignals,
+  type GettingStartedSignals,
 } from "@/lib/onboarding/getting-started";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { INTERACTIVE_CARD, cx } from "@/components/ui/control-base";
@@ -86,20 +86,18 @@ export async function SetupReminders({
   staffManaged: staffManagedPromise,
   bookingReadiness,
   gettingStartedSignals,
-  onboardingV2On,
 }: {
   studio: Studio;
   staffManaged: Promise<boolean>;
   bookingReadiness: Promise<NewClientReadiness | null>;
-  gettingStartedSignals: Promise<Awaited<ReturnType<typeof getGettingStartedSignals>>>;
-  onboardingV2On: boolean;
+  gettingStartedSignals: Promise<GettingStartedSignals> | null;
 }) {
   const readiness = await bookingReadiness;
   const setupCard = buildSetupCardState({ isOwner: true, readiness, studio });
   const signals = await gettingStartedSignals;
   const staffManaged = await staffManagedPromise;
-  const steps = buildGettingStarted(signals);
-  const stepsLeft = !onboardingV2On && signals.nextStepSignalsAvailable && !isGettingStartedComplete(steps);
+  const steps = signals?.nextStepSignalsAvailable ? buildGettingStarted(signals) : null;
+  const stepsLeft = steps && !isGettingStartedComplete(steps);
   // Constraint: booking that is off or could not be checked is never told only inside the closed overview.
   const bookingNeedsWords = setupCard.kind !== "hidden";
   if (!bookingNeedsWords && !stepsLeft) return null;
