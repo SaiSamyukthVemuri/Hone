@@ -54,6 +54,18 @@ beforeEach(() => {
   fake.selects = [];
 });
 describe("the calendar loader hands on one display string", () => {
+  it("requests only the calendar and dashboard fields on every page and preferred-name retry", async () => {
+    fake.missingPreferred = true;
+    await getAppointmentsForRange("S", START, END);
+    expect(fake.selects).toHaveLength(3);
+    for (const select of fake.selects) {
+      const fields = select.replace(/\([^)]*\)/g, "").split(",").map((field) => field.trim().split(":")[0]);
+      expect(fields.sort()).toEqual([
+        "client", "duration_minutes", "ends_at", "id", "practitioner", "practitioner_id",
+        "service", "starts_at", "status", "updated_at",
+      ]);
+    }
+  });
   it("a preferred name is the display name, and the stored name does not leave the loader", async () => {
     const rows = await getAppointmentsForRange("S", START, END);
     expect(rows[0].client).toEqual({ id: "C1", name: PREFERRED });

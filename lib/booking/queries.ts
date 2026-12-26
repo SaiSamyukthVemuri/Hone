@@ -167,7 +167,12 @@ export async function getRecurringBreakOccurrencesForRange(
   }));
 }
 
-export type AppointmentWithPractitionerColor = Appointment & {
+const RANGE_APPOINTMENT_COLUMNS = [
+  "id", "starts_at", "ends_at", "duration_minutes", "status", "practitioner_id", "updated_at",
+] as const;
+type RangeAppointment = Pick<Appointment, (typeof RANGE_APPOINTMENT_COLUMNS)[number]>;
+
+export type AppointmentWithPractitionerColor = RangeAppointment & {
   practitioner: { id: string; color: string; display_name?: string | null } | null;
   client: { id: string; name: string } | null;
   service: {
@@ -185,7 +190,7 @@ export async function getAppointmentsForRange(
 ): Promise<AppointmentWithPractitionerColor[]> {
   const supabase = await createClient();
   const baseFor = (withPreferred: boolean) =>
-    `*, practitioner:practitioners!appointments_practitioner_same_studio_fk(id, color, display_name), client:clients(id, ${preferredNameColumn(withPreferred)}name), `;
+    `${RANGE_APPOINTMENT_COLUMNS.join(", ")}, practitioner:practitioners!appointments_practitioner_same_studio_fk(id, color, display_name), client:clients(id, ${preferredNameColumn(withPreferred)}name), `;
   let includePreferred = true;
   const runSelect = (serviceEmbed: string, afterId: string | null) => {
     let query = supabase
@@ -228,7 +233,7 @@ export async function getAppointmentsForRange(
     if (firstPage && expected !== null && rows.length >= expected) break;
   }
 
-  type Raw = Appointment & {
+  type Raw = RangeAppointment & {
     practitioner:
       | { id: string; color: string; display_name?: string | null }
       | { id: string; color: string; display_name?: string | null }[]
