@@ -489,9 +489,16 @@ function MachineFirstSetupPanelImpl({
   }, [putBackCount]);
   const onSourceMode = settingIdentity && source?.deviceId === settingIdentity.deviceId && source.modeKey === settingIdentity.modeKey;
   const parkedDraft = settingKey ? parkedNative.current.get(settingKey) : undefined;
-  // Constraint: A new copy remounts the panel. Later edits under the same key must still restore.
-  const [replacedDraft] = useState(() => !blockId && onSourceMode ? parkedDraft : undefined);
-  const restoredDraft = parkedDraft === replacedDraft ? undefined : parkedDraft;
+  // Constraint: The new draft can already be parked by the time the copy commits.
+  const [displaced] = useState(() => !blockId && onSourceMode && settingKey && parkedDraft
+    ? { key: settingKey, draft: parkedDraft }
+    : null);
+  useEffect(() => {
+    if (displaced && parkedNative.current.get(displaced.key) === displaced.draft) {
+      parkedNative.current.delete(displaced.key);
+    }
+  }, [displaced, parkedNative]);
+  const restoredDraft = displaced && displaced.key === settingKey && displaced.draft === parkedDraft ? undefined : parkedDraft;
   const copiedGroups = !restoredDraft && !blockId && reuse && settingIdentity && onSourceMode
     ? copyCurrentSettingGroups(reuse.readings, settingIdentity, groups)
     : [];
