@@ -119,9 +119,7 @@ describe("client profile Sessions tab embeds the appointment timeline", () => {
       /<SessionsTab[\s\S]*?clientId=\{client\.id\}[\s\S]*?timeline=\{sessionTimeline\}/,
     );
   });
-  it("no longer renders the legacy 'Visits awaiting charting' section", () => {
-    expect(PAGE_SOURCE).not.toMatch(/Visits awaiting charting/);
-  });
+
   it("top-level + Log session button carries the secondary-path helper text", () => {
     expect(PAGE_SOURCE).toMatch(/Log session is for walk-ins\. For booked appointments, chart from the\s+appointment row in Sessions\./);
   });

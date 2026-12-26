@@ -246,12 +246,6 @@ jobs:
               const extended = r.extended || fullSuite;
               // Extended runs the whole suite, which is never fewer files than
               // shards. Targeted is capped at what it actually selected.
-              // Targeted is never more shards than extended. With two workers
-              // per runner both lanes run on EXTENDED_SHARDS (3) shards; the
-              // #1563 fourth targeted shard (run 47455959776: 111 specs on three
-              // cut shard 1 at 19 min at ONE worker) is replaced by the second
-              // worker and a targeted ceiling sized to the per-shard budget.
-              // See browserShardTotal.
               const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });
               const out = [
                 `browser_run=${r.groups.length > 0}`,
@@ -1257,24 +1251,13 @@ jobs:
     # minutes is still too slow and still worth investigating; it now reports
     # its own result instead of being cut mid-run and misread as a test failure.
     #
-    #   targeted  : target <15 min per shard, hard timeout 30 min  (3 shards at BROWSER_WORKERS workers; see TARGETED 19 -> 30 below)
-    #   extended  : target <25 min per shard, hard timeout 35 min  (EXTENDED_SHARDS = 3 at BROWSER_WORKERS workers; they also run the native 3G proof, see AUGMENTED 35 below)
+    #   targeted  : target <15 min per shard, hard timeout 30 min
+    #   extended  : target <25 min per shard, hard timeout 35 min
     #
-    # SATURATE THEN SHARD (2 workers, 3 shards). Every runner used to run ONE
-    # Playwright worker and sat ~47% CPU-busy, so the suite was spread over four
-    # runners that each paid 5-8.5 min of setup. Each worker chain (chromium +
-    # next-server + postgres) needs ~2 cores, so the 4-vCPU runner saturates at
-    # 2 workers; the whole suite at 2 workers took 40.8-56.9 min of test time on
-    # one runner. Extended worst case: 56.9 / 3 = 19.0 min + 8.5 min setup + the
-    # native 3G share (~3 min) = ~30.5 min, under 35. The targets above moved
-    # because the shards now carry a third of the suite each, not a quarter.
-    # TARGETED 19 -> 30. The targeted shard count now equals the extended one
-    # (3), so the fourth targeted shard #1563 added for big selections is gone
-    # and the per-shard load is bounded by the ceiling instead. At the worst
-    # measured rate (56.9 min / 191 specs = 0.30 min per spec at 2 workers): a
-    # shard at its budget of TARGETED_SPECS_PER_SHARD = 50 specs is 14.9 min +
-    # 8.5 min setup = ~23.4 min; the heaviest selection possible (every group,
-    # 191 specs, 64 per shard) is 19.0 + 8.5 = ~27.5 min. Both are over 19.
+    # Two workers saturate a 4-vCPU runner. Browser shards finished last in
+    # 77 of 81 full PR runs, so spread the suite over four such runners.
+    # TARGETED 19 -> 30. A 50-spec shard at the measured 56.9 min / 191 specs
+    # plus 8.5 min setup still needs about 23.4 min.
     #
     # NEITHER CEILING MOVED WHEN TARGETED WAS SPLIT. The targeted lane was the
     # one breaching its budget, and the repair was to give it the sharding
@@ -1470,7 +1453,7 @@ jobs:
             exit 1
           fi
           if [ "$HAVE_VCPUS" -lt "$WANT_VCPUS" ]; then
-            echo "::error::this runner has $HAVE_VCPUS vCPUs but BROWSER_RUNNER_VCPUS declares $WANT_VCPUS (and $WORKERS Playwright workers). Change BROWSER_RUNNER_VCPUS in scripts/browser-groups.mjs to this runner size (a private repo standard runner has 2 vCPUs), then RE-MEASURE EXTENDED_SHARDS and the shard ceilings at the new worker count: 3 shards is valid only at 2 workers (2-vCPU evidence: PR 2019)."
+            echo "::error::this runner has $HAVE_VCPUS vCPUs but BROWSER_RUNNER_VCPUS declares $WANT_VCPUS (and $WORKERS Playwright workers). Change BROWSER_RUNNER_VCPUS in scripts/browser-groups.mjs to this runner size (a private repo standard runner has 2 vCPUs), then RE-MEASURE EXTENDED_SHARDS and the shard ceilings at the new worker count: see PR 2019 for 2-vCPU measurements."
             exit 1
           fi
           echo "runner vCPUs $HAVE_VCPUS >= declared $WANT_VCPUS: $WORKERS Playwright workers"
@@ -1915,8 +1898,8 @@ jobs:
 
           # A literal on purpose: this job has no checkout. tests/ci pins it to
           # EXTENDED_SHARDS in scripts/browser-groups.mjs.
-          if [ "$EXTENDED" = "true" ] && [ "$EXPECTED" -ne 3 ]; then
-            echo "::error::extended coverage must run exactly 3 shards, got $EXPECTED"
+          if [ "$EXTENDED" = "true" ] && [ "$EXPECTED" -ne 4 ]; then
+            echo "::error::extended coverage must run exactly 4 shards, got $EXPECTED"
             exit 1
           fi
 

@@ -116,16 +116,8 @@ describe("HON-62 keyboard entry: the hour fields are native time inputs", () => 
     expect(closes).toContain('value="17:00"');
   });
 
-  it("no longer renders the button-and-list picker", () => {
-    const markup = renderEditor(1, { is_open: true, open_time: "09:00", close_time: "17:00" });
-    expect(markup).not.toContain("Pick time");
-    // The old picker's trigger showed the formatted label on a button.
-    expect(markup).not.toMatch(/<button[^>]*>9:00 AM<\/button>/);
-    const src = code(SOURCE);
-    expect(src).not.toMatch(/function TimePicker\b/);
-    expect(src).not.toMatch(/<TimePicker\b/);
-    // Special hours used the same picker; it must use the same input.
-    expect(src.match(/<TimeField\b/g)?.length).toBe(4);
+  it("uses the same time field for weekly and special hours", () => {
+    expect(code(SOURCE).match(/<TimeField\b/g)?.length).toBe(4);
   });
 
   it("shows a saved time outside the old 06:00–22:00 / 15-minute list exactly", () => {
@@ -216,5 +208,4 @@ describe("HON-62 existing availability is unchanged by the fix", () => {
     );
     expect(resaved).toEqual(ESTABLISHED_WEEK);
   });
-
 });

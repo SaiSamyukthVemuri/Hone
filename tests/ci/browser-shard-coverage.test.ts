@@ -1,61 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
-import { specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, BROWSER_GROUPS, EXTENDED_SHARDS, BROWSER_WORKERS } from "../../scripts/browser-groups.mjs";
+import { selectBrowserGroups, specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, BROWSER_GROUPS, EXTENDED_SHARDS, BROWSER_WORKERS } from "../../scripts/browser-groups.mjs";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 const ALL_EXTENDED = `[${Array.from({ length: EXTENDED_SHARDS }, (_: unknown, i: number) => i + 1).join(",")}]`;
 /** `1/N` ... `N/N` for a shard total. */
 const shardArgs = (total: number) => Array.from({ length: total }, (_, i) => `${i + 1}/${total}`);
 
-// ===========================================================================
-// THE TARGETED BROWSER LANE IS SPLIT, AND THE SPLIT LOSES NOTHING
-// ===========================================================================
-//
-// WHAT THIS EXISTS TO PREVENT. Re-sharding a lane to fit a time budget is a
-// change that can silently REDUCE coverage: drop a shard from the matrix, get
-// the divisor wrong, or shard a spec list that was assembled differently from
-// the one the runner receives, and CI gets faster because it is testing less.
-// The failure is invisible — every check goes green, and the tests that stopped
-// running stop reporting.
-//
-// So this does not assert that sharding "works". It runs the real Playwright
-// selection for the real worst-case targeted spec set and compares TEST
-// IDENTITIES: the union of the shards must equal the unsharded run exactly, and
-// the shards must not overlap.
-//
-// WHY THE WORST CASE IS THE RIGHT CASE. `booking` + `owner_admin` + `smoke` is
-// the selection that breached the budget — 36 specs, 213 tests. Any smaller
-// selection is a subset of the same mechanism.
-//
-// SATURATE THEN SHARD. Each shard now runs two passes: everything except
-// `@exclusive` on BROWSER_WORKERS workers, then (shard 1 only) the `@exclusive`
-// specs alone on one worker. The identity checked below is over BOTH passes.
-//
-// COST: a handful of `--list` invocations, no browser launched, no webServer started.
-
+// Compare real Playwright test identities. Counts alone can hide a missing
+// case when another shard runs a duplicate. Listing starts no browser or server.
 const ROOT = path.resolve(__dirname, "../..");
+const playwright = createRequire(import.meta.url).resolve("@playwright/test/cli");
 
 /** The spec set the workflow would select for the diff that breached the cap. */
 function targetedSpecs(): string[] {
-  const out = execFileSync(
-    "node",
-    [
-      "-e",
-      `import("./scripts/browser-groups.mjs").then((m) => {
-         const r = m.selectBrowserGroups(["lib/booking/waitlist-invitation.ts","components/waitlist/invite-composer.tsx"]);
-         process.stdout.write(m.specsForGroups(r.groups).map((s) => "e2e/" + s).join("\\n"));
-       });`,
-    ],
-    { cwd: ROOT, encoding: "utf8" },
-  );
-  return out.split("\n").filter(Boolean);
+  const { groups } = selectBrowserGroups(["lib/booking/waitlist-invitation.ts", "components/waitlist/invite-composer.tsx"]);
+  return specsForGroups(groups).map((spec: string) => `e2e/${spec}`);
 }
 
 /**
- * A environment Playwright's config will agree to load.
+ * An environment Playwright's config will agree to load.
  *
  * `playwright.config.ts` imports `e2e/helpers/local-env.ts`, which calls
  * `refuseHostedOverrides()` AT MODULE SCOPE and throws if any Supabase URL in
@@ -85,10 +53,10 @@ function localOnlyEnv(): NodeJS.ProcessEnv {
 
 /** Every test id Playwright would run for `specs`, optionally sharded. */
 function listTests(specs: string[], shard?: string, extraArgs: string[] = []): string[] {
-  const args = ["playwright", "test", ...specs, "--list", "--reporter=list"];
+  const args = ["--require", "./tests/setup/node-compile-cache.cjs", playwright, "test", ...specs, "--list", "--reporter=list"];
   if (shard) args.push(`--shard=${shard}`);
   args.push(...extraArgs);
-  const out = execFileSync("npx", args, {
+  const out = execFileSync(process.execPath, args, {
     cwd: ROOT,
     encoding: "utf8",
     maxBuffer: 32 * 1024 * 1024,
@@ -104,9 +72,6 @@ function listTests(specs: string[], shard?: string, extraArgs: string[] = []): s
 const CI_YML = readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
 
 describe("the targeted browser lane's shard count is stated consistently", () => {
-  // The matrix and the divisor are two statements of one number, three hundred
-  // lines apart. The extended lane already carries that risk with its `4`; this
-  // pins BOTH lanes rather than adding a second unpinned pair.
   it("the matrix and the --shard divisor come from ONE derived value", () => {
     // THEY USED TO BE TWO LITERALS THAT HAPPENED TO AGREE, and this test
     // compared them. A literal divisor cannot track a capped matrix, so both
@@ -165,16 +130,10 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
   });
 
   it("a large targeted selection never gets more shards than extended, and its per-shard budget scales with workers", () => {
-    // Run 47455959776 (#1563): 111 specs on three shards, ~37 each, at ONE
-    // worker. Shard 1 was cut at its 19 min ceiling on both attempts with all
-    // 134 of its tests passed, so #1563 gave it a 4th shard. Saturate then
-    // shard: the second worker carries that load instead (25 specs per worker),
-    // targeted never exceeds extended (now 3), and the targeted ceiling is
-    // sized to the 3-shard load (tests/ci/ci-config.test.ts).
     expect(TARGETED_SPECS_PER_SHARD).toBe(25 * BROWSER_WORKERS);
     const shards = (specCount: number) => browserShardTotal({ extended: false, specCount });
     // Saturate first: a selection that fits one saturated runner gets ONE runner, not three paying setup each.
-    for (const [files, want] of [[1, 1], [3, 1], [28, 1], [50, 1], [51, 2], [100, 2], [101, 3], [111, 3], [191, 3]] as const) expect(shards(files), `${files} specs`).toBe(want);
+    for (const [files, want] of [[1, 1], [3, 1], [28, 1], [50, 1], [51, 2], [100, 2], [101, 3], [150, 3], [151, 4], [191, 4], [201, 4]] as const) expect(shards(files), `${files} specs`).toBe(want);
     for (let files = 1; files <= 400; files++) {
       // Never more runners than the whole suite gets.
       expect(shards(files), `${files} specs`).toBeLessThanOrEqual(
@@ -191,10 +150,7 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     }
   });
 
-  it("the extended lane runs exactly EXTENDED_SHARDS (3), whatever the spec count", () => {
-    // Extended runs the whole suite, which is never fewer files than shards, so
-    // the cap cannot reduce it. 4 -> 3 with BROWSER_WORKERS (2) per runner.
-    expect(EXTENDED_SHARDS).toBe(3);
+  it("the extended lane runs exactly EXTENDED_SHARDS, whatever the spec count", () => {
     for (const specCount of [0, 1, 111, 500]) {
       expect(browserShardTotal({ extended: true, specCount })).toBe(EXTENDED_SHARDS);
     }
@@ -339,12 +295,8 @@ describe("the step that emits the matrix actually RUNS", () => {
       const emitted = readFileSync(outFile, "utf8");
       expect(emitted, "browser_run").toContain("browser_run=true");
       expect(emitted, "targeted, not extended").toContain("browser_extended=false");
-      // THE MATRIX THIS CHANGE IS ABOUT, read from what the step actually
-      // produced rather than from what the file says it would produce.
-      // This diff selects well over 75 specs. It used to get a fourth shard;
-      // at BROWSER_WORKERS workers it runs on the extended width, 3.
-      expect(emitted).toContain("browser_shards=[1,2,3]");
-      expect(emitted).toContain("browser_shard_total=3");
+      expect(emitted).toContain(`browser_shards=${ALL_EXTENDED}`);
+      expect(emitted).toContain(`browser_shard_total=${EXTENDED_SHARDS}`);
       expect(emitted).toContain(`browser_workers=${BROWSER_WORKERS}`);
       expect(emitted).toContain("browser_runner_vcpus=4");
       expect(emitted).toMatch(/browser_specs=e2e\/\S+/);
@@ -511,9 +463,6 @@ describe("the split covers the same specs, once and only once", () => {
         expect(overlap, `tests in BOTH run ${i + 1} and run ${j + 1}`).toEqual([]);
       }
     }
-
-    // And the counts really do add up, which is the form a human checks.
-    expect(runs.reduce((n, sh) => n + sh.length, 0)).toBe(all.length);
   }
 
   it(

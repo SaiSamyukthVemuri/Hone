@@ -241,13 +241,13 @@ describe("gate SUCCESS behaviour is unchanged", () => {
   });
 
   it("extended coverage must declare exactly EXTENDED_SHARDS shards", () => {
-    expect(EXTENDED_SHARDS, "saturate-then-shard: 3 shards at 2 workers").toBe(3);
+    expect(EXTENDED_SHARDS).toBe(4);
     expect(runAggregate(HEALTHY_EXTENDED).code).toBe(0);
     const short = runAggregate({ ...HEALTHY_EXTENDED, SHARDS: "[1]" });
     expect(short.code).not.toBe(0);
     expect(short.out).toContain(`exactly ${EXTENDED_SHARDS} shards`);
     // The old width is refused too: a run planned before the change cannot pass.
-    expect(runAggregate({ ...HEALTHY_EXTENDED, SHARDS: "[1,2,3,4]" }).code).not.toBe(0);
+    expect(runAggregate({ ...HEALTHY_EXTENDED, SHARDS: "[1,2,3]" }).code).not.toBe(0);
     // The literal in the workflow IS the module constant, in both places it appears.
     expect(SCRIPT).toContain(`[ "$EXPECTED" -ne ${EXTENDED_SHARDS} ]`);
     expect(SCRIPT).toContain(`exactly ${EXTENDED_SHARDS} shards, got $EXPECTED`);
