@@ -23,6 +23,7 @@ import type { MachineSetupContext } from "@/app/(app)/clients/[id]/sessions/[ses
 import * as blockActions from "@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions";
 import * as entryActions from "@/app/(app)/clients/[id]/sessions/[sessionId]/actions";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
+import { SYNTHETIC_SINGLE_PROBE } from "@/lib/machines/synthetic-profile";
 import { LEGACY_MACHINE_PROFILE_ID } from "@/lib/machines/legacy-machine";
 import { currentProfile } from "@/lib/machines/profile-contract";
 import { NO_PERSISTENCE } from "@/lib/machines/selection-store";
@@ -322,6 +323,32 @@ describe("Copy last visit", () => {
       .toEqual([{ kind: "value", value: 4 }, { kind: "value", value: 5 }]);
   });
 
+  it.each(["copy", "reuse"] as const)("offers a runtime-only machine for %s only when enabled", async (action) => {
+    const profile = SYNTHETIC_SINGLE_PROBE;
+    const block = { ...native, machine_profile_id: profile.profileId, machine_mode_key: "blend" };
+    const previous = { ...block, id: "previous" };
+    const capture = { ...reading(null, "current", 0.45, "mA", 2), profileId: profile.profileId, profileVersion: profile.version, modeKey: "blend" };
+    const data = { nativeReadings: { neck: { readings: [capture], unavailable: false } }, lastVisit: lastVisit([previous]) };
+    actions.loadMachines.mockResolvedValue({
+      ...context, catalogue: [...MACHINE_CATALOGUE, profile],
+      devices: [{ ...unit, profileId: profile.profileId, profileVersion: profile.version }],
+    });
+    actions.readings.mockResolvedValue({ ok: true, readings: [{ ...capture, blockId: previous.id }], unitNames: {} });
+    const open = () => press(button(action === "copy" ? "copy-last-visit" : "reuse-settings"));
+    await show([block], data);
+    await open();
+    expect(choices().map((c) => c.disabled)).toEqual([true]);
+    await answer("Cancel");
+    await show([block], { ...data, extraReuseProfiles: [profile] });
+    await open();
+    if (action === "reuse") {
+      expect(choices().map((c) => c.disabled)).toEqual([false]);
+      await press(choices()[0]);
+    }
+    expect(byId<HTMLInputElement>("reading-current")?.value).toBe("0.45");
+    nothingSaved();
+  });
+
   it("disables a history with no matching machine instead of guessing or caching it", async () => {
     actions.readings.mockResolvedValueOnce({ ...fivePulses, readings: laterCapture({ deviceId: "unit-2" }) })
       .mockResolvedValueOnce(fivePulses);
@@ -330,6 +357,8 @@ describe("Copy last visit", () => {
     await press(button("copy-last-visit"));
     expect(choices().map((c) => c.disabled)).toEqual([true]);
     expect(choices()[0].textContent).not.toContain("5 pulses");
+    expect(choices()[0].textContent).toContain("The readings do not match this machine or mode.");
+    expect(choices()[0].textContent).not.toContain("Reload");
     await answer("Cancel");
     expect(pulses()).toBe("3");
     await press(button("copy-last-visit"));
