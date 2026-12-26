@@ -164,9 +164,10 @@ export default function PrivacyPolicyPage() {
         <li>Authentication providers (Google) if you sign in with them</li>
         <li>
           Google, if a practitioner connects a Google Calendar: the email address and
-          account number of that Google account, and the names of its calendars while
-          one is being chosen. We keep the email address, the account number, the chosen
-          calendar and an encrypted key for the connection. If the practitioner chooses a
+          account number of that Google account, and the names of its calendars when it is
+          connected and while one is being chosen. We keep the email address, the account
+          number, the chosen calendar, an encrypted key for the connection and
+          Google&rsquo;s reference number of each entry that Hone made. If the practitioner chooses a
           calendar that they already have, Google&rsquo;s permission would let Hone read and
           change every entry in the calendars they own. Hone reads and changes only the
           entries that it made itself
@@ -696,8 +697,8 @@ export default function PrivacyPolicyPage() {
       </P>
       <P>
         When a practitioner disconnects a Google Calendar, we delete the encrypted key.
-        The email address and account number of the Google account and the chosen
-        calendar stay in our records. They are not deleted automatically. The entries
+        The email address and account number of the Google account, the chosen
+        calendar and Google&rsquo;s reference numbers stay in our records. They are not deleted automatically. The entries
         that Hone made stay in the Google Calendar.
       </P>
       <P>
@@ -728,7 +729,8 @@ export default function PrivacyPolicyPage() {
         retain them for a minimum period. Where such an obligation applies, we
         will retain the data for at least as long as it requires. When it ends, the
         data is not deleted automatically. We review a request to delete it, as
-        described above.
+        described above. Where a law gives you a right to
+        have information deleted, that right applies. Nothing in this section limits it.
       </P>
 
       <H2 id="security">10. Security</H2>
