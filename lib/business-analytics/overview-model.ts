@@ -366,12 +366,10 @@ function historyFigures(input: OverviewInput, currentData: WindowData): Pick<Ove
 }
 
 export function candidateClientIds(
-  appointments: readonly AssembleAppointment[],
-  timezone: string,
-  filter: PractitionerFilter,
-  window: PeriodWindow,
+  input: Pick<OverviewInput, "timezone" | "filter" | "period"> & { current: FigureRead<HistoryData> },
 ): string[] {
-  return activeClientIds(visitsOf(factsOf(appointments, timezone), filter), window);
+  if (!input.current.ok) return [];
+  return activeClientIds(visitsOf(factsOf(input.current.value.appointments, input.timezone), input.filter), input.period.current);
 }
 
 function namedClientsFigure(input: OverviewInput, cur: Window): Figure<NamedClients> {

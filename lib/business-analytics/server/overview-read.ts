@@ -163,12 +163,12 @@ export async function loadOverview(
     opts.sources ? sourcesFor(supabase, studio.id, sets.current) : Promise.resolve(undefined),
     opts.names === false
       ? Promise.resolve<NameLookup>({ ok: false })
-      : timed("analytics.names", () => {
-          const ids = sets.current.ok
-            ? candidateClientIds(sets.current.rows, studio.timezone, parsed.params.practitioner, period.current)
-            : [];
-          return readClientNames(supabase, studio.id, ids);
-        }),
+      : timed("analytics.names", () => readClientNames(supabase, studio.id, candidateClientIds({
+          timezone: studio.timezone,
+          period,
+          filter: parsed.params.practitioner,
+          current: historyFrom(sets.current),
+        }))),
   ]);
   const input = {
     timezone: studio.timezone,
