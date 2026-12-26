@@ -8,7 +8,7 @@ import {
   recordSmsDeliveryStatus,
 } from "@/lib/sms/delivery-ledger";
 import { recordOpsAlert } from "@/lib/ops/alerts";
-import { US_CARRIER_BLOCK_ERROR_CODE, recordSmsDestinationBlock } from "@/lib/sms/destination-block";
+import { isBlockingErrorCode, recordSmsDestinationBlock } from "@/lib/sms/destination-block";
 import { webhookNumberOwner, webhookSigner } from "@/lib/sms/webhook-account";
 
 export const runtime = "nodejs";
@@ -109,7 +109,7 @@ export async function POST(req: Request): Promise<Response> {
   });
 
   if (
-    providerErrorCode === US_CARRIER_BLOCK_ERROR_CODE &&
+    isBlockingErrorCode(providerErrorCode) &&
     isFailedDeliveryStatus(status) &&
     (recorded.result === "updated" || recorded.result === "stale")
   ) {

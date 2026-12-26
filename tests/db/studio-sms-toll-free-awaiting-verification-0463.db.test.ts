@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { adminQuery, adminTx, asRole, closePool, type SeededStudio, type UserQuery } from "./helpers/harness";
+import { givePlan } from "./helpers/shared-texting";
 import { seedStudioWithTwilioAccount as seedStudio } from "./helpers/twilio-account";
 
 type Ev = { phone: string; pnSid: string; msgSid: string; claimKey: string };
@@ -63,6 +64,7 @@ let flowId: string;
 beforeAll(async () => {
   [FLOW, LOCAL_S, FENCE] = await Promise.all(["flow", "local", "fence"].map((n) => seedStudio(`hon219-0463-${n}`)));
   studios.push(FLOW, LOCAL_S, FENCE);
+  await givePlan(FLOW);
   flowId = await seedProvisioning(FLOW, TF);
   await seedProvisioning(LOCAL_S, LOCAL);
   await seedProvisioning(FENCE, TF_FENCE);

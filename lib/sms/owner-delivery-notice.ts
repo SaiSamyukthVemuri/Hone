@@ -2,13 +2,13 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import type { Studio } from "@/lib/types/database";
-import { isUsDestinationFromCanadianSender, isUsSmsNumber, type SmsSenderIdentity } from "./destination-block";
+import { isLandlineDestination, isUsDestinationFromCanadianSender, isUsSmsNumber, type SmsSenderIdentity } from "./destination-block";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { PRIVACY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { normalizePhoneForSms } from "./phone";
 import { resolveStudioSmsSender } from "./studio-sender";
 
-export type SmsDeliveryFailure = "us_carrier_blocked" | "not_delivered" | "us_number_canadian_sender";
+export type SmsDeliveryFailure = "landline" | "us_carrier_blocked" | "not_delivered" | "us_number_canadian_sender";
 
 export const US_CARRIER_BLOCK_REASON = "twilio_30034";
 
@@ -75,6 +75,7 @@ export async function readOwnerSmsDeliveryFailures(
 }
 
 const NOTICE_LEAD: Record<SmsDeliveryFailure, string> = {
+  landline: "Texts can't reach this client's number. It may be a landline. Add a mobile number to text them.",
   us_carrier_blocked: "Text not delivered: US carrier blocked.",
   not_delivered: "Text not delivered.",
   us_number_canadian_sender: "Texts don't go to US numbers from this studio's Canadian number.",
@@ -172,6 +173,17 @@ export async function readOwnerNoticeSender(studioId: string, isOwner: boolean):
     return sender.ok ? { messagingServiceSid: sender.messagingServiceSid, senderE164: sender.senderE164 } : null;
   } catch {
     log("sender_threw");
+    return null;
+  }
+}
+
+// Security: owner only. It asks about the number the client has now, so a new number ends the line.
+export async function readLandlineNotice(input: { studioId: string; phone: string | null | undefined; isOwner: boolean }): Promise<"landline" | null> {
+  if (!input.isOwner || !input.phone) return null;
+  try {
+    return (await isLandlineDestination(createAdminClient(), { studioId: input.studioId, to: input.phone })) ? "landline" : null;
+  } catch {
+    log("landline_threw");
     return null;
   }
 }

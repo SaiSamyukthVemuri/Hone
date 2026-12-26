@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readOwnNumberPlan, type OwnNumberPlan } from "./own-number-plan";
 import { readOwnSenderReading } from "./sender-approval-read";
 import { readOwnStudioSmsSender } from "./sender-status";
 import { readSharedTexting, type SharedTextingState } from "./shared-texting";
@@ -11,8 +12,9 @@ import type { TextingDelivery, TextingFacts, TextingRoute } from "./texting-over
 import { outboundSmsDeliveryAuthorized, outboundSmsFence } from "./twilio";
 import { LEGACY_ACCOUNT, type TwilioAccount } from "./twilio-account";
 
-function routeOf(resolution: SenderNow): TextingRoute {
-  if (!resolution.ok) return { kind: resolution.reason === "no_active_sender" ? "none" : "unreadable" };
+function routeOf(resolution: SenderNow, plan: OwnNumberPlan): TextingRoute {
+  if (!resolution.ok && resolution.reason !== "no_active_sender") return { kind: "unreadable" };
+  if (!resolution.ok) return { kind: plan === "no_plan" ? "no_plan" : "none" };
   return { kind: resolution.source === "studio" ? "own" : "shared", phone: resolution.senderE164 };
 }
 
@@ -53,11 +55,12 @@ export async function readTextingFacts(input: {
   const { session, admin, studio } = input;
   try {
     const country = await readStudioSmsCountry(admin, studio.id);
-    const [shared, read, resolution, pause] = await Promise.all([
+    const [shared, read, resolution, pause, plan] = await Promise.all([
       sharedNumberState(admin, studio.id, country),
       readOwnStudioSmsSender(session, studio.id),
       resolveSenderWithinLimits(admin, studio.id),
       readStudioSmsPauseState(admin, studio.id),
+      readOwnNumberPlan(admin, studio.id),
     ]);
     const row = read.ok ? read.sender : null;
     const held = row && (row.status === "active" || row.status === "awaiting_verification") ? row.phone_number : null;
@@ -68,7 +71,7 @@ export async function readTextingFacts(input: {
       approval: reading.approval,
       carrierReason: reading.reason,
       shared,
-      route: routeOf(resolution),
+      route: routeOf(resolution, plan),
       pause,
       limit: "limit" in resolution ? resolution.limit : null,
       delivery: currentDelivery(resolution.ok ? resolution.account : LEGACY_ACCOUNT),

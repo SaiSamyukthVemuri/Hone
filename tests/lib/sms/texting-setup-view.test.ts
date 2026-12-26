@@ -25,7 +25,7 @@ const held = (phoneNumber: string, approval: SenderApproval, over: Partial<Texti
 const APPROVALS: SenderApproval[] = ["approved", "pending", "not_filed", "needs_changes", "rejected", "suspended", "paused", "unknown"];
 const SHARED_STATES: SharedTextingState[] = ["on", "off", "no_plan", "not_open", "paused", "studio_closed", "own_number", "not_canadian", "not_available", "unreadable"];
 const SENDERS: TextingFacts["sender"][] = ["unreadable", null, ...SENDER_STATUSES.flatMap((status) => [{ status, phoneNumber: OWN }, { status, phoneNumber: TOLL_FREE }])];
-const ROUTES: TextingFacts["route"][] = [{ kind: "own", phone: OWN }, { kind: "shared", phone: SHARED }, { kind: "none" }, { kind: "unreadable" }];
+const ROUTES: TextingFacts["route"][] = [{ kind: "own", phone: OWN }, { kind: "shared", phone: SHARED }, { kind: "none" }, { kind: "no_plan" }, { kind: "unreadable" }];
 
 function* everyCombination(): Generator<[TextingFacts, SetupAbility]> {
   for (const sender of SENDERS) for (const approval of APPROVALS) for (const shared of SHARED_STATES) for (const route of ROUTES)

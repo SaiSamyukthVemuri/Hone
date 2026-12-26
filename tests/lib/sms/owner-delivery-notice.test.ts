@@ -21,6 +21,7 @@ import {
   mayNeedNoticeSender,
   readClientEmailFailing,
   readClientDeliveryNotice,
+  readLandlineNotice,
   readOwnerNoticeSender,
   readOwnerSmsDeliveryFailures,
   smsDeliveryNoticeText,
@@ -28,6 +29,15 @@ import {
 } from "@/lib/sms/owner-delivery-notice";
 import { PRIVACY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
+
+const landline = { asked: [] as unknown[], answer: { data: true as unknown, error: null as unknown } };
+const landlineDatabase = () => ({
+  rpc: async (...call: unknown[]) => {
+    landline.asked.push(call);
+    return landline.answer;
+  },
+});
+admin.create = landlineDatabase;
 
 const STUDIO = "4f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b";
 const BLOCKED = "9e8d7c6b-5a49-4382-a716-152433221100";
@@ -346,5 +356,31 @@ describe("the studio's sender is asked only when it matters", () => {
     };
     expect(await readOwnerNoticeSender(STUDIO, true)).toBeNull();
     vi.restoreAllMocks();
+    admin.create = landlineDatabase;
+  });
+});
+
+describe("a client whose number is a landline", () => {
+  const phone = "+16045550199";
+  it("the owner reads it for the number the client has now", async () => {
+    landline.asked = [];
+    expect(await readLandlineNotice({ studioId: STUDIO, phone, isOwner: true })).toBe("landline");
+    expect(landline.asked).toEqual([["sms_destination_is_landline", { p_studio_id: STUDIO, p_destination: phone }]]);
+    expect(smsDeliveryNoticeText("landline", { emailFailing: false })).toBe("Texts can't reach this client's number. It may be a landline. Add a mobile number to text them.");
+  });
+  it("a member and a client without a phone ask nothing", async () => {
+    landline.asked = [];
+    expect(await readLandlineNotice({ studioId: STUDIO, phone, isOwner: false })).toBeNull();
+    expect(await readLandlineNotice({ studioId: STUDIO, phone: null, isOwner: true })).toBeNull();
+    expect(landline.asked).toEqual([]);
+  });
+  it.each([
+    ["not a landline", { data: false, error: null }],
+    ["a database without 0721", { data: null, error: { code: "PGRST202" } }],
+    ["a failed read", { data: null, error: { code: "57014" } }],
+  ])("%s: no line", async (_name, answer) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    landline.answer = answer;
+    expect(await readLandlineNotice({ studioId: STUDIO, phone, isOwner: true })).toBeNull();
   });
 });

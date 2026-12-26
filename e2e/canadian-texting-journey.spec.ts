@@ -133,7 +133,7 @@ test("a text that was not delivered is recorded with its reason, reported to Hon
 
   for (const place of places) {
     await page.goto(place);
-    await expect(notice(page), place).toHaveText("Text not delivered.");
+    await expect(notice(page), place).toHaveText("Texts can't reach this client's number. It may be a landline. Add a mobile number to text them.");
   }
   const member = await seedE2eMember(s);
   const context = await browser.newContext();

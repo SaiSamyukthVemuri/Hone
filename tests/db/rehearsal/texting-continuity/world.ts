@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adminQuery, adminTx, seedStudio, type SeededStudio } from "../../helpers/harness";
+import { givePlan } from "../../helpers/shared-texting";
 import { TWO_HOUR_TEXTS, type Person, type WaitlistPerson } from "./expected";
 
 export const SHARED_NUMBER = "+16045550100";
@@ -91,10 +92,11 @@ async function openStudio(label: string, name: string, timezone: string, country
   return s;
 }
 
-// A US studio with its own subaccount and its own toll-free number that Twilio has approved.
+// A US studio with a plan, its own subaccount and its own toll-free number that Twilio has approved.
 // The database writes a number's owner only at a real purchase, so the finished row is written with its guards off.
 export async function openUsStudio(w: World): Promise<SeededStudio> {
   const s = await openStudio("continuity-us", "Birch Street Studio", w.timezone, "US");
+  await givePlan(s);
   const lease = randomUUID();
   const begun = await adminQuery("select result from public.begin_studio_twilio_account($1, $2)", [s.studioId, lease]);
   const saved = await adminQuery("select public.save_studio_twilio_account($1, $2, $3) as r", [s.studioId, lease, US_SUBACCOUNT]);

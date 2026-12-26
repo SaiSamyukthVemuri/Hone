@@ -25,11 +25,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       S.asked.push({ fn, args });
       return S.answers[fn] ?? { data: null, error: { code: "42883" } };
     },
+    from: () => ({ select: () => ({ in: async (_column: string, ids: string[]) => ({ data: ids.map((id) => ({ id, name: "Synthetic studio" })), error: null }) }) }),
   }),
 }));
 import { pauseStudioTextsAction, switchCanadaAction } from "@/app/admin/texting/actions";
 import { TextingView } from "@/app/admin/texting/texting-view";
-import { loadSharedTexting } from "@/lib/admin/texting-reads";
+import { loadSharedTexting, loadTextingRows } from "@/lib/admin/texting-reads";
 
 const OPERATOR = { id: "11111111-1111-4111-8111-111111111111", email: "op@example.invalid" };
 const STUDIO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -109,6 +110,28 @@ it.each([["a studio member", { id: "22222222-2222-4222-8222-222222222222", email
   await expect(loadSharedTexting()).rejects.toThrow("NOT_FOUND");
   expect(S.asked).toEqual([]);
   expect(S.audit.map((a) => a.outcome)).toEqual(["blocked", "blocked"]);
+});
+
+describe("a studio with a number of its own", () => {
+  const COSTS = "Number costs money, studio has no plan";
+  it.each<[string, Rpc, boolean, string]>([
+    ["its plan runs", { data: "runs", error: null }, false, "Own number"],
+    ["its plan ended", { data: "no_plan", error: null }, false, COSTS],
+    ["its plan ended and Hone paused it", { data: "no_plan", error: null }, true, `Paused by Hone. ${COSTS}`],
+    ["the number was given back", { data: "no_number", error: null }, false, "Own number"],
+    ["nobody can say", { data: null, error: { code: "57014" } }, false, "Could not be read"],
+  ])("%s", async (_name, plan, paused, said) => {
+    S.answers.shared_texting_overview = { data: { is_open: false, changed_at: null, studios_if_open: 0, studios: [], failed_this_month: {} }, error: null };
+    S.answers.texting_cost_overview = { data: [{ studio_id: STUDIO, account_state: "active", parts_today: 0, parts: 0, estimated_usd: 0 }], error: null };
+    S.answers.studio_sms_pause_state = { data: { paused }, error: null };
+    S.answers.studio_own_number_plan = plan;
+    const canada = await loadSharedTexting();
+    const rows = await loadTextingRows(canada);
+    expect(rows).toEqual([expect.objectContaining({ studioId: STUDIO, ownNumber: true, paused, state: said })]);
+    const body = new DOMParser().parseFromString(renderToStaticMarkup(TextingView({ canada, rows })), "text/html").body;
+    expect(body.querySelector("tbody td")!.textContent).toBe(said);
+    expect([...body.querySelectorAll("tbody button")].map((b) => b.textContent).join()).not.toMatch(/give back|release/i);
+  });
 });
 
 describe("what the page says before anyone presses", () => {

@@ -20,7 +20,7 @@ const unset = (over: Partial<TextingFacts> = {}): TextingFacts => shared({ share
 const APPROVALS: SenderApproval[] = ["approved", "pending", "not_filed", "needs_changes", "rejected", "suspended", "paused", "unknown"];
 const SHARED_STATES: SharedTextingState[] = ["on", "off", "no_plan", "not_open", "paused", "studio_closed", "own_number", "not_canadian", "not_available", "unreadable"];
 const SENDERS: TextingFacts["sender"][] = ["unreadable", null, ...SENDER_STATUSES.map((status) => ({ status, phoneNumber: OWN })), { status: "active", phoneNumber: "+16045550111" }];
-const ROUTES: TextingFacts["route"][] = [{ kind: "own", phone: OWN }, { kind: "shared", phone: SHARED }, { kind: "none" }, { kind: "unreadable" }];
+const ROUTES: TextingFacts["route"][] = [{ kind: "own", phone: OWN }, { kind: "shared", phone: SHARED }, { kind: "none" }, { kind: "no_plan" }, { kind: "unreadable" }];
 
 function* everyCombination(): Generator<TextingFacts> {
   for (const sender of SENDERS) for (const approval of APPROVALS) for (const sharedState of SHARED_STATES) for (const route of ROUTES)
@@ -55,6 +55,9 @@ describe("every gate combination", () => {
   it.each<[string, TextingFacts, TextingState]>([
     ["own number, all open", own(), "active"],
     ["shared number, all open", shared(), "active"],
+    ["own number, approved, no running plan", own({ route: { kind: "no_plan" } }), "needs_plan"],
+    ["paused without a plan: the pause is said", own({ pause: "paused", route: { kind: "no_plan" } }), "paused"],
+    ["no plan while the approval is pending: the approval is said", own({ approval: "pending", route: { kind: "no_plan" } }), "waiting_for_approval"],
     ["paused", own({ pause: "paused" }), "paused"],
     ["pause unreadable", own({ pause: "unknown" }), "unavailable"],
     ["sender unreadable", own({ sender: "unreadable" }), "unavailable"],

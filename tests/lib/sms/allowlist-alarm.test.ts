@@ -6,7 +6,7 @@ vi.unmock("@/lib/sms/allowlist-alarm");
 
 type Row = Record<string, unknown>;
 type Table = "appointments" | "ops_alerts";
-const db: { appointments: Row[]; ops_alerts: Row[]; refused: Partial<Record<Table, string>>; pause: "paused" | "not_paused" | "fails" } = {
+const db: { appointments: Row[]; ops_alerts: Row[]; refused: Partial<Record<Table, string>>; pause: "paused" | "not_paused" | "fails"; plan?: string } = {
   appointments: [], ops_alerts: [], refused: {}, pause: "not_paused",
 };
 const recorded: Row[] = [];
@@ -37,6 +37,7 @@ function table(name: Table) {
   return q;
 }
 function rpc(fn: string) {
+  if (fn === "studio_own_number_plan" && db.plan) return Promise.resolve({ data: db.plan, error: null });
   if (fn !== "studio_sms_pause_state") return Promise.reject(new Error(`the alarm must not call ${fn}`));
   if (db.pause === "fails") return Promise.resolve({ data: null, error: { code: "08006" } });
   return Promise.resolve({ data: { paused: db.pause === "paused" }, error: null });
@@ -122,6 +123,7 @@ beforeEach(() => {
   db.ops_alerts = [];
   db.refused = {};
   db.pause = "not_paused";
+  db.plan = undefined;
   recorded.length = 0;
   process.env[SMS_STUDIO_ALLOWLIST_ENV] = OTHER;
   process.env.VERCEL_ENV = "production";
@@ -213,6 +215,11 @@ describe("a texting studio refused only because the allowlist leaves it out rais
     expect(await confirm()).toEqual(REFUSED);
     expect(await remind()).toEqual(REFUSED);
     expect(recorded).toEqual([]);
+  });
+  it.each([["no_plan", 0], ["runs", 1], ["no_number", 1]] as const)("a studio with a number of its own and the answer %s about its plan raises %i alerts", async (plan, alerts) => {
+    db.plan = plan;
+    expect(await confirm()).toEqual(REFUSED);
+    expect(recorded).toHaveLength(alerts);
   });
   it("an unreadable pause state still raises the alert (a missed outage is worse than a spare alert)", async () => {
     db.pause = "fails";

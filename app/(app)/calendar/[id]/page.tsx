@@ -72,7 +72,7 @@ import type {
   Session,
 } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
-import { mayNeedNoticeSender, readClientEmailFailing, readOwnerNoticeSender, readOwnerSmsDeliveryFailures, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
+import { mayNeedNoticeSender, readClientEmailFailing, readLandlineNotice, readOwnerNoticeSender, readOwnerSmsDeliveryFailures, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
 import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 type ClientBriefing = Pick<
@@ -144,6 +144,7 @@ export default async function AppointmentDetailPage({
 
   const smsFailuresRead = readOwnerSmsDeliveryFailures(supabase, { studioId: studio.id, isOwner });
   const noticeSenderRead = mayNeedNoticeSender(data.client) ? readOwnerNoticeSender(studio.id, isOwner) : Promise.resolve(null);
+  const landlineRead = readLandlineNotice({ studioId: studio.id, phone: data.client?.phone, isOwner });
   const isCancelled = data.status === "cancelled";
   const clientWave = data.client
     ? (() => {
@@ -326,7 +327,7 @@ export default async function AppointmentDetailPage({
 
   const bookingAttribution = await bookingAttributionTask;
   const activePlans = treatmentPlans.filter((p) => p.status === "active");
-  const smsFailure = (await smsFailuresRead).get(id) ?? usNumberSmsNotice({ studio, client: data.client ?? null, isOwner, sender: await noticeSenderRead });
+  const smsFailure = (await landlineRead) ?? (await smsFailuresRead).get(id) ?? usNumberSmsNotice({ studio, client: data.client ?? null, isOwner, sender: await noticeSenderRead });
   // Constraint: read only when a line about texts is shown, so most visits ask once.
   const emailFailing = smsFailure !== null && data.client ? await readClientEmailFailing({ studioId: studio.id, clientId: data.client.id, isOwner }) : false;
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);

@@ -11,6 +11,7 @@ export type TextingRoute =
   | { kind: "own"; phone: string }
   | { kind: "shared"; phone: string }
   | { kind: "none" }
+  | { kind: "no_plan" }
   | { kind: "unreadable" };
 
 export type TextingDelivery = "live" | "held_on_this_site" | "not_connected";
@@ -69,7 +70,7 @@ export function startedSender(facts: TextingFacts): OwnSender | null {
 // Constraint: the resolver's answer counts only when the record behind it agrees; a mismatch is never "on".
 function confirmedNumber(facts: TextingFacts): TextNumber | null | "mismatch" {
   const { route } = facts;
-  if (route.kind === "none") return null;
+  if (route.kind === "none" || route.kind === "no_plan") return null;
   if (route.kind === "own") {
     const sender = startedSender(facts);
     const agrees = sender?.status === "active" && sender.phoneNumber === route.phone && facts.approval === "approved";
@@ -98,7 +99,7 @@ function ownStanding(facts: TextingFacts, sender: OwnSender): Standing {
   }
   switch (facts.approval) {
     case "approved":
-      return APPROVED_NOT_SENDING;
+      return facts.route.kind === "no_plan" ? unready("needs_plan") : APPROVED_NOT_SENDING;
     case "not_filed":
       return unready("details_needed");
     case "pending":

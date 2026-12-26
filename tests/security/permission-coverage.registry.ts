@@ -862,6 +862,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
 };
 export const RPC_NAMES: readonly string[] = [
+  "sms_destination_is_landline",
   "owner_delivery_incidents",
   "note_sms_send_destination",
   "record_sms_destination_block",
@@ -1096,6 +1097,7 @@ export const RPC_NAMES: readonly string[] = [
   "mark_payment_refund_reviewed",
   "get_payment_refund_failure_reviews",
   "resolve_approved_studio_sms_sender",
+  "studio_own_number_plan",
   "get_live_studio_sms_sender_registration_state",
   "get_releasable_studio_sms_claim",
   "release_unpurchased_studio_sms_claim",
@@ -1456,6 +1458,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   note_sms_send_destination: "--sD",
   record_sms_destination_block: "--sD",
   sms_destination_blocked: "--sD",
+  // 0721: service_role only. The owner's page asks whether the number a client has now got a 30006 in the last 90 days.
+  sms_destination_is_landline: "--sD",
   record_email_result: "--sD",
   read_hone_paid_signup_content: "--sD",
   record_hone_subscription_canceled: "--sD",
@@ -1510,6 +1514,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   mark_payment_refund_reviewed: "-u-D",
   get_payment_refund_failure_reviews: "-u-D",
   resolve_approved_studio_sms_sender: "--sD",
+  studio_own_number_plan: "--sD",
   get_live_studio_sms_sender_registration_state: "--sD",
   get_releasable_studio_sms_claim: "--sD",
   release_unpurchased_studio_sms_claim: "--sD",

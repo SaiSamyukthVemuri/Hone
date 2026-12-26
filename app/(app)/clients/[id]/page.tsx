@@ -152,7 +152,7 @@ import { NeedsAttention } from "./_profile/NeedsAttention";
 import { buttonClasses } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
 import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
-import { mayNeedNoticeSender, readClientDeliveryNotice, readOwnerNoticeSender, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
+import { mayNeedNoticeSender, readClientDeliveryNotice, readLandlineNotice, readOwnerNoticeSender, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
 import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 function parseStudioToday(yyyymmdd: string): { month: number; day: number } {
@@ -245,8 +245,8 @@ export default async function ClientCheatSheetPage({
   const noticeSenderRead = isOverview && mayNeedNoticeSender(client) ? readOwnerNoticeSender(studio.id, isOwner) : Promise.resolve(null);
   const deliveryNoticeRead =
     isOverview && isOwner
-      ? Promise.all([readClientDeliveryNotice({ studioId: studio.id, clientId: client.id, isOwner }), noticeSenderRead]).then(
-          ([notice, sender]) => ({ ...notice, sender }),
+      ? Promise.all([readClientDeliveryNotice({ studioId: studio.id, clientId: client.id, isOwner }), noticeSenderRead, readLandlineNotice({ studioId: studio.id, phone: client.phone, isOwner })]).then(
+          ([notice, sender, landline]) => ({ ...notice, sms: landline ?? notice.sms, sender }),
         )
       : Promise.resolve({ sms: null, emailFailing: false, sender: null });
   const isMessages = activeTab === "messages";

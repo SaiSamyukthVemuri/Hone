@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LEGACY } from "@/tests/fixtures/twilio-accounts";
 vi.mock("server-only", () => ({}));
 const m = vi.hoisted(() => ({
-  sender: vi.fn(), resolve: vi.fn(), pause: vi.fn(), country: vi.fn(), reading: vi.fn(), listed: vi.fn(), rule: vi.fn(),
+  sender: vi.fn(), resolve: vi.fn(), pause: vi.fn(), country: vi.fn(), reading: vi.fn(), listed: vi.fn(), rule: vi.fn(), plan: vi.fn(),
 }));
 vi.mock("@/lib/sms/sender-status", async (orig) => ({ ...(await orig<Record<string, unknown>>()), readOwnStudioSmsSender: m.sender }));
 vi.mock("@/lib/sms/studio-sender", () => ({ resolveStudioSmsSender: m.resolve }));
@@ -11,6 +11,7 @@ vi.mock("@/lib/sms/studio-country", () => ({ readStudioSmsCountry: m.country }))
 vi.mock("@/lib/sms/sender-approval-read", () => ({ readOwnSenderReading: m.reading }));
 vi.mock("@/lib/sms/studio-allowlist", () => ({ studioMaySendSms: m.listed }));
 vi.mock("@/lib/sms/shared-texting", () => ({ readSharedTexting: m.rule }));
+vi.mock("@/lib/sms/own-number-plan", () => ({ readOwnNumberPlan: m.plan }));
 vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: () => "fake" }));
 import { textingOverview } from "@/lib/sms/texting-overview";
 import { textingSetupView } from "@/lib/sms/texting-setup-view";
@@ -31,6 +32,7 @@ beforeEach(() => {
   m.reading.mockResolvedValue({ approval: "approved", texting: "none", reason: null });
   m.listed.mockReturnValue(false);
   m.rule.mockResolvedValue({ state: "off", byItself: false });
+  m.plan.mockResolvedValue("runs");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -75,6 +77,16 @@ describe("readTextingFacts", () => {
     const facts = await read();
     expect(facts.carrierReason).toBe("Carrier codes: 30499");
     expect(textingSetupView(facts, { ownNumberOpen: true, carrierFormOpen: true, resume: null })).toMatchObject({ kind: "changes_needed", refusal: { summary: { codes: [30499], unexplained: false } } });
+  });
+  it("a US studio whose plan ended is told so with a link to its plan, and never while its number sends", async () => {
+    m.country.mockResolvedValue("US");
+    m.plan.mockResolvedValue("no_plan");
+    expect((await read()).route.kind).toBe("own");
+    m.resolve.mockResolvedValue({ ok: false, reason: "no_active_sender" });
+    const facts = await read();
+    expect(textingSetupView(facts, { ownNumberOpen: true, carrierFormOpen: true, resume: null })).toEqual({ kind: "closed", reason: "no_plan" });
+    m.resolve.mockResolvedValue({ ok: false, reason: "read_failed" });
+    expect(textingOverview(await read()).state).toBe("unavailable");
   });
   it("a reached limit is told apart from a number that is not live yet", async () => {
     m.resolve.mockResolvedValue({ ok: false, reason: "no_active_sender", sendingClosed: true, limit: "month" });

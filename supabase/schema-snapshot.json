@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 405,
-    "last": "0720_texting_notices_for_the_owner.sql",
-    "sha256": "595a52e8f7c273d4124524a37911da0e6f609f1442fbeb5a7feaabf011632aa6"
+    "count": 407,
+    "last": "0722_own_number_needs_a_plan.sql",
+    "sha256": "a26418ec5731cb6087879d0e7d48a5f4a3e71e04e4fa75af0b3c83006ed30e4a"
   },
   "public": {
     "tables": [
@@ -1014,6 +1014,7 @@
       "sms_destination_blocked",
       "sms_destination_digest",
       "sms_destination_erase_for_number",
+      "sms_destination_is_landline",
       "sms_help_studio_for_number",
       "sms_keyword_backfill_counts",
       "sms_keyword_backfill_hashes",
@@ -1056,6 +1057,7 @@
       "studio_made_after",
       "studio_membership_kind_lock",
       "studio_named_stripe_accounts",
+      "studio_own_number_plan",
       "studio_payment_jurisdictions_platform_fee_guard",
       "studio_platform_fee_settings_guard",
       "studio_price_write_jurisdiction_lock",

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
-import { countVersion, fileForVersion, isRepoMax, migrationFiles } from "./helpers/migration-state";
+import { countVersion, fileForVersion, migrationFiles } from "./helpers/migration-state";
 import { OWNER_ONLY_NOTIFICATION_EVENT_TYPES } from "@/lib/notifications/owner-only-events";
 
 const READ = "practitioner_notifications_member_read";
@@ -16,7 +16,6 @@ const touches = /(create|alter|drop) policy [^;]*\bon (public\.)?practitioner_no
 describe("0720 the owner's notices include those about setting up texts", () => {
   it("is one file in its own transaction, with the lock limit inside, up and down", () => {
     expect(countVersion("0720")).toBe(1);
-    expect(isRepoMax("0720")).toBe(true);
     for (const code of [UP, DOWN]) expect(code).toMatch(/^begin; set local lock_timeout = '5s'; .* commit;$/);
   });
   it("the newest file that writes these policies has exactly the application's list, plus the handover type", () => {

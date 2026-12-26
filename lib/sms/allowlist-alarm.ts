@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { claimOpsAlertOnce } from "@/lib/ops/alerts";
+import { readOwnNumberPlan } from "./own-number-plan";
 import { STUDIO_NOT_ALLOWLISTED, sharedSenderPermission } from "./studio-allowlist";
 import { readSharedTexting } from "./shared-texting";
 import { readStudioSmsPauseState } from "./studio-pause";
@@ -27,6 +28,7 @@ export type AllowlistAlarmOutcome =
   | "not_production"
   | "texting_disabled"
   | "studio_paused"
+  | "own_number_without_plan"
   | "no_recent_sends"
   | "unrecorded";
 
@@ -46,6 +48,7 @@ export async function alarmActiveStudioNotAllowlisted(
     if ((await readStudioSmsPauseState(admin, input.studioId)) === "paused") return "studio_paused";
     // Constraint: such a studio was never on the list; its texts end with its plan, which is no mistake.
     if ((await readSharedTexting(admin, input.studioId)).byItself) return "ruled_by_0663";
+    if ((await readOwnNumberPlan(admin, input.studioId)) === "no_plan") return "own_number_without_plan";
     const since = new Date(now.getTime() - RECENT_SEND_DAYS * 86_400_000).toISOString();
     const sent = await admin
       .from("appointments")

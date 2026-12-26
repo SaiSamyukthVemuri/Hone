@@ -75,11 +75,12 @@ function fakeAdmin(): SupabaseClient {
           }
           const row = db.ledger.get(String(args.p_message_id));
           if (!row) return Promise.resolve({ data: "unknown_message", error: null });
-          if (row.code !== 30034 || !["undelivered", "failed"].includes(row.status)) {
+          if ((row.code !== 30034 && row.code !== 30006) || !["undelivered", "failed"].includes(row.status)) {
             return Promise.resolve({ data: "not_blocking", error: null });
           }
           if (!row.noted) return Promise.resolve({ data: "no_destination", error: null });
-          db.blocks.add(`${row.studio}|${row.noted.sender}|${canon(row.noted.to)}`);
+          // 0721: a landline is one for every sender of the studio.
+          db.blocks.add(`${row.studio}|${row.code === 30006 ? "every sender" : row.noted.sender}|${canon(row.noted.to)}`);
           return Promise.resolve({ data: "blocked", error: null });
         }
         case "sms_send_permission_facts":
@@ -93,7 +94,7 @@ function fakeAdmin(): SupabaseClient {
           if (db.missing) return Promise.resolve(MISSING);
           if (db.blockReadError) return Promise.resolve({ data: null, error: { code: "57014", message: "timeout" } });
           return Promise.resolve({
-            data: db.blocks.has(`${String(args.p_studio_id)}|${String(args.p_sender_key)}|${canon(args.p_destination)}`),
+            data: [String(args.p_sender_key), "every sender"].some((sender) => db.blocks.has(`${String(args.p_studio_id)}|${sender}|${canon(args.p_destination)}`)),
             error: null,
           });
         default:
@@ -361,9 +362,20 @@ describe("a 30034 on the status callback stops every later text to that destinat
     expect(db.rpcs.some((fn) => /opt|consent/.test(fn))).toBe(false);
   });
 
-  it("only 30034 blocks: another undelivered code leaves the destination sendable", async () => {
+  it("30006, a landline: no later text to that number, from this sender or another one of the studio", async () => {
+    await send24hReminderSmsToClient(reminder(CA_TO));
+    expect((await statusCallback(lastRow(), CA_TO, "undelivered", "30006")).status).toBe(200);
+    providerCalls = [];
+    expect(await send2hReminderSmsToClient(reminder(CA_TO))).toMatchObject({ ok: false, skipped: true, reason: "destination_blocked" });
+    process.env.TWILIO_FROM_NUMBER = OTHER_US_SENDER;
+    expect(await send2hReminderSmsToClient(reminder(CA_TO))).toMatchObject({ ok: false, skipped: true, reason: "destination_blocked" });
+    expect(providerCalls).toEqual([]);
+    expect(await send2hReminderSmsToClient(reminder(US_TO)), "the client's new number is another number").toMatchObject({ ok: true });
+  });
+
+  it.each(["30003", "30005"])("%s may be a phone that is off, so it leaves the destination sendable", async (code) => {
     await send24hReminderSmsToClient(reminder(US_TO));
-    await statusCallback(lastRow(), US_TO, "undelivered", "30003");
+    await statusCallback(lastRow(), US_TO, "undelivered", code);
     providerCalls = [];
     const second = await send2hReminderSmsToClient(reminder(US_TO));
     expect(second.ok).toBe(true);

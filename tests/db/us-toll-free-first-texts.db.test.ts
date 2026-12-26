@@ -16,8 +16,8 @@ import { campaignStatusReaderFor } from "@/lib/sms/provider";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { forgetAllSubaccountKeys } from "@/lib/sms/subaccount-key";
 import type { TwilioAccount } from "@/lib/sms/twilio-account";
-import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
-import { canadaAsItIs, letItText } from "./helpers/shared-texting";
+import { adminQuery, adminTx, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { canadaAsItIs, givePlan, letItText } from "./helpers/shared-texting";
 
 /**
  * A US studio's own toll-free number from the request to the first texts: the real approval check, the real sending, the real addresses Twilio
@@ -78,6 +78,7 @@ beforeAll(async () => {
   await letItText(CA);
   US = await seedStudio("walk-us", { verifiedPaymentJurisdiction: false });
   await adminQuery("select * from public.set_studio_payment_jurisdiction($1,'US','usd','fixture:db-harness','Synthetic verified onboarding pair',false,'fixture:walk-us')", [US.studioId]);
+  await givePlan(US);
   await adminQuery("update public.studios set name = 'Maple Walk Studio', buffer_minutes = 0, send_confirmation_sms = true where id = any($1::uuid[])", [[US.studioId, CA.studioId]]);
   await adminQuery("insert into public.studio_twilio_accounts (studio_id, account_sid, state) values ($1, $2, 'active')", [US.studioId, OWN.sid]);
   const claim = `hone-sms-${randomBytes(16).toString("hex")}`;
@@ -232,6 +233,28 @@ describe("a US studio's own number, with made-up answers of Twilio", () => {
     expect(await (await say(client.phone, "HELP")).text()).toContain("Maple Walk Studio");
     expect((await say(client.phone, "START")).status).toBe(200);
     expect(sent).toEqual([]);
+    expect(await client.send()).toMatchObject({ ok: true });
+    expect(sent.map((s) => s.account)).toEqual([OWN.sid]);
+  });
+
+  it("the plan ends: no text leaves and Twilio is not asked, STOP, HELP and START still work, and the texts come back with the plan", async () => {
+    const planEndsIn = (days: number) =>
+      adminTx(async (q) => {
+        await q("set local session_replication_role = replica");
+        await q("update public.hone_studio_agreements set arrangement = 'free_until', free_through = current_date + $2::int, free_ends_at = now() + make_interval(days => $2::int), grace_days = 0 where studio_id = $1", [US.studioId, days]);
+      });
+    const client = await booked(US);
+    await planEndsIn(-3);
+    expect(await client.send()).toMatchObject({ ok: false, skipped: true, reason: "no_approved_sender" });
+    expect((await say(client.phone, "STOP")).status).toBe(200);
+    expect(await (await say(client.phone, "HELP")).text()).toContain("Maple Walk Studio");
+    await planEndsIn(30);
+    expect(await client.send(), "the STOP from the time without a plan counts").toMatchObject({ ok: false, skipped: true, reason: "stopped" });
+    expect(sent).toEqual([]);
+    await planEndsIn(-3);
+    expect((await say(client.phone, "START")).status).toBe(200);
+    expect(await client.send()).toMatchObject({ ok: false, skipped: true, reason: "no_approved_sender" });
+    await planEndsIn(30);
     expect(await client.send()).toMatchObject({ ok: true });
     expect(sent.map((s) => s.account)).toEqual([OWN.sid]);
   });

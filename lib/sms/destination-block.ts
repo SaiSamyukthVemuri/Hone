@@ -3,6 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isSmsDestinationInScope, normalizePhoneForSms } from "./phone";
 
 export const US_CARRIER_BLOCK_ERROR_CODE = 30034;
+export const LANDLINE_ERROR_CODE = 30006;
+
+// Constraint: 30005 stays out, it can be a phone that is off, and Twilio advises another try.
+const BLOCKING_ERROR_CODES: ReadonlySet<number | null> = new Set([US_CARRIER_BLOCK_ERROR_CODE, LANDLINE_ERROR_CODE]);
+export const isBlockingErrorCode = (code: number | null): boolean => BLOCKING_ERROR_CODES.has(code);
 
 const CHECK_BOUND_MS = 1_000;
 const NANP_TOLL_FREE = /^\+1(800|833|844|855|866|877|888)[2-9][0-9]{6}$/;
@@ -67,6 +72,13 @@ export async function isSmsDestinationBlocked(
     return false;
   }
   return answer.data === true;
+}
+
+// Constraint: for a notice only; a failed or missing read shows nothing.
+export async function isLandlineDestination(admin: SupabaseClient, input: { studioId: string; to: string }): Promise<boolean> {
+  const answer = await boundedRpc(() => admin.rpc("sms_destination_is_landline", { p_studio_id: input.studioId, p_destination: input.to }));
+  if (!answer.ok && answer.shape !== "missing") log("sms_landline_read_failed", { shape: answer.shape });
+  return answer.ok && answer.data === true;
 }
 
 // Security: the callback blocks the pair noted here, not the subject's current number.

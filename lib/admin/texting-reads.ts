@@ -1,6 +1,7 @@
 import "server-only";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { readOwnNumberPlan } from "@/lib/sms/own-number-plan";
 import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
 import { readStudioSmsPauseState } from "@/lib/sms/studio-pause";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -20,6 +21,8 @@ const STATES: Record<string, string> = {
   on: "Can text", off: "Owner has not turned texts on", no_plan: "No running plan", paused: "Paused by Hone",
   not_open: "Canada is closed", own_number: "Has a number of its own", studio_closed: "Studio closed",
 };
+const NO_PLAN_FOR_NUMBER = "Number costs money, studio has no plan";
+const UNREAD_STATE = "Could not be read";
 const NAMES_AT_ONCE = 100;
 
 function unread(event: string, code: string): null {
@@ -70,8 +73,10 @@ export async function loadTextingRows(shared: SharedTextingOverview | null): Pro
     }
     for (const r of rows.values()) {
       if (!r.ownNumber) continue;
-      const pause = await readStudioSmsPauseState(admin, r.studioId);
-      if (pause !== "not_paused") Object.assign(r, { paused: pause === "paused", state: pause === "paused" ? STATES.paused : "Could not be read" });
+      const [pause, plan] = await Promise.all([readStudioSmsPauseState(admin, r.studioId), readOwnNumberPlan(admin, r.studioId)]);
+      if (pause !== "not_paused") Object.assign(r, { paused: pause === "paused", state: pause === "paused" ? STATES.paused : UNREAD_STATE });
+      if (plan === "no_plan") r.state = pause === "paused" ? `${STATES.paused}. ${NO_PLAN_FOR_NUMBER}` : NO_PLAN_FOR_NUMBER;
+      if (plan === "unreadable") r.state = UNREAD_STATE;
     }
     return [...rows.values()].sort((a, b) => b.failed - a.failed || a.studio.localeCompare(b.studio));
   } catch (reason) {
