@@ -15,6 +15,9 @@ import {
 } from "@/lib/search/global-search";
 import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete";
 
+type SearchResponse = Awaited<ReturnType<typeof globalSearchAction>>;
+type SearchAnswer = { term: string; response: SearchResponse };
+
 export function GlobalSearch({
   variant,
   role,
@@ -27,12 +30,9 @@ export function GlobalSearch({
   const [open, setOpen] = useState(false);
   const setupComplete = useGettingStartedCompleteOnOpen(open, role === "owner");
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [answeredQuery, setAnsweredQuery] = useState<string | null>(null);
-  const shortcutsOnly = sanitizeQuery(query).length < SEARCH_MIN_CHARS;
-  const [searchFailed, setFailed] = useState(false);
-  const [clientsTruncated, setClientsTruncated] = useState(false);
-  const [referenceTruncated, setReferenceTruncated] = useState(false);
+  const [answer, setAnswer] = useState<SearchAnswer | null>(null);
+  const trimmed = sanitizeQuery(query);
+  const term = trimmed.length < SEARCH_MIN_CHARS ? "" : trimmed;
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -57,23 +57,18 @@ export function GlobalSearch({
   }, [open]);
 
   useEffect(() => {
-    setAnsweredQuery(null);
-    if (!open || shortcutsOnly) return;
+    setAnswer(null);
+    if (!open || !term) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
-      const response = await globalSearchAction(query).catch(() => null);
-      if (cancelled) return;
-      setAnsweredQuery(query);
-      setFailed(!response?.ok);
-      setClientsTruncated(response?.ok === true && response.clientsTruncated === true);
-      setReferenceTruncated(response?.ok === true && response.referenceTruncated === true);
-      setResults(response?.ok ? response.results : []);
+      const response = await globalSearchAction(term).catch(() => ({ ok: false } as const));
+      if (!cancelled) setAnswer({ term, response });
     }, 250);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, open, shortcutsOnly]);
+  }, [term, open]);
 
   const close = () => {
     setOpen(false);
@@ -153,11 +148,12 @@ export function GlobalSearch({
     </span>
   );
 
-  const loading = !shortcutsOnly && answeredQuery !== query;
-  const failed = !shortcutsOnly && searchFailed;
-  const groups = groupResults(shortcutsOnly
-    ? setupComplete ? shortcuts.filter((r) => r.href !== "/getting-started") : shortcuts
-    : results,
+  const current: SearchResponse | null = term
+    ? answer?.term === term ? answer.response : null
+    : { ok: true, results: setupComplete ? shortcuts.filter((r) => r.href !== "/getting-started") : shortcuts };
+  const { results = [], clientsTruncated, referenceTruncated } = current?.ok ? current : {};
+  const groups = groupResults(
+    results,
   );
   const panel = (
     <Presence returnFocus={variant === "mobile"}>
@@ -192,9 +188,9 @@ export function GlobalSearch({
               </button>
             </div>
           )}
-          {loading ? (
-            <p className="px-3 py-3 text-neutral-500">Searching…</p>
-          ) : failed ? (
+          {!current ? (
+            <p role="status" className="px-3 py-3 text-neutral-500">Searching…</p>
+          ) : !current.ok ? (
             <div role="alert" className="px-3 py-3 text-neutral-500">
               <p>Search could not be loaded.</p>
               <p className="mt-1 text-xs">Try again in a moment.</p>
@@ -209,12 +205,12 @@ export function GlobalSearch({
             </div>
           ) : (
             <>
-              {!shortcutsOnly && referenceTruncated && (
+              {referenceTruncated && (
                 <p role="status" className="px-3 py-1.5 text-xs text-neutral-500">
                   This appointment reference was not searched in full. Try the client&apos;s name.
                 </p>
               )}
-              {!shortcutsOnly && clientsTruncated && (
+              {clientsTruncated && (
                 <p role="status" className="px-3 py-1.5 text-xs text-neutral-500">
                   Showing the first client matches. Refine your search to find more.
                 </p>
@@ -270,6 +266,7 @@ export function GlobalSearch({
           type="search"
           value={query}
           ref={desktopInputRef}
+          onClick={() => setOpen(true)}
           onFocus={() => {
             if (suppressOpenRef.current) {
               suppressOpenRef.current = false;
