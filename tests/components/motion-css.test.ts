@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { buttonClasses } from "@/components/ui/button";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -161,7 +162,14 @@ describe("base rules for controls", () => {
     expect(scaled).toHaveLength(1);
     expect(scaled[0]!.value).toBe("0.98");
     expect(scaled[0]!.at).toContain("prefers-reduced-motion: no-preference");
-    expect(scaled[0]!.at).toContain("pointer: fine");
+  });
+  it("protects 44px touch targets and restores the normal box when pending", () => {
+    expect(buttonClasses().split(" ")).toContain("pointer-coarse:scale-none");
+    const pending = rule((r) => r.selector.includes(".hone-press-target:is(") && r.selector.includes("data-link-pending"));
+    expect(pending.selector).toContain(":disabled");
+    expect(pending.selector).toContain("aria-busy");
+    expect(value(pending, "transition-property").split(", ")).toContain("opacity");
+    expect(value(pending, "transition-property").split(", ")).not.toContain("scale");
   });
 });
 

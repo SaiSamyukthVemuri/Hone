@@ -306,6 +306,10 @@
   transition-property: border-color, box-shadow, opacity, scale, transform,
     rotate, translate;
 }
+/* Restore the resting box immediately when the pending mark appears. */
+.hone-press-target:is(:disabled, [aria-busy="true"], :has([data-link-pending])) {
+  transition-property: color, background-color, border-color, box-shadow, opacity;
+}
 /* The ring is a shadow, so it would fade in with the rest. A keyboard user sees
  * it on the first frame (DESIGN.md law 6). */
 .hone-transition-press:focus-visible,

@@ -110,9 +110,8 @@
         outline-offset: 2px;
       }
 
-      /* Touch uses the immediate tint above so a 44px control stays at least
-       * 44px throughout the tap and release. Fine pointers also get the scale. */
-      @media (prefers-reduced-motion: no-preference) and (pointer: fine) {
+      /* Preserve the hit area around the visible press, including the border. */
+      @media (prefers-reduced-motion: no-preference) {
         &.hone-press-target:active {
           scale: 0.98;
           &::before {
