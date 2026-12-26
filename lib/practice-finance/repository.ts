@@ -40,6 +40,18 @@ function int(v: number | string): number {
   return n;
 }
 
+type ImportExpenseRow = Pick<ExpenseRow, "id" | "incurred_on" | "vendor" | "category_key" | "total_cents" | "tax_cents" | "original_amount_cents" | "receipt_reference" | "voided_at" | "practice_expense_receipts">;
+
+function expenseFields(r: ImportExpenseRow) {
+  const receipt = Array.isArray(r.practice_expense_receipts) ? r.practice_expense_receipts[0] : r.practice_expense_receipts;
+  return {
+    id: r.id, incurredOn: r.incurred_on, vendor: r.vendor, categoryKey: r.category_key,
+    totalCents: int(r.total_cents), taxCents: int(r.tax_cents),
+    originalAmountCents: r.original_amount_cents == null ? null : int(r.original_amount_cents),
+    receiptSha256: receipt?.sha256 ?? null, voidedAt: r.voided_at, receiptReference: r.receipt_reference ?? null,
+  };
+}
+
 export function expenseFromRow(r: ExpenseRow): PracticeExpense {
   const receipt = Array.isArray(r.practice_expense_receipts) ? r.practice_expense_receipts[0] : r.practice_expense_receipts;
   return {
@@ -79,11 +91,21 @@ function bookRows<T extends { id: string }>(page: PageFactory<T>, maxPages = 100
   return fetchAllRows(page, { rowKey: row => row.id, pageSize: 500, maxPages });
 }
 
-export async function readExpenses(supabase: SupabaseClient, studioId: string, fromLocal: string, toLocal: string): Promise<PracticeExpense[] | null> {
-  const { data, error } = await bookRows<ExpenseRow>((from, to) => supabase.from("practice_expenses").select(EXPENSE_COLUMNS)
+function expensePages<Columns extends string>(supabase: SupabaseClient, studioId: string, fromLocal: string, toLocal: string, columns: Columns) {
+  return (from: number, to: number) => supabase.from("practice_expenses").select(columns)
     .eq("studio_id", studioId).gte("incurred_on", fromLocal).lte("incurred_on", toLocal)
-    .order("incurred_on").order("id").range(from, to));
+    .order("incurred_on").order("id").range(from, to);
+}
+
+export async function readExpenses(supabase: SupabaseClient, studioId: string, fromLocal: string, toLocal: string): Promise<PracticeExpense[] | null> {
+  const { data, error } = await bookRows<ExpenseRow>(expensePages(supabase, studioId, fromLocal, toLocal, EXPENSE_COLUMNS));
   return error ? null : (data ?? []).map(expenseFromRow);
+}
+
+export async function readImportExpenses(supabase: SupabaseClient, studioId: string, start: string, end: string) {
+  const columns = "id, incurred_on, vendor, category_key, total_cents, tax_cents, original_amount_cents, receipt_reference, voided_at, practice_expense_receipts(sha256)";
+  const { data, error } = await bookRows<ImportExpenseRow>(expensePages(supabase, studioId, start, end, columns));
+  return error ? null : (data ?? []).map(expenseFields);
 }
 
 export async function readRecurring(supabase: SupabaseClient, studioId: string): Promise<RecurringExpense[] | null> {
@@ -229,8 +251,34 @@ export async function readCategories(supabase: SupabaseClient, studioId: string)
   return out.sort((a, b) => a.order - b.order).map(({ category }) => category);
 }
 
+function incomePages<Columns extends string>(supabase: SupabaseClient, studioId: string, fromLocal: string, toLocal: string, columns: Columns) {
+  return (from: number, to: number) => supabase.from("practice_external_income").select(columns)
+    .eq("studio_id", studioId).gte("received_on", fromLocal).lte("received_on", toLocal)
+    .order("received_on").order("id").range(from, to);
+}
+
+type ImportIncomeRow = Pick<ImportExpenseRow, "id" | "category_key" | "tax_cents" | "original_amount_cents" | "voided_at"> & {
+  received_on: string; amount_cents: number | string;
+};
+
+function incomeFields(r: ImportIncomeRow) {
+  return {
+    id: r.id, receivedOn: r.received_on, categoryKey: r.category_key,
+    amountCents: int(r.amount_cents), taxCents: int(r.tax_cents),
+    originalAmountCents: r.original_amount_cents == null ? null : int(r.original_amount_cents),
+    voidedAt: r.voided_at ?? null,
+  };
+}
+
+export async function readImportIncome(supabase: SupabaseClient, studioId: string, start: string, end: string) {
+  const columns = "id, received_on, category_key, amount_cents, tax_cents, original_amount_cents, voided_at";
+  const { data, error } = await bookRows<ImportIncomeRow>(incomePages(supabase, studioId, start, end, columns));
+  return error ? null : (data ?? []).map(incomeFields);
+}
+
 export async function readIncome(supabase: SupabaseClient, studioId: string, fromLocal: string, toLocal = "9999-12-31"): Promise<ExternalIncome[] | null> {
-  const { data, error } = await bookRows((from, to) => supabase.from("practice_external_income").select("id, received_on, category_key, amount_cents, tax_cents, currency, original_currency, original_amount_cents, description, import_batch_id, voided_at").eq("studio_id", studioId).gte("received_on", fromLocal).lte("received_on", toLocal).order("received_on").order("id").range(from, to));
+  const columns = "id, received_on, category_key, amount_cents, tax_cents, currency, original_currency, original_amount_cents, description, import_batch_id, voided_at";
+  const { data, error } = await bookRows(incomePages(supabase, studioId, fromLocal, toLocal, columns));
   if (error) return null;
   return (data ?? []).map((r: Record<string, unknown>) => ({ id: r.id as string, receivedOn: r.received_on as string, categoryKey: r.category_key as string, amountCents: int(r.amount_cents as number), taxCents: int(r.tax_cents as number), currency: r.currency as string, originalCurrency: (r.original_currency as string | null) ?? null, originalAmountCents: r.original_amount_cents === null || r.original_amount_cents === undefined ? null : int(r.original_amount_cents as number), description: (r.description as string | null) ?? null, importBatchId: (r.import_batch_id as string | null) ?? null, voidedAt: (r.voided_at as string | null) ?? null }));
 }

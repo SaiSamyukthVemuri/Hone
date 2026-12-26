@@ -14,7 +14,7 @@ import { parseMoneyText } from "@/lib/practice-finance/money-text";
 import { checkReceiptUpload, disabledReceiptReader, receiptStorageKey, sha256Hex } from "@/lib/practice-finance/receipt-capture";
 import { recurringDatesValid, finishNewSchedule, recurringFrequencyValid, type RecurringExpense } from "@/lib/practice-finance/recurring";
 import { parseSourceDate } from "@/lib/practice-finance/notion-import";
-import { EXPENSE_COLUMNS, expenseFromRow, insertExpense, materializeRecurring, readRecurring, readCategories, readExpenses, readIncome, readTaxPeriods, updateExpense, voidExpense } from "@/lib/practice-finance/repository";
+import { EXPENSE_COLUMNS, expenseFromRow, insertExpense, materializeRecurring, readRecurring, readCategories, readExpenses, readImportExpenses, readImportIncome, readTaxPeriods, updateExpense, voidExpense } from "@/lib/practice-finance/repository";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 
@@ -276,8 +276,8 @@ export async function importHistoryAction(studioId: string, start: string, end: 
   if (!who || typeof start !== "string" || typeof end !== "string" || parseSourceDate(start) !== start || parseSourceDate(end) !== end || start > end || end > who.today) return null;
   const db = await createClient();
   const [expenses, income] = await Promise.all([
-    readExpenses(db, who.studio.id, start, end),
-    readIncome(db, who.studio.id, start, end),
+    readImportExpenses(db, who.studio.id, start, end),
+    readImportIncome(db, who.studio.id, start, end),
   ]);
   if (!expenses || !income) return null;
   return {
