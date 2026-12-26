@@ -363,12 +363,8 @@ vi.mock("@/lib/supabase/server", () => ({
         limit: null,
         range: null,
       };
-      queries.push(shape);
-      // THENABLE AT EVERY LINK, not only at `.limit`. The page issues TWO
-      // shapes: the bounded entries read (terminal at `.limit`) and the
-      // invitation-window read (terminal at `.in`). A builder that resolves
-      // only on `.limit` cannot model the second, and every render would throw.
       const settle = () => {
+        queries.push(shape);
         const filterVal = (op: string, col: string) =>
           shape.filters.find((f) => f[0] === op && f[1] === col)?.[2];
 
@@ -1732,6 +1728,40 @@ describe("people who declined: the summary count and the declined view", () => {
       { id: "e-b", email: "bo@example.invalid", phone: null },
     ];
   };
+
+  it.each([
+    { params: { tab: "responses" }, ids: [] },
+    { params: { view: "declined" }, ids: [] },
+    { params: { view: "declined", section: "invited" }, ids: [] },
+    { params: {}, ids: ["inv", "rel"] },
+    { params: { section: "invited" }, ids: ["inv"] },
+    { params: { tab: "history" }, ids: ["rel"] },
+  ])("loads row details only for rendered queue sections with $params", async ({ params, ids }) => {
+    seed();
+    scenario.rows = [
+      entry({ id: "inv", status: "invited" }),
+      entry({ id: "rel", status: "released" }),
+    ];
+    scenario.liveInvitations = [{ entry_id: "inv", expires_at: "2026-08-23T11:00:00Z" }];
+    const html = await render(params);
+    expect(html).toContain('data-testid="invitation-expiry-summary"');
+    expect(html).toContain("2 people have declined.");
+    if (params.view === "declined") expect(html).toContain("alex@example.invalid");
+    expect(["inv", "rel"].filter((id) => rowMarkup(html, id))).toEqual(ids);
+    if (!ids.length) {
+      const sections = queries.filter((q) => q.columns === ENTRY_COLUMNS && !q.options.head);
+      expect(sections).toHaveLength(params.section ? 1 : 5);
+    }
+
+    const reads = (columns: string) => queries
+      .filter((q) => q.columns === columns)
+      .map((q) => q.filters.find(([op, column]) => op === "in" && column === "entry_id")?.[2]);
+    const rowReads = ids.length ? [ids] : [];
+    expect(reads("entry_id,preference,confirmed_at")).toEqual(rowReads);
+    expect(reads("entry_id,expires_at,delivery_disposition")).toEqual(rowReads);
+    // The attention card always checks redeemed invitations for the invited group.
+    expect(reads("entry_id")).toEqual([["inv"], ...rowReads]);
+  });
 
   it("the summary counts PEOPLE (not invitations), links to the view, and carries no name or contact", async () => {
     seed();
