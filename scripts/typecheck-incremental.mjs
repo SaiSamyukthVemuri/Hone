@@ -1,22 +1,26 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, realpathSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { worktreeIdentity } from "./worktree-resources.mjs";
 
-export function buildInfoDir(env = process.env) {
-  if (env.HONE_TSC_CACHE_DIR) return env.HONE_TSC_CACHE_DIR;
-  const base = env.XDG_CACHE_HOME || join(homedir(), ".cache");
-  return join(base, "hone-tsc");
+export function buildInfoPath(root, env = process.env) {
+  if (!env.HONE_TSC_CACHE_DIR && !env.XDG_CACHE_HOME) return join(root, "tsconfig.tsbuildinfo");
+  const dir = env.HONE_TSC_CACHE_DIR || join(env.XDG_CACHE_HOME, "hone-tsc");
+  const key = createHash("sha256").update(root).digest("hex").slice(0, 16);
+  return resolve(root, dir, `${key}.tsbuildinfo`);
 }
 
-export function buildInfoPath(root, env = process.env) {
-  const key = createHash("sha256").update(root).digest("hex").slice(0, 16);
-  return join(buildInfoDir(env), `${key}.tsbuildinfo`);
+function canReplaceBuildInfo(file, worktree) {
+  const info = lstatSync(file, { throwIfNoEntry: false });
+  if (!info) return true;
+  if (!info.isFile() || info.nlink !== 1) return false;
+  const dir = dirname(file);
+  const { source } = dir === worktree.root ? worktree : worktreeIdentity(dir);
+  return source !== "git-toplevel" || execFileSync("git", ["ls-files", "--", basename(file)], { cwd: dir }).length === 0;
 }
 
 export function tscArgs(buildInfoFile, extra = []) {
@@ -34,16 +38,26 @@ function main(argv) {
   const cold = argv.includes("--cold");
   const printOnly = argv.includes("--print");
   const extra = argv.filter((a) => a !== "--cold" && a !== "--print");
-  const { root } = worktreeIdentity();
-  const file = buildInfoPath(root);
-  mkdirSync(buildInfoDir(), { recursive: true });
-  if (cold) rmSync(file, { force: true });
+  const worktree = worktreeIdentity();
+  const file = buildInfoPath(worktree.root);
   const { cmd, args } = commandFor(file, process.env, extra);
   if (printOnly) {
     console.log([cmd, ...args].join(" "));
     return 0;
   }
-  const result = spawnSync(cmd, args, { cwd: root, stdio: "inherit" });
+  if (cold && process.env.HONE_TSC_LOCK) {
+    return spawnSync("flock", [process.env.HONE_TSC_LOCK, ...process.argv], {
+      env: { ...process.env, HONE_TSC_LOCK: "" },
+      stdio: "inherit",
+    }).status ?? 1;
+  }
+  if (!canReplaceBuildInfo(file, worktree)) {
+    console.error(`typecheck-incremental: refusing to replace tracked or linked build info: ${file}`);
+    return 1;
+  }
+  mkdirSync(dirname(file), { recursive: true });
+  if (cold) rmSync(file, { force: true });
+  const result = spawnSync(cmd, args, { cwd: worktree.root, stdio: "inherit" });
   if (result.error) {
     console.error(`typecheck-incremental: could not run ${cmd}: ${result.error.message}`);
     return 1;
