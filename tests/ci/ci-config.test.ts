@@ -1313,6 +1313,36 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
     expect(new Set(real.map(norm)).size).toBe(1);
   });
 
+  it("overlaps postgres with the other images and joins both pulls before starting Supabase", () => {
+    const dir = makeTmpDir("ci-pull-");
+    writeFileSync(path.join(dir, "supabase"), `#!/bin/bash\necho ${TABLE.cli}\n`, { mode: 0o755 });
+    writeFileSync(path.join(dir, "supabase-go"), FIXTURE.join("\n") + "\n");
+    const [{ run }] = yaml.load(real[0]) as { run: string }[];
+    // Hold postgres until the other group reaches storage. A serial loop cannot cross this barrier.
+    const stub = `
+      jq() { if [ "$2" = ".cli" ]; then echo ${TABLE.cli}; else echo sha256:fixture; fi; }
+      mkfifo "$RUNNER_TEMP/ready"
+      exec 3<> "$RUNNER_TEMP/ready"
+      docker() {
+        case "$1 $3" in
+          "pull ghcr.io/supabase/postgres@"*)
+            if read -r -t 5 <&3; then touch "$RUNNER_TEMP/overlap"; fi ;;
+          "pull ghcr.io/supabase/storage-api@"*) echo ready >&3 ;;
+          "tag "*) echo "$3" >> "$RUNNER_TEMP/tags" ;;
+        esac
+      }
+    `;
+    execFileSync("bash", ["-eo", "pipefail", "-c", `${stub}\n${run}\ncp "$RUNNER_TEMP/tags" "$RUNNER_TEMP/at-start"`], {
+      env: { RUNNER_TEMP: dir, PATH: `${dir}:${process.env.PATH}` },
+      timeout: 15_000,
+    });
+    expect(existsSync(path.join(dir, "overlap"))).toBe(true);
+    const selected = readFileSync(path.join(dir, "pull-list.txt"), "utf8").trim().split("\n").map((l) => l.split(" ")[0]);
+    expect(selected).toEqual(expect.arrayContaining([expect.stringMatching(/^postgres:/), expect.stringMatching(/^storage-api:/)]));
+    expect(readFileSync(path.join(dir, "at-start"), "utf8").trim().split("\n").sort())
+      .toEqual(selected.map((image) => `ghcr.io/supabase/${image}`).sort());
+  });
+
   it("every real pre-pull satisfies the supply-chain contract", () => {
     expect(real.length).toBe(8);
     for (const s of real) expect(violations(s)).toEqual([]);
