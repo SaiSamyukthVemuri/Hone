@@ -1481,10 +1481,6 @@ jobs:
       - name: Apply full migration chain from scratch
         run: supabase db reset --local
 
-      # Playwright browsers are ~150MB and were previously re-downloaded on
-      # every browser job (Chromium + FFmpeg + headless shell). Keyed to the
-      # EXACT resolved Playwright version so a dependency bump busts the cache
-      # rather than silently reusing incompatible binaries.
       - name: Resolve Playwright version
         id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -1494,13 +1490,13 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-chromium-shell-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-
+            playwright-chromium-shell-${{ runner.os }}-${{ steps.pw.outputs.version }}-
 
-      - name: Install Playwright Chromium (cache miss)
+      - name: Install Chromium headless shell (cache miss)
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chromium
+        run: npx playwright install chromium --only-shell
 
       # System packages: CACHED per runner image + Playwright version and BOUNDED.
       # On 2026-10-23 every ceiling cancellation (6 of 6) was this install
@@ -2140,10 +2136,6 @@ jobs:
       - name: Apply full migration chain from scratch
         run: supabase db reset --local
 
-      # Playwright browsers are ~150MB and were previously re-downloaded on
-      # every browser job (Chromium + FFmpeg + headless shell). Keyed to the
-      # EXACT resolved Playwright version so a dependency bump busts the cache
-      # rather than silently reusing incompatible binaries.
       - name: Resolve Playwright version
         id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -2153,13 +2145,13 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-chromium-shell-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-
+            playwright-chromium-shell-${{ runner.os }}-${{ steps.pw.outputs.version }}-
 
-      - name: Install Playwright Chromium (cache miss)
+      - name: Install Chromium headless shell (cache miss)
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chromium
+        run: npx playwright install chromium --only-shell
 
       # System packages: CACHED per runner image + Playwright version and BOUNDED.
       # On 2026-10-23 every ceiling cancellation (6 of 6) was this install
@@ -2422,14 +2414,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-chromium-shell-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-
+            playwright-chromium-shell-${{ runner.os }}-${{ steps.pw.outputs.version }}-
 
-      - name: Install Playwright Chromium (cache miss)
+      - name: Install Chromium headless shell (cache miss)
         # Both projects (iPhone-profile + Pixel 5 control) run on Chromium.
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chromium
+        run: npx playwright install chromium --only-shell
 
       # System packages: CACHED per runner image + Playwright version and BOUNDED.
       # On 2026-10-23 every ceiling cancellation (6 of 6) was this install
@@ -2683,10 +2675,6 @@ jobs:
       - name: Apply full migration chain from scratch
         run: supabase db reset --local
 
-      # Playwright browsers are ~150MB and were previously re-downloaded on
-      # every browser job (Chromium + FFmpeg + headless shell). Keyed to the
-      # EXACT resolved Playwright version so a dependency bump busts the cache
-      # rather than silently reusing incompatible binaries.
       - name: Resolve Playwright version
         id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -2696,13 +2684,13 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-chromium-shell-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-
+            playwright-chromium-shell-${{ runner.os }}-${{ steps.pw.outputs.version }}-
 
-      - name: Install Playwright Chromium (cache miss)
+      - name: Install Chromium headless shell (cache miss)
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chromium
+        run: npx playwright install chromium --only-shell
 
       # System packages: CACHED per runner image + Playwright version and BOUNDED.
       # On 2026-10-23 every ceiling cancellation (6 of 6) was this install
@@ -2967,13 +2955,13 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-chromium-shell-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-
+            playwright-chromium-shell-${{ runner.os }}-${{ steps.pw.outputs.version }}-
 
-      - name: Install Playwright Chromium (cache miss)
+      - name: Install Chromium headless shell (cache miss)
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chromium
+        run: npx playwright install chromium --only-shell
 
       # System packages: the same cached, BOUNDED install as the mobile lane
       # (bounds live only in scripts/ci/playwright-system-deps.sh).

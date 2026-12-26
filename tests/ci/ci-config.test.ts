@@ -621,29 +621,32 @@ describe("PR CI — path-aware lane selection", () => {
     expect(CI).toMatch(/playwright-traces-shard-\$\{\{ matrix\.shard \}\}/);
   });
 
-  it("EVERY browser-driving job caches Playwright browsers", () => {
-    // The previous head claimed caching but wired it only into nightly.yml, so
-    // all four PR browser jobs re-downloaded Chromium + FFmpeg + headless shell
-    // on every run.
-    const caches = CI.match(/path: ~\/\.cache\/ms-playwright/g) ?? [];
-    // Five since the storage-photos job (E-GAPS, not required).
-    expect(caches.length, "all five browser jobs must cache").toBe(5);
-    // CI-HARDEN-01B pinned every action to a commit SHA, so this counts the
-    // ACTION rather than a version tag. The claim under test is "every browser
-    // job caches", which a ref should never have been able to falsify.
-    expect((CI.match(/uses: actions\/cache@/g) ?? []).length).toBeGreaterThanOrEqual(4);
+  const PLAYWRIGHT_JOBS = ["browser-e2e-shard", "payment-browser-e2e", "mobile-completion-e2e", "google-browser-e2e", "storage-photos"];
+  type PwStep = { name?: string; id?: string; if?: string; uses?: string; run?: string; with?: Record<string, string>; "timeout-minutes"?: number };
+  const ciJobs = (yaml.load(CI) as { jobs: Record<string, { steps: PwStep[] }> }).jobs;
+  const pwSteps = (job: string): PwStep[] => ciJobs[job]?.steps ?? [];
+
+  function expectShellCache(steps: PwStep[], condition?: string) {
+    const prefix = "playwright-chromium-shell-${{ runner.os }}-${{ steps.pw.outputs.version }}-";
+    const version = steps.find((s) => s.id === "pw");
+    const cache = steps.find((s) => s.id === "pw-cache");
+    expect(version?.run).toContain("require('@playwright/test/package.json').version");
+    expect(cache?.uses).toMatch(/^actions\/cache@[0-9a-f]{40}$/);
+    expect(cache?.with?.path).toBe("~/.cache/ms-playwright");
+    expect(cache?.with?.key).toBe(prefix + "${{ hashFiles('package-lock.json') }}");
+    expect(cache?.with?.["restore-keys"]?.trim()).toBe(prefix);
+    expect(version?.if).toBe(condition);
+    expect(cache?.if).toBe(condition);
+  }
+
+  it.each(PLAYWRIGHT_JOBS)("%s isolates the Chromium headless shell cache", (job) => {
+    expectShellCache(pwSteps(job));
   });
 
-  it("the cache key is bound to runner OS and the exact Playwright version", () => {
-    expect(CI).toMatch(
-      /key: playwright-\$\{\{ runner\.os \}\}-\$\{\{ steps\.pw\.outputs\.version \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/,
-    );
-    expect(CI).toMatch(/require\('@playwright\/test\/package\.json'\)\.version/);
-  });
-
-  it("a cache HIT skips the browser download; the system packages are installed either way", () => {
+  it("all five Chromium jobs skip downloads on a cache hit and always install system packages", () => {
+    expect(CI.match(/path: ~\/\.cache\/ms-playwright/g)).toHaveLength(5);
     expect((CI.match(/if: steps\.pw-cache\.outputs\.cache-hit != 'true'/g) ?? []).length).toBe(5);
-    expect((CI.match(/run: npx playwright install chromium$/gm) ?? []).length).toBe(5);
+    expect((CI.match(/run: npx playwright install chromium --only-shell$/gm) ?? []).length).toBe(5);
     // Hit or miss, the OS packages come from the bounded, .deb-cached script.
     expect((CI.match(/run: bash scripts\/ci\/playwright-system-deps\.sh$/gm) ?? []).length).toBe(5);
   });
@@ -669,10 +672,6 @@ describe("PR CI — path-aware lane selection", () => {
   // image + Playwright version, and an install that stalls is cut off and
   // retried once on another mirror by scripts/ci/playwright-system-deps.sh.
   // -------------------------------------------------------------------------
-  const PLAYWRIGHT_JOBS = ["browser-e2e-shard", "payment-browser-e2e", "mobile-completion-e2e", "google-browser-e2e"];
-  type PwStep = { name?: string; id?: string; if?: string; uses?: string; run?: string; with?: Record<string, string>; "timeout-minutes"?: number };
-  const pwSteps = (job: string): PwStep[] =>
-    ((yaml.load(CI) as { jobs: Record<string, { steps: PwStep[] }> }).jobs[job]?.steps ?? []);
   const DEB_KEY = "pw-debs-${{ steps.img.outputs.id }}-${{ steps.pw.outputs.version }}";
 
   it.each(PLAYWRIGHT_JOBS)("%s: Playwright system .debs are restored and saved, keyed on runner image + Playwright version", (job) => {
@@ -712,7 +711,7 @@ describe("PR CI — path-aware lane selection", () => {
     // the job budgets were computed against.
     expect(deps[0]["timeout-minutes"], "the install step's ceiling").toBe(6);
     const miss = steps.find((s) => s.if === "steps.pw-cache.outputs.cache-hit != 'true'");
-    expect(miss?.run).toBe("npx playwright install chromium");
+    expect(miss?.run).toBe("npx playwright install chromium --only-shell");
   });
 
   it("no unbounded apt install remains in ci.yml", () => {
@@ -758,6 +757,7 @@ describe("PR CI — path-aware lane selection", () => {
     const job = Object.values(doc.jobs).find((j) => (j.steps ?? []).some((s) => s.id === "pw-cache"));
     expect(job, "the nightly job that drives browsers").toBeDefined();
     const steps = job!.steps!;
+    expectShellCache(steps, "matrix.needs_browsers");
     const at = (pred: (s: Step) => boolean) => steps.findIndex(pred);
     const img = at((s) => s.id === "img");
     const restore = at((s) => s.id === "deb-cache");
@@ -770,8 +770,8 @@ describe("PR CI — path-aware lane selection", () => {
     expect(steps[restore].with).toMatchObject({ path: "~/apt-debs", key: DEB_KEY });
     expect(steps[save].with).toMatchObject({ path: "~/apt-debs", key: DEB_KEY });
     expect(steps[deps]["timeout-minutes"]).toBe(6);
-    const miss = steps.find((s) => s.id !== "pw-cache" && (s.if ?? "").includes("steps.pw-cache.outputs.cache-hit != 'true'"));
-    expect(miss?.run).toBe("npx playwright install chromium");
+    const miss = steps.find((s) => s.if === "matrix.needs_browsers && steps.pw-cache.outputs.cache-hit != 'true'");
+    expect(miss?.run).toBe("npx playwright install chromium --only-shell");
   });
 
   // THE STEP CEILING MUST EXCEED THE SCRIPT'S OWN WORST CASE (Codex P2
@@ -1651,7 +1651,7 @@ describe("E-GAPS: the storage photo job is separate, storage-backed and never re
     for (const prep of [
       "require('@playwright/test/package.json').version",
       "path: ~/.cache/ms-playwright",
-      "run: npx playwright install chromium",
+      "run: npx playwright install chromium --only-shell",
       "run: bash scripts/ci/playwright-system-deps.sh",
     ]) {
       expect(at(prep), prep).toBeGreaterThan(-1);
