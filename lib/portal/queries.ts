@@ -4,7 +4,7 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { openIntakeForInlineView } from "@/lib/intake/queries";
 import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
-import type { ClientPortalMessage } from "@/lib/types/database";
+import type { Client, ClientPortalMessage, Studio } from "@/lib/types/database";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { generateCancellationToken } from "@/lib/booking/tokens";
 import { todayInTz } from "@/lib/booking/tz";
@@ -53,6 +53,14 @@ export type PortalIntakeStatus =
   | { kind: "not_requested" }
   | { kind: "unavailable" };
 
+type PortalIdentityRow = Pick<Client, "id" | "name" | "preferred_name" | "studio_id" | "archived_at"> & {
+  studio: Pick<Studio,
+    | "id" | "name" | "timezone" | "cancellation_policy_text" | "no_show_policy_text"
+    | "postcare_aftercare_text" | "postcare_warning_signs_text" | "postcare_product_recommendations_text"
+    | "postcare_review_url" | "postcare_review_prompt_text" | "postcare_contact_email"
+  > | null;
+};
+
 export async function getPortalIdentity(
   studioId: string,
   clientId: string,
@@ -62,57 +70,49 @@ export async function getPortalIdentity(
 } | null | undefined> {
   const admin = createAdminClient();
 
-  const { data: clientRow, error: clientErr } = await admin
+  const { data: clientRow, error } = await admin
     .from("clients")
-    .select("id, name, preferred_name, studio_id, archived_at")
+    .select(`
+      id, name, preferred_name, studio_id, archived_at,
+      studio:studios(
+        id, name, timezone, cancellation_policy_text, no_show_policy_text,
+        postcare_aftercare_text, postcare_warning_signs_text, postcare_product_recommendations_text,
+        postcare_review_url, postcare_review_prompt_text, postcare_contact_email
+      )
+    `)
     .eq("id", clientId)
     .eq("studio_id", studioId)
-    .maybeSingle();
-  if (clientErr) return undefined;
-  if (!clientRow) return null;
-  if (clientRow.archived_at != null) return null;
+    .is("archived_at", null)
+    .maybeSingle<PortalIdentityRow>();
+  if (error) return undefined;
+  if (!clientRow || clientRow.archived_at != null) return null;
+  const studioRow = clientRow.studio;
+  if (clientRow.id !== clientId || clientRow.studio_id !== studioId || clientRow.archived_at !== null) return undefined;
+  if (studioRow === null) return null;
+  if (studioRow?.id !== studioId) return undefined;
 
-  const { data: studioRow, error: studioErr } = await admin
-    .from("studios")
-    .select(
-      "id, name, timezone, cancellation_policy_text, no_show_policy_text, postcare_aftercare_text, postcare_warning_signs_text, postcare_product_recommendations_text, postcare_review_url, postcare_review_prompt_text, postcare_contact_email",
-    )
-    .eq("id", studioId)
-    .maybeSingle();
-  if (studioErr) return undefined;
-  if (!studioRow) return null;
-
-  const fullName = clientDisplayName(clientRow as { name: string; preferred_name: string | null }) || "Client";
+  const fullName = clientDisplayName(clientRow) || "Client";
   const firstName = fullName.split(/\s+/)[0] || fullName;
 
   return {
     client: {
-      id: clientRow.id as string,
-      studioId: clientRow.studio_id as string,
+      id: clientRow.id,
+      studioId: clientRow.studio_id,
       firstName,
       fullName,
     },
     studio: {
-      id: studioRow.id as string,
-      name: studioRow.name as string,
-      timezone: studioRow.timezone as string,
-      cancellationPolicyText:
-        (studioRow.cancellation_policy_text as string | null) ?? null,
-      noShowPolicyText:
-        (studioRow.no_show_policy_text as string | null) ?? null,
-      postcareAftercareText:
-        (studioRow.postcare_aftercare_text as string | null) ?? null,
-      postcareWarningSignsText:
-        (studioRow.postcare_warning_signs_text as string | null) ?? null,
-      postcareProductRecommendationsText:
-        (studioRow.postcare_product_recommendations_text as string | null) ??
-        null,
-      postcareReviewUrl:
-        (studioRow.postcare_review_url as string | null) ?? null,
-      postcareReviewPromptText:
-        (studioRow.postcare_review_prompt_text as string | null) ?? null,
-      postcareContactEmail:
-        (studioRow.postcare_contact_email as string | null) ?? null,
+      id: studioRow.id,
+      name: studioRow.name,
+      timezone: studioRow.timezone,
+      cancellationPolicyText: studioRow.cancellation_policy_text ?? null,
+      noShowPolicyText: studioRow.no_show_policy_text ?? null,
+      postcareAftercareText: studioRow.postcare_aftercare_text ?? null,
+      postcareWarningSignsText: studioRow.postcare_warning_signs_text ?? null,
+      postcareProductRecommendationsText: studioRow.postcare_product_recommendations_text ?? null,
+      postcareReviewUrl: studioRow.postcare_review_url ?? null,
+      postcareReviewPromptText: studioRow.postcare_review_prompt_text ?? null,
+      postcareContactEmail: studioRow.postcare_contact_email ?? null,
     },
   };
 }
