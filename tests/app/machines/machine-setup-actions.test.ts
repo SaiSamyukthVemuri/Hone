@@ -1215,6 +1215,9 @@ describe("the synthetic demo profile cannot reach production", () => {
     expect(realActiveIds).toEqual(["dectro-apilus:junior-3g", "dectro-apilus:senior-3g", "dectro-apilus:xcell-pur"]);
     const on = synthetic.catalogueForRuntime(base);
     const fixtures = on.filter((p) => p.profileId.startsWith("synthetic:"));
+    expect(synthetic.extraReuseProfiles("studio", base)).toEqual(fixtures.map(({ profileId, version, modes }) => ({
+      profileId, version, modes: modes.map(({ key }) => ({ key })),
+    })));
     expect(fixtures.map((p) => p.profileId).sort()).toEqual(expectedSyntheticIds);
     expect(fixtures.every((p) => p.availability === "active")).toBe(true);
     // Exact real entries, not merely an ID prefix or a catalogue length:
@@ -1239,6 +1242,7 @@ describe("the synthetic demo profile cannot reach production", () => {
     ] as const;
     for (const [label, env] of closedEnvironments) {
       const off = synthetic.catalogueForRuntime(env as NodeJS.ProcessEnv);
+      expect(synthetic.extraReuseProfiles("studio", env as NodeJS.ProcessEnv), label).toBeUndefined();
       expect(off, label).toEqual(realBefore);
       expect(off.some((p) => p.profileId.startsWith("synthetic:")), label).toBe(false);
       // Gate closed: no synthetic identity, and the only active profiles are the real ones that are active regardless of the gate.
@@ -1274,6 +1278,12 @@ describe("the synthetic demo profile cannot reach production", () => {
     expect(published.find((profile) => profile.profileId === proId)?.modes.every((mode) => mode.availability === "active")).toBe(true);
     expect(planContractPublication().publish.some((row) => row.p_machine_profile_id === proId)).toBe(false);
     const otherStudio = "bbb00000-0000-4000-8000-000000000002";
+    expect(synthetic.extraReuseProfiles(qaStudio, env)).toEqual([
+      { profileId: proId, version: 1_000_001, modes: [{ key: "blend" }, { key: "thermolysis" }] },
+    ]);
+    expect(synthetic.extraReuseProfiles(otherStudio, env)).toBeUndefined();
+    expect(synthetic.extraReuseProfiles(qaStudio, { ...env, HONE_QA_XCELL_PRO_STUDIO_ID: undefined })).toBeUndefined();
+    expect(synthetic.extraReuseProfiles(qaStudio, { ...env, NEXT_PUBLIC_SUPABASE_URL: "https://production-example.supabase.co" })).toBeUndefined();
     expect(synthetic.catalogueForRuntime(env, otherStudio)).toBe(MACHINE_CATALOGUE);
     expect(synthetic.catalogueForRuntime({ ...env, HONE_QA_XCELL_PRO_STUDIO_ID: undefined }, qaStudio)).toBe(MACHINE_CATALOGUE);
     expect(synthetic.catalogueForRuntime({ ...env, NEXT_PUBLIC_SUPABASE_URL: "https://production-example.supabase.co" }, qaStudio)).toBe(MACHINE_CATALOGUE);

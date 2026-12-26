@@ -128,6 +128,31 @@ describe("the choice of recorded settings", () => {
     expect(recordedSettings(chin, null, { readings, unitName: null }).readings.join(" ")).toContain("5 pulses");
   });
 
+  it("uses the highest runtime version in either order and never borrows a mode from an older version", () => {
+    const profileId = "synthetic:versioned";
+    const block = { ...chin, machine_profile_id: profileId };
+    const readings = multiplex.map((r) => ({ ...r, profileId, profileVersion: 2 }));
+    const read = { [chin.id]: { readings, unavailable: false } };
+    const earlier = { profileId, version: 1, modes: [{ key: "multiplex" }] };
+    const current = { ...earlier, version: 2 };
+    for (const profiles of [[earlier, current], [current, earlier]]) {
+      const [source] = reuseSources([{ block, entries: [] }], read, {}, profiles);
+      expect(source.unavailable).toBe(false);
+      expect(source.machine.readings).toEqual(readings);
+    }
+    const [removed] = reuseSources([{ block, entries: [] }], read, {}, [earlier, { ...current, modes: [] }]);
+    expect(removed).toMatchObject({ unavailable: true, machineMismatch: true, machine: { readings: [] } });
+  });
+
+  it("does not let older compact metadata override a newer built-in machine", () => {
+    const profileId = "dectro-apilus:senior-3g";
+    const block = { ...chin, machine_profile_id: profileId, machine_mode_key: "flash" };
+    const readings = [{ ...reading(null, "hf_intensity", 12, "%", 0), profileId, profileVersion: 3, modeKey: "flash" }];
+    const [source] = reuseSources([{ block, entries: [] }], { [chin.id]: { readings, unavailable: false } }, {},
+      [{ profileId, version: 2, modes: [{ key: "flash" }] }]);
+    expect(source.machine.readings).toEqual(readings);
+  });
+
   it.each([{ machine_profile_id: null }, { machine_mode_key: null }, { machine_mode_key: "unknown" }])(
     "does not infer a missing or unknown source identity from the readings (%j)", (missing) => {
       const [copy] = reuseSources([{ block: { ...chin, ...missing }, entries: [] }], { [chin.id]: { readings: multiplex, unavailable: false } }, {});
