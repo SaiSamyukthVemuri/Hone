@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 381,
+    "count": 382,
     "last": "0669_platform_fee_notice.sql",
-    "sha256": "157d0031eb3a6b3bfcfae924911f3e8df48eab00699f2a3dd85e954157cbc82e"
+    "sha256": "ffe65af922382c211a59653792d80a4017096f586e47e1da9cafd92d702b925a"
   },
   "public": {
     "tables": [
@@ -541,6 +541,7 @@
       "hone_finish_studio_plan",
       "hone_free_access_stops_at",
       "hone_held_purchase",
+      "hone_lock_front_desk",
       "hone_lock_owner_signup",
       "hone_lock_studio_plan",
       "hone_offer_to_owner",

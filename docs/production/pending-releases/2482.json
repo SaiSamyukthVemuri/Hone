@@ -16,6 +16,7 @@
     "supabase/migrations/0652_billing_emails_at_once.sql",
     "supabase/migrations/0654_signup_alert_claim_limit.sql",
     "supabase/migrations/0656_price_change_notice.sql",
+    "supabase/migrations/0658_front_desk_at_payment.sql",
     "supabase/migrations/0666_platform_fee_self_service.sql",
     "supabase/migrations/0668_terms_notice_team.sql",
     "supabase/migrations/0669_platform_fee_notice.sql"

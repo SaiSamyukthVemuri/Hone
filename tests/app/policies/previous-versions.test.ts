@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createHash } from "node:crypto";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -13,9 +14,12 @@ import CorrectedTermsPage from "@/app/terms/2026-11-22-corrected/page";
 import { POLICY_CORRECTED_ON, PREVIOUS_POLICY_PATHS } from "@/lib/legal/policy-dates";
 
 const render = (page: () => React.ReactNode) => renderToStaticMarkup(createElement(page as never));
-const wording = (html: string) =>
-  html.slice(html.indexOf("<article"), html.indexOf("</article>")).replace(/<aside[\s\S]*?<\/aside>/, "").replace(/<[^>]+>/g, "")
-    .replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, "").replaceAll(POLICY_CORRECTED_ON.replace(/\s+/g, ""), "<the day of the correction>");
+const parsed = (page: () => React.ReactNode) => new DOMParser().parseFromString(render(page), "text/html");
+const wording = (page: () => React.ReactNode) => {
+  const article = parsed(page).querySelector("article")!;
+  article.querySelector("aside")?.remove();
+  return article.textContent!.replace(/\s+/g, "").replaceAll(POLICY_CORRECTED_ON.replace(/\s+/g, ""), "<the day of the correction>");
+};
 
 // November 22: the pages hone.care served on December 23, 2026. The corrected pages: those of the cookie release.
 describe("the earlier versions stay readable, word for word", () => {
@@ -25,7 +29,7 @@ describe("the earlier versions stay readable, word for word", () => {
     ["corrected terms", CorrectedTermsPage, "8eb0e0c8513bba5b64c1d45ed0a94af54127a86b77092b1ed530a807dfbb4cea"],
     ["corrected privacy", CorrectedPrivacyPage, "db371b3b8a504776d2d61db2914c995858d7d495fc3d09efa6ddef7ac508fc58"],
   ] as const)("%s", (_name, page, published) => {
-    expect(createHash("sha256").update(wording(render(page))).digest("hex")).toBe(published);
+    expect(createHash("sha256").update(wording(page)).digest("hex")).toBe(published);
     expect(render(page)).toContain("This is an earlier version, kept for reference.");
   });
 
@@ -36,7 +40,7 @@ describe("the earlier versions stay readable, word for word", () => {
 });
 
 describe("who sees what", () => {
-  const plain = (page: () => React.ReactNode) => render(page).replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+  const plain = (page: () => React.ReactNode) => parsed(page).body.textContent!.replace(/\s+/g, " ");
 
   it("our staff open client and clinical records only with the studio's permission or when the law requires it", () => {
     const policy = plain(PrivacyPolicyPage);

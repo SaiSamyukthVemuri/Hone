@@ -22,8 +22,8 @@ const COMMANDS = {
 // The files this checkout has. The test site's code needs some that production's does not have yet.
 const FILES = readdirSync(new URL("../supabase/migrations/", import.meta.url)).map((file) => file.slice(0, 4));
 export const APPLIED_BY = Object.fromEntries(Object.entries(COMMANDS).filter(([file]) => FILES.includes(file)));
-// 0654 and 0668 change only the inside of commands, so nothing outside the database can tell them apart.
-const INSIDE = ["0654", "0668"].filter((file) => FILES.includes(file));
+// Constraint: 0654, 0658 and 0668 change only the inside of commands, so nothing outside the database can tell them apart.
+const INSIDE = ["0654", "0658", "0668"].filter((file) => FILES.includes(file));
 const UNSEEN = INSIDE.length ? `. ${INSIDE.join(" and ")} cannot be seen from outside: look in docs/production/migration-ledger.md` : "";
 // Security: nothing is asked before the command line names the site; the database needs its own name too.
 export const TARGETS = { production: { origin: "https://hone.care", mode: "live" }, kappa: { origin: "https://hone-staging-kappa.vercel.app", mode: "test" } };

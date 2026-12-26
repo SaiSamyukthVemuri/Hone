@@ -14,9 +14,11 @@ import { CONTACT_EMAIL } from "@/lib/marketing/content";
 import { SELF_SERVE_PRICING_FOOTNOTE } from "@/lib/subscriptions/plan-selection";
 
 const words = (page: ReactElement) => {
-  const body = document.createElement("body");
-  body.innerHTML = renderToStaticMarkup(page).replace(/<script[\s\S]*?<\/script>/g, "").replace(/>/g, "> ");
-  return body.textContent!.replace(/\s+/g, " ");
+  const { body } = new DOMParser().parseFromString(renderToStaticMarkup(page), "text/html");
+  for (const script of body.querySelectorAll("script")) script.remove();
+  const texts: string[] = [];
+  for (const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT); walk.nextNode(); ) texts.push(walk.currentNode.nodeValue!);
+  return texts.join(" ").replace(/\s+/g, " ");
 };
 const TAX = /plus tax where it applies/g;
 afterEach(() => vi.unstubAllEnvs());

@@ -238,6 +238,7 @@ describe("0601, the way back", () => {
     const bodies = async () => (await one("select array_agg(md5(p.prosrc) order by p.proname) as m from pg_proc p where p.oid=any(select ('public.'||n)::regprocedure::oid from unnest($1::text[]) n)", [names])).m as string[];
     const { user, studio } = await studioWithOwner("back");
     await choose(user, studio);
+    await adminQuery(file("rollbacks/0658_front_desk_at_payment.down.sql"));
     await adminQuery(file("rollbacks/0603_late_payment_agreement.down.sql"));
     // Without its own begin and commit, so that the refusal leaves no open transaction behind.
     await expect(adminQuery(file("rollbacks/0601_plan_for_an_existing_studio.down.sql").replace(/^(begin|commit);$/gm, ""))).rejects.toThrow(/chose a plan/);
@@ -249,5 +250,6 @@ describe("0601, the way back", () => {
     await adminQuery(file("migrations/0601_plan_for_an_existing_studio.sql"));
     expect(await bodies()).toEqual(now);
     await adminQuery(file("migrations/0603_late_payment_agreement.sql"));
+    await adminQuery(file("migrations/0658_front_desk_at_payment.sql"));
   });
 });

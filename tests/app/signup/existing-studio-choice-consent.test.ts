@@ -32,7 +32,7 @@ describe("create another studio: the current-policies acceptance", () => {
     expect(box).toMatch(/type="checkbox"/);
     expect(box).toMatch(/required/);
     expect(box).not.toMatch(/checked/);
-    expect(textOf(form)).toContain(COMMERCIAL_AGREEMENT.replace("'", "&#x27;"));
+    expect(textOf(form)).toContain(COMMERCIAL_AGREEMENT.replaceAll("'", "&#x27;"));
     expect(form).toContain('href="/terms"');
     expect(form).toContain('href="/privacy"');
   });
@@ -42,7 +42,7 @@ describe("create another studio: the current-policies acceptance", () => {
     const end = html.indexOf("Continue to payment for a new studio");
     const form = html.slice(html.lastIndexOf("<form", end), end);
     for (const line of Object.values(chargeConsentLines("solo"))) expect(textOf(form)).toContain(line);
-    expect(textOf(form)).toContain(COMMERCIAL_AGREEMENT.replace("'", "&#x27;") + CHARGE_CONSENT_LABEL);
+    expect(textOf(form)).toContain(COMMERCIAL_AGREEMENT.replaceAll("'", "&#x27;") + CHARGE_CONSENT_LABEL);
     expect(textOf(form)).not.toContain("$99");
     const box = form.match(/<input[^>]*name="charge_consent"[^>]*>/)?.[0] ?? "";
     expect(box).toMatch(/type="checkbox"/);

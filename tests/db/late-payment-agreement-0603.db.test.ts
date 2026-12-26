@@ -271,6 +271,7 @@ it("the way back restores the earlier answer and keeps held purchases, and apply
   const b = await lateBuyer();
   const s = await offered(b);
   expect(await b.pay()).toBe("held");
+  await run("rollbacks/0658_front_desk_at_payment.down.sql");
   const now = await body();
   await run("rollbacks/0603_late_payment_agreement.down.sql");
   try {
@@ -287,5 +288,6 @@ it("the way back restores the earlier answer and keeps held purchases, and apply
   expect(await body()).toEqual(now);
   await refused("migrations/0603_late_payment_agreement.sql", /0603 needs/);
   await refused("rollbacks/0601_plan_for_an_existing_studio.down.sql", /take 0603 back first/);
+  await run("migrations/0658_front_desk_at_payment.sql");
   expect(await b.resolve("bind", s.studio)).toBe("refused");
 });
