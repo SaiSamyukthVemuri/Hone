@@ -67,12 +67,28 @@ it("asks at once, one search at a time, and only for the latest text", async () 
   expect(page().textContent).not.toContain("Old match");
 });
 
+it("waits for a short pause in typing after the first text", async () => {
+  await startAfter(createElement(GlobalSearch, { variant: "desktop", role: "practitioner", shortcuts }));
+  act(() => input().focus());
+  const asked = () => search.mock.calls.map(([q]) => q);
+  await type("ca");
+  expect(asked()).toEqual(["ca"]);
+  for (const text of ["cal", "cale", "calen"]) {
+    await type(text);
+    await advance(100);
+  }
+  expect(asked()).toEqual(["ca"]);
+  await advance(50);
+  expect(asked()).toEqual(["ca", "calen"]);
+});
+
 it("shows an answer it already has at once, until the search is closed", async () => {
   await startAfter(createElement(GlobalSearch, { variant: "desktop", role: "practitioner", shortcuts }));
   act(() => input().focus());
   search.mockResolvedValueOnce(answer("Calendar")).mockResolvedValueOnce(answer("Calendar colours"));
   await type("cal");
   await type("cale");
+  await advance(150);
   await type("cal");
   expect(page().querySelector("a")?.textContent).toBe("Calendar");
   expect(search).toHaveBeenCalledTimes(2);
@@ -106,6 +122,7 @@ it("asks again when the same text is typed again after a failed search", async (
   await type("cale");
   search.mockResolvedValueOnce(answer("Calendar"));
   await type("cal");
+  await advance(150);
   expect(page().querySelector("a")?.textContent).toBe("Calendar");
 });
 

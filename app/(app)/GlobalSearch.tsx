@@ -15,6 +15,8 @@ import {
 } from "@/lib/search/global-search";
 import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete";
 
+const TYPING_PAUSE_MS = 150;
+
 type SearchResponse = Awaited<ReturnType<typeof globalSearchAction>>;
 
 export function GlobalSearch({
@@ -56,6 +58,8 @@ export function GlobalSearch({
   }, [open]);
 
   const wantedRef = useRef("");
+  const lastTermRef = useRef("");
+  const askFromRef = useRef(0);
   const askingRef = useRef(false);
 
   // Constraint: one search runs at a time. Text typed meanwhile is searched next, and only the latest text.
@@ -63,6 +67,11 @@ export function GlobalSearch({
     if (askingRef.current) return;
     askingRef.current = true;
     while (wantedRef.current) {
+      const wait = askFromRef.current - Date.now();
+      if (wait > 0) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        continue;
+      }
       const asked = wantedRef.current;
       const response = await globalSearchAction(asked).catch(() => ({ ok: false } as const));
       if (wantedRef.current === asked) {
@@ -79,6 +88,9 @@ export function GlobalSearch({
 
   const answered = answers[term]?.ok === true;
   useEffect(() => {
+    // Constraint: the first text is searched at once. Later text waits for a short pause in typing, so one word does not cost a search per letter.
+    askFromRef.current = lastTermRef.current ? Date.now() + TYPING_PAUSE_MS : 0;
+    lastTermRef.current = open ? term : "";
     wantedRef.current = !open || answered ? "" : term;
     void ask();
     return () => {
