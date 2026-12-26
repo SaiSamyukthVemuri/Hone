@@ -11,10 +11,11 @@ vi.mock("@/lib/supabase/server", () => ({
     return {
       from: (table: string) => {
         db.calls.push(["from", table]);
+        const rows = table === "practitioners" ? [{ id: "pr-1" }, { id: "pr-2" }] : db.rows;
         let range = [0, 999];
         const chain: unknown = new Proxy({}, {
           get: (_t, name: string) => {
-            if (name === "then") return (ok: (v: unknown) => unknown) => ok(db.failing ? { data: null, error: { message: "down" } } : { data: db.rows.slice(range[0], range[1]! + 1), error: null });
+            if (name === "then") return (ok: (v: unknown) => unknown) => ok(db.failing ? { data: null, error: { message: "down" } } : { data: rows.slice(range[0], range[1]! + 1), error: null });
             return (...args: unknown[]) => {
               db.calls.push([name, ...args]);
               if (name === "range") range = args as number[];
@@ -29,7 +30,6 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({ studio: { id: "studio-1", timezone: "America/Toronto" }, practitioner: { id: "pr-1", role: db.role } }),
-  getPractitionersForStudio: async () => [{ id: "pr-1" }, { id: "pr-2" }],
 }));
 vi.mock("next/link", () => ({
   default: ({ href, children, prefetch: _p, ...rest }: Record<string, unknown>) => createElement("a", { href: String(href), ...rest }, children as never),
