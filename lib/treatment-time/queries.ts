@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { buildAreaMinutesBreakdown } from "./area-bucket";
-import type { TreatmentGoal } from "@/lib/types/database";
+import type { Session, SessionBlock, SessionBlockArea, TreatmentGoal } from "@/lib/types/database";
 import type {
   AreaBreakdownRow,
   EmailTreatmentTimeContext,
@@ -24,38 +24,35 @@ export {
   relativeLastSession,
 } from "./format";
 
-type Row = {
-  id: string;
-  started_at: string;
+type MinutesBlock = Pick<SessionBlock, "minutes_performed" | "deleted_at">;
+type MinutesRow = Pick<Session, "id" | "started_at"> & {
+  blocks: MinutesBlock[];
+  electrolysis_entries: Array<{ deleted_at: string | null }>;
+  laser_entries: Array<{ deleted_at: string | null }>;
+};
+
+type AreaRow = Omit<MinutesRow, "blocks"> & {
   studio_id: string;
-  blocks: Array<{
-    block_name: string | null;
-    primary_area: string | null;
-    minutes_performed: number | null;
-    deleted_at: string | null;
-    structured_areas: Array<{
-      area: string;
-      display_order: number | null;
-      created_at: string | null;
-      id: string | null;
-    }> | null;
+  blocks: Array<MinutesBlock & Pick<SessionBlock, "block_name" | "primary_area"> & {
+    structured_areas: Pick<SessionBlockArea, "id" | "area" | "display_order" | "created_at">[];
   }>;
-  electrolysis_entries?: Array<{ deleted_at: string | null }> | null;
-  laser_entries?: Array<{ deleted_at: string | null }> | null;
 };
 
 const ENTRY_EMBEDS = "electrolysis_entries(deleted_at), laser_entries(deleted_at)";
 
+function loadElectrolysisRows(studioId: string, clientId: string): Promise<AreaRow[]>;
+function loadElectrolysisRows(studioId: string, clientId: string, projection: "number"): Promise<MinutesRow[]>;
 async function loadElectrolysisRows(
   studioId: string,
   clientId: string,
-): Promise<Row[]> {
+  projection: "full" | "number" = "full",
+): Promise<MinutesRow[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("sessions")
-    .select(
-      `id, started_at, studio_id, blocks:session_blocks(block_name, primary_area, minutes_performed, deleted_at, structured_areas:session_block_areas(id, area, display_order, created_at)), ${ENTRY_EMBEDS}`,
-    )
+  const sessions = supabase.from("sessions");
+  const query = projection === "number"
+    ? sessions.select(`id, started_at, blocks:session_blocks(minutes_performed, deleted_at), ${ENTRY_EMBEDS}`)
+    : sessions.select(`id, started_at, studio_id, blocks:session_blocks(block_name, primary_area, minutes_performed, deleted_at, structured_areas:session_block_areas(id, area, display_order, created_at)), ${ENTRY_EMBEDS}`);
+  const { data, error } = await query
     .eq("studio_id", studioId)
     .eq("client_id", clientId)
     .eq("modality", "electrolysis")
@@ -64,13 +61,13 @@ async function loadElectrolysisRows(
   if (error) {
     throw new Error(`Failed to load sessions for treatment time: ${dbErrorCode(error)}`);
   }
-  return ((data ?? []) as unknown as Row[]).map((r) => ({
+  return (data ?? []).map((r) => ({
     ...r,
     blocks: (r.blocks ?? []).filter((b) => b.deleted_at == null),
   }));
 }
 
-function sumMinutesForRow(row: Row): number {
+function sumMinutesForRow(row: MinutesRow): number {
   return row.blocks.reduce((acc, b) => acc + (b.minutes_performed ?? 0), 0);
 }
 
@@ -119,7 +116,7 @@ export async function getSessionNumberForClient(
   clientId: string,
   sessionId: string,
 ): Promise<SessionRunningTotal | null> {
-  const rows = await loadElectrolysisRows(studioId, clientId);
+  const rows = await loadElectrolysisRows(studioId, clientId, "number");
   const counted = countedSessionIds(rows, { chartedAnchorId: sessionId });
   const ascending = [...rows].reverse();
   let totalMinutesBefore = 0;
