@@ -40,11 +40,10 @@ describe("HELP and INFO are answered with the program description", () => {
       expect(res.status).toBe(200);
       const xml = await res.text();
       expect(xml).toContain("<Message>");
-      expect(xml).toContain("Hone appointment and waitlist texts");
-      expect(xml).toContain("sent by Hone on behalf of your studio");
+      expect(xml).toContain("Hone: You're receiving appointment texts from Hone on behalf of your studio.");
+      expect(xml).toContain("For help, email support@hone.care or visit hone.care.");
       expect(xml).toContain("Msg &amp; data rates may apply");
       expect(xml).toContain("Reply STOP to opt out");
-      expect(xml).toContain("support@hone.care");
     });
   }
   it("answers without reading or writing any data and without logging the body", async () => {
