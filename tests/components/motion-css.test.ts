@@ -84,6 +84,8 @@ describe("base rules for controls", () => {
     ["a button", "<button data-t>x</button>"],
     ["a summary", "<details><summary data-t>x</summary></details>"],
     ["a tab", '<div data-t role="tab">x</div>'],
+    ["a standalone switch", '<input data-t type="checkbox" role="switch">'],
+    ["a switch row", '<label data-t><input type="checkbox" role="switch">x</label>'],
     ["a radio tile", '<label data-t><input type="radio">x</label>'],
   ])("reach %s", (_, html) => expect(matches(html)).toBe(true));
   it.each([
@@ -91,6 +93,9 @@ describe("base rules for controls", () => {
     ["a card", '<div data-t class="rounded-lg border">x</div>'],
     ["an anchor that goes nowhere", "<a data-t>x</a>"],
     ["the label of a text field", '<label data-t>Name <input type="text"></label>'],
+    ["a busy switch row", '<label data-t><input type="checkbox" aria-disabled="true" aria-busy="true"></label>'],
+    ["a disabled option", '<label data-t><input type="radio" disabled></label>'],
+    ["a closed menu", '<div inert><button data-t>x</button></div>'],
     ["a disabled button", "<button data-t disabled>x</button>"],
     ["an aria-disabled link", '<a data-t href="/x" aria-disabled="true">x</a>'],
     ["the public website", '<div class="marketing-surface"><button data-t>x</button></div>'],

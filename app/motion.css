@@ -26,10 +26,13 @@
     :where(
         a[href],
         button,
+        input[type="submit"],
+        label.hone-press-target,
         summary,
         [role="button"],
         [role="tab"],
-        label:has(input[type="radio"], input[type="checkbox"])
+        [role="switch"],
+        label:has(input[type="radio"]:enabled, input[type="checkbox"]:enabled)
       ):where(
         :not(
           .marketing-surface *,
@@ -38,12 +41,15 @@
           .fixed,
           .fixed\!,
           .touch-none,
+          [inert] *,
           [draggable="true"],
           [style^="transform:"],
           [style*=" transform:"],
           [style*=";transform:"],
           :disabled,
-          [aria-disabled="true"]
+          [aria-busy="true"],
+          [aria-disabled="true"],
+          label:has(input[aria-disabled="true"])
         )
       ) {
       cursor: pointer;
@@ -52,8 +58,10 @@
       transition-duration: var(--hone-duration-ui);
       transition-timing-function: ease-out;
 
-      &:active {
-        transition-duration: var(--hone-duration-press);
+      /* A tap can be shorter than a transition. Paint the colour immediately
+       * even on controls with a transition utility. Ease only the release. */
+      &:is(:active, [data-touch-press]) {
+        transition-duration: 0s !important;
       }
       /* A keyboard user's ring is there on the first frame. */
       &:focus-visible {
@@ -82,47 +90,34 @@
           background-color: var(--color-surface-sunken);
         }
       }
-      &:active:where(:not(label), .border, .rounded-md, .rounded-lg, .rounded-xl) {
+      &:is(:active, [data-touch-press]):where(:not(label), .border, .rounded-md, .rounded-lg, .rounded-xl) {
         background-color: var(--color-line);
       }
-
-      /* A leaf control drawn as a button also gives a little. Rows, tiles, tabs,
-       * switches and the current navigation item keep the tint only. */
-      &:active:where(
-          .rounded,
-          .rounded-md,
-          .rounded-lg,
-          .rounded-xl,
-          .rounded-2xl,
-          .rounded-full
-        ):where(
-          .border,
-          .justify-center,
-          [class^="bg-"],
-          [class*=" bg-"],
-          [style*="background"]
-        ):where(
-          :not(
-            label,
-            summary,
-            .text-left,
-            .justify-between,
-            .items-start,
-            .flex-col,
-            .grid,
-            .block,
-            [aria-current],
-            [role="tab"],
-            [role="switch"]
-          )
+      /* Keep a filled choice legible. The tint sits behind the text and
+       * never replaces a control's own background image or focus ring. */
+      &:where([data-touch-press], :active:not(.hone-press-target), :active[style*="background"]):where(
+          [class^="bg-"], [class*=" bg-"], [style*="background"],
+          [role="tab"], [aria-pressed], [aria-current], .hone-press-target
         ) {
-        @media (prefers-reduced-motion: no-preference) {
+        --press-wash: color-mix(in srgb, currentColor 9%, transparent);
+        background-image: linear-gradient(var(--press-wash), var(--press-wash));
+      }
+      &:is(:active, [data-touch-press]):where(input[role="switch"]),
+      &:is(:active, [data-touch-press]):where(label) :where(input[type="checkbox"], input[type="radio"]):enabled:not(.sr-only, [aria-disabled="true"]),
+      &:is(:active, [data-touch-press]):where(label) input[role="switch"].peer.sr-only:enabled + span {
+        outline: 3px solid color-mix(in srgb, var(--color-accent) 22%, transparent);
+        outline-offset: 2px;
+      }
+
+      /* Keep the full hit area through release, including an outlined button’s border. */
+      @media (prefers-reduced-motion: no-preference) {
+        &.hone-press-target:active {
           scale: 0.98;
-        }
-        /* Without the movement a filled button would answer with nothing. */
-        @media (prefers-reduced-motion: reduce) {
-          &:where(:not(.hone-transition-press)) {
-            opacity: 0.8;
+          &::before {
+            content: "";
+            position: absolute;
+            inset: calc(-1.03% - 1px);
+            border-radius: inherit;
           }
         }
       }

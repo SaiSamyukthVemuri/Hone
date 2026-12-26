@@ -47,7 +47,7 @@ describe("a studio that exists today keeps its text switches exactly as they are
     expect(await setWaitlistTextsAction(waitlist(false))).toEqual({ ok: true });
     expect(st.updates).toHaveLength(6);
     const html = await page();
-    expect(html.match(/aria-pressed/g)).toHaveLength(3);
+    expect(html.match(/role="switch"/g)).toHaveLength(3);
     expect(html).not.toContain("being prepared");
     expect(showTextsBeingPrepared(st.studio as never)).toBe(false);
   });
@@ -59,7 +59,7 @@ describe("a studio created after that waits for the texting release", () => {
     const html = await page();
     expect(html).toContain("Text messages are being prepared for your studio. They can&#x27;t be turned on yet.");
     expect(html).toContain("Emails to your clients are not affected.");
-    expect(html).not.toMatch(/aria-pressed|<button/);
+    expect(html).not.toMatch(/aria-pressed|role="switch"|<button/);
   });
   it.each(REMINDERS)("the server refuses to turn on %s and writes nothing", async (key) => {
     st.studio = studio(NEW);
@@ -77,7 +77,7 @@ describe("a studio created after that waits for the texting release", () => {
   });
   it("a switch that is already on stays visible and can be turned off, and no other can be turned on", async () => {
     st.studio = studio(NEW, { send_24h_sms_reminders: true });
-    expect(await page()).toContain('aria-pressed="true"');
+    expect((await page()).match(/<input\b[^>]*role="switch"[^>]*\schecked=[^>]*>/g)).toHaveLength(1);
     expect(await setStudioSmsSettingsAction(reminders({ send_24h_sms_reminders: true, send_2h_sms_reminders: true }))).toEqual(REFUSED);
     expect(await setStudioSmsSettingsAction(reminders())).toEqual({ ok: true });
     expect(st.updates).toHaveLength(1);

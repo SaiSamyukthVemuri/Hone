@@ -11,9 +11,10 @@ import {
   groupResults,
   sanitizeQuery,
   SEARCH_MIN_CHARS,
-  type SearchResult,
 } from "@/lib/search/global-search";
 import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete";
+
+type SearchAnswer = { term: string; response: Awaited<ReturnType<typeof globalSearchAction>> };
 
 export function GlobalSearch({
   variant,
@@ -25,11 +26,9 @@ export function GlobalSearch({
   const [open, setOpen] = useState(false);
   const setupComplete = useGettingStartedCompleteOnOpen(open, role === "owner");
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [clientsTruncated, setClientsTruncated] = useState(false);
-  const [referenceTruncated, setReferenceTruncated] = useState(false);
+  const [answer, setAnswer] = useState<SearchAnswer | null>(null);
+  const trimmed = sanitizeQuery(query);
+  const term = trimmed.length < SEARCH_MIN_CHARS ? "" : trimmed;
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -54,23 +53,18 @@ export function GlobalSearch({
   }, [open]);
 
   useEffect(() => {
+    setAnswer(null);
     if (!open) return;
     let cancelled = false;
-    setLoading(true);
     const timer = setTimeout(async () => {
-      const response = await globalSearchAction(query).catch(() => null);
-      if (cancelled) return;
-      setLoading(false);
-      setFailed(!response?.ok);
-      setClientsTruncated(response?.ok === true && response.clientsTruncated === true);
-      setReferenceTruncated(response?.ok === true && response.referenceTruncated === true);
-      setResults(response?.ok ? response.results : []);
-    }, 250);
+      const response = await globalSearchAction(term).catch(() => ({ ok: false } as const));
+      if (!cancelled) setAnswer({ term, response });
+    }, term ? 250 : 0);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, open]);
+  }, [term, open]);
 
   const close = () => {
     setOpen(false);
@@ -150,9 +144,10 @@ export function GlobalSearch({
     </span>
   );
 
-  const shortcutsOnly = sanitizeQuery(query).length < SEARCH_MIN_CHARS;
+  const current = answer?.term === term ? answer.response : null;
+  const { results = [], clientsTruncated, referenceTruncated } = current?.ok ? current : {};
   const groups = groupResults(
-    setupComplete && shortcutsOnly
+    setupComplete && !term
       ? results.filter((r) => r.href !== "/getting-started")
       : results,
   );
@@ -189,9 +184,9 @@ export function GlobalSearch({
               </button>
             </div>
           )}
-          {loading && results.length === 0 ? (
-            <p className="px-3 py-3 text-neutral-500">Searching…</p>
-          ) : failed ? (
+          {!current ? (
+            <p role="status" className="px-3 py-3 text-neutral-500">Searching…</p>
+          ) : !current.ok ? (
             <div role="alert" className="px-3 py-3 text-neutral-500">
               <p>Search could not be loaded.</p>
               <p className="mt-1 text-xs">Try again in a moment.</p>
@@ -267,6 +262,7 @@ export function GlobalSearch({
           type="search"
           value={query}
           ref={desktopInputRef}
+          onClick={() => setOpen(true)}
           onFocus={() => {
             if (suppressOpenRef.current) {
               suppressOpenRef.current = false;

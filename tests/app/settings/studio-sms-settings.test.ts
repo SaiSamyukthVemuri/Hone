@@ -90,12 +90,11 @@ describe("both states render", () => {
     const off = renderToStaticMarkup(
       createElement(SmsSettingsForm, { initial: { send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false } }),
     );
-    expect(off.match(/aria-pressed="false"/g)?.length).toBe(3);
-    expect(off).not.toContain('aria-pressed="true"');
+    const states = (html: string) => [...html.matchAll(/<input\b[^>]*role="switch"[^>]*>/g)].map(([input]) => /\schecked=/.test(input));
+    expect(states(off)).toEqual([false, false, false]);
     const mixed = renderToStaticMarkup(
       createElement(SmsSettingsForm, { initial: { send_confirmation_sms: true, send_24h_sms_reminders: false, send_2h_sms_reminders: true } }),
     );
-    expect(mixed.match(/aria-pressed="true"/g)?.length).toBe(2);
-    expect(mixed.match(/aria-pressed="false"/g)?.length).toBe(1);
+    expect(states(mixed)).toEqual([true, false, true]);
   });
 });
