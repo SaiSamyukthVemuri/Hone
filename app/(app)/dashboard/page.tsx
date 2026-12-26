@@ -323,6 +323,7 @@ export default async function DashboardPage({
   const startUtc = utcInstantFromLocal(selectedDayLocal, "00:00", studio.timezone);
   const endUtc = utcInstantFromLocal(selectedDayEndLocal, "00:00", studio.timezone);
 
+  const practitionersPromise = settleLater(getPractitionersForStudio(studio.id));
   const boundaryRowsPromise = viewingToday || !overviewOpen
     ? null
     : timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(() => null);
@@ -390,7 +391,7 @@ export default async function DashboardPage({
 
   const bulkPromise = settleLater(
     timed("dashboard.bulk", () => Promise.all([
-      getPractitionersForStudio(studio.id),
+      practitionersPromise,
       getPinnedNotesByClient(studio.id, selectedDayClientIds),
       loadIntakeStatusByClient(supabase, studio.id, selectedDayClientIds),
       isOwner
