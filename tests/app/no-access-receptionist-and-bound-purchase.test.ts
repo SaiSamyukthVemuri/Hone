@@ -156,7 +156,7 @@ describe("with self-serve checkout on, an active receptionist never sees the pai
     expect(box).toMatch(/type="checkbox"/);
     expect(box).toMatch(/required/);
     expect(box).not.toMatch(/checked/);
-    expect(textOf(form)).toContain(COMMERCIAL_AGREEMENT.replace("'", "&#x27;"));
+    expect(textOf(form)).toContain(COMMERCIAL_AGREEMENT.replaceAll("'", "&#x27;"));
     expect(form).toContain('href="/terms"');
     expect(form).toContain('href="/privacy"');
   });
@@ -175,7 +175,7 @@ describe("with self-serve checkout on, an active receptionist never sees the pai
       expect(saved.replace(" ".repeat(2), " ")).toBe(
           `Today you pay ${amount} USD for the first month of the ${label} plan, plus applicable taxes. Stripe shows the taxes and the total before you pay. ` +
           `Your subscription renews one month after you pay and then every month, at ${amount} USD a month plus applicable taxes, until you cancel. ` +
-          "You can cancel at any time in Settings, Subscription, and keep full access until the end of your current paid billing period. " + COMMERCIAL_AGREEMENT.replace("'", "&#x27;") + CHARGE_CONSENT_LABEL,
+          "You can cancel at any time in Settings, Subscription, and keep full access until the end of your current paid billing period. " + COMMERCIAL_AGREEMENT.replaceAll("'", "&#x27;") + CHARGE_CONSENT_LABEL,
       );
       expect(form).toContain(`id="${box.match(/aria-describedby="([^"]+)"/)?.[1]}"`);
       expect(words).not.toContain(other);
