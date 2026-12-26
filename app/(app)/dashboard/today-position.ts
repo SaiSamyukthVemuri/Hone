@@ -1,4 +1,4 @@
-import type { AroundNow } from "@/lib/dashboard/today-list";
+import type { AroundNow, TodayRow } from "@/lib/dashboard/today-list";
 import { TODAY_PLACE_KEY } from "@/lib/dashboard/today-place";
 
 // Constraint: the same condition as the "panel" variant in app/globals.css.
@@ -63,25 +63,39 @@ export function scrolledTo(list: HTMLElement): number {
   return listScrollsItself() ? list.scrollTop : window.scrollY;
 }
 
-function listStartsInView(list: HTMLElement): boolean {
-  return !listScrollsItself() && list.getBoundingClientRect().top >= coveredAbove(list);
-}
+export function rowToHold(list: HTMLElement, rows: readonly TodayRow[], inUse: string | null): Spot | null {
+  const panel = listScrollsItself();
+  const listTop = list.getBoundingClientRect().top;
+  const covered = panel ? 0 : coveredAbove(list);
+  if (!panel && listTop >= covered) return null;
 
-export function rowToHold(list: HTMLElement, inUse: string | null): Spot | null {
-  if (listStartsInView(list)) return null;
-  const seen = firstVisibleRow(list);
-  if (!seen) return null;
-  const bottom = listScrollsItself() ? list.clientHeight : window.innerHeight;
-  const spotOf = (row: HTMLElement): Spot => ({ row: row.id.slice(ROW_ID.length), offset: offsetOf(list, row) });
-  const used = inUse === null ? null : rowElement(inUse);
-  if (used) {
-    const spot = spotOf(used);
-    if (spot.offset < bottom && spot.offset + used.getBoundingClientRect().height > 0) return spot;
+  const edge = panel ? listTop : 0;
+  const bottom = panel ? list.clientHeight : window.innerHeight;
+  let seen: Spot | null = null;
+  let whole: Spot | null = null;
+  for (const { id } of rows) {
+    const row = rowElement(id);
+    if (!row || !list.contains(row)) continue;
+    const { top, height } = row.getBoundingClientRect();
+    const offset = top - edge;
+    if (!whole && offset >= covered - 1) whole = { row: id, offset };
+    if (!seen && height > 0 && offset + height > 1) {
+      if (offset >= bottom) return null;
+      seen = { row: id, offset };
+    }
+    if (seen && whole) break;
   }
-  const top = hiddenAbove(list) - 1;
-  if (seen.offset >= top) return seen;
-  const whole = [...list.querySelectorAll<HTMLElement>(`[id^="${ROW_ID}"]`)].map(spotOf).find((spot) => spot.offset >= top);
-  return whole && whole.offset < bottom ? whole : seen;
+
+  if (!seen) return null;
+  if (inUse !== null) {
+    const used = rowElement(inUse);
+    if (used) {
+      const { top, height } = used.getBoundingClientRect();
+      const offset = top - edge;
+      if (offset < bottom && offset + height > 0) return { row: inUse, offset };
+    }
+  }
+  return seen.offset < covered - 1 && whole && whole.offset < bottom ? whole : seen;
 }
 
 export function rowOf(target: EventTarget | null): string | null {

@@ -11,7 +11,7 @@ vi.mock("@/app/(app)/dashboard/choice-actions", () => ({ chooseTodayViewAction: 
 const { TodayList } = await import("@/app/(app)/dashboard/today-list");
 const { TodayHeading, TodayRows } = await import("@/app/(app)/dashboard/today-controls");
 const { TodayRow } = await import("@/app/(app)/dashboard/today-row");
-const { openingScript, openingSpot, putRowAt } = await import("@/app/(app)/dashboard/today-position");
+const { openingScript, openingSpot, putRowAt, rowToHold } = await import("@/app/(app)/dashboard/today-position");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -223,6 +223,55 @@ describe.each([["a phone of 390 by 844", PHONE, 118], ["a phone of 375 by 667", 
     runScript();
     await wake(day());
     expect(movedTo()).toBe(55);
+  });
+});
+
+describe("keeping a visit in place while scrolling", () => {
+  it("uses the first start below both phone bars, unless the partly covered visit was pressed", async () => {
+    const rows = day();
+    await openByLink(rows, { isToday: false });
+    pageAt = firstRowAt() - 50;
+    expect(rowToHold(listOf(), rows, null)).toEqual({ row: "v1", offset: 150 });
+    expect(rowToHold(listOf(), rows, "v0")).toEqual({ row: "v0", offset: 50 });
+    expect(rowToHold(listOf(), rows, "v9")).toEqual({ row: "v1", offset: 150 });
+    heights.v0 = PHONE.height;
+    expect(rowToHold(listOf(), rows, null)).toEqual({ row: "v0", offset: 50 });
+  });
+
+  it("ignores missing and collapsed visits when finding the first visible visit", async () => {
+    screen = PANEL;
+    const rows = day();
+    await openByLink(rows, { isToday: false });
+    const missing = rowsOf()[0]!;
+    missing.remove();
+    heights.v1 = 0;
+    expect(rowToHold(listOf(), rows, null)).toEqual({ row: "v2", offset: 0 });
+    listOf().scrollTop = 99;
+    expect(rowToHold(listOf(), rows, "v0")).toEqual({ row: "v3", offset: 1 });
+    expect(rowToHold(listOf(), rows, "v2")).toEqual({ row: "v2", offset: -99 });
+    host.after(missing);
+    expect(rowToHold(listOf(), rows, null)).toEqual({ row: "v3", offset: 1 });
+  });
+
+  it.each(["added", "v5"])("holds %s after a refresh, then the partly visible visit when pressed", async (id) => {
+    screen = PANEL;
+    const rows = day();
+    await openByLink(rows, { isToday: false });
+    const earlier = slot(3, { id, startsAt: at(85) });
+    const refreshed = [...rows.slice(0, 3), earlier, ...rows.slice(3).filter((row) => row.id !== id)];
+    const refresh = () => act(() => root.render(page(refreshed, { isToday: false })));
+    refresh();
+    const list = listOf();
+    list.scrollTop = 220;
+    act(() => void list.dispatchEvent(new Event("scroll")));
+    heights.v2 = 130;
+    heights[id] = 160;
+    refresh();
+    expect(list.scrollTop).toBe(250);
+    act(() => rowsOf()[2]!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    heights.v2 = 180;
+    refresh();
+    expect(list.scrollTop).toBe(250);
   });
 });
 
