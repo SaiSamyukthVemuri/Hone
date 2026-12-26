@@ -109,6 +109,11 @@ export default function PrivacyPolicyPage() {
           its brand, last four digits and expiry date. Stripe, our payment processor,
           keeps the full card number. Hone does not store it
         </li>
+        <li>
+          Money records that you enter in Hone: your prices, payments that you record
+          yourself, for example cash or e-transfer, your expenses and the receipts that
+          you upload
+        </li>
       </UL>
 
       <H3 id="from-practitioners-about-clients">

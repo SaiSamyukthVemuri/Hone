@@ -34,8 +34,9 @@ describe("the public policy names what Hone does", () => {
     expect(NO_TIMES_WORK_NOTICE).toContain(line);
   });
 
-  it("says which payment details Hone keeps, and that more than two kinds of item end by themselves", () => {
+  it("says which payment details and money records Hone keeps, and that more than two kinds of item end by themselves", () => {
     expect(PRIVACY).toContain("for each saved client card its brand, last four digits and expiry date");
+    expect(PRIVACY).toContain("Money records that you enter in Hone: your prices, payments that you record yourself, for example cash or e-transfer, your expenses and the receipts that you upload");
     expect(PRIVACY).toContain("A few short-lived items are erased automatically. Among them are");
   });
 
