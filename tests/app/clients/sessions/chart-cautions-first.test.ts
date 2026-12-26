@@ -71,6 +71,9 @@ vi.mock("@/lib/sessions/chart-completion", (orig) => swap(orig, { chartEditedAft
 vi.mock("@/lib/charting/page-view", (orig) => swap(orig, { chartingViewForPage: async () => state.view }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/session-photos", (orig) => swap(orig, { signedSessionPhotos: async () => [] }));
 
+import * as sessions from "@/lib/supabase/queries";
+import * as plans from "@/lib/treatment-plans/queries";
+import * as treatmentTime from "@/lib/treatment-time/queries";
 import SessionDetailPage from "@/app/(app)/clients/[id]/sessions/[sessionId]/page";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -241,5 +244,57 @@ describe("the action bar can never lie over the warnings", () => {
     expect(CSS).toMatch(/\.actions \{\s*position: sticky;\s*bottom: 0;/);
     expect(CSS).toContain(".belowHeader { display: contents; }");
     expect(CSS).toMatch(/\[data-charting-view="new"\] \.page:has\(\.warnings\) > \.belowHeader \{ display: flex; flex-direction: column; gap: 1rem; min-width: 0; \}/);
+  });
+});
+
+describe("session totals in the chart header", () => {
+  function watchCounts() {
+    const total = vi.spyOn(treatmentTime, "getSessionNumberForClient").mockResolvedValue({
+      sessionNumber: 3, totalMinutesBefore: 45,
+    });
+    const priorLaser = vi.spyOn(sessions, "getPriorLaserSessionCount").mockResolvedValue(2);
+    return { total, priorLaser };
+  }
+
+  it.each(["electrolysis", "laser"])("shows the attached plan without reading header counts for %s", async (modality) => {
+    state.session = session({ modality });
+    const { total, priorLaser } = watchCounts();
+    const attached = vi.spyOn(plans, "getTreatmentPlanWithCount");
+    const active = vi.spyOn(plans, "getActiveTreatmentPlansForClient");
+    await open();
+    expect(host.textContent).toContain("Synthetic plan");
+    expect(attached).toHaveBeenCalledTimes(1);
+    expect(active).toHaveBeenCalledTimes(1);
+    expect(total).not.toHaveBeenCalled();
+    expect(priorLaser).not.toHaveBeenCalled();
+  });
+
+  it.each([null, "missing"])("shows both counts when plan ID %s yields no plan", async (treatment_plan_id) => {
+    state.view = "current";
+    state.session = session({ treatment_plan_id });
+    state.plan = null;
+    const { total, priorLaser } = watchCounts();
+    const attached = vi.spyOn(plans, "getTreatmentPlanWithCount");
+    await open();
+    expect(host.textContent).toContain("Electrolysis session 3 for Synthetic · 2 laser sessions previously");
+    expect(attached).toHaveBeenCalledTimes(treatment_plan_id ? 1 : 0);
+    expect(total).toHaveBeenCalledTimes(1);
+    expect(priorLaser).toHaveBeenCalledTimes(1);
+  });
+
+  it("propagates a failed plan read without starting the fallback", async () => {
+    const { total, priorLaser } = watchCounts();
+    const error = new Error("plan unavailable");
+    vi.spyOn(plans, "getTreatmentPlanWithCount").mockRejectedValue(error);
+    await expect(open()).rejects.toBe(error);
+    expect(total).not.toHaveBeenCalled();
+    expect(priorLaser).not.toHaveBeenCalled();
+  });
+
+  it("propagates a failed count after a missing plan", async () => {
+    state.plan = null;
+    const error = new Error("count unavailable");
+    vi.spyOn(sessions, "getPriorLaserSessionCount").mockRejectedValue(error);
+    await expect(open()).rejects.toBe(error);
   });
 });
