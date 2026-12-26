@@ -213,8 +213,8 @@ function TreatmentRow({ row, props }: { row: TimelineRow; props: Props }) {
             )}
           </div>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            {appointment && <PendingLink href={`/calendar/${appointment.id}`} className={TIMELINE_TEXT_ACTION} pendingLabel="Opening the appointment…">Open appointment</PendingLink>}
-            <PendingLink href={chartHref} className={buttonClasses({ variant: "secondary", className: CONTROL_COMPACT_FINE_POINTER })} pendingLabel="Opening session…">{chartLabel}</PendingLink>
+            {appointment && <PendingLink href={`/calendar/${appointment.id}`} prefetch={false} className={TIMELINE_TEXT_ACTION} pendingLabel="Opening the appointment…">Open appointment</PendingLink>}
+            <PendingLink href={chartHref} prefetch={false} className={buttonClasses({ variant: "secondary", className: CONTROL_COMPACT_FINE_POINTER })} pendingLabel="Opening session…">{chartLabel}</PendingLink>
           </div>
         </footer>
       </article>
