@@ -54,6 +54,62 @@ async function build(tables: Tables) {
   return { money, st: buildStatement({ studioCurrency: "cad", appointments: [{ id: A, practitionerId: null, startsAt: T }], cardRows: money.cardRows, settlementRows: money.settlementRows, legacyFeeRows: money.legacyFeeRows }) };
 }
 describe("the statement itemises a visit paid in parts", () => {
+  it("uses the first matching external method even if voided, and keeps missing references distinct", async () => {
+    const payment = { id: "shared", appointment_id: A, amount_cents: 5000, currency: "cad" };
+    const refund = { appointment_id: A, amount_cents: 100, currency: "cad", status: "succeeded", legacy: false, kind: "payment_reversal" };
+    const tables = {
+      visit_external_payments: [
+        { ...payment, method: "paid_e_transfer", state: "voided" },
+        { ...payment, method: "paid_cash", state: "confirmed" },
+      ],
+      payment_refunds: [
+        { ...refund, id: "one", external_payment_id: "shared" },
+        { ...refund, id: "two", external_payment_id: "missing" },
+        { ...refund, id: "three", external_payment_id: null },
+      ],
+    };
+    const result = await readMoneyForAppointments(fake(tables), STUDIO, [A], { references: true });
+    expect(result.ok && result.settlementRows).toMatchObject([
+      { method: "paid_cash", via: "cash", reference: "shared" },
+      { method: "partial_refund", via: "e_transfer", refundOf: "treatment", reference: "one" },
+      { method: "partial_refund", via: "other", refundOf: "treatment", reference: "two" },
+      { method: "partial_refund", via: "other", reference: "three" },
+    ]);
+    expect(result.ok && result.settlementRows[3]).not.toHaveProperty("refundOf");
+    const plain = await readMoneyForAppointments(fake(tables), STUDIO, [A]);
+    expect(plain.ok && plain.settlementRows).toHaveLength(4);
+    if (plain.ok) for (const row of plain.settlementRows) {
+      expect(row).not.toHaveProperty("reference");
+      expect(row).not.toHaveProperty("via");
+    }
+  });
+  it("totals reductions per bill and gaps per card without reordering interleaved refunds", async () => {
+    const bill = { appointment_id: A, total_cents: 10000, currency: "cad" };
+    const attempt = { ...card(5000), refund_status: "succeeded", refund_amount_cents: 1000 };
+    const refund = { appointment_id: A, attempt_id: "first", currency: "cad", status: "succeeded", legacy: false, kind: "price_reduction" };
+    const result = await readMoneyForAppointments(fake({
+      visit_bills: [bill, { ...bill, appointment_id: "other" }],
+      payment_charge_attempts: [{ ...attempt, id: "first" }, { ...attempt, id: "second" }],
+      payment_refunds: [
+        { ...refund, amount_cents: 200 },
+        { ...refund, appointment_id: "other", attempt_id: null, amount_cents: 350 },
+        { ...refund, attempt_id: "second", amount_cents: 400 },
+        { ...refund, amount_cents: 100 },
+        { ...refund, amount_cents: 800, legacy: true },
+        { ...refund, amount_cents: 500, status: "failed" },
+      ],
+    }), STUDIO, [A, "other"]);
+    expect(result.ok && result.settlementRows).toMatchObject([
+      { method: "bill_total", appointmentId: A, reducedCents: 700 },
+      { method: "bill_total", appointmentId: "other", reducedCents: 350 },
+      { method: "partial_refund", appointmentId: A, amountCents: 200 },
+      { method: "partial_refund", appointmentId: "other", amountCents: 350 },
+      { method: "partial_refund", appointmentId: A, amountCents: 400 },
+      { method: "partial_refund", appointmentId: A, amountCents: 100 },
+      { method: "partial_refund", appointmentId: A, amountCents: 700 },
+      { method: "partial_refund", appointmentId: A, amountCents: 600 },
+    ]);
+  });
   it("lists each payment at its full amount, the refund as its own line, and the unconfirmed transfer as owed, never as money", async () => {
     const { st } = await build(LEDGER);
     const k = st.all.kinds;

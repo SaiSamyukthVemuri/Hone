@@ -131,7 +131,9 @@ export async function readMoneyForAppointments(
   ]);
   if (!bills.ok || !externals.ok || !refunds.ok || !reviews.ok) return { ok: false };
   const ledgerRows: AssembleSettlementRow[] = [];
+  const externalMethodById = withRefs && refunds.rows.some((r) => r.external_payment_id) ? new Map<string, string>() : null;
   for (const e of externals.rows) {
+    if (externalMethodById && !externalMethodById.has(e.id)) externalMethodById.set(e.id, e.method);
     if (e.state === "voided") continue;
     ledgerRows.push({ appointmentId: e.appointment_id, method: e.state === "confirmed" ? e.method : "still_owes", amountCents: e.amount_cents, currency: e.currency, quotedAmountCents: null, ...ref(e.id, EXTERNAL_VIA[e.method]) });
   }
@@ -163,7 +165,10 @@ export async function readMoneyForAppointments(
   const sessionCards = { rows: [...new Map([...sessionCardsBySession.rows, ...sessionCardsByAppt.rows].map((r) => [r.id, r] as const)).values()] };
 
   const liveAttempt = new Set<string>([...feeCards.rows, ...sessionCards.rows].filter((r) => r.stripe_livemode === true).map((r) => r.id));
-  const reducedOf = (appointmentId: string) => refunds.rows.filter((r) => r.appointment_id === appointmentId && !r.legacy && !(r.attempt_id && !liveAttempt.has(r.attempt_id)) && r.kind === "price_reduction" && r.status === "succeeded").reduce((n, r) => n + (r.amount_cents ?? 0), 0);
+  const refundsByAppointment = refunds.rows.length ? Map.groupBy(refunds.rows, (r) => r.appointment_id) : null;
+  const reducedOf = (appointmentId: string) => refundsByAppointment?.get(appointmentId)
+    ?.filter((r) => !r.legacy && !(r.attempt_id && !liveAttempt.has(r.attempt_id)) && r.kind === "price_reduction" && r.status === "succeeded")
+    .reduce((n, r) => n + (r.amount_cents ?? 0), 0) ?? 0;
   for (const b of bills.rows) ledgerRows.push({ appointmentId: b.appointment_id, method: "bill_total", amountCents: null, currency: b.currency, quotedAmountCents: b.total_cents, reducedCents: reducedOf(b.appointment_id) });
   const reasonOf = new Map([...feeCards.rows, ...sessionCards.rows].map((c) => [c.id, c.charge_reason] as const));
   const chargeKind = (reason: string | null | undefined): RefundOf | undefined => (reason === "session_payment" ? "treatment" : FEE_REASONS.includes(reason ?? "") ? "fee" : undefined);
@@ -173,7 +178,7 @@ export async function readMoneyForAppointments(
   for (const r of refunds.rows) {
     if (r.attempt_id && !liveAttempt.has(r.attempt_id)) continue;
     if (r.legacy || r.status === "failed" || !r.appointment_id) continue;
-    const refundVia: MoneyVia = r.attempt_id ? "card" : EXTERNAL_VIA[(r.external_payment_id ? externals.rows.find((e) => e.id === r.external_payment_id)?.method : undefined) ?? ""] ?? "other";
+    const refundVia: MoneyVia = r.attempt_id ? "card" : EXTERNAL_VIA[(r.external_payment_id ? externalMethodById?.get(r.external_payment_id) : undefined) ?? ""] ?? "other";
     ledgerRows.push({ appointmentId: r.appointment_id, method: r.status === "succeeded" ? "partial_refund" : "refund_in_flight", amountCents: r.amount_cents, currency: r.currency, quotedAmountCents: null, ...(r.status === "succeeded" ? {} : { pendingCents: r.amount_cents ?? 0 }), ...placed(r.attempt_id ? chargeKind(reasonOf.get(r.attempt_id)) : r.external_payment_id ? "treatment" : undefined), ...ref(r.stripe_refund_id ?? r.id, refundVia) });
   }
 
@@ -182,11 +187,12 @@ export async function readMoneyForAppointments(
     if (rv.appointment_id) ledgerRows.push({ appointmentId: rv.appointment_id, method: "refund_in_flight", amountCents: rv.amount_cents, currency: rv.currency, quotedAmountCents: null, pendingCents: rv.amount_cents ?? 0 });
   }
   const cardRows: StatementCardRow[] = [];
+  const refundsByAttempt = splitRefundedAttempts.size ? Map.groupBy(refunds.rows, (r) => r.attempt_id) : null;
   for (const r of [...new Map([...feeCards.rows, ...sessionCards.rows].map((x) => [x.id, x] as const)).values()]) {
     const appointmentId = r.appointment_id ?? (r.session_id ? sessionToAppt.get(r.session_id) ?? null : null);
     if (!appointmentId) continue;
     if (liveAttempt.has(r.id) && splitRefundedAttempts.has(r.id) && r.status === "succeeded" && typeof r.amount_cents === "number") {
-      const mine = refunds.rows.filter((x) => x.attempt_id === r.id && !x.legacy);
+      const mine = refundsByAttempt?.get(r.id)?.filter((x) => !x.legacy) ?? [];
       const gap = aggregateRefundGaps(
         { id: r.id, amountCents: r.amount_cents, refundStatus: r.refund_status, refundAmountCents: r.refund_amount_cents },
         mine.filter((x) => x.status === "succeeded").reduce((n, x) => n + (x.amount_cents ?? 0), 0), mine.filter((x) => x.status === "pending_stripe").reduce((n, x) => n + (x.amount_cents ?? 0), 0),
