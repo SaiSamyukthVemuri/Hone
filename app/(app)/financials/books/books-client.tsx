@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CategoryRulesApi, OverviewReads, PracticeFinanceApi } from "@/components/practice-finance/api";
 import { PracticeFinanceApp } from "@/components/practice-finance/practice-finance-app";
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
+import { withOlder, type OlderBooks } from "@/lib/practice-finance/older-books";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 
 import { answerFeeOverlapAction, bulkCategorizeAction, checkStripeFeesAction, discardReceiptAction, importBatchAction, importHistoryAction, reconcileCurrencyAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, setStripeFeesFromAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
@@ -23,7 +24,20 @@ const rules: CategoryRulesApi = {
 const shownBefore = new WeakSet<OverviewReads>();
 const SETTLE_MS = 15_000;
 
-export function BooksClient({ data, reads, studioId }: { data: PracticeFinanceData; reads: OverviewReads; studioId: string }) {
+// Constraint: older months shown before a refresh stay until new ones arrive, only for that studio.
+function useAllMonths(data: PracticeFinanceData, studioId: string): PracticeFinanceData {
+  const [arrived, setArrived] = useState<{ studioId: string; older: OlderBooks } | null>(null);
+  const { older } = data;
+  useEffect(() => {
+    let wanted = true;
+    void older?.then((value) => { if (wanted) setArrived({ studioId, older: value }); });
+    return () => { wanted = false; };
+  }, [older, studioId]);
+  return useMemo(() => (older && arrived?.studioId === studioId ? withOlder(data, arrived.older) : data), [data, older, arrived, studioId]);
+}
+
+export function BooksClient({ data: first, reads, studioId }: { data: PracticeFinanceData; reads: OverviewReads; studioId: string }) {
+  const data = useAllMonths(first, studioId);
   const [incomplete, setIncomplete] = useState<string | null>(null);
   const router = useRouter();
   const arrived = useRef(0);

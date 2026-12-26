@@ -16,6 +16,7 @@ import type { ImportBatch, InboxReceipt, PracticeFinanceData } from "./data";
 import { canRecoverTax, registrationAt, type TaxPolicy, type RegistrationPeriod, type ExpenseDraft, type ExpenseLine, type PracticeExpense } from "./expense";
 import type { ExternalIncome } from "./income";
 import type { ActivityBook, AppointmentFact, EntryMode } from "./profitability";
+import { ACTIVITY_LOADING, firstMonths, type OlderBooks } from "./older-books";
 import { hasUnpostedExpenses, planRecurring, type RecurringExpense } from "./recurring";
 import { revenueMonthFromStatement, unavailableMonth, type RevenueBook, type RevenueEntry, type RevenueMonth } from "./revenue";
 import { booksStripeFeesOn, loadStripeFees } from "./stripe-records";
@@ -321,23 +322,28 @@ export async function loadPracticeFinance(
   if (who.practitioner.role !== "owner") return { access: "refused" };
   const supabase = supabaseClient ?? (await createClient());
   const todayLocal = localDateString(new Date(), who.studio.timezone);
-  const taxPeriods = await readTaxPeriods(supabase, who.studio.id, who.studio.timezone);
+  const currency = jurisdiction.currency.toUpperCase();
+  const [taxPeriods, schedules] = await Promise.all([readTaxPeriods(supabase, who.studio.id, who.studio.timezone), readRecurring(supabase, who.studio.id)]);
   if (!taxPeriods) return { access: "granted", ok: false };
   const registered = registrationAt(taxPeriods, todayLocal);
-  await materializeRecurring(supabase, who, todayLocal, jurisdiction.currency, { country: jurisdiction.country, registered, periods: taxPeriods });
+  let recurring = schedules;
+  if (!schedules || hasUnpostedExpenses(schedules, todayLocal, currency)) {
+    await materializeRecurring(supabase, who, todayLocal, jurisdiction.currency, { country: jurisdiction.country, registered, periods: taxPeriods });
+    recurring = await readRecurring(supabase, who.studio.id);
+  }
   const thisMonth = yearMonthOf(todayLocal);
   const span = Math.max(monthsBack, 24);
   const allMonths = Array.from({ length: span }, (_, i) => shiftYearMonth(thisMonth, i - span + 1));
   const months = allMonths.slice(-monthsBack);
   const fromLocal = `${allMonths[0]}-01`;
-  const currency = jurisdiction.currency.toUpperCase();
-  const recurring = await readRecurring(supabase, who.studio.id);
+  const first = firstMonths(thisMonth);
+  const loadingMonths = allMonths.filter((m) => !first.includes(m));
   if (!recurring || hasUnpostedExpenses(recurring, todayLocal, currency)) {
     return { access: "granted", ok: false, recurringIncomplete: true };
   }
   const [expenses, revenue, team, categories, income, budgets, inbox, batches, studioRow, fees] = await Promise.all([
     readExpenses(supabase, who.studio.id, fromLocal, addDays(todayLocal, 0)),
-    readRevenueBook(who, jurisdiction.currency, allMonths, supabase),
+    readRevenueBook(who, jurisdiction.currency, first, supabase),
     supabase.from("practitioners").select("id, display_name, active").eq("studio_id", who.studio.id).limit(200),
     readCategories(supabase, who.studio.id),
     readIncome(supabase, who.studio.id, fromLocal),
@@ -349,16 +355,24 @@ export async function loadPracticeFinance(
   ]);
   if (fees === null || !expenses || !categories || !income || !budgets || !inbox || !batches || team.error || studioRow.error) return { access: "granted", ok: false };
   const names = Object.fromEntries((team.data ?? []).map((p: { id: string; display_name: string | null }) => [p.id, p.display_name ?? "Practitioner"]));
-  const activity = await readActivity(supabase, who.studio.id, who.studio.timezone, fromLocal, names);
+  // Constraint: older months start after the current period; the two reads run in turn to limit the load.
+  const readOlder = async (): Promise<OlderBooks> => {
+    const book = await readRevenueBook(who, jurisdiction.currency, loadingMonths, supabase);
+    return { revenue: book, activity: await readActivity(supabase, who.studio.id, who.studio.timezone, fromLocal, names) };
+  };
+  const older = readOlder().catch((): OlderBooks => ({
+    revenue: { months: loadingMonths.map(unavailableMonth), entries: [] },
+    activity: { status: "unavailable", reason: "Appointments couldn't be read just now." },
+  }));
   const created = studioRow.data?.created_at as string | undefined;
   return {
     access: "granted",
     ok: true,
     data: {
       studio: { name: who.studio.name, currency, country: jurisdiction.country, timezone: who.studio.timezone, taxLabel: jurisdiction.country === "CA" ? "GST/HST" : "Sales tax", taxRegistered: registered, taxPeriods, practitionerCount: Math.max(1, (team.data ?? []).filter((p: { active: boolean }) => p.active).length) },
-      todayLocal, expenses, recurring, revenue, months, receiptReadingEnabled: false,
+      todayLocal, expenses, recurring, revenue, months, loadingMonths, older, receiptReadingEnabled: false,
       outstandingHref: unpaidBalancesEnabled() ? "/financials/outstanding" : null,
-      categories, income, budgets: budgets ?? EMPTY_PLAN, activity, inbox, importBatches: batches,
+      categories, income, budgets: budgets ?? EMPTY_PLAN, activity: ACTIVITY_LOADING, inbox, importBatches: batches,
       honeRevenueFrom: created ? localDateString(new Date(created), who.studio.timezone) : null,
       stripeFees: fees?.book ?? null,
     },

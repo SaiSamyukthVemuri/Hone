@@ -157,12 +157,12 @@ export function PracticeFinanceApp({ data, api, reads, initialTab = "overview", 
       {!reportsPaused && tab === "overview" ? (
         <OverviewHome data={data} api={api} reads={reads} period={period} overview={overview}>
           <OverviewPanel overview={overview} currency={currency} taxLabel={taxLabel} multi={data.studio.practitionerCount > 1}
-            profitability={profitability} budgets={budgetStatus} onDrill={onDrill} onGoProfitability={() => setTab("profitability")} onGoBudgets={() => setTab("budgets")} onGoFees={() => setTab("pnl")} period={period} />
+            loading={data.loadingMonths} profitability={profitability} budgets={budgetStatus} onDrill={onDrill} onGoProfitability={() => setTab("profitability")} onGoBudgets={() => setTab("budgets")} onGoFees={() => setTab("pnl")} period={period} />
         </OverviewHome>
       ) : null}
       {!reportsPaused && tab === "profitability" ? (
         profitability ? <ProfitabilityPanel p={profitability} currency={currency} assumptions={assumptions} onAssumptions={setAssumptions} onDrill={onDrill} period={period} />
-          : !pnl.ok ? <PeriodRefused reason={pnl.reason} months={pnl.months} /> : null
+          : !pnl.ok ? <PeriodRefused reason={pnl.reason} months={pnl.months} loading={data.loadingMonths} /> : null
       ) : null}
       {tab === "expenses" ? (
         <div className="flex flex-col gap-4">
@@ -188,7 +188,7 @@ export function PracticeFinanceApp({ data, api, reads, initialTab = "overview", 
       ) : null}
       {!reportsPaused && tab === "pnl" ? (
         <>
-          <ProfitLossPanel result={pnl} lastYear={lastYear} taxLabel={taxLabel} onDrill={onDrill} />
+          <ProfitLossPanel result={pnl} loading={data.loadingMonths} lastYear={lastYear} taxLabel={taxLabel} onDrill={onDrill} />
           {stripeFees ? <StripeFeesCard api={api} book={stripeFees} fees={pnl.ok ? pnl.total.paymentFees : null} currency={currency} categories={categories} expenses={expenses} todayLocal={data.todayLocal} onFees={setStripeFees} onExpenses={upsertExpenses} /> : null}
         </>
       ) : null}

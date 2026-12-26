@@ -2,6 +2,7 @@ import type { BudgetPlan } from "./budgets";
 import type { CategorySet } from "./categories";
 import type { PracticeExpense } from "./expense";
 import type { ExternalIncome } from "./income";
+import type { OlderBooks } from "./older-books";
 import type { ActivityBook } from "./profitability";
 import type { RecurringExpense } from "./recurring";
 import type { RevenueBook } from "./revenue";
@@ -27,6 +28,9 @@ export type PracticeFinanceData = {
   readonly recurring: readonly RecurringExpense[];
   readonly revenue: RevenueBook;
   readonly months: readonly string[];
+  // Constraint: these months are not in revenue yet; older brings them, and it never rejects.
+  readonly loadingMonths?: readonly string[];
+  readonly older?: Promise<OlderBooks>;
   readonly receiptReadingEnabled: boolean;
   readonly outstandingHref: string | null;
   readonly categories: CategorySet;

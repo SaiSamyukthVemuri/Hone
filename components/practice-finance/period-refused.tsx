@@ -2,9 +2,10 @@
 
 import { monthLabel } from "@/lib/practice-finance/format";
 
-import { Notice } from "./bits";
+import { MonthsLoading, Notice } from "./bits";
 
-export function PeriodRefused({ reason, months }: { reason: "revenue_unavailable" | "partial_month_unsupported"; months: readonly string[] }) {
+export function PeriodRefused({ reason, months, loading = [] }: { reason: "revenue_unavailable" | "partial_month_unsupported"; months: readonly string[]; loading?: readonly string[] }) {
+  if (reason === "revenue_unavailable" && months.some((m) => loading.includes(m))) return <MonthsLoading />;
   const list = months.map(monthLabel).join(", ");
   return (
     <Notice tone="warning">

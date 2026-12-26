@@ -36,9 +36,10 @@ const VIEWS = [
 const INCOME_TONES: readonly DataTone[] = ["positive", "result", "comparison"];
 
 export function OverviewPanel({
-  overview, currency, taxLabel, multi, profitability, budgets, onDrill, onGoProfitability, onGoBudgets, onGoFees, period,
+  overview, loading = [], currency, taxLabel, multi, profitability, budgets, onDrill, onGoProfitability, onGoBudgets, onGoFees, period,
 }: {
   overview: Overview;
+  loading?: readonly string[];
   currency: string;
   taxLabel: string;
   multi: boolean;
@@ -52,7 +53,7 @@ export function OverviewPanel({
 }) {
   const [view, setView] = useState<"inout" | "net" | "yoy">("inout");
   const [allCats, setAllCats] = useState(false);
-  if (!overview.ok) return <PeriodRefused reason={overview.reason} months={overview.months} />;
+  if (!overview.ok) return <PeriodRefused reason={overview.reason} months={overview.months} loading={loading} />;
   const o: Ok = overview;
   const c = o.current;
   const m = (x: number) => money(x, currency);
@@ -76,6 +77,9 @@ export function OverviewPanel({
     yoy: [{ name: "This year", tone: "positive" }, { name: "Last year", tone: "comparison" }],
   };
   const p = profitability;
+  const absent = loading.length > 0 ? "Loading" : "Not available";
+  const waiting = o.compared.previous === null && loading.length > 0;
+  const change = (bp: number | null, goodWhenUp = true) => (bp === null && waiting ? undefined : { bp, goodWhenUp });
   const fees = c.paymentFees;
   const feeLines = fees ? [
     { key: STRIPE_FEE_KEY, label: STRIPE_FEE_LABEL, cents: fees.stripeCents, missing: stripeMissing(fees) },
@@ -92,11 +96,11 @@ export function OverviewPanel({
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <MetricTile label="Money in" tone="positive" value={m(c.netRevenueCents)} change={{ bp: o.revenueChangeBp }} history={{ values: o.trend.map((t) => t.revenueCents), label: "Money in over the last 12 months" }} onClick={() => onDrill({ kind: "income", ...period }, "Money in", c.netRevenueCents)} />
-        <MetricTile label="Spending" tone="attention" value={m(spend)} change={{ bp: o.expensesChangeBp, goodWhenUp: false }} history={{ values: o.trend.map((t) => (t.revenueCents === null ? null : t.expensesCents)), label: "Spending over the last 12 months" }} onClick={() => onDrill({ kind: "spending", ...period }, "Spending", spend)} />
-        <MetricTile label={bottomLabel} tone={c.bottomLineCents < 0 ? "negative" : "result"} value={m(c.bottomLineCents)} change={{ bp: o.bottomLineChangeBp }} history={{ values: o.trend.map((t) => t.bottomLineCents), label: `${bottomLabel} over the last 12 months` }} />
+        <MetricTile label="Money in" tone="positive" value={m(c.netRevenueCents)} change={change(o.revenueChangeBp)} history={{ values: o.trend.map((t) => t.revenueCents), label: "Money in over the last 12 months" }} onClick={() => onDrill({ kind: "income", ...period }, "Money in", c.netRevenueCents)} />
+        <MetricTile label="Spending" tone="attention" value={m(spend)} change={change(o.expensesChangeBp, false)} history={{ values: o.trend.map((t) => (t.revenueCents === null ? null : t.expensesCents)), label: "Spending over the last 12 months" }} onClick={() => onDrill({ kind: "spending", ...period }, "Spending", spend)} />
+        <MetricTile label={bottomLabel} tone={c.bottomLineCents < 0 ? "negative" : "result"} value={m(c.bottomLineCents)} change={change(o.bottomLineChangeBp)} history={{ values: o.trend.map((t) => t.bottomLineCents), label: `${bottomLabel} over the last 12 months` }} />
       </div>
-      <p className="text-xs text-fg-muted">{before ? `Changes compare ${before[0]} with ${before[1]}.` : "There is no earlier period to compare with."} {o.feesMissing ? "Spending and the result have no percentage, because the two periods don't both have card payment fees for every month. " : ""}Mini charts show the last 12 months. Equipment purchases and refundable deposits are kept out of spending.</p>
+      <p role={loading.length > 0 ? "status" : undefined} className="text-xs text-fg-muted">{before ? `Changes compare ${before[0]} with ${before[1]}.` : waiting ? "" : "There is no earlier period to compare with."} {o.feesMissing ? "Spending and the result have no percentage, because the two periods don't both have card payment fees for every month. " : ""}{loading.length > 0 ? "The earlier months are still loading." : "Mini charts show the last 12 months."} Equipment purchases and refundable deposits are kept out of spending.</p>
       {inclusive ? <Notice tone="warning">Hone hasn&apos;t recorded {taxLabel} on every payment in this period, so money in and the cash surplus include any {taxLabel} collected. Nothing is estimated.</Notice> : null}
       {o.unresolvedPayments > 0 ? <Notice tone="warning">{o.unresolvedPayments} payment{o.unresolvedPayments === 1 ? " is" : "s are"} still settling and not counted yet.</Notice> : null}
       {fees && (missing.length > 0 || fees.uncheckedCount > 0 || fees.undecided.length > 0) ? (
@@ -110,9 +114,9 @@ export function OverviewPanel({
 
       {p ? (
         <div className="grid grid-cols-2 items-center gap-3 rounded-xl border border-line bg-surface-sunken p-4 sm:grid-cols-4">
-          <div><span className="block text-xs text-fg-muted">{HOURLY_LABEL}</span><b className="text-lg tabular-nums">{p.revenuePerTreatmentHour.value === null ? "Not available" : m(p.revenuePerTreatmentHour.value)}</b></div>
-          <div><span className="block text-xs text-fg-muted">{inclusive ? "Cash surplus" : "Profit"} per billable hour</span><b className="text-lg tabular-nums">{p.profitPerBillableHour.value === null ? "Not available" : m(p.profitPerBillableHour.value)}</b></div>
-          <div><span className="block text-xs text-fg-muted">Consumables bought per visit</span><b className="text-lg tabular-nums">{p.consumablesPerAppointment.value === null ? "Not available" : m(p.consumablesPerAppointment.value)}</b></div>
+          <div><span className="block text-xs text-fg-muted">{HOURLY_LABEL}</span><b className="text-lg tabular-nums">{p.revenuePerTreatmentHour.value === null ? absent : m(p.revenuePerTreatmentHour.value)}</b></div>
+          <div><span className="block text-xs text-fg-muted">{inclusive ? "Cash surplus" : "Profit"} per billable hour</span><b className="text-lg tabular-nums">{p.profitPerBillableHour.value === null ? absent : m(p.profitPerBillableHour.value)}</b></div>
+          <div><span className="block text-xs text-fg-muted">Consumables bought per visit</span><b className="text-lg tabular-nums">{p.consumablesPerAppointment.value === null ? absent : m(p.consumablesPerAppointment.value)}</b></div>
           <button type="button" onClick={onGoProfitability} className={cx("justify-self-start rounded-md px-3 text-sm font-medium underline underline-offset-4 sm:justify-self-end", CONTROL_MIN_TOUCH, FOCUS_RING)}>See profitability</button>
           <p className="col-span-full text-xs text-fg-muted">Completed visits with no payment yet are left out of these figures. A visit that was paid and then refunded still counts.</p>
         </div>
@@ -125,7 +129,7 @@ export function OverviewPanel({
             if (!point || point.revenueCents === null) return;
             onDrill({ kind: "income", start: `${month}-01`, end: monthEnd(month), taxSeparated: point.taxSeparated }, `Money in, ${monthLabel(month)}`, point.revenueCents);
           }} />
-          {view === "yoy" ? <p className="flex items-center gap-2 text-xs text-fg-muted">{yearBefore ? `Money in for ${yearBefore[0]}, against ${yearBefore[1]}:` : "Money in against the same dates last year:"} {o.revenueYoyBp === null ? "no figure to compare" : <Trend bp={o.revenueYoyBp} />}</p> : null}
+          {view === "yoy" ? <p className="flex items-center gap-2 text-xs text-fg-muted">{yearBefore ? `Money in for ${yearBefore[0]}, against ${yearBefore[1]}:` : "Money in against the same dates last year:"} {o.revenueYoyBp === null ? (loading.length > 0 ? "still loading" : "no figure to compare") : <Trend bp={o.revenueYoyBp} />}</p> : null}
         </Panel>
         <Panel title="Spending by category" aside={m(spend)}>
           {hasRefund && <p className="text-xs text-fg-muted">The ring shows positive categories only. The total includes net refunds.</p>}

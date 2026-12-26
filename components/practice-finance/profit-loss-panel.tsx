@@ -13,9 +13,9 @@ import { PeriodRefused } from "./period-refused";
 
 type Row = { label: string; pick: (c: PnlColumn) => string; strong?: boolean; indent?: boolean; drill?: (c: PnlColumn) => { q: DrillQuery; total: number } | null };
 
-export function ProfitLossPanel({ result, lastYear, taxLabel, onDrill }: { result: ProfitAndLossResult; lastYear: ProfitAndLossResult | null; taxLabel: string; onDrill?: (q: DrillQuery, title: string, total: number) => void }) {
+export function ProfitLossPanel({ result, loading, lastYear, taxLabel, onDrill }: { result: ProfitAndLossResult; loading?: readonly string[]; lastYear: ProfitAndLossResult | null; taxLabel: string; onDrill?: (q: DrillQuery, title: string, total: number) => void }) {
   const [monthly, setMonthly] = useState(true);
-  if (!result.ok) return <PeriodRefused reason={result.reason} months={result.months} />;
+  if (!result.ok) return <PeriodRefused reason={result.reason} months={result.months} loading={loading} />;
   const pnl = result;
   const taxInclusive = pnl.total.bottomLineKind === "cash_surplus_tax_inclusive";
   const cur = pnl.currency;
