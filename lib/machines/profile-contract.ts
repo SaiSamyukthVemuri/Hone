@@ -205,10 +205,12 @@ export function findField(
   return match?.field;
 }
 
-function highestByProfileId(
-  profiles: readonly MachineProfile[],
-): Map<string, MachineProfile> {
-  const current = new Map<string, MachineProfile>();
+type VersionedProfile = Pick<MachineProfile, "profileId" | "version">;
+
+function highestByProfileId<T extends VersionedProfile>(
+  profiles: readonly T[],
+): Map<string, T> {
+  const current = new Map<string, T>();
   for (const p of profiles) {
     const held = current.get(p.profileId);
     if (!held || p.version > held.version) current.set(p.profileId, p);
@@ -216,10 +218,10 @@ function highestByProfileId(
   return current;
 }
 
-export function currentProfile(
-  profiles: readonly MachineProfile[],
+export function currentProfile<T extends VersionedProfile>(
+  profiles: readonly T[],
   profileId: string,
-): MachineProfile | undefined {
+): T | undefined {
   return highestByProfileId(profiles).get(profileId);
 }
 

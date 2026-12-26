@@ -1,4 +1,5 @@
-import { profileById } from "@/lib/machines/catalogue";
+import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
+import { currentProfile } from "@/lib/machines/profile-contract";
 import { copyPatchForMachine, legacySettingsEntered, type ReusedMachineSetup } from "@/lib/machines/pending-setup";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { blockAreaTitle, type TitledBlock } from "@/lib/sessions/area-title";
@@ -111,11 +112,11 @@ function settingsOf(block: ReuseBlock, entry: ReuseEntry | null, kind: ReuseSour
 }
 
 // Constraint: history can span machines. Preview and entry must use the same profile version and groups.
-function readingsForReuse(block: ReuseBlock, read: NativeReadings[string], extraProfiles?: readonly ReuseProfile[]) {
+function readingsForReuse(block: ReuseBlock, read: NativeReadings[string], catalogue: readonly ReuseProfile[]) {
   const profileId = block.machine_profile_id;
   if (!profileId) return null;
   if (!read.readings.length) return { readings: [] };
-  const profile = extraProfiles?.find((p) => p.profileId === profileId) ?? profileById(profileId);
+  const profile = currentProfile(catalogue, profileId);
   const modeKey = block.machine_mode_key;
   if (!profile?.modes.some((mode) => mode.key === modeKey)) return null;
   const matching = read.readings.filter((r) =>
@@ -133,13 +134,14 @@ export function reuseSources(
   unitNames: Readonly<Record<string, string>>,
   extraProfiles?: readonly ReuseProfile[],
 ): ReuseSource[] {
+  const catalogue = extraProfiles ? [...MACHINE_CATALOGUE, ...extraProfiles] : MACHINE_CATALOGUE;
   return recorded.flatMap(({ block, entries }) => {
     const deviceId = block.studio_machine_id ?? null;
     const profileId = block.machine_profile_id ?? null;
     const kind = deviceId ? "native" as const : profileId ? "legacy" as const : "none" as const;
     const raw = deviceId ? nativeReadings[block.id] : undefined;
     const loaded = raw && !raw.unavailable;
-    const read = loaded ? readingsForReuse(block, raw, extraProfiles) : null;
+    const read = loaded ? readingsForReuse(block, raw, catalogue) : null;
     const unitName = deviceId ? (unitNames[deviceId] ?? null) : null;
     const machine: ReusedMachineSetup = {
       identity: deviceId || profileId ? { deviceId, profileId, modeKey: block.machine_mode_key ?? null } : null,
