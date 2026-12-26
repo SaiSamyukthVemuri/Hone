@@ -40,7 +40,7 @@ describe("the public policy names what Hone does", () => {
   it.each([["the new version", PRIVACY], ["the corrected version", words(CorrectedPrivacy)]])("%s says which payment details and money records Hone keeps, and does not count what ends by itself", (_name, policy) => {
     expect(policy).toContain("for each saved client card its brand, last four digits and expiry date");
     expect(policy).toContain("Money records that you enter in Hone: your prices, payments that you record yourself, for example cash or e-transfer, your expenses and the receipts that you upload");
-    expect(policy).toContain("A few short-lived items are erased automatically");
+    expect(policy).toContain("A few short-lived items are erased automatically. Among them are");
     expect(policy).not.toMatch(/not stored by Hone|Two short-lived/);
   });
 

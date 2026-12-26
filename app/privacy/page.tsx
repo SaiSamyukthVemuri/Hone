@@ -737,7 +737,7 @@ export default function PrivacyPolicyPage() {
         We do not state a period for backups here yet.
       </P>
       <P>
-        A few short-lived items are erased automatically: the purchase details of
+        A few short-lived items are erased automatically. Among them are the purchase details of
         a sign-up that was never finished, 30 days after its last activity, or 90 days if a
         checkout page was opened and not closed (your sign-in with its email address stays until you ask us to delete it); a draft of a client note that was
         never saved to the record, 14 days after its last change; and the answer someone gives when they decline
