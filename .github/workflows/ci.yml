@@ -3056,10 +3056,8 @@ jobs:
   # be restored by the Chromium jobs as a hit with no Chromium in it. The .debs
   # use their own key for the same reason.
   #
-  #   target ~15 min (setup, then TWO webServer builds: the ordinary config for
-  #   the HON-62 and CLN-006 specs, the payment config for quick checkout); hard
-  #   timeout 30 min = target + the 6 min bounded system-package step + margin
-  #   (CLAUDE.md section 4).
+  #   target ~15 min, hard timeout 30 min including the 6 min bounded
+  #   system-package step and margin (CLAUDE.md section 4).
   webkit-hon-62:
     name: webkit time inputs (HON-62, not required)
     needs: [changes, records-preflight, validate]
@@ -3247,21 +3245,22 @@ jobs:
           key: pw-webkit-debs-${{ steps.img.outputs.id }}-${{ steps.pw.outputs.version }}
 
       - name: WebKit E2E (HON-62 time inputs, CLN-006 dialogs)
+        id: webkit_ordinary
         run: npx playwright test e2e/availability-hours-editor.spec.ts e2e/webkit-time-input-key-probe.spec.ts e2e/finish-appointment-mobile.spec.ts e2e/fett-photos-touch-floor.spec.ts --project=webkit-hon-62 --project=webkit-cln-006
         env:
           HONE_E2E_WEBKIT: "1"
           HONE_E2E_FAKE_RESEND: "1"
 
-      # Quick checkout lives in the payment lane's testDir and needs its fake-
-      # Stripe server (set by that config alone, never by this workflow). Its own
-      # --output keeps this run's traces from being cleaned by, or cleaning, the
-      # step above. Runs whatever the step above did (the mirror rule).
+      # The payment config starts a fresh server with runtime-only fake Stripe
+      # markers. Reuse only the build, and rebuild if the first step failed or skipped.
       - name: WebKit E2E (CLN-006 quick checkout)
+        id: webkit_payment
         if: ${{ !cancelled() }}
         run: npx playwright test --config playwright.payment.config.ts e2e-payment/quick-checkout-payment.spec.ts --project=webkit-cln-006-payment --output=test-results-payment
         env:
           HONE_E2E_WEBKIT: "1"
           HONE_E2E_FAKE_RESEND: "1"
+          HONE_E2E_REUSE_BUILD: ${{ steps.webkit_ordinary.outcome == 'success' && '1' || '0' }}
 
       - name: Upload Playwright traces on failure
         if: failure()
