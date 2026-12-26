@@ -59,6 +59,14 @@ type SheetState =
   | { kind: "receipt" }
   | { kind: "drill"; incomplete: boolean; title: string; rows: DrillRow[]; total: number };
 
+function lazyReport<T>(compute: () => T) {
+  let result: T | undefined;
+  return () => {
+    if (result === undefined) result = compute();
+    return result;
+  };
+}
+
 export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { data: PracticeFinanceData; api: PracticeFinanceApi; initialTab?: PracticeFinanceTab }) {
   const [tab, setTab] = useState<PracticeFinanceTab>(initialTab);
   const [section, setSection] = useState<Section>("list");
@@ -81,24 +89,37 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
   const reportsPaused = currencyCheck.status !== "ok";
   const base = useMemo(() => ({ currency, revenue: data.revenue, expenses, categories, income }), [currency, data.revenue, expenses, categories, income]);
 
-  const overview = useMemo(() => buildOverview({ ...base, period, asOf: { preset, todayLocal: data.todayLocal }, trendMonths: data.months }), [base, period, preset, data.todayLocal, data.months]);
-  const pnl = useMemo(() => buildProfitAndLoss({ ...base, period }), [base, period]);
-  const profitability = useMemo(() => {
-    const rev = revenueForPeriod(data.revenue, period);
+  const { todayLocal, months, activity } = data;
+  const getOverview = useMemo(() => lazyReport(() => buildOverview({
+    ...base, period, asOf: { preset, todayLocal }, trendMonths: months,
+  })), [base, period, preset, todayLocal, months]);
+  const getPnl = useMemo(() => lazyReport(() => buildProfitAndLoss({ ...base, period })), [base, period]);
+  const getProfitability = useMemo(() => lazyReport(() => {
+    const pnl = getPnl();
+    const rev = revenueForPeriod(base.revenue, period);
     if (!pnl.ok || !rev.ok) return null;
     return buildProfitability({
-      period, column: pnl.total, revenue: rev.totals, entries: rev.entries, entriesComplete: rev.entriesComplete, expenses, currency, categories, activity: data.activity, assumptions,
+      period, column: pnl.total, revenue: rev.totals, entries: rev.entries, entriesComplete: rev.entriesComplete, expenses, currency, categories, activity, assumptions,
       sinceFirstEquipment: (start) => { const r = buildProfitAndLoss({ ...base, period: { start, end: period.end } }); return r.ok ? r.total : null; },
     });
-  }, [data.revenue, data.activity, period, pnl, expenses, currency, categories, assumptions, base]);
-  const budgetStatus = useMemo(() => (pnl.ok ? budgetView(budgets, pnl.total, period, categories, currency) : ({ ok: false, reason: "partial_month" } as const)), [pnl, budgets, period, categories, currency]);
+  }), [base, period, getPnl, expenses, currency, categories, activity, assumptions]);
+  const getBudgetStatus = useMemo(() => lazyReport(() => {
+    const pnl = getPnl();
+    return pnl.ok ? budgetView(budgets, pnl.total, period, categories, currency) : ({ ok: false, reason: "partial_month" } as const);
+  }), [getPnl, budgets, period, categories, currency]);
+
+  const reportsVisible = !reportsPaused && (tab === "overview" || tab === "profitability" || tab === "pnl");
+  const overview = reportsVisible ? getOverview() : null;
+  const pnl = reportsVisible ? getPnl() : null;
+  const profitability = reportsVisible ? getProfitability() : null;
 
   const onDrill = useCallback((q: DrillQuery, title: string, total: number) => {
+    const pnl = getPnl();
     const rev = revenueForPeriod(data.revenue, { start: q.start, end: q.end });
     const incomplete = q.kind === "income" && q.source !== "external" && (!rev.ok || !rev.entriesComplete);
     const rows = incomplete ? [] : drill(q, { expenses, entries: rev.ok ? rev.entries : [], income, categories, activity: data.activity, currency, taxSeparated: pnl.ok && pnl.total.taxCollectedCents !== null });
     setSheet({ kind: "drill", incomplete, title, rows, total });
-  }, [data.revenue, data.activity, expenses, income, categories, currency, pnl]);
+  }, [data.revenue, data.activity, expenses, income, categories, currency, getPnl]);
 
   const upsertExpenses = (saved: PracticeExpense[]) => setExpenses((prev) => {
     const next = prev.slice();
@@ -145,11 +166,11 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
           onGoBudgets={() => setTab("budgets")} />
       ) : null}
 
-      {!reportsPaused && tab === "overview" ? (
+      {overview && tab === "overview" ? (
         <OverviewPanel overview={overview} currency={currency} taxLabel={taxLabel} multi={data.studio.practitionerCount > 1} outstandingHref={data.outstandingHref}
-          profitability={profitability} budgets={budgetStatus} onDrill={onDrill} onGoProfitability={() => setTab("profitability")} onGoBudgets={() => setTab("budgets")} period={period} />
+          profitability={profitability} budgets={getBudgetStatus()} onDrill={onDrill} onGoProfitability={() => setTab("profitability")} onGoBudgets={() => setTab("budgets")} period={period} />
       ) : null}
-      {!reportsPaused && tab === "profitability" ? (
+      {pnl && tab === "profitability" ? (
         profitability ? <ProfitabilityPanel p={profitability} currency={currency} assumptions={assumptions} onAssumptions={setAssumptions} onDrill={onDrill} period={period} />
           : !pnl.ok ? <PeriodRefused reason={pnl.reason} months={pnl.months} /> : null
       ) : null}
@@ -175,7 +196,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
           ) : null}
         </div>
       ) : null}
-      {!reportsPaused && tab === "pnl" ? <ProfitLossPanel result={pnl} elapsed={overview.ok ? overview.elapsed : null} lastYear={overview.ok ? overview.lastYear : null} knownWholeOnly={overview.ok ? overview.knownWholeOnly : []} taxLabel={taxLabel} onDrill={onDrill} /> : null}
+      {pnl && overview && tab === "pnl" ? <ProfitLossPanel result={pnl} elapsed={overview.ok ? overview.elapsed : null} lastYear={overview.ok ? overview.lastYear : null} knownWholeOnly={overview.ok ? overview.knownWholeOnly : []} taxLabel={taxLabel} onDrill={onDrill} /> : null}
       {tab === "budgets" ? <BudgetsPanel api={api} plan={budgets} categories={categories} currency={currency} onSaved={(p) => setBudgets({ ...p, currency })} /> : null}
       {!reportsPaused && tab === "export" ? <ExportPanel api={api} start={period.start} end={period.end} /> : null}
 
