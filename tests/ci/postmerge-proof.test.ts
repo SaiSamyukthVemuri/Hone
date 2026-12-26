@@ -47,7 +47,8 @@ const EXTENDED = Array.from({ length: EXTENDED_SHARDS }, (_, i) => `browser shar
 const TARGETED = Array.from({ length: TARGETED_MAX }, (_, i) => `browser shard ${i + 1} (targeted)`);
 const LANES = [
   "db integration (local supabase)",
-  "payment browser e2e (fake stripe)",
+  "payment browser shard 1 (fake stripe)",
+  "payment browser shard 2 (fake stripe)",
   "mobile completion e2e (chromium iphone-profile)",
   "google browser e2e (fake google)",
   "storage photos (not required)",
@@ -59,6 +60,7 @@ const NEVER = [
   "records pre-flight (ledger + receipt)",
   "canonical production record (docs-only)",
   "browser e2e (local stack)",
+  "payment browser e2e (fake stripe)",
 ];
 
 type Hit = { status?: number; body?: unknown; headers?: Record<string, string> } | "THROW";
@@ -274,6 +276,13 @@ describe("HON-73 post-merge proof: behaviour", () => {
     for (const n of NEVER) expect(names).not.toContain(n);
   });
 
+  it("a green payment check cannot prove a missing shard", () => {
+    const fx = world();
+    const listed = [job("changed-path detection"), job("payment browser e2e (fake stripe)"), job("payment browser shard 1 (fake stripe)")];
+    fx[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = { body: { total_count: listed.length, jobs: listed } };
+    expect(proven(runProof(fx))).toEqual(["payment browser shard 1 (fake stripe)"]);
+  });
+
   it("sends the token as a bearer header and only ever GETs", () => {
     const r = runProof(world());
     expect(r.calls.length).toBeGreaterThan(5);
@@ -430,7 +439,7 @@ describe("HON-73 post-merge proof: behaviour", () => {
     one[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = { body: { total_count: first.length + 1, jobs: [...laterDb, ...first] } };
     const r = runProof(one);
     expect(proven(r)).not.toContain("db integration (local supabase)");
-    expect(proven(r)).toContain("payment browser e2e (fake stripe)");
+    expect(proven(r)).toContain("payment browser shard 2 (fake stripe)");
   });
 
   it("RUN_ALL: attempts that disagree on what was tested bind nothing", () => {

@@ -695,7 +695,7 @@ jobs:
   #     shard is proven only by all extended shards: selections can differ.
   # Never candidates: changed-path detection, validate (it carries the push-only
   # enforced record freshness), records pre-flight, canonical record, the browser
-  # aggregator, and every lane on a push whose tree differs from the PR head.
+  # and payment aggregators, and every lane on a push whose tree differs from the PR head.
   #
   # CREDENTIAL. The workflow's own GITHUB_TOKEN, scoped at JOB level to three READ
   # permissions; the GitHub App permission table places every endpoint used here
@@ -740,8 +740,8 @@ jobs:
           const BEFORE = E.PROOF_BEFORE || "";
           const REF = E.PROOF_REF || "";
           const WORKFLOW = ".github/workflows/ci.yml";
-          const NEVER = ["changed-path detection", "typecheck / lint / build / test / safety gates", "records pre-flight (ledger + receipt)", "canonical production record (docs-only)", "browser e2e (local stack)"];
-          const LANES = ["db integration (local supabase)", "payment browser e2e (fake stripe)", "mobile completion e2e (chromium iphone-profile)", "google browser e2e (fake google)", "storage photos (not required)", "webkit time inputs (HON-62, not required)"];
+          const NEVER = ["changed-path detection", "typecheck / lint / build / test / safety gates", "records pre-flight (ledger + receipt)", "canonical production record (docs-only)", "browser e2e (local stack)", "payment browser e2e (fake stripe)"];
+          const LANES = ["db integration (local supabase)", "payment browser shard 1 (fake stripe)", "payment browser shard 2 (fake stripe)", "mobile completion e2e (chromium iphone-profile)", "google browser e2e (fake google)", "storage photos (not required)", "webkit time inputs (HON-62, not required)"];
           // Shard bounds come from the changed-path job (browserShardTotal), never
           // a hand-written list: a missing or implausible bound proves nothing.
           const bound = (v) => (/^[1-9][0-9]?$/.test(v || "") && Number(v) <= 16 ? Number(v) : 0);
@@ -1941,18 +1941,19 @@ jobs:
               exit 1 ;;
           esac
 
-  # PR #419. Dedicated payment browser E2E lane. Same LOCAL-only posture as
-  # browser-e2e (local Next production build + local Supabase, no secrets, no
-  # external service), but this is the ONLY lane that enables the guarded fake
-  # Stripe processor: it sets the two server-only markers (HONE_E2E_FAKE_STRIPE=1
-  # + a per-job HONE_E2E_RUN_ID) so the fake activation guard passes here and
-  # NOWHERE else. No Vercel markers, sk_test_dummy only, so no real charge,
-  # refund, email, or SMS can leave this lane. Separate job (own runner) → no
-  # port collision with browser-e2e, and a flake here never blocks the fast lane.
+  # Each shard owns its local Supabase stack, Next server and fake Stripe ledger.
+  # Keep one worker per ledger. No Vercel markers, sk_test_dummy only.
   payment-browser-e2e:
-    name: payment browser e2e (fake stripe)
+    name: payment browser shard ${{ matrix.shard }} (fake stripe)
     needs: [changes, records-preflight, validate]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success') && github.event.pull_request.draft != true && ( needs.changes.outputs.payment == 'true' || needs.changes.outputs.full_matrix_required == 'true' ) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    outputs:
+      shard_1: ${{ steps.payment.outputs.shard_1 }}
+      shard_2: ${{ steps.payment.outputs.shard_2 }}
     runs-on: ubuntu-24.04
     # D7b: read-only package scope for the authenticated ghcr.io image pull only.
     permissions:
@@ -1990,9 +1991,9 @@ jobs:
       - name: Generate the per-job fake-Stripe run id
         # ONE validated run id, shared by the Next server + Playwright runner +
         # both ledger sides. Matches the fake-Stripe guard regex
-        # (/^[a-z0-9][a-z0-9-]{7,63}$/). Fake Stripe is enabled ONLY in this job.
+        # (/^[a-z0-9][a-z0-9-]{7,63}$/).
         run: |
-          echo "HONE_E2E_RUN_ID=run-$(openssl rand -hex 6)" >> "$GITHUB_ENV"
+          echo "HONE_E2E_RUN_ID=run-${{ matrix.shard }}-$(openssl rand -hex 6)" >> "$GITHUB_ENV"
           echo "HONE_E2E_FAKE_STRIPE=1" >> "$GITHUB_ENV"
 
       - name: Set up Supabase CLI
@@ -2194,7 +2195,10 @@ jobs:
           key: pw-debs-${{ steps.img.outputs.id }}-${{ steps.pw.outputs.version }}
 
       - name: Payment browser E2E (quick checkout, guarded fake Stripe)
-        run: npm run test:e2e:payment
+        id: payment
+        run: |
+          npm run test:e2e:payment -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=1
+          echo "shard_${{ matrix.shard }}=passed" >> "$GITHUB_OUTPUT"
 
       - name: Clean run-scoped fake ledger temp files
         if: always()
@@ -2204,7 +2208,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: payment-playwright-traces
+          name: payment-playwright-traces-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
 
@@ -2213,10 +2217,28 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: junit-playwright-payment
+          name: junit-playwright-payment-${{ matrix.shard }}
           path: junit-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  payment-browser-result:
+    name: payment browser e2e (fake stripe)
+    needs: [changes, records-preflight, validate, payment-browser-e2e]
+    if: ${{ always() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success') && github.event.pull_request.draft != true && ( needs.changes.outputs.payment == 'true' || needs.changes.outputs.full_matrix_required == 'true' ) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require both payment shards
+        env:
+          MATRIX_RESULT: ${{ needs.payment-browser-e2e.result }}
+          SHARD_1: ${{ needs.payment-browser-e2e.outputs.shard_1 }}
+          SHARD_2: ${{ needs.payment-browser-e2e.outputs.shard_2 }}
+        run: |
+          if [[ "$MATRIX_RESULT" != success || "$SHARD_1" != passed || "$SHARD_2" != passed ]]; then
+            echo "::error::Payment matrix ${MATRIX_RESULT:-missing}, shard 1 ${SHARD_1:-missing}, shard 2 ${SHARD_2:-missing}"
+            exit 1
+          fi
 
   # Mobile-completion E2E (Chloe workflow fix). Runs the mobile-completion
   # journey (in-DOM ConfirmDialog that replaced native window.confirm, optional
