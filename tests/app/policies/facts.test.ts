@@ -37,10 +37,11 @@ describe("the public policy names what Hone does", () => {
     expect(NO_TIMES_WORK_NOTICE).toContain(line);
   });
 
-  it("the corrected version says which payment details Hone keeps, and that more than two kinds of item end by themselves", () => {
-    expect(words(CorrectedPrivacy)).toContain("for each saved client card its brand, last four digits and expiry date");
-    expect(words(CorrectedPrivacy)).toContain("A few short-lived items are erased automatically. Among them are");
-    expect(words(CorrectedPrivacy)).not.toMatch(/not stored by Hone|Two short-lived/);
+  it.each([["the new version", PRIVACY], ["the corrected version", words(CorrectedPrivacy)]])("%s says which payment details and money records Hone keeps, and does not count what ends by itself", (_name, policy) => {
+    expect(policy).toContain("for each saved client card its brand, last four digits and expiry date");
+    expect(policy).toContain("Money records that you enter in Hone: your prices, payments that you record yourself, for example cash or e-transfer, your expenses and the receipts that you upload");
+    expect(policy).toContain("A few short-lived items are erased automatically");
+    expect(policy).not.toMatch(/not stored by Hone|Two short-lived/);
   });
 
   it("no longer says what is not so", () => {

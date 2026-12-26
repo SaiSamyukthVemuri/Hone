@@ -101,6 +101,18 @@ export default function PrivacyPolicyPage() {
           which version; when you allowed the monthly charge, with the plan, the price
           and the words you agreed to; and Stripe&rsquo;s reference numbers
         </li>
+        <li>
+          Payment information, if your studio takes card payments: your business
+          country and currency, your Stripe account number and its status, the
+          payments, refunds and disputes of your studio, and for each saved client card
+          its brand, last four digits and expiry date. Stripe, our payment processor,
+          keeps the full card number. Hone does not store it
+        </li>
+        <li>
+          Money records that you enter in Hone: your prices, payments that you record
+          yourself, for example cash or e-transfer, your expenses and the receipts that
+          you upload
+        </li>
       </UL>
       <P>
         Stripe collects and keeps your card details, your business name,

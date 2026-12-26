@@ -103,5 +103,5 @@ it("the text is the one of the draft of December 25, 2026", () => {
   const dated = /(before )(?:[A-Z][a-z]+ \d+, \d{4}, )?(the publication date of these Terms)|((?:on or after|SMS Terms last updated) )[A-Z][a-z]+ \d+, \d{4}/g;
   const note = /(?:These Terms were|This policy was) updated on .*?(?:its arrangement with us|information we already hold)\. /;
   const hash = (page: string) => createHash("sha256").update(page.replace(note, "").replace(dated, "$1$2$3")).digest("hex").slice(0, 16);
-  expect({ terms: hash(TERMS), privacy: hash(PRIVACY) }).toEqual({ terms: "88a482b38262fdbc", privacy: "9476871163d6fac5" });
+  expect({ terms: hash(TERMS), privacy: hash(PRIVACY) }).toEqual({ terms: "88a482b38262fdbc", privacy: "3f68313629cf495c" });
 });
