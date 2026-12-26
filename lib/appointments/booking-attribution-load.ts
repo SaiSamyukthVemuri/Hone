@@ -89,8 +89,16 @@ export async function loadBookingAttribution(
           && row.original_appointment_id && UUID.test(row.original_appointment_id)
           && !loaded.has(row.original_appointment_id) ? [row.original_appointment_id] : []))];
     }
+    const referencesOtherStaff = (practitionerId: string | null, receptionistId: string | null) =>
+      receptionistId !== null || (practitionerId !== null && practitionerId !== scope.viewer.practitionerId);
+    const needsDirectory = [...appointments.values()].some((row) =>
+      referencesOtherStaff(row.created_by_practitioner_id, row.created_by_receptionist_id))
+      || events.some((row) => referencesOtherStaff(row.actor_practitioner_id, row.actor_receptionist_id));
+    const directoryRead: Promise<StaffDirectory | null> = needsDirectory
+      ? readDirectory(db, scope.studioId, scope.viewer)
+      : Promise.resolve({ practitioners: new Map(), receptionists: scope.viewer.role === "owner" ? new Map() : null });
     const [directory, storedNames] = await Promise.all([
-      readDirectory(db, scope.studioId, scope.viewer),
+      directoryRead,
       readStoredNames(db, scope.studioId, [...loaded]),
     ]);
     if (!directory) return null;
