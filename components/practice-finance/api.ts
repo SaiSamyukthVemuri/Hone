@@ -10,9 +10,15 @@ export type SaveExpenseResult =
   | { ok: true; expense: PracticeExpense }
   | { ok: false; errors?: Partial<Record<keyof ExpenseFormInput, string>>; lineErrors?: string[]; message?: string };
 
-export type UploadReceiptResult =
-  | { ok: true; receiptId: string; sha256: string; read: { status: "read"; fields: ReceiptFields } | { status: "off" } | { status: "failed" }; previewUrl: string | null }
-  | { ok: false; message: string };
+type SavedReceipt = {
+  ok: true;
+  receiptId: string;
+  sha256: string;
+  read: { status: "read"; fields: ReceiptFields } | { status: "off" } | { status: "failed" };
+};
+type UploadFailure = { ok: false; message: string };
+export type UploadReceiptActionResult = SavedReceipt | UploadFailure;
+export type UploadReceiptResult = (SavedReceipt & { previewFile: File | null }) | UploadFailure;
 
 export type SaveRecurringInput = { clientRequestId: string; frequency: string; firstDate: string; endDate: string | null; form: ExpenseFormInput };
 
