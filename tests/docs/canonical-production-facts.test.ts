@@ -4448,10 +4448,10 @@ describe("freshness policy controls (#825 6215529089)", () => {
     const changes = job(ci, "changes");
     expect(changes).toMatch(/production_record: \$\{\{ steps\.record\.outputs\.production_record \}\}/);
     expect(changes).toMatch(/grep -q '\^docs\/production\/' changed\.txt/);
-    // validate: full history, and enforce on push or a record change.
-    const validate = job(ci, "validate");
-    expect(validate).toMatch(/fetch-depth: 0/);
-    expect(validate).toMatch(
+    // Every shard needs full history and must enforce on push or a record change.
+    const unit = job(ci, "validate-unit");
+    expect(unit).toMatch(/fetch-depth: 0/);
+    expect(unit).toMatch(
       /CANONICAL_FRESHNESS: \$\{\{ \(github\.event_name != 'pull_request' \|\| needs\.changes\.outputs\.production_record == 'true'\) && 'enforce' \|\| 'measure' \}\}/,
     );
     // docs-only record PRs (validate skipped) still run the docs tests, enforced.

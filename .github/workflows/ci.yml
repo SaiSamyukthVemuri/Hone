@@ -335,48 +335,16 @@ jobs:
         run: "true"
 
 
-  validate:
-    name: typecheck / lint / build / test / safety gates
+  # These workers run from source. Keep the 25 min failure ceiling on each
+  # to cover slow installs (7.1 min on e77b83cd) and slow test runners.
+  validate-checks:
+    name: typecheck, lint and safety gates
     needs: changes
     if: ${{ needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
-    # A FAILURE CEILING, NOT A PERFORMANCE TARGET. The target for this lane is
-    # UNCHANGED; 25 minutes is only the point at which a run is declared broken,
-    # and is NOT an acceptable runtime.
-    #
-    # 15 -> 25 (1 Nov, NODE-HEAP-01): with typecheck and the build no longer
-    # OOMing, PR runs of this job reached the 15 minute ceiling mid-`npm test`
-    # with every test that ran passing (#1324 runs 41338447505 and the next:
-    # setup + typecheck + lint + build 5.2 min, then 9.7+ min of tests, cut at
-    # 15.0). Unit tests took 3.8 min on production's push run and 4.6 min on a
-    # PR run earlier that day, so the extra time is not the heap flag (the
-    # second run gave the unit-test step the default heap and was no faster).
-    #
-    # MEASURED on head e77b83cd. `npm ci` alone took 7.1 MINUTES on that runner
-    # -- against a lane that normally finishes in 3.7-4.7 min in total. Typecheck
-    # then passed (0.6 min) and Lint was 0.2 min in when the 8-minute ceiling
-    # killed the job: under one minute of budget survived install and typecheck,
-    # so Build, Unit tests and every safety gate were skipped without running.
-    # NO ASSERTION FAILED; nothing was even given the chance to.
-    #
-    # The same 7.1 min install appeared in db-integration and the Google lane on
-    # that run, so this is runner-batch variance in dependency installation, not
-    # workload growth. A ceiling that cannot absorb it reports a slow runner as a
-    # broken diff. Commands, test selection and assertions are unchanged.
     timeout-minutes: 25
-
-    # Dummy / test-safe env values. The build and test harness do not
-    # need real Supabase / Stripe / Resend / Twilio / cron credentials
-    # to compile or run unit tests. Every value here is shaped to pass
-    # the in-app validators (e.g. STRIPE_SECRET_KEY must start with
-    # sk_test_ or sk_live_; pk_test_ for publishable; whsec_ prefix
-    # for webhook secret). Nothing here is a real secret.
-    #
-    # Anything that genuinely needs a real secret to run is excluded
-    # from CI by design (Stripe Elements canary, real Resend send,
-    # real Twilio send, real Supabase prod query). Those live in the
-    # manual smoke catalogue in docs/12.
-    env:
+    # Test-shaped credentials only. The build and every shard share this env.
+    env: &validation_env
       NEXT_PUBLIC_APP_ORIGIN: "http://localhost:3000"
       NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co"
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "dummy-anon-key"
@@ -401,18 +369,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The canonical production-record checks need history and the
-          # production ref; a shallow clone made eight of them pass by
-          # asserting they could not run (#825 6204199888, 6215529089).
           fetch-depth: 0
 
       - name: Set up Node.js
         id: node_setup
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          # No .nvmrc and no engines.node in package.json today.
-          # Pin to patched Node 24.22.1 (CVE-2026-111497; Node 20 is EOL
-          # with no fix), the line Vercel builds and serves (project 24.x).
           node-version: "24.22.1"
           cache: "npm"
 
@@ -430,6 +392,57 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # CI-HARDEN-POSTTEST. Run each safety gate even if an earlier check failed.
+      - name: Whitespace + conflict-marker check
+        # Git needs a checked-out tree, but no Node setup or npm install.
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        # Catches stray trailing whitespace + leftover merge-conflict
+        # markers. Matches the manual `git diff --check` step every
+        # local PR is asked to run.
+        run: git diff --check HEAD
+
+      - name: Stripe / payment safety grep gates
+        # Node built-ins need checkout and Node setup, but no npm install.
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.node_setup.outcome == 'success' }}
+        run: npm run check:stripe-gates
+
+      - name: Migration extension-qualification check
+        # Node built-ins need checkout and Node setup, but no npm install.
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.node_setup.outcome == 'success' }}
+        # Fresh-managed-project fence (RC hardening): every pgcrypto/uuid-ossp call
+        # in supabase/migrations must be extensions.<fn>-qualified so the
+        # 0001->NNNN chain applies on a FRESH managed project, where `extensions`
+        # is NOT on the migration search_path (bare gen_random_bytes -> 42883).
+        # Deterministic, Docker-free static scan; gen_random_uuid() built-in is
+        # intentionally allowed. Regression fence for the 0025 fresh-apply defect.
+        run: npm run check:migration-extensions
+
+  validate-build:
+    name: production build
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env: *validation_env
+    steps:
+      - name: Checkout repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        id: node_setup
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.22.1"
+          cache: "npm"
+
+      - name: Install dependencies
+        id: deps
+        run: npm ci
+
       - name: Build
         # OFFLINE-FONT GATE. The preload refuses any request to
         # fonts.googleapis.com / fonts.gstatic.com at node:http/node:https, so a
@@ -446,120 +459,100 @@ jobs:
         env:
           NODE_OPTIONS: --require ./scripts/block-google-fonts.cjs --max-old-space-size=4096
 
+  validate-unit:
+    name: unit tests ${{ matrix.shard }}/3
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env: *validation_env
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    # Actions combines nonempty matrix outputs. Require a distinct outcome
+    # per shard so a missing test step cannot look like a passing matrix.
+    outputs:
+      shard_1: ${{ matrix.shard == 1 && steps.unit.outcome || '' }}
+      shard_2: ${{ matrix.shard == 2 && steps.unit.outcome || '' }}
+      shard_3: ${{ matrix.shard == 3 && steps.unit.outcome || '' }}
+    steps:
+      - name: Checkout repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Record checks need full history and the production ref (#825).
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        id: node_setup
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.22.1"
+          cache: "npm"
+
+      - name: Install dependencies
+        id: deps
+        run: npm ci
+
       - name: Unit tests
-        # Same mirror rule. `Lint` runs above with no `if:`, so a lint failure
-        # used to skip the entire unit suite — and unit results do not depend
-        # on lint, typecheck or the build in any way (vitest runs from source).
-        # Gated on the toolchain only.
+        id: unit
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm test
+        run: npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           # enforce: pushes to production and production-record changes;
           # measure (non-blocking, annotated): ordinary application PRs.
           CANONICAL_FRESHNESS: ${{ (github.event_name != 'pull_request' || needs.changes.outputs.production_record == 'true') && 'enforce' || 'measure' }}
 
-      - name: Whitespace + conflict-marker check
-        # CI-HARDEN-POSTTEST: see the drift-check step's note. A verification
-        # step must not be skipped behind an earlier failure.
-        # Git needs a checked-out tree, but no Node setup or npm install.
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        # Catches stray trailing whitespace + leftover merge-conflict
-        # markers. Matches the manual `git diff --check` step every
-        # local PR is asked to run.
-        run: git diff --check HEAD
-
-      - name: Stripe / payment safety grep gates
-        # CI-HARDEN-POSTTEST: see the drift-check step's note. A verification
-        # step must not be skipped behind an earlier failure.
-        # Node built-ins need checkout and Node setup, but no npm install.
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.node_setup.outcome == 'success' }}
-        run: npm run check:stripe-gates
-
-      - name: Migration extension-qualification check
-        # CI-HARDEN-POSTTEST: see the drift-check step's note. A verification
-        # step must not be skipped behind an earlier failure.
-        # Node built-ins need checkout and Node setup, but no npm install.
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.node_setup.outcome == 'success' }}
-        # Fresh-managed-project fence (RC hardening): every pgcrypto/uuid-ossp call
-        # in supabase/migrations must be extensions.<fn>-qualified so the
-        # 0001->NNNN chain applies on a FRESH managed project, where `extensions`
-        # is NOT on the migration search_path (bare gen_random_bytes -> 42883).
-        # Deterministic, Docker-free static scan; gen_random_uuid() built-in is
-        # intentionally allowed. Regression fence for the 0025 fresh-apply defect.
-        run: npm run check:migration-extensions
-
-      # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: junit-vitest-unit
+          name: junit-vitest-unit-${{ matrix.shard }}
           path: junit-results/
           if-no-files-found: ignore
           retention-days: 14
 
-  # CI-COST-02. The record suites, first, so a PR that cannot merge does not
-  # start the heavy lanes.
+  validate:
+    name: typecheck / lint / build / test / safety gates
+    needs: [changes, validate-checks, validate-build, validate-unit]
+    if: ${{ always() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every validation result
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CHECKS: ${{ needs.validate-checks.result }}
+          BUILD: ${{ needs.validate-build.result }}
+          UNIT: ${{ needs.validate-unit.result }}
+          SHARD_1: ${{ needs.validate-unit.outputs.shard_1 }}
+          SHARD_2: ${{ needs.validate-unit.outputs.shard_2 }}
+          SHARD_3: ${{ needs.validate-unit.outputs.shard_3 }}
+        run: |
+          for result in CHANGES CHECKS BUILD UNIT SHARD_1 SHARD_2 SHARD_3; do
+            if [[ "${!result}" != success ]]; then
+              echo "::error::$result returned '${!result}', expected success"
+              exit 1
+            fi
+          done
+
+  # CI-COST-02. Pre-flight runs both record suites with the unit shards' full
+  # history and freshness mode. Both remain in the full unit suite as well.
+  # On push, pre-flight skips every step so a stale record cannot block the
+  # production commit's browser and database proof.
   #
-  # validate runs these same two files inside `npm test`, but only after install,
-  # typecheck, lint and build: p50 10.5 min after the run starts. By then every
-  # heavy lane (the browser shards, db, payment, mobile, google, storage, webkit)
-  # is already running and runs to the end. Measured 3-17 Nov: the unit step failed
-  # in 352 PR runs, and the heavy lanes in those runs held 28,647 runner-minutes,
-  # 39% of all PR CI. In a 40-run sample of those failures, 36 included one of
-  # these two suites (the migration-ledger block, or the PR's missing release
-  # receipt) and 23 failed on nothing else.
-  #
-  # This job runs exactly those two files with validate's inputs: full history,
-  # the event payload Actions writes for every step, and the same
-  # CANONICAL_FRESHNESS expression. Both suites import only node built-ins and
-  # their own helpers, so they need none of validate's dummy app env. The heavy
-  # lanes `needs:` it, so a red ledger stops them before they start.
-  #
-  # It adds no new reason for a run to fail, apart from its own setup. validate
-  # still runs both files in `npm test` on every non-docs run, so whenever these
-  # assertions fail here they fail there too. The required checks, the aggregator and its inputs are
-  # unchanged. A skipped heavy lane that its diff needs still fails closed: the
-  # aggregator on skipped shards.
-  #
-  # PRs only. On a production push CANONICAL_FRESHNESS is `enforce`, and a stale
-  # record there must not cost the merge commit its browser and DB proof. So on
-  # push every step is skipped, the job succeeds at once, and the heavy lanes run
-  # exactly as before. Docs-only diffs skip it with validate; their heavy lanes
-  # never run.
-  #
-  # Cost: one extra job, about 1.5 runner-minutes, on the heavy lanes' critical
-  # path (install + two files). Trade: a heavy-lane failure that coexists with a
-  # record failure now surfaces one push later. In 28% of the completed runs that
-  # failed unit tests, a required heavy lane had also failed.
-  #
-  # CI-COST-03. The heavy lanes also wait for validate. Pre-flight stops the two
-  # record suites; it cannot stop a type, lint, build or unit failure, and the
-  # heavy lanes of such a run still ran to the end. Each heavy lane now needs
-  # validate and starts only when it passed:
-  #
-  #   !cancelled() && changes passed && records-preflight passed
-  #     && (not a pull_request || validate passed) && <draft gate> && ( <lane condition> )
-  #
-  # A job whose `if:` names a status function loses the implicit success(), so
-  # the two earlier gates are written out: a failed or skipped pre-flight still
-  # skips every heavy lane, exactly as before. On a production push the lanes wait
-  # for validate to finish and then run WHATEVER its result, for the reason given
-  # above: a stale record or a red unit lane there must not cost the merge commit
-  # its browser and DB proof. A skipped heavy lane that its diff needs fails
-  # closed as before (the aggregator), and validate
-  # itself is red on that head.
-  #
-  # Cost: the heavy lanes of a PR run start after validate (p50 9 min, p90 11 min
-  # in a 387-run sample, 27 Oct-26 Nov) instead of beside it. No job is added.
-  # tests/ci/records-preflight.test.ts pins the expression and its truth table.
+  # CI-COST-03. All heavy jobs wait for validate. Their !cancelled() removes
+  # implicit success(), so they require changes and pre-flight to pass on
+  # every event and validate to pass on PRs. On push they run even if
+  # validation failed. See tests/ci/records-preflight.test.ts.
   records-preflight:
     name: records pre-flight (ledger + receipt)
     needs: changes
     if: ${{ needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
-    # Target ~2 min. The ceiling clears the 7.1 min `npm ci` outlier recorded on
-    # validate above.
+    # Target ~2 min. The ceiling clears the 7.1 min `npm ci` outlier.
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -585,7 +578,6 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         run: npx vitest run tests/docs/canonical-production-facts.test.ts tests/ci/pr-release-receipt.test.ts
         env:
-          # Identical to validate's Unit tests step.
           CANONICAL_FRESHNESS: ${{ (github.event_name != 'pull_request' || needs.changes.outputs.production_record == 'true') && 'enforce' || 'measure' }}
 
   # PR #220. DB/RLS integration lane: applies the FULL migration
@@ -693,8 +685,8 @@ jobs:
   #     branch on the pushed tree (step "PR tested merge ..."), count; and each candidate
   #     job's latest attempt concluded `success` (a skip is not a pass). A targeted
   #     shard is proven only by all extended shards: selections can differ.
-  # Never candidates: changed-path detection, validate (it carries the push-only
-  # enforced record freshness), records pre-flight, canonical record, the browser
+  # Never candidates: changed-path detection, validation (unit tests enforce
+  # record freshness on push), records pre-flight, canonical record, the browser
   # aggregator, and every lane on a push whose tree differs from the PR head.
   #
   # CREDENTIAL. The workflow's own GITHUB_TOKEN, scoped at JOB level to three READ

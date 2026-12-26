@@ -23,7 +23,7 @@ import { createRequire } from "node:module";
 // unreachable.
 //
 // So the general rule, and what this file pins: in every job, a step that can
-// fail the job on its own and runs AFTER the job's test step must carry a
+// fail the job on its own and runs after tests or lint must carry a
 // condition that still runs after a failure.
 //
 // WHAT THIS FILE IS NOT. It does not check that the conditions are
@@ -67,16 +67,7 @@ function jobs(body: string): Array<[string, Job]> {
   return Object.entries(doc.jobs).map(([id, j]) => [id, (j ?? {}) as Job]);
 }
 
-/**
- * A step that EXECUTES the suite.
- *
- * `npm test` IS included, and that is not a detail: `validate`'s test step runs
- * exactly that, not `npm run test`. My first version of this predicate matched
- * only `npm run test…`, so it never found validate's test step and silently
- * swept NONE of its three later checks — the file passed while policing one job
- * instead of two. The non-vacuity assertion below is what caught it, which is
- * the whole reason it is written as a floor rather than as a comment.
- */
+// The unit shards use npm test, while the database uses npm run test:db.
 function isTestStep(s: Step): boolean {
   const run = s.run ?? "";
   return (
@@ -197,20 +188,18 @@ function isEarlierDeclaredStep(job: Job, guarded: Step, id: string): boolean {
     steps.indexOf(targets[0]!) < guardedIndex;
 }
 
-/**
- * A condition may require a PREREQUISITE to have succeeded — that is correct,
- * and `check:db-types` needs it. What it must never require is the success of
- * a TEST step, because that is the hiding this file exists to prevent, and
- * `!cancelled() && steps.<the tests>.outcome == 'success'` would smuggle it
- * back in while still containing `!cancelled()`.
- */
-function gatesOnATestStep(job: Job, cond: string | undefined): boolean {
+// The safety checks now follow lint in a separate job from Vitest.
+function isTestOrLint(s: Step): boolean {
+  return isTestStep(s) || s.run?.trim() === "npm run lint";
+}
+
+function gatesOnTestsOrLint(job: Job, cond: string | undefined): boolean {
   const ids = referencedStepIds(cond);
   if (ids.length === 0) return false;
   const steps = job.steps ?? [];
   return ids.some((id) => {
     const target = steps.find((s) => s.id === id);
-    return target ? isTestStep(target) : false;
+    return target ? isTestOrLint(target) : false;
   });
 }
 
@@ -254,8 +243,7 @@ function gatesOnAVerificationStep(job: Job, cond: string | undefined): boolean {
   });
 }
 
-/** Every post-test verification step, with whether it is guarded. */
-function postTestVerificationSteps(body: string): Array<{
+function checksAfterTestsOrLint(body: string): Array<{
   job: string;
   step: string;
   guarded: boolean;
@@ -263,9 +251,9 @@ function postTestVerificationSteps(body: string): Array<{
   const out: Array<{ job: string; step: string; guarded: boolean }> = [];
   for (const [id, job] of jobs(body)) {
     const steps = job.steps ?? [];
-    const firstTest = steps.findIndex(isTestStep);
-    if (firstTest < 0) continue;
-    for (const s of steps.slice(firstTest + 1)) {
+    const firstTestOrLint = steps.findIndex(isTestOrLint);
+    if (firstTestOrLint < 0) continue;
+    for (const s of steps.slice(firstTestOrLint + 1)) {
       if (!isVerificationStep(s)) continue;
       out.push({
         job: id,
@@ -283,14 +271,16 @@ describe("the instrument works at all", () => {
     expect(jobs(CI_BODY).length).toBeGreaterThan(5);
   });
 
-  it("finds the post-test verification steps it claims to police", () => {
+  it("finds all three safety checks after lint and the drift check after DB tests", () => {
     // NON-VACUITY. An empty sweep would make every assertion below pass while
     // policing nothing — the exact way an absence assertion lies.
-    const found = postTestVerificationSteps(CI_BODY);
+    const found = checksAfterTestsOrLint(CI_BODY);
     expect(found.length).toBeGreaterThanOrEqual(4);
+    expect(found.filter((s) => s.job === "validate-checks").length).toBeGreaterThanOrEqual(3);
+    expect(found).toContainEqual({ job: "db-integration", step: "Generated types drift check", guarded: true });
   });
 
-  it("CONTROL: an UNGUARDED post-test check is detected", () => {
+  it.each(["npm run test", "npm run lint"])("CONTROL: detects an unguarded check after %s", (command) => {
     // The detector must be able to FAIL. This synthetic workflow has the
     // defect this file exists to prevent; if the predicate ever stops seeing
     // it, the sweep above is worthless.
@@ -301,22 +291,19 @@ describe("the instrument works at all", () => {
       "  demo:",
       "    runs-on: ubuntu-latest",
       "    steps:",
-      "      - name: Unit tests",
-      "        run: npm run test",
+      "      - name: Earlier check",
+      `        run: ${command}`,
       "      - name: Some later gate",
       "        run: npm run check:something",
       "",
     ].join("\n");
-    const found = postTestVerificationSteps(synthetic);
+    const found = checksAfterTestsOrLint(synthetic);
     expect(found).toEqual([
       { job: "demo", step: "Some later gate", guarded: false },
     ]);
   });
 
   it("CONTROL: `npm test` counts as the test step, not just `npm run test`", () => {
-    // The exact shape that defeated the first version of isTestStep: validate
-    // runs `npm test`. If this regresses, that job's checks stop being swept
-    // and this file goes quietly back to policing one job.
     const npmTest = [
       "name: synthetic",
       "on: push",
@@ -330,12 +317,12 @@ describe("the instrument works at all", () => {
       "        run: npm run check:something",
       "",
     ].join("\n");
-    expect(postTestVerificationSteps(npmTest)).toEqual([
+    expect(checksAfterTestsOrLint(npmTest)).toEqual([
       { job: "demo", step: "Later gate", guarded: false },
     ]);
   });
 
-  it("CONTROL: the same step WITH the condition reads as guarded", () => {
+  it.each(["npm run test", "npm run lint"])("CONTROL: accepts a guarded check after %s", (command) => {
     const guarded = [
       "name: synthetic",
       "on: push",
@@ -343,14 +330,14 @@ describe("the instrument works at all", () => {
       "  demo:",
       "    runs-on: ubuntu-latest",
       "    steps:",
-      "      - name: Unit tests",
-      "        run: npm run test",
+      "      - name: Earlier check",
+      `        run: ${command}`,
       "      - name: Some later gate",
       "        if: ${{ !cancelled() }}",
       "        run: npm run check:something",
       "",
     ].join("\n");
-    expect(postTestVerificationSteps(guarded)).toEqual([
+    expect(checksAfterTestsOrLint(guarded)).toEqual([
       { job: "demo", step: "Some later gate", guarded: true },
     ]);
   });
@@ -358,7 +345,7 @@ describe("the instrument works at all", () => {
 
 describe("ci.yml: no verification step is hidden behind an earlier failure", () => {
   it("standalone checks require checkout and npm checks also require Node setup", () => {
-    const steps = jobs(CI_BODY).find(([id]) => id === "validate")?.[1].steps ?? [];
+    const steps = jobs(CI_BODY).find(([id]) => id === "validate-checks")?.[1].steps ?? [];
     for (const [command, needsNode] of [
       ["git diff --check HEAD", false],
       ["npm run check:stripe-gates", true],
@@ -401,7 +388,7 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
   });
 
   it("standalone verification checks do not depend on npm ci", () => {
-    const steps = jobs(CI_BODY).find(([id]) => id === "validate")?.[1].steps ?? [];
+    const steps = jobs(CI_BODY).find(([id]) => id === "validate-checks")?.[1].steps ?? [];
     for (const command of [
       "git diff --check HEAD",
       "npm run check:stripe-gates",
@@ -416,7 +403,7 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
 
   it("dependency-needed tests retain their actual prerequisite gates", () => {
     for (const [jobId, command, prerequisite, prerequisiteCommand] of [
-      ["validate", "npm test", "deps", "npm ci"],
+      ["validate-unit", "npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}", "deps", "npm ci"],
       ["db-integration", "npm run test:db", "db_chain", "db reset --local"],
     ]) {
       const steps = jobs(CI_BODY).find(([id]) => id === jobId)?.[1].steps ?? [];
@@ -445,13 +432,8 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     expect(requiresStepSuccess("${{ !cancelled() && steps.db_chain.outcome == 'suc cess' }}", "db_chain")).toBe(false);
   });
 
-  it("EVERY post-test verification step carries a condition that survives failure", () => {
-    // THE GENERAL ASSERTION, deliberately not a hardcoded list of the four
-    // steps this change fixed: a NEW check appended after a test step in any
-    // job is caught here without anyone remembering to update this file. A
-    // hardcoded list is the failure mode where a fifth unguarded step is added
-    // and nothing notices.
-    const unguarded = postTestVerificationSteps(CI_BODY)
+  it("every verification after tests or lint survives failure", () => {
+    const unguarded = checksAfterTestsOrLint(CI_BODY)
       .filter((s) => !s.guarded)
       .map((s) => `${s.job}: ${s.step}`);
     expect(unguarded).toEqual([]);
@@ -472,7 +454,7 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     expect(driftIdx).toBeGreaterThan(testIdx);
   });
 
-  it("no post-test check is gated on a TEST step's success", () => {
+  it("no later check requires tests or lint to pass", () => {
     // The hole in `survivesFailure` on its own: a condition can contain
     // `!cancelled()` and STILL be hidden behind the tests, by requiring the
     // test step's own outcome. That would reintroduce the defect while passing
@@ -480,11 +462,11 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     const offenders: string[] = [];
     for (const [id, job] of jobs(CI_BODY)) {
       const steps = job.steps ?? [];
-      const firstTest = steps.findIndex(isTestStep);
-      if (firstTest < 0) continue;
-      for (const s of steps.slice(firstTest + 1)) {
+      const firstTestOrLint = steps.findIndex(isTestOrLint);
+      if (firstTestOrLint < 0) continue;
+      for (const s of steps.slice(firstTestOrLint + 1)) {
         if (!isVerificationStep(s)) continue;
-        if (gatesOnATestStep(job, s.if)) offenders.push(`${id}: ${s.name}`);
+        if (gatesOnTestsOrLint(job, s.if)) offenders.push(`${id}: ${s.name}`);
       }
     }
     expect(offenders).toEqual([]);
@@ -556,12 +538,9 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
   });
 
   it("MIRROR: no TEST is hidden behind a verification's failure", () => {
-    // `Fresh-managed extension proof` precedes the DB/RLS suite and `Lint`
-    // precedes the unit suite. Unguarded, a red check there cost every test
-    // result in that lane — a far bigger loss than the drift check this PR
-    // started from.
+    // Unit tests now run independently. The DB lane still has checks on both sides.
     const found = postVerificationTestSteps(CI_BODY);
-    expect(found.length, "the mirror sweep must find the test steps it polices").toBeGreaterThanOrEqual(2);
+    expect(found).toContainEqual({ job: "db-integration", step: "DB/RLS integration tests", guarded: true });
     expect(found.filter((s) => !s.guarded).map((s) => `${s.job}: ${s.step}`)).toEqual([]);
   });
 
@@ -628,9 +607,9 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
 
   it("CONTROL: prerequisite references resolve to one earlier declaration in their own job", () => {
     // Reuse the real workflow's declarations, preserving its mandatory deps gate.
-    const job = jobs(CI_BODY).find(([id]) => id === "validate")![1];
+    const job = jobs(CI_BODY).find(([id]) => id === "validate-unit")![1];
     const steps = job.steps!;
-    const unit = steps.find((s) => s.run === "npm test")!;
+    const unit = steps.find((s) => s.id === "unit")!;
     expect(unit).toBeTruthy();
     expect(isEarlierDeclaredStep(job, unit, "deps")).toBe(true);
     expect(isEarlierDeclaredStep(job, unit, "dep")).toBe(false);
@@ -663,12 +642,12 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     const offenders: string[] = [];
     for (const [jobId, job] of jobs(CI_BODY)) {
       const steps = job.steps ?? [];
-      const firstTest = steps.findIndex(isTestStep);
+      const firstTestOrLint = steps.findIndex(isTestOrLint);
       for (const s of steps) {
-        const isPostTestCheck =
-          firstTest >= 0 && steps.indexOf(s) > firstTest && isVerificationStep(s);
+        const isLaterCheck =
+          firstTestOrLint >= 0 && steps.indexOf(s) > firstTestOrLint && isVerificationStep(s);
         const isGatedTest = isTestStep(s) && s.if;
-        if (!isPostTestCheck && !isGatedTest) continue;
+        if (!isLaterCheck && !isGatedTest) continue;
         for (const id of referencedStepIds(s.if)) {
           if (!isEarlierDeclaredStep(job, s, id) || !requiresStepSuccess(s.if, id)) {
             offenders.push(`${jobId}: ${s.name} -> steps.${id}`);
@@ -775,7 +754,7 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     expect(proofUploads).toBe(1);
     // Exactly one timing upload in every job that runs Vitest for the unit and db lanes or Playwright, each under its own artifact name.
     expect(timingUploads).toEqual({
-      validate: "junit-vitest-unit",
+      "validate-unit": "junit-vitest-unit-${{ matrix.shard }}",
       "db-integration": "junit-vitest-db",
       "browser-e2e-shard": "junit-playwright-shard-${{ matrix.shard }}",
       "payment-browser-e2e": "junit-playwright-payment",

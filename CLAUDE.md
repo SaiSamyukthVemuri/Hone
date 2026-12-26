@@ -258,6 +258,14 @@ lanes. Logic: `scripts/classify-changes.mjs`, proved by
 A lane that does not apply is reported **skipped**, which satisfies branch
 protection — it does not silently disappear.
 
+**Validation runs in parallel** on every non-docs change, including drafts.
+The build, typecheck with lint and safety checks, and three Vitest shards
+start after changed-path detection. The required `validate` check waits for
+all five workers. It fails if any worker fails or skips, or if any shard
+lacks a successful test outcome. For a failed unit test, open the matching
+`unit tests N/3` job or download its `junit-vitest-unit-N` artifact.
+To reproduce that shard, run `npm test -- --shard=N/3` with the same number.
+
 **The heavy lanes wait for the cheap ones** (CI-COST-02, CI-COST-03). Database,
 browser shards, payment, mobile, Google, storage-photos and webkit start only
 after `records pre-flight` and `validate` have passed on a pull request. A red
