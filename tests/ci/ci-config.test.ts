@@ -31,6 +31,7 @@ const BG = untypedBrowserGroups as {
   BROWSER_RUNNER_VCPUS: number;
   BROWSER_WORKERS: number;
   EXTENDED_SHARDS: number;
+  TARGETED_SHARD_MAX: number;
   TARGETED_SPECS_PER_SHARD: number;
   BROWSER_GROUPS: Record<string, { specs: string[] }>;
   specsForGroups: (groups: string[]) => string[];
@@ -499,19 +500,7 @@ describe("PR CI — path-aware lane selection", () => {
   });
 
   it("extended coverage creates exactly EXTENDED_SHARDS shards, from the derived total", () => {
-    // Run 30767725631 cancelled both 2-shard jobs at the 10-minute hard
-    // timeout with ZERO test failures (shard 2 reached 72/90). Four shards
-    // halve the per-shard load to ~45 tests.
-    //
-    // THE LITERAL PAIR IS GONE, and that is the repair rather than a relaxation:
-    // the targeted half is now CAPPED at the selected file count, so a fixed
-    // `[1,2,3]` could no longer be true. Extended is asserted from the
-    // expression that produces it.
-    //
-    // 4 -> 3 (saturate then shard): two workers per runner carry the work a
-    // fourth runner and its setup used to. NO literal divisor remains on any
-    // ci.yml --shard flag: every one reads the published total.
-    expect(BG.EXTENDED_SHARDS).toBe(3);
+    expect(BG.EXTENDED_SHARDS).toBe(6);
     expect(CI).toContain("const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });");
     expect(CI).toMatch(/fromJson\(needs\.changes\.outputs\.browser_shards\)/);
     // Commands only: a comment may describe the flag's shape (`--shard=N/`).
@@ -541,9 +530,6 @@ describe("PR CI — path-aware lane selection", () => {
     expect(CI).toMatch(/extended\s+: target <25 min per shard, hard timeout 35 min/i);
     expect(CI).not.toMatch(/extended\s+: target <10 min per shard, hard timeout 25 min/i);
     expect(CI).toMatch(/FAILURE CEILING, not a performance target/i);
-    // Saturate then shard: each shard now carries a third of the suite on two
-    // workers, so the stated targets moved. Each stated target is parsed and
-    // must stay BELOW its ceiling.
     const target = (lane: string) => Number(new RegExp(`${lane}\\s+: target <(\\d+) min per shard, hard timeout (\\d+) min`).exec(CI)?.[1]);
     const stated = (lane: string) => Number(new RegExp(`${lane}\\s+: target <(\\d+) min per shard, hard timeout (\\d+) min`).exec(CI)?.[2]);
     expect(target("targeted")).toBe(15);
@@ -565,14 +551,12 @@ describe("PR CI — path-aware lane selection", () => {
     const perSpec = WORST_SUITE_MIN / MEASURED_SPECS;
     const b = shardTimeoutBudgets();
     const allSpecs = BG.specsForGroups(Object.keys(BG.BROWSER_GROUPS)).length;
-    // Extended: a third of the suite + setup + its native 3G share (~30.5 min).
+    // Retain the prior three-minute native allowance even with fewer cases per shard.
     const extendedShard = Math.ceil(allSpecs / BG.EXTENDED_SHARDS) * perSpec + WORST_SETUP_MIN + NATIVE_3G_SHARE_MIN;
     expect(extendedShard, "extended worst projection").toBeLessThan(b.extended);
-    // Targeted runs on the SAME shard count now (min 3 = cap 3), so its fourth
-    // shard for big selections is gone. Its ceiling must clear a shard at its
-    // spec budget AND the heaviest selection possible (every group).
+    // The targeted cap still has to cover every group on three runners.
     const atBudget = BG.TARGETED_SPECS_PER_SHARD * perSpec + WORST_SETUP_MIN;
-    const heaviest = Math.ceil(allSpecs / BG.EXTENDED_SHARDS) * perSpec + WORST_SETUP_MIN;
+    const heaviest = Math.ceil(allSpecs / BG.TARGETED_SHARD_MAX) * perSpec + WORST_SETUP_MIN;
     expect(atBudget, "a targeted shard at its spec budget").toBeLessThan(b.targeted);
     expect(heaviest, "the heaviest targeted shard (every group selected)").toBeLessThan(b.targeted);
     // Non-vacuity: the old 19 would NOT have cleared either.
@@ -837,7 +821,7 @@ describe("PR CI — path-aware lane selection", () => {
   });
 
   it("the nightly core browser shards and the nightly payment lane clear measured non-test time + tests + the install step's ceiling + 1 min", () => {
-    // nightly.yml runs the same quarter of the suite as an extended shard but has no native proof step. Slowest measured shard:
+    // Nightly matches the extended width and omits the supplemental native proof. Slowest measured shard:
     // nightly run 44344780024 shard 2 was CANCELLED at 25.2 min (212 of 243 passed, zero failures, 8.7 min setup), projected about 28 min
     // to finish; nightly shards otherwise took 13.3-22.8 min. The rule used above (measured + install ceiling + 1) gives 35.
     // Pinned exactly so shaving it back to a value just above one observation fails.
@@ -846,9 +830,6 @@ describe("PR CI — path-aware lane selection", () => {
     const PROJECTED_NIGHTLY_SHARD = 28;
     const doc = yaml.load(NIGHTLY) as { jobs: Record<string, { strategy?: { matrix?: { include?: { lane: string; timeout: number }[] } } }> };
     const lanes = Object.values(doc.jobs).flatMap((j) => j.strategy?.matrix?.include ?? []);
-    // Saturate then shard: EXTENDED_SHARDS core shards (was 4) at BROWSER_WORKERS
-    // workers. A third of the suite at 2 workers is at most ~19 min of tests
-    // (56.9 / 3) + the 8.7 min nightly setup, inside the projection below.
     const shards = lanes.filter((l) => new RegExp(`^core browser e2e \\(shard \\d\\/${BG.EXTENDED_SHARDS}\\)$`).test(l.lane));
     expect(shards.map((l) => l.lane), "every nightly core shard exists").toHaveLength(BG.EXTENDED_SHARDS);
     const job = Object.values(doc.jobs).find((j) => (j as { steps?: PwStep[] }).steps?.some((s) => s.id === "pw-cache")) as { steps: PwStep[] };
@@ -3529,14 +3510,15 @@ describe("saturate then shard: workers before shards, one source of truth", () =
   const shardJob = doc.jobs["browser-e2e-shard"];
   const e2e = shardJob.steps.find((s) => s.id === "e2e")!;
 
-  it("the constants derive from the declared runner size", () => {
+  it("the shard limits assume two workers on the declared runner size", () => {
     expect(BG.BROWSER_RUNNER_VCPUS).toBe(4);
     // Each worker chain (chromium + next-server + postgres) needs ~2 cores.
     expect(BG.BROWSER_WORKERS).toBe(Math.max(1, Math.floor(BG.BROWSER_RUNNER_VCPUS / 2)));
-    const remeasure = "3 extended shards and the 35/30 min ceilings were measured at 2 workers on 4 vCPUs; changing the runner size means RE-MEASURING them, not editing these numbers";
+    const remeasure = "Re-measure shard counts and the 35/30 min ceilings if the runner size changes";
     expect(BG.BROWSER_WORKERS, remeasure).toBe(2);
     expect(BG.TARGETED_SPECS_PER_SHARD).toBe(25 * BG.BROWSER_WORKERS);
-    expect(BG.EXTENDED_SHARDS, remeasure).toBe(3);
+    expect(BG.TARGETED_SHARD_MAX, remeasure).toBe(3);
+    expect(BG.EXTENDED_SHARDS, remeasure).toBe(6);
   });
 
   it("the changes job publishes the worker count and runner size from browser-groups.mjs", () => {
@@ -3580,12 +3562,14 @@ describe("saturate then shard: workers before shards, one source of truth", () =
     expect(run(4, "4", "").code).not.toBe(0);
   });
 
+  const shardCount = (extended: boolean) => extended ? BG.EXTENDED_SHARDS : BG.TARGETED_SHARD_MAX;
+
   /** Runs the real e2e step with npx stubbed; returns each npx call and the exit code. */
   function runE2e(o: { extended: boolean; shard: number; rcParallel?: number; rcExclusive?: number }) {
     const specs = "e2e/a.spec.ts e2e/dat-002-read-failure-refusal.spec.ts";
     const script = String(e2e.run)
       .replace(/\$\{\{ needs\.changes\.outputs\.browser_reason \}\}/g, "fixture")
-      .replace(/\$\{\{ needs\.changes\.outputs\.browser_shard_total \}\}/g, "3")
+      .replace(/\$\{\{ needs\.changes\.outputs\.browser_shard_total \}\}/g, String(shardCount(o.extended)))
       .replace(/\$\{\{ needs\.changes\.outputs\.browser_workers \}\}/g, "2")
       .replace(/\$\{\{ needs\.changes\.outputs\.browser_extended \}\}/g, String(o.extended))
       .replace(/\$\{\{ needs\.changes\.outputs\.browser_specs \}\}/g, specs)
@@ -3606,10 +3590,10 @@ describe("saturate then shard: workers before shards, one source of truth", () =
 
   it("the parallel pass reads the published worker count and divisor, and skips @exclusive", () => {
     for (const extended of [true, false]) {
-      for (const shard of [1, 2, 3]) {
+      for (let shard = 1; shard <= shardCount(extended); shard++) {
         const parallel = runE2e({ extended, shard }).calls.filter((c) => c.includes("--grep-invert"));
         expect(parallel, `${extended ? "extended" : "targeted"} shard ${shard}`).toHaveLength(1);
-        expect(parallel[0]).toContain(`--shard=${shard}/3 --workers=2 --grep-invert @exclusive`);
+        expect(parallel[0]).toContain(`--shard=${shard}/${shardCount(extended)} --workers=2 --grep-invert @exclusive`);
         expect(parallel[0]).toContain("reuse= html=");
         expect(parallel[0].includes("e2e/a.spec.ts"), "targeted hands Playwright exactly its selection").toBe(!extended);
       }
@@ -3621,9 +3605,11 @@ describe("saturate then shard: workers before shards, one source of truth", () =
 
   it("the @exclusive pass runs exactly once across the shards, alone, with its own output and report dirs", () => {
     for (const extended of [true, false]) {
-      const exclusive = [1, 2, 3].flatMap((shard) => runE2e({ extended, shard }).calls.filter((c) => c.includes("--grep @exclusive")));
+      const calls = Array.from({ length: shardCount(extended) }, (_, i) => runE2e({ extended, shard: i + 1 }).calls);
+      const exclusive = calls.flat().filter((c) => c.includes("--grep @exclusive"));
       expect(exclusive, extended ? "extended" : "targeted").toHaveLength(1);
       const [call] = exclusive;
+      expect(calls[0]).toContain(call);
       expect(call).toContain("--workers=1 --grep @exclusive");
       expect(call).toContain("--output=test-results/exclusive-shard-1");
       expect(call).toMatch(/reuse=1 html=playwright-report-exclusive /);
@@ -3654,7 +3640,7 @@ describe("saturate then shard: workers before shards, one source of truth", () =
   });
 
   it("nightly runs EXTENDED_SHARDS core lanes at BROWSER_WORKERS workers, plus the @exclusive pass once", () => {
-    type Lane = { lane: string; command?: string; runner_vcpus?: number; exclusive_pass?: boolean };
+    type Lane = { lane: string; command?: string; runner_vcpus?: number; exclusive_pass?: boolean; needs_supabase?: boolean; needs_browsers?: boolean };
     const nd = yaml.load(NIGHTLY) as { jobs: Record<string, { strategy?: { matrix?: { include?: Lane[] } }; steps?: Step[] }> };
     const job = nd.jobs["full-matrix"];
     const core = (job.strategy?.matrix?.include ?? []).filter((l) => l.lane.startsWith("core browser e2e"));
@@ -3662,6 +3648,8 @@ describe("saturate then shard: workers before shards, one source of truth", () =
     core.forEach((l, i) => {
       expect(l.command).toBe(`npx playwright test --shard=${i + 1}/${BG.EXTENDED_SHARDS} --workers=${BG.BROWSER_WORKERS} --grep-invert @exclusive`);
       expect(l.runner_vcpus).toBe(BG.BROWSER_RUNNER_VCPUS);
+      expect(l.needs_supabase).toBe(true);
+      expect(l.needs_browsers).toBe(true);
     });
     expect(core.filter((l) => l.exclusive_pass === true).map((l) => l.lane)).toEqual([core[0].lane]);
     expect((job.strategy?.matrix?.include ?? []).filter((l) => l.exclusive_pass !== undefined)).toHaveLength(1);

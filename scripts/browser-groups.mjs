@@ -350,14 +350,13 @@ export const BROWSER_RUNNER_VCPUS = 4;
 export const BROWSER_WORKERS = Math.max(1, Math.floor(BROWSER_RUNNER_VCPUS / 2));
 
 export const TARGETED_SPECS_PER_SHARD = 25 * BROWSER_WORKERS;
-
-// Constraint: worst suite 56.9 min at 2 workers / 3 + 8.5 setup + native 3G = ~30.5 min < 35 ceiling.
-export const EXTENDED_SHARDS = 3;
+export const TARGETED_SHARD_MAX = 3;
+export const EXTENDED_SHARDS = 6;
 
 export function browserShardTotal({ extended, specCount }) {
   if (extended) return EXTENDED_SHARDS;
   const wanted = Math.ceil(specCount / TARGETED_SPECS_PER_SHARD);
-  return Math.max(1, Math.min(specCount, EXTENDED_SHARDS, wanted));
+  return Math.max(1, Math.min(specCount, TARGETED_SHARD_MAX, wanted));
 }
 
 export const VERIFIED_ROUTES = [/^app\/\(app\)\/financials\/analytics\//, /^app\/\(desk\)\//];
