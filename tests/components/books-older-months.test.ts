@@ -26,9 +26,11 @@ const olderPart: OlderBooks = { revenue: { months: data.revenue.months.filter((m
 function split() {
   let arrive!: (v: OlderBooks) => void;
   let fail!: (e: Error) => void;
-  const older = new Promise<OlderBooks>((r, no) => { arrive = r; fail = no; });
+  const settled = new Promise<OlderBooks>((r, no) => { arrive = r; fail = no; });
+  // As the promise that Next streams to the browser: then() gives nothing back, so catch() gives nothing back either.
+  const older = Object.assign(Object.create(Promise.prototype), { then: (ok: (v: OlderBooks) => void, no?: (e: Error) => void) => { void settled.then(ok, no); } }) as Promise<OlderBooks>;
   const part: PracticeFinanceData = { ...data, revenue: { months: data.revenue.months.filter((m) => early(m.month)), entries: data.revenue.entries.filter((e) => early(e.date)) }, activity: ACTIVITY_LOADING, loadingMonths: olderPart.revenue.months.map((m) => m.month), older };
-  return { part, breakOff: () => act(async () => { fail(new Error("connection lost")); await older.catch(() => {}); }), arrive: () => act(async () => { arrive(olderPart); await older; }) };
+  return { part, breakOff: () => act(async () => { fail(new Error("connection lost")); await settled.catch(() => {}); }), arrive: () => act(async () => { arrive(olderPart); await settled; }) };
 }
 let root: Root;
 let host: HTMLElement;

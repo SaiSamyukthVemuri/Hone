@@ -30,7 +30,9 @@ function useAllMonths(data: PracticeFinanceData, studioId: string): PracticeFina
   const { older, loadingMonths } = data;
   useEffect(() => {
     let wanted = true;
-    void older?.catch(() => olderUnavailable(loadingMonths ?? [])).then((value) => { if (wanted) setArrived({ studioId, older: value }); });
+    const show = (value: OlderBooks) => { if (wanted) setArrived({ studioId, older: value }); };
+    // Constraint: a streamed promise's then() returns nothing in the browser, so nothing is chained here.
+    void older?.then(show, () => show(olderUnavailable(loadingMonths ?? [])));
     return () => { wanted = false; };
   }, [older, loadingMonths, studioId]);
   return useMemo(() => (older && arrived?.studioId === studioId ? withOlder(data, arrived.older) : data), [data, older, arrived, studioId]);
