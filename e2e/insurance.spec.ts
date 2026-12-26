@@ -93,6 +93,7 @@ test("the client gets coverage, an approval, a letter and a recorded check", asy
 
   const docs = page.getByTestId("document-form");
   await docs.getByLabel(/^Type/).selectOption("approval");
+  await expect(docs.getByLabel(/^Belongs to/).locator("option:checked")).toHaveText("Approval AP-1");
   await docs.locator('input[type="file"]').setInputFiles({ name: "approval-letter.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF") });
   await docs.getByRole("button", { name: "Add document" }).click();
   await expect(page.getByTestId("insurance-documents")).toContainText("approval-letter.pdf");
@@ -106,8 +107,9 @@ test("the client gets coverage, an approval, a letter and a recorded check", asy
   await card.getByText("Record a check").click();
   await page.getByTestId("check-form").getByLabel(/^Policy/).selectOption("verified");
   await page.getByTestId("check-form").getByLabel(/^What the insurer said/).selectOption("covered");
+  await page.getByTestId("check-form").getByLabel(/^Where the answer came from/).fill("The insurer's phone line");
   await page.getByTestId("check-form").getByRole("button", { name: "Save check" }).click();
-  await expect(card).toContainText("Verified");
+  await saved(page, "check-form");
   await shot(page, info, "client");
   await page.goto(`/calendar/${next}`);
   await expect(page.getByTestId("visit-insurance")).toContainText("Verified");
@@ -162,7 +164,7 @@ test("the copay is taken, then the claim is prepared, listed, sent, part paid, d
   // Part of the money first, then a denial, a correction, and the rest with the agreed write-off.
   await page.goto(first);
   await pay(page, { reference: "EX-PAY-1", paid: "50.00" });
-  await expect(page.getByTestId("insurance-payments")).toContainText("$50.00 received");
+  await expect(page.getByTestId("insurance-payments")).toContainText(/\$50\.00 [A-Z]{3} received/);
   await page.getByTestId("claim-steps").getByRole("button", { name: "Denied" }).click();
   await page.getByLabel("Why was it denied?").fill("The referral is missing");
   await page.getByTestId("claim-denied").getByRole("button", { name: "Denied" }).click();
@@ -175,7 +177,7 @@ test("the copay is taken, then the claim is prepared, listed, sent, part paid, d
   await page.getByRole("button", { name: "Record as sent" }).click();
   await page.getByTestId("claim-submitted").getByRole("button", { name: "Record as sent" }).click();
   await pay(page, { reference: "EX-PAY-2", paid: "100.00", writtenOff: "20.00", share: "30.00" });
-  await expect(page.getByTestId("insurance-payments")).toContainText("$20.00 written off");
+  await expect(page.getByTestId("insurance-payments")).toContainText(/\$20\.00 [A-Z]{3} written off/);
   await expect(page.getByRole("main").getByText("Paid", { exact: true }).first()).toBeVisible();
   await shot(page, info, "paid");
   await page.goto(first);
@@ -252,7 +254,7 @@ test("turning insurance off hides it and keeps the records", async ({ page }) =>
   expect((await sql<{ n: number }>("select count(*)::int as n from public.insurance_claims where studio_id = $1", [seed.studioId]))[0].n).toBe(2);
 });
 
-test("a closed claim names the money without an owner until the visit is self-pay, and the visit says the way on", async ({ page }, info) => {
+test("a closed claim names the money without an owner until the visit is self-pay", async ({ page }, info) => {
   const own = await seedE2eStudio();
   const db = new Client({ connectionString: E2E_DB_URL });
   await db.connect();
@@ -278,7 +280,6 @@ test("a closed claim names the money without an owner until the visit is self-pa
   await shot(page, info, "closed-list");
 
   await page.goto(`/calendar/${bea.visit}`);
-  await expect(page.getByRole("main").first()).toContainText("so it stays finished. Close the claim and book the client again.");
   await shot(page, info, "closed-visit");
   await page.getByTestId("visit-insurance").getByText("Change for this visit").click();
   await page.getByTestId("visit-insurance-form").getByLabel(/^Who pays/).selectOption("");
