@@ -387,7 +387,7 @@ export function QuickBookDrawer({
         )
       : null;
 
-  const ranked = selectedClient
+  const ranked = selectedClient || clientMode !== "search"
     ? { matches: [] as QuickBookClient[], total: 0 }
     : rankDrawerClients(allClients, clientQuery, MAX_CLIENT_RESULTS);
   const clientMatches = ranked.matches;
