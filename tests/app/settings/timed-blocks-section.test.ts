@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { act, createElement as h } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { act, createElement as h, Suspense, use, type ReactElement } from "react";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TimedBlocksSection } from "@/app/(app)/settings/availability/TimedBlocksSection";
-import { StudioClockProvider } from "@/components/studio-clock";
+import { StudioClockProvider, useStudioZone } from "@/components/studio-clock";
 import type { StudioTimedBlock } from "@/lib/types/database";
 
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
@@ -41,29 +42,79 @@ function typeNote(value: string) {
   });
 }
 
+function inStudio(children: ReactElement, minutes: number, until = Date.UTC(2028, 0)) {
+  return h(StudioClockProvider, {
+    clock: { timeZone: props.studioTimezone, until, offsets: [[0, minutes]] },
+    children,
+  });
+}
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host = document.body.appendChild(document.createElement("div"));
-  root = createRoot(host);
 });
 afterEach(() => {
-  act(() => root.unmount());
+  act(() => root?.unmount());
   host.remove();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
+it("retains suspended server rows on an identical clock refresh and the focused draft on a correction", async () => {
+  const zoneRead = vi.fn();
+  function ZoneLabel() {
+    const zone = useStudioZone();
+    zoneRead(zone);
+    return h("span", null, zone);
+  }
+  const ready = Promise.withResolvers<void>();
+  function Page() {
+    if (typeof window !== "undefined") use(ready.promise);
+    return h(TimedBlocksSection, props);
+  }
+  const page = h("main", null, h(ZoneLabel), h(Suspense, null, h(Page)));
+  const errors: unknown[] = [];
+  const browser = window;
+  vi.stubGlobal("window", undefined);
+  try {
+    host.innerHTML = renderToString(inStudio(page, -300));
+  } finally {
+    vi.stubGlobal("window", browser);
+  }
+  zoneRead.mockClear();
+  const serverRow = row();
+  const serverInput = note();
+  expect(serverRow.textContent).toContain("11:00 AM to 11:30 AM");
+  await act(async () => {
+    root = hydrateRoot(host, inStudio(page, -300), { onRecoverableError: (error) => errors.push(error) });
+  });
+  expect(zoneRead).toHaveBeenCalledWith(props.studioTimezone);
+  await act(async () => root.render(inStudio(page, -300)));
+  await act(async () => ready.resolve());
+  expect(errors).toEqual([]);
+  expect(row()).toBe(serverRow);
+  expect(note()).toBe(serverInput);
+
+  await click("Edit");
+  typeNote("Draft");
+  note().focus();
+  zoneRead.mockClear();
+  act(() => root.render(inStudio(page, -240)));
+  expect(zoneRead).not.toHaveBeenCalled();
+  expect(row()).toBe(serverRow);
+  expect(row().textContent).toContain("12:00 PM to 12:30 PM");
+  expect(document.activeElement).toBe(serverInput);
+  expect(note().value).toBe("Draft");
+  expect(errors).toEqual([]);
+});
+
 it("leaves listed times alone during note input and picks up a new offset in the same zone", () => {
+  root = createRoot(host);
   const readStart = vi.fn(() => block.starts_at);
   const section = h(TimedBlocksSection, {
     ...props, blocks: [{ ...block, get starts_at() { return readStart(); } }],
   });
-  const renderClock = (minutes: number) => act(() => {
-    root.render(h(StudioClockProvider, {
-      clock: { timeZone: props.studioTimezone, until: Date.UTC(2028, 0), offsets: [[0, minutes]] },
-      children: section,
-    }));
-  });
+  const renderClock = (minutes: number) => act(() => root.render(inStudio(section, minutes)));
   renderClock(-300);
   expect(row().textContent).toContain("11:00 AM to 11:30 AM");
   expect(readStart).toHaveBeenCalled();
@@ -80,9 +131,13 @@ it("leaves listed times alone during note input and picks up a new offset in the
   typeNote("Private draft");
   expect(row().textContent).toContain("12:00 PM to 12:30 PM");
   expect(note().value).toBe("Private draft");
+
+  act(() => root.render(inStudio(section, -240, Date.UTC(2027, 0))));
+  expect(row().textContent).toContain("11:00 AM to 11:30 AM");
 });
 
 it("keeps the opened version on save and uses the refreshed row on the next edit and delete", async () => {
+  root = createRoot(host);
   act(() => root.render(h(TimedBlocksSection, props)));
   await click("Edit");
   typeNote("Draft");
