@@ -4,6 +4,7 @@ import {
   requirePractitionerWithStudio,
 } from "@/lib/supabase/queries";
 import { clientDisplayName } from "@/lib/clients/identity";
+import type { ServiceMenuItem } from "@/lib/booking/format";
 import {
   getActiveServices,
   getAppointmentsForRange,
@@ -103,6 +104,17 @@ type Search = Promise<{
 
 function findTimeServices(services: Service[]) {
   return services.map(({ id, name, default_duration_minutes }) => ({ id, name, default_duration_minutes }));
+}
+
+function quickBookService(service: Service): ServiceMenuItem {
+  return {
+    id: service.id,
+    name: service.name,
+    modality: service.modality,
+    sort_order: service.sort_order,
+    default_duration_minutes: service.default_duration_minutes,
+    price_cents: service.price_cents,
+  };
 }
 
 function parseView(raw: string | undefined): "day" | "week" | "month" {
@@ -245,6 +257,7 @@ export default async function CalendarPage({
     return availabilityForDate(date, dow).closedDay;
   }
 
+  const drawerServices = services.map(quickBookService);
   const drawerClients = clients.map((c) => ({
     id: c.id,
     name: c.name,
@@ -361,7 +374,7 @@ export default async function CalendarPage({
         <CalendarBlockTime key={initialSelectedDate} showTrigger={byPractitioner} date={initialSelectedDate} studioTimezone={studio.timezone} blockScopeNames={blockScopeNames} isOwner={isOwner} currentPractitionerId={practitioner.id} currentPractitionerName={practitioner.display_name} />
       </CalendarToolbar>
       <CalendarOpeningBooking date={initialSelectedDate} clientId={rebookSource?.clientId} clients={drawerClients}
-        services={services} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
+        services={drawerServices} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
         capacityEnabled={studio.practitioner_capacity_enabled === true} viewer={{id: practitioner.id, name: practitioner.display_name}} />
       {multiPersonWeek && <SegmentedControl
         kind="links"
@@ -403,7 +416,7 @@ export default async function CalendarPage({
         currentPractitionerId={practitioner.id}
         currentPractitionerName={practitioner.display_name}
         clients={drawerClients}
-        services={services}
+        services={drawerServices}
         returnTo={returnTo}
         blockScopeNames={blockScopeNames}
         selectionParam={sidebar.param}
@@ -490,7 +503,7 @@ export default async function CalendarPage({
                 currentPractitionerId={practitioner.id}
                 currentPractitionerName={practitioner.display_name}
                 clients={drawerClients}
-                services={services}
+                services={drawerServices}
                 isToday={date === today}
                 availability={availabilityForDate(date, i).availability}
                 closedDay={isClosedDate(date, i)}
@@ -787,6 +800,7 @@ async function renderTeamDayView(opts: {
   });
 
   const blockout = blockouts.find((b) => b.starts_on <= date && date <= b.ends_on) ?? null;
+  const drawerServices = services.map(quickBookService);
   const drawerClients = clients.map((c) => ({
     id: c.id,
     name: c.name,
@@ -839,7 +853,7 @@ async function renderTeamDayView(opts: {
           currentPractitionerId={practitioner.id} currentPractitionerName={practitioner.display_name} />
       </CalendarToolbar>
       <CalendarOpeningBooking date={date} clientId={rebookSource?.clientId} clients={drawerClients}
-        services={services} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
+        services={drawerServices} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
         capacityEnabled={capacityEnabled} viewer={{id: practitioner.id, name: practitioner.display_name}} />
       {notWorking.length > 0 && (
         <p data-testid="team-day-not-working" className="text-sm text-neutral-600 dark:text-neutral-400">
@@ -915,7 +929,7 @@ async function renderTeamDayView(opts: {
                   currentPractitionerId={practitioner.id}
                   currentPractitionerName={practitioner.display_name}
                   clients={drawerClients}
-                  services={services}
+                  services={drawerServices}
                   isToday={date === today}
                   availability={c.availability}
                   closedDay={c.closedDay}
