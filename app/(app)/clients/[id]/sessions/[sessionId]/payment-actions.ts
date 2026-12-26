@@ -523,11 +523,7 @@ export async function executeSessionPaymentChargeAction(
   }
 
   if (result.ok) {
-    captureServerEvent({
-      actor: { kind: "user", id: practitionerId },
-      event: "payment_charge_executed",
-      properties: { studio_id: studioId },
-    });
+    captureServerEvent("payment_charge_executed");
 
     const receipt = await autoSendReceiptAfterCharge({
       charge: result,
@@ -758,11 +754,7 @@ export async function refundPaymentChargeAttemptAction(
   }
 
   if (result.ok) {
-    captureServerEvent({
-      actor: { kind: "user", id: practitionerId },
-      event: "payment_refunded",
-      properties: { studio_id: studioId },
-    });
+    captureServerEvent("payment_refunded");
     return {
       ok: true,
       outcome: "succeeded",

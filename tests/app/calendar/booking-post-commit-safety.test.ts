@@ -94,7 +94,7 @@ describe("SCH-001 assigned notification context preserves booking actor", () => 
     expect(booking.rpc).toHaveBeenCalledWith("create_internal_appointment_v2", expect.objectContaining({ p_actor_practitioner_id: "A", p_target_practitioner_id: "B" }));
     expect(booking.clientEmail).toHaveBeenCalledWith(expect.objectContaining({ practitionerDisplayName: "Assigned B" }));
     expect(booking.practitionerEmail).toHaveBeenCalledWith(expect.objectContaining({ practitionerName: "Assigned B", practitionerEmail: "b@example.test" }));
-    expect(booking.event).toHaveBeenCalledWith(expect.objectContaining({ actor: { kind: "user", id: "A" } }));
+    expect(booking.event).toHaveBeenCalledWith("appointment_booked");
   });
 
   it("uses the committed assignment rather than trusting a submitted target for notification", async () => {

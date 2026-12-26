@@ -637,10 +637,8 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
   });
 
   it("invents no new statutory retention number anywhere", () => {
-    // The ONLY numeric retention claim the policy may carry is the pre-existing
-    // billing-records line; nothing in this revision may add a second.
     const years = [...PRIVACY.matchAll(/(\d+)\s*years?/gi)].map((m) => m[0]);
-    expect(years).toEqual(["7 years"]);
+    expect(years).toEqual([]);
   });
 });
 

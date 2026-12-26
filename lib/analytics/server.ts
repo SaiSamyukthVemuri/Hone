@@ -1,35 +1,20 @@
+import { randomUUID } from "node:crypto";
 import { after } from "next/server";
 import { getPostHogClient } from "@/lib/posthog-server";
-import { KNOWN_MODALITIES } from "@/lib/types/database";
-import {
-  resolveDistinctId,
-  validateRole,
-  type AnalyticsActor,
-} from "@/lib/analytics/ids";
-
-const UUID_VALUE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { currentRequestMayRun } from "@/lib/tracking-consent/server";
 const PROPERTY_SHAPES: Readonly<Record<string, (value: unknown) => boolean>> = {
-  studio_id: (v) => typeof v === "string" && UUID_VALUE.test(v),
-  modality: (v) => typeof v === "string" && KNOWN_MODALITIES.some((m) => m.value === v),
   is_new_session: (v) => typeof v === "boolean",
-  source: (v) => v === "practitioner_ui" || v === "public_booking",
-  provider: (v) => v === "magic_link",
-  livemode: (v) => typeof v === "boolean",
 };
 const ALLOWED_EVENT_PROPERTIES = new Set(Object.keys(PROPERTY_SHAPES));
 
 const SUPPORTED_SERVER_EVENTS: ReadonlySet<string> = new Set([
   "appointment_booked",
-  "card_on_file_saved",
   "client_created",
   "onboarding_wizard_completed",
   "onboarding_wizard_started",
   "payment_charge_executed",
   "payment_refunded",
-  "public_appointment_booked",
   "session_started",
-  "stripe_account_connected",
-  "studio_created",
   "user_signed_in",
 ]);
 
@@ -110,50 +95,20 @@ function schedule(work: () => Promise<void>): void {
   }
 }
 
-export function captureServerEvent(args: {
-  actor: AnalyticsActor;
-  event: string;
-  properties?: ServerEventProperties;
-}): void {
-  if (!SUPPORTED_SERVER_EVENTS.has(args.event)) {
+// Security: a count only. It needs the yes in the acting staff member's own request, and names nobody.
+export function captureServerEvent(event: string, given?: ServerEventProperties): void {
+  if (!SUPPORTED_SERVER_EVENTS.has(event)) {
     warnNameOnly({ event: "analytics_event_name_rejected" });
     return;
   }
-  const properties = allowlistProperties(args.properties, args.event);
+  const properties = allowlistProperties(given, event);
   if (properties === null) return;
+  const allowed = currentRequestMayRun("analytics");
   schedule(async () => {
-    const distinctId = resolveDistinctId(args.actor);
-    if (distinctId === null) {
-      warnNameOnly({
-        event: "analytics_actor_rejected",
-        actorKind: args.actor.kind,
-        analyticsEvent: args.event,
-      });
-      return;
-    }
-    await boundedDispatch(args.event, (client) =>
-      client.capture({ distinctId, event: args.event, properties }),
-    );
-  });
-}
-
-export function identifyServerUser(args: { id: string; role?: string }): void {
-  schedule(async () => {
-    const distinctId = resolveDistinctId({ kind: "user", id: args.id });
-    if (distinctId === null) {
-      warnNameOnly({
-        event: "analytics_actor_rejected",
-        actorKind: "user",
-        analyticsEvent: "$identify",
-      });
-      return;
-    }
-    const role = validateRole(args.role);
-    await boundedDispatch("$identify", (client) =>
-      client.identify({
-        distinctId,
-        ...(role ? { properties: { role } } : {}),
-      }),
+    if (!(await allowed)) return;
+    // Security: a new random id each time and no person profile, so two events cannot be linked.
+    await boundedDispatch(event, (client) =>
+      client.capture({ distinctId: randomUUID(), event, properties: { ...properties, $process_person_profile: false } }),
     );
   });
 }

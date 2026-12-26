@@ -103,11 +103,7 @@ export async function acknowledgeWelcomeAction(): Promise<OnboardingActionResult
   const ctx = await requireOnboardingOwner();
   if (!ctx) return NOT_ALLOWED;
   const res = await markStepAdvanced(ctx.studioId, "welcome", "timezone");
-  captureServerEvent({
-    actor: { kind: "user", id: ctx.practitionerId },
-    event: "onboarding_wizard_started",
-    properties: { studio_id: ctx.studioId },
-  });
+  captureServerEvent("onboarding_wizard_started");
   return res;
 }
 
@@ -164,11 +160,7 @@ export async function completeOnboardingAction(): Promise<OnboardingActionResult
   }
 
   if (res.transitioned) {
-    captureServerEvent({
-      actor: { kind: "user", id: ctx.practitionerId },
-      event: "onboarding_wizard_completed",
-      properties: { studio_id: ctx.studioId },
-    });
+    captureServerEvent("onboarding_wizard_completed");
   }
 
   revalidatePath("/dashboard");

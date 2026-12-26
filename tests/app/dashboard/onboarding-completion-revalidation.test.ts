@@ -124,11 +124,7 @@ describe("completeOnboardingAction — server-authoritative gate", () => {
     // The session user id (never a browser value) is passed to the trusted command.
     expect(complete).toHaveBeenCalledWith("user-1", "studio-1");
     expect(event).toHaveBeenCalledTimes(1);
-    expect(event).toHaveBeenCalledWith({
-      actor: { kind: "user", id: "prac-1" },
-      event: "onboarding_wizard_completed",
-      properties: { studio_id: "studio-1" },
-    });
+    expect(event).toHaveBeenCalledWith("onboarding_wizard_completed");
   });
 
   it("the concurrent LOSER (transitioned=false) writes but emits NO event", async () => {

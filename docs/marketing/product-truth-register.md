@@ -234,14 +234,14 @@ supported by **written policy AND operating reality**, not inferred from the abs
 AI feature:
 - Written: privacy §4 and terms §6 both state Hone does not train ML models on
   practitioner/client data.
-- Reality: **no AI vendor receives data today.** Anthropic is not a dependency or env
+- Reality: **the product sends no data to an AI vendor today.** Anthropic is not a dependency or env
   var; the "intelligent" helpers (daily prep brief, missing-records assistant, intake
   review flags, follow-up assistant) are explicitly rules-based ("no AI, no model call").
   Other sub-processors (Supabase, Vercel, Resend, Twilio, Stripe) are infra/processors
   that do not train models on Hone records under their commercial terms.
-- **WATCH-ITEM:** privacy §6 and terms §7.4 pre-list "Anthropic (AI features, when
-  enabled)" as a sub-processor. If any AI feature ships, keep it on Anthropic's
-  no-training commercial terms + data minimization so this public claim stays true.
+- **WATCH-ITEM:** privacy §6 and terms §7.4 name Anthropic for the AI tools our own team uses to
+  build and support Hone, not for a product feature. If any AI feature ships, keep it on no-training
+  commercial terms + data minimization so this public claim stays true, and change both lines.
 
 ---
 

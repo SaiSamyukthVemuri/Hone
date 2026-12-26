@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parse as parseUrl } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { CONSENT_COOKIE, encodeChoice } from "@/lib/tracking-consent/choice";
 import { GET as ingestGET, POST as ingestPOST } from "@/app/ingest/[...path]/route";
 import { POST as monitoringPOST } from "@/app/monitoring/route";
 import {
@@ -16,12 +17,14 @@ const SESSION = "0a1b2c3d-4e5f-4061-8273-8495a6b7c8d9";
 const APPT = "11111111-2222-4333-8444-555555555555";
 const UUID_ANYWHERE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const AUTH_COOKIE = "sb-localproject-auth-token=base64-eyJTEST.SESSION.JWT";
+const YES_COOKIE = `${CONSENT_COOKIE}=${encodeChoice(["analytics"], new Date())}`;
+const YES_HEADERS = { cookie: YES_COOKIE };
 const PAGES = [`/clients/${CLIENT}/sessions/${SESSION}?tab=photos`, `/calendar/${APPT}`];
 function browserHeaders(page: string, extra: Record<string, string> = {}): Record<string, string> {
   return {
     referer: `https://hone.care${page}`,
     origin: "https://hone.care",
-    cookie: `${AUTH_COOKIE}; ph_test_posthog=1`,
+    cookie: `${AUTH_COOKIE}; ph_test_posthog=1; ${YES_COOKIE}`,
     authorization: "Bearer test-token",
     "x-forwarded-for": "203.0.113.7",
     "x-real-ip": "203.0.113.7",
@@ -129,21 +132,34 @@ describe("/ingest (PostHog): only allowlisted headers leave", () => {
   it("refuses paths outside the allowlist (not a general proxy), other methods and oversize bodies", async () => {
     routeFetchToCapture();
     const ctx = (p: string[]) => ({ params: Promise.resolve({ path: p }) });
-    expect((await ingestGET(new Request("https://hone.care/ingest/api/surveys/"), ctx(["api", "surveys"]))).status).toBe(404);
-    expect((await ingestGET(new Request("https://hone.care/ingest/s/"), ctx(["s"]))).status).toBe(404);
-    expect((await ingestGET(new Request("https://hone.care/ingest/"), ctx([]))).status).toBe(404);
+    expect((await ingestGET(new Request("https://hone.care/ingest/api/surveys/", { headers: YES_HEADERS }), ctx(["api", "surveys"]))).status).toBe(404);
+    expect((await ingestGET(new Request("https://hone.care/ingest/s/", { headers: YES_HEADERS }), ctx(["s"]))).status).toBe(404);
+    expect((await ingestGET(new Request("https://hone.care/ingest/", { headers: YES_HEADERS }), ctx([]))).status).toBe(404);
     expect(posthogUpstreamUrl(["e", ".."], "")).toBeNull();
     expect(posthogUpstreamUrl(["e", "a%2F..%2Fb"], "")).toBeNull();
     expect((await ingestPOST(new Request("https://hone.care/ingest/e/", { method: "DELETE" }), ctx(["e"]))).status).toBe(405);
     const big = new Uint8Array(MAX_PROXY_BODY_BYTES + 1);
     expect(
-      (await ingestPOST(new Request("https://hone.care/ingest/e/", { method: "POST", body: big.buffer as ArrayBuffer }), ctx(["e"]))).status,
+      (await ingestPOST(new Request("https://hone.care/ingest/e/", { method: "POST", headers: YES_HEADERS, body: big.buffer as ArrayBuffer }), ctx(["e"]))).status,
     ).toBe(413);
+    expect(captured).toHaveLength(0);
+  });
+  it.each<[string, Record<string, string>]>([
+    ["no choice", { cookie: AUTH_COOKIE }],
+    ["essential only", { cookie: `${CONSENT_COOKIE}=${encodeChoice([], new Date())}` }],
+    ["an answer older than six months", { cookie: `${CONSENT_COOKIE}=${encodeChoice(["analytics"], new Date(Date.now() - 181 * 86_400_000))}` }],
+    ["a yes with Global Privacy Control", { cookie: YES_COOKIE, "sec-gpc": "1" }],
+  ])("forwards nothing with %s, whatever the body claims", async (_name, headers) => {
+    routeFetchToCapture();
+    const res = await ingestPOST(new Request("https://hone.care/ingest/e/", { method: "POST", headers, body: '{"consent":"analytics"}' }), {
+      params: Promise.resolve({ path: ["e"] }),
+    });
+    expect(res.status).toBe(204);
     expect(captured).toHaveLength(0);
   });
   it("an upstream failure is a bare 502 with no detail", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new Error(`boom /clients/${CLIENT}`)));
-    const res = await ingestPOST(new Request("https://hone.care/ingest/e/", { method: "POST", body: "x" }), {
+    const res = await ingestPOST(new Request("https://hone.care/ingest/e/", { method: "POST", headers: YES_HEADERS, body: "x" }), {
       params: Promise.resolve({ path: ["e"] }),
     });
     expect(res.status).toBe(502);
@@ -236,9 +252,8 @@ describe("source guard: the bare rewrites are gone and the SDK uses the tunnel r
     expect(src).not.toMatch(/\btunnelRoute\s*:/);
     expect(src).not.toMatch(/source:\s*["']\/ingest/);
   });
-  it("instrumentation-client.ts tunnels Sentry through /monitoring and keeps PostHog on /ingest", () => {
-    const src = code(read("instrumentation-client.ts"));
-    expect(src).toMatch(/tunnel:\s*"\/monitoring"/);
-    expect(src).toMatch(/api_host:\s*"\/ingest"/);
+  it("the browser tunnels Sentry through /monitoring and keeps PostHog on /ingest", () => {
+    expect(code(read("instrumentation-client.ts"))).toMatch(/tunnel:\s*"\/monitoring"/);
+    expect(code(read("lib/analytics/posthog-browser.ts"))).toMatch(/api_host:\s*"\/ingest"/);
   });
 });

@@ -48,6 +48,9 @@ export async function updateSession(request: NextRequest) {
     pathname === "/demo" ||
     pathname === "/privacy" ||
     pathname === "/terms" ||
+    // Security: the earlier versions linked from both pages, each by its exact path, never a prefix.
+    pathname === "/privacy/2026-11-22" ||
+    pathname === "/terms/2026-11-22" ||
     pathname === "/sms-consent" ||
     pathname === "/sms-terms" ||
     pathname === "/electrolysis-software" ||

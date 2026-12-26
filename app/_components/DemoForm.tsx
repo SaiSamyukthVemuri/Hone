@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { track } from "@vercel/analytics";
+import { trackPublicEvent } from "@/lib/analytics/public-event";
 import { submitDemoRequest, type DemoPayload } from "@/app/actions/demo";
 import { WALKTHROUGH, ANALYTICS_EVENTS } from "@/lib/marketing/content";
 
@@ -62,7 +62,7 @@ export function DemoForm() {
   function update<K extends keyof DemoPayload>(key: K, value: DemoPayload[K]) {
     if (!startedRef.current) {
       startedRef.current = true;
-      track(ANALYTICS_EVENTS.walkthroughFormStarted);
+      trackPublicEvent(ANALYTICS_EVENTS.walkthroughFormStarted);
     }
     setValues((v) => ({ ...v, [key]: value }));
     if (key === "name" || key === "email") {
@@ -91,7 +91,7 @@ export function DemoForm() {
         setStatus({ kind: "error", message: result.error });
         return;
       }
-      track(ANALYTICS_EVENTS.walkthroughFormSubmitted);
+      trackPublicEvent(ANALYTICS_EVENTS.walkthroughFormSubmitted);
       setStatus({ kind: "fading" });
       window.setTimeout(() => setStatus({ kind: "done" }), 220);
     });
