@@ -4,10 +4,10 @@ import { useDashboardRebook } from "./dashboard-rebook-context";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import type { Service } from "@/lib/types/database";
 import {
   formatServiceLabel,
   groupServicesByModality,
+  type ServiceMenuItem,
 } from "@/lib/booking/format";
 import { formatClockLabel, type TimeFormat } from "@/lib/booking/tz";
 import { rankDrawerClients } from "@/lib/clients/drawer-matches";
@@ -57,7 +57,7 @@ type Props = {
   open: boolean;
   draft: QuickBookDraft | null;
   clients: QuickBookClient[];
-  services: Service[];
+  services: ServiceMenuItem[];
   studioTimezone: string;
   timeFormat: TimeFormat;
   practitionerCapacityEnabled: boolean;
