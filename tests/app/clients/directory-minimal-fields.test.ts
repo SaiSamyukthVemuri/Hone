@@ -22,8 +22,8 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
       let afterId = false;
-      const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "neq", "is", "not", "in", "lte", "gte", "lt", "order"]) q[m] = () => q;
+      const q: Record<string, unknown> = { data: [{ id: "c1", session: [], appointment: [] }], error: null };
+      for (const m of ["select", "limit", "eq", "neq", "is", "not", "in", "lte", "gte", "lt", "order"]) q[m] = () => q;
       q.gt = () => { afterId = true; return q; };
       q.range = async () => ({ data: table === "clients" && !afterId ? [FULL_ROW] : [], error: null });
       return q;
@@ -56,6 +56,7 @@ describe("DAT-001 /clients hands its components only what it renders", () => {
     expect(results).not.toBeNull();
     const data = results!.props.data as { rows: Array<Record<string, unknown>>; total: number };
     expect(data.total).toBe(1);
+    expect(results!.props.lastVisits).toEqual(new Map());
     expect(Object.keys(data.rows[0]).sort()).toEqual([
       "archivedAt", "displayName", "email", "id", "intake", "next", "phone", "pronouns",
     ]);
