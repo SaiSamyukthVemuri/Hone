@@ -39,6 +39,41 @@ describe("the five appointment sets: the shared read cuts exactly the rows the s
       });
     }
   }
+  it("starts the five separate windows while the first request is still pending", async () => {
+    const { readSetsSeparately } = await import("@/lib/business-analytics/server/overview-read");
+    const { resolvePeriod } = await import("@/lib/business-analytics/period");
+    const resolved = resolvePeriod({ kind: "previous_month", today: "2026-11-19", from: undefined, to: undefined, customComparison: "preceding" });
+    if (!resolved.ok) throw new Error("period");
+    let release!: () => void;
+    const first = new Promise<void>((resolve) => { release = resolve; });
+    let started = 0;
+    const client = {
+      from: vi.fn(() => {
+        const query = {
+          select: () => query,
+          eq: () => query,
+          gte: () => query,
+          lt: () => query,
+          order: () => query,
+          limit: () => query,
+          then: async (resolve: (page: { data: []; error: null }) => void) => {
+            if (++started === 1) await first;
+            resolve({ data: [], error: null });
+          },
+        };
+        return query;
+      }),
+    };
+    const pending = readSetsSeparately(client as unknown as SupabaseClient, STUDIO, studio.timezone, resolved.period, NOW);
+    try {
+      await vi.waitFor(() => expect(started).toBeGreaterThan(0));
+      expect(started).toBe(5);
+    } finally {
+      release();
+    }
+    expect(Object.values(await pending)).toEqual(Array.from({ length: 5 }, () => ({ ok: true, rows: [] })));
+  });
+
   it("anti-vacuity: across these periods the sets are populated and differ from one another", async () => {
     const { readSetsShared } = await import("@/lib/business-analytics/server/overview-read");
     const { resolvePeriod } = await import("@/lib/business-analytics/period");
