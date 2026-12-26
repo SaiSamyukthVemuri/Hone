@@ -4461,9 +4461,10 @@ describe("freshness policy controls (#825 6215529089)", () => {
     expect(record).toMatch(/run: npx vitest run tests\/docs/);
     expect(record).toMatch(/CANONICAL_FRESHNESS: enforce/);
     expect(record).toMatch(/persist-credentials: false/);
-    // nightly: full history, enforced.
-    expect(nightly).toMatch(/persist-credentials: false\n(?:\s*#[^\n]*\n)*\s*fetch-depth: 0/);
-    expect(nightly).toMatch(/run: \$\{\{ matrix\.command \}\}\n\s*env:\n\s*#[^\n]*\n\s*CANONICAL_FRESHNESS: enforce/);
+    const matrix = job(nightly, "full-matrix");
+    expect(matrix).toMatch(/^ +command: "[^"\n]*&& npm test && [^"\n]*"\n +needs_supabase: false$/m);
+    expect(matrix).toMatch(/persist-credentials: false\n(?:\s*#[^\n]*\n)*\s*fetch-depth: \$\{\{ matrix\.needs_supabase && '1' \|\| '0' \}\}$/m);
+    expect(matrix).toMatch(/run: \$\{\{ matrix\.command \}\}\n\s*env:\n\s*#[^\n]*\n\s*CANONICAL_FRESHNESS: enforce/);
   });
 });
 
