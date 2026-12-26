@@ -517,6 +517,7 @@ function StudiosSection({ studios, lastSignIns }: { studios: StudioRow[]; lastSi
                   <Td>
                     <Link
                       href={`/admin/studios/${s.id}`}
+                      prefetch={false}
                       className="font-medium hover:underline"
                     >
                       {s.name}
@@ -526,6 +527,7 @@ function StudiosSection({ studios, lastSignIns }: { studios: StudioRow[]; lastSi
                     {s.slug ? (
                       <Link
                         href={`/book/${s.slug}`}
+                        prefetch={false}
                         className="font-mono text-xs hover:underline"
                       >
                         /book/{s.slug}
