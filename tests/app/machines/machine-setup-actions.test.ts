@@ -85,15 +85,13 @@ vi.mock("@/lib/rollouts/charting-rollout", async (orig) => {
   const real = await orig<typeof import("@/lib/rollouts/charting-rollout")>();
   return { ...real, readChartingRollout: async () => { ROLLOUT.reads += 1; return ROLLOUT.value; }, chartingRolloutFor: async () => ROLLOUT.value === "on" };
 });
-// The client's last machine is its own query (a chain this fake does not model, which answered null before); here it is a controlled value.
 const CLIENT_LAST = vi.hoisted(() => ({ value: null as { profileId: string | null; deviceId: string | null; modeKey: string | null } | null, earlierVisit: false, namesNoMachine: false }));
-vi.mock("@/lib/sessions/client-last-machine", () => ({
-  readClientLastMachine: async (_clientId: string, sessionId?: string) => {
-    if (sessionId && CLIENT_LAST.earlierVisit) return null;
-    if (!CLIENT_LAST.value || !sessionId) return CLIENT_LAST.value;
-    return { ...CLIENT_LAST.value, thisVisit: true, ...(CLIENT_LAST.namesNoMachine ? { unnamed: true } : {}) };
-  },
+const readClientLastMachine = vi.hoisted(() => vi.fn(async (_clientId: string, sessionId?: string) => {
+  if (sessionId && CLIENT_LAST.earlierVisit) return null;
+  if (!CLIENT_LAST.value || !sessionId) return CLIENT_LAST.value;
+  return { ...CLIENT_LAST.value, thisVisit: true, ...(CLIENT_LAST.namesNoMachine ? { unnamed: true } : {}) };
 }));
+vi.mock("@/lib/sessions/client-last-machine", () => ({ readClientLastMachine }));
 // The evidence for an xCell with no registered unit is its own query; here it is a controlled value.
 const XCELL = vi.hoisted(() => ({ value: "none" as "used" | "removed" | "none" | "unknown", reads: 0, beside: [] as boolean[], mostly: false, mostlyReads: 0, stored: false }));
 vi.mock("@/lib/machines/xcell-standing", () => ({ readXcellStanding: async (_studioId: string, besideOthers: boolean) => { XCELL.reads += 1; XCELL.beside.push(besideOthers); return XCELL.value; }, readMostlyOnXcell: async () => { XCELL.mostlyReads += 1; return XCELL.mostly; }, hasStoredXcellArea: async () => XCELL.stored }));
@@ -240,6 +238,7 @@ beforeEach(() => {
   CLIENT_LAST.value = null;
   CLIENT_LAST.earlierVisit = false;
   CLIENT_LAST.namesNoMachine = false;
+  readClientLastMachine.mockReset();
   DB.rpcError = null;
   DB.selectError = null;
   DB.rowsFor = {};
@@ -2636,6 +2635,94 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       DB.errorFor.studio_machines = { message: "timeout" };
       const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
       expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, true]);
+    });
+  });
+
+  describe("MultiPlex unit preference", () => {
+    const room2 = "33333333-3333-4333-8333-333333333333";
+    const second = purRow({ id: room2, display_name: "Room 2 xCell" });
+    const retired = purRow({ id: room2, retired_at: "2026-11-01T00:00:00Z" });
+    const visit = [NEW_SETUP.clientId, NEW_SETUP.sessionId];
+
+    beforeEach(() => {
+      signIn("studio-fett", "pract-owner-a");
+      HISTORY.value = true;
+      SWITCH.value = { available: true, enabled: true };
+      DB.rowsFor.machine_profile_mode_contract = [{ mode_key: "multiplex", machine_profile_version: 1 }];
+      DB.rowsFor.studio_machines = [purRow(), second];
+      CLIENT_LAST.value = { profileId: "dectro-apilus:xcell-pur", deviceId: room2, modeKey: "multiplex" };
+      CLIENT_LAST.earlierVisit = true;
+    });
+
+    it.each([
+      { name: "no units", rows: [], unit: null },
+      { name: "retired only", rows: [retired], unit: null },
+      { name: "one live unit", rows: [purRow()], unit: PUR_UNIT_ID },
+      { name: "one live and one retired", rows: [purRow(), retired], unit: PUR_UNIT_ID },
+      { name: "one Pur and a different model", rows: [purRow(), purRow({ id: room2, machine_profile_id: "dectro-apilus:senior-3g" })], unit: PUR_UNIT_ID },
+    ])("reads only this visit with $name", async ({ rows, unit }) => {
+      DB.rowsFor.studio_machines = rows;
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.multiplexRoute).toEqual({ deviceId: unit ?? "unspecified:xcell-pur", modeKey: "multiplex", unspecified: !unit });
+      expect(readClientLastMachine.mock.calls).toEqual([visit]);
+    });
+
+    it("still checks rollout for a live Pur with a stale profile version", async () => {
+      HISTORY.value = false;
+      SWITCH.value = { available: false };
+      ROLLOUT.value = "error";
+      DB.rowsFor.studio_machines = [purRow({ machine_profile_version: 99 })];
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.rolloutNotice).toBe(ROLLOUT_UNAVAILABLE_MESSAGE);
+      expect(XCELL.reads).toBe(0);
+    });
+
+    it("keeps the validated machine from this visit with one live unit", async () => {
+      DB.rowsFor.studio_machines = [second];
+      CLIENT_LAST.earlierVisit = false;
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.clientLastMachine).toEqual({ deviceId: room2, modeKey: "multiplex", legacy: false });
+      expect(readClientLastMachine.mock.calls).toEqual([visit]);
+    });
+
+    it.each([
+      { name: "disabled", settings: { available: true, enabled: false }, unit: "unspecified:xcell-pur" },
+      { name: "unavailable", settings: { available: false }, unit: PUR_UNIT_ID },
+    ] as const)("reads only this visit with two units and the switch $name", async ({ settings, unit }) => {
+      SWITCH.value = settings;
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.multiplexRoute?.deviceId).toBe(unit);
+      expect(readClientLastMachine.mock.calls).toEqual([visit]);
+    });
+
+    it("uses the earlier visit's second unit without carrying it into this visit", async () => {
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.clientLastMachine).toBeNull();
+      expect(ctx.multiplexRoute?.deviceId).toBe(room2);
+      expect(readClientLastMachine.mock.calls).toEqual([visit, [NEW_SETUP.clientId]]);
+    });
+
+    it("falls back to the lowest ID when the client-wide read throws", async () => {
+      DB.rowsFor.studio_machines = [second, purRow()];
+      readClientLastMachine.mockImplementation(async (_clientId, sessionId) => {
+        if (!sessionId) throw new Error("client preference unavailable");
+        return null;
+      });
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.multiplexRoute?.deviceId).toBe(PUR_UNIT_ID);
+      expect(readClientLastMachine.mock.calls).toEqual([visit, [NEW_SETUP.clientId]]);
+    });
+
+    it("keeps a saved placeholder ahead of a live unit", async ({ onTestFinished }) => {
+      const machines = await import("@/lib/machines/unspecified-machine");
+      const saved = { ...machines.unspecifiedDeviceFor("studio-fett", 1, []), deviceId: "saved-placeholder" };
+      const placeholders = vi.spyOn(machines, "listUnspecifiedMachines").mockResolvedValueOnce({ ok: true, value: [saved] });
+      onTestFinished(() => placeholders.mockRestore());
+      DB.rowsFor.session_blocks = [{ studio_machine_id: saved.deviceId }];
+      DB.rowsFor.studio_machines = [second];
+      const ctx = await actions.loadMachineSetupContext(EXISTING);
+      expect(ctx.multiplexRoute).toEqual({ deviceId: saved.deviceId, modeKey: "multiplex", unspecified: true });
+      expect(readClientLastMachine.mock.calls).toEqual([visit]);
     });
   });
 
