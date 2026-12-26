@@ -1,30 +1,9 @@
 import { defineConfig } from "vitest/config";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 
-// Minimal Vitest config introduced in PR #149.
-//
-// This is the floor of an automated test harness for Hone, not a full
-// suite. Tests live alongside the code they exercise (`tests/`
-// directory at the repo root). The harness focuses on:
-//
-//   * Pure helpers that can be exercised without a database or
-//     a browser (e.g. filterFutureSlots, the submitted-start guard
-//     logic, the cancellation-reason allowlist).
-//   * Action-layer protection invariants we never want to lose
-//     (e.g. raw DB error text MUST NOT leak from the public
-//     reschedule actions).
-//
-// What this is NOT
-// ----------------
-// * Not an end-to-end browser test. Playwright / Cypress are not set
-//   up; manual smoke remains the way we exercise the live system.
-// * Not a database harness. DB-touching tests live in tests/db/ and
-//   run through vitest.db.config.ts (`npm run test:db`, PR #220)
-//   against a LOCAL Supabase stack only; they are excluded here so
-//   the unit lane stays fast and Docker-free.
-// * Not a coverage gate. The PR template's review checklist is the
-//   gate; tests added here are spot checks, not a comprehensive
-//   harness.
+const cpus = availableParallelism();
+
 export default defineConfig({
   // The repo tsconfig sets `jsx: "preserve"` because the NEXT compiler owns the
   // JSX transform. Vitest reads that too, so importing a .tsx component into a
@@ -42,6 +21,9 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     exclude: ["node_modules/**", ".next/**", "tests/db/**"],
     pool: "forks",
+    // Vitest already caps runs at four on up to five CPUs (CPUs minus one).
+    // Respect watch mode's lower default of half the CPUs on six or seven.
+    maxWorkers: process.env.CI || cpus <= 5 ? undefined : Math.min(4, Math.floor(cpus / 2)),
     // Each forked worker reuses the V8 bytecode earlier workers compiled for the
     // same dependency files (Node's compile cache), instead of compiling vitest,
     // react-dom, next, @sentry/nextjs and the rest again for every test file.

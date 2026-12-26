@@ -8,6 +8,11 @@ task; do not require the operator to repeat a slash command.
 `ENGINEERING_STANDARDS.md`, `DESIGN.md`, repository delivery rules, and the
 operator's current authorization take precedence over upstream defaults.
 
+## Local unit tests
+
+Local Vitest runs default to at most four workers. When other heavy checks
+are running, use `npm test -- --maxWorkers=2` and pass the relevant test paths.
+
 ## DRAFT-DEFERRED
 
 A draft PR does not run the heavy lanes (database, browser shards, payment,
