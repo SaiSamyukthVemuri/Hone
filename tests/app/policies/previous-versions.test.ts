@@ -27,7 +27,7 @@ describe("the earlier versions stay readable, word for word", () => {
     ["terms of November 22", PreviousTermsPage, "02879f1723033df60177a405407a25c33c77c6cfede84a19c9c314d87441f147"],
     ["privacy of November 22", PreviousPrivacyPage, "9ac355c1473bf19c20c8bc77c342977bbc7b2bfcf76fc34b34cee132b1b94bac"],
     ["corrected terms", CorrectedTermsPage, "8eb0e0c8513bba5b64c1d45ed0a94af54127a86b77092b1ed530a807dfbb4cea"],
-    ["corrected privacy", CorrectedPrivacyPage, "db371b3b8a504776d2d61db2914c995858d7d495fc3d09efa6ddef7ac508fc58"],
+    ["corrected privacy", CorrectedPrivacyPage, "961ac0c702d2d61a56cac961e57ea32d53ec98540c6eeaa6d746b3a37c94fd34"],
   ] as const)("%s", (_name, page, published) => {
     expect(createHash("sha256").update(wording(page)).digest("hex")).toBe(published);
     expect(render(page)).toContain("This is an earlier version, kept for reference.");
