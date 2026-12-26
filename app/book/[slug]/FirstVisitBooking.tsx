@@ -194,7 +194,10 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     };
   }, [slug, serviceId]);
 
-  const range = view === "week" ? weekRange(weekStart, minDate, maxDate) : monthRange(monthAnchor, minDate, maxDate);
+  const range = useMemo(
+    () => view === "week" ? weekRange(weekStart, minDate, maxDate) : monthRange(monthAnchor, minDate, maxDate),
+    [view, weekStart, monthAnchor, minDate, maxDate],
+  );
   const rangeKey = range ? `${range.from}:${range.days}` : "none";
   useEffect(() => {
     if (!serviceId || practitioners === null || !range) return;
@@ -217,6 +220,28 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, serviceId, practitionerId, practitioners, rangeKey]);
+
+  const calendarHeading = useMemo(
+    () => view === "week" ? dayLabel(date, { weekday: "long", month: "long", day: "numeric" }) : monthYearLabel(monthAnchor),
+    [view, date, monthAnchor],
+  );
+  const weekDays = useMemo(() => {
+    if (view !== "week" || !range) return [];
+    return Array.from({ length: range.days }, (_, i) => {
+      const date = addDays(range.from, i);
+      return { date, weekday: dayLabel(date, { weekday: "short" }) };
+    });
+  }, [view, range]);
+  const month = useMemo(() => {
+    const cells = view === "month" ? monthCells(monthAnchor) : [];
+    return {
+      weekdays: cells.slice(0, 7).map(({ date }) => ({ date, label: dayLabel(date, { weekday: "short" }) })),
+      cells: cells.map((cell) => ({
+        ...cell,
+        label: dayLabel(cell.date, { weekday: "long", month: "long", day: "numeric" }),
+      })),
+    };
+  }, [view, monthAnchor]);
 
   const slots = days.find((d) => d.date === date)?.slots ?? [];
   const openDates = new Set(days.filter((d) => d.slots.length > 0).map((d) => d.date));
@@ -355,8 +380,6 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     );
   }
 
-  const weekDays = range && view === "week" ? Array.from({ length: range.days }, (_, i) => addDays(range.from, i)) : [];
-
   return (
     <form onSubmit={submit} className="flex flex-col gap-8" noValidate>
       <div className="flex items-baseline justify-between gap-3">
@@ -401,7 +424,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
       <section className="flex flex-col gap-4" aria-labelledby="first-visit-date-heading">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="first-visit-date-heading" className="text-lg font-semibold">
-            {view === "week" ? dayLabel(date, { weekday: "long", month: "long", day: "numeric" }) : monthYearLabel(monthAnchor)}
+            {calendarHeading}
           </h2>
           <div role="group" aria-label="Calendar view" className="inline-flex rounded-lg border border-line p-0.5">
             {(["week", "month"] as const).map((v) => (
@@ -416,9 +439,9 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
           <div className="flex items-center gap-2">
             <button type="button" aria-label="Previous week" disabled={weekStart <= minDate} onClick={() => showWeek(addDays(weekStart, -7))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">‹</button>
             <div className="grid flex-1 grid-cols-7 gap-1">
-              {weekDays.map((d) => (
+              {weekDays.map(({ date: d, weekday }) => (
                 <button key={d} type="button" aria-pressed={d === date} onClick={() => showDate(d)} className={`flex min-h-14 flex-col items-center justify-center rounded-md border text-[13px] ${d === date ? "border-fg font-semibold" : "border-line"} ${openDates.has(d) ? "" : "text-fg-muted"}`}>
-                  <span>{dayLabel(d, { weekday: "short" })}</span>
+                  <span>{weekday}</span>
                   <span>{dayOfMonth(d)}</span>
                 </button>
               ))}
@@ -432,10 +455,10 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
               <button type="button" aria-label="Next month" disabled={!canShowNextMonth(monthAnchor, maxDate)} onClick={() => showMonth(nextMonth(monthAnchor))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">›</button>
             </div>
             <div className="grid grid-cols-7 gap-1 text-center text-xs text-fg-muted" aria-hidden="true" data-testid="month-weekdays">
-              {monthCells(monthAnchor).slice(0, 7).map(({ date: d }) => <span key={d}>{dayLabel(d, { weekday: "short" })}</span>)}
+              {month.weekdays.map(({ date, label }) => <span key={date}>{label}</span>)}
             </div>
-            <div className="grid grid-cols-7 gap-1" role="grid" aria-label={monthYearLabel(monthAnchor)}>
-              {monthCells(monthAnchor).map(({ date: d, inMonth }) => {
+            <div className="grid grid-cols-7 gap-1" role="grid" aria-label={calendarHeading}>
+              {month.cells.map(({ date: d, inMonth, label }) => {
                 const open = inMonth && openDates.has(d);
                 return (
                   <button
@@ -444,7 +467,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
                     role="gridcell"
                     disabled={!open}
                     aria-selected={d === date}
-                    aria-label={`${dayLabel(d, { weekday: "long", month: "long", day: "numeric" })}${open ? "" : ", no times"}`}
+                    aria-label={`${label}${open ? "" : ", no times"}`}
                     onClick={() => showDate(d)}
                     className={`min-h-11 rounded-md text-sm ${inMonth ? "" : "invisible"} ${d === date ? "bg-fg text-white" : open ? "border border-line font-semibold" : "text-fg-muted"}`}
                   >

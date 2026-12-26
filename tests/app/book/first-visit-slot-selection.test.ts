@@ -69,6 +69,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await act(async () => root.unmount());
   container.remove();
 });
@@ -114,4 +115,48 @@ it("labels the Month grid's columns with the weekday of the cells under them", a
   const cells = [...container.querySelectorAll('[role="gridcell"]')].slice(0, 7);
   expect(header).toHaveLength(7);
   expect(cells.map((c) => c.getAttribute("aria-label")?.split(",")[0]?.slice(0, 3))).toEqual(header);
+});
+
+it.each(["Week", "Month"])("keeps the %s labels and selected time while typing without formatting dates again", async (view) => {
+  const format = vi.spyOn(Date.prototype, "toLocaleDateString");
+  if (view === "Month") await click(byLabel("Month"));
+  else await click(byLabel("Next week"));
+  expect(format).toHaveBeenCalled();
+
+  await click(slotButton());
+  const calendar = () => container.querySelector('[aria-labelledby="first-visit-date-heading"]')!.innerHTML;
+  const before = calendar();
+  format.mockClear();
+  await type("Full name", "A");
+  await type("Full name", "Al");
+  expect(container.querySelector("#first-visit-name")?.getAttribute("value")).toBe("Al");
+  expect(format).not.toHaveBeenCalled();
+  expect(calendar()).toBe(before);
+  expect(slotButton()?.getAttribute("aria-pressed")).toBe("true");
+  expect(actions.slots).toHaveBeenCalledTimes(2);
+});
+
+it("updates the heading, grid and available dates across week and month changes", async () => {
+  const heading = () => container.querySelector("#first-visit-date-heading")?.textContent;
+  const day = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+  const month = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
+  await click(dayButtons()[1]);
+  expect(heading()).toBe(day.format(new Date("2027-01-13")));
+  await click(byLabel("Next week"));
+  expect(heading()).toBe(day.format(new Date("2027-01-19")));
+  expect(dayButtons()[0]?.getAttribute("aria-pressed")).toBe("true");
+
+  await click(byLabel("Month"));
+  const january = day.format(new Date("2027-01-19"));
+  expect(byLabel(january)?.getAttribute("aria-selected")).toBe("true");
+  actions.slots.mockResolvedValueOnce({ ok: false, error: "Try later" });
+  await click(byLabel("Next month"));
+  const february = month.format(new Date("2027-02-01"));
+  expect(heading()).toBe(february);
+  expect(container.querySelector('[role="grid"]')?.getAttribute("aria-label")).toBe(february);
+  expect(container.textContent).toContain("couldn't load times");
+  expect(byLabel(`${day.format(new Date("2027-02-19"))}, no times`)?.disabled).toBe(true);
+  await click(byLabel("Previous month"));
+  expect(byLabel(january)?.disabled).toBe(false);
+  expect(byLabel(january)?.getAttribute("aria-selected")).toBe("true");
 });
