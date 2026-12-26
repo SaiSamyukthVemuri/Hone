@@ -1,12 +1,27 @@
 // @vitest-environment jsdom
-import { expect, it } from "vitest";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it } from "vitest";
+import { FormattedDateTime } from "@/components/formatted-date-time";
 import { adoptStudioClock } from "@/lib/booking/studio-clock";
-import { formatInZone, zoneLabel, type ZonedFormat } from "@/lib/booking/tz";
+import { formatInZone, type ZonedFormat } from "@/lib/booking/tz";
 import { isUsableTimeZone } from "@/lib/desk/time";
 
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const Native = Intl.DateTimeFormat;
 const at = new Date("2027-01-01T02:00:00Z");
+afterEach(() => { Intl.DateTimeFormat = Native; });
 
-it("uses the current options, locale and explicit zone for each label", () => {
+function shown(timeZone: string, format: "time" | "date" = "date", when = at) {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(createElement(FormattedDateTime, { iso: when.toISOString(), format, timeZone })));
+  const text = (host.textContent ?? "").replace(/\s+/g, " ");
+  act(() => root.unmount());
+  return text;
+}
+
+it("keeps the explicit zone and current options for general callers", () => {
   const options: ZonedFormat & { timeZone: string } = { month: "long", timeZone: "Asia/Tokyo" };
   expect(formatInZone(at, "UTC", "en-US", options)).toBe("January");
   expect(formatInZone(at, "America/Toronto", "en-US", options)).toBe("December");
@@ -18,51 +33,72 @@ it("uses the current options, locale and explicit zone for each label", () => {
   expect(formatInZone(at, "UTC", "en-US", options)).toBe("Jan");
   options.dateStyle = "long";
   expect(() => formatInZone(at, "UTC", "en-US", options)).toThrow(TypeError);
-});
-
-it("checks each instant against the latest studio clock, including when browser rules disagree", () => {
-  const timeZone = "America/Halifax";
-  const options = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
-  const until = at.getTime() + 3_600_000;
-  const label = (when: Date) => formatInZone(when, timeZone, "en-CA", options);
-  const nativeName = zoneLabel(at, timeZone);
-  expect(label(at)).toBe("22:00");
-  adoptStudioClock({ timeZone, until, offsets: [[at.getTime(), -210]] });
-  expect(label(at)).toBe("22:30");
-  expect(zoneLabel(at, timeZone)).toBe("GMT-3:30");
-  expect(label(new Date(until))).toBe("23:00");
-  adoptStudioClock({ timeZone, until, offsets: [[at.getTime(), -240]] });
-  expect(label(at)).toBe("22:00");
-  expect(zoneLabel(at, timeZone)).toBe(nativeName);
-});
-
-it("respects a replaced Intl implementation and a new default locale on the next turn", async () => {
-  const Native = Intl.DateTimeFormat;
-  const month = () => formatInZone(at, "UTC", undefined, { month: "long" });
-  const original = month();
-  expect(isUsableTimeZone("UTC")).toBe(true);
-  let locale = "fr-FR";
-  let constructed = 0;
-  try {
-    Intl.DateTimeFormat = new Proxy(Native, {
-      construct(target, [requested, options]) {
-        if (requested === "en-US") throw new RangeError();
-        constructed++;
-        return new target(requested ?? locale, options);
-      },
-    });
-    expect(month()).toBe("janvier");
-    expect(month()).toBe("janvier");
-    expect(constructed).toBe(1);
-    expect(isUsableTimeZone("UTC")).toBe(false);
-    await Promise.resolve();
-    locale = "en-US";
-    expect(month()).toBe("January");
-  } finally {
-    Intl.DateTimeFormat = Native;
-  }
-  expect(month()).toBe(original);
-  expect(isUsableTimeZone("UTC")).toBe(true);
-  expect(isUsableTimeZone("Not/AZone")).toBe(false);
   expect(() => formatInZone(at, "Not/AZone", "en-US", {})).toThrow(RangeError);
+});
+
+it("checks transitions, expiry and changed server rules within a batch of labels", () => {
+  let constructed = 0;
+  Intl.DateTimeFormat = new Proxy(Native, {
+    construct(target, args) {
+      constructed++;
+      return Reflect.construct(target, args);
+    },
+  });
+  const timeZone = "America/Halifax";
+  const start = at.getTime();
+  const next = new Date(start + 3_600_000);
+  const until = start + 7_200_000;
+  const label = (when: Date) => shown(timeZone, "time", when);
+  const nativeName = label(at);
+  expect(nativeName).toMatch(/^10:00 PM /);
+  adoptStudioClock({ timeZone, until, offsets: [[start, -210], [next.getTime(), -180]] });
+  expect(label(at)).toBe("10:30 PM GMT-3:30");
+  expect(label(next)).toBe("12:00 AM GMT-3");
+  expect(label(new Date(until))).toMatch(/^12:00 AM /);
+  adoptStudioClock({ timeZone, until, offsets: [[start, -240]] });
+  expect(label(at)).toBe(nativeName);
+  expect(constructed).toBeLessThanOrEqual(6);
+});
+
+it("only reuses the current zone and format until the next microtask", async () => {
+  let locale = "fr-FR";
+  let dates = 0;
+  Intl.DateTimeFormat = new Proxy(Native, {
+    construct(target, [requested, options]) {
+      if (options?.month) dates++;
+      return new target(requested ?? locale, options);
+    },
+  });
+  const french = shown("UTC");
+  expect(french).toMatch(/janv/);
+  expect(shown("UTC")).toBe(french);
+  expect(dates).toBe(1);
+  expect(shown("America/Toronto")).toMatch(/déc/);
+  expect(shown("UTC")).toBe(french);
+  expect(dates).toBe(3);
+  expect(shown("UTC", "time")).toMatch(/^0?2:00 /);
+  expect(shown("UTC")).toBe(french);
+  expect(dates).toBe(4);
+  await Promise.resolve();
+  locale = "en-US";
+  expect(shown("UTC")).toBe("Jan 1, 2027");
+});
+
+it("revalidates after an Intl replacement, retries errors and leaves desk validation independent", () => {
+  const original = shown("UTC");
+  let reject = true;
+  Intl.DateTimeFormat = new Proxy(Native, {
+    construct(target, [requested, options]) {
+      if (reject) throw new RangeError();
+      return new target(requested ?? "fr-FR", options);
+    },
+  });
+  expect(shown("UTC")).toBe(at.toLocaleString([], { month: "short", day: "numeric", year: "numeric" }));
+  reject = false;
+  expect(shown("UTC")).toMatch(/janv/);
+  reject = true;
+  expect(isUsableTimeZone("UTC")).toBe(false);
+  expect(() => formatInZone(at, "UTC", undefined, { month: "short", day: "numeric", year: "numeric" })).toThrow(RangeError);
+  Intl.DateTimeFormat = Native;
+  expect(shown("UTC")).toBe(original);
 });

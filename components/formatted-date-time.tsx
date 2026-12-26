@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useStudioZone } from "@/components/studio-clock";
-import { formatInZone, zoneLabel, type ZonedFormat } from "@/lib/booking/tz";
+import { formatInZone, onStudioClock, zoneLabel, type ZonedFormat } from "@/lib/booking/tz";
 import { isUsableTimeZone } from "@/lib/desk/time";
 
 type Format = "datetime" | "date" | "time" | "weekday-date";
@@ -39,13 +39,42 @@ function textOf(at: Date, format: Format, zone: string | null): string {
   return formatInZone(at, zone, undefined, optionsFor(format));
 }
 
+const MAX_LABEL_FORMATTERS = 5;
+
+function createLabelBatch(timeZone: string, format: Format) {
+  const cache = new Map<string, Intl.DateTimeFormat>();
+  function formatter(locale: string | undefined, options: Intl.DateTimeFormatOptions) {
+    const key = JSON.stringify([locale, options]);
+    const cached = cache.get(key);
+    if (cached) return cached;
+    const created = new Intl.DateTimeFormat(locale, options);
+    if (cache.size < MAX_LABEL_FORMATTERS) cache.set(key, created);
+    return created;
+  }
+  return { timeZone, format, DateTimeFormat: Intl.DateTimeFormat, formatter };
+}
+
+let batch: ReturnType<typeof createLabelBatch> | undefined;
+
+function labelFormatter(timeZone: string, format: Format) {
+  if (batch?.timeZone === timeZone && batch.format === format && batch.DateTimeFormat === Intl.DateTimeFormat) {
+    return batch.formatter;
+  }
+  if (!isUsableTimeZone(timeZone)) return null;
+  if (!batch) queueMicrotask(() => { batch = undefined; });
+  batch = createLabelBatch(timeZone, format);
+  return batch.formatter;
+}
+
 function namedZoneText(at: Date, format: Format, timeZone: string): string {
   const withTime = format === "datetime" || format === "time";
-  if (Number.isNaN(at.getTime()) || !isUsableTimeZone(timeZone)) {
+  const formatter = Number.isNaN(at.getTime()) ? null : labelFormatter(timeZone, format);
+  if (!formatter) {
     return at.toLocaleString([], withTime ? { ...optionsFor(format), timeZoneName: "short" } : optionsFor(format));
   }
-  const text = formatInZone(at, timeZone, undefined, optionsFor(format));
-  return withTime ? `${text} ${zoneLabel(at, timeZone)}` : text;
+  const { at: local, zone } = onStudioClock(at, timeZone);
+  const text = formatter(undefined, { ...optionsFor(format), timeZone: zone }).format(local);
+  return withTime ? `${text} ${zoneLabel(at, timeZone, formatter)}` : text;
 }
 
 export function FormattedDateTime({ iso, format = "datetime", className, timeZone, clock = "studio" }: Props) {
