@@ -1,7 +1,8 @@
 "use client";
 
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
-import { useState, useTransition } from "react";
+import { useStudioClockUpdates } from "@/components/studio-clock";
+import { memo, useCallback, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { StudioTimedBlock } from "@/lib/types/database";
 import {
@@ -68,16 +69,16 @@ const DEFAULT_START = "12:00";
 const DEFAULT_END = "12:30";
 const DEFAULT_CATEGORY = "meeting";
 
-export function TimedBlocksSection({
-  studioTimezone,
-  timeFormat,
-  todayLocal,
-  blocks,
-  capacityOn = false,
-  viewScope = { kind: "studio" },
-  selectable = [],
-  directory = {},
-}: Props) {
+export function TimedBlocksSection(props: Props) {
+  const {
+    studioTimezone,
+    todayLocal,
+    blocks,
+    capacityOn = false,
+    viewScope = { kind: "studio" },
+    selectable = [],
+    directory = {},
+  } = props;
   const defaultScope =
     viewScope.kind === "practitioner" ? viewScope.practitionerId : "";
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -110,7 +111,7 @@ export function TimedBlocksSection({
           scope !== defaultScope,
   );
 
-  function resetForm() {
+  const resetForm = useCallback(() => {
     setEditingId(null);
     setOpenedKey(null);
     setEditingVersion(null);
@@ -122,7 +123,7 @@ export function TimedBlocksSection({
     setAllDay(false);
     setScope(defaultScope);
     setError(null);
-  }
+  }, [defaultScope, todayLocal]);
 
   function onSubmit() {
     setError(null);
@@ -175,7 +176,7 @@ export function TimedBlocksSection({
     });
   }
 
-  function onEdit(b: StudioTimedBlock) {
+  const onEdit = useCallback((b: StudioTimedBlock) => {
     setEditingId(b.id);
     setEditingVersion(b.updated_at);
     const openDate = localDateString(new Date(b.starts_at), studioTimezone);
@@ -194,9 +195,9 @@ export function TimedBlocksSection({
     setPrivateNote(b.private_note ?? "");
     setScope(b.practitioner_id ?? "");
     setError(null);
-  }
+  }, [studioTimezone]);
 
-  function onDelete(id: string) {
+  const onDelete = useCallback((id: string) => {
     const fd = new FormData();
     fd.set("id", id);
     const listed = blocks.find((b) => b.id === id);
@@ -216,7 +217,7 @@ export function TimedBlocksSection({
         setError(actionFailureMessage(e, "Could not remove this block. Check your connection and try again."));
       }
     });
-  }
+  }, [blocks, editingId, resetForm, router, startTransition]);
 
   const submitLabel = editingId
     ? pending
@@ -368,63 +369,90 @@ export function TimedBlocksSection({
       </div>
 
       {blocks.length > 0 && (
-        <ul className="flex flex-col divide-y divide-neutral-200 overflow-hidden rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-          {blocks.map((b) => {
-            const startFmt = formatLocal(b.starts_at, studioTimezone, timeFormat);
-            const endFmt = formatLocal(b.ends_at, studioTimezone, timeFormat);
-            const isEditing = editingId === b.id;
-            return (
-              <li
-                key={b.id}
-                className={
-                  "flex flex-wrap items-baseline justify-between gap-2 px-4 py-2.5 text-sm " +
-                  (isEditing
-                    ? "bg-neutral-50 dark:bg-neutral-900"
-                    : "")
-                }
-              >
-                <span className="flex items-baseline gap-3">
-                  <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400">
-                    {formatCategory(b.category)}
-                  </span>
-                  <span className="font-medium">{startFmt.date}</span>
-                  <span className="text-neutral-500">
-                    {startFmt.time} to {endFmt.time}
-                  </span>
-                  {capacityOn && (
-                    <span className="text-[11px] text-neutral-400">
-                      {scopeRowLabel(b.practitioner_id, directory)}
-                    </span>
-                  )}
-                  {b.private_note && (
-                    <span className="text-neutral-500 italic">
-                      {b.private_note}
-                    </span>
-                  )}
-                </span>
-                <span className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => onEdit(b)}
-                    disabled={pending}
-                    className="text-xs text-neutral-500 hover:text-neutral-900 disabled:opacity-50 dark:hover:text-neutral-100"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDelete(b.id)}
-                    disabled={pending}
-                    className="text-xs text-neutral-500 hover:text-red-600 disabled:opacity-50"
-                  >
-                    Delete
-                  </button>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+        <TimedBlockList
+          source={props}
+          editingId={editingId}
+          pending={pending}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
       )}
     </section>
   );
 }
+
+const TimedBlockList = memo(function TimedBlockList({
+  source,
+  editingId,
+  pending,
+  onEdit,
+  onDelete,
+}: {
+  source: Props;
+  editingId: string | null;
+  pending: boolean;
+  onEdit: (block: StudioTimedBlock) => void;
+  onDelete: (id: string) => void;
+}) {
+  const { blocks, studioTimezone, timeFormat, capacityOn, directory = {} } = source;
+  useStudioClockUpdates();
+
+  return (
+    <ul className="flex flex-col divide-y divide-neutral-200 overflow-hidden rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+      {blocks.map((b) => {
+        const startFmt = formatLocal(b.starts_at, studioTimezone, timeFormat);
+        const endFmt = formatLocal(b.ends_at, studioTimezone, timeFormat);
+        const isEditing = editingId === b.id;
+        return (
+          <li
+            key={b.id}
+            className={
+              "flex flex-wrap items-baseline justify-between gap-2 px-4 py-2.5 text-sm " +
+              (isEditing
+                ? "bg-neutral-50 dark:bg-neutral-900"
+                : "")
+            }
+          >
+            <span className="flex items-baseline gap-3">
+              <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400">
+                {formatCategory(b.category)}
+              </span>
+              <span className="font-medium">{startFmt.date}</span>
+              <span className="text-neutral-500">
+                {startFmt.time} to {endFmt.time}
+              </span>
+              {capacityOn && (
+                <span className="text-[11px] text-neutral-400">
+                  {scopeRowLabel(b.practitioner_id, directory)}
+                </span>
+              )}
+              {b.private_note && (
+                <span className="text-neutral-500 italic">
+                  {b.private_note}
+                </span>
+              )}
+            </span>
+            <span className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onEdit(b)}
+                disabled={pending}
+                className="text-xs text-neutral-500 hover:text-neutral-900 disabled:opacity-50 dark:hover:text-neutral-100"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => onDelete(b.id)}
+                disabled={pending}
+                className="text-xs text-neutral-500 hover:text-red-600 disabled:opacity-50"
+              >
+                Delete
+              </button>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+});
