@@ -42,7 +42,7 @@ export function buildDirectory(input: BuildDirectoryInput): { ok: true; value: D
   const visitsByClient = Map.groupBy(whole.visits, (visit) => visit.clientId);
   const feesByClient = Map.groupBy(whole.feeItems, (fee) => fee.clientId);
 
-  const sortable: { row: DirectoryRow; foldedName: string }[] = [];
+  const rows: DirectoryRow[] = [];
   let clientsSpend = 0;
   for (const clientId of clientIds) {
     const name = input.clientNames.get(clientId) ?? FALLBACK_NAME;
@@ -60,16 +60,11 @@ export function buildDirectory(input: BuildDirectoryInput): { ok: true; value: D
     const d = built.document;
     clientsSpend += d.totals.paidCents;
     if (d.totals.visitCount > 0 || d.feeItems.length > 0) {
-      const row = {
-        clientId, name, visitCount: d.totals.visitCount, paidCents: d.totals.paidCents,
-        awaitingCount: d.awaiting.length,
-        unconfirmedFeeCount: d.feeItems.filter((f) => f.state === "unconfirmed").length,
-      };
-      sortable.push({ row, foldedName: foldForSearch(name) });
+      rows.push({ clientId, name, visitCount: d.totals.visitCount, paidCents: d.totals.paidCents, awaitingCount: d.awaiting.length, unconfirmedFeeCount: d.feeItems.filter((f) => f.state === "unconfirmed").length });
     }
   }
-  sortable.sort((a, b) => a.foldedName.localeCompare(b.foldedName) || a.row.clientId.localeCompare(b.row.clientId));
-  const rows = sortable.map(({ row }) => row);
+  const foldedNames = new Map(rows.map((row) => [row, foldForSearch(row.name)]));
+  rows.sort((a, b) => foldedNames.get(a)!.localeCompare(foldedNames.get(b)!) || a.clientId.localeCompare(b.clientId));
 
   const studioCollected = statementCollectedCents(whole.statement);
   const totals: DirectoryTotals = rows.reduce(

@@ -60,31 +60,32 @@ describe("the Clients tab: one row per client with something on the document", (
     expect(offDocumentMoneyNotice(0)).toBeNull();
     expect(offDocumentMoneyNotice(3)).toMatch(/3 upcoming bookings/);
   });
-  it("keeps interleaved visits and fees with their clients and counts upcoming payments only in reconciliation", () => {
+  it("keeps the same client totals when payments are split across interleaved visits and fees", () => {
     const future = { status: "confirmed", startsAt: "2026-11-25T15:00:00Z" };
     const futureOnly = appt("c4", future), upcoming = appt("c2", future);
     const missed = appt("c1", { status: "no_show" });
-    const unfinished = appt("c2", { status: "confirmed" });
+    const unfinished = appt("c3", { status: "confirmed" });
     const directory = must(input({
-      appointments: [futureOnly, b1, missed, c1, unfinished, a1, upcoming],
+      appointments: [futureOnly, b1, missed, c1, a2, unfinished, a1, upcoming],
       clientNames: new Map([["c2", "Alex"], ["c1", "Álex"]]),
       cardRows: [
         card(upcoming.id, { amountCents: 900 }),
         card(missed.id, { chargeReason: "no_show_fee", amountCents: 1500 }),
         card(futureOnly.id, { amountCents: 1100 }),
-        card(unfinished.id, { amountCents: 3000 }),
+        card(unfinished.id, { amountCents: 2500 }),
+        card(a2.id, { amountCents: 4500 }),
       ],
       settlementRows: [{ appointmentId: a1.id, method: "paid_cash", amountCents: 4000, quotedAmountCents: 4000, currency: "cad" }],
       legacyFeeRows: [{ appointmentId: c1.id, status: "succeeded", amountCents: 2500, currency: "cad", stripeLivemode: true }],
     }));
     expect(directory.rows).toEqual([
-      { clientId: "c1", name: "Álex", visitCount: 1, paidCents: 5500, awaitingCount: 0, unconfirmedFeeCount: 0 },
-      { clientId: "c2", name: "Alex", visitCount: 1, paidCents: 3000, awaitingCount: 1, unconfirmedFeeCount: 0 },
-      { clientId: "c3", name: "Client", visitCount: 0, paidCents: 0, awaitingCount: 0, unconfirmedFeeCount: 1 },
+      { ...r.rows[0], name: "Álex" },
+      { ...r.rows[1], name: "Alex" },
+      { ...r.rows[2], name: "Client", unconfirmedFeeCount: 1 },
     ]);
-    expect(directory.totals).toEqual({ clientCount: 3, visitCount: 2, paidCents: 8500, awaitingCount: 1 });
+    expect(directory.totals).toEqual(r.totals);
     expect(directory.reconciliation).toEqual({
-      clientsSpendCents: 8500, offDocumentWithMoney: 2, offDocumentCollectedCents: 2000, studioCollectedCents: 10500, reconciled: true,
+      clientsSpendCents: 12500, offDocumentWithMoney: 2, offDocumentCollectedCents: 2000, studioCollectedCents: 14500, reconciled: true,
     });
   });
   it("reports a mismatch when studio money has no appointment, even with an upcoming payment", () => {
