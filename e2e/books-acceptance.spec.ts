@@ -1,3 +1,5 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -399,4 +401,53 @@ test("a vendor rule moves only the previewed expenses, keeps every amount, undoe
   await page.getByRole("button", { name: "Add expense", exact: true }).click();
   await d.getByLabel("Paid to").fill("synthetic probes co");
   await expect(d.getByRole("combobox", { name: /^Category/ })).toHaveValue("probes");
+});
+
+// Passes everything on to the application, and breaks the first Books page off where its streamed parts begin.
+async function breakingProxy() {
+  const app = new URL(E2E_APP_ORIGIN);
+  let broken = 0;
+  const server = http.createServer((req, res) => {
+    const cut = broken === 0 && req.method === "GET" && req.url === "/financials/books" && !req.headers.rsc;
+    const headers = { ...req.headers, host: app.host, ...(cut ? { "accept-encoding": "identity" } : {}) };
+    const up = http.request({ hostname: app.hostname, port: app.port, path: req.url, method: req.method, headers }, (answer) => {
+      res.writeHead(answer.statusCode ?? 502, answer.headers);
+      if (!cut) { answer.pipe(res); return; }
+      let sent = "";
+      answer.setEncoding("utf8");
+      answer.on("data", (chunk: string) => {
+        if (broken > 0) return;
+        const all = sent + chunk;
+        const at = all.indexOf('<div hidden id="S:');
+        res.write(at < 0 ? chunk : all.slice(sent.length, Math.max(at, sent.length)));
+        sent = all;
+        if (at >= 0) { broken += 1; setTimeout(() => res.destroy(), 500); }
+      });
+      answer.on("end", () => { if (broken === 0) res.end(); });
+    });
+    up.on("error", () => res.destroy());
+    req.pipe(up);
+  });
+  await new Promise<void>((ready) => server.listen(0, ready));
+  return { origin: `http://${app.hostname}:${(server.address() as AddressInfo).port}`, broken: () => broken, close: () => { server.closeAllConnections(); server.close(); } };
+}
+
+test("a page whose connection breaks says so and is whole again after a reload", async ({ page }) => {
+  await loginAsOwner(page, cad);
+  const proxy = await breakingProxy();
+  try {
+    await page.goto(`${proxy.origin}/financials/books`, { waitUntil: "commit" });
+    const main = page.locator("main");
+    await expect(main.getByText("The earlier months are still loading.")).toBeVisible({ timeout: 30_000 });
+    expect(proxy.broken()).toBe(1);
+    const notice = page.getByRole("status").filter({ hasText: "Part of this page hasn't arrived." });
+    await expect(notice).toBeVisible({ timeout: 40_000 });
+    expect(await page.evaluate(() => document.readyState)).toBe("loading");
+    await notice.getByRole("button", { name: "Reload page" }).click();
+    await expect(main.getByText("The earlier months are still loading.")).toHaveCount(0, { timeout: 30_000 });
+    await expect(notice).toHaveCount(0);
+    expect(await page.evaluate(() => document.readyState)).toBe("complete");
+  } finally {
+    proxy.close();
+  }
 });
