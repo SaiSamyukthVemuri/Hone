@@ -154,6 +154,8 @@ export default async function SessionDetailPage({
 
   const linkedAppointmentId = session.appointment_id ?? null;
   const isOwner = practitioner.role === "owner";
+  const isFinalized =
+    session.record_status === "finalized" || session.record_status === "void";
 
   const readLinkedAppointment = async () => {
     const supabaseForDefault = await createClient();
@@ -248,16 +250,20 @@ export default async function SessionDetailPage({
     timed("session-chart.photos", () =>
       signedSessionPhotos({ studioId: studio.id, clientId: id, sessionId: session.id }),
     ),
-    timed("session-chart.recent-entry", () =>
-      getRecentEntryForClient(studio.id, id, session.modality),
-    ),
-    session.modality === "laser"
+    !isFinalized
+      ? timed("session-chart.recent-entry", () =>
+          getRecentEntryForClient(studio.id, id, session.modality),
+        )
+      : Promise.resolve(null),
+    !isFinalized && session.modality === "laser"
       ? timed("session-chart.treatment-counts", () =>
           getLaserTreatmentCountsForClient(studio.id, id),
         )
       : Promise.resolve({} as Awaited<ReturnType<typeof getLaserTreatmentCountsForClient>>),
     timed("session-chart.audit", () => getSessionAudit(session.id)),
-    timed("session-chart.tags", () => getClientTags(studio.id, id)),
+    session.modality === "electrolysis"
+      ? timed("session-chart.tags", () => getClientTags(studio.id, id))
+      : Promise.resolve([]),
     timed("session-chart.clinical-notes", () =>
       buildClinicalNoteSections(id, { historyLimit: 10 }),
     ),
@@ -304,7 +310,9 @@ export default async function SessionDetailPage({
         excludeSessionId: session.id,
       }),
     ),
-    timed("session-chart.copy-descriptor", readCopyDescriptor),
+    !isFinalized && session.modality === "electrolysis"
+      ? timed("session-chart.copy-descriptor", readCopyDescriptor)
+      : Promise.resolve({ data: null, error: null }),
     isOwner
       ? timed("session-chart.sale-tax", () => getAppointmentSaleTax(studio.id, linkedAppointmentId))
       : Promise.resolve(null),
@@ -516,9 +524,6 @@ export default async function SessionDetailPage({
     priorLaserCount > 0
       ? ` · ${priorLaserCount} laser session${priorLaserCount === 1 ? "" : "s"} previously`
       : "";
-
-  const isFinalized =
-    session.record_status === "finalized" || session.record_status === "void";
 
   const [chartingInitialView, pinned, chartPaymentState, linkableVisits] = await Promise.all([
     chartingViewForPage(async () => {
