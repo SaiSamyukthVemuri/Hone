@@ -127,10 +127,7 @@ jobs:
       # step output that is not surfaced on the job resolves to an empty string
       # downstream, which would make the flag `--shard=N/` and fail the lane.
       browser_shard_total: ${{ steps.browser.outputs.browser_shard_total }}
-      # HON-73 post-merge proof: the most shards each mode can schedule, from
-      # browserShardTotal itself, so the proof's candidate list cannot drift from
-      # the shard matrix (Codex P2 on #1967: a hand-written list missed the 4th
-      # targeted shard a selection past 75 specs gets).
+      # HON-73 needs both scheduling bounds, even when this diff runs fewer shards.
       browser_extended_shards: ${{ steps.browser.outputs.browser_extended_shards }}
       browser_targeted_shard_max: ${{ steps.browser.outputs.browser_targeted_shard_max }}
       # Saturate-then-shard: the Playwright worker count every shard runs, and the
@@ -244,14 +241,6 @@ jobs:
               // runners than the same workload gets when it is named extended.
               const fullSuite = !specs || specs.length === 0;
               const extended = r.extended || fullSuite;
-              // Extended runs the whole suite, which is never fewer files than
-              // shards. Targeted is capped at what it actually selected.
-              // Targeted is never more shards than extended. With two workers
-              // per runner both lanes run on EXTENDED_SHARDS (3) shards; the
-              // #1563 fourth targeted shard (run 47455959776: 111 specs on three
-              // cut shard 1 at 19 min at ONE worker) is replaced by the second
-              // worker and a targeted ceiling sized to the per-shard budget.
-              // See browserShardTotal.
               const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });
               const out = [
                 `browser_run=${r.groups.length > 0}`,
@@ -264,39 +253,16 @@ jobs:
                 // and the few that change stack-global state are tagged
                 // @exclusive and run alone, in a single-worker pass on shard 1.
                 //
-                // SATURATE A RUNNER BEFORE ADDING ANOTHER ONE.
-                // Each shard pays the whole setup again (266s-508s measured per
-                // runner), so a second runner only pays for itself once the
-                // first is saturated. At one worker the 4 vCPU runner sat 47%
-                // busy. Targeted coverage therefore takes
-                // ceil(specs / TARGETED_SPECS_PER_SHARD) shards, where that
-                // constant is 25 specs per worker, capped at EXTENDED_SHARDS. Its
-                // worst case is a full 50-spec shard: ~15 min of tests at two
-                // workers plus ~8.5 min of setup, ~23.5 min, under the
-                // targeted hard timeout.
-                //
-                // ...BUT NEVER MORE SHARDS THAN THERE ARE SPEC FILES.
-                // `playwright.config.ts` sets `fullyParallel: false`, so
-                // Playwright shards BY FILE. Hand two files to three shards and
-                // the third gets nothing, exits "No tests found", and fails the
-                // matrix child -- which fails the REQUIRED aggregator and blocks
-                // a PR for a reason that has nothing to do with its diff.
-                //
-                // THAT IS REACHABLE, NOT THEORETICAL: `smoke`, `marketing`,
-                // `responsive` and `google` are each TWO spec files, so four of
-                // the ten groups trip it on their own.
-                //
-                // Capping is preferred over `--pass-with-no-tests` deliberately.
-                // An empty shard still costs a full runner, a Supabase stack and
-                // a `next build` -- the 266s-508s this file already records --
-                // to execute nothing. And permitting empty shards globally would
-                // also silence a genuinely empty SELECTION, which is a real bug
-                // this lane should keep failing on.
+                // Targeted runs take one runner per 50 specs up to TARGETED_SHARD_MAX.
+                // Keep the cap independent of the extended width so a broad
+                // selection does not pay for extra setups.
+                // Playwright shards by file. Cap the width at the file count
+                // so no parallel shard needs --pass-with-no-tests.
                 `browser_shard_total=${shardTotal}`,
                 // HON-73: every shard count a selection could be given, whatever
                 // this diff selected. Read by the post-merge proof (shadow).
                 `browser_extended_shards=${m.browserShardTotal({ extended: true, specCount: 0 })}`,
-                `browser_targeted_shard_max=${Math.max(...Array.from({ length: 2001 }, (_, n) => m.browserShardTotal({ extended: false, specCount: n })))}`,
+                `browser_targeted_shard_max=${m.browserShardTotal({ extended: false, specCount: Number.MAX_SAFE_INTEGER })}`,
                 // Saturate-then-shard: workers per shard and the runner size they
                 // assume. The shard job checks nproc against the second one.
                 `browser_workers=${m.BROWSER_WORKERS}`,
@@ -1253,44 +1219,17 @@ jobs:
     # passed or was cancelled depending on which runner it drew, with test health
     # identical either way. 18 clears the slow end instead of moving the cliff.
     #
-    # This does NOT relax the performance target. A shard needing more than ~10
-    # minutes is still too slow and still worth investigating; it now reports
-    # its own result instead of being cut mid-run and misread as a test failure.
+    #   targeted  : target <15 min per shard, hard timeout 30 min
+    #   extended  : target <25 min per shard, hard timeout 35 min
     #
-    #   targeted  : target <15 min per shard, hard timeout 30 min  (3 shards at BROWSER_WORKERS workers; see TARGETED 19 -> 30 below)
-    #   extended  : target <25 min per shard, hard timeout 35 min  (EXTENDED_SHARDS = 3 at BROWSER_WORKERS workers; they also run the native 3G proof, see AUGMENTED 35 below)
-    #
-    # SATURATE THEN SHARD (2 workers, 3 shards). Every runner used to run ONE
-    # Playwright worker and sat ~47% CPU-busy, so the suite was spread over four
-    # runners that each paid 5-8.5 min of setup. Each worker chain (chromium +
-    # next-server + postgres) needs ~2 cores, so the 4-vCPU runner saturates at
-    # 2 workers; the whole suite at 2 workers took 40.8-56.9 min of test time on
-    # one runner. Extended worst case: 56.9 / 3 = 19.0 min + 8.5 min setup + the
-    # native 3G share (~3 min) = ~30.5 min, under 35. The targets above moved
-    # because the shards now carry a third of the suite each, not a quarter.
-    # TARGETED 19 -> 30. The targeted shard count now equals the extended one
-    # (3), so the fourth targeted shard #1563 added for big selections is gone
-    # and the per-shard load is bounded by the ceiling instead. At the worst
-    # measured rate (56.9 min / 191 specs = 0.30 min per spec at 2 workers): a
-    # shard at its budget of TARGETED_SPECS_PER_SHARD = 50 specs is 14.9 min +
-    # 8.5 min setup = ~23.4 min; the heaviest selection possible (every group,
-    # 191 specs, 64 per shard) is 19.0 + 8.5 = ~27.5 min. Both are over 19.
-    #
-    # NEITHER CEILING MOVED WHEN TARGETED WAS SPLIT. The targeted lane was the
-    # one breaching its budget, and the repair was to give it the sharding
-    # extended already had rather than to buy every PR more time. Raising 15
-    # would have moved the cliff for lanes that are nowhere near it; splitting
-    # moves the work.
-    # ENG-003/004 run39713000378: cold setup12–12.6min before150–158tests;
-    # 482 observed passes/4skips/0assertion failures before cancellation.
-    # Worst measured projection22.15min + finiteheadroom => hard25.
-    # Keep target <10 min per shard; investigate slow npm ci.
-    # TARGETED 15 -> 19 (2026-10-23, Codex P2 4362256407 on #1059): the Playwright system-package install is now BOUNDED at a 6 min step
-    # ceiling (scripts/ci/playwright-system-deps.sh, worst case 325 s) and every job must clear it on top of its own time.
-    # AUGMENTED 35 (HON-18, finite35m): an extended shard, or a shard that selects machine-create-mode-journey.spec.ts, also runs the guarded
-    # native 3G proof (a reused build and eight of its 24 cases per runner); run 39620772010 took 15m59s before native20 (9.1m unsharded) was added.
-    # MERGE NOTE (hon8-slice, local): this combines production df33a762's 19-minute targeted ceiling with the stack's 35-minute augmented
-    # ceiling. It RAISES extended from production's 25 to 35 because extended shards run the native proof; General must confirm at push.
+    # Extended spreads the full suite over six isolated runners. Each runs
+    # two workers on four vCPUs. This shortens the test portion when capacity
+    # is available, at the cost of three extra setups and possible queueing.
+    # TARGETED 19 -> 30. Targeted stays capped at three runners. At the measured
+    # 56.9 min per 191 specs on two workers, even 50 specs plus 8.5 min of setup
+    # take about 23.4 min. A larger selection can exceed 50 specs per runner.
+    # The 35 min ceiling also covers targeted runs that include the native
+    # 3G proof. It reuses the build and splits 24 cases over the active matrix.
     timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || 30 }}
     env:
       # Receipt upload needs the real local Storage API wherever Playwright assigns Books.
@@ -1470,7 +1409,7 @@ jobs:
             exit 1
           fi
           if [ "$HAVE_VCPUS" -lt "$WANT_VCPUS" ]; then
-            echo "::error::this runner has $HAVE_VCPUS vCPUs but BROWSER_RUNNER_VCPUS declares $WANT_VCPUS (and $WORKERS Playwright workers). Change BROWSER_RUNNER_VCPUS in scripts/browser-groups.mjs to this runner size (a private repo standard runner has 2 vCPUs), then RE-MEASURE EXTENDED_SHARDS and the shard ceilings at the new worker count: 3 shards is valid only at 2 workers (2-vCPU evidence: PR 2019)."
+            echo "::error::this runner has $HAVE_VCPUS vCPUs but BROWSER_RUNNER_VCPUS declares $WANT_VCPUS (and $WORKERS Playwright workers). Change BROWSER_RUNNER_VCPUS in scripts/browser-groups.mjs to this runner size (a private repo standard runner has 2 vCPUs), then RE-MEASURE EXTENDED_SHARDS and the shard ceilings at the new worker count (2-vCPU evidence: PR 2019)."
             exit 1
           fi
           echo "runner vCPUs $HAVE_VCPUS >= declared $WANT_VCPUS: $WORKERS Playwright workers"
@@ -1558,9 +1497,6 @@ jobs:
             # above still decides WHAT runs and this only decides who runs which
             # part. Disjoint and exhaustive by construction - proved, not
             # assumed, by tests/ci/browser-shard-coverage.test.ts.
-            # The total is capped at the selected file count upstream, so a
-            # two-file selection runs 1/2 and 2/2 rather than launching an empty
-            # 3/3 that fails "No tests found" and blocks the required aggregator.
             SPECS="${{ needs.changes.outputs.browser_specs }}"
             # A targeted selection need not contain an @exclusive spec.
             NO_TESTS_OK="--pass-with-no-tests"
@@ -1915,8 +1851,8 @@ jobs:
 
           # A literal on purpose: this job has no checkout. tests/ci pins it to
           # EXTENDED_SHARDS in scripts/browser-groups.mjs.
-          if [ "$EXTENDED" = "true" ] && [ "$EXPECTED" -ne 3 ]; then
-            echo "::error::extended coverage must run exactly 3 shards, got $EXPECTED"
+          if [ "$EXTENDED" = "true" ] && [ "$EXPECTED" -ne 6 ]; then
+            echo "::error::extended coverage must run exactly 6 shards, got $EXPECTED"
             exit 1
           fi
 

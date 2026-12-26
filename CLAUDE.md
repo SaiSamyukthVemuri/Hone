@@ -296,14 +296,18 @@ each with its own Supabase stack. The map is `scripts/browser-groups.mjs` with `
 paths and unattributable application code fail safe to **extended**, never to a narrow group. The required check is the
 stable `browser e2e (local stack)` **aggregator**; branch protection never points at a dynamic shard name.
 
-Each runner is **saturated before another shard is added**: `scripts/browser-groups.mjs` declares the runner size
-(`BROWSER_RUNNER_VCPUS`, 4 on the public `ubuntu-24.04`) and derives `BROWSER_WORKERS` (one per 2 vCPUs, measured) and
-`EXTENDED_SHARDS` (3) from it. One worker left each runner ~47% CPU-busy while four shards each paid 5-8.5 min of
-setup. Workers share their runner's one Supabase stack safely because the specs scope what they seed and read to their
-own run; a spec (or a single test) that changes or asserts stack-global state is tagged `@exclusive` and runs alone, on one worker, once per run
-(shard 1). The shard job fails loudly when `nproc` is below the declared size: on a smaller runner (a private repo's
-2-vCPU one) change `BROWSER_RUNNER_VCPUS`, never the workflow, and re-measure `EXTENDED_SHARDS` and the shard ceilings at the
-new worker count: 3 shards is valid only at 2 workers (#2019 has the 2-vCPU evidence).
+`scripts/browser-groups.mjs` derives two Playwright workers per runner from the four vCPUs on
+public `ubuntu-24.04`. Targeted coverage keeps each runner **saturated before another shard is added**,
+with one runner per 50 selected specs and a cap of three (`TARGETED_SHARD_MAX`). Extended and nightly
+core coverage split the full suite across six runners (`EXTENDED_SHARDS`). The extra setups cost runner
+time and may increase queueing when capacity is tight.
+
+Workers share one Supabase stack per runner. Specs scope their reads and writes to their own run.
+Tests that change or assert stack-global state use `@exclusive` and run once on shard 1 with one worker.
+The supplemental native 3G pass in PR and push CI splits 24 cases across the active shards on one
+worker each. The shard job rejects runners with fewer than `BROWSER_RUNNER_VCPUS` CPUs. If the runner
+size changes, update that constant, re-measure `EXTENDED_SHARDS` and the shard ceilings at the new
+worker count, and match the nightly matrix to the result. See #2019 for the two-vCPU measurements.
 
 ### Local testing by migration risk class
 

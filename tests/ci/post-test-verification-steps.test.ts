@@ -905,9 +905,12 @@ describe("the nightly JUnit timing upload", () => {
     expect(nightlyTimingProblems(NIGHTLY_BODY)).toEqual([]);
     const lanes = ((jobs(NIGHTLY_BODY).find(([id]) => id === "full-matrix")?.[1] as MatrixJob).strategy?.matrix?.include ?? []);
     expect(Object.fromEntries(lanes.filter((l) => l.needs_browsers).map((l) => [l.lane, l.timing_artifact]))).toEqual({
-      "core browser e2e (shard 1/3)": "junit-nightly-playwright-shard-1",
-      "core browser e2e (shard 2/3)": "junit-nightly-playwright-shard-2",
-      "core browser e2e (shard 3/3)": "junit-nightly-playwright-shard-3",
+      "core browser e2e (shard 1/6)": "junit-nightly-playwright-shard-1",
+      "core browser e2e (shard 2/6)": "junit-nightly-playwright-shard-2",
+      "core browser e2e (shard 3/6)": "junit-nightly-playwright-shard-3",
+      "core browser e2e (shard 4/6)": "junit-nightly-playwright-shard-4",
+      "core browser e2e (shard 5/6)": "junit-nightly-playwright-shard-5",
+      "core browser e2e (shard 6/6)": "junit-nightly-playwright-shard-6",
       "payment e2e (fake stripe)": "junit-nightly-playwright-payment",
       "mobile completion e2e": "junit-nightly-playwright-mobile",
       "google e2e (fake google)": "junit-nightly-playwright-google",
