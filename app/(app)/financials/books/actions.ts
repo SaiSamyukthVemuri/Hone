@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import type { Done, ImportInput, SaveExpenseResult, SaveRecurringInput, UploadReceiptResult } from "@/components/practice-finance/api";
+import type { Done, ImportInput, SaveExpenseResult, SaveRecurringInput, UploadReceiptActionResult } from "@/components/practice-finance/api";
 import type { BudgetPlan } from "@/lib/practice-finance/budgets";
 import { categorySetProblem, isCategoryKey, type CategorySet } from "@/lib/practice-finance/categories";
 import type { ImportBatch } from "@/lib/practice-finance/data";
@@ -110,7 +110,7 @@ export async function saveRecurringAction(input: SaveRecurringInput): Promise<{ 
   }
 }
 
-export async function uploadReceiptAction(fd: FormData): Promise<Exclude<UploadReceiptResult, { previewUrl: unknown }> | (Omit<Extract<UploadReceiptResult, { ok: true }>, "previewUrl">)> {
+export async function uploadReceiptAction(fd: FormData): Promise<UploadReceiptActionResult> {
   const signedIn = await getCurrentPractitionerWithStudio();
   if (signedIn.practitioner.role !== "owner") return REFUSED;
   const who = await studioBooks(signedIn);

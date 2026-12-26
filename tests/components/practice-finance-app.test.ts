@@ -216,6 +216,7 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     const png = Object.assign(new File([bytes], "receipt.png", { type: "image/png" }), { arrayBuffer: async () => bytes.buffer });
     Object.defineProperty(input, "files", { value: [png] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 800)); });
+    expect(dialog().querySelector<HTMLImageElement>('img[alt="The receipt you added"]')?.src).toBe("blob:demo");
     await click(button("Save for later"));
     expect(text()).toContain("Receipt saved to your inbox");
     await tab("Expenses");
@@ -349,7 +350,7 @@ it("keeps edits during a receipt upload and prevents parallel uploads and premat
   const pending = new Promise<void>((resolve) => { finish = resolve; });
   const upload = vi.spyOn(api, "uploadReceipt").mockImplementation(async () => {
     await pending;
-    return { ok: true, receiptId: "file-one", sha256: "hash", read: { status: "off" }, previewUrl: null };
+    return { ok: true, receiptId: "file-one", sha256: "hash", read: { status: "off" }, previewFile: null };
   });
   await click(button("Add expense"));
   const input = dialog().querySelector<HTMLInputElement>('input[aria-label="Receipt file"]')!;

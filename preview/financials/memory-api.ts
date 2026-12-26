@@ -46,7 +46,7 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
       await new Promise((r) => setTimeout(r, 700));
       const read = await reader.read({ bytes, mediaType: check.mediaType });
       log("Simulated: receipt kept and read with synthetic fields. Nothing left this browser.");
-      return { ok: true, receiptId: crypto.randomUUID(), sha256, read, previewUrl: check.mediaType.startsWith("image/") ? URL.createObjectURL(file) : null };
+      return { ok: true, receiptId: crypto.randomUUID(), sha256, read, previewFile: check.mediaType.startsWith("image/") ? file : null };
     },
     async saveRecurring({ frequency, firstDate, endDate, form }) {
       if (!recurringFrequencyValid(frequency)) return { ok: false, message: "Choose how often it repeats." };
