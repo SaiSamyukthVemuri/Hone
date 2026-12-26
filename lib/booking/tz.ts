@@ -10,9 +10,16 @@ function onStudioClock(d: Date, tz: string): { at: Date; zone: string } {
 
 const MAX_FORMATTERS_PER_KIND = 64;
 const DISPLAY_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+let displayConstructor = Intl.DateTimeFormat;
 
 function displayFormatterFor(locale: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  if (locale === undefined) return new Intl.DateTimeFormat(locale, options);
+  if (typeof locale !== "string" || Object.values(options).some(
+    (value) => typeof value !== "string" && typeof value !== "boolean" && !Number.isFinite(value),
+  )) return new Intl.DateTimeFormat(locale, options);
+  if (displayConstructor !== Intl.DateTimeFormat) {
+    DISPLAY_FORMATTERS.clear();
+    displayConstructor = Intl.DateTimeFormat;
+  }
   const key = JSON.stringify([locale, options]);
   const cached = DISPLAY_FORMATTERS.get(key);
   if (cached) return cached;

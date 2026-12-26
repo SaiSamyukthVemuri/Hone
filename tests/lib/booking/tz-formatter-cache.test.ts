@@ -50,6 +50,29 @@ describe("per-zone formatters give the same text as a new formatter each time", 
     expect(formatInZone(d, "UTC", "en-US", opts)).toBe("06");
     expect(() => formatInZone(new Date(NaN), "UTC", "en-US", opts)).toThrow(RangeError);
   });
+  it("keeps zones distinct even when a caller supplies a custom serialization method", () => {
+    const d = new Date("2026-04-01T01:30:00Z");
+    const options = { month: "long" as const, toJSON: () => "month" };
+    expect(formatInZone(d, "UTC", "en-US", options)).toBe("April");
+    expect(formatInZone(d, "America/Toronto", "en-US", options)).toBe("March");
+  });
+  it("uses the current Intl constructor even when the same format was previously cached", () => {
+    const original = Intl.DateTimeFormat;
+    const date = new Date("2026-04-01T12:00:00Z");
+    const label = () => formatInZone(date, "UTC", "en-US", { weekday: "long" });
+    expect(label()).toBe("Wednesday");
+    try {
+      Intl.DateTimeFormat = new Proxy(original, {
+        construct(target, args) {
+          return Reflect.construct(target, ["fr-FR", args[1]]);
+        },
+      });
+      expect(label()).toBe("mercredi");
+    } finally {
+      Intl.DateTimeFormat = original;
+    }
+    expect(label()).toBe("Wednesday");
+  });
   it("an invalid zone still throws on every call (a failed build is not stored)", () => {
     expect(() => localDateString(new Date(), "Not/AZone")).toThrow(RangeError);
     expect(() => localDateString(new Date(), "Not/AZone")).toThrow(RangeError);
