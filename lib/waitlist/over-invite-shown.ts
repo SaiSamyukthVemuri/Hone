@@ -1,7 +1,8 @@
-import type { ItemRow } from "./over-invite-progress";
+import { tallyItems, type BatchProgress, type ItemRow } from "./over-invite-progress";
 
 export const BATCHES_SHOWN = 10;
 const READ_PAGE = 1000;
+const MAX_GROUPED_ITEMS = 200;
 
 type Row = Record<string, unknown>;
 type Result = PromiseLike<{ data: Row[] | null; error: unknown }>;
@@ -40,10 +41,48 @@ export async function loadBatchItems(db: Reader, studioId: string, batchId: stri
       .eq("batch_id", batchId)
       .order("id", { ascending: true })
       .range(from, from + READ_PAGE - 1);
-    if (error) return null;
-    rows.push(...((data ?? []) as ItemRow[]));
-    if (!data || data.length < READ_PAGE) return rows;
+    if (error || !data) return null;
+    rows.push(...(data as ItemRow[]));
+    if (data.length < READ_PAGE) return rows;
   }
+}
+
+type BatchWithProgress = ShownBatch & { progress: BatchProgress };
+
+export async function loadShownProgress(db: Reader, studioId: string): Promise<BatchWithProgress[] | null> {
+  const batches = await loadShownBatches(db, studioId);
+  if (!batches) return null;
+  const total = batches.reduce((n, batch) => n + batch.quantity, 0);
+  if (batches.length <= 1 || total > MAX_GROUPED_ITEMS) {
+    const result: BatchWithProgress[] = [];
+    for (const batch of batches) {
+      const rows = await loadBatchItems(db, studioId, batch.id);
+      if (!rows) return null;
+      result.push({ ...batch, progress: tallyItems(rows) });
+    }
+    return result;
+  }
+
+  const ids = batches.map((batch) => batch.id);
+  const grouped = new Map<string, ItemRow[]>(ids.map((id) => [id, []]));
+  for (let from = 0; ; from += READ_PAGE) {
+    const { data, error } = await db
+      .from("waitlist_invitation_batch_items")
+      .select("batch_id,state,reason_class,issued_at")
+      .eq("studio_id", studioId)
+      .in("batch_id", ids)
+      .order("id", { ascending: true })
+      .range(from, from + READ_PAGE - 1);
+    if (error || !data) return null;
+    for (const row of data as (ItemRow & { batch_id: string })[]) {
+      const rows = grouped.get(row.batch_id);
+      if (!rows) return null;
+      rows.push(row);
+    }
+    if (data.length < READ_PAGE) break;
+  }
+  const now = Date.now();
+  return batches.map((batch) => ({ ...batch, progress: tallyItems(grouped.get(batch.id)!, now) }));
 }
 
 export async function loadRefusedTargets(db: Reader, studioId: string): Promise<{ entryId: string; itemId: string }[] | null> {
