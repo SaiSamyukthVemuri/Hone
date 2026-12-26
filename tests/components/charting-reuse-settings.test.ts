@@ -286,6 +286,80 @@ describe("Copy last visit", () => {
       ...r, captureId: "later", groupKey: "g2", recordedAt: "2026-12-14T10:00:00Z", ...overrides,
     }));
 
+  const cardReadings = (extra: readonly (typeof fourPulses[number] | typeof historicalUL)[]) => ({
+    nativeReadings: { neck: { readings: [...fourPulses, ...extra].map((r) => ({ ...r, blockId: native.id })), unavailable: false } },
+  });
+  const historicalUL = { ...reading(null, "displayed_ul", 17, "device-display", 0), value: { kind: "text", value: "17" } };
+  const foreign = laterCapture({ deviceId: "unit-2" });
+
+  it.each([
+    ["a different unit", foreign, "5 pulses", false],
+    ["a retired field", [historicalUL], "UL 17", true],
+  ] as const)("reviews the settings before direct Reuse of a card showing %s", async (_, extra, recorded, chartFinished) => {
+    await show([native], { ...cardReadings(extra), chartFinished });
+    expect(byId("recorded-readings-neck")!.textContent).toContain(recorded);
+    const review = byId("reuse-area-neck")!;
+    await press(review);
+    expect(pulses()).toBeUndefined();
+    expect(note()).toBeNull();
+    const details = review.closest("details")!;
+    expect(details.open).toBe(true);
+    expect(details.textContent).toContain("xCell Pur room 1");
+    expect(details.textContent).toContain("4 pulses");
+    expect(details.textContent).not.toContain(recorded);
+    await press(review);
+    expect(details.open).toBe(false);
+    expect(pulses()).toBeUndefined();
+    nothingSaved();
+    await press(review);
+    await press(details.querySelector("button"));
+    expect(pulses()).toBe("4");
+    expect(byId("reading-displayed_ul")).toBeNull();
+    expect(byId("recorded-readings-neck")!.textContent).toContain(recorded);
+    const sent = await saveArea();
+    expect(sent.machineIdentity).toMatchObject({ machineId: "unit-1", modeKey: "multiplex" });
+    const submitted = sent.initialSetup?.groups.flatMap((g) => g.readings);
+    expect(submitted?.filter((r) => r.fieldKey === "snap_count").map((r) => r.value)).toEqual([{ kind: "value", value: 4 }]);
+    expect(submitted?.some((r) => r.fieldKey === "displayed_ul")).toBe(false);
+  });
+
+  it("keeps the existing replacement prompt after reviewing a mixed card", async () => {
+    await show([chin, native], cardReadings(foreign));
+    await press(byId("reuse-area-chin"));
+    await press(byId("reuse-area-neck"));
+    expect(byId("confirm-dialog")).toBeNull();
+    await press(byId("reuse-area-neck")!.closest("details")!.querySelector("button"));
+    expect(byId("confirm-dialog")!.textContent).toContain("4 pulses");
+    await answer("Cancel");
+    expect(field("Galvanic mA").value).toBe("0.6");
+    nothingSaved();
+  });
+
+  it("reuses a matching native card immediately without loading the last visit", async () => {
+    await show([native], cardReadings([]));
+    await press(byId("reuse-area-neck"));
+    expect(pulses()).toBe("4");
+    expect(actions.readings).not.toHaveBeenCalled();
+    expect(actions.pair).not.toHaveBeenCalled();
+    nothingSaved();
+  });
+
+  it("shows retired readings only in the recorded history, including when copying the last visit", async () => {
+    actions.readings.mockResolvedValueOnce({ ...fivePulses, readings: [...fourPulses, { ...historicalUL, blockId: previousNeck.id }] });
+    await show([native], { ...lastNeck, ...cardReadings([historicalUL]) });
+    await press(button("reuse-settings"));
+    expect(choices()[0].textContent).toContain("4 pulses");
+    expect(choices()[0].textContent).not.toContain("UL 17");
+    await press(choices()[0]);
+    await press(button("copy-last-visit"));
+    const preview = byId("confirm-dialog")!.textContent;
+    expect(preview).toContain("4 pulses");
+    expect(preview).not.toContain("UL 17");
+    await answer("Cancel");
+    expect(byId("recorded-readings-neck")!.textContent).toContain("UL 17");
+    nothingSaved();
+  });
+
   it.each([
     ["no other capture", []],
     ["another unit", laterCapture({ deviceId: "unit-2" })],

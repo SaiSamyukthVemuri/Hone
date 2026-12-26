@@ -128,6 +128,16 @@ describe("the choice of recorded settings", () => {
     expect(recordedSettings(chin, null, { readings, unitName: null }).readings.join(" ")).toContain("5 pulses");
   });
 
+  it("does not revive a superseded capture when the latest group contains only a retired field", () => {
+    const retired = { ...reading(null, "displayed_ul", 17, "device-display", 0), revision: 2, captureId: "latest", recordedAt: "2026-12-13T10:01:00Z" };
+    const readings = [...multiplex, retired];
+    const [source] = reuseSources([{ block: chin, entries: [] }], { [chin.id]: { readings, unavailable: false } }, {});
+    expect(source.readings).toEqual([]);
+    expect(source.energyLevel).toBeNull();
+    expect(source.machine.requiresEntry).toBe(true);
+    expect(recordedSettings(chin, null, { readings, unitName: null }).readings).toEqual(["UL 17"]);
+  });
+
   it("uses the highest runtime version in either order and never borrows a mode from an older version", () => {
     const profileId = "synthetic:versioned";
     const block = { ...chin, machine_profile_id: profileId };
