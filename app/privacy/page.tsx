@@ -26,8 +26,8 @@ export default function PrivacyPolicyPage() {
     >
       <P>
         We corrected this policy on {LAST_UPDATED}. It now names services that were missing, says how Hone measures its own use and that you can
-        choose, and says more exactly how sign-in, staff access, backups and deletion
-        work. The version before is{" "}
+        choose, and says more exactly how sign-in, payment records, staff access,
+        backups and deletion work. The version before is{" "}
         <a className="underline" href="/privacy/2026-11-22">
           here
         </a>
@@ -102,7 +102,13 @@ export default function PrivacyPolicyPage() {
           with it
         </li>
         <li>Studio name, business address, business contact info</li>
-        <li>Billing information (processed by our payment processor, not stored by Hone)</li>
+        <li>
+          Payment information, if your studio takes card payments: your business
+          country and currency, your Stripe account number and its status, the
+          payments, refunds and disputes of your studio, and for each saved client card
+          its brand, last four digits and expiry date. Stripe, our payment processor,
+          keeps the full card number. Hone does not store it
+        </li>
       </UL>
 
       <H3 id="from-practitioners-about-clients">
@@ -685,10 +691,10 @@ export default function PrivacyPolicyPage() {
         backups. We do not state a period for backups here yet.
       </P>
       <P>
-        Two short-lived items are erased automatically: a draft of a client note that
-        was never saved to the record, 14 days after its last change; and the answer
-        someone gives when they decline a waitlist invitation, 90 days after it was
-        given at the latest.
+        A few short-lived items are erased automatically. Among them are a draft of a
+        client note that was never saved to the record, 14 days after its last change,
+        and the answer someone gives when they decline a waitlist invitation, 90 days
+        after it was given at the latest.
       </P>
       <P>
         Our providers for error reports, analytics, hosting logs, emails and texts keep

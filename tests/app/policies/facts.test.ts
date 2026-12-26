@@ -34,8 +34,13 @@ describe("the public policy names what Hone does", () => {
     expect(NO_TIMES_WORK_NOTICE).toContain(line);
   });
 
+  it("says which payment details Hone keeps, and that more than two kinds of item end by themselves", () => {
+    expect(PRIVACY).toContain("for each saved client card its brand, last four digits and expiry date");
+    expect(PRIVACY).toContain("A few short-lived items are erased automatically. Among them are");
+  });
+
   it("no longer says what is not so", () => {
-    expect(PRIVACY + TERMS).not.toMatch(/Anthropic|passwords are hashed|aggregate, anonymized|and delete it afterwards|TikTok/);
+    expect(PRIVACY + TERMS).not.toMatch(/not stored by Hone|Two short-lived|Anthropic|passwords are hashed|aggregate, anonymized|and delete it afterwards|TikTok/);
   });
 
   it("claims nothing that comes with a later release", () => {
