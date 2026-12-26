@@ -441,7 +441,7 @@ export default async function DashboardPage({
     string,
     { sessionId: string; hasChartedArea: boolean }
   >();
-  if (apptIds.length > 0) {
+  if (visibleAppointments.length > 0) {
     const { data: linkedSessions, error: linkedError } = await timed("dashboard.linked-sessions", async () => await supabase
       .from("sessions")
       .select("id, appointment_id")
