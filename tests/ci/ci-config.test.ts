@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import * as untypedBrowserGroups from "../../scripts/browser-groups.mjs";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
@@ -515,8 +515,11 @@ describe("PR CI — path-aware lane selection", () => {
     expect(CI).toContain("const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });");
     expect(CI).toMatch(/fromJson\(needs\.changes\.outputs\.browser_shards\)/);
     // Commands only: a comment may describe the flag's shape (`--shard=N/`).
-    const commands = CI.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
-    const shardFlags = commands.match(/--shard=(?:\$\{\{[^}]*\}\}|\S)+/g) ?? [];
+    const browser = CI.slice(CI.indexOf("\n  browser-e2e-shard:"), CI.indexOf("\n  browser-e2e:"));
+    const flags = (text: string) => text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")
+      .match(/--shard=(?:\$\{\{[^}]*\}\}|\S)+/g) ?? [];
+    const shardFlags = flags(browser);
+    for (const f of flags(CI.replace(browser, ""))) expect(f).toBe("--shard=${{ matrix.shard }}/${{ strategy.job-total }}");
     expect(shardFlags.length, "the parallel pass and the native 3G pass").toBe(2);
     for (const f of shardFlags) expect(f).toBe("--shard=${{ matrix.shard }}/${SHARD_TOTAL}");
     expect(CI).not.toMatch(/SHARD_TOTAL=\d/);
@@ -1559,7 +1562,7 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(CONFIG).toMatch(/testMatch: \/\(availability-hours-editor\|webkit-time-input-key-probe\)\\\.spec\\\.ts\$\//);
   });
 
-  it("no required check is weakened or renamed: the aggregator's name and needs are exactly production's, and only webkit-hon-62 is a new job", () => {
+  it("keeps the browser aggregator's name and dependencies and leaves webkit-hon-62 optional", () => {
     const agg = jobs["browser-e2e"] as Job;
     expect(agg.name).toBe("browser e2e (local stack)");
     expect(agg.needs).toEqual(["changes", "browser-e2e-shard", "canonical-record"]);
@@ -1568,7 +1571,7 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
       // aggregated either, and validate re-runs its two files.
       // postmerge-proof (HON-73) is push-only and SHADOW: nothing needs it, and
       // tests/ci/postmerge-proof.test.ts pins that no job reads its outputs.
-      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "postmerge-proof", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
+      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "payment-browser-result", "postmerge-proof", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
     );
     for (const [name, def] of Object.entries(jobs)) {
       const needs = ([] as string[]).concat((def as Job).needs ?? []);
@@ -1578,6 +1581,56 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
 
   it("its hard timeout exceeds the ~10 min target plus the bounded 6 min install", () => {
     expect(job["timeout-minutes"]).toBeGreaterThan(10 + 6);
+  });
+});
+
+describe("payment browser shards", () => {
+  type PaymentStep = { id?: string; if?: string; run?: string; env?: Record<string, string>; with?: { name?: string } };
+  type PaymentJob = { name: string; needs: string[]; if: string; strategy?: unknown; outputs?: Record<string, string>; steps: PaymentStep[] };
+  const { jobs } = yaml.load(CI) as { jobs: Record<string, PaymentJob> };
+  const shards = jobs["payment-browser-e2e"];
+  const check = jobs["payment-browser-result"];
+
+  it("splits the full payment suite across two runners with isolated ledgers and reports", () => {
+    expect(shards.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2] } });
+    expect(shards.name).toBe("payment browser shard ${{ matrix.shard }} (fake stripe)");
+    expect(shards.steps.find((s) => s.run?.includes("HONE_E2E_RUN_ID="))?.run).toContain("HONE_E2E_RUN_ID=run-${{ matrix.shard }}-$(openssl rand -hex 6)");
+    expect(shards.steps.find((s) => s.id === "payment")?.run?.trim().split("\n")).toEqual([
+      "npm run test:e2e:payment -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=1",
+      'echo "shard_${{ matrix.shard }}=passed" >> "$GITHUB_OUTPUT"',
+    ]);
+    expect(shards.outputs).toEqual({
+      shard_1: "${{ steps.payment.outputs.shard_1 }}",
+      shard_2: "${{ steps.payment.outputs.shard_2 }}",
+    });
+    expect(shards.steps.find((s) => s.if === "failure()")?.with?.name).toBe("payment-playwright-traces-${{ matrix.shard }}");
+  });
+
+  it("keeps the stable check on the payment gates but inspects failures and cancellations", () => {
+    expect(check.name).toBe("payment browser e2e (fake stripe)");
+    expect(check.needs).toEqual([...shards.needs, "payment-browser-e2e"]);
+    expect(check.if).toBe(shards.if.replace("!cancelled()", "always()"));
+    expect(check.steps).toHaveLength(1);
+    expect(check.steps[0].if).toBeUndefined();
+    expect(check.steps[0].env).toEqual({
+      MATRIX_RESULT: "${{ needs.payment-browser-e2e.result }}",
+      SHARD_1: "${{ needs.payment-browser-e2e.outputs.shard_1 }}",
+      SHARD_2: "${{ needs.payment-browser-e2e.outputs.shard_2 }}",
+    });
+  });
+
+  it("requires both passing shards and a successful matrix", () => {
+    const run = (changes: Record<string, string>) => spawnSync("bash", ["-e", "-c", check.steps[0].run!], {
+      env: { NODE_ENV: "test", MATRIX_RESULT: "success", SHARD_1: "passed", SHARD_2: "passed", ...changes },
+    }).status;
+    expect(run({})).toBe(0);
+    for (const result of ["failure", "cancelled", "skipped", ""]) {
+      expect(run({ MATRIX_RESULT: result }), result).toBe(1);
+    }
+    for (const result of ["", "failed"]) {
+      expect(run({ SHARD_1: result })).toBe(1);
+      expect(run({ SHARD_2: result })).toBe(1);
+    }
   });
 });
 

@@ -114,6 +114,8 @@ Reviewers should block a behavior-changing PR that leaves docs stale.
 
 ## Payment review expectations
 
+When a PR or push needs payment coverage, CI runs two Playwright shards. Each runner has one worker, its own local Supabase stack and a separate fake Stripe ledger. The required `payment browser e2e (fake stripe)` check waits for both shards. For a failure, match the shard number to `payment-playwright-traces-<n>` and `junit-playwright-payment-<n>`. The local `npm run test:e2e:payment` command and the nightly lane still run the full suite on one worker.
+
 - Stripe grep gates: `scripts/check-stripe-gates.mjs` (run by `npm run ci` and CI) holds every gated call, its exact count and its allowlist with the reason for each entry; counts are not restated here because a copy drifts. A new call site of a gated Stripe call is a deliberate review event that needs a docs/13 decision; never loosen an allowlist or count to make the gate pass. `STRIPE_ALLOW_LIVE_MODE=true` must never appear as a code path that flips the flag.
 - No raw card / CVC / `client_secret` in any new code.
 - No automatic, batch, background, or public-triggered charge.

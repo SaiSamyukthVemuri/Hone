@@ -217,7 +217,7 @@ describe("push: a production merge lists what it SHIPPED", () => {
       ["canonical-record", "canonical production record (docs-only)"],
       ["db-integration", "db integration (local supabase)"],
       ["browser-e2e", "browser e2e (local stack)"],
-      ["payment-browser-e2e", "payment browser e2e (fake stripe)"],
+      ["payment-browser-result", "payment browser e2e (fake stripe)"],
       ["mobile-completion-e2e", "mobile completion e2e (chromium iphone-profile)"],
       ["google-browser-e2e", "google browser e2e (fake google)"],
     ]) {

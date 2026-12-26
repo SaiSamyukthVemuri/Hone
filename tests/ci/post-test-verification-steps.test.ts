@@ -778,7 +778,7 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
       validate: "junit-vitest-unit",
       "db-integration": "junit-vitest-db",
       "browser-e2e-shard": "junit-playwright-shard-${{ matrix.shard }}",
-      "payment-browser-e2e": "junit-playwright-payment",
+      "payment-browser-e2e": "junit-playwright-payment-${{ matrix.shard }}",
       "mobile-completion-e2e": "junit-playwright-mobile",
       "google-browser-e2e": "junit-playwright-google",
       "storage-photos": "junit-playwright-storage-photos",
