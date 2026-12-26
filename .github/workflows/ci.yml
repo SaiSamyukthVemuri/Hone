@@ -261,8 +261,8 @@ jobs:
                 `browser_shard_total=${shardTotal}`,
                 // HON-73: every shard count a selection could be given, whatever
                 // this diff selected. Read by the post-merge proof (shadow).
-                `browser_extended_shards=${m.EXTENDED_SHARDS}`,
-                `browser_targeted_shard_max=${m.TARGETED_SHARD_MAX}`,
+                `browser_extended_shards=${m.browserShardTotal({ extended: true, specCount: 0 })}`,
+                `browser_targeted_shard_max=${m.browserShardTotal({ extended: false, specCount: Number.MAX_SAFE_INTEGER })}`,
                 // Saturate-then-shard: workers per shard and the runner size they
                 // assume. The shard job checks nproc against the second one.
                 `browser_workers=${m.BROWSER_WORKERS}`,
@@ -708,7 +708,7 @@ jobs:
           const WORKFLOW = ".github/workflows/ci.yml";
           const NEVER = ["changed-path detection", "typecheck / lint / build / test / safety gates", "records pre-flight (ledger + receipt)", "canonical production record (docs-only)", "browser e2e (local stack)"];
           const LANES = ["db integration (local supabase)", "payment browser e2e (fake stripe)", "mobile completion e2e (chromium iphone-profile)", "google browser e2e (fake google)", "storage photos (not required)", "webkit time inputs (HON-62, not required)"];
-          // Shard bounds come from the changed-path job (browser-groups.mjs), never
+          // Shard bounds come from the changed-path job (browserShardTotal), never
           // a hand-written list: a missing or implausible bound proves nothing.
           const bound = (v) => (/^[1-9][0-9]?$/.test(v || "") && Number(v) <= 16 ? Number(v) : 0);
           const N_EXTENDED = bound(E.PROOF_EXTENDED_SHARDS);
