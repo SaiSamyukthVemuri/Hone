@@ -152,3 +152,20 @@ it("explains incomplete client and reference searches even when there are no mat
   expect(page().textContent).toContain("No results found.");
   expect(page().textContent).not.toContain("Showing the first client matches.");
 });
+
+it.each([false, true])("clearing starts a fresh search even for the same text (pending %s)", async (pending) => {
+  await startAfter(createElement(GlobalSearch, { variant: "desktop", role: "practitioner", shortcuts }));
+  act(() => input().focus());
+  let finish!: (value: Answer) => void;
+  if (pending) search.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  else search.mockResolvedValueOnce(answer("Earlier match"));
+  await type("client");
+  if (!pending) expect(page().textContent).toContain("Earlier match");
+  await type("");
+  search.mockResolvedValueOnce({ ok: false });
+  await type("client");
+  if (pending) await act(async () => finish(answer("Earlier match")));
+  expect(search).toHaveBeenCalledTimes(2);
+  expect(page().textContent).not.toContain("Earlier match");
+  expect(page().querySelector('[role="alert"]')?.textContent).toContain("Search could not be loaded.");
+});

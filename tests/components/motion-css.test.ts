@@ -161,6 +161,7 @@ describe("base rules for controls", () => {
     expect(scaled).toHaveLength(1);
     expect(scaled[0]!.value).toBe("0.98");
     expect(scaled[0]!.at).toContain("prefers-reduced-motion: no-preference");
+    expect(scaled[0]!.at).toContain("pointer: fine");
   });
 });
 
