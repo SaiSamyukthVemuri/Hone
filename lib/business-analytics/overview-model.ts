@@ -365,9 +365,13 @@ function historyFigures(input: OverviewInput, currentData: WindowData): Pick<Ove
   return { returning, interval, noNextBooking: next, beyondUsual: beyond };
 }
 
-export function candidateClientIds(input: OverviewInput): string[] {
-  if (!input.current.ok) return [];
-  return activeClientIds(visitsOf(factsOf(input.current.value.appointments, input.timezone), input.filter), input.period.current);
+export function candidateClientIds(
+  appointments: readonly AssembleAppointment[],
+  timezone: string,
+  filter: PractitionerFilter,
+  window: PeriodWindow,
+): string[] {
+  return activeClientIds(visitsOf(factsOf(appointments, timezone), filter), window);
 }
 
 function namedClientsFigure(input: OverviewInput, cur: Window): Figure<NamedClients> {
