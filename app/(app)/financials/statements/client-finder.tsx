@@ -29,9 +29,7 @@ export function ClientFinder({ month, monthLabel, clients, monthVisits, lastVisi
   const [opening, startOpening] = useTransition();
   const [openingName, setOpeningName] = useState("");
   const counts = useMemo(() => (monthVisits === null ? null : new Map(Object.entries(monthVisits))), [monthVisits]);
-  const findClients = useMemo(() => createClientFinder(
-    clients.map((c) => ({ id: c.id, name: c.displayName, preferredName: null, archived: c.archived })),
-  ), [clients]);
+  const findClients = useMemo(() => createClientFinder(clients), [clients]);
   const outcome = useMemo(() => findClients(state.query, counts), [findClients, state.query, counts]);
   const options = outcome.results;
 

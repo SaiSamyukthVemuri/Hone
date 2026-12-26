@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { DIRECTORY_MONTH_NOTE, DIRECTORY_PAGE_SIZES, FINDER_LIMIT, buildDirectory, createClientFinder, offDocumentMoneyNotice, pageDirectory, type BuildDirectoryInput, type FinderClient } from "@/lib/finance/statement-directory";
+import { DIRECTORY_MONTH_NOTE, DIRECTORY_PAGE_SIZES, FINDER_LIMIT, buildDirectory, createClientFinder, offDocumentMoneyNotice, pageDirectory, type BuildDirectoryInput } from "@/lib/finance/statement-directory";
 import type { AssembleAppointment } from "@/lib/finance/statement-document-assemble";
 import type { StatementCardRow } from "@/lib/finance/statement";
 const ROOT = path.resolve(__dirname, "../../..");
@@ -117,30 +117,30 @@ describe("paging never changes counts or totals", () => {
   });
 });
 describe("Find a client", () => {
-  const clients: FinderClient[] = [
-    { id: "id-1", name: "Jane Smith", preferredName: null, archived: false },
-    { id: "id-2", name: "Janet Smithers", preferredName: null, archived: false },
-    { id: "id-3", name: "José Núñez", preferredName: "Joe", archived: false },
-    { id: "id-4", name: "Jane Smith", preferredName: null, archived: true },
-    { id: "id-5", name: "Quiet Person", preferredName: null, archived: false },
+  const clients = [
+    { id: "id-1", displayName: "Jane Smith", archived: false },
+    { id: "id-2", displayName: "Janet Smithers", archived: false },
+    { id: "id-3", displayName: "Joe", archived: false },
+    { id: "id-4", displayName: "Jane Smith", archived: true },
+    { id: "id-5", displayName: "Quiet Person", archived: false },
   ];
   const findClients = createClientFinder(clients);
   const counts = new Map([["id-1", 3]]);
   it("orders exact names, full prefixes, word prefixes and substrings, breaking folded ties by id", () => {
     const names = ["Bojo", "Zoe Jo", "Jo-Anne", "Jo", "Jo Allen", "Jó", "Éva J’O"];
-    const rows = names.map((name, i) => ({ ...clients[0], id: String(i), name })).reverse();
+    const rows = names.map((displayName, i) => ({ ...clients[0], id: String(i), displayName })).reverse();
     const result = createClientFinder(rows)("  jO! ", counts);
     expect(result.results.map((r) => r.displayName)).toEqual(["Jo", "Jó", "Jo Allen", "Jo-Anne", "Éva J’O", "Zoe Jo", "Bojo"]);
     expect(result.results.filter((r) => r.sameNameAsAnother).map((r) => r.clientId)).toEqual(["3", "5"]);
   });
   it("keeps punctuation-only input distinct from a prompt and limits the query before folding", () => {
-    const search = createClientFinder([{ ...clients[0], name: "José" }]);
+    const search = createClientFinder([{ ...clients[0], displayName: "José" }]);
     expect(search("  ’—?! ", counts).state).toBe("none");
     expect(search("  José" + "!".repeat(76) + "z", counts).results.map((r) => r.displayName)).toEqual(["José"]);
   });
   it("flags duplicates only within the first twenty matches, even when a tie crosses the limit", () => {
-    const rows = Array.from({ length: 19 }, (_, i) => ({ ...clients[0], id: String(i), name: "Ann A" + i }));
-    rows.unshift({ ...clients[0], id: "z", name: "Ann Z" }, { ...clients[0], id: "a", name: "Ànn Z" });
+    const rows = Array.from({ length: 19 }, (_, i) => ({ ...clients[0], id: String(i), displayName: "Ann A" + i }));
+    rows.unshift({ ...clients[0], id: "z", displayName: "Ann Z" }, { ...clients[0], id: "a", displayName: "Ànn Z" });
     const result = createClientFinder(rows)("ann", counts);
     expect(result).toMatchObject({ state: "results", truncated: true });
     expect(result.results).toHaveLength(20);
@@ -163,13 +163,17 @@ describe("Find a client", () => {
     const same = r.results.filter((x) => x.displayName === "Jane Smith");
     expect(same.map((x) => [x.clientId, x.sameNameAsAnother, x.archived, x.monthVisitCount])).toEqual([["id-1", true, false, 3], ["id-4", true, true, 0]]);
   });
-  it("accents fold and the preferred name is the shown name; matching is on the SHOWN name only", () => {
-    const r = findClients("joe", counts);
-    expect(r.state === "results" && r.results.map((x) => x.clientId)).toEqual(["id-3"]);
-    expect(findClients("nunez", counts).state).toBe("none");
+  it("matches and returns only the display name even if a row has other identity fields", () => {
+    const row = { ...clients[2], name: "José Núñez", legal_name: "Joseph Jones" };
+    const search = createClientFinder([row]);
+    expect(search("joe", counts).results).toEqual([
+      { clientId: "id-3", displayName: "Joe", archived: false, monthVisitCount: 0, sameNameAsAnother: false },
+    ]);
+    expect(search("nunez", counts).state).toBe("none");
+    expect(search("jones", counts).state).toBe("none");
   });
   it("it never matches email or phone (those fields are not even in the input)", () => {
-    expect(Object.keys(clients[0]).sort()).toEqual(["archived", "id", "name", "preferredName"]);
+    expect(Object.keys(clients[0]).sort()).toEqual(["archived", "displayName", "id"]);
     expect(findClients("555-0100", counts).state).toBe("none");
   });
   it("when the month's counts could not be read, a result carries NO count (null), never a false zero", () => {
@@ -179,7 +183,7 @@ describe("Find a client", () => {
   });
   it("no match is the empty state; results are capped and say so", () => {
     expect(findClients("zzzz", counts)).toEqual({ state: "none", results: [] });
-    const lots: FinderClient[] = Array.from({ length: FINDER_LIMIT + 5 }, (_, i) => ({ id: `m${i}`, name: `Mia ${String(i).padStart(2, "0")}`, preferredName: null, archived: false }));
+    const lots = Array.from({ length: FINDER_LIMIT + 5 }, (_, i) => ({ id: `m${i}`, displayName: `Mia ${String(i).padStart(2, "0")}`, archived: false }));
     const r = createClientFinder(lots)("mia", new Map());
     expect(r.state === "results" && [r.results.length, r.truncated]).toEqual([FINDER_LIMIT, true]);
   });

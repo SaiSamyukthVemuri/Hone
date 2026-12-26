@@ -1,6 +1,5 @@
 import { normalizeDirectoryQuery, rankFoldedDirectoryName } from "@/lib/clients/directory-search";
 import { foldForSearch } from "@/lib/clients/name-search";
-import { clientDisplayName } from "@/lib/clients/identity";
 
 import { assembleClientInputs, statementCollectedCents, type AssembleInput } from "./statement-document-assemble";
 import { buildStatementDocument } from "./statement-document";
@@ -125,10 +124,10 @@ export type FinderOutcome =
 
 export const FINDER_LIMIT = 20;
 
-type FinderEntry = { client: FinderClient; displayName: string; key: string };
+type FinderOption = Pick<FinderClient, "id" | "archived"> & { displayName: string };
 
-export function createClientFinder(clients: readonly FinderClient[]) {
-  let entries: FinderEntry[] | undefined;
+export function createClientFinder(clients: readonly FinderOption[]) {
+  let entries: { client: FinderOption; key: string }[] | undefined;
   return function findClients(rawQuery: string, monthVisitCounts: ReadonlyMap<string, number> | null): FinderOutcome {
     const query = normalizeDirectoryQuery(rawQuery);
     if (!query) return { state: "prompt", results: [] };
@@ -136,10 +135,7 @@ export function createClientFinder(clients: readonly FinderClient[]) {
     if (!folded) return { state: "none", results: [] };
     const words = folded.split(" ");
 
-    entries ??= clients.map((client) => {
-      const displayName = clientDisplayName({ name: client.name, preferred_name: client.preferredName });
-      return { client, displayName, key: foldForSearch(displayName) };
-    });
+    entries ??= clients.map((client) => ({ client, key: foldForSearch(client.displayName) }));
     const scored = [];
     for (const entry of entries) {
       const rank = rankFoldedDirectoryName(entry.key, folded, words);
@@ -154,9 +150,9 @@ export function createClientFinder(clients: readonly FinderClient[]) {
     return {
       state: "results",
       truncated: scored.length > shown.length,
-      results: shown.map(({ client, displayName, key }) => ({
+      results: shown.map(({ client, key }) => ({
         clientId: client.id,
-        displayName,
+        displayName: client.displayName,
         archived: client.archived,
         monthVisitCount: monthVisitCounts === null ? null : monthVisitCounts.get(client.id) ?? 0,
         sameNameAsAnother: (nameCount.get(key) ?? 0) > 1,
