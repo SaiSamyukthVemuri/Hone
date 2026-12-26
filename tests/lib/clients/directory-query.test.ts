@@ -63,6 +63,16 @@ describe("directory sort (S4)", () => {
     const rows = [src("b", "Émile"), src("a", "emile"), src("c", "Zed")];
     expect(queryDirectory(rows, agg({}, {}), P()).rows.map((r) => r.id)).toEqual(["a", "b", "c"]);
   });
+  it("uses the current preferred name to break appointment ties on every query", () => {
+    const time = "2030-01-02T10:00:00Z";
+    const appointments = agg({ a: time, b: time, c: time }, {});
+    const order = (preferred: string) => {
+      const rows = [src("c", "Cara"), src("b", "Emile"), src("a", "Zed", preferred)];
+      return queryDirectory(rows, appointments, P({ sort: "next" })).rows.map((r) => r.id);
+    };
+    expect(order("Émile")).toEqual(["c", "a", "b"]);
+    expect(order("Ana")).toEqual(["a", "c", "b"]);
+  });
   it("next-appointment sort: earliest first, none last, ties by displayed name then id", () => {
     const rows = [src("1", "Cy"), src("2", "Ann"), src("3", "Bo"), src("4", "Di")];
     const page = queryDirectory(rows, agg({ "1": "2030-01-02T10:00:00Z", "2": "2030-01-02T10:00:00Z", "3": "2030-01-01T10:00:00Z" }, {}), P({ sort: "next" }));
