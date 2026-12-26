@@ -253,6 +253,8 @@ export async function readBudgets(supabase: SupabaseClient, studioId: string): P
 }
 
 const MODES = new Set<EntryMode>(["thermo", "blend", "galv"]);
+// Constraint: these reads run beside the older months, so only a few go to the database at once.
+const ACTIVITY_READS_AT_ONCE = 8;
 
 // Security: appointment notes and cancellation reasons are never selected; only times, status and modes.
 export async function readActivity(supabase: SupabaseClient, studioId: string, timezone: string, fromLocal: string, practitionerNames: Record<string, string>): Promise<ActivityBook> {
@@ -262,11 +264,11 @@ export async function readActivity(supabase: SupabaseClient, studioId: string, t
   const appts = (data ?? []) as Array<{ id: string; status: string; practitioner_id: string | null; starts_at: string; ends_at: string; created_at: string; cancelled_at: string | null }>;
   if (appts.length > 10_000) return { status: "unavailable", reason: "There are too many appointments in this range to analyse here." };
   const ids = appts.map((a) => a.id);
-  const sessions = await readInChunks<{ id: string; appointment_id: string | null }>(ids, (chunk) => supabase.from("sessions").select("id, appointment_id").eq("studio_id", studioId).is("deleted_at", null).in("appointment_id", chunk));
+  const sessions = await readInChunks<{ id: string; appointment_id: string | null }>(ids, (chunk) => supabase.from("sessions").select("id, appointment_id").eq("studio_id", studioId).is("deleted_at", null).in("appointment_id", chunk), ACTIVITY_READS_AT_ONCE);
   if (!sessions.ok) return unavailable;
   const sToA = new Map(sessions.rows.flatMap((r) => (r.appointment_id ? [[r.id, r.appointment_id] as const] : [])));
-  const entries = await readInChunks<{ session_id: string; mode: string | null; apilus_modality: string | null }>([...sToA.keys()], (chunk) => supabase.from("electrolysis_entries").select("session_id, mode, apilus_modality").is("deleted_at", null).in("session_id", chunk));
-  const fees = await readInChunks<{ appointment_id: string | null; amount_cents: number | null; status: string | null; stripe_livemode: boolean | null; charge_reason: string }>(ids, (chunk) => supabase.from("payment_charge_attempts").select("appointment_id, amount_cents, status, stripe_livemode, charge_reason").eq("studio_id", studioId).in("charge_reason", ["late_cancellation_fee", "no_show_fee"]).in("appointment_id", chunk));
+  const entries = await readInChunks<{ session_id: string; mode: string | null; apilus_modality: string | null }>([...sToA.keys()], (chunk) => supabase.from("electrolysis_entries").select("session_id, mode, apilus_modality").is("deleted_at", null).in("session_id", chunk), ACTIVITY_READS_AT_ONCE);
+  const fees = await readInChunks<{ appointment_id: string | null; amount_cents: number | null; status: string | null; stripe_livemode: boolean | null; charge_reason: string }>(ids, (chunk) => supabase.from("payment_charge_attempts").select("appointment_id, amount_cents, status, stripe_livemode, charge_reason").eq("studio_id", studioId).in("charge_reason", ["late_cancellation_fee", "no_show_fee"]).in("appointment_id", chunk), ACTIVITY_READS_AT_ONCE);
   if (!entries.ok || !fees.ok) return unavailable;
   const treatments = new Map<string, Array<{ mode: EntryMode; modality: string | null }>>();
   for (const e of entries.rows) {
@@ -356,10 +358,13 @@ export async function loadPracticeFinance(
   ]);
   if (fees === null || !expenses || !categories || !income || !budgets || !inbox || !batches || team.error || studioRow.error) return { access: "granted", ok: false };
   const names = Object.fromEntries((team.data ?? []).map((p: { id: string; display_name: string | null }) => [p.id, p.display_name ?? "Practitioner"]));
-  // Constraint: older months start after the current period; the two reads run in turn to limit the load.
+  // Constraint: older months start after the current period, and both reads limit how much they ask at once.
   const readOlder = async (): Promise<OlderBooks> => {
-    const book = await readRevenueBook(who, jurisdiction.currency, loadingMonths, supabase);
-    return { revenue: book, activity: await readActivity(supabase, who.studio.id, who.studio.timezone, fromLocal, names) };
+    const [olderRevenue, activity] = await Promise.all([
+      readRevenueBook(who, jurisdiction.currency, loadingMonths, supabase),
+      readActivity(supabase, who.studio.id, who.studio.timezone, fromLocal, names),
+    ]);
+    return { revenue: olderRevenue, activity };
   };
   const older = readOlder().catch(() => olderUnavailable(loadingMonths));
   const created = studioRow.data?.created_at as string | undefined;
