@@ -3,11 +3,11 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { requestPortalMagicLinkAction } from "@/app/portal/login/actions";
 import { addDays } from "@/lib/booking/tz";
-import type { Service } from "@/lib/types/database";
 import {
   formatServiceDetail,
   formatServiceLabel,
   groupServicesByModality,
+  type ServiceMenuItem,
 } from "@/lib/booking/format";
 import { clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
 import { UNAVAILABLE_PUBLIC_BOOKING_MESSAGE } from "@/lib/booking/readiness";
@@ -58,7 +58,7 @@ type Props = {
   smsConsentText?: SmsConsentText | null;
   waitlistSmsLines?: ReadonlyArray<string> | null;
   studioAddress: string | null;
-  services: Service[];
+  services: ServiceMenuItem[];
   defaultDate: string;
   minDate: string;
   maxDate: string;
@@ -74,7 +74,7 @@ type Props = {
 type Confirmation = {
   when: string;
   dateLocal: string;
-  service: Service | null;
+  service: ServiceMenuItem | null;
   email: string;
   manageUrl: string | null;
   emailStatus: ConfirmationEmailStatus;

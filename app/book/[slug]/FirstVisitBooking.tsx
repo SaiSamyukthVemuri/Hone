@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { BookingConfirmed } from "@/components/booking/BookingConfirmed";
 import { fieldControlClass } from "@/components/ui/field";
-import type { Service } from "@/lib/types/database";
+import type { ServiceMenuItem } from "@/lib/booking/format";
 import type { Slot } from "@/lib/booking/slots";
 import type { FirstVisitConsent, FirstVisitSetup } from "@/lib/booking/first-visit-setup";
 import { contactErrors, formsBeforeBooking } from "@/lib/booking/first-visit-request";
@@ -37,7 +37,7 @@ import { firstVisitFinishHref } from "@/lib/booking/finish-policy-hash";
 type Props = {
   slug: string;
   studioName: string;
-  services: Service[];
+  services: ServiceMenuItem[];
   setup: FirstVisitSetup;
   defaultDate: string;
   minDate: string;
