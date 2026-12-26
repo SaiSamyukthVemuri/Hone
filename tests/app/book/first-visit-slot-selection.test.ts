@@ -26,7 +26,7 @@ const buttons = () => [...container.querySelectorAll("button")];
 const slotButton = () => buttons().find((b) => b.textContent?.trim() === "10:00 AM");
 const dayButtons = () => buttons().filter((b) => /^[A-Za-z]{3}\d{1,2}$/.test(b.textContent?.trim() ?? ""));
 const details = () => container.querySelector("#first-visit-details-heading");
-const click = async (b: HTMLButtonElement | undefined) => {
+const click = async (b: HTMLElement | undefined) => {
   expect(b).toBeDefined();
   await act(async () => b!.click());
 };
@@ -58,7 +58,10 @@ beforeEach(async () => {
   await act(async () => root.render(createElement(FirstVisitBooking, {
     slug: "studio",
     studioName: "Synthetic Studio",
-    services: [{ id: "service", name: "Synthetic Consult", default_duration_minutes: 30, price_cents: 0 } as unknown as Service],
+    services: [
+      { id: "service", name: "Synthetic Consult", default_duration_minutes: 30, price_cents: 0 },
+      { id: "other", name: "Second Consult", default_duration_minutes: 45, price_cents: 0 },
+    ] as Service[],
     setup: { consents: [], cardAuthorization: null, cardPolicy: "disabled", intakePolicy: "after_booking", policyText: null },
     defaultDate: TODAY,
     minDate: TODAY,
@@ -71,6 +74,43 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+});
+
+const services = () => container.querySelectorAll<HTMLInputElement>('input[name="service"]');
+
+async function switchService() {
+  const { promise, resolve } = Promise.withResolvers<string>();
+  actions.practitioners.mockImplementationOnce(async () => ({
+    ok: true, practitioners: [{ id: await promise, name: "Synthetic Practitioner" }],
+  }));
+  await click(services()[1]);
+  expect(actions.practitioners).toHaveBeenLastCalledWith({ slug: "studio", serviceId: "other" });
+  return (id: string) => act(async () => resolve(id));
+}
+
+it.each(["p2", "p1"])("waits for the new service's practitioner (%s) before requesting times", async (practitionerId) => {
+  await click(slotButton());
+  expect(details()).not.toBeNull();
+  expect(actions.slots).toHaveBeenCalledOnce();
+  const reply = await switchService();
+  expect(details()).toBeNull();
+  expect(slotButton()).toBeUndefined();
+  expect(container.textContent).toContain("Loading times");
+  expect(actions.slots).toHaveBeenCalledOnce();
+
+  await reply(practitionerId);
+  expect(actions.slots).toHaveBeenCalledTimes(2);
+  expect(actions.slots).toHaveBeenLastCalledWith(expect.objectContaining({ serviceId: "other", practitionerId }));
+  expect(slotButton()?.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("ignores a late practitioner reply after switching back to the original service", async () => {
+  const reply = await switchService();
+  await click(services()[0]);
+  await reply("p2");
+  expect(actions.slots).toHaveBeenCalledTimes(2);
+  expect(actions.slots).toHaveBeenLastCalledWith(expect.objectContaining({ serviceId: "service", practitionerId: "p1" }));
+  expect(slotButton()).toBeDefined();
 });
 
 it("clears the picked time when another day is shown, and books the time picked on that day", async () => {
