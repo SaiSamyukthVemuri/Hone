@@ -456,6 +456,9 @@ describe("PR CI — path-aware lane selection", () => {
   it("every expensive lane is gated on the classifier", () => {
     for (const job of [
       "validate",
+      "validate-build",
+      "validate-checks",
+      "validate-unit",
       "db-integration",
       "browser-e2e-shard",
       "browser-e2e",
@@ -465,22 +468,15 @@ describe("PR CI — path-aware lane selection", () => {
     ]) {
       expect(jobs, `${job} must still exist`).toContain(job);
     }
-    // Ten gated lanes declare an `if:` on classifier output. validate,
-    // canonical-record (the docs-only production-record lane, #825 6215529089)
-    // and records-preflight (CI-COST-02) need `changes` alone. The seven heavy
-    // lanes, storage-photos (E-GAPS) and webkit-hon-62 (HON-62) included, also
-    // need records-preflight, so a red ledger or receipt stops them before they start,
-    // and validate (CI-COST-03), so a red type, lint, build or unit lane does too.
-    // HON-73 postmerge-proof is the fourth `needs: changes` job. It gates no lane
-    // (push-only, shadow; tests/ci/postmerge-proof.test.ts) and its `if:` begins
-    // with the event check, so the classifier-gated count below is unchanged.
-    expect((CI.match(/^ {4}needs: changes$/gm) ?? []).length).toBe(4);
+    // Three validation workers, canonical-record, records-preflight and the
+    // push-only shadow proof depend directly on the classifier alone.
+    expect((CI.match(/^ {4}needs: changes$/gm) ?? []).length).toBe(6);
     expect((CI.match(/^ {4}if: \$\{\{ github\.event_name == 'push' && needs\.changes\.result == 'success' && needs\.changes\.outputs\.docs_only != 'true' \}\}$/gm) ?? []).length).toBe(1);
     expect((CI.match(/^ {4}needs: \[changes, records-preflight, validate\]$/gm) ?? []).length).toBe(7);
     // CI-DRAFT-01: the seven heavy lanes (every Supabase-starting one) are wrapped in
-    // the draft gate; validate, canonical-record and records-preflight stay bare. The
+    // the draft gate. Five classifier-gated jobs still run on drafts. The
     // exact wrapping is proved against the base commit in tests/ci/draft-gate.test.ts.
-    expect((CI.match(/^ {4}if: \$\{\{ needs\.changes\.outputs\./gm) ?? []).length).toBe(3);
+    expect((CI.match(/^ {4}if: \$\{\{ needs\.changes\.outputs\./gm) ?? []).length).toBe(5);
     expect((CI.match(/^ {4}if: \$\{\{ !cancelled\(\) && [^\n]*? && github\.event\.pull_request\.draft != true && \( needs\.changes\.outputs\./gm) ?? []).length).toBe(7);
   });
 
@@ -515,8 +511,11 @@ describe("PR CI — path-aware lane selection", () => {
     expect(CI).toContain("const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });");
     expect(CI).toMatch(/fromJson\(needs\.changes\.outputs\.browser_shards\)/);
     // Commands only: a comment may describe the flag's shape (`--shard=N/`).
-    const commands = CI.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
-    const shardFlags = commands.match(/--shard=(?:\$\{\{[^}]*\}\}|\S)+/g) ?? [];
+    const browser = CI.slice(CI.indexOf("\n  browser-e2e-shard:"), CI.indexOf("\n  browser-e2e:"));
+    const flags = (text: string) => text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")
+      .match(/--shard=(?:\$\{\{[^}]*\}\}|\S)+/g) ?? [];
+    const shardFlags = flags(browser);
+    for (const f of flags(CI.replace(browser, ""))) expect(f).toBe("--shard=${{ matrix.shard }}/${{ strategy.job-total }}");
     expect(shardFlags.length, "the parallel pass and the native 3G pass").toBe(2);
     for (const f of shardFlags) expect(f).toBe("--shard=${{ matrix.shard }}/${SHARD_TOTAL}");
     expect(CI).not.toMatch(/SHARD_TOTAL=\d/);
@@ -1076,17 +1075,13 @@ describe("PR CI — path-aware lane selection", () => {
       return m ? Number(m[1]) : -1;
     };
     expect(budget("changes")).toBeLessThanOrEqual(2);
-    // validate: TARGET unchanged, HARD TIMEOUT 15. On head e77b83cd `npm ci`
-    // alone took 7.1 min against a lane that normally finishes in 3.7-4.7 min
-    // TOTAL; typecheck then passed and Lint was 0.2 min in when the 8-minute
-    // ceiling killed the job, skipping Build, Unit tests and every safety gate.
-    // No assertion failed -- most were never run. Lower bound 8 so a revert
-    // turns this red.
-    // 15 -> 25 (NODE-HEAP-01, 1 Nov): with typecheck and the build no longer
-    // OOMing, PR runs reached 15.0 min mid-`npm test` with every test that ran
-    // passing (setup + build 5.2 min, tests 9.7+ min). The lower bound stays 8.
-    expect(budget("validate")).toBeGreaterThan(8);
-    expect(budget("validate")).toBeLessThanOrEqual(25);
+    // The 7.1 min npm ci outlier on e77b83cd outlasted most of an 8 min budget.
+    for (const worker of ["validate-checks", "validate-build", "validate-unit"]) {
+      expect(budget(worker), worker).toBeGreaterThan(8);
+      expect(budget(worker), worker).toBeLessThanOrEqual(25);
+    }
+    expect(budget("validate")).toBeGreaterThan(0);
+    expect(budget("validate")).toBeLessThanOrEqual(2);
     // db-integration: TARGET unchanged, HARD TIMEOUT 12. It carried a single 8
     // that served as both, which is the same shape as the payment lane below.
     // The lane historically finished at 6.1-7.5 min — the ceiling and the
@@ -1559,11 +1554,13 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(CONFIG).toMatch(/testMatch: \/\(availability-hours-editor\|webkit-time-input-key-probe\)\\\.spec\\\.ts\$\//);
   });
 
-  it("no required check is weakened or renamed: the aggregator's name and needs are exactly production's, and only webkit-hon-62 is a new job", () => {
+  it("keeps the browser aggregator's name and dependencies and leaves webkit-hon-62 optional", () => {
     const agg = jobs["browser-e2e"] as Job;
     expect(agg.name).toBe("browser e2e (local stack)");
     expect(agg.needs).toEqual(["changes", "browser-e2e-shard", "canonical-record"]);
-    expect(Object.keys(jobs).sort()).toEqual(
+    const ids = Object.keys(jobs).sort();
+    expect(ids.filter((id) => id.startsWith("validate-"))).toEqual(["validate-build", "validate-checks", "validate-unit"]);
+    expect(ids.filter((id) => !id.startsWith("validate-"))).toEqual(
       // records-preflight (CI-COST-02) is the other job added since; it is not
       // aggregated either, and validate re-runs its two files.
       // postmerge-proof (HON-73) is push-only and SHADOW: nothing needs it, and
@@ -2596,18 +2593,9 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(violations[0]).toMatch(/CLI version 2\.103\.0 is not the grants-parity pin/);
   });
 
-  // 7. The browser-e2e aggregator has NO checkout — it is shell arithmetic over
-  //    needs.*.result and is covered by the top-level permissions block alone.
-  //    Counting the checkouts stops guard 3 from silently assuming nine, and is
-  //    what lets guard 3 treat a checkout-free workflow as compliant: a
-  //    checkout cannot be DELETED to dodge the opt-out without moving this
-  //    number. Counted over the whole directory, so a checkout added by a new
-  //    workflow lands here too.
+  // Count declarations so removing a checkout cannot silently evade the credential guard.
   it("the checkout count across the workflow directory is the reviewed one", () => {
-    expect(
-      checkoutCount(WORKFLOWS),
-      "9 in ci.yml (the aggregator has none; canonical-record added by #825 6215529089; storage-photos by E-GAPS; webkit-hon-62 by HON-62; records-preflight by CI-COST-02) + 1 in nightly.yml + 1 in restore-drill.yml (DR-01A) + 1 in production-record-refresh.yml (automated record refresh)",
-    ).toBe(14);
+    expect(checkoutCount(WORKFLOWS), "13 in ci.yml plus nightly, restore-drill and record refresh").toBe(16);
   });
 
   // -------------------------------------------------------------------------
@@ -3363,7 +3351,7 @@ function docsConsistencyWiringFaults(doc: unknown): string[] {
     if (changes?.outputs?.[k] !== `\${{ steps.classify.outputs.${k} }}`) faults.push(`changes job does not export ${k}`);
   }
 
-  const unit = (jobs.validate?.steps ?? []).find((s) => s.run?.trim() === "npm test");
+  const unit = (jobs["validate-unit"]?.steps ?? []).find((s) => s.run?.trim() === "npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}");
   if (unit?.env?.CANONICAL_FRESHNESS !== VALIDATE_FRESHNESS) faults.push("validate's freshness mode is not the one the reader step mirrors");
 
   const record = jobs["canonical-record"];
@@ -3452,7 +3440,7 @@ describe("G4 — docs-only changes run the unit tests that read them", () => {
       j["canonical-record"].steps!.find((x) => x.env && "DOCS_READER_TESTS" in x.env)!.env!.CANONICAL_FRESHNESS = "enforce";
     }, "reader step does not use validate's freshness mode"],
     ["validate's mode changes without the reader step", (j: Record<string, Job>) => {
-      j.validate.steps!.find((x) => x.run?.trim() === "npm test")!.env!.CANONICAL_FRESHNESS = "measure";
+      j["validate-unit"].steps!.find((x) => x.run?.trim() === "npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}")!.env!.CANONICAL_FRESHNESS = "measure";
     }, "validate's freshness mode is not the one the reader step mirrors"],
     ["the aggregator no longer requires it", (j: Record<string, Job>) => {
       const agg = Object.values(j).find((x) => x.name === "browser e2e (local stack)")!;
