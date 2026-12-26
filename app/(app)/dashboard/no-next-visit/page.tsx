@@ -68,7 +68,7 @@ export default async function NoNextBookingPage({
                   <p className="break-words font-medium">{c.name}</p>
                   <p className="text-xs text-fg-muted">Last visit {lastVisit.format(new Date(c.lastVisit))}</p>
                 </div>
-                <PendingLink href={`/clients/${c.clientId}`} className={buttonClasses({ size: "sm" })}>Open client</PendingLink>
+                <PendingLink href={`/clients/${c.clientId}`} prefetch={false} className={buttonClasses({ size: "sm" })}>Open client</PendingLink>
               </li>
             ))}
           </ul>

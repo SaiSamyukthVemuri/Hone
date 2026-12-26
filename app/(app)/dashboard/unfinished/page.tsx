@@ -69,7 +69,7 @@ export default async function UnfinishedVisitsPage({
                 </div>
                 <div className="flex items-center gap-3">
                   <StatusPill tone="warning">Not finished</StatusPill>
-                  <PendingLink href={r.href} className={buttonClasses({ size: "sm" })}>{r.sessionId ? "Finish visit" : "Open visit"}</PendingLink>
+                  <PendingLink href={r.href} prefetch={false} className={buttonClasses({ size: "sm" })}>{r.sessionId ? "Finish visit" : "Open visit"}</PendingLink>
                 </div>
               </li>
             ))}
