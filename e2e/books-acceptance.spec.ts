@@ -403,8 +403,14 @@ test("a vendor rule moves only the previewed expenses, keeps every amount, undoe
   await expect(d.getByRole("combobox", { name: /^Category/ })).toHaveValue("probes");
 });
 
-// Passes everything on to the application, and breaks the first Books page off where its streamed parts begin.
-async function breakingProxy() {
+// Next sends the page's HTML first, then the data React needs to take the page over, and the older months last.
+const BREAKS = {
+  "before the page's data": 'self.__next_f.push([1,',
+  "while the older months arrive": '{\\"status\\":\\"available\\",\\"appointments\\":',
+};
+
+// Passes everything on to the application, and breaks the first Books page off before the script that holds this text.
+async function breakingProxy(before: string) {
   const app = new URL(E2E_APP_ORIGIN);
   let broken = 0;
   const server = http.createServer((req, res) => {
@@ -418,7 +424,8 @@ async function breakingProxy() {
       answer.on("data", (chunk: string) => {
         if (broken > 0) return;
         const all = sent + chunk;
-        const at = all.indexOf('<div hidden id="S:');
+        const data = all.indexOf(before);
+        const at = data < 0 ? -1 : all.lastIndexOf("<script", data);
         res.write(at < 0 ? chunk : all.slice(sent.length, Math.max(at, sent.length)));
         sent = all;
         if (at >= 0) { broken += 1; setTimeout(() => res.destroy(), 500); }
@@ -432,23 +439,31 @@ async function breakingProxy() {
   return { origin: `http://${app.hostname}:${(server.address() as AddressInfo).port}`, broken: () => broken, close: () => { server.closeAllConnections(); server.close(); } };
 }
 
-test("a page whose connection breaks says so and is whole again after a reload", async ({ page }) => {
-  await loginAsOwner(page, cad);
-  const proxy = await breakingProxy();
-  try {
-    await page.goto(`${proxy.origin}/financials/books`, { waitUntil: "commit" });
-    const main = page.locator("main");
-    await expect(main.getByText("The earlier months are still loading.")).toBeVisible({ timeout: 30_000 });
-    expect(proxy.broken()).toBe(1);
-    const notice = page.getByRole("status").filter({ hasText: "Part of this page hasn't arrived." });
-    await expect(notice).toBeVisible({ timeout: 40_000 });
-    expect(await page.evaluate(() => document.readyState)).toBe("loading");
-    await notice.getByRole("button", { name: "Reload page" }).click();
-    await page.waitForFunction(() => document.readyState === "complete", null, { timeout: 60_000 });
-    await expect(main.getByText("Mini charts show the last 12 months.")).toBeVisible({ timeout: 30_000 });
-    await expect(main.getByText("The earlier months are still loading.")).toHaveCount(0);
-    await expect(notice).toHaveCount(0);
-  } finally {
-    proxy.close();
-  }
-});
+for (const [when, before] of Object.entries(BREAKS)) {
+  const early = before === BREAKS["before the page's data"];
+  test(`a page whose connection breaks ${when} says so and is whole again after a reload`, async ({ page }) => {
+    // Constraint: reduced motion is the harder case, the line of the early break is shown by a CSS animation.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await loginAsOwner(page, cad);
+    const proxy = await breakingProxy(before);
+    try {
+      await page.goto(`${proxy.origin}/financials/books`, { waitUntil: "commit" });
+      const main = page.locator("main");
+      await expect(main.getByText("The earlier months are still loading.")).toBeVisible({ timeout: 30_000 });
+      await expect.poll(() => proxy.broken(), { timeout: 30_000 }).toBe(1);
+      const notice = page.getByRole("status").filter({ hasText: early ? "This page is taking longer than usual." : "Part of this page hasn't arrived." });
+      await expect(notice).toHaveCount(0);
+      await expect(notice).toBeVisible({ timeout: 40_000 });
+      expect(await page.evaluate(() => document.readyState)).toBe("loading");
+      await expect(page.getByText("Reload page").filter({ visible: true })).toHaveCount(1);
+      await page.screenshot({ path: `${SHOTS}/cut-off-${early ? "early" : "later"}.png` });
+      await notice.getByRole(early ? "link" : "button", { name: "Reload page" }).click();
+      await page.waitForFunction(() => document.readyState === "complete", null, { timeout: 60_000 });
+      await expect(main.getByText("Mini charts show the last 12 months.")).toBeVisible({ timeout: 30_000 });
+      await expect(main.getByText("The earlier months are still loading.")).toHaveCount(0);
+      await expect(page.locator("aside").filter({ hasText: "Reload page" })).toHaveCount(0);
+    } finally {
+      proxy.close();
+    }
+  });
+}

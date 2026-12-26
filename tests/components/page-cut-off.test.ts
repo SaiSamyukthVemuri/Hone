@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ path: "/financials/books" }));
@@ -69,4 +71,24 @@ it.each([["before the 20 seconds are over", 5_000], ["after the line has shown",
   show();
   pass(60_000);
   expect(host.textContent).toBe("");
+});
+
+it("the page as it is sent carries its own line, which ends when React takes over", () => {
+  act(() => root.unmount());
+  host.innerHTML = renderToString(createElement(PageCutOff));
+  const line = host.querySelector("aside.hone-late-line")!;
+  expect(line.textContent).toBe("This page is taking longer than usual. Reload it to try again.Reload page");
+  expect(line.querySelector("a")!.getAttribute("href")).toBe("");
+  act(() => { root = hydrateRoot(host, createElement(PageCutOff)); });
+  expect(host.innerHTML).toBe("");
+  pass(20_000);
+  expect(host.querySelectorAll("aside")).toHaveLength(1);
+  expect(host.textContent).toContain("Part of this page hasn't arrived.");
+});
+
+it("that line is hidden from everybody for 20 seconds, also with reduced motion", () => {
+  const css = readFileSync("app/globals.css", "utf8");
+  expect(css).toMatch(/\.hone-late-line \{\s*visibility: hidden;\s*animation: hone-late-line 1ms linear 20s forwards;/);
+  expect(css).toMatch(/@keyframes hone-late-line \{\s*to \{\s*visibility: visible;/);
+  expect(css.match(/hone-late-line \{/g)).toHaveLength(2);
 });
