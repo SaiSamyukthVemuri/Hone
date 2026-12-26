@@ -11,7 +11,7 @@ const fresh = {
 const ZONES = ["America/Toronto", "UTC", "Pacific/Kiritimati", "Asia/Kolkata", "Europe/London"];
 const INSTANTS = ["2026-03-08T06:59:59Z", "2026-03-08T07:00:00Z", "2026-11-01T05:59:59Z", "2026-11-01T06:00:00Z", "2026-12-31T23:59:59Z", "2027-01-01T00:00:00Z", "2026-06-15T04:00:00Z"];
 describe("per-zone formatters give the same text as a new formatter each time", () => {
-  it("reuses a 12-hour formatter for a week of visits across the daylight-saving change", async () => {
+  it("reuses a 12-hour formatter across a daylight-saving change and retains at most 64 zones", async () => {
     vi.resetModules();
     const { localTimeString12h: format } = await import("@/lib/booking/tz");
     const original = Intl.DateTimeFormat;
@@ -28,6 +28,17 @@ describe("per-zone formatters give the same text as a new formatter each time", 
       );
       expect(week).toEqual(["10:00 AM", "10:00 AM", "11:00 AM", "11:00 AM", "11:00 AM", "11:00 AM", "11:00 AM"]);
       expect(built).toBe(1);
+
+      const instant = new Date("2026-03-08T15:00:00Z");
+      const others = Intl.supportedValuesOf("timeZone").filter(zone => zone !== "America/Toronto" && zone !== "UTC");
+      for (const zone of others.slice(0, 63)) format(instant, zone);
+      expect(built).toBe(64);
+      // The next zone still works, without displacing a cached formatter.
+      expect(format(instant, "UTC")).toBe("3:00 PM");
+      expect(format(instant, "UTC")).toBe("3:00 PM");
+      expect(built).toBe(66);
+      expect(format(instant, "America/Toronto")).toBe("11:00 AM");
+      expect(built).toBe(66);
     } finally {
       Intl.DateTimeFormat = original;
     }

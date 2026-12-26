@@ -215,19 +215,40 @@ describe("a choice that turns from dark on light to light on dark", () => {
     return out;
   };
   // The last matching rule wins here: every base rule has zero specificity, and the shared classes sit outside the layers.
-  const eases = (html: string) => {
-    document.body.innerHTML = html;
-    const el = document.querySelector("[data-t]")!;
+  const easesColour = (el: Element) => {
     const hit = compiled().filter((r) => el.matches(r.selector));
     return (hit.filter((r) => !r.base).at(-1) ?? hit.at(-1))?.eases;
   };
+  const eases = (html: string) => {
+    document.body.innerHTML = html;
+    return easesColour(document.querySelector("[data-t]")!);
+  };
+  it("only switches off colour easing for direct siblings as the current choice moves", () => {
+    document.body.innerHTML = `
+      <nav>
+        <button>First</button><span>or</span><a href="/next">Next</a>
+        <div><button>Nested</button></div>
+      </nav>
+      <button>Outside</button>`;
+    const controls = Array.from(document.querySelectorAll("button, a"));
+    const [first, next, nested] = controls;
+    expect(controls.map(easesColour)).toEqual([true, true, true, true]);
+    first.setAttribute("aria-current", "page");
+    expect(controls.map(easesColour)).toEqual([false, false, true, true]);
+    first.removeAttribute("aria-current");
+    next.setAttribute("aria-current", "page");
+    expect(controls.map(easesColour)).toEqual([false, false, true, true]);
+    next.remove();
+    expect(easesColour(first)).toBe(true);
+    nested.parentElement!.setAttribute("aria-current", "page");
+    expect(easesColour(first)).toBe(false);
+    expect(easesColour(nested)).toBe(true);
+  });
   it.each([
     ["a toggle, chosen", '<button data-t aria-pressed="true">x</button>'],
     ["a toggle, no longer chosen", '<button data-t aria-pressed="false">x</button>'],
     ["the current page's button", '<nav><button data-t aria-current="page">x</button><button>y</button></nav>'],
     ["the button that was current, which has no attribute left", '<nav><button aria-current="page">x</button><button data-t>y</button></nav>'],
-    ["a choice before the current one", '<nav><button data-t>x</button><span></span><button aria-current="page">y</button></nav>'],
-    ["a choice after the current one", '<nav><button aria-current="page">x</button><span></span><button data-t>y</button></nav>'],
     ["a day in a calendar grid", '<button data-t role="gridcell" aria-selected="false">1</button>'],
     ["a radio tile", '<label data-t><input type="radio">x</label>'],
     ["a toggle with the shared 180ms class", '<button data-t aria-pressed="true" class="hone-transition-ui">x</button>'],
@@ -237,7 +258,6 @@ describe("a choice that turns from dark on light to light on dark", () => {
   ])("%s changes colour at once", (_, html) => expect(eases(html)).toBe(false));
   it.each([
     ["a button", "<button data-t>x</button>"],
-    ["a button outside the current item's group", '<div><nav><button aria-current="page">x</button></nav><button data-t>y</button></div>'],
     ["a button with the shared press class", '<button data-t class="hone-transition-press">x</button>'],
     ["a link", '<a data-t href="/x">x</a>'],
     ["a tab whose words stay dark", '<button data-t role="tab" aria-selected="true" class="hone-transition-ui">x</button>'],
