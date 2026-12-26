@@ -426,15 +426,31 @@ type ProcedureBlockRow = {
   machine_frequency: string | null;
 };
 
+export type ProcedureCompletenessRecord = Omit<ClientProcedureRecord, "areas" | "modality" | "clientPreferredName"> & {
+  areas: ReadonlyArray<Pick<ClientProcedureRecord["areas"][number], "probeLotNumber">>;
+};
+
+export async function getProcedureCompletenessRecords(
+  studioId: string,
+  limit: number,
+): Promise<ProcedureCompletenessRecord[]> {
+  return readProcedureRecords(studioId, { limit }, async (blocks) =>
+    groupProcedureAreas(blocks, (b) => ({ probeLotNumber: b.probe_lot_number ?? null })),
+  );
+}
+
 export async function getClientProcedureRecords(
   studioId: string,
   filter: ProcedureRecordFilter = {},
 ): Promise<ClientProcedureRecord[]> {
-  const limit =
-    filter.limit ??
-    (filter.clientId
-      ? FILTERED_PROCEDURE_RECORD_LIMIT
-      : UNFILTERED_PROCEDURE_RECORD_LIMIT);
+  return readProcedureRecords(studioId, filter, loadProcedureAreas);
+}
+
+async function readProcedureRecords<Area>(
+  studioId: string,
+  filter: ProcedureRecordFilter,
+  loadAreas: (blocks: ProcedureBlockRow[], studioId: string) => Promise<Map<string, Area[]>>,
+) {
   const supabase = await createClient();
   let query = supabase
     .from("sessions")
@@ -447,6 +463,11 @@ export async function getClientProcedureRecords(
   if (filter.fromUtc) query = query.gte("started_at", filter.fromUtc);
   if (filter.toUtcExclusive)
     query = query.lt("started_at", filter.toUtcExclusive);
+  const limit =
+    filter.limit ??
+    (filter.clientId
+      ? FILTERED_PROCEDURE_RECORD_LIMIT
+      : UNFILTERED_PROCEDURE_RECORD_LIMIT);
   const { data: sessions, error: sessionsError } = await query
     .order("started_at", { ascending: false })
     .limit(limit);
@@ -472,13 +493,7 @@ export async function getClientProcedureRecords(
       .eq("studio_id", studioId),
   ]);
   if (!blocksRead.ok || practitionersError) throw new Error("Failed to load procedure records");
-  const blocks = blocksRead.rows.sort((a, b) => a.sort_order - b.sort_order);
-
-  const procedureAreasByBlock = await getSessionBlockAreasByBlockIds(
-    blocks.map((b) => b.id),
-    studioId,
-  );
-
+  const blocksBySession = await loadAreas(blocksRead.rows, studioId);
   const practitionerName = new Map<string, string>(
     (practitioners ?? []).map((p) => [
       p.id as string,
@@ -486,29 +501,6 @@ export async function getClientProcedureRecords(
         (p.email as string)) as string,
     ]),
   );
-  const blocksBySession = new Map<
-    string,
-    ClientProcedureRecord["areas"]
-  >();
-  for (const b of blocks) {
-    const sid = b.session_id as string;
-    const list = blocksBySession.get(sid) ?? [];
-    list.push({
-      name:
-        (blockAreasLabel(procedureAreasByBlock.get(b.id as string), {
-          primary_area: b.primary_area as string | null,
-          side: b.side as string | null,
-        }) ||
-          (b.block_name as string | null)?.trim() ||
-          `Treatment area ${b.sort_order}`) as string,
-      probeLabel: (b.probe_label as string | null) ?? null,
-      probeLotNumber: (b.probe_lot_number as string | null) ?? null,
-      minutesPerformed: (b.minutes_performed as number | null) ?? null,
-      machineFrequency: (b.machine_frequency as string | null) ?? null,
-    });
-    blocksBySession.set(sid, list);
-  }
-
   return sessions.map((s) => {
     const clientEmbed = (s as { clients: unknown }).clients;
     const client = (Array.isArray(clientEmbed) ? clientEmbed[0] : clientEmbed) as {
@@ -547,6 +539,31 @@ export async function getClientProcedureRecords(
       areas: blocksBySession.get(s.id as string) ?? [],
     };
   });
+}
+
+function groupProcedureAreas<Area>(
+  blocks: ProcedureBlockRow[],
+  project: (block: ProcedureBlockRow) => Area,
+) {
+  const bySession = new Map<string, Area[]>();
+  for (const block of blocks) {
+    const list = bySession.get(block.session_id) ?? [];
+    list.push(project(block));
+    bySession.set(block.session_id, list);
+  }
+  return bySession;
+}
+
+async function loadProcedureAreas(blocks: ProcedureBlockRow[], studioId: string) {
+  blocks.sort((a, b) => a.sort_order - b.sort_order);
+  const areas = await getSessionBlockAreasByBlockIds(blocks.map((b) => b.id), studioId);
+  return groupProcedureAreas(blocks, (b) => ({
+    name: blockAreasLabel(areas.get(b.id), b) || b.block_name?.trim() || `Treatment area ${b.sort_order}`,
+    probeLabel: b.probe_label ?? null,
+    probeLotNumber: b.probe_lot_number ?? null,
+    minutesPerformed: b.minutes_performed ?? null,
+    machineFrequency: (b.machine_frequency as string | null) ?? null,
+  }));
 }
 
 import type { RecordKeepingAuditEvent } from "@/lib/types/database";
