@@ -130,11 +130,8 @@ function readingsForReuse(block: ReuseBlock, read: NativeReadings[string], catal
   return matching.filter((r) => r.profileVersion === profile.version);
 }
 
-function previewReadings(readings: RecordedReading[]) {
-  const retired = (r: RecordedReading) => isRetiredFromNewEntry(r.profileId, r.modeKey, r.fieldKey);
-  if (!readings.some(retired)) return readings;
-  // Constraint: removing a retired-only capture before choosing the latest group revives older settings.
-  return currentMachineReadings(readings)?.readings.filter((r) => !retired(r)) ?? [];
+function isRetiredReading(r: RecordedReading) {
+  return isRetiredFromNewEntry(r.profileId, r.modeKey, r.fieldKey);
 }
 
 export function reuseSources(
@@ -151,13 +148,16 @@ export function reuseSources(
     const raw = deviceId ? nativeReadings[block.id] : undefined;
     const loaded = raw && !raw.unavailable;
     const readings = loaded ? readingsForReuse(block, raw, catalogue) : null;
-    const preview = previewReadings(readings ?? []);
-    const excluded = loaded && readings && preview.length < raw.readings.length;
+    const excluded = loaded && readings && (readings.length < raw.readings.length || readings.some(isRetiredReading));
+    // Constraint: choose current groups before excluding fields so older settings cannot reappear.
+    const preview = excluded
+      ? currentMachineReadings(readings)?.readings.filter((r) => !isRetiredReading(r)) ?? []
+      : readings ?? [];
     const unitName = deviceId ? (unitNames[deviceId] ?? null) : null;
     const machine: ReusedMachineSetup = {
       identity: deviceId || profileId ? { deviceId, profileId, modeKey: block.machine_mode_key ?? null } : null,
       readings: readings ?? [],
-      ...(excluded && !preview.length ? { requiresEntry: true } : {}),
+      ...(excluded && preview.every((r) => r.value.kind === "absent") ? { requiresEntry: true } : {}),
       unitName,
     };
     const live = entries.filter((e) => e.deleted_at == null).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
