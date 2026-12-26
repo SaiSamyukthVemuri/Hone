@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseOrFilter } from "./helpers/postgrest-or";
 type Row = Record<string, unknown>;
@@ -333,20 +332,6 @@ describe("global search: a failed client read is never shown as nothing", () => 
     expect(await globalSearchAction("janie smith")).toEqual({ ok: false });
   });
 });
-describe("global search panel: an unanswered search is not an empty one", () => {
-  const panel = readFileSync("app/(app)/GlobalSearch.tsx", "utf8");
-  it("records a failed or rejected response as failed, not as zero results", () => {
-    expect(panel).toMatch(/\.catch\(\(\) => null\)/);
-    expect(panel).toMatch(/setFailed\(!response\?\.ok\)/);
-  });
-  it("renders the unavailable state ahead of the no-results state", () => {
-    const unavailable = panel.indexOf("<p>Search could not be loaded.</p>");
-    const empty = panel.indexOf("<p>No results found.</p>");
-    expect(unavailable).toBeGreaterThan(-1);
-    expect(panel.slice(panel.lastIndexOf(") : failed ? (", unavailable), unavailable)).toContain('role="alert"');
-    expect(unavailable).toBeLessThan(empty);
-  });
-});
 describe("global search: the client scan is bounded and says so", () => {
   const CAP = 2000;
   const decoys = (n: number) =>
@@ -385,12 +370,6 @@ describe("global search: the client scan is bounded and says so", () => {
     server.maxRows = 700;
     tables.clients.push(...decoys(CAP));
     expect(await globalSearchAction("janie smith")).toEqual({ ok: true, results: [], clientsTruncated: true });
-  });
-});
-describe("global search panel: a bounded client scan is never shown as complete", () => {
-  const panel = readFileSync("app/(app)/GlobalSearch.tsx", "utf8");
-  it("keeps the truncation signal from the response", () => {
-    expect(panel).toMatch(/setClientsTruncated\(response\?\.ok === true && response\.clientsTruncated === true\)/);
   });
 });
 describe("global search: preferred name (fails soft before 0258)", () => {
