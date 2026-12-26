@@ -189,6 +189,55 @@ describe("Copy last visit", () => {
     await press(choices()[0]);
   };
 
+  const saveArea = async () => {
+    nothingSaved();
+    const create = vi.mocked(blockActions.createTreatmentAreaWithEntryAction);
+    create.mockResolvedValueOnce({ ok: false, error: "Save rejected", unresolved: false });
+    await press([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Jawline"));
+    await press(button("save-treatment-area"));
+    expect(create).toHaveBeenCalledTimes(1);
+    return create.mock.calls[0][0];
+  };
+
+  it("preserves a native machine choice without readings while its details load", async () => {
+    const reply = Promise.withResolvers<unknown>();
+    const details = Promise.withResolvers<MachineSetupContext>();
+    actions.readings.mockReturnValueOnce(reply.promise);
+    actions.loadMachines.mockReturnValue(details.promise);
+    await show([{ ...native, studio_machine_id: "unit-2" }], {
+      ...lastNeck, nativeUnitNames: { "unit-2": "Room B" },
+      nativeReadings: { neck: { readings: [], unavailable: false } },
+    });
+    await press(button("copy-last-visit"));
+    await chooseLeftNeck();
+    expect(note()).toContain("Left Neck");
+    expect(actions.loadMachines).toHaveBeenCalled();
+    expect(pulses()).toBeUndefined();
+    await act(async () => reply.resolve(fivePulses));
+    expect(byId("confirm-dialog")?.textContent ?? "").toContain("Replace these settings?");
+    await answer("Cancel");
+    await act(async () => details.resolve({
+      ...context, devices: [...context.devices, { ...context.devices[0], deviceId: "unit-2", displayName: "Room B" }],
+    }));
+    expect(byId<HTMLSelectElement>("machine-select")!.value).toBe("unit-2");
+    expect(pulses()).toBe("");
+    expect(note()).toContain("Left Neck");
+    nothingSaved();
+  });
+
+  it("copies immediately over an untouched machine default", async () => {
+    actions.loadMachines.mockResolvedValue({ ...context, legacyMachine: null, defaultMachine: { kind: "native", deviceId: "unit-1" } });
+    actions.readings.mockResolvedValueOnce(fivePulses);
+    await show([], lastNeck);
+    await press(button("machine-first-open"));
+    expect(byId<HTMLSelectElement>("machine-select")!.value).toBe("unit-1");
+    expect(pulses()).toBe("");
+    await press(button("copy-last-visit"));
+    expect(byId("confirm-dialog")).toBeNull();
+    expect(pulses()).toBe("5");
+    nothingSaved();
+  });
+
   it.each([["Cancel", "3", "Left Neck"], ["Copy settings", "5", "Right Neck"]])(
     "asks before replacing a native choice while machine details load and honors %s",
     async (answerLabel, expected, area) => {
@@ -221,14 +270,7 @@ describe("Copy last visit", () => {
     await answer("Copy settings");
     expect(note()).toContain("Right Neck");
     expect(pulses()).toBe("5");
-    nothingSaved();
-
-    const create = vi.mocked(blockActions.createTreatmentAreaWithEntryAction);
-    create.mockResolvedValueOnce({ ok: false, error: "Save rejected", unresolved: false });
-    await press([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Jawline"));
-    await press(button("save-treatment-area"));
-    expect(create).toHaveBeenCalledTimes(1);
-    const sent = create.mock.calls[0][0];
+    const sent = await saveArea();
     expect(sent.machineIdentity).toEqual({ machineId: "unit-1", profileId: null, modeKey: "multiplex" });
     expect(sent.initialSetup).toMatchObject({ machineId: "unit-1", modeKey: "multiplex" });
     expect(sent.initialSetup?.groups.flatMap((g) => g.readings).filter((r) => r.fieldKey === "snap_count"))
@@ -281,18 +323,32 @@ describe("Copy last visit", () => {
     nothingSaved();
   });
 
-  it("never substitutes a parked reading when the confirmed source has an incompatible profile version", async () => {
-    actions.readings.mockResolvedValueOnce({
+  it.each(["compatible", "incompatible", "edited"] as const)("restores only the current draft after another reuse (%s copy)", async (kind) => {
+    actions.loadMachines.mockResolvedValue({ ...context, legacyMachine: null });
+    actions.readings.mockResolvedValueOnce(kind === "compatible" ? fivePulses : {
       ...fivePulses, readings: fivePulses.readings.map((r) => ({ ...r, profileVersion: r.profileVersion + 1 })),
     });
-    await show([native], lastNeck);
+    await show([native, chin], lastNeck);
     await chooseLeftNeck();
     expect(pulses()).toBe("3");
     await press(button("copy-last-visit"));
     await answer("Copy settings");
-    expect(host.textContent).toContain("The source settings could not be applied");
-    expect(pulses()).toBe("");
+    if (kind !== "compatible") expect(host.textContent).toContain("The source settings could not be applied");
+    expect(pulses()).toBe(kind === "compatible" ? "5" : "");
     nothingSaved();
+    if (kind === "edited") await type(byId("reading-snap_count")!, "6");
+    await press(button("reuse-settings"));
+    await press(choices().find((choice) => choice.textContent?.includes("Chin")));
+    await answer("Copy settings");
+    expect(note()).toContain("Chin");
+    await selectMachine("unit-1");
+    expect(pulses()).toBe({ compatible: "5", incompatible: "", edited: "6" }[kind]);
+    nothingSaved();
+    if (kind === "incompatible") {
+      const sent = await saveArea();
+      expect(sent.machineIdentity).toMatchObject({ machineId: "unit-1", modeKey: "multiplex" });
+      expect(sent.initialSetup).toBeNull();
+    }
   });
 
   it("copies the only treatment of the last visit at once, into an unsaved draft", async () => {
