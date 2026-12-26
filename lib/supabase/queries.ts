@@ -361,6 +361,29 @@ function stripDeletedEntries(session: SessionWithEntries): SessionWithEntries {
   };
 }
 
+async function loadClientRow(
+  supabase: ServerSupabase,
+  studioId: string,
+  clientId: string,
+): Promise<Client | null> {
+  const { data, error } = await supabase
+    .from("clients")
+    .select("*")
+    .eq("studio_id", studioId)
+    .eq("id", clientId)
+    .maybeSingle();
+
+  if (error) throw new Error(`Failed to load client: ${dbErrorCode(error)}`);
+  return data as Client | null;
+}
+
+export async function getClientRowById(
+  studioId: string,
+  clientId: string,
+): Promise<Client | null> {
+  return loadClientRow(await createClient(), studioId, clientId);
+}
+
 export async function getClientById(
   studioId: string,
   clientId: string,
@@ -368,15 +391,7 @@ export async function getClientById(
 ): Promise<ClientCheatSheet | null> {
   const includePrices = options.includePrices === true;
   const supabase = await createClient();
-
-  const { data: client, error: clientErr } = await supabase
-    .from("clients")
-    .select("*")
-    .eq("studio_id", studioId)
-    .eq("id", clientId)
-    .maybeSingle();
-
-  if (clientErr) throw new Error(`Failed to load client: ${dbErrorCode(clientErr)}`);
+  const client = await loadClientRow(supabase, studioId, clientId);
   if (!client) return null;
 
   const [pricingRes, sessionsRes, { practitioners, attributionRoster }] = await Promise.all([
@@ -406,7 +421,7 @@ export async function getClientById(
     throw new Error(`Failed to load sessions: ${dbErrorCode(sessionsRes.error)}`);
 
   return {
-    client: client as Client,
+    client,
     pricing: (pricingRes.data ?? []) as ClientPricing[],
     sessions: ((sessionsRes.data ?? []) as unknown as SessionWithEntries[]).map(
       stripDeletedEntries,
