@@ -22,5 +22,5 @@
   ],
   "release_receipt": "01-ops/2482-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The application reads and calls what these files add, so they are applied before this change ships. The application running today works with each of them."
+  "deploy_before_apply_reason": "The application reads and calls what these files add, so they are applied before this change ships. The application running today works with each of them, except that it cannot change the plan of a paying subscription after 0602; there must be none when the files go in."
 }
