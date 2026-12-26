@@ -738,6 +738,31 @@ export async function readingsForBlockAction(input: {
   return readBlock(await machineDb(), scope, { blockId: input.blockId, sessionId: input.sessionId });
 }
 
+function isCopyId(id: unknown): id is string {
+  return typeof id === "string" && id.length === 36 && isUuid(id);
+}
+
+export async function readingsForCopyBlockAction(input: {
+  clientId: string;
+  sessionId: string;
+  blockId: string;
+}): Promise<ReadingsRead> {
+  const scope = await identity();
+  if (!scope) return { ok: false, refused: "access" };
+  if (![input?.clientId, input?.sessionId, input?.blockId].every(isCopyId)) return { ok: false, refused: "unavailable" };
+  try {
+    await assertSessionForClient(scope.studioId, input.clientId, input.sessionId);
+  } catch (e) {
+    if (e instanceof SessionLineageError) return { ok: false, refused: "unavailable" };
+    throw e;
+  }
+
+  const result = await readBlock(await machineDb(), scope, { blockId: input.blockId, sessionId: input.sessionId });
+  if (!result.ok) return result;
+  const live = await liveReuseBlockIds(scope.studioId, input.clientId, input.sessionId, [input.blockId]);
+  return live.includes(input.blockId) ? result : { ok: false, refused: "unavailable" };
+}
+
 export async function readingsForBlockPairAction(input: {
   clientId: string;
   sessionId: string;
@@ -749,9 +774,7 @@ export async function readingsForBlockPairAction(input: {
   });
   if (!scope || !Array.isArray(input?.blockIds) || input.blockIds.length !== 2) return null;
   const [first, second] = input.blockIds;
-  const validIds = [input.clientId, input.sessionId, first, second].every(
-    (id) => typeof id === "string" && id.length === 36 && isUuid(id),
-  );
+  const validIds = [input.clientId, input.sessionId, first, second].every(isCopyId);
   if (!validIds || first.toLowerCase() === second.toLowerCase()) return null;
 
   try {

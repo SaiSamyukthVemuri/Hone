@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const actions = vi.hoisted(() => ({ loadMachines: vi.fn(), readings: vi.fn(), pair: vi.fn(), missing: new Error("unrecognized action") }));
+const actions = vi.hoisted(() => ({ loadMachines: vi.fn(), history: vi.fn(), readings: vi.fn(), pair: vi.fn(), missing: new Error("unrecognized action") }));
 vi.mock("next/navigation", () => ({
   unstable_isUnrecognizedActionError: (e: unknown) => e === actions.missing,
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
@@ -9,7 +9,8 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/clients/c1/sessions/s1",
 }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({
-  loadMachineSetupContext: actions.loadMachines, readingsForBlockAction: actions.readings, readingsForBlockPairAction: actions.pair,
+  loadMachineSetupContext: actions.loadMachines, readingsForBlockAction: actions.history,
+  readingsForCopyBlockAction: actions.readings, readingsForBlockPairAction: actions.pair,
   rememberMachineSelectionAction: vi.fn(async () => ({ ok: true })), clearMachineSelectionAction: vi.fn(async () => ({ ok: true })),
 }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
@@ -375,7 +376,7 @@ describe("Copy last visit", () => {
     },
   );
 
-  it("uses the original action for both blocks when an older runtime does not recognize the pair action", async () => {
+  it("uses checked singles for both blocks when only the pair action is missing", async () => {
     actions.pair.mockRejectedValueOnce(actions.missing);
     actions.readings.mockResolvedValueOnce(leftRead).mockResolvedValueOnce(rightRead);
     await show([], { lastVisit: lastVisit([native, right]) });
@@ -386,13 +387,33 @@ describe("Copy last visit", () => {
 
   it("keeps all choices unavailable when neither action is recognized", async () => {
     actions.pair.mockRejectedValueOnce(actions.missing);
-    actions.readings.mockRejectedValueOnce(actions.missing).mockRejectedValueOnce(actions.missing);
+    actions.readings.mockRejectedValueOnce(actions.missing);
+    actions.history.mockResolvedValueOnce(leftRead);
     await show([], { lastVisit: lastVisit([native, right]) });
     await press(button("copy-last-visit"));
     expect(choices().map((c) => c.disabled)).toEqual([true, true]);
+    expect(actions.readings).toHaveBeenCalledTimes(1);
+    expect(actions.history).not.toHaveBeenCalled();
   });
 
-  it("waits for one pair at a time and uses the original action for the odd block", async () => {
+  it.each([actions.missing, { ok: false, refused: "unavailable" }])(
+    "keeps a missing or refused single disabled without caching it or asking for history", async (failure) => {
+      if (failure === actions.missing) actions.readings.mockRejectedValueOnce(failure);
+      else actions.readings.mockResolvedValueOnce(failure);
+      await show([], { lastVisit: lastVisit([native]) });
+      await press(button("copy-last-visit"));
+      expect(choices().map((c) => c.disabled)).toEqual([true]);
+      expect(choices()[0].textContent).not.toContain("EL 12");
+      expect(actions.history).not.toHaveBeenCalled();
+      await answer("Cancel");
+      await press(button("copy-last-visit"));
+      expect(actions.readings).toHaveBeenCalledTimes(2);
+      expect(byId<HTMLInputElement>("reading-snap_count")!.value).toBe("3");
+      nothingSaved();
+    },
+  );
+
+  it("waits for one pair at a time and uses a checked single for the odd block", async () => {
     const first = Promise.withResolvers<unknown>();
     actions.pair.mockReturnValueOnce(first.promise).mockResolvedValueOnce({
       third: success("third", "unit-1", 34), fourth: success("fourth", "unit-2", 45),

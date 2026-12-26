@@ -29,8 +29,14 @@ export async function lastVisitReadings(clientId: string, sessionId: string, blo
       break;
     }
   }
+  // Security: Older runtimes can read historical settings for removed blocks. Never downgrade to that reader.
+  if (typeof actions.readingsForCopyBlockAction !== "function") return { read, names };
   for (const blockId of blockIds.slice(i)) {
-    collect(blockId, await actions.readingsForBlockAction({ blockId, clientId, sessionId }).catch(() => undefined));
+    try {
+      collect(blockId, await actions.readingsForCopyBlockAction({ blockId, clientId, sessionId }));
+    } catch (error) {
+      if (unstable_isUnrecognizedActionError(error)) break;
+    }
   }
   return { read, names };
 }

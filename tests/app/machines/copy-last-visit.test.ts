@@ -15,7 +15,7 @@ const [studioId, clientId, sessionId, a, b, machineA, machineB] = [1, 2, 3, 4, 5
 const staff = { studio: { id: studioId }, practitioner: { id: id(8) } };
 const input = { clientId, sessionId, blockIds: [a, b] as [string, string] };
 const session = { id: sessionId, studio_id: studioId, client_id: clientId, record_status: "finalized", deleted_at: null as string | null };
-const sourceBlocks = [a, b].map((id) => ({ id, studio_id: studioId, session_id: sessionId, deleted_at: null as string | null }));
+const sourceBlocks = [a, b, id(9), id(10)].map((id) => ({ id, studio_id: studioId, session_id: sessionId, deleted_at: null as string | null }));
 const liveBlocks = vi.fn();
 const machines = [machineA, machineB].map((machine, i) => ({
   id: machine, studio_id: studioId, machine_profile_id: "fixture", display_name: `Room ${i + 1}`, retired_at: null,
@@ -79,6 +79,66 @@ beforeEach(() => {
   db.rpc.mockImplementation(async (_name, args) => rows(args.p_block_id));
 });
 
+describe("Copy checks live eligibility even for a single historical reading", () => {
+  const recorded = [a, b].map((blockId) => ({
+    block: { id: blockId, studio_machine_id: blockId === a ? machineA : machineB }, entries: [],
+  }));
+
+  it("rejects malformed or missing single IDs before reading any clinical data", async () => {
+    const valid = { clientId, sessionId, blockId: b };
+    for (const bad of [null, {}, { ...valid, blockId: [b] }, { ...valid, clientId: "" }, { ...valid, sessionId: sessionId + " " }]) {
+      expect(await actions.readingsForCopyBlockAction(bad as typeof valid)).toEqual({ ok: false, refused: "unavailable" });
+    }
+    expect(db.from).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("rechecks the sibling after losing a completed pair reply (removed %s)", async (removed) => {
+    if (removed) sourceBlocks[1].deleted_at = "2026-01-02";
+    let delivered;
+    const pair = vi.spyOn(actions, "readingsForBlockPairAction").mockImplementationOnce(async (args) => {
+      delivered = await readingsForBlockPairAction(args);
+      throw new Error("reply lost");
+    });
+    onTestFinished(() => pair.mockRestore());
+    const { read, names } = await lastVisitReadings(clientId, sessionId, [a, b]);
+    expect(delivered).toMatchObject({ [a]: { ok: true }, [b]: { ok: !removed } });
+    expect(db.rpc.mock.calls.map(([, args]) => args.p_block_id)).toEqual([a, b, b]);
+    expect(Object.keys(read)).toEqual(removed ? [] : [b]);
+    expect(names).toEqual(removed ? {} : { [machineB]: "Room 2" });
+    const choices = reuseSources(recorded, read, names);
+    expect(choices.map((choice) => choice.unavailable)).toEqual([true, removed]);
+    if (removed) expect(choices[1].machine).toMatchObject({ readings: [], unitName: null });
+    expect(liveBlocks).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([[b], [a, id(9), b]].map((blocks) => ({ blocks })))(
+    "withholds a removed last area and its label among $blocks without changing history", async ({ blocks }) => {
+      db.rpc.mockImplementation(async (_name, args) => {
+        if (args.p_block_id === b) sourceBlocks[1].deleted_at = "2026-01-02";
+        return rows(args.p_block_id, args.p_block_id === b ? machineB : machineA);
+      });
+      const { read, names } = await lastVisitReadings(clientId, sessionId, blocks);
+      expect(Object.keys(read)).toEqual(blocks.slice(0, -1));
+      expect(names[machineB]).toBeUndefined();
+      expect(db.rpc).toHaveBeenCalledTimes(blocks.length);
+      expect(await readingsForBlockAction({ clientId, sessionId, blockId: b })).toMatchObject({
+        ok: true, readings: [{ blockId: b }], unitNames: { [machineB]: "Room 2" },
+      });
+    },
+  );
+
+  it.each(["RLS denial", "error", "timeout"])("never downgrades a single after a live check %s", async (failure) => {
+    if (failure === "RLS denial") liveBlocks.mockResolvedValueOnce({ data: [], error: null });
+    if (failure === "error") liveBlocks.mockResolvedValueOnce({ data: sourceBlocks, error: { code: "42501" } });
+    if (failure === "timeout") liveBlocks.mockRejectedValueOnce(new Error("timeout"));
+    expect(await lastVisitReadings(clientId, sessionId, [b])).toEqual({ read: {}, names: {} });
+    expect(db.rpc).toHaveBeenCalledTimes(1);
+    expect(liveBlocks).toHaveBeenCalledTimes(1);
+    expect((await lastVisitReadings(clientId, sessionId, [b])).names).toEqual({ [machineB]: "Room 2" });
+  });
+});
+
 it("discards a late first pair when the single fallback runs in another studio", async () => {
   const started = Promise.withResolvers<void>();
   const first = Promise.withResolvers<ReturnType<typeof rows>>();
@@ -94,7 +154,7 @@ it("discards a late first pair when the single fallback runs in another studio",
     server.resolve(readingsForBlockPairAction(args));
     return Promise.race([server.promise, lost.promise]);
   });
-  const single = vi.spyOn(actions, "readingsForBlockAction");
+  const single = vi.spyOn(actions, "readingsForCopyBlockAction");
   onTestFinished(() => { pair.mockRestore(); single.mockRestore(); });
 
   const pending = lastVisitReadings(clientId, sessionId, [a, b]);
