@@ -1,5 +1,7 @@
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
+import { isRetiredFromNewEntry } from "@/lib/machines/entry-policy";
 import { currentProfile } from "@/lib/machines/profile-contract";
+import { currentMachineReadings } from "@/lib/machines/recorded-summary";
 import { copyPatchForMachine, legacySettingsEntered, type ReusedMachineSetup } from "@/lib/machines/pending-setup";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { blockAreaTitle, type TitledBlock } from "@/lib/sessions/area-title";
@@ -102,6 +104,7 @@ export type ReuseSource = {
   machine: ReusedMachineSetup;
   unavailable: boolean;
   machineMismatch?: boolean;
+  hasExcludedReadings?: boolean;
 };
 
 function settingsOf(block: ReuseBlock, entry: ReuseEntry | null, kind: ReuseSource["kind"]): ReusedSettings {
@@ -115,7 +118,7 @@ function settingsOf(block: ReuseBlock, entry: ReuseEntry | null, kind: ReuseSour
 function readingsForReuse(block: ReuseBlock, read: NativeReadings[string], catalogue: readonly ReuseProfile[]) {
   const profileId = block.machine_profile_id;
   if (!profileId) return null;
-  if (!read.readings.length) return { readings: [] };
+  if (!read.readings.length) return [];
   const profile = currentProfile(catalogue, profileId);
   const modeKey = block.machine_mode_key;
   if (!profile?.modes.some((mode) => mode.key === modeKey)) return null;
@@ -124,8 +127,14 @@ function readingsForReuse(block: ReuseBlock, read: NativeReadings[string], catal
     r.profileId === profile.profileId && r.modeKey === modeKey,
   );
   if (!matching.length) return null;
-  const readings = matching.filter((r) => r.profileVersion === profile.version);
-  return readings.length ? { readings } : { readings, requiresEntry: true };
+  return matching.filter((r) => r.profileVersion === profile.version);
+}
+
+function previewReadings(readings: RecordedReading[]) {
+  const retired = (r: RecordedReading) => isRetiredFromNewEntry(r.profileId, r.modeKey, r.fieldKey);
+  if (!readings.some(retired)) return readings;
+  // Constraint: removing a retired-only capture before choosing the latest group revives older settings.
+  return currentMachineReadings(readings)?.readings.filter((r) => !retired(r)) ?? [];
 }
 
 export function reuseSources(
@@ -141,11 +150,14 @@ export function reuseSources(
     const kind = deviceId ? "native" as const : profileId ? "legacy" as const : "none" as const;
     const raw = deviceId ? nativeReadings[block.id] : undefined;
     const loaded = raw && !raw.unavailable;
-    const read = loaded ? readingsForReuse(block, raw, catalogue) : null;
+    const readings = loaded ? readingsForReuse(block, raw, catalogue) : null;
+    const preview = previewReadings(readings ?? []);
+    const excluded = loaded && readings && preview.length < raw.readings.length;
     const unitName = deviceId ? (unitNames[deviceId] ?? null) : null;
     const machine: ReusedMachineSetup = {
       identity: deviceId || profileId ? { deviceId, profileId, modeKey: block.machine_mode_key ?? null } : null,
-      ...(read ?? { readings: [] }),
+      readings: readings ?? [],
+      ...(excluded && !preview.length ? { requiresEntry: true } : {}),
       unitName,
     };
     const live = entries.filter((e) => e.deleted_at == null).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
@@ -153,7 +165,7 @@ export function reuseSources(
     return passes.flatMap((entry, i) => {
       const settings = settingsOf(block, entry, kind);
       if (kind !== "native" && !blockSettingsEntered({ ...EMPTY_BLOCK_DRAFT, ...settings })) return [];
-      const shown = recordedSettings(block, entry, kind === "native" ? { readings: machine.readings, unitName } : null);
+      const shown = recordedSettings(block, entry, kind === "native" ? { readings: preview, unitName } : null);
       return [{
         key: `${block.id}:${entry?.id ?? ""}`,
         blockId: block.id,
@@ -166,8 +178,9 @@ export function reuseSources(
         kind,
         settings,
         machine,
-        unavailable: kind === "native" && !read,
-        ...(loaded && !read ? { machineMismatch: true } : {}),
+        unavailable: kind === "native" && !readings,
+        ...(loaded && !readings ? { machineMismatch: true } : {}),
+        ...(excluded ? { hasExcludedReadings: true } : {}),
       }];
     });
   });

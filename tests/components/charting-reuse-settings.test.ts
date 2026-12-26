@@ -335,6 +335,19 @@ describe("Copy last visit", () => {
     nothingSaved();
   });
 
+  it("withdraws a direct review if a refresh leaves only readings from another machine", async () => {
+    await show([native], cardReadings(foreign));
+    await press(byId("reuse-area-neck"));
+    expect(byId("reuse-area-neck")!.closest("details")?.open).toBe(true);
+    const readings = foreign.map((r) => ({ ...r, blockId: native.id }));
+    await show([native], { nativeReadings: { neck: { readings, unavailable: false } } });
+    expect(button("reuse-area-neck").disabled).toBe(true);
+    expect(host.textContent).not.toContain("4 pulses");
+    await press(button("reuse-area-neck"));
+    expect(note()).toBeNull();
+    nothingSaved();
+  });
+
   it("reuses a matching native card immediately without loading the last visit", async () => {
     await show([native], cardReadings([]));
     await press(byId("reuse-area-neck"));

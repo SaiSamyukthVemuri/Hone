@@ -27,7 +27,7 @@ export const SAVED_MACHINE_SETTINGS = "This machine's settings are saved as you 
 
 const line = (s: ReuseSource) => [s.modality, s.energyLevel].filter(Boolean).join(" · ");
 
-function SourceDetails({ source }: { source: ReuseSource }) {
+export function SourceDetails({ source }: { source: ReuseSource }) {
   const readings = source.machine.requiresEntry ? ["Enter the readings again for this machine."] : source.readings;
   const details = [...readings, source.probe ? `Probe ${source.probe}` : null].filter(Boolean).join(" · ");
   return (
