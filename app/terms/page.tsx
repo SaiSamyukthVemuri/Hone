@@ -18,10 +18,10 @@ export default function TermsOfServicePage() {
     <PolicyLayout
       title="Hone Terms of Service"
       effectiveDate="May 22, 2026"
-      lastUpdated="December 26, 2026"
+      lastUpdated="December 27, 2026"
     >
       <P>
-        We corrected facts in these Terms on December 26, 2026: the treatments that Hone
+        We corrected facts in these Terms on December 27, 2026: the treatments that Hone
         records, the services in section 7.4, the marketing integration in section 7.9,
         and the list in section 14. Your obligations, and the limits in these Terms, are
         the same. The version before is{" "}

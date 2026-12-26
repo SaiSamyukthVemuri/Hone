@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 
 const EFFECTIVE_DATE = "May 22, 2026";
 
-const LAST_UPDATED = "December 26, 2026";
+const LAST_UPDATED = "December 27, 2026";
 
 export default function PrivacyPolicyPage() {
   return (
