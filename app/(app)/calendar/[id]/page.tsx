@@ -12,7 +12,7 @@ import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { getClientTags } from "@/lib/client-tags/queries";
 import { getLatestIntakeForClient } from "@/lib/intake/queries";
 import { practitionerIntakeReviewHref } from "@/lib/dashboard/today-intake";
-import { getTreatmentPlansForClient } from "@/lib/treatment-plans/queries";
+import { getTreatmentPlansWithCountsForClient, type TreatmentPlanWithCount } from "@/lib/treatment-plans/queries";
 import { FITZPATRICK_TYPES } from "@/lib/constants";
 import { referralSourceLabel } from "@/lib/booking/referral-source";
 import { resolveTimeFormat } from "@/lib/booking/tz";
@@ -72,7 +72,6 @@ import type {
   Practitioner,
   Service,
   Session,
-  TreatmentPlan,
 } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { readClientEmailFailing, readOwnerNoticeSender, readOwnerSmsDeliveryFailures, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
@@ -163,7 +162,7 @@ export default async function AppointmentDetailPage({
           getPinnedNotesForClient(studio.id, clientId),
           getClientTags(studio.id, clientId),
           getLatestIntakeForClient(studio.id, clientId),
-          getTreatmentPlansForClient(studio.id, clientId),
+          getTreatmentPlansWithCountsForClient(studio.id, clientId),
           loadLastChartedTreatmentForClient({
             studioId: studio.id,
             clientId,
@@ -286,9 +285,7 @@ export default async function AppointmentDetailPage({
   let pinnedNotes: Awaited<ReturnType<typeof getPinnedNotesForClient>> = [];
   let tags: ClientTag[] = [];
   let intake: ClientIntakeForm | null = null;
-  let treatmentPlans: Awaited<
-    ReturnType<typeof getTreatmentPlansForClient>
-  > = [];
+  let treatmentPlans: TreatmentPlanWithCount[] = [];
   let prepMemory: AppointmentPrepMemory | null = null;
   let prepUnavailable = false;
   let prepNarrative: AppointmentPrepLoad["narrative"] = {
@@ -1248,7 +1245,7 @@ function TreatmentPlanCard({
   plans,
   clientId,
 }: {
-  plans: ReadonlyArray<TreatmentPlan & { attached_count: number }>;
+  plans: ReadonlyArray<TreatmentPlanWithCount>;
   clientId: string | null;
 }) {
   if (plans.length === 0) {
