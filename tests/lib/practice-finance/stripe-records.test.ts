@@ -81,6 +81,28 @@ describe("reading Stripe", () => {
     expect(await syncStripeRecords(reader, { range: state.range, wantedFrom: WANTED, now: NOW, maxPages: 20 })).toMatchObject({ complete: true });
     expect(state.stored.size).toBe(7);
   });
+  const atTheBound = (n: number) => Array.from({ length: n }, (_, i) => txn(`b${String(i).padStart(4, "0")}`, at(WANTED)));
+  it("reads every record of the first wanted second when a page ends inside it", async () => {
+    const { state, reader } = stripeAccount(atTheBound(101), 100);
+    expect(await syncStripeRecords(reader, { range: state.range, wantedFrom: WANTED, now: NOW })).toMatchObject({ ok: true, complete: true });
+    expect(state.stored.size).toBe(101);
+  });
+  it("does not claim the first wanted second when it is stopped inside it, and finishes it the next time", async () => {
+    const { state, reader } = stripeAccount(atTheBound(101), 100);
+    expect(await syncStripeRecords(reader, { range: state.range, wantedFrom: WANTED, now: NOW, maxPages: 1 })).toMatchObject({ ok: true, complete: false });
+    expect(at(state.range.readFrom!)).toBeGreaterThan(at(WANTED));
+    expect(await syncStripeRecords(reader, { range: { ...state.range }, wantedFrom: WANTED, now: NOW })).toMatchObject({ complete: true });
+    expect(state.stored.size).toBe(101);
+    expect(state.range).toEqual({ readFrom: WANTED, readThrough: NOW.toISOString() });
+  });
+  it("stops at its page limit inside a very full second instead of looping", async () => {
+    const { state, reader } = stripeAccount(atTheBound(1_000), 100);
+    expect(await syncStripeRecords(reader, { range: state.range, wantedFrom: WANTED, now: NOW, maxPages: 4 })).toMatchObject({ ok: true, complete: false });
+    expect(state.calls).toBe(4);
+    expect(at(state.range.readFrom!)).toBeGreaterThan(at(WANTED));
+    expect(await syncStripeRecords(reader, { range: { ...state.range }, wantedFrom: WANTED, now: NOW, maxPages: 11 })).toMatchObject({ complete: true });
+    expect(state.stored.size).toBe(1_000);
+  });
   it("does not move the range when Stripe fails half way through the new records", async () => {
     const { state, reader } = stripeAccount(days(20));
     const range = { readFrom: WANTED, readThrough: "2026-11-10T00:00:00.000Z" };
