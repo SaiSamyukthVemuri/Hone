@@ -1,5 +1,6 @@
 "use client";
 
+import { lastVisitReadings } from "./last-visit-readings";
 import { useChartRailRequest } from "./chart-rail";
 import { useChartingView } from "@/components/charting-view-context";
 import { disabledInSettings } from "@/lib/machines/enabled-machines";
@@ -12,7 +13,7 @@ import type { ProbeLotOption } from "@/lib/record-keeping/probe-lot-inventory";
 import type { ElectrolysisEntry } from "@/lib/types/database";
 import { resolveBlockAreas } from "@/lib/sessions/block-areas";
 import { blockAreaTitle } from "@/lib/sessions/area-title";
-import { recordedForReuse, reuseSources, type NativeReadings, type RecordedForReuse, type ReuseSource } from "@/lib/sessions/reuse-settings";
+import { recordedForReuse, reuseSources, type RecordedForReuse, type ReuseSource } from "@/lib/sessions/reuse-settings";
 import { useOpenForKeptDraft } from "@/lib/sessions/use-block-draft";
 import type {
   SessionBlockWithEntries,
@@ -218,14 +219,7 @@ export function SessionBlocksView({
       bringAll: null,
       load: machineBlocks.length === 0 ? null : async () => {
         if (lastRead.current) return lastRead.current;
-        const { readingsForBlockAction } = await import("./machine-setup-actions");
-        const read: Record<string, NativeReadings[string]> = {};
-        const names: Record<string, string> = {};
-        await Promise.all(machineBlocks.map(async ({ block }) => {
-          const got = await readingsForBlockAction({ blockId: block.id, clientId, sessionId: lastSessionId }).catch(() => ({ ok: false as const }));
-          read[block.id] = got.ok ? { readings: got.readings, unavailable: got.readings.length === 0 } : { readings: [], unavailable: true };
-          if (got.ok) Object.assign(names, got.unitNames);
-        }));
+        const { read, names } = await lastVisitReadings(clientId, lastSessionId, machineBlocks.map(({ block }) => block.id));
         const loaded = reuseSources(recorded, read, names);
         if (loaded.every((s) => !s.unavailable)) lastRead.current = loaded;
         return loaded;
