@@ -18,16 +18,19 @@ import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete"
 export function GlobalSearch({
   variant,
   role,
+  shortcuts,
 }: {
   variant: "desktop" | "mobile";
   role: string;
+  shortcuts: SearchResult[];
 }) {
   const [open, setOpen] = useState(false);
   const setupComplete = useGettingStartedCompleteOnOpen(open, role === "owner");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [answeredQuery, setAnsweredQuery] = useState<string | null>(null);
+  const shortcutsOnly = sanitizeQuery(query).length < SEARCH_MIN_CHARS;
+  const [searchFailed, setFailed] = useState(false);
   const [clientsTruncated, setClientsTruncated] = useState(false);
   const [referenceTruncated, setReferenceTruncated] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -54,13 +57,13 @@ export function GlobalSearch({
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    setAnsweredQuery(null);
+    if (!open || shortcutsOnly) return;
     let cancelled = false;
-    setLoading(true);
     const timer = setTimeout(async () => {
       const response = await globalSearchAction(query).catch(() => null);
       if (cancelled) return;
-      setLoading(false);
+      setAnsweredQuery(query);
       setFailed(!response?.ok);
       setClientsTruncated(response?.ok === true && response.clientsTruncated === true);
       setReferenceTruncated(response?.ok === true && response.referenceTruncated === true);
@@ -70,7 +73,7 @@ export function GlobalSearch({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, open]);
+  }, [query, open, shortcutsOnly]);
 
   const close = () => {
     setOpen(false);
@@ -150,11 +153,11 @@ export function GlobalSearch({
     </span>
   );
 
-  const shortcutsOnly = sanitizeQuery(query).length < SEARCH_MIN_CHARS;
-  const groups = groupResults(
-    setupComplete && shortcutsOnly
-      ? results.filter((r) => r.href !== "/getting-started")
-      : results,
+  const loading = !shortcutsOnly && answeredQuery !== query;
+  const failed = !shortcutsOnly && searchFailed;
+  const groups = groupResults(shortcutsOnly
+    ? setupComplete ? shortcuts.filter((r) => r.href !== "/getting-started") : shortcuts
+    : results,
   );
   const panel = (
     <Presence returnFocus={variant === "mobile"}>
@@ -189,7 +192,7 @@ export function GlobalSearch({
               </button>
             </div>
           )}
-          {loading && results.length === 0 ? (
+          {loading ? (
             <p className="px-3 py-3 text-neutral-500">Searching…</p>
           ) : failed ? (
             <div role="alert" className="px-3 py-3 text-neutral-500">
@@ -206,12 +209,12 @@ export function GlobalSearch({
             </div>
           ) : (
             <>
-              {referenceTruncated && (
+              {!shortcutsOnly && referenceTruncated && (
                 <p role="status" className="px-3 py-1.5 text-xs text-neutral-500">
                   This appointment reference was not searched in full. Try the client&apos;s name.
                 </p>
               )}
-              {clientsTruncated && (
+              {!shortcutsOnly && clientsTruncated && (
                 <p role="status" className="px-3 py-1.5 text-xs text-neutral-500">
                   Showing the first client matches. Refine your search to find more.
                 </p>
