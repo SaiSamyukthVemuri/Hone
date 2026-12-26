@@ -1,5 +1,6 @@
+import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
-import { readLastVisits, formatStudioDate, LAST_VISIT_DEFINITION, RECENT_WINDOW_DAYS } from "@/lib/clients/last-visit";
+import { readLastVisits, type LastVisitSupabase, formatStudioDate, LAST_VISIT_DEFINITION, RECENT_WINDOW_DAYS } from "@/lib/clients/last-visit";
 import { readCurrentIntake, readDirectoryClients, readNextAppointments, DIRECTORY_CLIENT_COLUMNS } from "@/lib/clients/directory-read";
 type Call = { table: string; cols: string; ops: Array<[string, unknown[]]> };
 type Script = (call: Call, block: number) => { data: unknown; error: unknown };
@@ -22,37 +23,92 @@ function fake(script: Script) {
   };
   return { supabase: supabase as never, calls };
 }
-describe("last visit (R2): the later of a live non-void past session and a completed past appointment", () => {
-  const NOW = "2030-06-01T00:00:00Z";
-  it("takes the later source per client, and states the definition", () => {
-    const { supabase, calls } = fake((c) => ({
-      data: c.table === "sessions"
-        ? [{ client_id: "a", started_at: "2030-01-01T00:00:00Z" }, { client_id: "b", started_at: "2030-03-01T00:00:00Z" }]
-        : [{ client_id: "a", starts_at: "2030-02-01T00:00:00Z" }, { client_id: "b", starts_at: "2030-01-01T00:00:00Z" }, { client_id: "c", starts_at: "2029-12-01T00:00:00Z" }],
-      error: null,
-    }));
-    return readLastVisits(supabase, "s", ["a", "b", "c", "a"], NOW).then((r) => {
-      expect(r).toEqual({ ok: true, value: new Map([["a", "2030-02-01T00:00:00Z"], ["b", "2030-03-01T00:00:00Z"], ["c", "2029-12-01T00:00:00Z"]]) });
-      expect(calls.map((c) => c.table).sort()).toEqual(["appointments", "sessions"]);
-      const ops = (t: string) => calls.find((c) => c.table === t)!.ops.map(([m, a]) => `${m}:${(a as unknown[]).join(",")}`);
-      expect(ops("sessions")).toEqual(expect.arrayContaining(["is:deleted_at,", "neq:record_status,void", `lte:started_at,${NOW}`, "in:client_id,a,b,c"]));
-      expect(ops("appointments")).toEqual(expect.arrayContaining(["eq:status,completed", `lte:starts_at,${NOW}`]));
-      expect(LAST_VISIT_DEFINITION).toMatch(/session/);
-      expect(LAST_VISIT_DEFINITION).toMatch(/completed appointment/);
+describe("page last visits (R2, K2, K4)", () => {
+  const now = "2030-06-01T00:00:00Z";
+  const cutoff = "2029-06-01T00:00:00.000Z";
+  const empty = { id: "c", session: [], appointment: [] };
+  const recent = { ...empty, id: "a", session: [{ started_at: now }] };
+  function visits(...responses: unknown[]) {
+    const calls: URL[] = [];
+    const db = createClient("https://example.invalid", "synthetic", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: async (url) => {
+          calls.push(new URL(String(url)));
+          const body = responses.shift();
+          return body instanceof Response ? body : Response.json(body ?? null);
+        },
+      },
     });
-  });
-  it("either source failing makes the answer unavailable, never a partial 'no visit'", async () => {
-    for (const bad of ["sessions", "appointments"]) {
-      const { supabase } = fake((c) => (c.table === bad ? { data: null, error: { message: "boom" } } : { data: [], error: null }));
-      expect(await readLastVisits(supabase, "s", ["a"], NOW)).toEqual({ ok: false });
+    return { calls, read: (ids: string[]) => readLastVisits(db as unknown as LastVisitSupabase, "s", ids, now) };
+  }
+
+  it("takes the later start across sources, then reads older history only for clients missing both", async () => {
+    const old = "2025-01-01T00:00:00+00:00";
+    const { calls, read } = visits([
+      { ...recent, appointment: [{ starts_at: cutoff }] },
+      { ...empty, id: "b", appointment: [{ starts_at: cutoff }] },
+      empty,
+      { ...empty, id: "d" },
+    ], [empty, { ...empty, id: "d", session: [{ started_at: "2024-01-01T00:00:00Z" }], appointment: [{ starts_at: old }] }]);
+    expect(await read(["a", "b", "c", "a", "d"])).toEqual({
+      ok: true, value: new Map([["a", now], ["b", cutoff], ["d", old]]),
+    });
+    expect(LAST_VISIT_DEFINITION).toMatch(/session/);
+    expect(LAST_VISIT_DEFINITION).toMatch(/completed appointment/);
+    expect(RECENT_WINDOW_DAYS).toBe(365);
+    expect(calls.map(c => c.searchParams.get("id"))).toEqual(["in.(a,b,c,d)", "in.(c,d)"]);
+    for (const [i, { pathname, searchParams: p }] of calls.entries()) {
+      expect(pathname).toBe("/rest/v1/clients");
+      expect(p.get("select")).toBe("id,session:sessions!sessions_client_same_studio_fk(started_at),appointment:appointments!appointments_client_same_studio_fk(starts_at)");
+      expect(p.get("studio_id")).toBe("eq.s");
+      expect(p.get("session.deleted_at")).toBe("is.null");
+      expect(p.get("session.record_status")).toBe("neq.void");
+      expect(p.get("appointment.status")).toBe("eq.completed");
+      for (const [alias, column] of [["session", "started_at"], ["appointment", "starts_at"]]) {
+        expect(p.get(`${alias}.studio_id`)).toBe("eq.s");
+        expect(p.getAll(`${alias}.${column}`)).toEqual([`lte.${now}`, `${i ? "lt" : "gte"}.${cutoff}`]);
+        expect(p.get(`${alias}.order`)).toBe(`${column}.desc,id.asc`);
+        expect(p.get(`${alias}.limit`)).toBe("1");
+      }
     }
   });
-  it("more rows than the bound is unavailable, and no clients means no reads", async () => {
-    const full = Array.from({ length: 1000 }, (_, i) => ({ client_id: `c${i}`, started_at: "2030-01-01T00:00:00Z", starts_at: "2030-01-01T00:00:00Z" }));
-    expect(await readLastVisits(fake(() => ({ data: full, error: null })).supabase, "s", ["a"], NOW)).toEqual({ ok: false });
-    const { supabase, calls } = fake(() => ({ data: [], error: null }));
-    expect(await readLastVisits(supabase, "s", [], NOW)).toEqual({ ok: true, value: new Map() });
+
+  it("skips older history when all clients have a recent visit and skips both reads without IDs", async () => {
+    const { calls, read } = visits([recent]);
+    expect(await read([])).toEqual({ ok: true, value: new Map() });
     expect(calls).toHaveLength(0);
+    expect(await read(["a"])).toEqual({ ok: true, value: new Map([["a", now]]) });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("rejects incomplete or malformed results instead of showing a partial map or no visit", async () => {
+    for (const data of [
+      null, {}, [null, empty], [recent], [recent, recent], [recent, empty, empty], [recent, { ...empty, id: "x" }],
+      [recent, { id: "c", session: [] }], [recent, { ...empty, session: null }],
+      [recent, { ...empty, session: [null] }], [recent, { ...empty, appointment: [{}] }],
+      [recent, { ...empty, session: [{ started_at: "invalid" }] }],
+      [recent, { ...empty, appointment: [{ starts_at: "2030" }] }],
+      [recent, { ...empty, session: [{ started_at: "2030-06-02T00:00:00Z" }] }],
+      [recent, { ...empty, appointment: [{ starts_at: "2020-06-02T00:00:00Z" }] }],
+      [recent, { ...empty, appointment: [{ starts_at: now }, { starts_at: now }] }],
+      new Response("failed", { status: 400 }),
+    ]) {
+      const { calls, read } = visits(data);
+      expect(await read(["a", "c"])).toEqual({ ok: false });
+      expect(calls).toHaveLength(1);
+    }
+  });
+
+  it("discards even the recent results on a failed or incomplete older read", async () => {
+    for (const older of [
+      new Response("failed", { status: 400 }), [], [empty, empty], [{ ...empty, appointment: null }],
+      [{ ...empty, session: [{ started_at: cutoff }] }],
+    ]) {
+      const { calls, read } = visits([recent, empty], older);
+      expect(await read(["a", "c"])).toEqual({ ok: false });
+      expect(calls).toHaveLength(2);
+    }
   });
 });
 describe("directory reads", () => {
@@ -85,7 +141,7 @@ describe("directory reads", () => {
     expect(await readCurrentIntake(fake(() => ({ data: null, error: { message: "x" } })).supabase, "s")).toBeNull();
   });
 });
-describe("bounded reads (Insurance K1, K2, K4)", () => {
+describe("bounded reads (Insurance K1, K2)", () => {
   const NOW = "2030-06-01T00:00:00Z";
   const ops = (c: Call) => c.ops.map(([m, a]) => `${m}:${(a as unknown[]).join(",")}`);
   it("scoped next-appointment and intake reads are limited to the page's clients, and end on id order", async () => {
@@ -104,32 +160,6 @@ describe("bounded reads (Insurance K1, K2, K4)", () => {
     expect(await readNextAppointments(none.supabase, "s", NOW, [])).toEqual(new Map());
     expect(await readCurrentIntake(none.supabase, "s", [])).toEqual(new Map());
     expect(none.calls).toHaveLength(0);
-  });
-  it("last visit: a client with a recent visit is final after the recent window; only the rest read older history", async () => {
-    const windowStart = new Date(Date.parse(NOW) - RECENT_WINDOW_DAYS * 86_400_000).toISOString();
-    const { supabase, calls } = fake((c) => {
-      const older = c.ops.some(([m]) => m === "lt");
-      if (!older) return { data: c.table === "sessions" ? [{ client_id: "a", started_at: "2030-05-01T00:00:00Z" }] : [], error: null };
-      return { data: c.table === "sessions" ? [{ client_id: "b", started_at: "2025-01-01T00:00:00Z" }] : [], error: null };
-    });
-    const r = await readLastVisits(supabase, "s", ["a", "b", "c"], NOW);
-    expect(r).toEqual({ ok: true, value: new Map([["a", "2030-05-01T00:00:00Z"], ["b", "2025-01-01T00:00:00Z"]]) });
-    const recent = calls.filter((c) => c.ops.some(([m]) => m === "gte"));
-    const olderCalls = calls.filter((c) => c.ops.some(([m]) => m === "lt"));
-    expect(recent).toHaveLength(2);
-    expect(recent.every((c) => ops(c).includes(`gte:${c.table === "sessions" ? "started_at" : "starts_at"},${windowStart}`))).toBe(true);
-    expect(olderCalls).toHaveLength(2);
-    expect(olderCalls.every((c) => ops(c).includes("in:client_id,b,c"))).toBe(true);
-    for (const c of calls) expect(c.ops.filter(([m]) => m === "order").map(([, a]) => (a as unknown[])[0]).slice(-1)).toEqual(["id"]);
-  });
-  it("when every client has a recent visit, older history is never read", async () => {
-    const { supabase, calls } = fake((c) => ({ data: c.table === "sessions" ? [{ client_id: "a", started_at: "2030-05-01T00:00:00Z" }] : [], error: null }));
-    await readLastVisits(supabase, "s", ["a"], NOW);
-    expect(calls.some((c) => c.ops.some(([m]) => m === "lt"))).toBe(false);
-  });
-  it("a failed or overflowing older read is unavailable, never 'no visit'", async () => {
-    const { supabase } = fake((c) => (c.ops.some(([m]) => m === "lt") ? { data: null, error: { message: "x" } } : { data: [], error: null }));
-    expect(await readLastVisits(supabase, "s", ["a"], NOW)).toEqual({ ok: false });
   });
 });
 describe("last visit date is the studio's date, formatted on the server (K3)", () => {
