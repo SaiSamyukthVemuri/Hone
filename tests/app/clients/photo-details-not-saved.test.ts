@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { UploadCallResult } from "@/lib/images/upload-batch";
+
+const upload = vi.hoisted(() => vi.fn<(form: FormData) => Promise<UploadCallResult>>());
+vi.mock("@/app/(app)/clients/[id]/images/actions", () => ({ uploadTreatmentImageAction: upload }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const { PhotoUploadForm } = await import("@/app/(app)/clients/[id]/images/PhotoUploadForm");
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLElement;
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL() { return "blob:synthetic-photo"; }
+    static revokeObjectURL() {}
+  });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => root.render(createElement(PhotoUploadForm, { clientId: "client-a", sessionOptions: [{
+    id: "visit-a", startedAt: "2026-11-17T12:00:00Z", recordStatus: "draft", blocks: [],
+  }] })));
+  act(() => host.querySelector<HTMLInputElement>('input[name="contextKind"][value="session"]')!.click());
+  const visit = host.querySelector("select")!;
+  act(() => { visit.value = "visit-a"; visit.dispatchEvent(new Event("change", { bubbles: true })); });
+  const picker = host.querySelector<HTMLInputElement>('input[name="file"]')!;
+  act(() => {
+    Object.defineProperty(picker, "files", { value: [new File(["synthetic"], "cheek.png", { type: "image/png" })] });
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  type(title()!, "Day one");
+  type(note()!, "Left cheek");
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+  upload.mockReset();
+});
+const photo = () => host.querySelector<HTMLElement>('[aria-label="Selected photos"] [role="listitem"]');
+const title = () => photo()?.querySelector<HTMLInputElement>("input:not([type])");
+const note = () => photo()?.querySelector("textarea");
+function type(field: HTMLInputElement | HTMLTextAreaElement, text: string) {
+  act(() => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+const submit = () => act(async () => { host.querySelector("form")!.requestSubmit(); });
+const sent = (i: number) => Object.fromEntries([...upload.mock.calls[i][0].entries()].filter(([k]) => k !== "file"));
+function expectKept() {
+  expect(host.textContent).toContain("Uploaded (details not saved; try again, or set them on the photo)");
+  expect(title()?.value).toBe("Day one");
+  expect(note()?.value).toBe("Left cheek");
+  expect(host.textContent).toContain("1 image not finished yet");
+  expect(host.textContent).not.toMatch(/not uploaded yet|failed upload/);
+}
+
+it("a failed save after a lost answer keeps the typed details, and the next try sends them for the same photo and visit", async () => {
+  upload.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockResolvedValueOnce({ ok: true, detailsNotSaved: true })
+    .mockResolvedValueOnce({ ok: true });
+  await submit();
+  expect(host.textContent).toContain("1 image not uploaded yet");
+  await submit();
+  expectKept();
+  await submit();
+  expect(sent(2)).toMatchObject({ sessionId: "visit-a", photoTitle: "Day one", photoNote: "Left cheek" });
+  expect(sent(2)).toEqual(sent(1));
+  expect(photo()).toBeNull();
+  expect(host.textContent).not.toContain("details not saved");
+});
+
+it("details someone else changed first stay typed, and every further try still names what this photo started with", async () => {
+  upload.mockResolvedValue({ ok: true, detailsNotSaved: true });
+  await submit();
+  expectKept();
+  const started = JSON.stringify({ title: "Day one", note: "Left cheek", area: "", side: "", takenOn: "", kind: "" });
+  await submit();
+  expectKept();
+  expect(sent(1).photoSentBefore).toBe(started);
+  type(title()!, "Day two");
+  await submit();
+  expect(sent(2)).toMatchObject({ photoTitle: "Day two", photoSentBefore: started });
+  expect(title()?.value).toBe("Day two");
+});

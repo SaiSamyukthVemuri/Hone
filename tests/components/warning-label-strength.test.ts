@@ -79,7 +79,7 @@ describe("warning labels keep their strength", () => {
 
   it("payment due and the visit state on the chart", () => {
     const css = read(`${CHART}/workspace.module.css`);
-    for (const rule of [/^\.paymentDue h2 \{([^}]*)\}/m, /^\[data-charting-view="new"\] \.badge \{([^}]*)\}/m]) {
+    for (const rule of [/^\.paymentDue h2 \{([^}]*)\}/m, /^\[data-charting-view="new"\] \.badgeGroup\[data-done="false"\]\[data-testid="header-state-payment"\] \{([^}]*)\}/m]) {
       const body = css.match(rule)?.[1] ?? "";
       expect(body).toMatch(/font-weight: [67]00;/);
       expect(body).toContain("font-synthesis-weight: auto;");

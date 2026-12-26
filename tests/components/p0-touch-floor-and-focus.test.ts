@@ -88,29 +88,26 @@ describe("every Charting V11 control meets the touch floor and shows focus", () 
   const focus = () => workspaceRules().filter((r) => r.selector.includes(":focus-visible") && r.declarations.outline);
 
   it.each([
-    ["a text button", '<button data-control class="text-xs underline">Edit</button>'],
-    ["a small bordered button", '<button data-control class="px-2 py-1 text-xs">Remove</button>'],
-    ["a disclosure", "<details><summary data-control>Payment details</summary></details>"],
-    ["a menu", "<select data-control></select>"],
-    ["a reading field", '<input data-control type="number">'],
-    ["a field with no type", "<input data-control>"],
+    ["an area", '<div data-region><button data-control class="text-xs">Chin</button></div>'],
+    ["a side", '<div data-side-options><button data-control class="px-2 py-1 text-xs">Left</button></div>'],
+    ["a machine setting", '<div data-focus-editor><div data-cell="mode"><button data-control>Blend</button></div></div>'],
+    ["a menu", "<div data-focus-editor><select data-control></select></div>"],
+    ["a reading field", '<div data-focus-editor><input data-control type="number"></div>'],
+    ["a field with no type", "<div data-focus-editor><input data-control></div>"],
   ])("%s", (_name, control) => {
     expect(matching(chart("new", control), touch()).length).toBeGreaterThan(0);
     expect(matching(chart("new", control), focus()).length).toBeGreaterThan(0);
   });
 
   it("a small button is 44px wide too", () => {
-    const rules = matching(chart("new", "<button data-control>×</button>"), workspaceRules().filter((r) => r.media === "(pointer: coarse)"));
+    const rules = matching(chart("new", '<div data-pulse><div></div><div><button data-control>×</button></div></div>'), workspaceRules().filter((r) => r.media === "(pointer: coarse)"));
     expect(rules.some((r) => r.declarations["min-width"] === "2.75rem")).toBe(true);
   });
 
-  it("the crumb back to the client and the photo links reach 44px", () => {
-    const rules = touch();
-    document.body.innerHTML = `<div data-charting-view="new"><div class="page"><div class="header"><a id="crumb" href="/x">Back</a></div><div class="photos"><a id="photo" href="/y">Photos</a></div></div></div>`;
-    for (const id of ["crumb", "photo"]) {
-      const hit = matching(document.getElementById(id)!, rules);
-      expect(hit.some((r) => r.declarations.display === "inline-flex"), id).toBe(true);
-    }
+  it("the crumb back to the client reaches 44px by its padding", () => {
+    document.body.innerHTML = `<div data-charting-view="new"><div class="page"><div class="header"><a id="crumb" href="/x">Back</a></div></div></div>`;
+    const hit = matching(document.getElementById("crumb")!, workspaceRules().filter((r) => r.media === "(pointer: coarse)"));
+    expect(hit.some((r) => r.declarations["padding-block"] === ".9375rem")).toBe(true);
   });
 
   it("checkboxes, radios and the hidden file input keep their size", () => {

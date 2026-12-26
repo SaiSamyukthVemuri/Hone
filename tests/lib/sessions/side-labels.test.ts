@@ -3,6 +3,7 @@ import {
   SESSION_BLOCK_SIDE_OPTIONS,
   sessionBlockSideLabel,
 } from "@/lib/sessions/side-labels";
+import { LATERALITY_LABELS, formatAreaLabel } from "@/lib/sessions/block-areas";
 describe("SESSION_BLOCK_SIDE_OPTIONS pins the five canonical values", () => {
   it("carries exactly five options in canonical order", () => {
     expect(SESSION_BLOCK_SIDE_OPTIONS.map((o) => o.value)).toEqual([
@@ -13,15 +14,14 @@ describe("SESSION_BLOCK_SIDE_OPTIONS pins the five canonical values", () => {
       "n/a",
     ]);
   });
-  it("bilateral renders as 'Both sides' (Chloe's ask)", () => {
+  it("bilateral renders as 'Bilateral', the same word a saved area uses", () => {
     const bilateral = SESSION_BLOCK_SIDE_OPTIONS.find(
       (o) => o.value === "bilateral",
     );
     expect(bilateral).toBeDefined();
-    expect(bilateral?.label).toBe("Both sides");
-    for (const opt of SESSION_BLOCK_SIDE_OPTIONS) {
-      expect(opt.label).not.toBe("Bilateral");
-    }
+    expect(bilateral?.label).toBe("Bilateral");
+    expect(LATERALITY_LABELS.bilateral).toBe("Bilateral");
+    expect(formatAreaLabel({ area: "Chin", laterality: "bilateral" })).toBe("Bilateral Chin");
   });
   it("the other four labels are unchanged", () => {
     const byValue = new Map(
@@ -34,8 +34,8 @@ describe("SESSION_BLOCK_SIDE_OPTIONS pins the five canonical values", () => {
   });
 });
 describe("sessionBlockSideLabel maps stored values to user-facing labels", () => {
-  it("maps bilateral -> Both sides", () => {
-    expect(sessionBlockSideLabel("bilateral")).toBe("Both sides");
+  it("maps bilateral -> Bilateral", () => {
+    expect(sessionBlockSideLabel("bilateral")).toBe("Bilateral");
   });
   it("returns the canonical Title-case label for the other values", () => {
     expect(sessionBlockSideLabel("center")).toBe("Center");
@@ -96,14 +96,17 @@ describe("charting surfaces consume the shared side-labels helper", () => {
       /\{\s*value:\s*"bilateral",\s*label:\s*"Bilateral"\s*\}/,
     );
   });
-  it("session-blocks-view uses sessionBlockSideLabel for block.side rendering", () => {
-    const text = readFileSync(
+  it("the recorded area's title uses sessionBlockSideLabel for block.side, and the chart uses that title", () => {
+    const view = readFileSync(
       path.join(
         REPO_ROOT,
         "app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view.tsx",
       ),
       "utf8",
     );
+    expect(view).toMatch(/blockAreaTitle\(block\)/);
+    expect(view).not.toMatch(/block\.side\}/);
+    const text = readFileSync(path.join(REPO_ROOT, "lib/sessions/area-title.ts"), "utf8");
     expect(text).toMatch(
       /import \{ sessionBlockSideLabel \} from "@\/lib\/sessions\/side-labels"/,
     );

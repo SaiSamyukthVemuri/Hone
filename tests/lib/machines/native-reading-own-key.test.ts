@@ -14,7 +14,9 @@ describe("D1: a reading carries its own identity", () => {
 });
 describe("D2: mode, modality and energy level are NOT pre-filled", () => {
   it("the empty draft has blank mode, modality and energy level", () => {
-    const empty = form.slice(form.indexOf("const EMPTY: Draft = {"), form.indexOf("function initialDraft("));
+    const source = readFileSync("lib/sessions/block-draft.ts", "utf8");
+    const empty = source.slice(source.indexOf("export const EMPTY_BLOCK_DRAFT"));
+    expect(form).toContain("EMPTY_BLOCK_DRAFT as EMPTY");
     expect(empty).toMatch(/mode: "",/);
     expect(empty).toMatch(/apilusModality: "",/);
     expect(empty).toMatch(/energyLevel: "",/);

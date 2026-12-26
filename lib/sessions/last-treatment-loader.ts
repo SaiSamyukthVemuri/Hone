@@ -27,6 +27,7 @@ export const BLOCK_COLUMNS =
   "mode, apilus_modality, energy_level, minutes_performed, machine_frequency, " +
   "probe_label, probe_type, probe_size, probe_lot_number, probe_lot_confirmed, " +
   "probe_key, probe_inventory_item_id, " +
+  "studio_machine_id, machine_profile_id, machine_mode_key, " +
   "numbing_status, numbing_notes, tolerance_rating, reaction_type, reaction_notes, " +
   "caution_for_next_session, caution_note, " +
   "structured_areas:session_block_areas(id, area, laterality, display_order, created_at)";

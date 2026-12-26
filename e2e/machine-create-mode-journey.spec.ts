@@ -1,4 +1,4 @@
-import { disableXcellForSyntheticProfile, showMachinePanel } from "./helpers/machine-panel";
+import { disableXcellForSyntheticProfile, pickMachine, showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
@@ -241,6 +241,8 @@ test("create mode: choose the machine, save the block, record one save, retrieve
   await disableXcellForSyntheticProfile(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
+  // With one machine the chart names it as text; two give the list that step 2b clears.
+  const otherId = await registerMachine(seed.studioId, "Room 2 demo");
   await loginAsOwner(page, seed);
 
   let gateOpen = false;
@@ -321,7 +323,7 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     // THE SQL HAS NOW RUN: 0223 applied to a fresh chain on the isolated
     // stack and this step passed against it, which is what moved this claim
     // from specification to evidence.
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
@@ -367,7 +369,7 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await noOverflow(page);
   });
 
-  await test.step("2b: SWITCHING AWAY AND BACK discards what was typed", async () => {
+  await test.step("2b: SWITCHING AWAY takes the typed values out of the save, and the same machine brings them back", async () => {
     // SAM'S PROOF ITEM, and the defect Codex found at db3373bc P1.
     //
     // The panel remounts the collector when the machine or mode changes, so
@@ -376,8 +378,7 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     // Save after a switch could send the PREVIOUS machine's values: numbers
     // she never read off the unit now chosen, recorded permanently.
     //
-    // There is only one registered unit in this journey, so the switch is
-    // through "Choose machine…" - the empty option, which is how a selection
+    // The switch is through "Choose machine…" - the empty option, which is how a selection
     // is cleared - and back. That exercises BOTH shapes of the fix: the
     // collector vanishing while nothing is chosen (the panel clears the host),
     // and the collector remounting when it is chosen again (it reports empty).
@@ -386,20 +387,44 @@ test("create mode: choose the machine, save the block, record one save, retrieve
       timeout: T,
     });
 
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-setting-draft")).toBeVisible({
       timeout: T,
     });
-    // THE FIELDS ARE EMPTY AGAIN, which is the visible half.
-    await expect(page.getByTestId("reading-current")).toHaveValue("");
+    // SHOWN AGAIN, all three, on the same machine and mode (#1790). That
+    // nothing is recorded while no machine is chosen is step 6b of
+    // machine-switch-discards-draft.
+    await expect(page.getByTestId("reading-current")).toHaveValue("99");
+    await expect(page.getByTestId("reading-duration")).toHaveValue("111.1");
+    await expect(page.getByTestId("reading-energy_shown")).toHaveValue("9.99");
 
-    // AND THE INVISIBLE HALF: re-enter the values so step 3 has something to
-    // save. If the host had kept the stale draft, step 5's readback would
-    // find the values typed BEFORE the switch - and they are deliberately
-    // different numbers, so it would fail rather than coincide.
+    // CORRECTED BEFORE THE SAVE. If the host had kept the draft from before
+    // the switch, step 5's readback would find the numbers above.
     await page.getByTestId("reading-current").fill("120");
     await page.getByTestId("reading-duration").fill("300.5");
     await page.getByTestId("reading-energy_shown").fill("1.25");
+
+    // From here on the studio has one machine, so later visits open on it.
+    await sql("update public.studio_machines set retired_at = now() where id = $1", [otherId]);
+  });
+
+  await test.step("2b: after a reload the typed readings come back only on that machine, only on Restore, and nothing is saved (HON-263)", async () => {
+    await page.reload();
+    const kept = page.getByTestId("kept-block-draft-readings");
+    await expect(kept).toContainText("300.5", { timeout: T });
+    await expect(kept).toHaveAttribute("data-fit", "choose");
+    expect(await openMachinePanel(page)).toBe(true);
+    await pickMachine(page, machineId);
+    await expect(kept).toHaveAttribute("data-fit", "fits", { timeout: T });
+    await expect(page.getByTestId("reading-current")).toHaveValue("");
+    await noOverflow(page);
+    await page.getByTestId("kept-block-draft-restore").click();
+    await expect(page.getByTestId("reading-current")).toHaveValue("120");
+    await expect(page.getByTestId("reading-duration")).toHaveValue("300.5");
+    await expect(page.getByTestId("reading-energy_shown")).toHaveValue("1.25");
+    await expect(page.getByTestId("kept-block-draft")).toHaveCount(0);
+    expect(await blockIdOf(sessionId)).toBe("");
+    expect(await readingsInStudio(seed.studioId)).toHaveLength(0);
   });
 
   await test.step("3: saving the settings block creates it, and the panel becomes recordable", async () => {
@@ -789,7 +814,7 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     expect(await openMachinePanel(page)).toBe(true);
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await page.getByTestId("save-treatment-area").click({ timeout: T });
 
     // The SECOND area of this session, identified by EXCLUDING the first.
@@ -1083,7 +1108,7 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     expect(await openMachinePanel(page)).toBe(true);
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await page.getByTestId("save-treatment-area").click({ timeout: T });
 
     let thirdBlock = "";
@@ -1319,7 +1344,7 @@ for (const device of [
         await loginAsOwner(page, seed);
         await openCreateForm(page, clientId, sessionId);
         expect(await openMachinePanel(page), "enabled native fixture missing from server catalogue").toBe(true);
-        await page.getByTestId("machine-select").selectOption(machineId);
+        await pickMachine(page, machineId);
         await page.getByTestId(`machine-mode-${mode.key}`).click({ timeout: T });
         for (const held of ["blend", "omniblend", "multiblend", "thermolysis", "snap"].filter((key) => !profile.modes.some((m) => m.key === key))) {
           await expect(page.getByTestId(`machine-mode-${held}`)).toHaveCount(0);
@@ -1543,7 +1568,7 @@ for (const device of [
         expect(page.url().split("/sessions/")[1]!.split(/[?#]/)[0]).not.toBe(sessionId);
         await page.getByTestId("add-settings-block-cta").click({ timeout: T });
         expect(await openMachinePanel(page)).toBe(true);
-        await page.getByTestId("machine-select").selectOption(machineId);
+        await pickMachine(page, machineId);
         await page.getByTestId(`machine-mode-${mode.key}`).click({ timeout: T });
         const priorPanel = page.getByTestId("machine-prior-setup");
         await expect(priorPanel).toContainText(profile.model);
@@ -1603,7 +1628,7 @@ for (const profile of APILUS_3G_TEXT_FIXTURES) {
       await page.getByRole("button", { name: "Upper lip", exact: true }).click();
       await expect(page.getByTestId("area-row-Upper lip")).toBeVisible();
       expect(await openMachinePanel(page)).toBe(true);
-      await page.getByTestId("machine-select").selectOption(machineId);
+      await pickMachine(page, machineId);
       await page.getByTestId(`machine-mode-${mode.key}`).click({ timeout: T });
       for (const { field, value } of observations) {
         const control = page.getByTestId(`reading-${field.key}`);
@@ -1661,7 +1686,10 @@ for (const profile of APILUS_3G_TEXT_FIXTURES) {
     expect(await counts()).toEqual({ blocks: 0, claims: 0, captures: 0, readings: 0 });
     await page.reload();
     expect(new URL(page.url()).searchParams.get("area_op")).toBe(key);
-    await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+    // Constraint: the typed text opens the form by itself (HON-263); this journey re-enters the whole draft by hand.
+    await expect(page.getByTestId("kept-block-draft")).toHaveAttribute("data-restorable", "true", { timeout: T });
+    await page.getByTestId("kept-block-draft-discard").click();
+    await page.getByTestId("confirm-dialog-confirm").click();
     await expect(page.getByTestId("initial-save-resume-choice")).toBeVisible({ timeout: T });
     await expect(page.getByTestId("save-treatment-area")).toBeDisabled();
     await page.getByTestId("initial-save-resume-choice-resume").click();
