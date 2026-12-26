@@ -14,6 +14,21 @@ const chunks = <T,>(xs: readonly T[], n: number): T[][] => {
   return out;
 };
 
+async function readRowsByChunk<T>(
+  ids: readonly string[],
+  read: (part: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>,
+): Promise<T[] | null> {
+  const rows: T[] = [];
+  for (const batch of chunks(chunks(ids, ID_CHUNK), PARALLEL)) {
+    const results = await Promise.all(batch.map(read));
+    for (const { data, error } of results) {
+      if (error || !Array.isArray(data)) return null;
+      rows.push(...data);
+    }
+  }
+  return rows;
+}
+
 export async function loadLinkableAppointments(
   db: SupabaseClient,
   studioId: string,
@@ -25,25 +40,27 @@ export async function loadLinkableAppointments(
   const open = rows.filter((r) => r.status === "open");
   if (open.length === 0) return out;
   try {
+    const entries = await readRowsByChunk<{ id?: unknown; email?: unknown }>(
+      open.map((r) => r.entryId),
+      (part) => db.from("new_client_waitlist_entries").select("id,email").eq("studio_id", studioId).in("id", part),
+    );
+    if (entries === null) return out;
     const emailByEntry = new Map<string, string>();
-    for (const part of chunks(open.map((r) => r.entryId), ID_CHUNK)) {
-      const entries = await db.from("new_client_waitlist_entries").select("id,email").eq("studio_id", studioId).in("id", part);
-      if (entries.error || !Array.isArray(entries.data)) return out;
-      for (const e of entries.data as Array<{ id?: unknown; email?: unknown }>) {
-        if (typeof e.id === "string" && typeof e.email === "string" && e.email.trim()) emailByEntry.set(e.id, e.email.trim().toLowerCase());
-      }
+    for (const e of entries) {
+      if (typeof e.id === "string" && typeof e.email === "string" && e.email.trim()) emailByEntry.set(e.id, e.email.trim().toLowerCase());
     }
     const emails = [...new Set(emailByEntry.values())];
     if (emails.length === 0) return out;
+    const clients = await readRowsByChunk<{ id?: unknown; normalized_email?: unknown }>(
+      emails,
+      (part) => db.from("clients").select("id,normalized_email").eq("studio_id", studioId).in("normalized_email", part),
+    );
+    if (clients === null) return out;
     const clientIdsByEmail = new Map<string, string[]>();
-    for (const part of chunks(emails, ID_CHUNK)) {
-      const clients = await db.from("clients").select("id,normalized_email").eq("studio_id", studioId).in("normalized_email", part);
-      if (clients.error || !Array.isArray(clients.data)) return out;
-      for (const c of clients.data as Array<{ id?: unknown; normalized_email?: unknown }>) {
-        if (typeof c.id !== "string" || typeof c.normalized_email !== "string") continue;
-        const k = c.normalized_email;
-        clientIdsByEmail.set(k, [...(clientIdsByEmail.get(k) ?? []), c.id]);
-      }
+    for (const c of clients) {
+      if (typeof c.id !== "string" || typeof c.normalized_email !== "string") continue;
+      const k = c.normalized_email;
+      clientIdsByEmail.set(k, [...(clientIdsByEmail.get(k) ?? []), c.id]);
     }
     const allClientIds = [...new Set([...clientIdsByEmail.values()].flat())];
     if (allClientIds.length === 0) return out;
