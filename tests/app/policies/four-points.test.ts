@@ -47,7 +47,7 @@ describe("the owner's wording decisions of December 25, 2026", () => {
   });
 
   it("names no provider that this version does not use", () => {
-    expect(TERMS + PRIVACY).not.toMatch(/Cloudflare|Turnstile|Persona\b|Anthropic/);
+    expect(TERMS + PRIVACY).not.toMatch(/Cloudflare|Turnstile|Persona\b/);
     expect(TERMS).toContain("we do not sign business associate agreements");
   });
 });

@@ -44,8 +44,24 @@ describe("the public policy names what Hone does", () => {
     expect(policy).not.toMatch(/not stored by Hone|Two short-lived/);
   });
 
+  it("names Google for the email that people send to Hone, on both pages", () => {
+    for (const page of [PRIVACY, TERMS, words(CorrectedPrivacy), words(CorrectedTerms)]) expect(page).toContain("and the email that people send to our own hone.care addresses)");
+  });
+
+  it("states when our staff may open client records as our rule", () => {
+    expect(PRIVACY).toContain("Our rule is that our staff open these only when the studio has given permission for a support request, or when the law requires it.");
+    expect(PRIVACY).toMatch(/We do not: .*Open client or clinical records, except as our rule in “Access by our own staff” below allows/);
+  });
+
+  it("names Anthropic only as a tool of our own team, on both pages", () => {
+    for (const page of [PRIVACY, TERMS, words(CorrectedPrivacy), words(CorrectedTerms)]) {
+      expect(page.match(/Anthropic/g)).toHaveLength(1);
+      expect(page).toMatch(/Anthropic \(AI tools that our own team uses to build and support Hone[;).]+ They are not part of the product and are not meant to receive client records/i);
+    }
+  });
+
   it("no longer says what is not so", () => {
-    expect(PRIVACY + TERMS).not.toMatch(/not stored by Hone|Two short-lived|Anthropic|passwords are hashed|aggregate, anonymized|and delete it afterwards|TikTok/);
+    expect(PRIVACY + TERMS).not.toMatch(/not stored by Hone|Two short-lived|AI features|AI-assisted|passwords are hashed|aggregate, anonymized|and delete it afterwards|TikTok/);
   });
 
   it("the corrected version says nothing that came with a later release", () => {

@@ -334,8 +334,9 @@ export default function TermsOfServicePage() {
         <li>Twilio (SMS, when enabled)</li>
         <li>Stripe (payment processing, when enabled)</li>
         <li>
-          Google (sign-in, for a person who chooses it, and the calendar connection, when
-          a practitioner turns it on: the time of an appointment, without client details)
+          Google (sign-in, for a person who chooses it, the calendar connection, when
+          a practitioner turns it on: the time of an appointment, without client details,
+          and the email that people send to our own hone.care addresses)
         </li>
         <li>
           PostHog (statistics on how Hone is used, if you accept analytics, without client names, contact
@@ -349,6 +350,10 @@ export default function TermsOfServicePage() {
           Upstash (limits against abuse, and keeping background jobs such as reminders
           in step, with a hashed IP or email address, internal reference numbers, the
           start time of an appointment and the name in a studio&rsquo;s booking link)
+        </li>
+        <li>
+          Anthropic (AI tools that our own team uses to build and support Hone; they
+          are not part of the product and are not meant to receive client records)
         </li>
       </UL>
       <P>
