@@ -8,9 +8,25 @@ function onStudioClock(d: Date, tz: string): { at: Date; zone: string } {
   return minutes === null ? { at: d, zone: tz } : { at: new Date(d.getTime() + minutes * 60_000), zone: "UTC" };
 }
 
+const MAX_FORMATTERS_PER_KIND = 64;
+const DISPLAY_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+function displayFormatterFor(locale: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  if (locale === undefined) return new Intl.DateTimeFormat(locale, options);
+  const key = JSON.stringify([locale, options]);
+  const cached = DISPLAY_FORMATTERS.get(key);
+  if (cached) return cached;
+  const formatter = new Intl.DateTimeFormat(locale, options);
+  if (DISPLAY_FORMATTERS.size >= MAX_FORMATTERS_PER_KIND) {
+    DISPLAY_FORMATTERS.delete(DISPLAY_FORMATTERS.keys().next().value!);
+  }
+  DISPLAY_FORMATTERS.set(key, formatter);
+  return formatter;
+}
+
 export function formatInZone(d: Date, tz: string, locale: string | undefined, options: ZonedFormat): string {
   const { at, zone } = onStudioClock(d, tz);
-  return new Intl.DateTimeFormat(locale, { ...options, timeZone: zone }).format(at);
+  return displayFormatterFor(locale, { ...options, timeZone: zone }).format(at);
 }
 
 // Constraint: a browser with old rules knows the wrong short name too, so it says the offset instead.
@@ -91,7 +107,6 @@ export function localDateString(d: Date, tz: string): string {
   return dateFormatterFor(zone).format(at);
 }
 
-const MAX_FORMATTERS_PER_KIND = 64;
 const DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function dateFormatterFor(tz: string): Intl.DateTimeFormat {
   let f = DATE_FORMATTERS.get(tz);
@@ -169,7 +184,7 @@ export function formatLocalDateLabel(ymd: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
   if (!m) return ymd;
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return new Intl.DateTimeFormat("en-US", {
+  return displayFormatterFor("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
