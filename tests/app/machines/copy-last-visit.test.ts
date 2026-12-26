@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { lastVisitReadings } from "@/app/(app)/clients/[id]/sessions/[sessionId]/last-visit-readings";
+import { reuseSources } from "@/lib/sessions/reuse-settings";
 import {
   readingsForBlockAction,
   readingsForBlockPairAction,
@@ -10,20 +12,21 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => db }));
 
 const id = (n: number) => `abcdef01-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [studioId, clientId, sessionId, a, b, machineA, machineB] = [1, 2, 3, 4, 5, 6, 7].map(id);
+const staff = { studio: { id: studioId }, practitioner: { id: id(8) } };
 const input = { clientId, sessionId, blockIds: [a, b] as [string, string] };
 const session = { id: sessionId, studio_id: studioId, client_id: clientId, deleted_at: null as string | null };
 const machines = [machineA, machineB].map((machine, i) => ({
   id: machine, studio_id: studioId, machine_profile_id: "fixture", display_name: `Room ${i + 1}`, retired_at: null,
 }));
-const rows = (blockId: string) => ({
-  data: [{ session_block_id: blockId, studio_machine_id: blockId === a ? machineA : machineB, value_numeric: blockId === a ? "13" : "29" }],
+const rows = (blockId: string, machineId = blockId === a ? machineA : machineB) => ({
+  data: [{ session_block_id: blockId, studio_machine_id: machineId, value_numeric: blockId === a ? "13" : "29" }],
   error: null,
 });
 
 beforeEach(() => {
   vi.resetAllMocks();
   session.deleted_at = null;
-  db.identity.mockResolvedValue({ studio: { id: studioId }, practitioner: { id: id(8) } });
+  db.identity.mockResolvedValue(staff);
   db.from.mockImplementation((table: string) => {
     const filters: Record<string, unknown> = {};
     const filter = (key: string, value: unknown) => {
@@ -47,6 +50,46 @@ beforeEach(() => {
     return query;
   });
   db.rpc.mockImplementation(async (_name, args) => rows(args.p_block_id));
+});
+
+describe("Copy last visit reauthorizes the single read after a denied second pair", () => {
+  const [c, d] = [id(9), id(10)];
+  const blocks = [a, b, c, d];
+  const machineFor = (blockId: string) => blockId === a || blockId === b ? machineA : machineB;
+  const recorded = blocks.map((blockId) => ({
+    block: { id: blockId, studio_machine_id: machineFor(blockId) },
+    entries: [],
+  }));
+
+  beforeEach(() => {
+    db.identity.mockResolvedValueOnce(staff).mockRejectedValueOnce(new Error("membership check failed"));
+    db.rpc.mockImplementation(async (_name, args) => rows(args.p_block_id, machineFor(args.p_block_id)));
+  });
+
+  it.each(["revoked membership", "a switched studio"])("keeps the first pair and withholds both later choices after %s", async (denial) => {
+    if (denial === "revoked membership") db.identity.mockRejectedValueOnce(new Error("membership revoked"));
+    else db.identity.mockResolvedValueOnce({ ...staff, studio: { id: id(11) } });
+
+    const { read, names } = await lastVisitReadings(clientId, sessionId, blocks);
+
+    expect(db.identity).toHaveBeenCalledTimes(3);
+    expect(db.rpc.mock.calls.map(([, args]) => args.p_block_id)).toEqual([a, b]);
+    expect(db.from.mock.calls.filter(([table]) => table === "studio_machines")).toHaveLength(2);
+    expect(Object.keys(read)).toEqual([a, b]);
+    expect(names).toEqual({ [machineA]: "Room 1" });
+    const choices = reuseSources(recorded, read, names);
+    expect(choices.map((choice) => choice.unavailable)).toEqual([false, false, true, true]);
+    for (const choice of choices.slice(2)) {
+      expect(choice).toMatchObject({ readings: [], machine: { readings: [], unitName: null } });
+    }
+  });
+
+  it("can still read the fourth block when reauthorization succeeds", async () => {
+    const { read, names } = await lastVisitReadings(clientId, sessionId, blocks);
+    expect(db.rpc.mock.calls.map(([, args]) => args.p_block_id)).toEqual([a, b, d]);
+    expect(read[d]).toMatchObject({ unavailable: false, readings: [{ blockId: d, value: { value: 29 } }] });
+    expect(names[machineB]).toBe("Room 2");
+  });
 });
 
 describe("Copy last visit reads two blocks under one checked route", () => {
