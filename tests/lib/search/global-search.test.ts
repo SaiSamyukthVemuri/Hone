@@ -160,10 +160,8 @@ describe("component + header wiring (source pins)", () => {
     expect(COMPONENT).toMatch(/!rootRef\.current\.contains\(e\.target as Node\)/);
     expect(COMPONENT).toMatch(/onClick=\{close\}/);
   });
-  it("accessible names and debounce exist", () => {
+  it("accessible names exist", () => {
     expect(COMPONENT).toMatch(/aria-label="Search Hone"/);
-    expect(COMPONENT).toMatch(/setTimeout/);
-    expect(COMPONENT).toMatch(/250/);
     expect(COMPONENT).toMatch(/No results found\./);
   });
   it("both header variants are rendered in the authenticated layout", () => {

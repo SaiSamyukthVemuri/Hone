@@ -16,7 +16,6 @@ import {
 import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete";
 
 type SearchResponse = Awaited<ReturnType<typeof globalSearchAction>>;
-type SearchAnswer = { term: string; response: SearchResponse };
 
 export function GlobalSearch({
   variant,
@@ -30,7 +29,7 @@ export function GlobalSearch({
   const [open, setOpen] = useState(false);
   const setupComplete = useGettingStartedCompleteOnOpen(open, role === "owner");
   const [query, setQuery] = useState("");
-  const [answer, setAnswer] = useState<SearchAnswer | null>(null);
+  const [answers, setAnswers] = useState<Record<string, SearchResponse>>({});
   const trimmed = sanitizeQuery(query);
   const term = trimmed.length < SEARCH_MIN_CHARS ? "" : trimmed;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -56,18 +55,36 @@ export function GlobalSearch({
     return () => window.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
+  const wantedRef = useRef("");
+  const askingRef = useRef(false);
+
+  // Constraint: one search runs at a time. Text typed meanwhile is searched next, and only the latest text.
+  async function ask() {
+    if (askingRef.current) return;
+    askingRef.current = true;
+    while (wantedRef.current) {
+      const asked = wantedRef.current;
+      const response = await globalSearchAction(asked).catch(() => ({ ok: false } as const));
+      if (wantedRef.current === asked) {
+        wantedRef.current = "";
+        setAnswers((known) => ({ ...known, [asked]: response }));
+      }
+    }
+    askingRef.current = false;
+  }
+
   useEffect(() => {
-    setAnswer(null);
-    if (!open || !term) return;
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      const response = await globalSearchAction(term).catch(() => ({ ok: false } as const));
-      if (!cancelled) setAnswer({ term, response });
-    }, 250);
+    if (!open) setAnswers({});
+  }, [open]);
+
+  const answered = answers[term]?.ok === true;
+  useEffect(() => {
+    wantedRef.current = !open || answered ? "" : term;
+    void ask();
     return () => {
-      cancelled = true;
-      clearTimeout(timer);
+      wantedRef.current = "";
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [term, open]);
 
   const close = () => {
@@ -149,12 +166,10 @@ export function GlobalSearch({
   );
 
   const current: SearchResponse | null = term
-    ? answer?.term === term ? answer.response : null
+    ? answers[term] ?? null
     : { ok: true, results: setupComplete ? shortcuts.filter((r) => r.href !== "/getting-started") : shortcuts };
   const { results = [], clientsTruncated, referenceTruncated } = current?.ok ? current : {};
-  const groups = groupResults(
-    results,
-  );
+  const groups = groupResults(results);
   const panel = (
     <Presence returnFocus={variant === "mobile"}>
       {open && (

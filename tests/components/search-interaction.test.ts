@@ -45,25 +45,68 @@ it("shows shortcuts on the first frame without asking the server, and a focused 
   expect(search).not.toHaveBeenCalled();
 });
 
-it("removes stale links as soon as typing resumes and ignores an older response", async () => {
+it("asks at once, one search at a time, and only for the latest text", async () => {
   await startAfter(createElement(GlobalSearch, { variant: "mobile", role: "practitioner", shortcuts }));
   act(() => page().querySelector("button")!.click());
-  await advance(350);
   expect(page().querySelector("a")).not.toBeNull();
   let finish!: (value: Answer) => void;
   search.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
   await type("ca");
+  expect(search.mock.calls.map(([q]) => q)).toEqual(["ca"]);
   expect(page().querySelector("a")).toBeNull();
   expect(page().textContent).toContain("Searching");
-  await advance(350);
   await type("cal");
+  await type("calen");
   await type("calendar");
+  await advance(2000);
+  expect(search).toHaveBeenCalledOnce();
   search.mockResolvedValueOnce(answer("Calendar"));
-  await advance(350);
-  expect(search.mock.calls.map(([q]) => q)).toEqual(["ca", "calendar"]);
   await act(async () => finish(answer("Old match")));
+  expect(search.mock.calls.map(([q]) => q)).toEqual(["ca", "calendar"]);
   expect(page().querySelector("a")?.textContent).toContain("Calendar");
   expect(page().textContent).not.toContain("Old match");
+});
+
+it("shows an answer it already has at once, until the search is closed", async () => {
+  await startAfter(createElement(GlobalSearch, { variant: "desktop", role: "practitioner", shortcuts }));
+  act(() => input().focus());
+  search.mockResolvedValueOnce(answer("Calendar")).mockResolvedValueOnce(answer("Calendar colours"));
+  await type("cal");
+  await type("cale");
+  await type("cal");
+  expect(page().querySelector("a")?.textContent).toBe("Calendar");
+  expect(search).toHaveBeenCalledTimes(2);
+  act(() => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await advance(300);
+  search.mockResolvedValueOnce(answer("Calendar today"));
+  act(() => input().click());
+  await advance(0);
+  expect(page().querySelector("a")?.textContent).toBe("Calendar today");
+});
+
+it("asks nothing more after the search is closed", async () => {
+  await startAfter(createElement(GlobalSearch, { variant: "desktop", role: "practitioner", shortcuts }));
+  act(() => input().focus());
+  let finish!: (value: Answer) => void;
+  search.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  await type("cal");
+  await type("calendar");
+  act(() => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await act(async () => finish(answer("Old match")));
+  await advance(500);
+  expect(search).toHaveBeenCalledOnce();
+});
+
+it("asks again when the same text is typed again after a failed search", async () => {
+  await startAfter(createElement(GlobalSearch, { variant: "desktop", role: "practitioner", shortcuts }));
+  act(() => input().focus());
+  search.mockResolvedValueOnce({ ok: false });
+  await type("cal");
+  expect(page().querySelector('[role="alert"]')).not.toBeNull();
+  await type("cale");
+  search.mockResolvedValueOnce(answer("Calendar"));
+  await type("cal");
+  expect(page().querySelector("a")?.textContent).toBe("Calendar");
 });
 
 it.each(["refusal", "exception"])("a search %s shows an alert instead of an empty result", async (failure) => {
