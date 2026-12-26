@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createClient } from "@supabase/supabase-js";
 import { isValidElement } from "react";
 import * as birthdayQueries from "@/lib/clients/birthday-queries";
 const state = vi.hoisted(() => ({
   fail: new Set<string>(),
+  active: 0,
+  teamReads: [] as URL[],
   appt: null as Record<string, unknown> | null,
 }));
 vi.mock("next/headers", () => ({
@@ -10,6 +13,24 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
   draftMode: async () => ({ isEnabled: false }),
 }));
+const rosterClient = createClient("https://example.test", "fixture-key", {
+  global: { fetch: async (url) => {
+    const request = new URL(String(url));
+    state.teamReads.push(request);
+    if (state.fail.has("practitioners")) return Response.json({ code: "57014", message: "down" }, { status: 400 });
+    const people = [
+      { id: "inactive", studio_id: "studio-1", active: false },
+      { id: "elsewhere", studio_id: "studio-2", active: true },
+      ...Array.from({ length: state.active }, (_, i) => ({ id: `pr-${i + 1}`, studio_id: "studio-1", active: true })),
+    ];
+    const q = request.searchParams;
+    const matches = people.filter(p =>
+      (!q.has("studio_id") || q.get("studio_id") === `eq.${p.studio_id}`) &&
+      (!q.has("active") || q.get("active") === `eq.${p.active}`),
+    );
+    return Response.json(matches.slice(0, Number(q.get("limit") ?? matches.length)).map(({ id }) => ({ id })));
+  } },
+});
 function fakeClient() {
   const builder = (key: string) => {
     const settle = () =>
@@ -36,7 +57,12 @@ function fakeClient() {
     rpc: (fn: string) => builder(`rpc:${fn}`),
   };
 }
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient() }));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => {
+    const db = fakeClient();
+    return { ...db, from: (table: string) => table === "practitioners" ? rosterClient.from(table) : db.from(table) };
+  },
+}));
 vi.mock("@/lib/supabase/admin-server", async (orig) => ({
   ...(await orig<typeof import("@/lib/supabase/admin-server")>()),
   createAdminClient: () => fakeClient(),
@@ -49,6 +75,8 @@ vi.mock("@/lib/supabase/queries", async (orig) => ({
   }),
 }));
 const { default: DashboardPage } = await import("@/app/(app)/dashboard/page");
+const { default: NoNextBookingPage } = await import("@/app/(app)/dashboard/no-next-visit/page");
+const { default: UnfinishedVisitsPage } = await import("@/app/(app)/dashboard/unfinished/page");
 function findProp(node: unknown, name: string, seen = new Set<unknown>()): unknown {
   if (!node || typeof node !== "object" || seen.has(node)) return undefined;
   seen.add(node);
@@ -79,6 +107,8 @@ async function attentionSources() {
 }
 beforeEach(() => {
   state.fail = new Set();
+  state.active = 0;
+  state.teamReads = [];
   const now = new Date();
   const at = (h: number) =>
     new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), h, 30)).toISOString();
@@ -89,6 +119,35 @@ beforeEach(() => {
     service: { id: "svc-1", name: "Service", modality: "electrolysis" },
     practitioner: { id: "prac-1", display_name: "Owner", color: null },
   };
+});
+describe("dashboard roster switch", () => {
+  function expectTeamRead() {
+    expect(state.teamReads.map(url => Object.fromEntries(url.searchParams))).toEqual([
+      { select: "id", studio_id: "eq.studio-1", active: "eq.true", limit: "2" },
+    ]);
+  }
+  it.each([[0, false], [1, false], [2, true], [50, true]] as const)("uses only this studio's %i active practitioners", async (active, team) => {
+    state.active = active;
+    const page = await render();
+    expect(isValidElement(findProp(page, "scopeChoice"))).toBe(team);
+    expect(findProp(page, "namesPractitioner")).toBe(team);
+    expectTeamRead();
+  });
+  it("refuses the dashboard if the team check fails and exposes only the safe error code", async () => {
+    state.fail.add("practitioners");
+    await expect(render()).rejects.toThrow(/^Failed to load practitioners: 57014$/);
+  });
+  it.each([NoNextBookingPage, UnfinishedVisitsPage])("%s keeps its list but hides the switch if the team check fails", async (Page) => {
+    state.appt = null;
+    state.active = 2;
+    const list = () => Page({ searchParams: Promise.resolve({}) });
+    expect(findProp(await list(), "mineHref")).toBeDefined();
+    expectTeamRead();
+    state.fail.add("practitioners");
+    const page = await list();
+    expect(findProp(page, "mineHref")).toBeUndefined();
+    expect(findProp(page, "data-testid")).toMatch(/^(no-next-booking|unfinished-list)-empty$/);
+  });
 });
 describe("DAT-002 dashboard reads that must refuse rather than show an empty day", () => {
   it("marks only today's birthday clients on today's roster, reusing the monthly read", async () => {

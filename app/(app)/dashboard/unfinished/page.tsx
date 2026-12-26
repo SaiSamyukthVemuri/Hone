@@ -4,8 +4,9 @@ import { buttonClasses } from "@/components/ui/button";
 import { INTERACTIVE_ROW, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { StatusPill } from "@/components/ui/status-pill";
 import { SuccessCheck } from "@/components/ui/success-check";
-import { getPractitionersForStudio, requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { practitionerFilterForScope, resolveRosterScope, rosterScopeParam, type RosterScope } from "@/lib/dashboard/roster-scope";
+import { hasMultipleActivePractitioners } from "../has-multiple-active-practitioners";
 import { RosterScopeToggle } from "../roster-scope-toggle";
 import { loadUnfinishedPage, parseUnfinishedPage, UNFINISHED_VIEW_ALL_HREF } from "@/lib/dashboard/unfinished-visits";
 import { unfinishedTotalLabel } from "../unfinished-visits-note";
@@ -34,7 +35,7 @@ export default async function UnfinishedVisitsPage({
   } catch {
     result = null;
   }
-  const team = await getPractitionersForStudio(studio.id).then((rows) => rows.length > 1).catch(() => false);
+  const team = await hasMultipleActivePractitioners(studio.id).catch(() => false);
   const query = (p: number | null, w: string | null) => {
     const params = new URLSearchParams();
     if (p !== null && p > 1) params.set("page", String(p));

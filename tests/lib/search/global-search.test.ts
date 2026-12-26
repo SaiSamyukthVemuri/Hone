@@ -167,7 +167,7 @@ describe("component + header wiring (source pins)", () => {
     expect(COMPONENT).toMatch(/No results found\./);
   });
   it("both header variants are rendered in the authenticated layout", () => {
-    expect(LAYOUT).toMatch(/<GlobalSearch variant="desktop" role=\{role\} \/>/);
-    expect(LAYOUT).toMatch(/<GlobalSearch variant="mobile" role=\{role\} \/>/);
+    expect(LAYOUT).toMatch(/<GlobalSearch variant="desktop" role=\{role\} shortcuts=\{SEARCH_SHORTCUTS\} \/>/);
+    expect(LAYOUT).toMatch(/<GlobalSearch variant="mobile" role=\{role\} shortcuts=\{SEARCH_SHORTCUTS\} \/>/);
   });
 });

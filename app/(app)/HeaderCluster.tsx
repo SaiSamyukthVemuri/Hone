@@ -1,3 +1,4 @@
+import { SEARCH_SHORTCUTS } from "@/lib/search/navigation-registry";
 import { AccountMenu } from "./AccountMenu";
 import { GlobalSearch } from "./GlobalSearch";
 import { MobileMenu } from "./MobileMenu";
@@ -25,7 +26,7 @@ export function HeaderCluster({
   return (
     <>
     <div className="hidden min-w-0 items-center gap-3 lg:flex">
-      <GlobalSearch variant="desktop" role={role} />
+      <GlobalSearch variant="desktop" role={role} shortcuts={SEARCH_SHORTCUTS} />
       <NotificationsBell unread={unreadPersisted + computedUnread} />
       <AccountMenu
         displayName={displayName}
@@ -37,7 +38,7 @@ export function HeaderCluster({
     </div>
 
     <div className="flex items-center gap-1.5 lg:hidden">
-      <GlobalSearch variant="mobile" role={role} />
+      <GlobalSearch variant="mobile" role={role} shortcuts={SEARCH_SHORTCUTS} />
       <NotificationsBell unread={unreadPersisted + computedUnread} />
       <MobileMenu
         admin={admin}

@@ -17,7 +17,7 @@ import {
   type SearchResult,
 } from "@/lib/search/global-search";
 import {
-  matchNavEntries,
+  navResults,
   type NavSearchContext,
 } from "@/lib/search/navigation-registry";
 import { mergeMemoryBlockRows } from "@/lib/search/treatment-memory-merge";
@@ -547,14 +547,4 @@ async function appointmentReferenceResults(
     truncated,
     results: rows.map(appointmentResult),
   };
-}
-
-function navResults(query: string, ctx: NavSearchContext): SearchResult[] {
-  return matchNavEntries(query, ctx).map(({ entry }) => ({
-    id: `page:${entry.id}`,
-    type: "page" as const,
-    title: entry.title,
-    subtitle: entry.description,
-    href: entry.href,
-  }));
 }

@@ -8,17 +8,48 @@ function onStudioClock(d: Date, tz: string): { at: Date; zone: string } {
   return minutes === null ? { at: d, zone: tz } : { at: new Date(d.getTime() + minutes * 60_000), zone: "UTC" };
 }
 
+const DISPLAY_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+let displayConstructor: typeof Intl.DateTimeFormat;
+
+function isPrimitiveOption(value: unknown): boolean {
+  return typeof value === "string" || typeof value === "boolean" || Number.isFinite(value);
+}
+
+export function displayFormatter(
+  locale: string | undefined,
+  options: Intl.DateTimeFormatOptions & { timeZone: string },
+): Intl.DateTimeFormat {
+  if ((typeof window === "undefined" && locale === undefined) || !Object.values(options).every(isPrimitiveOption)) {
+    return new Intl.DateTimeFormat(locale, options);
+  }
+  if (displayConstructor !== Intl.DateTimeFormat) {
+    DISPLAY_FORMATTERS.clear();
+    displayConstructor = Intl.DateTimeFormat;
+  }
+  const key = JSON.stringify({ locale, options });
+  const cached = DISPLAY_FORMATTERS.get(key);
+  if (cached) return cached;
+
+  const formatter = new Intl.DateTimeFormat(locale, options);
+  if (typeof window !== "undefined" && DISPLAY_FORMATTERS.size === 0) queueMicrotask(() => DISPLAY_FORMATTERS.clear());
+  if (DISPLAY_FORMATTERS.size >= MAX_FORMATTERS_PER_KIND) {
+    DISPLAY_FORMATTERS.delete(DISPLAY_FORMATTERS.keys().next().value!);
+  }
+  DISPLAY_FORMATTERS.set(key, formatter);
+  return formatter;
+}
+
 export function formatInZone(d: Date, tz: string, locale: string | undefined, options: ZonedFormat): string {
   const { at, zone } = onStudioClock(d, tz);
-  return new Intl.DateTimeFormat(locale, { ...options, timeZone: zone }).format(at);
+  return displayFormatter(locale, { ...options, timeZone: zone }).format(at);
 }
 
 // Constraint: a browser with old rules knows the wrong short name too, so it says the offset instead.
 export function zoneLabel(d: Date, tz: string): string {
   const clock: ZonedFormat = { dateStyle: "short", timeStyle: "short" };
-  const own = new Intl.DateTimeFormat("en-CA", { ...clock, timeZone: tz }).format(d);
+  const own = displayFormatter("en-CA", { ...clock, timeZone: tz }).format(d);
   if (own === formatInZone(d, tz, "en-CA", clock)) {
-    const parts = new Intl.DateTimeFormat(undefined, { timeZone: tz, hour: "numeric", timeZoneName: "short" }).formatToParts(d);
+    const parts = displayFormatter(undefined, { timeZone: tz, hour: "numeric", timeZoneName: "short" }).formatToParts(d);
     return parts.find((p) => p.type === "timeZoneName")?.value ?? "";
   }
   const minutes = tzOffsetMinutes(d, tz);
@@ -169,7 +200,7 @@ export function formatLocalDateLabel(ymd: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
   if (!m) return ymd;
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return new Intl.DateTimeFormat("en-US", {
+  return displayFormatter("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
