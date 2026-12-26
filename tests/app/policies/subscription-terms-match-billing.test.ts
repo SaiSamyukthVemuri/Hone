@@ -18,6 +18,7 @@ const sdk = new Stripe(KEY);
 const client = createBillingStripeClient({ HONE_BILLING_STRIPE_SECRET_KEY: KEY, ...PRICES });
 const price = (id: string, unit_amount: number) => ({
   id, unit_amount, active: true, livemode: false, currency: "usd", type: "recurring", recurring: { interval: "month", interval_count: 1 },
+  tax_behavior: "exclusive", product: { tax_code: "txcd_10103001" },
 });
 const metadata = { hone_user_id: "owner", hone_attempt_id: "purchase", hone_plan: "solo" };
 const sub = {
@@ -98,13 +99,16 @@ describe("the published subscription terms match what the code does", () => {
     expect(params.metadata).toEqual(sent);
     expect(params.subscription_data).toEqual({ metadata: sent });
     expect(Object.keys(params).sort()).toEqual([
-      "adaptive_pricing", "automatic_tax", "cancel_url", "client_reference_id", "customer_email", "expires_at",
-      "line_items", "metadata", "mode", "payment_method_types", "subscription_data", "success_url", "wallet_options",
+      "adaptive_pricing", "automatic_tax", "billing_address_collection", "cancel_url", "client_reference_id", "customer_email", "expires_at",
+      "line_items", "metadata", "mode", "payment_method_types", "subscription_data", "success_url", "tax_id_collection", "wallet_options",
     ]);
   });
 
-  it("checkout adds no tax: turning tax on needs notice to subscribers first, as the Terms promise", async () => {
-    expect((await checkoutParams()).automatic_tax).toEqual({ enabled: false });
+  it("Stripe works out any tax from the billing address and shows it with the total before the owner pays", async () => {
+    const params = await checkoutParams();
+    expect(params.automatic_tax).toEqual({ enabled: true });
+    expect(params.billing_address_collection).toBe("required");
+    expect(params.tax_id_collection).toEqual({ enabled: true });
   });
 
   it("Hone keeps the billing details section 3 of the policy lists, and no card details", () => {

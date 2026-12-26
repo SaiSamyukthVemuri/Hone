@@ -189,14 +189,15 @@ describe("runSessionPaymentCharge: paymentIntents.create parameters", () => {
     );
   });
 
-  it("does NOT set application_fee_amount (Hone 0% platform fee in v1)", () => {
-    // The header comment legitimately documents the 0% Hone
-    // platform fee decision and names the omitted parameter; we
-    // check the actual call site (the paymentIntents.create
-    // argument object) does not include the field.
-    const callArgs =
-      HELPER.match(/paymentIntents\.create\(\s*\{([\s\S]*?)\},/)?.[1] ?? "";
-    expect(callArgs).not.toMatch(/application_fee_amount/);
+  // HON-90. The same rule by running it: platform-fee-charge.test.ts, canada-without-fee.test.ts.
+  it("does NOT set application_fee_amount when the fee is not enabled or the payment is not eligible; otherwise only the fee stored with the claim", () => {
+    const code = HELPER.split("\n").filter((line) => !/^\s*\/\//.test(line)).join("\n");
+    expect(code.match(/application_fee_amount/g)).toHaveLength(1);
+    expect(code).toContain("...(platformFeeCents !== null ? { application_fee_amount: platformFeeCents } : {})");
+    expect(code.match(/platformFeeCents: number \| null = /g)).toHaveLength(1);
+    expect(code).toContain("(claim.platform_fee_cents === undefined ? attemptRow.platform_fee_cents : claim.platform_fee_cents) ?? null");
+    expect(code).toContain("const feeInUse = platformFeeOn() && canCarryPlatformFee(attemptRow);");
+    expect(code).not.toMatch(/studio_platform_fee_settings|platform_fee_cents:\s*[^n\s?]/);
   });
 
   it("does NOT set receipt_email", () => {

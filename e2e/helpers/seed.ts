@@ -764,21 +764,6 @@ export async function insertMembershipInStudio(
   );
 }
 
-// Read the welcome-email send status recorded on studio_onboarding, by slug
-// (for the fake-Resend welcome-send browser contract).
-export async function getWelcomeEmailStatusBySlug(
-  slug: string,
-): Promise<string | null> {
-  const rows = await sql<{ welcome_email_status: string }>(
-    `select o.welcome_email_status
-       from public.studio_onboarding o
-       join public.studios s on s.id = o.studio_id
-      where s.slug = $1`,
-    [slug],
-  );
-  return rows[0]?.welcome_email_status ?? null;
-}
-
 // Fuller welcome-email attempt state (status machine + attempt id + timestamps)
 // for the fake-Resend browser contracts that assert single-attempt / retry /
 // no-duplicate behaviour.

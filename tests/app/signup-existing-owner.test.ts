@@ -92,7 +92,7 @@ describe("/signup for a signed-in account", () => {
     S.billing.s1 = { plan: "solo", status: "active" };
     const html = await render({ plan: "studio" });
     expect(html).toContain("You already have a Hone studio");
-    expect(html.replace(/<!-- -->/g, "")).toContain("You chose the Studio plan · $99 USD/month.");
+    expect(html.replace(/<!-- -->/g, "")).toContain("You chose the Studio plan, $99 USD/month.");
     expect(html).toContain("Open Twin Solo Studio");
     expect(html).toContain("Change Twin Solo Studio to Studio");
     // Both choices name the studio and carry the selected plan to the action.
@@ -111,11 +111,12 @@ describe("/signup for a signed-in account", () => {
     expect(html).toContain("Open Twin Studio");
   });
 
-  it("a studio whose plan Hone arranged (no self-serve subscription) points the owner to support instead", async () => {
+  it("a studio without a subscription can take the plan itself, and its owner reads that nothing is lost", async () => {
     S.memberships = [{ studioId: "s1", studioName: "Twin Pilot Studio", role: "owner" }];
     const html = await render({ plan: "studio" });
-    expect(html).toContain("hello@hone.care");
-    expect(html).not.toMatch(/name="next" value="plan"/);
+    expect(html).toContain("Choose the Studio plan for Twin Pilot Studio");
+    expect(html).toContain("Its clients, team and records stay.");
+    expect(html).toMatch(/name="next" value="plan"/);
   });
 
   it("a subscription that is not active sends the owner to manage it rather than to a tier change", async () => {
@@ -181,8 +182,7 @@ describe("/signup: create another studio", () => {
     }
     const text = another.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     expect(text).toContain("Where is your studio?");
-    expect(text).toContain("Canada Your clients are charged in CAD.");
-    expect(text).toContain("United States Your clients are charged in USD.");
+    expect(text).toContain("Canada United States");
   });
   const UUID = /name="request" value="([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})"/;
   it("offers a separate, confirmed path with its own request token and the chosen plan", async () => {
@@ -208,7 +208,7 @@ describe("/signup: create another studio", () => {
     ["confirming-payment", "We’re confirming your payment. Your new studio appears here once it’s ready; refresh to check."],
     ["checkout-open", "You already have an open checkout for another plan or country. Resume it or try again after it expires."],
     ["checkout-unavailable", "Checkout is temporarily unavailable. Please try again."],
-    ["checkout-expired", "Your previous checkout expired. Choose your plan again."],
+    ["checkout-expired", "Your previous checkout has ended. Choose your plan again."],
     ["checkout-country", "Choose whether your studio is in Canada or the United States."],
   ])("explains the %s return on the choice", async (reason, text) => {
     S.memberships = [{ studioId: "s1", studioName: "Twin Studio", role: "owner" }];

@@ -70,7 +70,7 @@ describe("sign-in actions", () => {
   it("send a code to a listed email, whatever its case or whitespace", async () => {
     expect(await startOwnerSignIn("solo", "  Buyer+Acceptance@EXAMPLE.test ")).toEqual({ ok: true });
     expect(h.otp).toHaveBeenCalledWith(expect.objectContaining({ email: buyer }));
-    expect(await confirmOwnerCode("solo", buyer, "123456")).toEqual({ ok: true, destination: "/no-access?plan=solo" });
+    expect(await confirmOwnerCode("solo", buyer, "12345678")).toEqual({ ok: true, destination: "/no-access?plan=solo" });
     expect(h.verify).toHaveBeenCalledTimes(1);
   });
 
@@ -83,7 +83,7 @@ describe("sign-in actions", () => {
     else vi.stubEnv(LIST, list);
     expect(await startOwnerSignIn("solo", email)).toEqual(unavailable);
     expect(await startOwnerSignIn("signin", email)).toEqual(unavailable);
-    expect(await confirmOwnerCode("solo", email, "123456")).toEqual(unavailable);
+    expect(await confirmOwnerCode("solo", email, "12345678")).toEqual(unavailable);
     expect(h.createClient).not.toHaveBeenCalled();
   });
 
@@ -92,7 +92,7 @@ describe("sign-in actions", () => {
     expect(INVITE_ONLY_MESSAGE).toMatch(/^Hone is currently invite-only/);
     expect(await startOwnerSignIn("solo", "other@example.test")).toEqual(inviteOnly);
     expect(await startOwnerSignIn("signin", "other@example.test")).toEqual(inviteOnly);
-    expect(await confirmOwnerCode("solo", "other@example.test", "123456")).toEqual(inviteOnly);
+    expect(await confirmOwnerCode("solo", "other@example.test", "12345678")).toEqual(inviteOnly);
     expect(h.createClient).not.toHaveBeenCalled();
   });
 
@@ -100,7 +100,7 @@ describe("sign-in actions", () => {
     delete process.env[LIST];
     vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
     expect(await startOwnerSignIn("solo", buyer)).toEqual(unavailable);
-    expect(await confirmOwnerCode("solo", buyer, "123456")).toEqual(unavailable);
+    expect(await confirmOwnerCode("solo", buyer, "12345678")).toEqual(unavailable);
     expect(h.createClient).not.toHaveBeenCalled();
   });
 
@@ -125,7 +125,7 @@ describe("sign-in actions: the limiter runs before admission (the list cannot be
 
   it("an unlisted code check over the limit gets the ordinary invalid-code answer, and nothing is verified", async () => {
     h.limitCode.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
-    expect(await confirmOwnerCode("solo", "other@example.test", "123456")).toEqual({
+    expect(await confirmOwnerCode("solo", "other@example.test", "12345678")).toEqual({
       ok: false,
       error: "That code is invalid or expired. Try again or request a new code.",
     });
@@ -142,7 +142,7 @@ describe("sign-in actions: the limiter runs before admission (the list cannot be
   it("an unlisted address under the limit gets invite-only, and the limiter still counted it", async () => {
     expect(await startOwnerSignIn("solo", "other@example.test")).toEqual(inviteOnly);
     expect(h.limitLink).toHaveBeenCalledTimes(1);
-    expect(await confirmOwnerCode("solo", "other@example.test", "123456")).toEqual(inviteOnly);
+    expect(await confirmOwnerCode("solo", "other@example.test", "12345678")).toEqual(inviteOnly);
     expect(h.limitCode).toHaveBeenCalledTimes(1);
     expect(h.otp).not.toHaveBeenCalled();
     expect(h.verify).not.toHaveBeenCalled();
@@ -152,7 +152,7 @@ describe("sign-in actions: the limiter runs before admission (the list cannot be
   it("Google (no email) and an invalid plan are refused with no limiter call", async () => {
     expect(await startOwnerSignIn("solo")).toEqual(unavailable);
     expect(await startOwnerSignIn("nonsense", buyer)).toEqual(unavailable);
-    expect(await confirmOwnerCode("nonsense", buyer, "123456")).toEqual(unavailable);
+    expect(await confirmOwnerCode("nonsense", buyer, "12345678")).toEqual(unavailable);
     expect(h.limitLink).not.toHaveBeenCalled();
     expect(h.limitCode).not.toHaveBeenCalled();
     expect(h.createClient).not.toHaveBeenCalled();
@@ -160,6 +160,12 @@ describe("sign-in actions: the limiter runs before admission (the list cannot be
 });
 
 describe("the /signup page", () => {
+  it("passes a sign-in link that lands here to the callback, and explains a refused one", async () => {
+    await expect(page({ code: "a b" })).rejects.toThrow("redirect /auth/callback?next=%2Fsignup&code=a%20b");
+    expect(await page({ error_code: "otp_expired" })).toContain("That link has expired or was already used.");
+    expect(await page()).not.toContain("That link has expired");
+  });
+
   it("renders the email form, without Google, for a signed-out visitor while the list is set", async () => {
     const html = await page();
     expect(html).toContain("Send me a code");

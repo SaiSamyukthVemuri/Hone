@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BillingEvent } from "@/lib/subscriptions/billing-client";
-import { ENV_ON, subscription } from "./helpers/fake-billing-client";
+import { ENV_ON, subscription, untaxed } from "./helpers/fake-billing-client";
 
 // Synthetic ids only. A buyer who pays but is put on hold (apply_hone_billing_invoice answers "held") has no studio until
 // an operator acts, within three days. The alert must be a stored ops_alerts row, once per purchase.
 
 const ATTEMPT = "22222222-2222-4222-8222-222222222222";
 const USER = "11111111-1111-4111-8111-111111111111";
+const STUDIO = "33333333-3333-4333-8333-333333333333";
 const EVENT = "paid_signup_held_for_operator";
 
 type Row = Record<string, unknown> & { id: string; event: string };
@@ -15,6 +16,7 @@ const S = vi.hoisted(() => ({
   appliedEvents: new Set<string>(),
   attempt: "held" as "held" | "paid" | "expired",
   rpcs: [] as string[],
+  held: { data: null, error: null } as { data: unknown; error: unknown },
   insertError: null as null | { code: string } | "throw",
   email: vi.fn(async () => undefined),
 }));
@@ -32,6 +34,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         S.appliedEvents.add(args.p_event);
         return { data: S.attempt === "paid" ? "already_provisioned" : "held", error: null };
       }
+      if (fn === "hone_held_purchase") return S.held;
       if (fn === "claim_hone_paid_signup_alert") return { data: null, error: null };
       if (fn === "record_hone_cancel_schedule") return { data: true, error: null };
       throw new Error(`unexpected rpc ${fn}`);
@@ -61,7 +64,7 @@ vi.mock("@/lib/subscriptions/billing-client", () => ({
     }),
     readInvoice: async () => ({
       id: "in_held", subscription: "sub_held", customer: "cus_held", reason: "subscription_create", status: "paid",
-      currency: "usd", total: 4900, amountPaid: 4900, collected: 4900, live: false, price: ENV_ON.HONE_STRIPE_PRICE_SOLO,
+      currency: "usd", ...untaxed(), live: false, price: ENV_ON.HONE_STRIPE_PRICE_SOLO,
     }),
     retrieveSubscription: async () => subscription({
       id: "sub_held", customer: "cus_held", metadata: { hone_attempt_id: ATTEMPT, hone_user_id: USER, hone_plan: "solo" },
@@ -84,6 +87,7 @@ beforeEach(() => {
   S.attempt = "held";
   S.rpcs.length = 0;
   S.insertError = null;
+  S.held = { data: { reason: "seat_limit", intent: "existing", studio: STUDIO }, error: null };
   S.email.mockClear();
   for (const [key, value] of Object.entries(ENV_ON)) vi.stubEnv(key, value);
   vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "whsec_fixture");
@@ -95,7 +99,7 @@ afterEach(() => {
 });
 
 describe("a paid purchase put on hold reaches an operator", () => {
-  it("stores one critical operator alert naming only the attempt, subscription and invoice", async () => {
+  it("stores one critical operator alert naming only the attempt, subscription, invoice, reason and studio", async () => {
     const response = await deliver("evt_held_1");
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("");
@@ -107,10 +111,19 @@ describe("a paid purchase put on hold reaches an operator", () => {
       client_id: null,
       stripe_event_id: "evt_held_1",
       route: "/api/billing/webhook",
-      safe_details: { attempt_id: ATTEMPT, subscription_id: "sub_held", invoice_id: "in_held" },
+      safe_details: { attempt_id: ATTEMPT, subscription_id: "sub_held", invoice_id: "in_held", reason: "seat_limit", studio_id: STUDIO },
     });
-    expect(Object.keys(S.rows[0].safe_details as object).sort()).toEqual(["attempt_id", "invoice_id", "subscription_id"]);
+    expect(S.rows[0].message).toContain("do not fit the plan that was paid");
+    expect(Object.keys(S.rows[0].safe_details as object).sort()).toEqual(["attempt_id", "invoice_id", "reason", "studio_id", "subscription_id"]);
     expect(JSON.stringify(S.rows[0])).not.toMatch(new RegExp(`@|cus_held|${USER}`));
+  });
+
+  it("a reason that cannot be read still stores the alert, and says that it is not known", async () => {
+    S.held = { data: null, error: { code: "57014" } };
+    expect((await deliver("evt_held_1")).status).toBe(200);
+    expect(S.rows).toHaveLength(1);
+    expect(S.rows[0]).toMatchObject({ safe_details: { reason: "not_read" } });
+    expect(S.rows[0].message).toContain("Hone could not read why");
   });
 
   it("a redelivery of the same event leaves one alert and one operator email", async () => {

@@ -73,10 +73,6 @@
   "app/(auth)/no-access/actions.ts": [
     "switchStudioAction { data: membership } from(\"practitioners\")"
   ],
-  "app/admin/studios/new/page.tsx": [
-    "loadCreated { data: invitation } from(\"pending_invitations\")",
-    "loadCreated { data: studio } from(\"studios\")"
-  ],
   "app/api/cron/appointment-reminders/route.ts": [
     "sendSmsReminderPass { data: freshSms } from(\"appointments\")"
   ],
@@ -117,9 +113,6 @@
     "resolveAppointmentIdFromToken { data } from(\"appointments\")",
     "resolveAppointmentIdFromToken { data: row } from(\"appointments\")"
   ],
-  "lib/billing/payment-partial-refund.ts": [
-    "refundCardPaymentPartial { data: attempt } from(\"payment_charge_attempts\")"
-  ],
   "lib/billing/payment-receipt.ts": [
     "sendPaymentChargeReceipt { data: attemptRow } from(\"payment_charge_attempts\")",
     "sendPaymentChargeReceipt { data: cardRow } from(\"client_payment_methods\")",
@@ -132,8 +125,7 @@
   "lib/billing/session-payment-charge.ts": [
     "loadCardAndVerifyLineage { data: cardRow } from(\"client_payment_methods\")",
     "loadCardAndVerifyLineage { data: customer } from(\"client_stripe_customers\")",
-    "loadCardAndVerifyLineage { data: settings } from(\"studio_payment_settings\")",
-    "runSessionPaymentCharge { data: attemptRow } from(\"payment_charge_attempts\")"
+    "loadCardAndVerifyLineage { data: settings } from(\"studio_payment_settings\")"
   ],
   "lib/clinical-notes/queries.ts": [
     "attachAuthors { data } from(\"practitioners\")",

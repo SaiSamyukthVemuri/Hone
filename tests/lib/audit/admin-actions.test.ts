@@ -68,7 +68,7 @@ describe("sanitizeAdminAuditMetadata — allowlist + redaction", () => {
   });
 });
 describe("logAdminAction — fail-soft (never throws)", () => {
-  it("resolves without throwing even when the admin client / insert is unavailable", async () => {
+  it("never throws when the admin client / insert is unavailable, and says that nothing was saved", async () => {
     await expect(
       logAdminAction({
         actorUserId: "u1",
@@ -78,23 +78,25 @@ describe("logAdminAction — fail-soft (never throws)", () => {
         outcome: "succeeded",
         metadata: { slug: "willow" },
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
   });
 });
 describe("admin actions are wired to the audit log (source pins)", () => {
   const STUDIO = read("app/admin/studios/new/actions.ts");
+  const COMMERCIAL = read("lib/commercial/server.ts");
+  const AGREEMENTS = read("supabase/migrations/0599_studio_agreements.sql");
   const OPS = read("app/admin/ops-alerts/actions.ts");
   const DEMO = read("app/admin/actions.ts");
   const HELPER = read("lib/audit/admin-actions.ts");
   const PAGE = read("app/admin/audit/page.tsx");
-  it("studio creation logs started + succeeded + failed + blocked", () => {
-    expect(STUDIO).toMatch(/action: "studio_created"[\s\S]{0,120}outcome: "started"/);
-    expect(STUDIO).toMatch(/outcome: "succeeded"/);
-    expect(STUDIO).toMatch(/outcome: "failed"/);
-    expect(STUDIO).toMatch(/outcome: "blocked"/);
-    expect(STUDIO).toMatch(/metadata: \{ slug: input\.slug \}/);
-    expect(STUDIO).not.toMatch(/metadata:[^}]*owner_?email/i);
-    expect(STUDIO).not.toMatch(/metadata:[^}]*ownerDisplayName/i);
+  it("studio creation: the app logs blocked and failed, the database command logs success with the studio in one transaction, and neither names the owner", () => {
+    expect(STUDIO).toMatch(/commercialOperator\("studio_created"/);
+    expect(STUDIO).toMatch(/runCommand\(operator, "create_studio_from_draft"[\s\S]*?action: "studio_created"/);
+    expect(COMMERCIAL).toMatch(/outcome: "blocked"/);
+    expect(COMMERCIAL).toMatch(/outcome: "failed", metadata: \{ reason: "command_failed" \}/);
+    const rows = [...AGREEMENTS.matchAll(/perform public\.hone_commercial_audit\([\s\S]*?\);/g)].map((m) => m[0]);
+    expect(rows.some((row) => row.includes("'studio_created'"))).toBe(true);
+    for (const row of rows) expect(row).not.toMatch(/owner_|email'|phone|notes/);
   });
   it("ops-alert resolve logs succeeded/failed/blocked but only a note BOOLEAN, not the text", () => {
     expect(OPS).toMatch(/action: "ops_alert_resolved"/);

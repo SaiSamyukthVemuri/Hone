@@ -5,6 +5,7 @@ import {
   createOrLoadConnectedAccountForStudio,
 } from "@/lib/stripe/account";
 import { getAppOrigin } from "@/lib/stripe/server";
+import { platformFeeHoldsStripeSetup } from "@/lib/billing/platform-fee-acceptance";
 import { thrownErrorClass, stripeErrorFields } from "@/lib/logging/error-class";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 
@@ -17,6 +18,8 @@ export default async function StripeOnboardingRefreshPage() {
       <OwnerOnlyNotice>Only the studio owner can manage payments.</OwnerOnlyNotice>
     );
   }
+
+  if (await platformFeeHoldsStripeSetup(studio.id)) redirect("/settings/payments/setup");
 
   try {
     const { stripeAccountId } = await createOrLoadConnectedAccountForStudio(

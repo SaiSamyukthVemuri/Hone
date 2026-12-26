@@ -528,6 +528,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     visibility: "owner",
     priority: 460,
   },
+  {
+    id: "settings-support-access",
+    title: "Support access",
+    category: "Settings",
+    href: "/settings/support-access",
+    description: "Allow, refuse or stop Hone support looking at your studio",
+    keywords: ["support access", "hone support", "help", "allow support", "stop support", "who looked"],
+    visibility: "owner",
+    priority: 465,
+  },
 
   {
     id: "settings-your-name",
@@ -992,6 +1002,14 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Platform audit surface: raw change payloads, cross-studio.",
   },
   {
+    route: "/admin/leads",
+    reason: "Platform list of demo requests and early-access signups, outside every studio.",
+  },
+  {
+    route: "/admin/onboarding",
+    reason: "Platform list of drafts, invitations and agreements, cross-studio.",
+  },
+  {
     route: "/admin/ops-alerts",
     reason: "Platform operations surface, cross-studio.",
   },
@@ -1000,12 +1018,36 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Platform payment review surface, cross-studio.",
   },
   {
+    route: "/admin/revenue",
+    reason: "Hone platform fee revenue, cross-studio.",
+  },
+  {
     route: "/admin/rollouts",
-    reason: "Retired rollout page redirects platform admins to the admin overview.",
+    reason: "Platform rollout control, cross-studio.",
+  },
+  {
+    route: "/admin/studios",
+    reason: "Platform directory of all studios, cross-studio.",
+  },
+  {
+    route: "/admin/subscriptions",
+    reason: "Platform list of Hone's own subscriptions, cross-studio.",
   },
   {
     route: "/admin/studios/new",
     reason: "Platform studio provisioning, cross-studio.",
+  },
+  {
+    route: "/admin/taxes",
+    reason: "Where Hone collects tax on its own subscriptions, cross-studio.",
+  },
+  {
+    route: "/admin/taxes/new",
+    reason: "Starts tax collection on Hone's own subscriptions, cross-studio.",
+  },
+  {
+    route: "/admin/terms-notice",
+    reason: "Hone's own email to studio owners about new Terms, cross-studio.",
   },
 ];
 

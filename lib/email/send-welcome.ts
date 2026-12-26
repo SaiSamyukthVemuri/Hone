@@ -125,20 +125,3 @@ export async function deliverOwnerWelcome(
   // Constraint: "none" also means that another try holds the row right now, and that one still sends it.
   return (await welcomeOnItsWay(admin, params.studioId, askedAt)) ?? deliverWelcomeEmail(admin, params);
 }
-
-export async function welcomeNewAdminStudio(
-  admin: ReturnType<typeof createAdminClient>,
-  params: OwnerWelcomeParams & { plan: PlanKey },
-): Promise<WelcomeEmailResult> {
-  let owed: { error: unknown } | null = null;
-  try {
-    owed = await admin.rpc("owe_studio_welcome_email", { p_studio: params.studioId, p_plan: params.plan });
-  } catch {
-    owed = null;
-  }
-  if (!owed || owed.error) {
-    markError("owe", "write_failed");
-    return "failed";
-  }
-  return welcomeResult(await deliverStudioWelcome(params.studioId, studioWelcomeDeps(admin, params.origin)));
-}

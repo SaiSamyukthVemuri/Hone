@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { FOOTER_GROUPS, FOOTER_LEGAL, POSITIONING } from "@/lib/marketing/content";
+import { CookiePreferencesButton } from "@/app/_components/PrivacyNotice";
 import { Container, Hairline } from "./primitives";
 import { MK_FONT_DISPLAY } from "./tokens";
 
@@ -63,6 +64,7 @@ export function SiteFooter() {
                   </Link>
                 </li>
               ))}
+              <li><CookiePreferencesButton className={LEGAL_LINK} /></li>
             </ul>
           </nav>
         </div>

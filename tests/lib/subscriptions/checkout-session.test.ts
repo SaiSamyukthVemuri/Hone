@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import Stripe from "stripe";
+import { describe, expect, it, vi } from "vitest";
 import {
   CHECKOUT_SESSION_TTL_SECONDS,
   createSubscriptionCheckout,
@@ -127,13 +128,32 @@ describe("createSubscriptionCheckout", () => {
     ["inactive price", { active: false }, "price_inactive"],
     ["one-time price", { type: "one_time", recurring: null }, "price_not_recurring"],
     ["live-mode price under a test key", { livemode: true }, "price_mode_mismatch"],
+    ["tax inside the price", { tax_behavior: "inclusive" }, "price_tax_behavior"],
+    ["tax behaviour never set, so the account default decides", { tax_behavior: "unspecified" }, "price_tax_behavior"],
+    ["a product without a tax code", { product_tax_code: null }, "product_tax_code"],
+    ["a product with another tax code", { product_tax_code: "txcd_10000000" }, "product_tax_code"],
     ["different price id returned", { id: "price_other" }, "price_mismatch"],
   ];
   it.each(bad)("refuses %s", async (_name, over, reason) => {
     const client = fakeBilling({ prices: { [SOLO_PRICE]: price(over) } });
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { result } = await run({}, client);
     expect(result).toEqual({ ok: false, reason });
     expect(client.calls.createCheckoutSession).toEqual([]);
+    expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ event: "billing_checkout_refused", reason });
+    log.mockRestore();
+  });
+
+  it("says in the log which Stripe code refused the page, and nothing else from the error", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const createError = new Stripe.errors.StripeInvalidRequestError({
+      type: "invalid_request_error", code: "stripe_tax_inactive", message: "Automatic tax needs a head office for " + USER.email,
+    });
+    const { result } = await run({}, fakeBilling({ prices: prices(), createError }));
+    expect(result).toEqual({ ok: false, reason: "checkout_unavailable" });
+    expect(Object.keys(JSON.parse(log.mock.calls[0][0])).sort()).toEqual(["event", "reason", "stripeCode", "stripeType", "timestamp"]);
+    expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ stripeType: "StripeInvalidRequestError", stripeCode: "stripe_tax_inactive" });
+    log.mockRestore();
   });
 
   it("refuses when Stripe cannot retrieve the price", async () => {

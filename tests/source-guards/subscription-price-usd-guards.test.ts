@@ -14,6 +14,9 @@ const FILES = [
   "lib/subscriptions/paid-studio-alert.ts",
   "lib/email/templates/studio-welcome.ts",
   "components/billing/studio-country-choice.tsx",
+  "components/billing/plan-choice.tsx",
+  "components/billing/charge-consent.tsx",
+  "lib/subscriptions/charge-consent.ts",
 ];
 const listed = execFileSync("git", ["ls-files", ...DIRS], { cwd: ROOT, encoding: "utf8" })
   .split("\n")
@@ -43,7 +46,8 @@ describe("owner-facing subscription prices say USD through one formatter", () =>
     const uses: Record<string, string> = {
       "app/signup/SignupForm.tsx": "planPriceLabel(",
       "app/signup/ExistingStudioChoice.tsx": "planPriceLabel(",
-      "app/(auth)/no-access/page.tsx": "planPriceLabel(",
+      "components/billing/plan-choice.tsx": "planPriceLabel(",
+      "lib/subscriptions/charge-consent.ts": "planAmountLabel(",
       "app/(app)/settings/subscription/page.tsx": "planPriceLabel(",
       "app/(app)/settings/subscription/subscription-controls.tsx": "planPriceLabel(",
       "app/(app)/settings/subscription/invoice-history.tsx": "subscriptionMoney(",

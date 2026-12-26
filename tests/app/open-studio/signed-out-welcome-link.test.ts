@@ -31,7 +31,7 @@ vi.mock("next/headers", () => ({
     set: () => undefined,
   }),
 }));
-vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: vi.fn(), captureServerEvent: vi.fn() }));
+vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: vi.fn() }));
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ scheduleOwnerSignupAlerts: vi.fn() }));
 vi.mock("@/lib/supabase/selected-studio", () => ({
   setSelectedStudioId: async (id: string) => {
@@ -145,7 +145,7 @@ describe("a signed-out owner of A and B, with A selected, follows B's welcome li
 
   it("the email code lands on B, and the remembered link is spent", async () => {
     await click(`/open-studio?studio=${B}`);
-    const done = await confirmOwnerCode("signin", "owner@example.test", "123456");
+    const done = await confirmOwnerCode("signin", "owner@example.test", "12345678");
     expect(done).toEqual({ ok: true, destination: `/open-studio?studio=${B}` });
     expect(S.jar.has("hone_return_to")).toBe(false);
     expect(await land(`/open-studio?studio=${B}`)).toBe("/dashboard");
@@ -247,7 +247,7 @@ describe("an owner of A and B, with A selected, follows B's cancellation email",
   it("signed out, the email code lands on B's subscription page", async () => {
     const url = new URL(billedB());
     await click(url.pathname + url.search);
-    const done = await confirmOwnerCode("signin", "owner@example.test", "123456");
+    const done = await confirmOwnerCode("signin", "owner@example.test", "12345678");
     expect(done).toEqual({ ok: true, destination: url.pathname + url.search });
     expect(await land(url.pathname + url.search)).toBe("/settings/subscription");
     expect(S.selected.at(-1)).toBe(B);
@@ -317,7 +317,7 @@ describe("the /login sign-in code (#1989), for both studio links", () => {
   ] as const;
   const viaCode = async () => {
     try {
-      return await verifyLoginCodeAction("owner@example.test", "123456");
+      return await verifyLoginCodeAction("owner@example.test", "12345678");
     } catch (e) {
       return (e as Error).message.replace(/^REDIRECT:/, "");
     }

@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { createRequire } from "node:module";
 import { renderToReadableStream } from "react-dom/server";
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
+import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
 // SEC-002 request level: a document request and an RSC request for every
 // /admin page that reads through the service-role client, for an ordinary
@@ -17,13 +19,17 @@ import type { ReactElement } from "react";
 // RSC request for a soft navigation reuses the already-rendered layout, so only
 // the page runs and its own gate is the only one. lib/admin.ts isAdmin runs
 // with a synthetic ADMIN_EMAILS under NODE_ENV=production, and
-// lib/supabase/server.ts and next/navigation are real.
+// lib/supabase/server.ts and the redirect and notFound of next/navigation are real.
 //
 // Stubbed: the external boundaries (@supabase/ssr, next/headers) and the
 // service-role constructor, which counts every construction and serves only
 // rows carrying PRIVILEGED. A refusal must leave that count at 0, and the
 // response it produces must not contain the marker. The admin control proves
 // the counter and the marker are live (both observed on the same harness).
+
+// Next's own require hook, loaded by the middleware helper, answers this path with the context that useRouter reads.
+const { AppRouterContext } = createRequire(import.meta.url)("next/dist/shared/lib/app-router-context.shared-runtime") as
+  typeof import("next/dist/shared/lib/app-router-context.shared-runtime");
 
 const PRIVILEGED = "PRIVILEGED-SENTINEL-7f3a";
 
@@ -38,6 +44,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@supabase/ssr", () => ({ createServerClient: h.createServerClient }));
 vi.mock("next/headers", () => ({ cookies: h.cookies }));
+// Only the client router is stubbed (buttons on the pages ask for it); redirect and notFound, the refusals under test, stay real.
+vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({}) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     h.adminConstructions += 1;
@@ -45,13 +53,36 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   },
 }));
 
+// The Taxes pages read Stripe with Hone's own key: that client counts as privileged too, and what it serves carries the marker.
+vi.mock("@/lib/subscriptions/billing-client", async (original) => ({
+  ...(await original<typeof import("@/lib/subscriptions/billing-client")>()),
+  createBillingStripeClient: () => {
+    h.adminConstructions += 1;
+    const read = <T,>(what: string, value: T) => async () => (h.tables.push("stripe:" + what), value);
+    return {
+      taxSettings: read("settings", { ready: true, missing: [], office: { country: "US", state: "CO" }, code: PRIVILEGED, behavior: "exclusive" }),
+      taxRegistrations: read("registrations", [{ id: "taxreg_sec002", place: taxPlace("US-TX"), label: PRIVILEGED, kind: null, state: "active", from: 1, until: null }]),
+      subscribers: read("subscribers", { list: [], more: false }),
+    };
+  },
+}));
+
+import { taxPlace } from "@/lib/subscriptions/tax-places";
 import { config as middlewareConfig, middleware } from "@/middleware";
 import AdminLayout from "@/app/admin/layout";
+
+// An offer the pages can read, so the Onboarding page and the offer page render for the operator.
+const OPEN_OFFER = {
+  studio_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", version: 1, state: "sent", plan: "studio", practitioner_limit: 3, receptionist_limit: 1,
+  arrangement: "complimentary", grace_days: 7, statement: { headline: "Free", rows: [], sentences: [] }, studios: { name: PRIVILEGED, owner_email: "owner@studio.test" },
+};
 
 // Every row the service-role client serves carries the marker in its text
 // fields, so any privileged read that reached a response body would show it.
 function privilegedRow(table: string): Record<string, unknown> {
   const now = new Date("2026-10-24T00:00:00Z").toISOString();
+  const own: Record<string, unknown> = table === "hone_studio_agreements" ? OPEN_OFFER : table === "hone_studio_messages" ? { state: "sent", recipient: "owner@studio.test" }
+    : table === "hone_access_endings" ? { last_day: "2027-04-30", ends_at: "2027-05-01T07:00:00Z", hone_studio_messages: { state: "sent", recipient: "owner@studio.test" } } : {};
   return {
     id: `${PRIVILEGED}-${table}`,
     created_at: now,
@@ -69,9 +100,15 @@ function privilegedRow(table: string): Record<string, unknown> {
     source: PRIVILEGED,
     route: PRIVILEGED,
     studio_id: null,
+    currency: "cad",
+    platform_fee_cents: 50,
+    payment_country: "CA",
     safe_details: {},
     metadata: {},
     resolved_at: null,
+    sms_display_name: PRIVILEGED,
+    sms_help_contact: PRIVILEGED,
+    ...own,
   };
 }
 
@@ -96,7 +133,10 @@ function privilegedClient() {
     );
     return query;
   };
-  return { from, rpc: () => Promise.resolve({ data: null, error: null }) };
+  const studios = [{ id: STUDIO_B, name: PRIVILEGED, arrangement: null, invited: false, people: [] }];
+  const schedule = { status: "open", ends_at: "2099-01-01T00:00:00Z", timezone: "UTC", data: { rows: [{ starts_at: "2026-10-24T00:00:00Z", ends_at: "2026-10-24T01:00:00Z", status: "confirmed", practitioner: PRIVILEGED, service: PRIVILEGED }] } };
+  const answers: Record<string, unknown> = { hone_support_history: [], open_support_part: schedule, terms_notice_studios: studios };
+  return { from, rpc: (fn: string) => (h.tables.push("rpc:" + fn), Promise.resolve({ data: answers[fn] ?? null, error: null })) };
 }
 
 // The RLS-scoped client the middleware and lib/supabase/server.ts build. The
@@ -131,7 +171,8 @@ type Identity = {
 };
 
 const STUDIO_A = "synthetic-studio-a";
-const STUDIO_B = "synthetic-studio-b";
+// A real id shape: the offer page and the draft link refuse anything else before they read.
+const STUDIO_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 const ORDINARY_A: Identity = {
   label: "ordinary member of studio A",
@@ -184,6 +225,24 @@ const PAGES: PageCase[] = [
     refusal: "not-found",
   },
   {
+    path: "/admin/leads",
+    load: () => import("@/app/admin/leads/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/studios",
+    load: () => import("@/app/admin/studios/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/subscriptions",
+    load: () => import("@/app/admin/subscriptions/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
     path: "/admin/audit",
     load: () => import("@/app/admin/audit/page") as never,
     props: () => ({}),
@@ -196,8 +255,20 @@ const PAGES: PageCase[] = [
     refusal: "not-found",
   },
   {
+    path: "/admin/revenue",
+    load: () => import("@/app/admin/revenue/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
     path: "/admin/rollouts",
     load: () => import("@/app/admin/rollouts/page") as never,
+    props: () => ({ searchParams: Promise.resolve({}) }),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/terms-notice",
+    load: () => import("@/app/admin/terms-notice/page") as never,
     props: () => ({}),
     refusal: "not-found",
   },
@@ -208,15 +279,63 @@ const PAGES: PageCase[] = [
     refusal: "not-found",
   },
   {
-    path: `/admin/studios/new?created=${STUDIO_B}`,
+    path: `/admin/studios/new?draft=${STUDIO_B}`,
     load: () => import("@/app/admin/studios/new/page") as never,
-    props: () => ({ searchParams: Promise.resolve({ created: STUDIO_B }) }),
+    props: () => ({ searchParams: Promise.resolve({ draft: STUDIO_B }) }),
+    refusal: "not-found",
+  },
+  {
+    path: `/admin/studios/${STUDIO_B}/offer`,
+    load: () => import("@/app/admin/studios/[id]/offer/page") as never,
+    props: () => ({ params: Promise.resolve({ id: STUDIO_B }) }),
+    refusal: "not-found",
+  },
+  {
+    path: `/admin/studios/${STUDIO_B}/end-access`,
+    load: () => import("@/app/admin/studios/[id]/end-access/page") as never,
+    props: () => ({ params: Promise.resolve({ id: STUDIO_B }) }),
+    refusal: "not-found",
+  },
+  {
+    path: `/admin/studios/${STUDIO_B}/support`,
+    load: () => import("@/app/admin/studios/[id]/support/page") as never,
+    props: () => ({ params: Promise.resolve({ id: STUDIO_B }), searchParams: Promise.resolve({}) }),
+    refusal: "not-found",
+  },
+  {
+    path: `/admin/studios/${STUDIO_B}/support/${STUDIO_B}/schedule`,
+    load: () => import("@/app/admin/studios/[id]/support/[session]/[part]/page") as never,
+    props: () => ({ params: Promise.resolve({ id: STUDIO_B, session: STUDIO_B, part: "schedule" }) }),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/onboarding",
+    load: () => import("@/app/admin/onboarding/page") as never,
+    props: () => ({}),
     refusal: "not-found",
   },
   {
     path: "/admin/payments/manual-review",
     load: () => import("@/app/admin/payments/manual-review/page") as never,
     props: () => ({}),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/taxes",
+    load: () => import("@/app/admin/taxes/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/taxes/new",
+    load: () => import("@/app/admin/taxes/new/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/taxes/taxreg_sec002",
+    load: () => import("@/app/admin/taxes/[registration]/page") as never,
+    props: () => ({ params: Promise.resolve({ registration: "taxreg_sec002" }) }),
     refusal: "not-found",
   },
 ];
@@ -313,7 +432,9 @@ async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
     status: 200,
     location: null,
     // Include streamed sections and finish this request before simulating revocation.
-    body: await new Response(await renderToReadableStream(pageResult.value)).text(),
+    body: await new Response(await renderToReadableStream(
+      createElement(AppRouterContext.Provider, { value: {} as AppRouterInstance }, pageResult.value),
+    )).text(),
   };
 }
 
@@ -350,7 +471,10 @@ beforeEach(() => {
   vi.stubEnv("NODE_ENV", "production");
   vi.stubEnv("ADMIN_EMAILS", `${OPERATOR},second-operator@platform.test`);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://supabase.invalid");
+  vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", ORIGIN);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key-not-used");
+  vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_not_used");
+  vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -439,14 +563,6 @@ describe("SEC-002 request level: studio members pass the middleware and are refu
 
 function expectAdminResponse(page: PageCase, out: Outcome) {
   expect(out.stage).toBe("render");
-  if (page.path === "/admin/rollouts") {
-    expect(out.status).toBe(307);
-    expect(out.location).toBe("/admin");
-    expect(out.body).not.toContain(PRIVILEGED);
-    expect(h.adminConstructions).toBe(0);
-    expect(h.tables).toEqual([]);
-    return;
-  }
   expect(out.status).toBe(200);
   expect(h.adminConstructions).toBeGreaterThan(0);
   expect(h.tables.length).toBeGreaterThan(0);
@@ -463,7 +579,7 @@ describe("SEC-002 request level: the current platform admin (positive control)",
     }
   }
 
-  it.each(["/admin/ops-alerts", "/admin/audit", `/admin/studios/${STUDIO_B}`])(
+  it.each(["/admin/ops-alerts", "/admin/audit", "/admin/onboarding", `/admin/studios/${STUDIO_B}`, `/admin/studios/${STUDIO_B}/support`, `/admin/studios/${STUDIO_B}/support/${STUDIO_B}/schedule`, "/admin/taxes"])(
     "the privileged marker reaches the %s body for the admin, so the absence checks are not vacuous",
     async (path) => {
       signIn(ADMIN);
@@ -557,7 +673,7 @@ describe("SEC-002 request level: a session minted while operator is refused afte
     };
     walk(root);
     const covered = PAGES.map((p) => {
-      const route = p.path.split("?")[0].replace(`/${STUDIO_B}`, "/[id]").replace(/^\/admin\/?/, "");
+      const route = p.path.split("?")[0].replace(`/${STUDIO_B}/schedule`, "/[session]/[part]").replace(`/${STUDIO_B}`, "/[id]").replace("/taxreg_sec002", "/[registration]").replace(/^\/admin\/?/, "");
       return route === "" ? "." : route;
     });
     expect([...new Set(covered)].sort()).toEqual(onDisk.sort());

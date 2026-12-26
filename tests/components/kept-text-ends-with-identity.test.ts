@@ -42,7 +42,7 @@ describe("text kept in the tab ends with the person and the studio", () => {
   it("every form that signs out removes it, and both signed-in layouts name the person and studio", () => {
     const files = globSync("app/**/*.tsx").filter((f) => /action=\{signOut/.test(readFileSync(f, "utf8")));
     expect(files.sort((a, b) => a.localeCompare(b, "en"))).toEqual([
-      "app/(app)/AccountMenu.tsx", "app/(app)/MobileMenu.tsx", "app/(auth)/no-access/page.tsx",
+      "app/(app)/AccountMenu.tsx", "app/(app)/MobileMenu.tsx", "app/(auth)/accept-invitation/page.tsx", "app/(auth)/no-access/page.tsx",
       "app/(auth)/subscription-paused/page.tsx", "app/(desk)/layout.tsx", "app/admin/layout.tsx",
     ]);
     // Reception keeps no chart text, and its layout removes any that is there when it opens.

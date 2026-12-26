@@ -238,6 +238,10 @@ beforeAll(async () => {
     await q("insert into public.practice_budgets(studio_id,category_key,monthly_cents) values ($1,'rent',100)", [A.studioId]);
     await q("insert into public.practice_finance_settings(studio_id,budget_currency) values ($1,'CAD')", [A.studioId]);
   });
+  await adminQuery(
+    `insert into public.practice_stripe_records(studio_id,stripe_account_id,id,livemode,type,stripe_created_at,currency,amount_cents,fee_cents,net_cents,stripe_fee_cents,fee_tax_cents,application_fee_cents,other_fee_cents)
+     values ($1,$2,$3,true,'charge',now(),'cad',100,33,67,33,0,0,0)`, [A.studioId, `acct_${A.studioId.replace(/-/g, "")}`, `txn_${A.studioId.replace(/-/g, "")}`]);
+  await adminQuery("insert into public.practice_stripe_reads(studio_id,stripe_account_id,livemode,checked_at) values ($1,$2,true,now())", [A.studioId, `acct_${A.studioId.replace(/-/g, "")}`]);
   // Use the owner's normal save path so table probes have a private draft and the publish probe has a valid revision.
   await asUser(A.userId, (q) => q(
     "select public.edit_studio_portal_presentation($1, 0, 'save', $2::jsonb)",
@@ -305,7 +309,7 @@ beforeAll(async () => {
   await adminQuery(
     `insert into public.studio_intake_questions (studio_id, questions) values ($1,'[]'::jsonb)`, [A.studioId],
   );
-  // The Hone subscription record (0387-0389) for studio A, so the owner-only commands have a real paid row to reach and the four tables below hold a row.
+  // The Hone subscription record (0387-0389, 0602) for studio A, so the owner-only commands have a real paid row to reach and the five tables below hold a row.
   const attemptId = randomUUID();
   await adminQuery(
     `insert into public.hone_signup_attempts (id, user_id, plan, studio_name, owner_name, owner_email, state, customer_id, subscription_id, studio_id, payment_country)
@@ -315,6 +319,7 @@ beforeAll(async () => {
   await adminQuery(`insert into public.hone_billing_events (id) values ($1)`, [`evt_surf_${attemptId.slice(0, 8)}`]);
   await adminQuery(`insert into public.hone_renewal_invoices (invoice_id, attempt_id) values ($1,$2)`, [`in_surf_${attemptId.slice(0, 8)}`, attemptId]);
   await adminQuery(`insert into public.hone_subscription_notices (attempt_id, invoice_id, kind) values ($1,$2,'receipt')`, [attemptId, `in_surf_${attemptId.slice(0, 8)}`]);
+  await adminQuery(`insert into public.hone_checkout_consents (attempt_id, user_id, kind, text_version) values ($1,$2,'terms','surface')`, [attemptId, A.userId]);
   // 0430: studio A's owed Welcome to Hone email, so a receptionist's read, update and delete refusal is SHOWN on a real row.
   await adminQuery(`insert into public.studio_welcome_emails (studio_id, plan, source) values ($1,'studio','paid') on conflict (studio_id) do nothing`, [A.studioId]);
   ids.recA = await authUser("surf-rec-a");

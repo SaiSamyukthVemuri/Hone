@@ -1,4 +1,5 @@
 import { CANONICAL_HOST } from "@/lib/marketing/content";
+import { botCheckProtects } from "@/lib/auth/bot-check";
 import { billingMode } from "./billing-mode";
 
 export type PlanKey = "solo" | "studio";
@@ -49,11 +50,15 @@ export function teamAllowance(plan: PlanKey): string {
     receptionistLimit === 0
       ? "no receptionist"
       : `${receptionistLimit} receptionist`;
-  return `${practitioners} · ${reception}`;
+  return `${practitioners}, ${reception}`;
 }
 
-export function planPriceLabel(plan: PlanKey): string {
-  return `$${PLANS[plan].unitAmount / 100} USD/month`;
+export function planAmountLabel(plan: PlanKey, cents: number = PLANS[plan].unitAmount): string {
+  return `$${cents % 100 ? (cents / 100).toFixed(2) : cents / 100} USD`;
+}
+
+export function planPriceLabel(plan: PlanKey, cents?: number): string {
+  return planAmountLabel(plan, cents) + "/month";
 }
 
 export function subscriptionMoney(cents: number, currency = "usd"): string {
@@ -86,7 +91,7 @@ function servesCanonicalProductionHost(env: SubscriptionEnv): boolean {
   return Boolean(env.VERCEL) && appHost === null && projectHost === null;
 }
 
-function keyIsLive(env: SubscriptionEnv): boolean {
+export function keyIsLive(env: SubscriptionEnv): boolean {
   try {
     return billingMode(env) === "live";
   } catch {
@@ -114,10 +119,25 @@ export function subscriptionTestInboxAllowed(env: SubscriptionEnv, address: stri
   return (env.HONE_BILLING_TEST_RECIPIENT_ALLOWLIST ?? "").split(",").some((x) => x.trim().toLowerCase() === a);
 }
 
-// Constraint: public pages read only this flag, never the acceptance list.
-export function isSelfServeCheckoutEnabled(env: SubscriptionEnv): boolean {
-  if (env.HONE_SELF_SERVE_CHECKOUT_ENABLED !== "true") return false;
+// Security: only this buyer's test purchase gets a Stripe test clock; a live key never does.
+export function isSubscriptionTestBuyer(env: SubscriptionEnv, email: string | null | undefined): boolean {
+  const inbox = (env.HONE_BILLING_TEST_RECIPIENT ?? "").trim().toLowerCase();
+  return !keyIsLive(env) && inbox !== "" && inbox === (email ?? "").trim().toLowerCase() && subscriptionTestInboxAllowed(env, inbox);
+}
+
+// Security: Vercel previews use the production database, so none of them ever sells.
+function vercelPreview(env: SubscriptionEnv): boolean {
+  return env.VERCEL_ENV !== undefined && env.VERCEL_ENV !== "production";
+}
+
+function publicSalesSwitchOn(env: SubscriptionEnv): boolean {
+  if (env.HONE_SELF_SERVE_CHECKOUT_ENABLED !== "true" || vercelPreview(env)) return false;
   return !testBillingAtProductionAddress(env);
+}
+
+// Security: real public sales need the bot check; an invited buyer on the acceptance list does not.
+export function isSelfServeCheckoutEnabled(env: SubscriptionEnv): boolean {
+  return publicSalesSwitchOn(env) && (!keyIsLive(env) || botCheckProtects(env));
 }
 
 const ACCEPTANCE_EMAIL =
@@ -136,8 +156,7 @@ export function parseBillingAcceptanceEmails(raw: string | undefined): ReadonlyS
 }
 
 function acceptanceEmails(env: SubscriptionEnv): ReadonlySet<string> {
-  // Security: a Vercel deployment other than Production never honours the acceptance list.
-  if (env.VERCEL_ENV !== undefined && env.VERCEL_ENV !== "production") return new Set();
+  if (vercelPreview(env)) return new Set();
   if (testBillingAtProductionAddress(env)) return new Set();
   return parseBillingAcceptanceEmails(env.HONE_BILLING_ACCEPTANCE_EMAILS);
 }
@@ -150,8 +169,9 @@ export function signupPageOpen(env: SubscriptionEnv): boolean {
   return isSelfServeCheckoutEnabled(env) || acceptanceListActive(env);
 }
 
+// Constraint: a missing bot check closes sales, never the webhook and jobs of studios that already paid.
 export function billingRuntimeEnabled(env: SubscriptionEnv): boolean {
-  return signupPageOpen(env) || env.HONE_BILLING_RUNTIME_ENABLED === "true";
+  return publicSalesSwitchOn(env) || acceptanceListActive(env) || env.HONE_BILLING_RUNTIME_ENABLED === "true";
 }
 
 // Constraint: without the signing secret every payment event is refused, so a buyer would pay and get no studio.
@@ -160,7 +180,7 @@ function canReceivePaymentEvents(env: SubscriptionEnv): boolean {
 }
 
 export function restartCheckoutAllowed(env: SubscriptionEnv): boolean {
-  return canReceivePaymentEvents(env) && billingRuntimeEnabled(env) && !testBillingAtProductionAddress(env);
+  return canReceivePaymentEvents(env) && billingRuntimeEnabled(env) && !vercelPreview(env) && !testBillingAtProductionAddress(env);
 }
 
 export function checkoutAllowedFor(env: SubscriptionEnv, email: string | null | undefined): boolean {
@@ -182,12 +202,30 @@ export function resolvePlanPriceId(
   return raw !== undefined && PRICE_ID_SHAPE.test(raw) ? raw : null;
 }
 
+export type PlanPrice = { readonly plan: PlanKey; readonly amount: number };
+
+const EARLIER_PRICE = /^(price_[A-Za-z0-9]+):(solo|studio):([1-9]\d{2,6})$/;
+
+// Constraint: a studio keeps its price until Hone moves it, so a price that is no longer sold still renews.
+function earlierPrices(env: SubscriptionEnv): ReadonlyMap<string, PlanPrice> {
+  const prices = new Map<string, PlanPrice>();
+  for (const entry of (env.HONE_STRIPE_EARLIER_PRICES ?? "").split(",")) {
+    const [, id, plan, amount] = EARLIER_PRICE.exec(entry.trim()) ?? [];
+    if (id) prices.set(id, { plan: plan as PlanKey, amount: Number(amount) });
+  }
+  return prices;
+}
+
+export function planPriceOf(priceId: string, env: SubscriptionEnv): PlanPrice | null {
+  for (const plan of PLAN_KEYS) {
+    if (resolvePlanPriceId(plan, env) === priceId) return { plan, amount: PLANS[plan].unitAmount };
+  }
+  return earlierPrices(env).get(priceId) ?? null;
+}
+
 export function planForPriceId(
   priceId: string,
   env: SubscriptionEnv,
 ): PlanKey | null {
-  for (const key of PLAN_KEYS) {
-    if (resolvePlanPriceId(key, env) === priceId) return key;
-  }
-  return null;
+  return planPriceOf(priceId, env)?.plan ?? null;
 }

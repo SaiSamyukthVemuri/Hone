@@ -5,11 +5,14 @@ export type InvoiceRow = {
   id: string;
   date: number;
   total: number;
+  tax: number;
+  credited: number;
   currency: string;
   status: "paid" | "open" | "uncollectible" | "void";
   pdf: string | null;
   hosted: string | null;
   payable: boolean;
+  former: boolean;
 };
 
 export type InvoicePage = { rows: InvoiceRow[]; next: string | null };
@@ -25,9 +28,9 @@ function ref(value: string | { id: string } | null | undefined) {
   return typeof value === "string" ? value : value?.id;
 }
 
-function requireOwnInvoice(invoice: Stripe.Invoice, customer: string, subscription: string, live: boolean) {
+function requireOwnInvoice(invoice: Stripe.Invoice, customer: string, subscription: string | null, live: boolean) {
   if (invoice.livemode !== live || ref(invoice.customer) !== customer ||
-      ref(invoice.parent?.subscription_details?.subscription) !== subscription) {
+      (subscription !== null && ref(invoice.parent?.subscription_details?.subscription) !== subscription)) {
     throw new Error("Unexpected billing invoice");
   }
 }
@@ -68,20 +71,25 @@ export async function readBillingProfile(stripe: Stripe, customerId: string, sub
     if (ref(tax.customer) !== customerId || tax.livemode !== live) throw new Error("Unexpected tax ID");
     return { type: tax.type.toUpperCase().replaceAll("_", " "), last4: tax.value.slice(-4) };
   });
-  return { card, hasMethod, ends: end ?? null, renews: renews ?? null, taxIds: taxIds ?? null };
+  return { card, hasMethod, ends: end ?? null, renews: renews ?? null, taxIds: taxIds ?? null, monthly: sub.items.data.length === 1 ? item?.price?.unit_amount ?? null : null };
 }
 
+// Constraint: a Stripe customer belongs to one studio, also after a restart (0387).
 export async function readBillingInvoices(stripe: Stripe, customer: string, subscription: string, live: boolean, after?: string): Promise<InvoicePage> {
-  const list = await stripe.invoices.list({ customer, subscription, limit: 6, ...(after && { starting_after: after }) });
+  const list = await stripe.invoices.list({ customer, limit: 6, ...(after && { starting_after: after }) });
   const rows: InvoiceRow[] = [];
   for (const invoice of list.data) {
-    requireOwnInvoice(invoice, customer, subscription, live);
-    if (!invoice.status || invoice.status === "draft") continue;
+    const of = ref(invoice.parent?.subscription_details?.subscription);
+    requireOwnInvoice(invoice, customer, null, live);
+    if (!of || !invoice.status || invoice.status === "draft") continue;
     rows.push({
       id: invoice.id, date: invoice.effective_at ?? invoice.created, total: invoice.total,
+      tax: (invoice.total_taxes ?? []).reduce((sum, line) => sum + line.amount, 0),
+      credited: invoice.pre_payment_credit_notes_amount + invoice.post_payment_credit_notes_amount,
       currency: invoice.currency, status: invoice.status, pdf: invoicePdfUrl(invoice.invoice_pdf ?? null),
       hosted: hostedInvoiceUrl(invoice.hosted_invoice_url ?? null),
       payable: isPayable(invoice),
+      former: of !== subscription,
     });
   }
   return { rows, next: list.has_more ? list.data.at(-1)?.id ?? null : null };

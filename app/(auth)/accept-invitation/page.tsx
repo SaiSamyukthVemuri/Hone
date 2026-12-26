@@ -1,10 +1,17 @@
+import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
+import { isActiveStudioOwner, STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import { loadInvitationChoices, type InvitationChoices } from "@/lib/auth/invitation-choices";
+import { readOwnerOffers } from "@/lib/commercial/owner-offers";
+import { HONE_CONTACT } from "@/lib/commercial/statement";
+import { buttonClasses } from "@/components/ui/button";
+import { signOut } from "@/app/(app)/dashboard/actions";
+import { EndIdentityForm } from "@/components/end-identity-form";
 import { AcceptForm } from "./AcceptForm";
 import { ChooseInvitationForm } from "./ChooseInvitationForm";
+import { OfferPanel } from "./OfferPanel";
 
 export const metadata: Metadata = {
   title: "Accept invitation: Hone",
@@ -24,6 +31,11 @@ export default async function AcceptInvitationPage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  const offers = await readOwnerOffers(supabase);
+  const asked = studio ? offers?.find((offer) => offer.studioId === studio.toLowerCase()) : undefined;
+  // Constraint: /open-studio sends anybody else back here, so only the studio's active owner goes there.
+  if (asked?.status === "accepted" && await isActiveStudioOwner(supabase, user.id, asked.studioId)) redirect("/open-studio?studio=" + asked.studioId);
+
   const { data: rec } = await supabase.rpc("my_pending_invitation");
   const info = (rec && typeof rec === "object" ? rec : {}) as {
     status?: string;
@@ -37,14 +49,53 @@ export default async function AcceptInvitationPage({
     single !== null && choices?.status === "ok" && choices.choices.length === 1 ? choices.choices[0] : null;
   const legacySingle = single !== null && choices?.status === "unavailable" && choices.missing;
   const chooser = single === null ? choices : null;
+  // Constraint: an owner invitation with an agreement is accepted only on the agreement itself.
+  const openOffers = (offers ?? []).filter((offer) => offer.status === "open");
+  const offerOf = (invitationId: string) => openOffers.find((offer) => offer.invitationId === invitationId);
+  const shown = asked ?? (singleChoice ? offerOf(singleChoice.id) : undefined);
+  const plainChoices = chooser?.status === "ok" ? chooser.choices.filter((choice) => !offerOf(choice.id)) : [];
+
+  if (shown?.status === "open") {
+    return (
+      <Shell wide title={`Activate ${shown.studioName}`}>
+        <OfferPanel offer={shown} email={user.email ?? ""} />
+      </Shell>
+    );
+  }
+  if (shown?.status === "accepted") {
+    return (
+      <Shell title="This invitation was already used">
+        <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+          Hone cannot open {shown.studioName} as its owner with {user.email ?? "this account"}. If you expected that, write to{" "}
+          <a href={"mailto:" + HONE_CONTACT} className="underline">{HONE_CONTACT}</a>.
+        </p>
+        <p className="mt-4 flex flex-wrap gap-x-4 text-sm">
+          {info.status === "ok" || info.status === "ambiguous" ? <a href="/accept-invitation" className="inline-flex min-h-11 items-center underline underline-offset-2">See your open invitations</a> : null}
+          <a href="/dashboard" className="inline-flex min-h-11 items-center underline underline-offset-2">Go to your dashboard</a>
+        </p>
+      </Shell>
+    );
+  }
+  if (shown) {
+    return (
+      <Shell title={shown.status === "expired" ? "This invitation has expired" : "This invitation was withdrawn"}>
+        <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+          Nothing was charged and no studio was opened. Write to{" "}
+          <a href={"mailto:" + HONE_CONTACT} className="underline">{HONE_CONTACT}</a> and we will send you a new one.
+        </p>
+      </Shell>
+    );
+  }
+  if (offers === null && studio) {
+    return (
+      <Shell title="We couldn't load your invitation">
+        <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">Nothing has changed. Refresh this page to try again.</p>
+      </Shell>
+    );
+  }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-16">
-      <div className="rounded-lg border border-neutral-200 p-6 dark:border-neutral-800">
-        <h1 className="font-[var(--font-fraunces)] text-2xl font-bold tracking-tight text-neutral-900 dark:text-neutral-50">
-          Join your studio
-        </h1>
-
+    <Shell title="Join your studio">
         {singleChoice || legacySingle ? (
           <>
             <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
@@ -70,7 +121,16 @@ export default async function AcceptInvitationPage({
               never join a studio without confirming it here. Review the current
               Terms and Privacy Policy, then confirm to join.
             </p>
-            <ChooseInvitationForm choices={chooser.choices} />
+            {openOffers.length > 0 ? (
+              <ul className="mt-6 flex flex-col gap-2">
+                {openOffers.map((offer) => (
+                  <li key={offer.studioId}>
+                    <a href={"/accept-invitation?studio=" + offer.studioId} className={buttonClasses({ fullWidth: true, className: "inline-flex items-center justify-center" })}>Read the agreement for {offer.studioName}</a>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {plainChoices.length > 0 ? <ChooseInvitationForm choices={plainChoices} /> : null}
           </>
         ) : choices?.status === "unavailable" ? (
           <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
@@ -85,8 +145,16 @@ export default async function AcceptInvitationPage({
         ) : (
           <>
             <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
-              There is no pending invitation for your account right now.
+              There is no pending invitation for {user.email ?? "your account"} right now.
+              {studio ? " If your email went to another address, sign out and sign in with that address." : ""}
             </p>
+            {studio ? (
+              <div className="mt-4">
+                <EndIdentityForm action={signOut}>
+                  <button type="submit" className={buttonClasses()}>Sign out</button>
+                </EndIdentityForm>
+              </div>
+            ) : null}
             <a
               href="/dashboard"
               className="mt-4 inline-block text-sm underline decoration-neutral-300 underline-offset-2 hover:text-neutral-900 dark:hover:text-neutral-100"
@@ -95,6 +163,16 @@ export default async function AcceptInvitationPage({
             </a>
           </>
         )}
+    </Shell>
+  );
+}
+
+function Shell({ title, wide = false, children }: { title: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <main className={`mx-auto flex min-h-screen flex-col justify-center px-4 py-10 sm:px-6 sm:py-16 ${wide ? "max-w-2xl" : "max-w-md"}`}>
+      <div className={`rounded-lg border border-line bg-surface p-5 text-fg ${wide ? "sm:p-8" : "sm:p-6"}`}>
+        <h1 className="font-[var(--font-fraunces)] text-2xl font-bold tracking-tight">{title}</h1>
+        {children}
       </div>
     </main>
   );

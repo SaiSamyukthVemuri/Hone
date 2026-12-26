@@ -12,14 +12,6 @@ export function normalizeEmailForMeta(
   return e.length > 2 && e.includes("@") ? e : null;
 }
 
-const SAFE_MODALITIES = ["electrolysis", "laser", "consultation"] as const;
-export function safeServiceCategory(
-  modality: string | null | undefined,
-): string {
-  const m = (modality ?? "").trim().toLowerCase();
-  return (SAFE_MODALITIES as readonly string[]).includes(m) ? m : "other";
-}
-
 export type MetaTrackingConfig = {
   pixelId: string | null;
   enabled: boolean;
@@ -32,7 +24,6 @@ export type BookingConversionInput = {
   email?: string | null;
   clientIp?: string | null;
   userAgent?: string | null;
-  serviceModality?: string | null;
   eventSourceUrl?: string | null;
 };
 
@@ -49,7 +40,6 @@ export type MetaScheduleEvent = {
   action_source: "website";
   event_source_url?: string;
   user_data: MetaUserData;
-  custom_data?: { service_category: string };
 };
 
 export type BuildResult =
@@ -86,11 +76,6 @@ export function buildScheduleEvent(
     user_data,
   };
   if (booking.eventSourceUrl) event.event_source_url = booking.eventSourceUrl;
-  if (booking.serviceModality != null) {
-    event.custom_data = {
-      service_category: safeServiceCategory(booking.serviceModality),
-    };
-  }
   return { ok: true, eventId, event };
 }
 

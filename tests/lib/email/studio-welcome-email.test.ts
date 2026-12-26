@@ -38,7 +38,7 @@ describe("Welcome to Hone email", () => {
     // opens whichever studio the owner's browser has selected.
     expect(mail.link).toBe(origin + "/open-studio?studio=" + STUDIO);
     for (const part of [mail.text, mail.html]) {
-      expect(part).toContain("Plan: Studio, $99 USD/month (Up to 3 practitioners · 1 receptionist).");
+      expect(part).toContain("Plan: Studio, $99 USD/month (Up to 3 practitioners, 1 receptionist).");
       expect(part).toContain(origin + "/open-studio?studio=" + STUDIO);
       expect(part).toContain("hello@hone.care");
       expect(part).toContain("Finish setting up");
@@ -53,7 +53,7 @@ describe("Welcome to Hone email", () => {
     // Still the acceptance page; it carries the studio so the owner lands on it once they have accepted.
     expect(mail.link).toBe(origin + "/accept-invitation?studio=" + STUDIO);
     expect(mail.text).toContain("Accept your invitation: " + origin + "/accept-invitation?studio=" + STUDIO);
-    expect(mail.text).toContain("Plan: Solo (1 practitioner · no receptionist).");
+    expect(mail.text).toContain("Plan: Solo (1 practitioner, no receptionist).");
     expect(mail.text).not.toMatch(/USD|\$\d/);
     expect(mail.text).toContain("confirm Hone's current Terms of Service and Privacy Policy");
   });
@@ -370,9 +370,9 @@ describe("deliverStudioWelcome applies the guard before the provider", () => {
     const body = src.slice(src.indexOf("export async function deliverStudioWelcome"), src.indexOf("export function studioWelcomeDeps"));
     const send = body.indexOf(".emails.send(");
     expect(src.match(/\.emails\.send\(/g)).toHaveLength(1);
-    // The guard itself: welcomeRecipientAllowed, widened only for the E2E fake's exact harness address.
+    // The guard itself: welcomeRecipientAllowed, widened only for the one subscription test inbox and the E2E fake's exact harness address.
     expect(src).toMatch(
-      /function recipientAllowed\(deps: StudioWelcomeDeps, address: string\): boolean \{\s*return welcomeRecipientAllowed\(deps\.origin, address\) \|\| Boolean\(deps\.fake && isHarnessRecipient\(address\)\);/,
+      /function recipientAllowed\(deps: StudioWelcomeDeps, address: string\): boolean \{\s*if \(isTestInbox\(deps, address\)\) return true;\s*return welcomeRecipientAllowed\(deps\.origin, address\) \|\| Boolean\(deps\.fake && isHarnessRecipient\(address\)\);/,
     );
     for (const call of ["recipientAllowed(deps, claim.recipient)", "recipientAllowed(deps, message.to)"]) {
       const at = body.indexOf(call);

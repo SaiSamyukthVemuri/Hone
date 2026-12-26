@@ -12,6 +12,7 @@ import {
   SOLO_PRICE,
   STUDIO_PRICE,
   subscription,
+  untaxed,
 } from "../lib/subscriptions/helpers/fake-billing-client";
 import { drainPaidSignupAlert, renderPaidStudioAlert, type PaidSignupAlertStore } from "@/lib/subscriptions/paid-studio-alert";
 import { deliverOwnerSignupAlerts, deliverStudioSignupAlert, signupAlertIdempotencyKey, sweepSignupAlerts, type SignupAlertDeps, type SignupAlertStore } from "@/lib/platform-alerts/signup-alert";
@@ -56,12 +57,12 @@ async function fixture(plan: "solo" | "studio" = "solo") {
     reason: "subscription_create",
     status: "paid",
     currency: "usd",
-    total: amount,
-    amountPaid: amount,
-    collected: amount,
+    ...untaxed(amount),
     live: false,
     price,
     created: 1_800_000_000,
+    periodStart: 1_800_000_000,
+    finalizationError: null,
   };
   const signer = new Stripe("sk_test_fixture");
   const secret = "whsec_local_fixture";

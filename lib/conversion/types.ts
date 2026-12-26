@@ -29,7 +29,6 @@ export type ConversionEvent = {
   email?: string | null;
   clientIp?: string | null;
   userAgent?: string | null;
-  serviceCategory?: string | null;
 };
 
 export type ProviderConfig = {

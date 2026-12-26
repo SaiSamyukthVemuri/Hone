@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { normalizeSql } from "./helpers/grant-posture";
-import { fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { fileForVersion, versionsAbove } from "./helpers/migration-state";
 
 // 0595: source contract. The two-session race is proved in tests/db/cancel-schedule-lock-0595.db.test.ts.
 const read = (path: string) => normalizeSql(stripComments(readFileSync(path, "utf8")));
@@ -13,7 +13,9 @@ const body = (sql: string) => sql.slice(sql.indexOf("function public.record_hone
 const LOCKED = normalizeSql("and customer_id=p_customer and state='paid' for update; if not found");
 
 describe("0595 the cancellation schedule's binding check holds the row", () => {
-  it("is the newest migration", () => expect(isRepoMax("0595")).toBe(true));
+  it("retains 0595 below a later migration", () => {
+    expect(versionsAbove("0595").length).toBeGreaterThan(0);
+  });
 
   it("adds the row lock to the check and nothing else", () => {
     expect(body(UP)).toContain(LOCKED);

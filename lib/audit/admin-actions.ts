@@ -43,7 +43,7 @@ export type LogAdminActionInput = {
   metadata?: Record<string, unknown>;
 };
 
-export async function logAdminAction(input: LogAdminActionInput): Promise<void> {
+export async function logAdminAction(input: LogAdminActionInput): Promise<boolean> {
   try {
     const admin = createAdminClient();
     const { error } = await admin.from("admin_action_events").insert({
@@ -70,6 +70,7 @@ export async function logAdminAction(input: LogAdminActionInput): Promise<void> 
         }),
       );
     }
+    return !error;
   } catch {
     console.error(
       JSON.stringify({
@@ -78,6 +79,7 @@ export async function logAdminAction(input: LogAdminActionInput): Promise<void> 
         timestamp: new Date().toISOString(),
       }),
     );
+    return false;
   }
 }
 

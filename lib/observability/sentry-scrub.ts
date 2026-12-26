@@ -1,5 +1,5 @@
 import type { Breadcrumb, ErrorEvent, Event } from "@sentry/nextjs";
-import { canonicalizeTokenPaths } from "@/lib/security/token-routes";
+import { canonicalizeTokenPaths, hideStudioInPath } from "@/lib/security/token-routes";
 
 const REDACTED = "[Redacted]";
 const MAX_DEPTH = 8;
@@ -114,7 +114,8 @@ const SERIALIZED_ELEMENT_RE = /\[HTMLElement: ([\s\S]*)\]/g;
 
 export function redactString(input: string): string {
   const text = input.replace(SERIALIZED_ELEMENT_RE, (_m, target: string) => `[HTMLElement: ${withoutAttributeValues(target)}]`);
-  return replaceRecordIds(canonicalizeTokenPaths(text))
+  // Security: cut the query before ids are decoded; a decoded space would end the match and leave the rest.
+  return replaceRecordIds(hideStudioInPath(canonicalizeTokenPaths(text)).replace(URL_QUERY_RE, "$1"))
     .replace(DB_KEY_DETAIL_RE, (_m, columns: string) => `Key (${columns})=(${REDACTED})`)
     .replace(URL_QUERY_RE, "$1")
     .replace(EMAIL_RE, REDACTED)

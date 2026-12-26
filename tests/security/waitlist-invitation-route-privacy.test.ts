@@ -61,7 +61,10 @@ const APP_DIR = join(ROOT, "app");
  * carries a credential belongs in TOKEN_ROUTE_PREFIXES instead.
  */
 const CLASSIFIED_NON_BEARER: ReadonlyArray<{ prefix: string; why: string }> = [
+  { prefix: "/admin/taxes", why: "platform-operator surface behind isAdmin; the segment is Stripe's id of a tax registration, not a credential" },
   { prefix: "/admin/studios", why: "platform-operator surface behind isAdmin; the segment is a studio row id, not a credential" },
+  { prefix: "/admin/studios/[id]/support", why: "platform-operator surface behind isAdmin; the segment is a support request row id, and the database opens it only for the operator the owner allowed" },
+  { prefix: "/admin/studios/[id]/support/[session]", why: "platform-operator surface behind isAdmin; the segment is one of three part names, not a credential" },
   { prefix: "/book", why: "public booking page keyed by the studio's PUBLIC slug — the slug is meant to be shared" },
   { prefix: "/calendar", why: "authenticated app route; the segment is an appointment row id" },
   { prefix: "/clients", why: "authenticated app route; the segment is a client row id" },

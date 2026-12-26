@@ -8,6 +8,7 @@ const db = vi.hoisted(() => ({
   aux: {} as Record<string, { data: unknown; error: unknown }>,
   refundError: null as unknown,
   refundKeys: [] as string[],
+  refundParams: [] as Array<Record<string, unknown>>,
   alerts: [] as Array<{ severity: string; event: string }>,
   alertInputs: [] as unknown[],
   legacyRule: false,
@@ -33,7 +34,8 @@ vi.mock("@/lib/stripe/session-payment-stripe", () => ({
     if (db.clientThrows) throw new Error("studio payment jurisdiction read failed");
     return {
     refunds: {
-      create: async (_params: unknown, opts: { idempotencyKey: string }) => {
+      create: async (params: Record<string, unknown>, opts: { idempotencyKey: string }) => {
+        db.refundParams.push(params);
         db.refundKeys.push(opts.idempotencyKey);
         throw db.refundError;
       },
@@ -91,6 +93,7 @@ const CLIENT = "client-1";
 beforeEach(() => {
   db.refundError = null;
   db.refundKeys = [];
+  db.refundParams = [];
   db.alerts = [];
   db.alertInputs = [];
   db.legacyRule = false;
@@ -159,6 +162,20 @@ describe("HON-11 #1 refund: a DEFINITIVE refusal is still terminal (unchanged)",
       expect(db.alerts.some((a) => a.event === "payment_refund_stripe_unknown_outcome")).toBe(false);
     });
   }
+});
+describe("HON-90: Hone's fee goes back with a refund of a US payment that carried one", () => {
+  it.each([
+    ["a US payment with a fee", { currency: "usd", platform_fee_cents: 60 }, true],
+    ["a US payment without a fee", { currency: "usd", platform_fee_cents: null }, false],
+    ["a Canadian payment", { currency: "cad" }, false],
+  ])("%s", async (_name, over, sent) => {
+    Object.assign(db.row, over);
+    db.refundError = new Stripe.errors.StripeConnectionError(raw());
+    await refund();
+    expect(db.refundParams).toHaveLength(1);
+    expect(db.refundParams[0].amount).toBe(12000);
+    expect(db.refundParams[0].refund_application_fee).toBe(sent ? true : undefined);
+  });
 });
 describe("HON-11 #1 refund: the pending row keeps the deterministic key", () => {
   it("the refund call used the attempt-scoped key a reconciliation re-queries with", async () => {

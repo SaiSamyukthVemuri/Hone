@@ -39,7 +39,11 @@ describe("Sentry init configs (client/server/edge)", () => {
       );
       expect(src).toMatch(/beforeSendTransaction:\s*scrubTransactionEvent/);
       expect(src).toMatch(/beforeBreadcrumb:\s*scrubBreadcrumb/);
-      expect(src).toMatch(/tracesSampleRate:\s*tracesSampleRate\(\)/);
+      expect(src).toMatch(
+        name === "client"
+          ? /tracesSampler: \(\) => \(browserMayRun\("analytics"\) && !isClientPage\(window\.location\.pathname\) \? tracesSampleRate\(\) : 0\)/
+          : /tracesSampleRate:\s*tracesSampleRate\(\)/,
+      );
     });
 
     it(`${name}: no Session Replay, no Logs, no inert dataCollection block`, () => {

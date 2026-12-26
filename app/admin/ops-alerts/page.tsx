@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
@@ -5,6 +6,9 @@ import {
   sendTestCriticalAlertAction,
 } from "./actions";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { computeReminderSchedulerStatus, readReminderHeartbeat } from "@/lib/cron/reminder-heartbeat";
+import { loadPlatformPaymentSummary } from "@/lib/payments/admin-payment-status";
+import { PaymentsBanner, ReminderSchedulerCard } from "../system-cards";
 
 export const dynamic = "force-dynamic";
 
@@ -34,12 +38,12 @@ const SEVERITY_ORDER: Record<OpsAlertRow["severity"], number> = {
 
 function severityBadge(severity: OpsAlertRow["severity"]): string {
   if (severity === "critical") {
-    return "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300";
+    return "bg-danger-surface text-danger-fg";
   }
   if (severity === "warning") {
-    return "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300";
+    return "bg-warning-surface text-warning-fg";
   }
-  return "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300";
+  return "bg-status-neutral-surface text-fg";
 }
 
 function idLines(alert: OpsAlertRow): Array<{ label: string; value: string }> {
@@ -61,7 +65,9 @@ function idLines(alert: OpsAlertRow): Array<{ label: string; value: string }> {
 export default async function OpsAlertsPage() {
   await requirePlatformAdmin();
   const admin = createAdminClient();
-  const [unresolvedRes, resolvedRes] = await Promise.all([
+  const [paymentSummary, heartbeat, unresolvedRes, resolvedRes] = await Promise.all([
+    loadPlatformPaymentSummary(admin),
+    readReminderHeartbeat(),
     admin
       .from("ops_alerts")
       .select("*")
@@ -88,17 +94,18 @@ export default async function OpsAlertsPage() {
     <div className="flex flex-col gap-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Ops alerts</h1>
-          <p className="mt-1 text-sm text-neutral-500">
+          <h1 className="text-3xl font-semibold tracking-tight">Operations</h1>
+          <p className="mt-1 text-sm text-fg-muted">
             Unresolved first, critical on top. Resolve once handled; the row
             stays for history. Critical alerts also email the operators in
             OPS_ALERT_EMAILS.
           </p>
+          <Link href="/admin/payments/manual-review" className="mt-2 inline-flex min-h-[44px] items-center text-sm underline underline-offset-2 pointer-fine:min-h-8">Payment manual review</Link>
         </div>
         <form action={sendTestCriticalAlertAction}>
           <button
             type="submit"
-            className="rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-50"
+            className="rounded-md border border-line-strong px-3 py-2 text-xs font-medium hover:bg-surface-sunken"
           >
             Send test critical alert
           </button>
@@ -108,12 +115,12 @@ export default async function OpsAlertsPage() {
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">
           Unresolved
-          <span className="ml-2 text-sm font-normal text-neutral-500">
+          <span className="ml-2 text-sm font-normal text-fg-muted">
             {unresolved.length}
           </span>
         </h2>
         {unresolved.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-8 text-sm text-neutral-500">
+          <div className="rounded-lg border border-dashed border-line-strong bg-surface-sunken px-5 py-8 text-sm text-fg-muted">
             No unresolved alerts. Quiet is good.
           </div>
         ) : (
@@ -121,7 +128,7 @@ export default async function OpsAlertsPage() {
             {unresolved.map((alert) => (
               <li
                 key={alert.id}
-                className="rounded-lg border border-neutral-200 bg-white p-4"
+                className="rounded-lg border border-line bg-surface p-4 wrap-anywhere"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span
@@ -132,13 +139,13 @@ export default async function OpsAlertsPage() {
                   <span className="font-mono text-sm font-medium">
                     {alert.event}
                   </span>
-                  <span className="text-xs text-neutral-500">
+                  <span className="text-xs text-fg-muted">
                     {new Date(alert.created_at).toISOString()}
                   </span>
                 </div>
-                <p className="mt-2 text-sm text-neutral-800">{alert.message}</p>
+                <p className="mt-2 text-sm text-fg">{alert.message}</p>
                 {idLines(alert).length > 0 && (
-                  <p className="mt-1.5 text-xs text-neutral-500">
+                  <p className="mt-1.5 text-xs text-fg-muted">
                     {idLines(alert)
                       .map((l) => `${l.label}: ${l.value}`)
                       .join(" · ")}
@@ -146,10 +153,10 @@ export default async function OpsAlertsPage() {
                 )}
                 {Object.keys(alert.safe_details ?? {}).length > 0 && (
                   <details className="mt-2">
-                    <summary className="cursor-pointer text-xs text-neutral-500 hover:text-neutral-900">
+                    <summary className="cursor-pointer text-xs text-fg-muted hover:text-fg">
                       Details (redacted at write time)
                     </summary>
-                    <pre className="mt-1 overflow-x-auto rounded bg-neutral-50 p-2 text-xs">
+                    <pre className="mt-1 overflow-x-auto rounded bg-surface-sunken p-2 text-xs">
                       {JSON.stringify(alert.safe_details, null, 2)}
                     </pre>
                   </details>
@@ -163,11 +170,11 @@ export default async function OpsAlertsPage() {
                     type="text"
                     name="resolution_note"
                     placeholder="Resolution note (optional)"
-                    className="w-64 rounded-md border border-neutral-300 px-2 py-1.5 text-xs"
+                    className="w-64 rounded-md border border-line-strong px-2 py-1.5 text-xs"
                   />
                   <button
                     type="submit"
-                    className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-50"
+                    className="rounded-md border border-line-strong px-3 py-1.5 text-xs font-medium hover:bg-surface-sunken"
                   >
                     Mark resolved
                   </button>
@@ -178,21 +185,24 @@ export default async function OpsAlertsPage() {
         )}
       </section>
 
+      <ReminderSchedulerCard status={computeReminderSchedulerStatus(heartbeat, Date.now())} />
+      <PaymentsBanner summary={paymentSummary} />
+
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">
           Recently resolved
-          <span className="ml-2 text-sm font-normal text-neutral-500">
+          <span className="ml-2 text-sm font-normal text-fg-muted">
             last {resolved.length}
           </span>
         </h2>
         {resolved.length === 0 ? (
-          <p className="text-sm text-neutral-500">Nothing resolved yet.</p>
+          <p className="text-sm text-fg-muted">Nothing resolved yet.</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {resolved.map((alert) => (
               <li
                 key={alert.id}
-                className="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-sm text-neutral-600"
+                className="rounded-lg border border-line bg-surface-sunken p-3 text-sm text-fg-muted wrap-anywhere"
               >
                 <span
                   className={`mr-2 rounded-full px-2 py-0.5 text-xs font-medium uppercase ${severityBadge(alert.severity)}`}
@@ -200,11 +210,11 @@ export default async function OpsAlertsPage() {
                   {alert.severity}
                 </span>
                 <span className="font-mono">{alert.event}</span>
-                <span className="ml-2 text-xs text-neutral-500">
+                <span className="ml-2 text-xs text-fg-muted">
                   resolved {alert.resolved_at ? new Date(alert.resolved_at).toISOString() : ""}
                 </span>
                 {alert.resolution_note && (
-                  <p className="mt-1 text-xs text-neutral-500">
+                  <p className="mt-1 text-xs text-fg-muted">
                     {alert.resolution_note}
                   </p>
                 )}

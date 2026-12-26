@@ -105,12 +105,14 @@ export function OnboardingWizard({
   onComplete,
   ownerName = "",
   studioName = "",
+  studioAddress = "",
 }: {
   model: OnboardingModel;
   initialStep?: OnboardingStepKey;
   open: boolean;
   ownerName?: string;
   studioName?: string;
+  studioAddress?: string;
   onDismiss: () => void;
   onComplete: (destination?: "dashboard" | "calendar") => void;
 }) {
@@ -119,6 +121,7 @@ export function OnboardingWizard({
   );
   const [pending, startTransition] = useTransition();
   const [detailsStudio, setDetailsStudio] = useState(studioName);
+  const [detailsAddress, setDetailsAddress] = useState(studioAddress);
   const [detailsOwner, setDetailsOwner] = useState(ownerName);
   const [detailsError, setDetailsError] = useState("");
   const [timezoneError, setTimezoneError] = useState("");
@@ -255,6 +258,7 @@ export function OnboardingWizard({
                 className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
                 maxLength={100}
                 autoComplete="organization"
+                placeholder="For example, My Electrolysis Studio"
                 value={detailsStudio}
                 onChange={(e) => setDetailsStudio(e.target.value)}
               />
@@ -265,9 +269,24 @@ export function OnboardingWizard({
                 className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
                 maxLength={100}
                 autoComplete="name"
+                placeholder="First and last name"
                 value={detailsOwner}
                 onChange={(e) => setDetailsOwner(e.target.value)}
               />
+            </label>
+            <label className="grid gap-1">
+              Studio address (optional)
+              <input
+                className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+                maxLength={300}
+                autoComplete="street-address"
+                placeholder="123 Main St, City"
+                value={detailsAddress}
+                onChange={(e) => setDetailsAddress(e.target.value)}
+              />
+              <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                Clients see it on your booking page and in appointment emails. Leave it blank if you work from home.
+              </span>
             </label>
             {detailsError && <p role="alert">{detailsError}</p>}
           </div>
@@ -352,12 +371,13 @@ export function OnboardingWizard({
                 setDetailsError("Enter your studio name and your name (up to 100 characters each), then try again.");
                 return;
               }
-              const changed = studio !== studioName.trim() || owner !== ownerName.trim();
+              const moved = detailsAddress.trim() !== studioAddress.trim();
+              const changed = moved || studio !== studioName.trim() || owner !== ownerName.trim();
               startTransition(async () => {
                 if (changed) {
                   let saved: Awaited<ReturnType<typeof saveStudioDetailsAction>>;
                   try {
-                    saved = await saveStudioDetailsAction(studio, owner);
+                    saved = await saveStudioDetailsAction(studio, owner, ...(moved ? [detailsAddress] : []));
                   } catch (error) {
                     absorbTransportFailure(error);
                     setDetailsError("We couldn’t save your details. Check your connection and try again.");

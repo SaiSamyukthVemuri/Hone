@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
 }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: (fn: string, args: unknown) => h.ids(fn, args) }) }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({
-  createBillingStripeClient: () => ({ billingProfile: h.profile, billingInvoices: h.invoices, canEditTaxId: async () => false,
+  createBillingStripeClient: () => ({ billingProfile: h.profile, billingInvoices: h.invoices, canEditTaxDetails: async () => false,
     paymentRecovery: h.recovery, ownerPortal: h.portal, readNoticeInvoice: h.invoice }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -79,15 +79,15 @@ describe("a failed renewal inside the seven days", () => {
     expect(markup.match(/>Update card</g)).toHaveLength(1);
   });
 
-  // Stripe's retry charges the subscription's default card, else the customer's default, so a new card can pay at a planned attempt.
-  it("says a planned attempt uses the new card, and that nothing charges it when no attempt is planned", async () => {
+  // Stripe's page for a new card says "Pay and save" while an attempt is planned and pays the open invoice (sandbox, 25 Dec 2026).
+  it("says saving a new card pays while an attempt is planned, and that nothing charges it when none is planned", async () => {
     const planned = text(await html());
-    expect(planned).toContain("Stripe charges the card on your Hone plan at the next automatic attempt.");
+    expect(planned).toContain("Stripe takes this payment from it when you save it there.");
     expect(planned).not.toContain("does not pay this invoice by itself");
     h.recovery.mockResolvedValue({ ...due, nextAttempt: null });
     const none = text(await html());
     expect(none).toContain("A new card does not pay this invoice by itself.");
-    expect(none).not.toContain("at the next automatic attempt");
+    expect(none).not.toContain("when you save it there");
     h.recovery.mockRejectedValue(new Error("unavailable"));
     expect(text(await html())).toContain("A new card may not pay this invoice by itself.");
   });
@@ -121,12 +121,23 @@ describe("a failed renewal inside the seven days", () => {
   });
 
   it("tells the owner when another invoice is unpaid too", async () => {
-    const row = { id: "in_1", date: RETRY, total: 4900, currency: "usd", status: "open", pdf: null, hosted: null, payable: true };
+    const row = { id: "in_1", date: RETRY, total: 4900, currency: "usd", status: "open", pdf: null, hosted: null, payable: true, tax: 0, credited: 0 };
     h.invoices.mockResolvedValue({ rows: [row], next: null });
     expect(text(await html())).not.toContain("more than one unpaid invoice");
     h.invoices.mockResolvedValue({ rows: [{ ...row, id: "in_2" }, row], next: null });
     expect(text(await html())).toContain("You have more than one unpaid invoice.");
+    h.invoices.mockResolvedValue({ rows: [{ ...row, id: "in_2", former: true }, row], next: null });
+    expect(text(await html()), "one of an ended subscription does not count").not.toContain("more than one unpaid invoice");
   });
+});
+
+it("each invoice shows its tax and what was credited, and nothing extra without them", async () => {
+  const paid = { id: "in_1", date: RETRY, total: 4900, currency: "usd", status: "paid", pdf: null, hosted: null, payable: false, tax: 0, credited: 0 };
+  h.invoices.mockResolvedValue({ rows: [paid], next: null });
+  expect(text(await html())).not.toMatch(/USD plus|credited/);
+  h.invoices.mockResolvedValue({ rows: [{ ...paid, total: 5537, tax: 637, credited: 5537 }], next: null });
+  const shown = text(await html());
+  expect(shown.match(/\$55\.37 USD ?\$49\.00 USD plus \$6\.37 USD tax ?\$55\.37 USD credited/g)).toHaveLength(2);
 });
 
 it("after the seven days, says what stopped, what still works and how to resume", async () => {
@@ -143,7 +154,7 @@ it("after the seven days, says what stopped, what still works and how to resume"
 describe("the failed invoice was voided at Stripe", () => {
   const paused = { ...pastDue, status: "paused", deadline: "2026-12-08T19:40:00Z" };
   const newer = { id: "in_2", amount: 4900, currency: "usd", nextAttempt: null, hosted: "https://invoice.stripe.com/i/newer" };
-  const row = { id: "in_2", date: RETRY, total: 4900, currency: "usd", status: "open", pdf: null, hosted: newer.hosted, payable: true };
+  const row = { id: "in_2", date: RETRY, total: 4900, currency: "usd", status: "open", pdf: null, hosted: newer.hosted, payable: true, tax: 0, credited: 0 };
   const waiting = /Hone is updating|usually takes a minute|Check payment status/;
 
   it("with a newer unpaid invoice, paying that one is the main action", async () => {
@@ -203,7 +214,7 @@ describe("a studio that owes a payment is never told its team keeps access", () 
 it("a canceled studio with an old unpaid invoice has one main action: restart", async () => {
   status = { ...pastDue, status: "canceled", canceled_at: "2026-12-09T00:00:00Z" };
   const markup = await html();
-  expect(primaries(markup)).toEqual(["Restart Solo · $49 USD/month"]);
+  expect(primaries(markup)).toEqual(["Restart Solo, $49 USD/month"]);
   expect(text(markup)).toContain("Paying an old invoice does not reopen the studio. Restarting does.");
   expect(markup).toContain("Pay outstanding invoice");
   expect(h.recovery).not.toHaveBeenCalled();

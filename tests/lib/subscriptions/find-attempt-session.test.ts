@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 // attempt.created + 1860 s. A retry that started just before the attempt turned 31 minutes old can create its session after that,
 // and an interrupted bind then left that payable session invisible: the caller read the empty answer as "nothing to recover" and
 // expired the attempt or opened another. This drives the real client against a Stripe list that applies the `created` filter.
-type Session = { id: string; created: number; status: string; metadata: Record<string, string> };
+type Session = { id: string; created: number; status: string; metadata: Record<string, string>; subscription?: string };
 const store: Session[] = [];
 const list = vi.fn((params: { created?: { gte?: number; lte?: number } }) => {
   const { gte = -Infinity, lte = Infinity } = params.created ?? {};
@@ -13,10 +13,13 @@ const list = vi.fn((params: { created?: { gte?: number; lte?: number } }) => {
     yield* matching;
   })();
 });
-const retrieve = vi.fn();
+const retrieve = vi.fn(async (id: string) => store.find((s) => s.id === id));
+const subscription = vi.fn();
 vi.mock("stripe", () => ({
   default: class {
+    on() {}
     checkout = { sessions: { list, retrieve } };
+    subscriptions = { retrieve: subscription };
   },
 }));
 
@@ -29,6 +32,7 @@ const CREATED = 1_800_000_000;
 beforeEach(() => {
   store.length = 0;
   list.mockClear();
+  subscription.mockReset();
 });
 
 it.each([0, 1859, 1865, 3600])("finds the attempt's unbound session created %is after the attempt", async (offset) => {
@@ -49,4 +53,29 @@ it("still ignores sessions created before the attempt existed", async () => {
   store.push({ id: "cs_before", created: CREATED - 3600, status: "open", metadata: { hone_attempt_id: ATTEMPT } });
   const found = await createBillingStripeClient(ENV).findAttemptSession({ id: ATTEMPT, created: CREATED, session: null });
   expect(found).toBeNull();
+});
+
+// A finished Checkout keeps its purchase closed until Stripe says that the subscription it made is over for good.
+const paidSession = { id: "cs_paid", created: CREATED + 5, status: "complete", subscription: "sub_first", metadata: { hone_attempt_id: ATTEMPT } };
+it.each([
+  ["canceled", true], ["incomplete_expired", true],
+  ["active", false], ["trialing", false], ["past_due", false], ["unpaid", false], ["incomplete", false], ["paused", false],
+])("a finished Checkout whose subscription is %s: the purchase has ended is %s, bound or found", async (status, ended) => {
+  store.push(paidSession);
+  subscription.mockResolvedValue({ id: "sub_first", status });
+  for (const session of ["cs_paid", null]) {
+    expect(await createBillingStripeClient(ENV).findAttemptSession({ id: ATTEMPT, created: CREATED, session })).toMatchObject({ id: "cs_paid", purchaseEnded: ended });
+  }
+  expect(subscription.mock.calls).toEqual([["sub_first"], ["sub_first"]]);
+});
+
+it("an unfinished Checkout, or one without a subscription, has not ended, and an unread subscription is an error, not an answer", async () => {
+  store.push({ ...paidSession, subscription: undefined }, { ...paidSession, id: "cs_open", status: "open" });
+  for (const session of ["cs_paid", "cs_open"]) {
+    expect(await createBillingStripeClient(ENV).findAttemptSession({ id: ATTEMPT, created: CREATED, session })).toMatchObject({ purchaseEnded: false });
+  }
+  expect(subscription).not.toHaveBeenCalled();
+  store.splice(0, 2, paidSession);
+  subscription.mockRejectedValue(new Error("away"));
+  await expect(createBillingStripeClient(ENV).findAttemptSession({ id: ATTEMPT, created: CREATED, session: "cs_paid" })).rejects.toThrow("away");
 });

@@ -1,4 +1,8 @@
+import { OwnerFreeTimeNotice } from "@/lib/commercial/OwnerFreeTimeNotice";
+import { readFreeAccessNotice } from "@/lib/commercial/owner-agreement";
 import { OwnerBillingNotice } from "@/lib/subscriptions/OwnerBillingNotice";
+import { OwnerSupportNotice } from "@/lib/support-access/OwnerSupportNotice";
+import { readSupportNotice } from "@/lib/support-access/owner";
 import { PendingLink } from "@/components/pending-link";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { PrimaryNavLink } from "./PrimaryNavLink";
@@ -34,8 +38,6 @@ import { todayInTz } from "@/lib/booking/tz";
 import { loadOverdueDisinfectantAlerts } from "@/lib/notifications/disinfectant-alerts";
 import { AppFooter } from "@/app/_components/AppFooter";
 import { SkipLink } from "@/app/_components/marketing/SkipLink";
-import { SafeAnalytics } from "@/app/_components/SafeAnalytics";
-import { identifyServerUser } from "@/lib/analytics/server";
 import { timed } from "@/lib/observability/perf-timing";
 import { showWaitlistInPrimaryNav } from "@/lib/settings/nav-registry";
 import { scopeNotificationsToViewer } from "@/lib/notifications/owner-only-events";
@@ -54,8 +56,6 @@ export default async function AppLayout({
   const viewer = notificationsViewer(studio.id, practitioner.id);
   const soundPreferences = readSoundPreferences(await getRequestUserMetadata(), studio.id);
 
-  identifyServerUser({ id: practitioner.id, role: practitioner.role });
-
   const canSwitchStudio =
     (await timed("shell.memberships", () => listActiveStudioMemberships()))
       .length > 1;
@@ -72,6 +72,8 @@ export default async function AppLayout({
             studio,
           }),
         ),
+        practitioner.role === "owner" ? readFreeAccessNotice(studio.id) : null,
+        practitioner.role === "owner" ? readSupportNotice(studio.id) : null,
       ]),
   );
 
@@ -173,12 +175,13 @@ export default async function AppLayout({
       </header>
       </SearchProvider>
       {practitioner.role === "owner" && <OwnerBillingNotice studioId={studio.id} timeZone={studio.timezone} />}
+      {practitioner.role === "owner" && <OwnerFreeTimeNotice studioId={studio.id} />}
+      {practitioner.role === "owner" && <OwnerSupportNotice studioId={studio.id} timeZone={studio.timezone} />}
       <AppMain>{children}</AppMain>
       </NotificationsProvider>
       </SignOutFlightProvider>
       </SoundsProvider>
       <AppFooter />
-      <SafeAnalytics />
       <ShowArrivedData />
     </div>
     </StudioClockProvider>

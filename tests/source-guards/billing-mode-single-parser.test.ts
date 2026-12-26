@@ -7,7 +7,7 @@ const ROOT = path.resolve(__dirname, "../..");
 const SCOPE = ["lib/subscriptions", "app/api/billing", "app/(app)/settings/subscription", "app/signup", "app/pricing", "scripts/billing"];
 const PARSER = "lib/subscriptions/billing-mode.ts";
 const SCRIPT_COPY = "scripts/billing/resolve-held-signup.mjs";
-const KEY_PREFIX = /\b(?:sk|rk)_(?:live|test)_|\(sk\|rk\)_(?:live|test)/;
+const KEY_PREFIX = /\b(?:sk|rk)_(?:live|test)_|(?:sk\|rk|rk\|sk)\)_/;
 
 function files(dir: string): string[] {
   const abs = path.join(ROOT, dir);
@@ -26,6 +26,7 @@ describe("HON-249: subscription billing reads the key's mode in one place", () =
   it("the guard sees a prefix literal when one is present", () => {
     expect(KEY_PREFIX.test('key.startsWith("sk_live_")')).toBe(true);
     expect(KEY_PREFIX.test("/^(sk|rk)_live_/")).toBe(true);
+    expect(KEY_PREFIX.test("/^(?:sk|rk)_(test|live)_/")).toBe(true);
     expect(KEY_PREFIX.test("billingMode(env)")).toBe(false);
   });
   it.runIf(existsSync(path.join(ROOT, SCRIPT_COPY)))("the held-purchase script's copy decides exactly as billing-mode.ts", async () => {

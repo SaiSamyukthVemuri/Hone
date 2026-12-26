@@ -148,14 +148,14 @@ describe("retryLeadAlertAction: the operator sees what happened (HON-84 review P
   ])("%s: returns to the panel with the fixed notice code %s", async (result, code) => {
     S.rpcResult = { data: result, error: null };
     await retryLeadAlertAction(form({ id: ALERT }));
-    expect(S.redirects).toEqual([`/admin?leadAlertRetry=${code}#lead-alerts`]);
+    expect(S.redirects).toEqual([`/admin/leads?leadAlertRetry=${code}#lead-alerts`]);
   });
 
   it("a refused retry still sends nothing, and the notice never carries the database's raw text", async () => {
     S.rpcResult = { data: "possible_duplicate<script>", error: null };
     await retryLeadAlertAction(form({ id: ALERT }));
     expect(S.scheduled).toEqual([]);
-    expect(S.redirects).toEqual(["/admin?leadAlertRetry=refused#lead-alerts"]);
+    expect(S.redirects).toEqual(["/admin/leads?leadAlertRetry=refused#lead-alerts"]);
   });
 
   it("an unauthorized caller is refused before any redirect", async () => {

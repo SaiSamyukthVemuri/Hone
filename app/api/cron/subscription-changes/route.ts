@@ -1,5 +1,6 @@
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { billingRuntimeEnabled } from "@/lib/subscriptions/plans";
+import { alertKeyRefusal } from "@/lib/subscriptions/key-refusal-alert";
 import { processSubscriptionChange } from "@/lib/subscriptions/subscription-change";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,8 @@ export async function GET(request: Request) {
       if (await processSubscriptionChange(null) === "idle") break;
     }
     return new Response(null, { status: 204 });
-  } catch {
+  } catch (error) {
+    await alertKeyRefusal(error, "/api/cron/subscription-changes");
     return new Response(null, { status: 503 });
   }
 }

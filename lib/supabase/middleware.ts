@@ -2,6 +2,7 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isAdmin } from "@/lib/admin";
 import { isDeskEnabled, isDeskPath } from "@/lib/desk/flag";
+import { EARLIER_POLICY_PATHS } from "@/lib/legal/policy-dates";
 import { RETURN_TO_COOKIE, RETURN_TO_COOKIE_MAX_AGE_SECONDS, returnToKeyFor } from "@/lib/auth/return-to";
 
 export async function updateSession(request: NextRequest) {
@@ -48,6 +49,8 @@ export async function updateSession(request: NextRequest) {
     pathname === "/demo" ||
     pathname === "/privacy" ||
     pathname === "/terms" ||
+    // Security: the earlier versions linked from both pages, each by its exact path, never a prefix.
+    EARLIER_POLICY_PATHS.includes(pathname) ||
     pathname === "/sms-consent" ||
     pathname === "/sms-terms" ||
     pathname === "/electrolysis-software" ||

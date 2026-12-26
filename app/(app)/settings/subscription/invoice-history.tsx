@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
-import type { InvoicePage } from "@/lib/subscriptions/billing-overview";
+import type { InvoicePage, InvoiceRow } from "@/lib/subscriptions/billing-overview";
 import { subscriptionMoney } from "@/lib/subscriptions/plans";
 import { loadOlderInvoices } from "./actions";
 
@@ -12,6 +12,15 @@ const statuses = {
   void: ["Void", "neutral"], uncollectible: ["Uncollectible", "neutral"],
 } as const;
 const linkStyle = "inline-flex min-h-11 items-center text-sm font-medium underline decoration-line-strong underline-offset-4 hover:decoration-current";
+
+function Amount({ row }: { row: InvoiceRow }) {
+  const money = (cents: number) => subscriptionMoney(cents, row.currency);
+  return <>
+    <span className="block text-fg">{money(row.total)}</span>
+    {row.tax > 0 && <span className="block text-xs text-fg-muted">{money(row.total - row.tax)} plus {money(row.tax)} tax</span>}
+    {row.credited > 0 && <span className="block text-xs text-fg-muted">{money(row.credited)} credited</span>}
+  </>;
+}
 
 export function InvoiceHistory({ initial, studioId, timezone }: {
   initial: InvoicePage; studioId: string; timezone: string;
@@ -48,11 +57,10 @@ export function InvoiceHistory({ initial, studioId, timezone }: {
         <tbody className="divide-y divide-line">{rows.map(row => {
           const [label, tone] = statuses[row.status];
           const date = formatter.format(row.date * 1000);
-          const amount = subscriptionMoney(row.total, row.currency);
           return <tr key={row.id}>
             <td className="px-2.5 py-3 sm:px-4"><time dateTime={new Date(row.date * 1000).toISOString()}>{date}</time>
-              <span className="mt-1 block text-xs text-fg-muted sm:hidden">{amount}</span></td>
-            <td className="hidden px-4 py-3 text-right tabular-nums sm:table-cell">{amount}</td>
+              <div className="mt-1 tabular-nums sm:hidden"><Amount row={row} /></div></td>
+            <td className="hidden px-4 py-3 text-right tabular-nums sm:table-cell"><Amount row={row} /></td>
             <td className="px-1 py-3 sm:px-4"><StatusPill tone={tone}>{label}</StatusPill></td>
             <td className="px-2.5 py-1 text-right sm:px-4"><div className="flex flex-wrap justify-end gap-x-3">
               {row.hosted && (row.payable || !row.pdf) && <a className={linkStyle} href={row.hosted} aria-label={(row.payable ? "Pay invoice" : "View invoice") + " for " + date}>{row.payable ? "Pay invoice" : "View invoice"}</a>}
