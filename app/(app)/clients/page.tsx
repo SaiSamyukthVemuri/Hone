@@ -102,10 +102,13 @@ export default async function ClientsPage({
       needAllIntake ? Promise.resolve(wholeIntake) : readCurrentIntake(db, studio.id, pageIds),
     ]);
     aggregates = { nextAppointments: pageNext, intake: pageIntake, lastVisits: wholeLastVisitMap };
-    data = queryDirectory(identityRows, aggregates, query, clock);
+    data = {
+      ...data,
+      rows: buildDirectoryRows(data.rows, aggregates),
+      nextUnavailable: pageNext === null,
+      intakeUnavailable: pageIntake === null,
+    };
   }
-
-  data = { ...data, directoryEmpty: identityRows.length === 0 };
 
   const clientParam = Array.isArray(params.client) ? params.client[0] : params.client;
   const selected = clientParam

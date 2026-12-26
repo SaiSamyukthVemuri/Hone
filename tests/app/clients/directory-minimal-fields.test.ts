@@ -12,6 +12,7 @@ const FULL_ROW = {
   sms_consent_at: "SENTINEL-consent-at", sms_consent_source: "SENTINEL-consent-src",
   sms_opted_out_at: null, sms_opt_out_source: null, normalized_email: "SENTINEL-normalized",
 };
+const clients = vi.fn(() => [FULL_ROW]);
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({
     studio: { id: "studio-1" },
@@ -21,11 +22,17 @@ vi.mock("@/lib/supabase/queries", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
-      let afterId = false;
+      let afterColumn: string | undefined;
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq", "neq", "is", "not", "in", "lte", "gte", "lt", "order"]) q[m] = () => q;
-      q.gt = () => { afterId = true; return q; };
-      q.range = async () => ({ data: table === "clients" && !afterId ? [FULL_ROW] : [], error: null });
+      q.gt = (column: string) => { afterColumn = column; return q; };
+      q.range = async () => {
+        if (table === "appointments" && afterColumn === "starts_at") {
+          return { data: [{ client_id: "c1", starts_at: "2030-01-02T10:00:00Z" }], error: null };
+        }
+        if (table === "client_intake_forms") return { data: null, error: { code: "unavailable" } };
+        return { data: table === "clients" && !afterColumn ? clients() : [], error: null };
+      };
       return q;
     },
   }),
@@ -66,5 +73,23 @@ describe("DAT-001 /clients hands its components only what it renders", () => {
     expect(JSON.stringify(results!.props)).not.toContain("SENTINEL");
     expect(JSON.stringify(results!.props)).not.toContain("Zachary");
     expect(JSON.stringify(results!.props)).not.toContain("Quill");
+  });
+  it("keeps page two and its appointment when the intake read fails", async () => {
+    clients.mockReturnValueOnce([
+      FULL_ROW,
+      ...Array.from({ length: 25 }, (_, i) => ({ ...FULL_ROW, id: `other-${i}`, preferred_name: "Ana" })),
+    ]);
+    const tree = await ClientsPage({ searchParams: Promise.resolve({ page: "2" }) });
+    expect(findElement(tree, DirectoryResults)?.props.data).toMatchObject({
+      page: 2,
+      total: 26,
+      nextUnavailable: false,
+      intakeUnavailable: true,
+      rows: [{
+        id: "c1",
+        next: { state: "scheduled", startsAt: "2030-01-02T10:00:00Z" },
+        intake: "unavailable",
+      }],
+    });
   });
 });
