@@ -116,9 +116,13 @@ with upstream defaults. Apply these adaptations before executing a playbook:
   commit and evidence; otherwise it stays open. An upstream playbook's
   review-resolution steps never go beyond that rule. Merges follow the
   standing routine-merge authorization in `CLAUDE.md` §4 and its exclusions.
-- **Delivery.** Keep Hone's `.github/pull_request_template.md` instead of
-  replacing it with upstream headings. Preserve existing release records and
-  one-watcher-per-head rules. Workflow adoption adds no new runtime release gate.
+- **Delivery.** Keep Hone's `.github/pull_request_template.md`. As soon as GitHub
+  assigns the PR number, add its [pending-release receipt](../production/pending-releases/README.md)
+  unless the entire diff is under `docs/production/`. Include it with any remaining
+  fixes before requesting review. A receipt push changes the head and invalidates
+  earlier reviews. Check the current head for existing review evidence before
+  requesting another review. Keep one watcher per head and
+  preserve every required review. If capacity runs out, leave the review pending.
 - **Updates.** Do not enable pstack's optional automations, install companion
   plugins, or mine unrelated transcripts as part of normal task startup.
 
