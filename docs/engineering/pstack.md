@@ -76,6 +76,17 @@ with upstream defaults. Apply these adaptations before executing a playbook:
 - **Proof.** Use Hone's existing unit, component, DB, browser, and provider-fake
   harnesses. Do not generate a competing verification framework. Check the
   committed artifact before publishing with `npm run verify:prepush`.
+- **Local compute.** Batch related tests in one Vitest run. Coordinate heavy
+  checks across agents and run one typecheck at a time per worktree.
+  `npm run typecheck` and `scripts/typecheck-incremental.mjs` share that
+  worktree's `tsconfig.tsbuildinfo` by default. The wrapper keeps a separate
+  file per worktree if you set `HONE_TSC_CACHE_DIR` or `XDG_CACHE_HOME`.
+  Use the host's typecheck slot or the wrapper's `HONE_TSC_LOCK`. Taking
+  the same lock twice deadlocks. Reuse a passing local result only when
+  the command and all inputs are unchanged, including uncommitted files,
+  generated types, dependencies, and environment. A commit SHA alone cannot
+  prove that.
+  Keep all required CI checks.
 - **Delegation and models.** Follow the host's delegation policy and available
   tool schemas. Preserve explicitly configured model choices. Without a valid
   configuration, inherit the session model rather than inventing model IDs or

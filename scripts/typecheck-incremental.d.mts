@@ -1,4 +1,3 @@
-export function buildInfoDir(env?: Record<string, string | undefined>): string;
 export function buildInfoPath(root: string, env?: Record<string, string | undefined>): string;
 export function tscArgs(buildInfoFile: string, extra?: string[]): string[];
 export function commandFor(
