@@ -39,6 +39,7 @@ import { readStudioMachineSwitches, type StudioMachineSettings } from "@/lib/mac
 import { applyEnabledMachines, enabledUnits, hasRegisteredUnit } from "@/lib/machines/enabled-machines";
 import type { Preselect } from "@/lib/machines/preselect";
 import { listUnspecifiedMachines, unspecifiedDeviceFor } from "@/lib/machines/unspecified-machine";
+import { findSetupDevice } from "@/lib/machines/setup-device";
 import {
   restoreSelectionFromRecordedSetup,
   type RestoredSelection,
@@ -618,9 +619,7 @@ export async function recordSetupSubmissionAction(input: {
   }
 
   const db = await machineDb();
-  const inventory = await listStudioDevices(db, scope.studioId);
-  const placeholders = await listUnspecifiedMachines(db, scope.studioId);
-  const device = [...inventory.devices, ...(placeholders.ok ? placeholders.value : [])].find((d) => d.deviceId === input.machineId);
+  const device = await findSetupDevice(db, scope.studioId, input.machineId);
   if (!device) {
     return {
       ok: false,
