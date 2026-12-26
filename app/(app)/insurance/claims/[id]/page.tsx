@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 
 import { ClaimSteps, LinesForm, PaymentForm, PlayInsurer, PrepareClaim, ReviewCredit, TakeBack } from "@/components/insurance/claim-forms";
 import { Facts, MoneyFacts, Section } from "@/components/insurance/parts";
-import { More } from "@/components/insurance/save-form";
+import { KeepSaved, More } from "@/components/insurance/save-form";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusPill } from "@/components/ui/status-pill";
 import { formatLocalDateLabel, formatTimeForStudio, localDateString, resolveTimeFormat } from "@/lib/booking/tz";
@@ -78,7 +78,7 @@ export default async function ClaimPage({ params }: { params: Promise<{ id: stri
       </Section>
 
       <div id="lines"><Section title="What you're claiming" testId="claim-details">
-        {editable ? <LinesForm key={c.revision} claim={head} lines={c.lines} charge={c.charge_minor} expected={c.expected_minor} currency={c.money_currency} />
+        {editable ? <KeepSaved><LinesForm key={c.revision} claim={head} lines={c.lines} charge={c.charge_minor} expected={c.expected_minor} currency={c.money_currency} /></KeepSaved>
           : <Facts rows={[...c.lines.map((l, i) => [`Service ${i + 1}`, lineText(l)] as const), ["Charge", m(c.charge_minor)]]} />}
         <Facts rows={[
           ["Visit", `${s.visit.starts} to ${s.visit.ends}`], ["Charted time", s.chart?.minutes ? `${s.chart.minutes} minutes` : null], ["Areas", s.chart?.areas?.join(", ")], ["Service", s.visit.service],

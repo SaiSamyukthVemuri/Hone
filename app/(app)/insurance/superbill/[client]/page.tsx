@@ -40,6 +40,7 @@ export default async function SuperbillPage({ params, searchParams }: { params: 
       <style>{PRINT_CSS + PAGE_CSS}</style>
       <div data-print-hide className="flex flex-col gap-4">
         <Link href={`/clients/${client}?tab=insurance`} className="inline-flex min-h-[44px] w-fit items-center text-sm text-fg-muted underline underline-offset-4">Back to client insurance</Link>
+        {bills.length === 0 && <h1 className="text-2xl font-semibold tracking-tight">Superbill</h1>}
         <PendingGetForm action={`/insurance/superbill/${client}`} className="flex flex-wrap items-end gap-3" aria-label="Superbill dates">
           <FieldLabel label="From"><input type="date" name="from" required defaultValue={f.from} max={today} className={fieldControlClass({ fullWidth: false })} /></FieldLabel>
           <FieldLabel label="To"><input type="date" name="to" required defaultValue={f.to} className={fieldControlClass({ fullWidth: false })} /></FieldLabel>

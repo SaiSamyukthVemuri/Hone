@@ -145,18 +145,21 @@ export function CheckForm({ cases, onDone }: { cases: string[]; onDone?: () => v
 export function UploadForm({ clientId, cases, approvals }: { clientId: string; cases: { id: string; label: string }[]; approvals: { id: string; case_id: string; label: string }[] }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
-  const [f, setF] = useState({ kind: "card" as DocumentKind, target: cases[0]?.id ?? "", expiresOn: "" });
+  const [f, setF] = useState({ kind: "card" as DocumentKind, target: null as string | null, expiresOn: "" });
   const [file, setFile] = useState<{ id: string; file: File } | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const busy = progress !== null;
+  // Constraint: read on every render, because insurance and approvals are added on this same page.
+  const usual = f.kind !== "approval" || approvals.length === 0 ? cases[0]?.id ?? "client" : approvals.length === 1 ? approvals[0].id : "";
+  const target = f.target ?? usual;
   const send = async () => {
-    if (!file) return;
+    if (!file || !target) return;
     setMessage(null); setProgress(0);
     const fail = (text: string) => { setProgress(null); setMessage({ ok: false, text }); };
     try {
-      const approval = approvals.find((a) => a.id === f.target);
-      const started = await startDocumentAction({ id: file.id, client: clientId, caseId: approval?.case_id ?? f.target, approvalId: approval?.id ?? "", kind: f.kind, fileName: file.file.name, type: file.file.type, size: file.file.size, expiresOn: f.expiresOn });
+      const approval = approvals.find((a) => a.id === target);
+      const started = await startDocumentAction({ id: file.id, client: clientId, caseId: approval?.case_id ?? (target === "client" ? "" : target), approvalId: approval?.id ?? "", kind: f.kind, fileName: file.file.name, type: file.file.type, size: file.file.size, expiresOn: f.expiresOn });
       if (!started.ok) return fail(started.error);
       const url = started.url;
       if (url) await new Promise<void>((done, stop) => {
@@ -182,8 +185,8 @@ export function UploadForm({ clientId, cases, approvals }: { clientId: string; c
       <div className="grid gap-4 sm:grid-cols-2">
         <FieldLabel label="Type"><select value={f.kind} disabled={busy} onChange={(e) => setF({ ...f, kind: e.target.value as DocumentKind })} className={fieldControlClass()}>{Object.entries(DOCUMENT_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></FieldLabel>
         <FieldLabel label="Belongs to">
-          <select value={f.target} disabled={busy} onChange={(e) => setF({ ...f, target: e.target.value })} className={fieldControlClass()}>
-            <option value="">This client</option>{cases.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}{approvals.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+          <select required value={target} disabled={busy} onChange={(e) => setF({ ...f, target: e.target.value })} className={fieldControlClass()}>
+            {target === "" && <option value="" disabled>Choose the approval</option>}<option value="client">This client</option>{cases.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}{approvals.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
           </select>
         </FieldLabel>
         <FieldLabel label="File" hint="PDF or photo, up to 10 MB">

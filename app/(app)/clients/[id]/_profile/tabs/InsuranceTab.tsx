@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { ApprovalForm, CaseForm, CheckForm, RemoveDocument, UploadForm } from "@/components/insurance/client-forms";
-import { More } from "@/components/insurance/save-form";
+import { KeepSaved, More } from "@/components/insurance/save-form";
 import { approvalLabel, caseLabel } from "@/components/insurance/visit-card";
 import { ProfileKeyValue, ProfilePanel } from "@/components/profile-panel";
 import { StatusPill } from "@/components/ui/status-pill";
@@ -54,9 +54,9 @@ export async function InsuranceTab({ studio, clientId, access, names }: { studio
             </dl>
             <div className="mt-2 flex flex-col">
               <More label="Record a check"><CheckForm cases={[c.id]} /></More>
-              {approvals.map((a) => <More key={`${a.id}${a.revision}`} label={`Edit ${approvalLabel(a).toLowerCase()}`}><ApprovalForm caseId={c.id} row={a} /></More>)}
+              {approvals.map((a) => <More key={`${a.id}${a.revision}`} label={`Edit ${approvalLabel(a).replace(/^A/, "a")}`}><ApprovalForm caseId={c.id} row={a} /></More>)}
               <More label="Add an approval"><ApprovalForm caseId={c.id} /></More>
-              <More label="Edit insurance"><CaseForm key={c.revision} clientId={clientId} payers={data.payers} row={c} currency={currency} today={today} /></More>
+              <More label="Edit insurance"><KeepSaved><CaseForm key={c.revision} clientId={clientId} payers={data.payers} row={c} currency={currency} today={today} /></KeepSaved></More>
               <More label="Replace with new insurance"><CaseForm clientId={clientId} payers={payers} replaces={c} currency={currency} today={today} /></More>
             </div>
           </ProfilePanel>

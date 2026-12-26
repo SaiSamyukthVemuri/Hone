@@ -6,7 +6,7 @@ import { loadVisitClaims } from "@/lib/insurance/claims-server";
 import { insuranceAccess, loadClientInsurance, loadVisits, type Approval, type InsuranceCase, type Payer } from "@/lib/insurance/server";
 import { UNIT } from "@/lib/insurance/words";
 import { PrepareClaim } from "./claim-forms";
-import { More } from "./save-form";
+import { KeepSaved, More } from "./save-form";
 import { VisitInsuranceForm } from "./visit-form";
 
 export const caseLabel = (c: InsuranceCase, payers: Payer[]) => `${payers.find((p) => p.id === c.payer_id)?.name ?? "Insurer"}${c.rank === "secondary" ? ", second" : ""}${c.starts_on ? `, from ${c.starts_on}` : ""}`;
@@ -35,11 +35,11 @@ export async function VisitInsurance({ studioId, visitId, clientId, day }: { stu
         return <p key={c.id} className="flex flex-wrap items-center gap-3"><Link href={`/insurance/claims/${c.id}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2">{`Claim ${c.number}`}</Link><StatusPill tone={label.tone}>{label.word}</StatusPill></p>;
       })}
       {unclaimed && <div><PrepareClaim visit={visitId} day={day} caseId={unclaimed} /></div>}
-      <More label="Change for this visit">
+      <More label="Change for this visit"><KeepSaved>
         <VisitInsuranceForm key={v?.revision ?? 0} visit={visitId} revision={v?.revision ?? null} cases={usable.map((c) => ({ id: c.id, label: caseLabel(c, data.payers) }))}
           approvals={data.approvals.filter((a) => !a.archived_at || a.id === v?.approval?.id).map((a) => ({ id: a.id, case_id: a.case_id, label: approvalLabel(a) }))} unit={v?.approval ? UNIT[v.approval.unit] : null}
           initial={{ case_id: v?.case?.id ?? "", second_case_id: v?.second_case_id ?? "", authorization_id: v?.approval?.id ?? "", uses: v?.uses === null || v?.uses === undefined ? "" : String(v.uses) }} />
-      </More>
+      </KeepSaved></More>
     </section>
   );
 }

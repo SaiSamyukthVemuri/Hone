@@ -24,8 +24,11 @@ function Act({ label, run, variant = "secondary" }: { label: string; run: () => 
       <Button type="button" variant={variant} pending={pending} busyLabel="Working…" onClick={() => { setSaid(null); start(async () => {
         let r: Awaited<ReturnType<typeof run>>;
         try { r = await run(); } catch { r = { ok: false, error: OFFLINE }; }
-        if (!r.ok) { setSaid({ ok: false, text: r.error }); router.refresh(); return; }
-        if (r.go) router.push(r.go); else { if (r.note) setSaid({ ok: true, text: r.note }); router.refresh(); }
+        if (!r.ok) setSaid({ ok: false, text: r.error });
+        else if (r.note) setSaid({ ok: true, text: r.note });
+        // Constraint: busy until the new page is here, so nothing acts on the version from before.
+        const go = r.ok ? r.go : undefined;
+        start(() => (go ? router.push(go) : router.refresh()));
       }); }}>{label}</Button>
       {said && <span role={said.ok ? "status" : "alert"} className={said.ok ? "text-sm text-fg-muted" : "text-sm text-danger-fg"}>{said.text}</span>}
     </span>
@@ -85,7 +88,7 @@ function StepForm({ claim, step, today, submitBy, share, onClose }: { claim: Cla
       if (amount === undefined) return { ok: false, error: AMOUNT };
       if (words.reason && f.reason.trim() === "") return { ok: false, error: "Write a short reason." };
       const r = await claimStepAction({ ...claim, request, step, reason: f.reason, on: f.on, by: f.by, reference: f.reference, share: amount });
-      if (r.ok) { if (r.claim !== claim.id) router.push(`/insurance/claims/${r.claim}`); else onClose(); }
+      if (r.ok && r.claim !== claim.id) router.push(`/insurance/claims/${r.claim}`);
       return r;
     }}>
       {words.reason && <FieldLabel label={words.reason} hint={words.note}><textarea rows={2} maxLength={500} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} className={fieldControlClass()} /></FieldLabel>}

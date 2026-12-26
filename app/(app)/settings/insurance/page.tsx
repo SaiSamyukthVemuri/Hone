@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { InsuranceSettingsForm, PayerForm, ProviderForm } from "@/components/insurance/settings-form";
-import { More } from "@/components/insurance/save-form";
+import { KeepSaved, More } from "@/components/insurance/save-form";
 import { OwnerOnlyNotice, SettingsViewHeading } from "@/components/settings/view-heading";
 import { buttonClasses } from "@/components/ui/button";
 import { getActiveServices } from "@/lib/booking/queries";
@@ -39,7 +39,7 @@ export default async function InsuranceSettingsPage() {
     <section className="flex flex-col gap-8">
       <SettingsViewHeading title="Insurance">Keep client insurance, prepare claims and record what insurers pay. Hone doesn&apos;t decide coverage and doesn&apos;t send claims.</SettingsViewHeading>
       {on && <div><Link href={INSURANCE_PATH} className={buttonClasses()}>Open insurance</Link></div>}
-      <InsuranceSettingsForm key={settings?.revision ?? 0} initial={settings} country={place.country} services={services.map((s) => ({ id: s.id, name: s.name }))} />
+      <KeepSaved><InsuranceSettingsForm key={settings?.revision ?? 0} initial={settings} country={place.country} services={services.map((s) => ({ id: s.id, name: s.name }))} /></KeepSaved>
       {on && (
         <div className="flex flex-col gap-3" data-testid="insurance-payers">
           <h3 className="text-lg font-medium text-fg">Insurers</h3>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useState, useTransition, type FormEvent, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
@@ -9,13 +9,20 @@ import type { TextField } from "@/lib/insurance/words";
 
 type Result = { ok: true } | { ok: false; error: string };
 
+const Kept = createContext<[Result | null, (r: Result | null) => void] | null>(null);
+// Constraint: goes around a form that is built again after its own save, so its answer stays.
+export function KeepSaved({ children }: { children: ReactNode }) {
+  return <Kept.Provider value={useState<Result | null>(null)}>{children}</Kept.Provider>;
+}
+
 // Constraint: what was typed stays in the form when a save fails, so a retry never starts again.
 export function SaveForm({ onSave, label = "Save", saved = "Saved", children, onDone, testId, extra }: {
   onSave: () => Promise<Result>; label?: string; saved?: string; children: ReactNode; onDone?: () => void; testId?: string; extra?: ReactNode;
 }) {
   const router = useRouter();
   const [pending, run] = useTransition();
-  const [message, setMessage] = useState<Result | null>(null);
+  const own = useState<Result | null>(null);
+  const [message, setMessage] = useContext(Kept) ?? own;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setMessage(null);
@@ -23,7 +30,8 @@ export function SaveForm({ onSave, label = "Save", saved = "Saved", children, on
       let r: Result;
       try { r = await onSave(); } catch { r = { ok: false, error: "We couldn't reach Hone. What you typed is still here. Please try again." }; }
       setMessage(r);
-      if (r.ok) { router.refresh(); onDone?.(); }
+      // Constraint: busy until the new data is here, so nothing acts on the version from before.
+      if (r.ok) { onDone?.(); run(() => router.refresh()); }
     });
   };
   return (
