@@ -109,20 +109,28 @@ export function buildDirectoryRows(
   });
 }
 
+export function directoryPageDetails(
+  source: ReadonlyArray<DirectoryDisplayIdentity>,
+  aggregates: Pick<DirectoryAggregates, "nextAppointments" | "intake">,
+): Pick<DirectoryPage, "rows" | "nextUnavailable" | "intakeUnavailable"> {
+  return {
+    rows: buildDirectoryRows(source, aggregates),
+    nextUnavailable: aggregates.nextAppointments === null,
+    intakeUnavailable: aggregates.intake === null,
+  };
+}
+
 export function queryDirectory(
   source: ReadonlyArray<DirectoryIdentityRow>,
   aggregates: DirectoryAggregates,
   params: DirectoryParams,
   clock: DirectoryClock = { nowIso: new Date().toISOString(), timeZone: "UTC" },
 ): DirectoryPage {
-  const nextUnavailable = aggregates.nextAppointments === null;
+  const { rows, nextUnavailable, intakeUnavailable } = directoryPageDetails(source, aggregates);
   const lastVisits = aggregates.lastVisits ?? null;
   const needsLastVisit = params.sort === "lastvisit" || params.lastVisit !== "any";
   const lastVisitUnavailable = needsLastVisit && lastVisits === null;
   const lastVisitBlocked = params.lastVisit !== "any" && lastVisitUnavailable;
-  const intakeUnavailable = aggregates.intake === null;
-
-  const rows = buildDirectoryRows(source, aggregates);
 
   const blockedFilters = params.filters.filter(
     (f) => (f === "no_upcoming" && nextUnavailable) || (f === "intake_review" && intakeUnavailable),
