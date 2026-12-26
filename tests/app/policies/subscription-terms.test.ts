@@ -19,10 +19,10 @@ const BILLING = section("8. Payment and billing", "9. Termination");
 const CLOSING = section("9. Termination", "10. Disclaimers");
 const EXPORT = section("16. Data export and return on termination", "17. Changes to these Terms");
 
-it("names no AI provider while the app uses none: a provider nobody uses is a false statement, a new one needs 30 days' notice", () => {
+it("claims no AI feature while the app has none: Anthropic is named only for our own team's tools, no other AI provider at all", () => {
   const { dependencies } = JSON.parse(readFileSync("package.json", "utf8")) as { dependencies: Record<string, string> };
   expect(Object.keys(dependencies).filter((name) => /anthropic|openai|ai-sdk|generative-ai|mistral|cohere/.test(name))).toEqual([]);
-  for (const page of [TERMS, PRIVACY]) expect(page).not.toMatch(/Anthropic|OpenAI|AI features|AI-assisted/);
+  for (const page of [TERMS, PRIVACY]) expect(page).not.toMatch(/OpenAI|AI features|AI-assisted/);
 });
 
 describe("the approved subscription terms", () => {

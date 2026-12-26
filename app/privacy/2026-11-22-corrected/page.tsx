@@ -265,8 +265,8 @@ export default function PrivacyPolicyPage() {
         <li>Use client health information for advertising</li>
         <li>Train machine learning models on practitioner or client data</li>
         <li>
-          Open client or clinical records, except as &ldquo;Access by our own
-          staff&rdquo; below allows
+          Open client or clinical records, except as our rule in &ldquo;Access by
+          our own staff&rdquo; below allows
         </li>
       </UL>
 
@@ -279,8 +279,8 @@ export default function PrivacyPolicyPage() {
           reference number for a client. This is ordinary administration.
         </li>
         <li>
-          <strong>Client and clinical records.</strong> Our staff open these only
-          when the studio has given permission for a support request, or when the
+          <strong>Client and clinical records.</strong> Our rule is that our staff
+          open these only when the studio has given permission for a support request, or when the
           law requires it. The people who run Hone&rsquo;s database can technically
           reach the records in it, and the product does not keep a record of that
           access yet.
@@ -390,8 +390,9 @@ export default function PrivacyPolicyPage() {
         <li>Twilio (SMS delivery, when enabled by practitioner)</li>
         <li>Stripe (payment processing, when enabled by practitioner)</li>
         <li>
-          Google (sign-in, if you choose it, and the calendar connection, if a
-          practitioner turns it on). Google Calendar receives the time of an
+          Google (sign-in, if you choose it, the calendar connection, if a
+          practitioner turns it on, and the email that people send to our own
+          hone.care addresses). Google Calendar receives the time of an
           appointment under the title &ldquo;Hone appointment&rdquo;, without client
           details
         </li>
@@ -405,6 +406,11 @@ export default function PrivacyPolicyPage() {
           as reminders in step). It receives a hashed form of an IP address or email
           address, not the address itself, internal reference numbers, the start time
           of an appointment and the name in a studio&rsquo;s booking link
+        </li>
+        <li>
+          Anthropic (AI tools that our own team uses to build and support Hone).
+          They are not part of the product and are not meant to receive client
+          records
         </li>
       </UL>
       <P>

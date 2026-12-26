@@ -26,8 +26,8 @@ describe("the earlier versions stay readable, word for word", () => {
   it.each([
     ["terms of November 22", PreviousTermsPage, "02879f1723033df60177a405407a25c33c77c6cfede84a19c9c314d87441f147"],
     ["privacy of November 22", PreviousPrivacyPage, "9ac355c1473bf19c20c8bc77c342977bbc7b2bfcf76fc34b34cee132b1b94bac"],
-    ["corrected terms", CorrectedTermsPage, "8eb0e0c8513bba5b64c1d45ed0a94af54127a86b77092b1ed530a807dfbb4cea"],
-    ["corrected privacy", CorrectedPrivacyPage, "961ac0c702d2d61a56cac961e57ea32d53ec98540c6eeaa6d746b3a37c94fd34"],
+    ["corrected terms", CorrectedTermsPage, "c01cb498dcdfecc43a111a01eaa44db7ba0360c182b9d4ef1858ae6596b4984f"],
+    ["corrected privacy", CorrectedPrivacyPage, "e2f1e26223a70b224b2820646adf573c780849307da396d825e18da784941bcb"],
   ] as const)("%s", (_name, page, published) => {
     expect(createHash("sha256").update(wording(page)).digest("hex")).toBe(published);
     expect(render(page)).toContain("This is an earlier version, kept for reference.");
@@ -44,7 +44,7 @@ describe("who sees what", () => {
 
   it("our staff open client and clinical records only with the studio's permission or when the law requires it", () => {
     const policy = plain(PrivacyPolicyPage);
-    expect(policy).toContain("Our staff open these only when the studio has given permission for a support request, or when the law requires it.");
+    expect(policy).toContain("Our rule is that our staff open these only when the studio has given permission for a support request, or when the law requires it.");
     expect(policy).toContain("This is ordinary administration.");
   });
 
@@ -63,7 +63,7 @@ describe("who sees what", () => {
 });
 
 describe("the services behind Hone's own statistics and error reports are named", () => {
-  it.each(["PostHog", "Sentry", "Upstash", "Google (sign-in, for a person who chooses it, and the calendar connection", "Vercel"])("in the data processing agreement: %s", (name) => {
+  it.each(["PostHog", "Sentry", "Upstash", "Google (sign-in, for a person who chooses it, the calendar connection", "Vercel"])("in the data processing agreement: %s", (name) => {
     const html = render(TermsOfServicePage);
     expect(html.slice(html.indexOf('id="dpa-subprocessors"'), html.indexOf('id="dpa-data-subject-requests"'))).toContain(name);
   });

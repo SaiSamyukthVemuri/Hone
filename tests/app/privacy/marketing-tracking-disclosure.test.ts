@@ -29,7 +29,7 @@ describe("privacy policy — marketing/analytics disclosure", () => {
   it("names the one provider a studio can connect, and none that does not exist", () => {
     expect(PRIVACY).toMatch(/Today the only provider a\s+studio can connect is Meta/);
     expect(TERMS).toMatch(/Today the only one a studio can connect is\s+Meta/);
-    expect(PRIVACY + TERMS).not.toMatch(/TikTok|Pinterest|LinkedIn|Microsoft Ads|Anthropic/);
+    expect(PRIVACY + TERMS).not.toMatch(/TikTok|Pinterest|LinkedIn|Microsoft Ads/);
   });
   it("says the account/pixel/token belongs to the studio, not Hone", () => {
     expect(PRIVACY).toMatch(/belongs to the\s+studio, not to Hone/);
