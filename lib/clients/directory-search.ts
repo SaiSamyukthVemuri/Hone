@@ -58,6 +58,14 @@ export function matchesDirectoryQuery(row: DirectorySearchable, rawQuery: string
   return false;
 }
 
+export function rankFoldedDirectoryName(name: string, folded: string, words: readonly string[]): number {
+  if (words.length === 0 || name.length === 0 || !words.every((w) => name.includes(w))) return Infinity;
+  if (name === folded) return 0;
+  if (name.startsWith(folded)) return 1;
+  const nameWords = name.split(" ");
+  return words.every((w) => nameWords.some((nw) => nw.startsWith(w))) ? 2 : 3;
+}
+
 export function directoryMatchRank(row: DirectorySearchable, rawQuery: string): number {
   const query = normalizeDirectoryQuery(rawQuery);
   if (query.length === 0) return 0;
@@ -65,10 +73,7 @@ export function directoryMatchRank(row: DirectorySearchable, rawQuery: string): 
   const folded = words.join(" ");
   let best = Infinity;
   for (const name of namesOf(row)) {
-    if (words.length === 0 || name.length === 0 || !words.every((w) => name.includes(w))) continue;
-    const nameWords = name.split(" ");
-    const rank = name === folded ? 0 : name.startsWith(folded) ? 1 : words.every((w) => nameWords.some((nw) => nw.startsWith(w))) ? 2 : 3;
-    best = Math.min(best, rank);
+    best = Math.min(best, rankFoldedDirectoryName(name, folded, words));
   }
   if (best !== Infinity) return best;
   if ((row.email ?? "").toLowerCase().includes(query.toLowerCase())) return 4;

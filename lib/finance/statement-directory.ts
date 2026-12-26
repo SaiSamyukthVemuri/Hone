@@ -1,6 +1,5 @@
-import { directoryMatchRank, matchesDirectoryQuery, normalizeDirectoryQuery } from "@/lib/clients/directory-search";
+import { normalizeDirectoryQuery, rankFoldedDirectoryName } from "@/lib/clients/directory-search";
 import { foldForSearch } from "@/lib/clients/name-search";
-import { clientDisplayName } from "@/lib/clients/identity";
 
 import { assembleClientInputs, statementCollectedCents, type AssembleInput } from "./statement-document-assemble";
 import { buildStatementDocument } from "./statement-document";
@@ -125,28 +124,40 @@ export type FinderOutcome =
 
 export const FINDER_LIMIT = 20;
 
-export function findClients(clients: readonly FinderClient[], rawQuery: string, monthVisitCounts: ReadonlyMap<string, number> | null): FinderOutcome {
-  const query = normalizeDirectoryQuery(rawQuery);
-  if (query.length === 0) return { state: "prompt", results: [] };
-  const scored = clients
-    .map((c) => ({ c, displayName: clientDisplayName({ name: c.name, preferred_name: c.preferredName }) }))
-    .filter(({ displayName }) => matchesDirectoryQuery({ displayName, email: null, phone: null }, query))
-    .map((x) => ({ ...x, rank: directoryMatchRank({ displayName: x.displayName, email: null, phone: null }, query) }))
-    .sort((a, b) => a.rank - b.rank || foldForSearch(a.displayName).localeCompare(foldForSearch(b.displayName)) || a.c.id.localeCompare(b.c.id));
-  if (scored.length === 0) return { state: "none", results: [] };
-  const shown = scored.slice(0, FINDER_LIMIT);
-  const nameCount = new Map<string, number>();
-  for (const s of shown) nameCount.set(foldForSearch(s.displayName), (nameCount.get(foldForSearch(s.displayName)) ?? 0) + 1);
-  return {
-    state: "results",
-    truncated: scored.length > shown.length,
-    results: shown.map(({ c, displayName }) => ({
-      clientId: c.id,
-      displayName,
-      archived: c.archived,
-      monthVisitCount: monthVisitCounts === null ? null : monthVisitCounts.get(c.id) ?? 0,
-      sameNameAsAnother: (nameCount.get(foldForSearch(displayName)) ?? 0) > 1,
-    })),
+type FinderOption = Pick<FinderClient, "id" | "archived"> & { displayName: string };
+
+export function createClientFinder(clients: readonly FinderOption[]) {
+  let entries: { client: FinderOption; key: string }[] | undefined;
+  return function findClients(rawQuery: string, monthVisitCounts: ReadonlyMap<string, number> | null): FinderOutcome {
+    const query = normalizeDirectoryQuery(rawQuery);
+    if (!query) return { state: "prompt", results: [] };
+    const folded = foldForSearch(query);
+    if (!folded) return { state: "none", results: [] };
+    const words = folded.split(" ");
+
+    entries ??= clients.map((client) => ({ client, key: foldForSearch(client.displayName) }));
+    const scored = [];
+    for (const entry of entries) {
+      const rank = rankFoldedDirectoryName(entry.key, folded, words);
+      if (rank !== Infinity) scored.push({ ...entry, rank });
+    }
+    if (scored.length === 0) return { state: "none", results: [] };
+    scored.sort((a, b) => a.rank - b.rank || a.key.localeCompare(b.key) || a.client.id.localeCompare(b.client.id));
+
+    const shown = scored.slice(0, FINDER_LIMIT);
+    const nameCount = new Map<string, number>();
+    for (const { key } of shown) nameCount.set(key, (nameCount.get(key) ?? 0) + 1);
+    return {
+      state: "results",
+      truncated: scored.length > shown.length,
+      results: shown.map(({ client, key }) => ({
+        clientId: client.id,
+        displayName: client.displayName,
+        archived: client.archived,
+        monthVisitCount: monthVisitCounts === null ? null : monthVisitCounts.get(client.id) ?? 0,
+        sameNameAsAnother: (nameCount.get(key) ?? 0) > 1,
+      })),
+    };
   };
 }
 

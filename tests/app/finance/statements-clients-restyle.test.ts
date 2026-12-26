@@ -8,6 +8,7 @@ vi.mock("next/link", () => ({
   useLinkStatus: () => ({ pending: false }),
 }));
 import { ClientsView } from "@/app/(app)/financials/statements/clients-view";
+import { createClientFinder } from "@/lib/finance/statement-directory";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 const row = (over = {}) => ({ clientId: "c1", name: "Ada Lovelace", visitCount: 2, paidCents: 123456, awaitingCount: 0, unconfirmedFeeCount: 0, ...over });
 const reconciliation = { clientsSpendCents: 0, offDocumentCollectedCents: 0, studioCollectedCents: 0, offDocumentWithMoney: 0, reconciled: true };
@@ -91,6 +92,21 @@ describe("the shared finder loader keeps its size cap and its states", () => {
     return { state: await loadFinderState({ role: "owner" } as never, { id: "s1", timezone: "America/Toronto" } as never), cap: FINDER_CLIENT_CAP, lastVisits };
   };
   const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, name: `Client ${i}`, preferredName: null, archived: false }));
+  it("only passes and searches the resolved display name, including the fallback for a blank preferred name", async () => {
+    const { state } = await load([
+      { id: "c1", name: "José Núñez", preferredName: " Joe   Lee ", archived: false },
+      { id: "c2", name: " Zoë  Smith ", preferredName: "  ", archived: true },
+    ]);
+    if (state.state !== "ok") throw new Error("expected finder options");
+    expect(state.clients).toEqual([
+      { id: "c1", displayName: "Joe Lee", archived: false },
+      { id: "c2", displayName: "Zoë Smith", archived: true },
+    ]);
+    const search = createClientFinder(state.clients);
+    expect(search("joe", null).results.map((r) => r.clientId)).toEqual(["c1"]);
+    expect(search("nunez", null).state).toBe("none");
+    expect(search("zoe", null).results.map((r) => r.clientId)).toEqual(["c2"]);
+  });
   it("exactly the cap is searchable; one more is 'too_many' and carries NO client", async () => {
     const { cap } = await load([]);
     const atCap = await load(many(cap));

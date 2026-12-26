@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { CONTROL_MIN_TOUCH, FOCUS_RING, cx } from "@/components/ui/control-base";
 import { spinnerClasses } from "@/components/ui/spinner";
-import { findClients, type FinderClient } from "@/lib/finance/statement-directory";
+import { createClientFinder } from "@/lib/finance/statement-directory";
 import { FINDER_INITIAL, onFinderInput, onFinderKey, type FinderKey, type FinderKeyState } from "@/lib/finance/statement-finder-keys";
 import { FINDER_NO_MATCH, FINDER_PROMPT, clientStatementHref, clientsListHref, finderOptionLine } from "@/lib/finance/statement-screen";
 import type { YearMonth } from "@/lib/finance/statement-period";
@@ -29,8 +29,8 @@ export function ClientFinder({ month, monthLabel, clients, monthVisits, lastVisi
   const [opening, startOpening] = useTransition();
   const [openingName, setOpeningName] = useState("");
   const counts = useMemo(() => (monthVisits === null ? null : new Map(Object.entries(monthVisits))), [monthVisits]);
-  const searchable = useMemo<FinderClient[]>(() => clients.map((c) => ({ id: c.id, name: c.displayName, preferredName: null, archived: c.archived })), [clients]);
-  const outcome = useMemo(() => findClients(searchable, state.query, counts), [searchable, state.query, counts]);
+  const findClients = useMemo(() => createClientFinder(clients), [clients]);
+  const outcome = useMemo(() => findClients(state.query, counts), [findClients, state.query, counts]);
   const options = outcome.results;
 
   useEffect(() => {
