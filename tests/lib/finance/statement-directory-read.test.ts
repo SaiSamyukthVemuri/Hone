@@ -7,7 +7,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 type Result = { data: unknown; error: unknown };
 type Call = { table: string; method: string; args: unknown[] };
 const ROOT = path.resolve(__dirname, "../../..");
-function recording(results: Record<string, Result | Result[]>) {
+function recording(results: Record<string, Result | Result[]>, beforeRead?: (table: string) => Promise<void> | undefined) {
   const calls: Call[] = [];
   const queues = new Map<string, Result[]>();
   for (const [t, r] of Object.entries(results)) queues.set(t, Array.isArray(r) ? [...r] : [r]);
@@ -18,7 +18,8 @@ function recording(results: Record<string, Result | Result[]>) {
           if (prop === "then")
             return (res: (v: unknown) => void) => {
               const q = queues.get(table) ?? [{ data: [], error: null }];
-              res(q.length > 1 ? q.shift() : q[0]);
+              const result = q.length > 1 ? q.shift() : q[0];
+              return Promise.resolve(beforeRead?.(table)).then(() => res(result));
             };
           return (...args: unknown[]) => {
             calls.push({ table, method: String(prop), args });
@@ -72,6 +73,52 @@ describe("the Clients tab read: the studio's month, whole or nothing", () => {
       expect(r.directory.reconciliation.reconciled).toBe(true);
     }
   });
+  it("loads independent names together after the month and ledger are confirmed", async () => {
+    const read = new Set<string>();
+    let releaseServices!: () => void;
+    const services = new Promise<void>((resolve) => { releaseServices = resolve; });
+    const { client, calls } = recording({
+      ...healthy(),
+      appointments: ok([{ ...appt(1), practitioner_id: "p1", service_id: "svc1" }]),
+      services: ok([{ id: "svc1", name: "Consultation" }]),
+      practitioners: ok([{ id: "p1", display_name: "Practitioner" }]),
+    }, (table) => {
+      read.add(table);
+      return table === "services" ? services : undefined;
+    });
+
+    const pending = loadDir("owner", client);
+    try {
+      await vi.waitFor(() => expect(read.has("services")).toBe(true));
+      expect(read.has("practitioners")).toBe(true);
+      expect(read.has("clients")).toBe(true);
+    } finally {
+      releaseServices();
+    }
+    const result = await pending;
+    expect(result).toMatchObject({
+      ok: true,
+      directory: {
+        rows: [{ clientId: "c1", name: "Ada Lovelace", visitCount: 1 }],
+        reconciliation: { reconciled: true },
+      },
+    });
+    for (const table of ["services", "practitioners", "clients"]) {
+      expect(calls.filter((call) => call.table === table && call.method === "eq"))
+        .toEqual([{ table, method: "eq", args: ["studio_id", studio.id] }]);
+    }
+  });
+
+  it("does not start name reads after a failed ledger read", async () => {
+    const { client, calls } = recording({
+      ...healthy(),
+      appointments: ok([{ ...appt(1), practitioner_id: "p1", service_id: "svc1" }]),
+      visit_bills: { data: null, error: { message: "unavailable" } },
+    });
+    expect(await loadDir("owner", client)).toEqual({ access: "granted", ok: false, reason: "read_failed" });
+    expect(calls.some(({ table }) => ["services", "practitioners", "clients"].includes(table))).toBe(false);
+  });
+
   it("reads the STUDIO's month as two local-midnight instants (a DST day is 25 hours long), scoped to the studio only", async () => {
     const { client, calls } = recording(healthy());
     await loadDir("owner", client);

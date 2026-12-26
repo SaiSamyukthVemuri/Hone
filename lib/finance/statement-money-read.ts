@@ -226,12 +226,14 @@ export async function readVisitNames(
 ): Promise<{ serviceNames: Map<string, string>; practitionerNames: Map<string, string> }> {
   const serviceIds = [...new Set(appts.map((a) => a.serviceId).filter(Boolean))] as string[];
   const practitionerIds = [...new Set(appts.map((a) => a.practitionerId).filter(Boolean))] as string[];
-  const svc = serviceIds.length
-    ? await readInChunks<{ id: string; name: string }>(serviceIds, (chunk) => supabase.from("services").select("id, name").eq("studio_id", studioId).in("id", chunk))
-    : { ok: true as const, rows: [] as { id: string; name: string }[] };
-  const prac = practitionerIds.length
-    ? await readInChunks<{ id: string; display_name: string | null }>(practitionerIds, (chunk) => supabase.from("practitioners").select("id, display_name").eq("studio_id", studioId).in("id", chunk))
-    : { ok: true as const, rows: [] as { id: string; display_name: string | null }[] };
+  const [svc, prac] = await Promise.all([
+    readInChunks<{ id: string; name: string }>(serviceIds, (chunk) =>
+      supabase.from("services").select("id, name").eq("studio_id", studioId).in("id", chunk),
+    ),
+    readInChunks<{ id: string; display_name: string | null }>(practitionerIds, (chunk) =>
+      supabase.from("practitioners").select("id, display_name").eq("studio_id", studioId).in("id", chunk),
+    ),
+  ]);
   const serviceNames = new Map<string, string>(svc.ok ? svc.rows.map((s) => [s.id, s.name]) : []);
   const practitionerNames = new Map<string, string>();
   if (prac.ok) for (const r of prac.rows) if (r.display_name && r.display_name.trim()) practitionerNames.set(r.id, r.display_name.trim());
