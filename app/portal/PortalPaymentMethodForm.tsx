@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { TEST_MODE_CARD_NOTE } from "@/lib/payments/portal-card-copy";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe, type Stripe as StripeJs } from "@stripe/stripe-js";
-import { useRouter } from "next/navigation";
 import {
   confirmCardPersistedAction,
   createCardSetupIntentAction,
@@ -14,6 +13,7 @@ import {
   CONFIRM_MAX_ATTEMPTS,
   pollForCardPersistence,
 } from "@/lib/payments/card-finalization";
+import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
 
 type Mode = "add" | "replace";
 
@@ -78,8 +78,10 @@ export function PortalPaymentMethodForm({
   onCancel,
   livemode = false,
   studioName = "",
+  cardId = null,
 }: {
   publishableKey: string;
+  cardId?: string | null;
   mode?: Mode;
   livemode?: boolean;
   studioName?: string;
@@ -257,6 +259,7 @@ export function PortalPaymentMethodForm({
       setupIntentId={start.setupIntentId}
       copy={copy}
       introCopy={introCopy}
+      cardId={cardId}
       onCancel={onCancel}
     />
   );
@@ -269,8 +272,10 @@ function StripeElementsBoundary({
   setupIntentId,
   copy,
   introCopy,
+  cardId,
   onCancel,
 }: {
+  cardId: string | null;
   publishableKey: string;
   stripeAccountId: string;
   clientSecret: string;
@@ -292,6 +297,7 @@ function StripeElementsBoundary({
       <PaymentForm
         copy={copy}
         introCopy={introCopy}
+        cardId={cardId}
         onCancel={onCancel}
         setupIntentId={setupIntentId}
       />
@@ -311,9 +317,11 @@ type SubmitPhase =
 function PaymentForm({
   copy,
   introCopy,
+  cardId,
   onCancel,
   setupIntentId,
 }: {
+  cardId: string | null;
   copy: (typeof COPY)[Mode];
   introCopy: string | null;
   onCancel?: () => void;
@@ -321,7 +329,7 @@ function PaymentForm({
 }) {
   const stripe = useStripe();
   const elements = useElements();
-  const router = useRouter();
+  const { requestPageRefresh, pageUpdateStale } = usePageRefreshAfterAction(cardId, false);
   const [phase, setPhase] = useState<SubmitPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const cancelled = useRef(false);
@@ -369,7 +377,7 @@ function PaymentForm({
     if (cancelled.current) return "pending";
     if (outcome === "saved") {
       setPhase("saved");
-      router.refresh();
+      requestPageRefresh();
       return "saved";
     }
     if (outcome === "rejected") {
@@ -387,10 +395,13 @@ function PaymentForm({
 
   if (phase === "saved") {
     return (
-      <p className="flex items-center gap-2 text-[14px] font-medium text-success-fg" role="status">
-        <SuccessCheck />
-        {copy.successHeadline}
-      </p>
+      <div role="status">
+        <p className="flex items-center gap-2 text-[14px] font-medium text-success-fg">
+          <SuccessCheck />
+          {copy.successHeadline}
+        </p>
+        {pageUpdateStale && <p className="text-[13px] text-[#6B6B6B]">Reload the page to see it.</p>}
+      </div>
     );
   }
 

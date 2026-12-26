@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildConsentTemplateSnapshot } from "./template-snapshot";
 import { dbErrorCode } from "@/lib/logging/error-class";
@@ -50,6 +51,7 @@ export type ConsentSignatureRejection =
   | "photo_response_missing"
   | "stale_template"
   | "stale_form_type"
+  | "signature_lookup_failed"
   | "insert_failed";
 
 const NAME_MIN = 1;
@@ -76,6 +78,18 @@ function reject(
   error: string,
 ): RecordConsentSignatureResult {
   return { ok: false, error, reason };
+}
+
+// Constraint: another typed name can be another person signing, so it is never treated as a repeat.
+function sameSigner(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+// Constraint: two requests for one signing get the same id, so the primary key stores it once.
+function signatureIdFor(parts: readonly string[]): string {
+  const hex = createHash("sha256").update(JSON.stringify(["consent-signature", ...parts])).digest("hex");
+  const variant = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 export async function recordConsentSignature(
@@ -176,9 +190,57 @@ export async function recordConsentSignature(
     responseLabelSnapshot = null;
   }
 
+  const { data: latest, error: latestErr } = await admin
+    .from("client_consent_signatures")
+    .select("id, template_hash, response, signature_name")
+    .eq("studio_id", identity.studioId)
+    .eq("client_id", identity.clientId)
+    .eq("template_id", template.id)
+    .order("signed_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (latestErr) {
+    console.error(
+      JSON.stringify({
+        event: "consent_sign_latest_lookup_failed",
+        code: dbErrorCode(latestErr),
+        templateId: template.id,
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    return reject("signature_lookup_failed", ERR_GENERIC);
+  }
+
+  const stored = (signatureId: string): RecordConsentSignatureResult => ({
+    ok: true,
+    signatureId,
+    templateId: template.id,
+    formType: template.form_type,
+    templateVersion: snapshot.templateVersion,
+  });
+  if (
+    latest &&
+    latest.template_hash === snapshot.templateHash &&
+    latest.response === response &&
+    sameSigner(latest.signature_name) === sameSigner(signatureName)
+  ) {
+    return stored(latest.id);
+  }
+
+  const signatureId = signatureIdFor([
+    identity.studioId,
+    identity.clientId,
+    template.id,
+    snapshot.templateHash,
+    response,
+    sameSigner(signatureName),
+    latest?.id ?? "first",
+  ]);
   const { data: created, error: insertErr } = await admin
     .from("client_consent_signatures")
     .insert({
+      id: signatureId,
       studio_id: identity.studioId,
       client_id: identity.clientId,
       template_id: template.id,
@@ -194,6 +256,7 @@ export async function recordConsentSignature(
     })
     .select("id")
     .single();
+  if (insertErr?.code === "23505") return stored(signatureId);
   if (insertErr || !created) {
     console.error(
       JSON.stringify({
@@ -206,11 +269,5 @@ export async function recordConsentSignature(
     return reject("insert_failed", ERR_INSERT);
   }
 
-  return {
-    ok: true,
-    signatureId: created.id,
-    templateId: template.id,
-    formType: template.form_type,
-    templateVersion: snapshot.templateVersion,
-  };
+  return stored(created.id);
 }

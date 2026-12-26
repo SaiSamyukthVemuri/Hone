@@ -32,7 +32,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async (slug: string) => slug === "target" ? { id: "s", slug, name: "Synthetic" } : null,
 }));
-vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("not found"); }, redirect: (url: string) => { throw new Error("redirect " + url); } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), notFound: () => { throw new Error("not found"); }, redirect: (url: string) => { throw new Error("redirect " + url); } }));
 vi.mock("@/app/_components/MarketingFooter", () => ({ MarketingFooter: () => null }));
 vi.mock("@/app/portal/logout/actions", () => ({ portalLogoutAction: async () => {} }));
 vi.mock("@/app/portal/portal-message-actions", () => ({ markPortalMessageReviewedAction: async () => {} }));

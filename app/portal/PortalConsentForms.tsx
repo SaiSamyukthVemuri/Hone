@@ -1,21 +1,21 @@
 "use client";
 
 import { SuccessCheck } from "@/components/ui/success-check";
-import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
 import type { ConsentFormTemplateForPortal } from "@/lib/consent/queries";
 import { TREATMENT_CONSENT_STATUS_LABEL, type TreatmentConsentState } from "@/lib/consent/signature-status";
 import { signConsentFormAction } from "./consent-actions";
+import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
 
 const SIGNATURE_MAX = 200;
-const PAGE_UPDATE_TICK_MS = 1_000;
-const PAGE_UPDATE_REFRESH_EVERY_MS = 4_000;
-const PAGE_UPDATE_GIVE_UP_MS = 30_000;
 
 export type ConsentFormTemplateForSigning = ConsentFormTemplateForPortal & {
   renderedTemplateHash: string;
   treatmentState?: TreatmentConsentState;
 };
+
+type SignState = "sending" | "signed";
+const versionKey = (t: ConsentFormTemplateForSigning) => `${t.id}:${t.renderedTemplateHash}`;
 
 export function PortalConsentForms({
   templates,
@@ -23,6 +23,9 @@ export function PortalConsentForms({
   templates: ConsentFormTemplateForSigning[];
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  // Constraint: kept here, not in the form, so a form that closes early is not offered for a second signature.
+  const [states, setStates] = useState<Record<string, SignState | undefined>>({});
+  const { requestPageRefresh, pageUpdateStale } = usePageRefreshAfterAction(templates, Object.values(states).includes("sending"));
 
   if (templates.length === 0) return null;
 
@@ -40,6 +43,12 @@ export function PortalConsentForms({
             {openId === t.id ? (
               <PortalConsentSignForm
                 template={t}
+                signed={states[versionKey(t)] === "signed"}
+                pageUpdateStale={pageUpdateStale}
+                onState={(state) => {
+                  setStates((all) => ({ ...all, [versionKey(t)]: state }));
+                  if (state === "signed") requestPageRefresh();
+                }}
                 onCancel={() => setOpenId(null)}
               />
             ) : (
@@ -58,7 +67,13 @@ export function PortalConsentForms({
                     className="text-[13px] font-medium"
                     style={{ color: "#6B6B6B" }}
                   >
-                    {t.treatmentState ? TREATMENT_CONSENT_STATUS_LABEL[t.treatmentState] : "Not signed"}
+                    {states[versionKey(t)] === "signed"
+                      ? "Signed"
+                      : states[versionKey(t)] === "sending"
+                        ? "Sending..."
+                        : t.treatmentState
+                          ? TREATMENT_CONSENT_STATUS_LABEL[t.treatmentState]
+                          : "Not signed"}
                   </p>
                 </header>
                 {t.description && (
@@ -69,17 +84,19 @@ export function PortalConsentForms({
                     {t.description}
                   </p>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setOpenId(t.id)}
-                  className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium"
-                  style={{
-                    backgroundColor: "#0A0A0A",
-                    color: "#FAFAF7",
-                  }}
-                >
-                  Review and sign
-                </button>
+                {!states[versionKey(t)] && (
+                  <button
+                    type="button"
+                    onClick={() => setOpenId(t.id)}
+                    className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium"
+                    style={{
+                      backgroundColor: "#0A0A0A",
+                      color: "#FAFAF7",
+                    }}
+                  >
+                    Review and sign
+                  </button>
+                )}
               </article>
             )}
           </li>
@@ -91,9 +108,15 @@ export function PortalConsentForms({
 
 function PortalConsentSignForm({
   template,
+  signed,
+  pageUpdateStale,
+  onState,
   onCancel,
 }: {
   template: ConsentFormTemplateForSigning;
+  signed: boolean;
+  pageUpdateStale: boolean;
+  onState: (state: SignState | undefined) => void;
   onCancel: () => void;
 }) {
   const [signatureName, setSignatureName] = useState("");
@@ -104,28 +127,6 @@ function PortalConsentSignForm({
   >(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const router = useRouter();
-  const [signed, setSigned] = useState(false);
-  const [pageUpdateStale, setPageUpdateStale] = useState(false);
-  const [, retryRender] = useState(0);
-
-  // Constraint: bundled React can drop a suspended transition wake-up (react#35399); updates retry it
-  useEffect(() => {
-    if (!signed || pending) return;
-    router.refresh();
-    let elapsed = 0;
-    const timer = setInterval(() => {
-      elapsed += PAGE_UPDATE_TICK_MS;
-      retryRender((n) => n + 1);
-      if (elapsed >= PAGE_UPDATE_GIVE_UP_MS) {
-        clearInterval(timer);
-        setPageUpdateStale(true);
-      } else if (elapsed % PAGE_UPDATE_REFRESH_EVERY_MS === 0) {
-        router.refresh();
-      }
-    }, PAGE_UPDATE_TICK_MS);
-    return () => clearInterval(timer);
-  }, [signed, pending, router]);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -156,13 +157,21 @@ function PortalConsentSignForm({
     if (isPhotoConsent && photoResponse != null) {
       fd.set("response", photoResponse);
     }
+    onState("sending");
     startTransition(async () => {
-      const r = await signConsentFormAction(fd);
+      let r: Awaited<ReturnType<typeof signConsentFormAction>>;
+      try {
+        r = await signConsentFormAction(fd);
+      } catch (thrown) {
+        onState(undefined);
+        throw thrown;
+      }
       if (!r.ok) {
         setError(r.error);
+        onState(undefined);
         return;
       }
-      setSigned(true);
+      onState("signed");
     });
   }
 
@@ -183,7 +192,8 @@ function PortalConsentSignForm({
         <button
           type="button"
           onClick={onCancel}
-          className="text-[13px] underline"
+          disabled={pending || signed}
+          className="text-[13px] underline disabled:opacity-50"
           style={{ color: "#6B6B6B" }}
         >
           Close

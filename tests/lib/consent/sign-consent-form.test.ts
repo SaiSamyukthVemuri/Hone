@@ -39,17 +39,17 @@ function makeBuilder(table: keyof typeof db) {
   const filters: Array<(r: Row) => boolean> = [];
   let op: "select" | "insert" = "select";
   let inserted: Row | null = null;
+  let newestFirst = false;
 
   function run() {
     if (op === "insert") {
-      const row = { id: `sig-${db[table].length + 1}`, ...inserted };
+      const row: Row = { id: `sig-${db[table].length + 1}`, ...inserted };
+      if (db[table].some((r) => r.id === row.id)) return { data: null, error: { code: "23505" } };
       db[table].push(row);
       return { data: [row], error: null };
     }
-    return {
-      data: db[table].filter((r) => filters.every((f) => f(r))),
-      error: null,
-    };
+    const rows = db[table].filter((r) => filters.every((f) => f(r)));
+    return { data: newestFirst ? rows.reverse() : rows, error: null };
   }
 
   const builder: Record<string, unknown> = {
@@ -63,6 +63,11 @@ function makeBuilder(table: keyof typeof db) {
       filters.push((r) => r[col] === val);
       return builder;
     },
+    order: () => {
+      newestFirst = true;
+      return builder;
+    },
+    limit: () => builder,
     maybeSingle: () => {
       const res = run();
       const rows = (res.data ?? []) as Row[];
@@ -237,5 +242,79 @@ describe("the core returns typed reasons the caller can branch on", () => {
     seed("treatment_consent");
     const res = await call();
     expect(res.ok === true && res.templateVersion).toBe(1);
+  });
+});
+
+describe("one signing is stored once", () => {
+  const id = (r: Awaited<ReturnType<typeof call>>) => (r.ok ? r.signatureId : r.reason);
+
+  it("a second signature for the same form version gives back the first", async () => {
+    seed("treatment_consent");
+    const first = await call();
+    const second = await call();
+    expect(first.ok).toBe(true);
+    expect(second).toEqual(first);
+    expect(db.client_consent_signatures).toHaveLength(1);
+  });
+
+  it("two requests at the same moment store one signature and both get it", async () => {
+    seed("treatment_consent");
+    const both = await Promise.all([call(), call()]);
+    expect(both[0].ok).toBe(true);
+    expect(id(both[1])).toBe(id(both[0]));
+    expect(db.client_consent_signatures).toHaveLength(1);
+  });
+
+  it("a changed photo answer is a new signature each time, also when it changes back", async () => {
+    seed("photo_consent");
+    const answer = (response: string) => call({ interaction: { response } });
+    const ids = [id(await answer("accepted")), id(await answer("denied")), id(await answer("accepted"))];
+    expect(new Set(ids).size).toBe(3);
+    expect(db.client_consent_signatures.map((r) => r.response)).toEqual(["accepted", "denied", "accepted"]);
+  });
+
+  it("another typed name is another signature, and the newest row is the one just given", async () => {
+    seed("treatment_consent");
+    const names = ["Jane Client", "Parent Client", "Jane Client"];
+    for (const typedName of names) {
+      const given = await call({ interaction: { typedName } });
+      expect(db.client_consent_signatures.at(-1)).toMatchObject({ id: id(given), signature_name: typedName });
+    }
+    expect(db.client_consent_signatures.map((r) => r.signature_name)).toEqual(names);
+  });
+
+  it("two people signing at the same moment are both stored", async () => {
+    seed("treatment_consent");
+    const both = await Promise.all([call(), call({ interaction: { typedName: "Parent Client" } })]);
+    expect(new Set(both.map(id)).size).toBe(2);
+    expect(db.client_consent_signatures).toHaveLength(2);
+  });
+
+  it("the same name with other capitals or spaces at the ends is the same signature", async () => {
+    seed("treatment_consent");
+    const both = await Promise.all([call(), call({ interaction: { typedName: "  jane CLIENT " } })]);
+    const later = await call({ interaction: { typedName: "JANE CLIENT " } });
+    expect(new Set([...both, later].map(id)).size).toBe(1);
+    expect(db.client_consent_signatures.map((r) => r.signature_name)).toEqual(["Jane Client"]);
+  });
+
+  it("a new version and another client are each a new signature", async () => {
+    seed("treatment_consent");
+    await call();
+    db.clients.push({ id: "55555555-5555-4555-8555-555555555555", studio_id: STUDIO_ID, archived_at: null });
+    await call({ identity: { studioId: STUDIO_ID, clientId: "55555555-5555-4555-8555-555555555555" } });
+    db.consent_form_templates[0].version = 2;
+    await call({
+      interaction: { renderedTemplateHash: buildConsentTemplateSnapshot({ title: TITLE, body: BODY, version: 2 }).templateHash },
+    });
+    expect(db.client_consent_signatures).toHaveLength(3);
+  });
+
+  it("an earlier signature with its own random id is given back too", async () => {
+    seed("treatment_consent");
+    await call();
+    db.client_consent_signatures[0].id = "66666666-6666-4666-8666-666666666666";
+    expect(id(await call())).toBe("66666666-6666-4666-8666-666666666666");
+    expect(db.client_consent_signatures).toHaveLength(1);
   });
 });
