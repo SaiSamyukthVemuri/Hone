@@ -205,8 +205,7 @@ export function DayColumn({
     startLocal: string;
     endLocal: string;
   } | null>(null);
-  const [dragState, setDragState] = useState<DragState | null>(null);
-  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const [, setStatusRevision] = useState(0);
 
   const gridTopMinutes = HOUR_START * 60;
   const tintRegions: Array<{ top: number; height: number }> = [];
@@ -238,12 +237,6 @@ export function DayColumn({
       if (bottom > top) workingRegion = { top, height: bottom - top };
     }
   }
-
-  const pointerLocalY = useCallback((clientY: number): number => {
-    const rect = buttonRef.current?.getBoundingClientRect();
-    if (!rect) return 0;
-    return clientY - rect.top;
-  }, []);
 
   const openDraftAtY = useCallback(
     (y: number) => {
@@ -301,87 +294,16 @@ export function DayColumn({
     [date, openDraftAtY, teamColumn],
   );
 
-  function handlePointerDown(e: React.PointerEvent<HTMLButtonElement>) {
-    if (e.pointerType !== "mouse") return;
-    if (e.button !== 0) return;
-    const y = pointerLocalY(e.clientY);
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-    }
-    setDragState({ pointerId: e.pointerId, startY: y, currentY: y });
-  }
-
-  function handlePointerMove(e: React.PointerEvent<HTMLButtonElement>) {
-    if (!dragState || dragState.pointerId !== e.pointerId) return;
-    const y = pointerLocalY(e.clientY);
-    setDragState({ ...dragState, currentY: y });
-  }
-
-  function handlePointerUp(e: React.PointerEvent<HTMLButtonElement>) {
-    if (!dragState || dragState.pointerId !== e.pointerId) return;
-    const finalY = pointerLocalY(e.clientY);
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-    }
-    const startY = dragState.startY;
-    setDragState(null);
-    const distance = Math.abs(finalY - startY);
-    if (distance < DRAG_THRESHOLD_PX) {
-      openDraftAtY(startY);
-      return;
-    }
-    openDraftFromDrag(startY, finalY);
-  }
-
-  function handlePointerCancel(e: React.PointerEvent<HTMLButtonElement>) {
-    if (!dragState || dragState.pointerId !== e.pointerId) return;
-    setDragState(null);
-  }
-
-  function handleKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
-    if (e.key !== "Enter" && e.key !== " ") return;
-    e.preventDefault();
-    openDraftAtY(0);
-  }
-
-  useEffect(() => {
-    return () => {
-      setDragState(null);
-    };
-  }, [date]);
-
-  const overlay = (() => {
-    if (!dragState) return null;
-    const a = Math.min(dragState.startY, dragState.currentY);
-    const b = Math.max(dragState.startY, dragState.currentY);
-    if (Math.abs(b - a) < DRAG_THRESHOLD_PX) return null;
-    const startMin = Math.max(0, Math.min(VISIBLE_MINUTES, a));
-    const endMin = Math.max(0, Math.min(VISIBLE_MINUTES, b));
-    const snappedStart = snapMinutesFloor(HOUR_START * 60 + startMin);
-    const snappedEnd = Math.min(
-      HOUR_END * 60,
-      snapMinutesCeil(HOUR_START * 60 + endMin),
-    );
-    const top = (snappedStart - HOUR_START * 60) * (ROW_HEIGHT_PX / ROW_MINUTES);
-    const height =
-      (snappedEnd - snappedStart) * (ROW_HEIGHT_PX / ROW_MINUTES);
-    return {
-      top,
-      height,
-      startLabel: minutesToHHMM(snappedStart),
-      endLabel: minutesToHHMM(snappedEnd),
-      durationMinutes: snappedEnd - snappedStart,
-    };
-  })();
-
+  const renderedAt = Date.now();
+  let nextEnd = Infinity;
   const positionedAppointments = appts.flatMap((a) => {
     const start = new Date(a.starts_at);
     const localTime = localTimeString(start, tz);
     const [h, m] = localTime.split(":").map(Number);
     const startMinutesFromGridTop = (h - HOUR_START) * 60 + m;
     if (startMinutesFromGridTop < 0 || startMinutesFromGridTop >= VISIBLE_MINUTES) return [];
+    const end = Date.parse(a.ends_at);
+    if (end > renderedAt && end < nextEnd) nextEnd = end;
     const top = (startMinutesFromGridTop / ROW_MINUTES) * ROW_HEIGHT_PX;
     const height = Math.max(
       ROW_HEIGHT_PX - 2,
@@ -474,47 +396,18 @@ export function DayColumn({
         />
       ))}
 
-      {(!teamColumn || teamColumn.allowCreate) && (<>
-      <button
-        ref={buttonRef}
-        type="button"
-        aria-label={teamColumn ? `Open quick-book draft for ${teamColumn.name} on ${date}` : `Open quick-book draft for ${date}`}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerCancel}
-        onKeyDown={handleKeyDown}
-        onDragStart={(e) => e.preventDefault()}
-        style={{
-          touchAction: "manipulation",
-        }}
-        className="absolute inset-0 z-0 cursor-pointer select-none rounded-none outline-none transition-colors hover:bg-sky-100/40 focus-visible:bg-sky-100/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300 dark:hover:bg-sky-900/20 dark:focus-visible:bg-sky-900/20 dark:focus-visible:ring-sky-700"
-      />
-
-      <button
-        type="button"
-        aria-label={teamColumn ? `Book ${teamColumn.name} on ${date}` : `Book on ${date}`}
-        onClick={() => openDraftAtY(0)}
-        className="absolute left-1 top-1 z-[7] hidden h-11 min-w-11 items-center justify-center rounded-md border border-neutral-300 bg-white/95 px-1.5 text-xs font-semibold text-neutral-700 shadow-sm [@media(pointer:coarse)]:flex dark:border-neutral-700 dark:bg-neutral-900/95 dark:text-neutral-200"
-      >
-        +
-      </button>
-      </>)}
-
-      {(!teamColumn || teamColumn.allowCreate) && <CalendarOpeningMarker date={date} practitionerId={teamColumn?.practitionerId} timeFormat={timeFormat} />}
-
-      {overlay && (
-        <div
-          aria-hidden
-          style={{ top: overlay.top, height: overlay.height }}
-          className="pointer-events-none absolute inset-x-1 z-[6] flex items-start rounded-md border border-sky-400/70 bg-sky-200/40 px-2 py-1 text-[11px] font-medium text-sky-900 shadow-sm dark:border-sky-500/70 dark:bg-sky-500/20 dark:text-sky-100"
-        >
-          <span className="truncate tabular-nums">
-            {formatClockLabel(overlay.startLabel, timeFormat)} to{" "}
-            {formatClockLabel(overlay.endLabel, timeFormat)} ·{" "}
-            {overlay.durationMinutes} min
-          </span>
-        </div>
+      {(!teamColumn || teamColumn.allowCreate) && (
+        <DaySelection
+          date={date}
+          teamColumn={teamColumn}
+          timeFormat={timeFormat}
+          openDraftAtY={openDraftAtY}
+          openDraftFromDrag={openDraftFromDrag}
+          refreshStatusesIfNeeded={() => {
+            const now = Date.now();
+            if (now >= nextEnd || now < renderedAt) setStatusRevision(n => n + 1);
+          }}
+        />
       )}
 
       {blocked && (
@@ -851,6 +744,149 @@ export function DayColumn({
         onClose={() => setPreview(null)}
       />
     </div>
+  );
+}
+
+function DaySelection({
+  date,
+  teamColumn,
+  timeFormat,
+  openDraftAtY,
+  openDraftFromDrag,
+  refreshStatusesIfNeeded,
+}: Pick<Props, "date" | "teamColumn" | "timeFormat"> & {
+  openDraftAtY: (y: number) => void;
+  openDraftFromDrag: (startY: number, endY: number) => void;
+  refreshStatusesIfNeeded: () => void;
+}) {
+  const [dragState, setDragState] = useState<DragState | null>(null);
+
+  function updateDrag(next: DragState | null) {
+    refreshStatusesIfNeeded();
+    setDragState(next);
+  }
+
+  function pointerLocalY(e: React.PointerEvent<HTMLButtonElement>) {
+    return e.clientY - e.currentTarget.getBoundingClientRect().top;
+  }
+
+  function handlePointerDown(e: React.PointerEvent<HTMLButtonElement>) {
+    if (e.pointerType !== "mouse") return;
+    if (e.button !== 0) return;
+    const y = pointerLocalY(e);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+    }
+    updateDrag({ pointerId: e.pointerId, startY: y, currentY: y });
+  }
+
+  function handlePointerMove(e: React.PointerEvent<HTMLButtonElement>) {
+    if (!dragState || dragState.pointerId !== e.pointerId) return;
+    const y = pointerLocalY(e);
+    updateDrag({ ...dragState, currentY: y });
+  }
+
+  function handlePointerUp(e: React.PointerEvent<HTMLButtonElement>) {
+    if (!dragState || dragState.pointerId !== e.pointerId) return;
+    const finalY = pointerLocalY(e);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+    }
+    const startY = dragState.startY;
+    updateDrag(null);
+    const distance = Math.abs(finalY - startY);
+    if (distance < DRAG_THRESHOLD_PX) {
+      openDraftAtY(startY);
+      return;
+    }
+    openDraftFromDrag(startY, finalY);
+  }
+
+  function handlePointerCancel(e: React.PointerEvent<HTMLButtonElement>) {
+    if (!dragState || dragState.pointerId !== e.pointerId) return;
+    updateDrag(null);
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    openDraftAtY(0);
+  }
+
+  useEffect(() => {
+    return () => {
+      setDragState(null);
+    };
+  }, [date]);
+
+  const overlay = (() => {
+    if (!dragState) return null;
+    const a = Math.min(dragState.startY, dragState.currentY);
+    const b = Math.max(dragState.startY, dragState.currentY);
+    if (Math.abs(b - a) < DRAG_THRESHOLD_PX) return null;
+    const startMin = Math.max(0, Math.min(VISIBLE_MINUTES, a));
+    const endMin = Math.max(0, Math.min(VISIBLE_MINUTES, b));
+    const snappedStart = snapMinutesFloor(HOUR_START * 60 + startMin);
+    const snappedEnd = Math.min(
+      HOUR_END * 60,
+      snapMinutesCeil(HOUR_START * 60 + endMin),
+    );
+    const top = (snappedStart - HOUR_START * 60) * (ROW_HEIGHT_PX / ROW_MINUTES);
+    const height =
+      (snappedEnd - snappedStart) * (ROW_HEIGHT_PX / ROW_MINUTES);
+    return {
+      top,
+      height,
+      startLabel: minutesToHHMM(snappedStart),
+      endLabel: minutesToHHMM(snappedEnd),
+      durationMinutes: snappedEnd - snappedStart,
+    };
+  })();
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={teamColumn ? `Open quick-book draft for ${teamColumn.name} on ${date}` : `Open quick-book draft for ${date}`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onKeyDown={handleKeyDown}
+        onDragStart={(e) => e.preventDefault()}
+        style={{
+          touchAction: "manipulation",
+        }}
+        className="absolute inset-0 z-0 cursor-pointer select-none rounded-none outline-none transition-colors hover:bg-sky-100/40 focus-visible:bg-sky-100/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300 dark:hover:bg-sky-900/20 dark:focus-visible:bg-sky-900/20 dark:focus-visible:ring-sky-700"
+      />
+
+      <button
+        type="button"
+        aria-label={teamColumn ? `Book ${teamColumn.name} on ${date}` : `Book on ${date}`}
+        onClick={() => openDraftAtY(0)}
+        className="absolute left-1 top-1 z-[7] hidden h-11 min-w-11 items-center justify-center rounded-md border border-neutral-300 bg-white/95 px-1.5 text-xs font-semibold text-neutral-700 shadow-sm [@media(pointer:coarse)]:flex dark:border-neutral-700 dark:bg-neutral-900/95 dark:text-neutral-200"
+      >
+        +
+      </button>
+
+      <CalendarOpeningMarker date={date} practitionerId={teamColumn?.practitionerId} timeFormat={timeFormat} />
+
+      {overlay && (
+        <div
+          aria-hidden
+          style={{ top: overlay.top, height: overlay.height }}
+          className="pointer-events-none absolute inset-x-1 z-[6] flex items-start rounded-md border border-sky-400/70 bg-sky-200/40 px-2 py-1 text-[11px] font-medium text-sky-900 shadow-sm dark:border-sky-500/70 dark:bg-sky-500/20 dark:text-sky-100"
+        >
+          <span className="truncate tabular-nums">
+            {formatClockLabel(overlay.startLabel, timeFormat)} to{" "}
+            {formatClockLabel(overlay.endLabel, timeFormat)} ·{" "}
+            {overlay.durationMinutes} min
+          </span>
+        </div>
+      )}
+    </>
   );
 }
 
