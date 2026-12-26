@@ -66,6 +66,11 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
     if (entered) onAsk(source);
     else onCopy(source);
   };
+  // Constraint: A save, edit or another chooser can start while the source is loading.
+  const latest = useRef({ held, take });
+  useLayoutEffect(() => {
+    latest.current = { held: held || asked !== null || choice !== null, take };
+  });
   const openLast = async () => {
     let sources = last.sources;
     if (last.load) {
@@ -76,8 +81,8 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
         if (active.current === last.scope) setLoading(false);
       }
     }
-    if (active.current !== last.scope) return;
-    if (sources.length === 1 && !sources[0].unavailable) take(sources[0]);
+    if (active.current !== last.scope || latest.current.held) return;
+    if (sources.length === 1 && !sources[0].unavailable) latest.current.take(sources[0]);
     else setChoice({ from: "last", sources });
   };
   const reasons = [...new Set([last.none, visitNone])].filter(Boolean).join(" ");

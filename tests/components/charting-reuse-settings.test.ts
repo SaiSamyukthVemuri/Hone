@@ -27,7 +27,9 @@ import { LEGACY_MACHINE_PROFILE_ID } from "@/lib/machines/legacy-machine";
 import { currentProfile } from "@/lib/machines/profile-contract";
 import { NO_PERSISTENCE } from "@/lib/machines/selection-store";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
-import { recordedForReuse } from "@/lib/sessions/reuse-settings";
+import { getProbeOptionsFor } from "@/lib/probes";
+import { ReuseActions } from "@/app/(app)/clients/[id]/sessions/[sessionId]/reuse-actions";
+import { recordedForReuse, reuseSources } from "@/lib/sessions/reuse-settings";
 import { saved } from "./charting-v11-batch-e.fixture";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -305,6 +307,107 @@ describe("Copy last visit", () => {
     await show([lip], { ...current, lastVisit: null });
     expect(byId("confirm-dialog")).toBeNull();
     expect(field("Thermolysis duration").value).toBe("0.08");
+    nothingSaved();
+  });
+
+  it("asks before replacing a probe chosen during a single read and preserves the lot on cancel", async () => {
+    const reply = Promise.withResolvers<unknown>();
+    actions.readings.mockReturnValueOnce(reply.promise);
+    await show([], { lastVisit: lastVisit([native]) });
+    await press(button("copy-last-visit"));
+    const probe = getProbeOptionsFor("Ballet", "Gold")[0];
+    for (const label of [probe.brand, probe.material, probe.label]) {
+      await press([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label));
+    }
+    const lot = () => byId<HTMLInputElement>("probe-lot-input")!.value;
+    await type(byId("probe-lot-input")!, "SYN-17");
+    expect(lot()).toBe("SYN-17");
+    await act(async () => reply.resolve(leftRead));
+    expect(byId("confirm-dialog")?.textContent).toContain("Replace these settings?");
+    await answer("Cancel");
+    expect(lot()).toBe("SYN-17");
+    expect(byId("probe-change")).not.toBeNull();
+    expect(note()).toBeNull();
+    await press(button("copy-last-visit"));
+    await answer("Copy settings");
+    expect(byId<HTMLInputElement>("reading-snap_count")!.value).toBe("3");
+    expect(lot()).toBe("");
+    expect(actions.readings).toHaveBeenCalledTimes(1);
+    nothingSaved();
+  });
+
+  it("does not apply a late single or open a replacement prompt during a save", async () => {
+    const reply = Promise.withResolvers<unknown>();
+    const create = vi.mocked(blockActions.createTreatmentAreaWithEntryAction);
+    const save = Promise.withResolvers<Awaited<ReturnType<typeof create>>>();
+    create.mockReturnValueOnce(save.promise);
+    actions.readings.mockReturnValueOnce(reply.promise);
+    await show([], { lastVisit: lastVisit([native]) });
+    await press(button("copy-last-visit"));
+    await press([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Jawline"));
+    await press(button("save-treatment-area"));
+    expect(create).toHaveBeenCalledTimes(1);
+    await act(async () => reply.resolve(leftRead));
+    const during = { disabled: button("copy-last-visit").disabled, copied: note(), dialog: byId("confirm-dialog") };
+    await act(async () => save.resolve({ ok: false, error: "Save rejected", unresolved: false }));
+    expect(during).toEqual({ disabled: true, copied: null, dialog: null });
+    expect(note()).toBeNull();
+    expect(byId("reading-snap_count")).toBeNull();
+    expect(pressed()).toContain("Jawline");
+    expect(create).toHaveBeenCalledTimes(1);
+    create.mockClear();
+    nothingSaved();
+  });
+
+  it("leaves a newer in-visit choice in place while the last visit finishes loading", async () => {
+    const reply = Promise.withResolvers<unknown>();
+    actions.readings.mockReturnValueOnce(reply.promise);
+    await show([lip], { lastVisit: lastVisit([native]) });
+    await press(button("copy-last-visit"));
+    await press(button("reuse-settings"));
+    await act(async () => reply.resolve(leftRead));
+    expect(choices()).toHaveLength(2);
+    expect(note()).toBeNull();
+    await press(choices()[0]);
+    expect(field("Thermolysis intensity").value).toBe("57");
+    nothingSaved();
+  });
+
+  it("uses the current copy handler when the editor is still empty on completion", async () => {
+    const sources = reuseSources(lastVisit([chin]).recorded, {}, {});
+    const reply = Promise.withResolvers<typeof sources>();
+    const last = {
+      scope: { clientId: "c1", sessionId: "s1", draftScope: null },
+      sources: [], load: () => reply.promise, startedAt: null, none: null, bringAll: null,
+    };
+    const onAsk = vi.fn();
+    const render = (onCopy: () => void) => act(async () => root.render(h(ReuseActions, {
+      visit: [], visitNone: null, last, held: false, entered: false, asked: null, onAsk, onCopy,
+    })));
+    const old = vi.fn();
+    const currentCopy = vi.fn();
+    await render(old);
+    await press(button("copy-last-visit"));
+    await render(currentCopy);
+    await act(async () => reply.resolve(sources));
+    expect(currentCopy).toHaveBeenCalledExactlyOnceWith(sources[0]);
+    expect(old).not.toHaveBeenCalled();
+    expect(onAsk).not.toHaveBeenCalled();
+  });
+
+  it("preserves a newly entered intensity until an explicit replacement", async () => {
+    const reply = Promise.withResolvers<unknown>();
+    actions.readings.mockReturnValueOnce(reply.promise);
+    await show([lip], { lastVisit: lastVisit([native]) });
+    await press(button("copy-last-visit"));
+    await press(button("reuse-settings"));
+    await press(choices()[0]);
+    await type(field("Thermolysis intensity"), "59");
+    await act(async () => reply.resolve(leftRead));
+    expect(byId("confirm-dialog")?.textContent).toContain("Replace these settings?");
+    await answer("Cancel");
+    expect(field("Thermolysis intensity").value).toBe("59");
+    expect(byId("reading-snap_count")).toBeNull();
     nothingSaved();
   });
 
