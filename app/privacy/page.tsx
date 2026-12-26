@@ -110,7 +110,7 @@ export default function PrivacyPolicyPage() {
       </H3>
       <UL>
         <li>Client name, contact information (email, phone, address)</li>
-        <li>Date of birth, gender, pronouns</li>
+        <li>Date of birth, pronouns</li>
         <li>Skin type, Fitzpatrick classification, allergies, contraindications</li>
         <li>Treatment notes, session records, photos (if uploaded)</li>
         <li>Appointment history, treatment plans, treatment goals</li>
@@ -162,6 +162,15 @@ export default function PrivacyPolicyPage() {
       <H3 id="from-third-parties">From third parties</H3>
       <UL>
         <li>Authentication providers (Google) if you sign in with them</li>
+        <li>
+          Google, if a practitioner connects a Google Calendar: the email address and
+          account number of that Google account, and the names of its calendars while
+          one is being chosen. We keep the email address, the account number, the chosen
+          calendar and an encrypted key for the connection. If the practitioner chooses a
+          calendar that they already have, Google&rsquo;s permission would let Hone read and
+          change every entry in the calendars they own. Hone reads and changes only the
+          entries that it made itself
+        </li>
         <li>Payment processors for billing confirmation</li>
       </UL>
 
@@ -684,6 +693,12 @@ export default function PrivacyPolicyPage() {
         Our providers for error reports, analytics, hosting logs, emails and texts keep
         their own records for a time set in their service or in our account with them.
         We do not state a period here yet.
+      </P>
+      <P>
+        When a practitioner disconnects a Google Calendar, we delete the encrypted key.
+        The email address and account number of the Google account and the chosen
+        calendar stay in our records. They are not deleted automatically. The entries
+        that Hone made stay in the Google Calendar.
       </P>
       <P>
         A <strong>stored new-client waitlist entry</strong>, one held for
