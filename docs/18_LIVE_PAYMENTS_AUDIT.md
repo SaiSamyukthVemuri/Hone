@@ -10,7 +10,8 @@
 > occurred (`stripe_disputes` = 0 rows). Live/test card + attempt isolation is live;
 > Stripe gates remain **15 PASS**. Still
 > **OFF / held:** public booking card collection, deposits / packages / partial payments, and
-> live manual no-show / late-cancel fees (hard-held server-side). **Broad self-serve live
+> live manual no-show fees (held server-side except listed studios; live late-cancellation fees
+> follow each studio's owner-enabled cancellation-fee rules, #1526). **Broad self-serve live
 > payments are not ready.** Canonical current state:
 > [docs/production/current-state.md](./production/current-state.md). The "NOT READY" verdict,
 > scorecard, and blocker tables below describe the 2026-06-10 pre-live state and are history.

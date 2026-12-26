@@ -36,10 +36,15 @@ describe("docs/00: payment claims match the shipped state", () => {
       /only the legacy, read-only `manual_fee_charge_attempts` table still carries one/,
     );
   });
-  it("keeps live manual no-show / late-cancel fees hard-held server-side", () => {
+  // Updated 2026-12-17: #1526 made the live allowlist admit late_cancellation_fee for every studio, gated instead by
+  // each studio's owner-enabled cancellation-fee rules, so "late-cancel fees are hard-held" stopped being true. The
+  // overview must still say no-show fees are held, and must say what gates late-cancellation fees now.
+  it("keeps live no-show fees held server-side and says what gates late-cancellation fees", () => {
     expect(OVERVIEW).toMatch(
-      /live manual no-show \/ late-cancel fees \(\*\*server-side hard hold\*\* — only `session_payment` charges live\)/,
+      /live manual no-show fees \(\*\*server-side hold\*\* except studios listed in `HONE_NO_SHOW_FEE_LIVE_STUDIO_IDS`\)/,
     );
+    expect(OVERVIEW).toMatch(/each studio's own cancellation-fee rules gate it/);
+    expect(OVERVIEW).not.toMatch(/late-cancel fees \((\*\*)?server-side hard hold|late-cancel fees \(hard-held/);
   });
   it("still refuses to claim broad self-serve live payments are ready", () => {
     expect(OVERVIEW).toMatch(/broad self-serve live payments \(a new studio starts in test mode\)/i);

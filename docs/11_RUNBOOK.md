@@ -85,9 +85,11 @@ If a client reports a magic link that "stopped working":
   table. The database does **not** refuse live-mode writes to `payment_charge_attempts`.
 
 **What IS still held, and is the guard that matters operationally:** live charging is
-restricted to `session_payment` only, by `lib/billing/live-charge-reason-allowlist.ts`,
-enforced at both prepare and execute. **Live manual no-show and late-cancellation fees are on
-a server-side hard hold.** The 2 fee charges in production are test-mode.
+restricted by `lib/billing/live-charge-reason-allowlist.ts`, enforced at both prepare and
+execute. `session_payment` charges live, and since #1526 so does `late_cancellation_fee`, which
+then also needs the studio's owner-enabled cancellation-fee rules. **Live manual no-show fees
+are on a server-side hold** except for studios listed in `HONE_NO_SHOW_FEE_LIVE_STUDIO_IDS`.
+The 2 fee charges in production are test-mode.
 
 **Also still off / not built:** public-booking card collection (off and unwired,
 `require_card_on_file` false on every studio); deposits, packages and partial payments (not

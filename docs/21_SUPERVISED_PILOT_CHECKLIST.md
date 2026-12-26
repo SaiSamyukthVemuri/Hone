@@ -15,8 +15,9 @@ runbooks: [docs/11 Runbook](./11_RUNBOOK.md),
 > approved studios (live Connect + charges + refunds + webhooks proven; live/test
 > isolation live; Stripe gates 15 PASS). **Public booking card collection is
 > OFF**, deposits/packages/partial payments are not built, and **live manual
-> no-show / late-cancel fees are hard-held** server-side (only `session_payment`
-> charges live). **Broad self-serve live payments are not ready** — do not enable
+> no-show fees are held** server-side except for studios listed in
+> `HONE_NO_SHOW_FEE_LIVE_STUDIO_IDS`; live late-cancellation fees follow each studio's
+> owner-enabled cancellation-fee rules (#1526). **Broad self-serve live payments are not ready** — do not enable
 > live payments for a new/unapproved studio outside the supervised approval
 > process.
 
