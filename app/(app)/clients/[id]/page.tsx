@@ -238,8 +238,9 @@ export default async function ClientCheatSheetPage({
   const today = todayInTz(studio.timezone);
 
   const isOverview = activeTab === "overview";
-  const needsIntake = isOverview || activeTab === "health" || activeTab === "messages";
   const isMessages = activeTab === "messages";
+  const needsIntakeStatus = isOverview || isMessages;
+  const needsFullIntake = activeTab === "health";
   const needsPortalMessages = isMessages;
   const isOwnerBilling = activeTab === "billing" && isOwner;
   const needsConsent = isOverview || isMessages || isOwnerBilling || activeTab === "health";
@@ -258,7 +259,8 @@ export default async function ClientCheatSheetPage({
   const [
     appointmentTimeline,
     services,
-    intake,
+    healthIntake,
+    intakeSummary,
     portalAccess,
     submittedIntake,
     pinnedNotes,
@@ -286,8 +288,11 @@ export default async function ClientCheatSheetPage({
       ? getAppointmentsForClientProfile(studio.id, client.id)
       : Promise.resolve([] as Awaited<ReturnType<typeof getAppointmentsForClientProfile>>),
     getActiveServices(studio.id, priceReads),
-    needsIntake
+    needsFullIntake
       ? getLatestIntakeForClient(studio.id, client.id)
+      : Promise.resolve(null),
+    needsIntakeStatus
+      ? getLatestIntakeForClient(studio.id, client.id, "status")
       : Promise.resolve(null),
     isMessages
       ? getPortalAccessSummary(studio.id, client.id)
@@ -375,6 +380,7 @@ export default async function ClientCheatSheetPage({
   const consentTemplatesUnavailable = consentTemplatesCheck.status === "unavailable";
   const consentTemplatesAll = consentTemplatesCheck.status === "ok" ? consentTemplatesCheck.templates : [];
 
+  const intake = intakeSummary ?? healthIntake;
   const portalPendingTasks = computePortalPendingTasks({
     intakeStatus: intake?.status ?? null,
     activeConsentTemplates: consentTemplatesAll.filter((t) => t.form_type !== "treatment_consent" || t.is_live),
@@ -686,7 +692,7 @@ export default async function ClientCheatSheetPage({
     overview: {
       overviewOnlyReads: isOverview,
       pinnedNotes: needsPinnedNotes,
-      intake: needsIntake,
+      intake: needsIntakeStatus,
       consent: needsConsent,
       lastTreatment: needsLastTreatment,
     },
@@ -697,12 +703,12 @@ export default async function ClientCheatSheetPage({
     messages: {
       portalMessages: needsPortalMessages,
       portalMessageReplies: needsPortalMessageReplies,
-      intake: needsIntake,
+      intake: needsIntakeStatus,
       consent: needsConsent,
     },
     photos: { photos: photosData !== null },
     health: {
-      intake: needsIntake,
+      intake: needsFullIntake,
       consent: needsConsent,
       submittedIntake: isOverview || activeTab === "notes" || activeTab === "health",
       clinicalNotesSummary: isOverview || activeTab === "health",
@@ -1076,7 +1082,7 @@ export default async function ClientCheatSheetPage({
           clientName={clientDisplay}
           clientHasEmail={!!client.email}
           timeZone={studio.timezone}
-          intake={intake}
+          intake={healthIntake}
           submittedIntake={submittedIntake}
           cautions={client.allergies}
           fitzpatrickConfirmed={fitzpatrickConfirmed}
