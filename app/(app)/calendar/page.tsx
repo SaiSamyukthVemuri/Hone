@@ -130,7 +130,7 @@ function startGridReads(studioId: string) {
     practitioners,
     getBlockouts(studioId),
     getActiveServices(studioId),
-    getClientsForStudio(studioId),
+    getClientsForStudio(studioId, "calendar"),
     getAvailabilityDefaults(studioId),
   ]);
   // Constraint: a read may reject while we await the roster. Both views await the original promise.

@@ -239,24 +239,36 @@ export async function getPractitionersForStudio(
   return (data ?? []) as Practitioner[];
 }
 
-// Constraint: page by immutable id so the directory never stops at PostgREST's row ceiling.
-export const CLIENT_DIRECTORY_COLUMNS =
-  "id, name, preferred_name, pronouns, email, phone, address, archived_at";
-export type DirectoryClient = Pick<
-  Client,
-  "id" | "name" | "preferred_name" | "pronouns" | "email" | "phone" | "address" | "archived_at"
->;
+const clientFields = {
+  directory: ["id", "name", "preferred_name", "pronouns", "email", "phone", "address", "archived_at"],
+  calendar: ["id", "name", "preferred_name", "pronouns", "email", "phone"],
+  procedures: ["id", "name"],
+} as const satisfies Record<string, readonly (keyof Client)[]>;
+type ClientProjection = keyof typeof clientFields;
+type ClientRow<K> = K extends ClientProjection
+  ? Pick<Client, (typeof clientFields)[K][number]>
+  : never;
+export const CLIENT_DIRECTORY_COLUMNS = clientFields.directory.join(", ");
+export type DirectoryClient = ClientRow<"directory">;
 
-async function loadStudioClientDirectory(studioId: string, archived: boolean): Promise<DirectoryClient[]> {
+// Constraint: page by immutable id so the directory never stops at PostgREST's row ceiling.
+async function loadStudioClientDirectory<K extends ClientProjection>(
+  studioId: string,
+  projection: K,
+  archived: K extends "directory" ? boolean : false,
+): Promise<ClientRow<K>[]> {
   const supabase = await createClient();
-  const clients: DirectoryClient[] = [];
+  const columns = projection === "directory"
+    ? CLIENT_DIRECTORY_COLUMNS
+    : clientFields[projection].join(", ");
+  const clients: ClientRow<K>[] = [];
   const seen = new Set<string>();
   let afterId: string | null = null;
   const failure = archived ? "Failed to load archived clients" : "Failed to load clients";
   for (;;) {
     let query = supabase
       .from("clients")
-      .select(CLIENT_DIRECTORY_COLUMNS, afterId === null ? { count: "exact" } : undefined)
+      .select<string, ClientRow<K>>(columns, afterId === null ? { count: "exact" } : undefined)
       .eq("studio_id", studioId);
     query = archived ? query.not("archived_at", "is", null) : query.is("archived_at", null);
     if (afterId !== null) query = query.gt("id", afterId);
@@ -264,7 +276,7 @@ async function loadStudioClientDirectory(studioId: string, archived: boolean): P
       .order("id", { ascending: true })
       .range(0, 999);
     if (error) throw new Error(failure);
-    const rows = (data ?? []) as DirectoryClient[];
+    const rows: ClientRow<K>[] = data ?? [];
     if (rows.length === 0) break;
     for (const row of rows) {
       if (seen.has(row.id)) throw new Error(failure);
@@ -275,21 +287,30 @@ async function loadStudioClientDirectory(studioId: string, archived: boolean): P
     if (afterId === null && typeof count === "number" && rows.length >= count) break;
     afterId = rows[rows.length - 1].id;
   }
-  return clients.sort((a, b) => (
-    archived
-      ? Date.parse(b.archived_at!) - Date.parse(a.archived_at!)
-      : a.name.localeCompare(b.name, "en")
-  ) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return clients;
 }
 
-export async function getClientsForStudio(studioId: string): Promise<DirectoryClient[]> {
-  return loadStudioClientDirectory(studioId, false);
+function compareClientIds(a: string, b: string) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export function getClientsForStudio(studioId: string): Promise<DirectoryClient[]>;
+export function getClientsForStudio<K extends ClientProjection>(
+  studioId: string,
+  projection: K,
+): Promise<ClientRow<K>[]>;
+export async function getClientsForStudio(studioId: string, projection: ClientProjection = "directory") {
+  const clients = await loadStudioClientDirectory(studioId, projection, false);
+  return clients.sort((a, b) => a.name.localeCompare(b.name, "en") || compareClientIds(a.id, b.id));
 }
 
 export async function getArchivedClientsForStudio(
   studioId: string,
 ): Promise<DirectoryClient[]> {
-  return loadStudioClientDirectory(studioId, true);
+  const clients = await loadStudioClientDirectory(studioId, "directory", true);
+  return clients.sort((a, b) =>
+    Date.parse(b.archived_at!) - Date.parse(a.archived_at!) || compareClientIds(a.id, b.id)
+  );
 }
 
 export type SessionWithEntries = Session & {
