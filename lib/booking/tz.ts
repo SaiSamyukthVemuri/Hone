@@ -29,7 +29,8 @@ export function zoneLabel(d: Date, tz: string): string {
 const PARTS_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function partsFormatterFor(tz: string): Intl.DateTimeFormat {
   let f = PARTS_FORMATTERS.get(tz);
-  if (!f) {
+  if (f) partsSlot.hit();
+  else {
     f = new Intl.DateTimeFormat("en-CA", {
       timeZone: tz,
       year: "numeric",
@@ -41,10 +42,37 @@ function partsFormatterFor(tz: string): Intl.DateTimeFormat {
       hour12: false,
       weekday: "short",
     });
-    if (PARTS_FORMATTERS.size < MAX_FORMATTERS_PER_KIND) PARTS_FORMATTERS.set(tz, f);
+    if (PARTS_FORMATTERS.size < MAX_FORMATTERS_PER_KIND - 1) PARTS_FORMATTERS.set(tz, f);
+    else partsSlot.store(PARTS_FORMATTERS, tz, f);
   }
   return f;
 }
+
+function lastSlot() {
+  let zone: string;
+  let pending: string | undefined;
+  return {
+    hit() {
+      pending = undefined;
+    },
+    store(cache: Map<string, Intl.DateTimeFormat>, tz: string, formatter: Intl.DateTimeFormat) {
+      if (cache.size === MAX_FORMATTERS_PER_KIND) {
+        if (pending !== tz) {
+          pending = tz;
+          return;
+        }
+        cache.delete(zone);
+      }
+      cache.set(tz, formatter);
+      zone = tz;
+      pending = undefined;
+    },
+  };
+}
+
+const partsSlot = lastSlot();
+const dateSlot = lastSlot();
+const timeSlot = lastSlot();
 
 function partsInTz(date: Date, tz: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -95,9 +123,11 @@ const MAX_FORMATTERS_PER_KIND = 64;
 const DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function dateFormatterFor(tz: string): Intl.DateTimeFormat {
   let f = DATE_FORMATTERS.get(tz);
-  if (!f) {
+  if (f) dateSlot.hit();
+  else {
     f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
-    if (DATE_FORMATTERS.size < MAX_FORMATTERS_PER_KIND) DATE_FORMATTERS.set(tz, f);
+    if (DATE_FORMATTERS.size < MAX_FORMATTERS_PER_KIND - 1) DATE_FORMATTERS.set(tz, f);
+    else dateSlot.store(DATE_FORMATTERS, tz, f);
   }
   return f;
 }
@@ -114,9 +144,11 @@ export function localTimeString(d: Date, tz: string): string {
 const TIME_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function timeFormatterFor(tz: string): Intl.DateTimeFormat {
   let f = TIME_FORMATTERS.get(tz);
-  if (!f) {
+  if (f) timeSlot.hit();
+  else {
     f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false });
-    if (TIME_FORMATTERS.size < MAX_FORMATTERS_PER_KIND) TIME_FORMATTERS.set(tz, f);
+    if (TIME_FORMATTERS.size < MAX_FORMATTERS_PER_KIND - 1) TIME_FORMATTERS.set(tz, f);
+    else timeSlot.store(TIME_FORMATTERS, tz, f);
   }
   return f;
 }
