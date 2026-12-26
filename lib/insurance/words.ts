@@ -11,6 +11,7 @@ export const DOCUMENT_KIND = { card: "Insurance card", approval: "Approval lette
 export type DocumentKind = keyof typeof DOCUMENT_KIND;
 export const SUBMIT_BY = { office_ally: "Office Ally", insurer_site: "The insurer's own website", client: "The client submits it", other: "Another way" } as const;
 export type SubmitBy = keyof typeof SUBMIT_BY;
+export const sentThrough = (by: SubmitBy): string => (by === "office_ally" ? SUBMIT_BY[by] : SUBMIT_BY[by].toLowerCase());
 
 export type Country = "US" | "CA";
 export type TextField = { key: string; label: string; hint?: string; type?: "text" | "date" | "textarea"; wide?: boolean };

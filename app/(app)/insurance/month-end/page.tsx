@@ -17,7 +17,7 @@ import { loadClientNames } from "@/lib/insurance/names";
 import { loadPractitionerNames, ownerInsurance } from "@/lib/insurance/page";
 import { filterQuery, monthEndFilter } from "@/lib/insurance/range";
 import { loadPayers, loadSettings } from "@/lib/insurance/server";
-import { SUBMIT_BY, type SubmitBy } from "@/lib/insurance/words";
+import { sentThrough, type SubmitBy } from "@/lib/insurance/words";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
@@ -69,7 +69,7 @@ export default async function MonthEndPage({ searchParams }: { searchParams: Pro
           <ul className="divide-y divide-line">
             {batches.map((b) => (
               <li key={b.id} className="flex flex-col gap-2 py-3">
-                <span className="flex flex-wrap items-center justify-between gap-x-4"><span>{[`${formatLocalDateLabel(b.from_day)} to ${formatLocalDateLabel(b.to_day)}`, b.payer_id ? payerName.get(b.payer_id) : null].filter(Boolean).join(", ")}<span className="block text-fg-muted">{b.submitted_on ? [`Sent ${formatLocalDateLabel(b.submitted_on)}`, b.submitted_by ? SUBMIT_BY[b.submitted_by as SubmitBy].toLowerCase() : null, b.reference].filter(Boolean).join(", ") : "Not sent yet"}</span></span>
+                <span className="flex flex-wrap items-center justify-between gap-x-4"><span>{[`${formatLocalDateLabel(b.from_day)} to ${formatLocalDateLabel(b.to_day)}`, b.payer_id ? payerName.get(b.payer_id) : null].filter(Boolean).join(", ")}<span className="block text-fg-muted">{b.submitted_on ? [`Sent ${formatLocalDateLabel(b.submitted_on)}`, b.submitted_by ? sentThrough(b.submitted_by as SubmitBy) : null, b.reference].filter(Boolean).join(", ") : "Not sent yet"}</span></span>
                   <a href={csv(`list=${b.id}`)} className={link}>Download worksheet</a></span>
                 {!b.submitted_on && <More label="Record as sent"><SentForm list={b.id} today={today} submitBy={settings?.submit_by ?? "client"} /></More>}
               </li>

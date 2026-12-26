@@ -15,7 +15,7 @@ import { isUuid, moneyLabel } from "@/lib/insurance/input";
 import { loadClientNames } from "@/lib/insurance/names";
 import { loadPractitionerNames, ownerInsurance } from "@/lib/insurance/page";
 import { loadSettings, loadVisits } from "@/lib/insurance/server";
-import { SUBMIT_BY, type SubmitBy } from "@/lib/insurance/words";
+import { sentThrough, type SubmitBy } from "@/lib/insurance/words";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 
@@ -52,7 +52,7 @@ export default async function ClaimPage({ params }: { params: Promise<{ id: stri
           <div><p className="text-fg-muted">Fill these in, then save the claim to check again.</p>
             <ul className="mt-2 flex flex-col">{c.missing.map((k) => <li key={k}><Link href={at[MISSING[k]?.at ?? "claim"]} className="inline-flex min-h-[44px] items-center underline underline-offset-2">{MISSING[k]?.text ?? k}</Link></li>)}</ul></div>
         )}
-        {c.status === "submitted" && <p className="text-fg-muted">{[`Sent ${formatLocalDateLabel(c.submitted_on!)}`, c.submitted_by ? SUBMIT_BY[c.submitted_by as SubmitBy].toLowerCase() : null, c.reference].filter(Boolean).join(", ")}. Hone doesn&apos;t send claims itself.</p>}
+        {c.status === "submitted" && <p className="text-fg-muted">{[`Sent ${formatLocalDateLabel(c.submitted_on!)}`, c.submitted_by ? sentThrough(c.submitted_by as SubmitBy) : null, c.reference].filter(Boolean).join(", ")}. Hone doesn&apos;t send claims itself.</p>}
         {c.status !== "corrected" && <ClaimSteps key={c.revision} claim={head} steps={STEPS[c.status].filter((x) => x !== "ready" || c.missing.length === 0)} main={c.status === "draft" && c.missing.length === 0 ? "ready" : MAIN[c.status]} today={today} submitBy={settings?.submit_by ?? "office_ally"} share={c.client_minor} />}
         {simulatorOn() && ["ready", "submitted", "pending"].includes(c.status) && <PlayInsurer id={c.id} sent={c.status !== "ready"} />}
       </Section>
