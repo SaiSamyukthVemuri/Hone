@@ -1011,9 +1011,11 @@ async function provesTheTouchFloor(page: Page, control: Locator, label: string) 
       [x, y] as const,
     );
   const { x, y, width, height } = box!;
+  // Inside the 8px rounded corner: a point nearer to the edge lies outside the curve.
+  const inset = 3;
   expect(await owns(x + width / 2, y + height / 2), `${label}: centre`).toBe(true);
-  expect(await owns(x + 2, y + 2), `${label}: top-left`).toBe(true);
-  expect(await owns(x + width - 2, y + height - 2), `${label}: bottom-right`).toBe(true);
+  expect(await owns(x + inset, y + inset), `${label}: top-left`).toBe(true);
+  expect(await owns(x + width - inset, y + height - inset), `${label}: bottom-right`).toBe(true);
 
   // 7 + 8. The repair is geometry only: the control is still focusable, still
   // activates from the keyboard, and still exposes its accessible name.

@@ -7,23 +7,25 @@ import {
   setStudioTimezone, sql, type E2eSeed,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-import { loadCalLayoutConstants } from "./helpers/cal-layout-constants";
+import { TEAM_DAY_COLUMN_MIN_WIDTH_REM, TEAM_DAY_RAIL_PX } from "../lib/calendar/team-day-layout";
 test.skip(process.env.CAL_LAYOUT_E2E !== "1", "opt-in HON-48 day-layout matrix; set CAL_LAYOUT_E2E=1");
 const TZ = "America/Los_Angeles";
 const GRID_START_HOUR = 6;
+const COLUMN_MIN_PX = TEAM_DAY_COLUMN_MIN_WIDTH_REM * 16;
 const SHOTS = process.env.CAL_SHOTS_DIR ?? "test-results/cal-shots";
 const PHASE = process.env.CAL_PHASE ?? "run";
 const SLOT = /^\d{1,2}:\d{2}\s?(AM|PM)$/i;
 const VIEWPORTS = {
-  desktop: { viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false, target: "16:00", label: "4:00 PM", hour: 16 },
-  mobile: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, target: "17:00", label: "5:00 PM", hour: 17 },
+  desktop: { viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false, target: "19:00", label: "7:00 PM" },
+  mobile: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, target: "19:00", label: "7:00 PM" },
 } as const;
 type Studio = {
   seed: E2eSeed; n: number; people: number; day: string; nextDay: string; dow: number;
   serviceId: string; ids: string[]; working: string[]; names: Record<string, string>; ownerId: string;
   nextWorking: string[]; booked12: boolean;
 };
-const studios = new Map<number, Promise<Studio>>();
+// One studio per screen size, so that both sizes can book the same time.
+const studios = new Map<string, Promise<Studio>>();
 async function insertAppointment(s: Studio, practitionerId: string, clientId: string, date: string, local: string): Promise<void> {
   await sql(
     "insert into public.appointments (id,studio_id,client_id,practitioner_id,service_id,starts_at,ends_at,duration_minutes,buffer_minutes_snapshot,blocked_ends_at,status) " +
@@ -35,9 +37,10 @@ async function insertAppointment(s: Studio, practitionerId: string, clientId: st
 async function clientNameOf(s: Studio, clientId: string): Promise<string> {
   return (await sql<{ name: string }>("select name from public.clients where studio_id=$1 and id=$2", [s.seed.studioId, clientId]))[0].name;
 }
-function getStudio(n: number): Promise<Studio> {
-  if (!studios.has(n)) {
-    studios.set(n, (async () => {
+function getStudio(vpName: string, n: number): Promise<Studio> {
+  const key = vpName + n;
+  if (!studios.has(key)) {
+    studios.set(key, (async () => {
       const people = n === 0 ? 3 : n >= 5 ? n + 1 : 3;
       const seed = await seedE2eStudio();
       await setStudioTimezone(seed.studioId, TZ);
@@ -65,7 +68,7 @@ function getStudio(n: number): Promise<Studio> {
       return { seed, n, people, day: d.day, nextDay: d.next, dow: d.dow, serviceId, ids, working, names, ownerId, nextWorking, booked12: false };
     })());
   }
-  return studios.get(n)!;
+  return studios.get(key)!;
 }
 const view = (page: Page) => page.getByTestId("team-day-view");
 const headers = (page: Page) => page.getByTestId("team-day-column-header");
@@ -143,7 +146,7 @@ for (const vpName of ["desktop", "mobile"] as const) {
       test.setTimeout(240_000);
       if (n === 0) {
         test("EMPTY STATE: nobody working is an explicit empty state, not a blank or broken grid", async ({ page }) => {
-          const s = await getStudio(0);
+          const s = await getStudio(vpName, 0);
           await openDay(page, s);
           await page.waitForLoadState("networkidle");
           await shot(page, vpName, 0, "empty");
@@ -154,14 +157,12 @@ for (const vpName of ["desktop", "mobile"] as const) {
         return;
       }
       test(`LAYOUT (empty): ${n} column(s), headers aligned with columns, equal sane widths, no page overflow`, async ({ page }) => {
-        const s = await getStudio(n);
+        const s = await getStudio(vpName, n);
         await openDay(page, s);
         await expect(view(page)).toBeVisible({ timeout: 60_000 });
         await shot(page, vpName, n, "empty");
         await expect(headers(page), "every working practitioner has a header").toHaveCount(n);
         await expect(columns(page), "every working practitioner has a column").toHaveCount(n);
-        const K = await loadCalLayoutConstants();
-        const box = (await view(page).boundingBox())!;
         const clientW = await view(page).evaluate((el) => el.clientWidth);
         const hb: { x: number; w: number }[] = [], cb: { x: number; w: number }[] = [];
         for (let i = 0; i < n; i++) {
@@ -172,14 +173,11 @@ for (const vpName of ["desktop", "mobile"] as const) {
           expect(Math.abs(hb[i].x - cb[i].x), `header ${i} left edge matches its column`).toBeLessThanOrEqual(1);
           expect(Math.abs(hb[i].w - cb[i].w), `header ${i} width matches its column`).toBeLessThanOrEqual(1);
           expect(Math.abs(cb[i].w - cb[0].w), `column ${i} has the same width as column 0`).toBeLessThanOrEqual(1);
-          expect(cb[i].w, `column ${i} is not below the code's minimum (${K.minColumnPx}px, ${K.source})`).toBeGreaterThanOrEqual(K.minColumnPx - 1);
-        }
-        if (n === 1) {
-          const cap = K.singleColumnMaxPx ?? 0.6 * (box.width - K.railPx);
-          expect(cb[0].w, `one practitioner is compact: ${Math.round(cb[0].w)}px of a ${Math.round(box.width)}px box (limit ${Math.round(cap)}px, ${K.singleColumnMaxPx ? "named constant" : "relative 60% until the constant exists"})`).toBeLessThanOrEqual(cap);
+          expect(cb[i].w, `column ${i} is not below the code's minimum of ${COLUMN_MIN_PX}px`).toBeGreaterThanOrEqual(COLUMN_MIN_PX - 1);
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page itself never scrolls sideways").toBe(true);
-        const needsH = K.railPx + n * K.minColumnPx > clientW;
+        const needsH = TEAM_DAY_RAIL_PX + n * COLUMN_MIN_PX > clientW;
+        if (!needsH) expect(Math.abs(TEAM_DAY_RAIL_PX + n * cb[0].w - clientW), "columns that fit share the whole width").toBeLessThanOrEqual(2);
         const overflows = await view(page).evaluate((el) => el.scrollWidth > el.clientWidth + 1);
         expect(overflows, needsH ? "the columns' minimum widths exceed the box, so it scrolls sideways inside itself" : "the columns fit, so there is no sideways scroll").toBe(needsH);
         const labels = view(page).getByText(/^(12\s?PM|12:00)$/i).first();
@@ -194,9 +192,9 @@ for (const vpName of ["desktop", "mobile"] as const) {
         if (n === 1 || n === 2) await expect(page.getByTestId("team-day-not-working")).toBeVisible();
       });
       for (const method of (vpName === "mobile" ? ["touch"] : ["wheel", "trackpad"]) as ("wheel" | "trackpad" | "touch")[]) {
-        const tv = method === "trackpad" ? { target: "15:00", label: "3:00 PM" } : { target: vp.target, label: vp.label };
+        const tv = method === "trackpad" ? { target: "17:00", label: "5:00 PM" } : { target: vp.target, label: vp.label };
         test(`BOOKING (empty -> booked): ${method} scroll to ${tv.label}, select the slot where it is shown, book it, it lands in the right column at the right time`, async ({ page }) => {
-          const s = await getStudio(n);
+          const s = await getStudio(vpName, n);
           const target = s.working[n - 1];
           const { clientId } = await seedE2eClient(s.seed);
           const clientName = await clientNameOf(s, clientId);
@@ -254,7 +252,7 @@ for (const vpName of ["desktop", "mobile"] as const) {
         });
       }
       test(`LAYOUT (booked): seeded 12:00 bookings sit on the 12:00 label line in every column`, async ({ page }) => {
-        const s = await getStudio(n);
+        const s = await getStudio(vpName, n);
         if (!s.booked12) {
           s.booked12 = true;
           for (const id of s.working) { const { clientId } = await seedE2eClient(s.seed); await insertAppointment(s, id, clientId, s.day, "12:00"); }
@@ -275,7 +273,7 @@ for (const vpName of ["desktop", "mobile"] as const) {
         await shot(page, vpName, n, "booked12");
       });
       test(`RECALC: a date change recomputes the columns; the practitioner choice in the booking drawer follows`, async ({ page }) => {
-        const s = await getStudio(n);
+        const s = await getStudio(vpName, n);
         await openDay(page, s);
         await expect(headers(page)).toHaveCount(n);
         await page.getByRole("link", { name: /next/i }).first().click();
