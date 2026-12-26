@@ -357,6 +357,34 @@ describe("Copy last visit", () => {
     nothingSaved();
   });
 
+  it.each(["Reuse", "Copy"] as const)("%s warns when only absent readings remain after exclusions", async (action) => {
+    const absent = multiplex.map((r) => ({ ...r, value: { kind: "absent", reason: "not-legible" } }));
+    const readings = [...absent, historicalUL];
+    await show([chin, native], { ...lastNeck, nativeReadings: { neck: { readings, unavailable: false } } });
+    await press(byId("reuse-area-chin"));
+    if (action === "Reuse") {
+      await press(byId("reuse-area-neck"));
+      const review = byId("reuse-area-neck")!.closest("details")!;
+      expect(review.textContent).toContain("Enter the readings again");
+      await press(review.querySelector("button"));
+    } else {
+      actions.readings.mockResolvedValueOnce({ ...fivePulses, readings: readings.map((r) => ({ ...r, blockId: previousNeck.id })) });
+      await press(button("copy-last-visit"));
+    }
+    const prompt = byId("confirm-dialog")!.textContent;
+    expect(prompt).toContain("Enter the readings again");
+    expect(prompt).toContain("current readings and probe lot are cleared");
+    if (action === "Reuse") {
+      await answer("Cancel");
+      expect(field("Galvanic mA").value).toBe("0.6");
+    } else {
+      await answer("Copy settings");
+      expect(note()).toContain("could not be copied");
+    }
+    expect(byId("recorded-readings-neck")!.textContent).toContain("UL 17");
+    nothingSaved();
+  });
+
   it("shows retired readings only in the recorded history, including when copying the last visit", async () => {
     actions.readings.mockResolvedValueOnce({ ...fivePulses, readings: [...fourPulses, { ...historicalUL, blockId: previousNeck.id }] });
     await show([native], { ...lastNeck, ...cardReadings([historicalUL]) });

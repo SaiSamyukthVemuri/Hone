@@ -138,6 +138,24 @@ describe("the choice of recorded settings", () => {
     expect(recordedSettings(chin, null, { readings, unitName: null }).readings).toEqual(["UL 17"]);
   });
 
+  it("warns when the current capture has only absences after exclusions, without reviving older values", () => {
+    const latest = { revision: 2, captureId: "latest", recordedAt: "2026-12-13T10:01:00Z" };
+    const absent = multiplex.map((r) => ({ ...r, ...latest, value: { kind: "absent", reason: "not-legible" } as const }));
+    const retired = { ...reading(null, "displayed_ul", 17, "device-display", 0), ...latest };
+    const other = { ...reading("snap", "snap_count", 5, "count", 0), deviceId: "unit-2" };
+    const source = (readings: RecordedReading[]) => reuseSources([{ block: chin, entries: [] }], {
+      [chin.id]: { readings, unavailable: false },
+    }, {})[0];
+    for (const excluded of [retired, other]) {
+      const current = source([...multiplex, ...absent, excluded]);
+      expect(current.readings).toEqual([]);
+      expect(current.machine.requiresEntry).toBe(true);
+    }
+    const partial = absent.map((r) => r.fieldKey === "snap_count" ? { ...reading("snap", "snap_count", 4, "count", 0), ...latest } : r);
+    expect(source([...partial, retired]).machine.requiresEntry).toBeUndefined();
+    expect(source([]).machine.requiresEntry).toBeUndefined();
+  });
+
   it("uses the highest runtime version in either order and never borrows a mode from an older version", () => {
     const profileId = "synthetic:versioned";
     const block = { ...chin, machine_profile_id: profileId };
