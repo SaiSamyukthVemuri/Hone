@@ -505,19 +505,19 @@ describe("PR CI — path-aware lane selection", () => {
     // expression that produces it.
     //
     // 4 -> 3 (saturate then shard): two workers per runner carry the work a
-    // fourth runner and its setup used to. Each browser pass reads the
-    // published total. Vitest divides by its own matrix size.
+    // fourth runner and its setup used to. NO literal divisor remains on any
+    // ci.yml --shard flag: every one reads the published total.
     expect(BG.EXTENDED_SHARDS).toBe(3);
     expect(CI).toContain("const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });");
     expect(CI).toMatch(/fromJson\(needs\.changes\.outputs\.browser_shards\)/);
     // Commands only: a comment may describe the flag's shape (`--shard=N/`).
-    const commands = CI.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
-    const shardFlags = commands.match(/--shard=(?:\$\{\{[^}]*\}\}|\S)+/g) ?? [];
-    expect(shardFlags.sort()).toEqual([
-      "--shard=${{ matrix.shard }}/${SHARD_TOTAL}",
-      "--shard=${{ matrix.shard }}/${SHARD_TOTAL}",
-      "--shard=${{ matrix.shard }}/${{ strategy.job-total }}",
-    ].sort());
+    const browser = CI.slice(CI.indexOf("\n  browser-e2e-shard:"), CI.indexOf("\n  browser-e2e:"));
+    const flags = (text: string) => text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")
+      .match(/--shard=(?:\$\{\{[^}]*\}\}|\S)+/g) ?? [];
+    const shardFlags = flags(browser);
+    for (const f of flags(CI.replace(browser, ""))) expect(f).toBe("--shard=${{ matrix.shard }}/${{ strategy.job-total }}");
+    expect(shardFlags.length, "the parallel pass and the native 3G pass").toBe(2);
+    for (const f of shardFlags) expect(f).toBe("--shard=${{ matrix.shard }}/${SHARD_TOTAL}");
     expect(CI).not.toMatch(/SHARD_TOTAL=\d/);
     const setters = CI.match(/SHARD_TOTAL=.*/g) ?? [];
     expect(setters.length).toBeGreaterThan(0);
@@ -1554,16 +1554,18 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(CONFIG).toMatch(/testMatch: \/\(availability-hours-editor\|webkit-time-input-key-probe\)\\\.spec\\\.ts\$\//);
   });
 
-  it("no required check is weakened or renamed: the browser aggregator keeps its name and dependencies and webkit stays independent", () => {
+  it("keeps the browser aggregator's name and dependencies and leaves webkit-hon-62 optional", () => {
     const agg = jobs["browser-e2e"] as Job;
     expect(agg.name).toBe("browser e2e (local stack)");
     expect(agg.needs).toEqual(["changes", "browser-e2e-shard", "canonical-record"]);
-    expect(Object.keys(jobs).sort()).toEqual(
+    const ids = Object.keys(jobs).sort();
+    expect(ids.filter((id) => id.startsWith("validate-"))).toEqual(["validate-build", "validate-checks", "validate-unit"]);
+    expect(ids.filter((id) => !id.startsWith("validate-"))).toEqual(
       // records-preflight (CI-COST-02) is the other job added since; it is not
       // aggregated either, and validate re-runs its two files.
       // postmerge-proof (HON-73) is push-only and SHADOW: nothing needs it, and
       // tests/ci/postmerge-proof.test.ts pins that no job reads its outputs.
-      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "postmerge-proof", "records-preflight", "storage-photos", "validate", "validate-checks", "validate-build", "validate-unit", "webkit-hon-62"].sort(),
+      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "postmerge-proof", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
     );
     for (const [name, def] of Object.entries(jobs)) {
       const needs = ([] as string[]).concat((def as Job).needs ?? []);

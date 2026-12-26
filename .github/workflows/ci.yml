@@ -685,9 +685,8 @@ jobs:
   #     branch on the pushed tree (step "PR tested merge ..."), count; and each candidate
   #     job's latest attempt concluded `success` (a skip is not a pass). A targeted
   #     shard is proven only by all extended shards: selections can differ.
-  # Never candidates: changed-path detection, validation (unit tests enforce
-  # record freshness on push), records pre-flight, canonical record, the browser
-  # aggregator, and every lane on a push whose tree differs from the PR head.
+  # Never reuse classification, validation, record checks or aggregators.
+  # A different tree invalidates proof for every lane.
   #
   # CREDENTIAL. The workflow's own GITHUB_TOKEN, scoped at JOB level to three READ
   # permissions; the GitHub App permission table places every endpoint used here
