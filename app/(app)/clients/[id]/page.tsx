@@ -619,12 +619,18 @@ export default async function ClientCheatSheetPage({
     });
   }
 
+  const visibleTimelineBlockIds = new Set(
+    [...visibleTimelineSessionIds].flatMap((id) => (blocksBySession.get(id) ?? []).map((b) => b.id)),
+  );
   const [machineSetups, timelineAttachments, bookingAttribution] = await Promise.all([
     readMachineSetups(
       isOverview || needsSessionsData
         ? [
-            ...(summaryBlockRows ?? []).filter((b) => b.session_id === lastTreatment?.id || visibleTimelineSessionIds.has(b.session_id)),
+            ...(summaryBlockRows ?? []).filter((b) =>
+              isOverview ? b.session_id === lastTreatment?.id : visibleTimelineSessionIds.has(b.session_id),
+            ),
             ...(intelBlockRows ?? []).filter((b) =>
+              (isOverview || visibleTimelineBlockIds.has(b.id)) &&
               treatmentIntelligence.areas.some((a) => a.latestBlockId === b.id),
             ),
           ]
