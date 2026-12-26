@@ -38,6 +38,7 @@ curl -sI "https://hone.care/cancel/fake" \
 
 Expected:
 - `/book/willow-electrolysis` returns `200`.
+- If the service menu looks wrong, run `npm test -- tests/app/book/public-booking-services.test.ts` to check the public fields and both consultation pickers with synthetic data.
 - `/cancel/fake` returns `200` with both `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer`.
 
 ## Portal smoke

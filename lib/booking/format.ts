@@ -1,10 +1,15 @@
 import type { Service } from "@/lib/types/database";
 import { KNOWN_MODALITIES } from "@/lib/types/database";
 
+export type ServiceMenuItem = Pick<
+  Service,
+  "id" | "name" | "modality" | "sort_order" | "default_duration_minutes" | "price_cents"
+>;
+
 export type ServiceModalityGroup = {
   modality: string | null;
   label: string;
-  services: Service[];
+  services: ServiceMenuItem[];
 };
 
 const OTHER_KEY = "__other__";
@@ -14,7 +19,7 @@ const PREFERRED_ORDER: ReadonlyArray<string> = [
   "laser",
 ];
 
-function modalityKey(s: Service): string {
+function modalityKey(s: ServiceMenuItem): string {
   if (s.modality && s.modality.trim().length > 0) return s.modality;
   if (
     typeof s.name === "string" &&
@@ -33,9 +38,9 @@ function labelFor(modality: string): string {
 }
 
 export function groupServicesByModality(
-  services: ReadonlyArray<Service>,
+  services: ReadonlyArray<ServiceMenuItem>,
 ): ServiceModalityGroup[] {
-  const groups = new Map<string, Service[]>();
+  const groups = new Map<string, ServiceMenuItem[]>();
   for (const s of services) {
     const key = modalityKey(s);
     const bucket = groups.get(key);
@@ -81,11 +86,11 @@ export function groupServicesByModality(
   return ordered;
 }
 
-function priceTail(s: Service): string {
+function priceTail(s: ServiceMenuItem): string {
   return s.price_cents != null ? ` · $${(s.price_cents / 100).toFixed(0)}` : "";
 }
 
-export function formatServiceLabel(s: Service): string {
+export function formatServiceLabel(s: ServiceMenuItem): string {
   const duration = `${s.default_duration_minutes} min`;
   const price = priceTail(s);
 
