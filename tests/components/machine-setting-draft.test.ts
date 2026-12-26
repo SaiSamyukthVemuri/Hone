@@ -1128,6 +1128,7 @@ describe("switching machine or mode clears the collected draft", () => {
       "recordReadingsAction",
       "recordSetupSubmissionAction",
       "readingsForBlockAction",
+      "readingsForBlockPairAction",
     ]) {
       expect(
         bodyOf(fn),
@@ -1713,6 +1714,7 @@ describe("every block/capture consumer is bound to the authorized route", () => 
     }
     expect(found).toContain("loadMachineSetupContext");
     expect(found).toContain("readingsForBlockAction");
+    expect(found).toContain("readingsForBlockPairAction");
     expect(found).toContain("readingsForBlock");
     expect(found.length, "the discovery stopped finding consumers").toBeGreaterThanOrEqual(6);
   });

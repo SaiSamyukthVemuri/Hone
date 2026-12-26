@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const actions = vi.hoisted(() => ({ loadMachines: vi.fn(), readings: vi.fn() }));
+const actions = vi.hoisted(() => ({ loadMachines: vi.fn(), readings: vi.fn(), pair: vi.fn(), missing: new Error("unrecognized action") }));
 vi.mock("next/navigation", () => ({
+  unstable_isUnrecognizedActionError: (e: unknown) => e === actions.missing,
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/clients/c1/sessions/s1",
 }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({
-  loadMachineSetupContext: actions.loadMachines, readingsForBlockAction: actions.readings,
+  loadMachineSetupContext: actions.loadMachines, readingsForBlockAction: actions.readings, readingsForBlockPairAction: actions.pair,
   rememberMachineSelectionAction: vi.fn(async () => ({ ok: true })), clearMachineSelectionAction: vi.fn(async () => ({ ok: true })),
 }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
@@ -182,6 +183,98 @@ describe("Copy last visit", () => {
     await press(choices()[2]);
     expect(byId<HTMLInputElement>("reading-snap_duration")!.value).toBe("0.033");
     nothingSaved();
+  });
+
+  const right = { ...native, id: "right", structured_areas: [{ area: "Neck", laterality: "right" }], studio_machine_id: "unit-2" };
+  const success = (blockId: string, deviceId: string, el: number) => ({
+    ok: true,
+    readings: multiplex.map((r) => ({ ...r, blockId, deviceId, value: r.fieldKey === "displayed_el" ? { kind: "value", value: el } : r.value })),
+    unitNames: { [deviceId]: deviceId },
+  });
+  const leftRead = success("neck", "unit-1", 12);
+  const rightRead = success("right", "unit-2", 23);
+
+  it("loads pairs on demand, keeps the recorded order across machines and passes, and reuses a complete result", async () => {
+    actions.pair.mockResolvedValueOnce({ right: rightRead, neck: leftRead });
+    await show([], { lastVisit: lastVisit([native, lip, right]) });
+    expect(actions.pair).not.toHaveBeenCalled();
+    for (let click = 0; click < 2; click++) {
+      await press(button("copy-last-visit"));
+      expect(choices().map((c) => c.firstElementChild!.textContent)).toEqual([
+        "Left Neck · MultiPlex · EL 12", "Midline Upper lip, pass 1 · PicoFlash · EL 42",
+        "Midline Upper lip, pass 2 · PicoFlash · EL 42", "Right Neck · MultiPlex · EL 23",
+      ]);
+      await answer("Cancel");
+    }
+    expect(actions.pair).toHaveBeenCalledExactlyOnceWith({ blockIds: ["neck", "right"], clientId: "c1", sessionId: "s0" });
+    expect(actions.readings).not.toHaveBeenCalled();
+    nothingSaved();
+  });
+
+  it.each([{ ok: false, refused: "access" }, { ok: true, readings: [], unitNames: {} }, rightRead])(
+    "keeps a failed, empty or misbound choice unavailable until a complete retry", async (bad) => {
+      actions.pair.mockResolvedValueOnce({ neck: bad, right: rightRead }).mockResolvedValueOnce({ neck: leftRead, right: rightRead });
+      await show([], { lastVisit: lastVisit([native, right]) });
+      await press(button("copy-last-visit"));
+      expect(choices().map((c) => c.disabled)).toEqual([true, false]);
+      expect(choices()[1].textContent).toContain("EL 23");
+      await answer("Cancel");
+      await press(button("copy-last-visit"));
+      expect(choices().map((c) => c.disabled)).toEqual([false, false]);
+      expect(actions.pair).toHaveBeenCalledTimes(2);
+      expect(actions.readings).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["lost request", "lost reply", "timeout", "lineage failure"])(
+    "after a %s keeps the first unavailable and reads only the remaining blocks individually", async (failure) => {
+      const blocks = [native, right, { ...native, id: "third" }, { ...right, id: "fourth" }];
+      if (failure === "lineage failure") actions.pair.mockResolvedValueOnce(null);
+      else actions.pair.mockRejectedValueOnce(new Error(failure));
+      actions.readings.mockResolvedValueOnce(rightRead).mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValueOnce(success("fourth", "unit-2", 34));
+      await show([], { lastVisit: lastVisit(blocks) });
+      await press(button("copy-last-visit"));
+      expect(choices().map((c) => c.disabled)).toEqual([true, false, true, false]);
+      expect(choices()[3].textContent).toContain("EL 34");
+      expect(actions.pair).toHaveBeenCalledTimes(1);
+      expect(actions.readings.mock.calls).toEqual(["right", "third", "fourth"].map((blockId) => [{ clientId: "c1", sessionId: "s0", blockId }]));
+      nothingSaved();
+    },
+  );
+
+  it("uses the original action for both blocks when an older runtime does not recognize the pair action", async () => {
+    actions.pair.mockRejectedValueOnce(actions.missing);
+    actions.readings.mockResolvedValueOnce(leftRead).mockResolvedValueOnce(rightRead);
+    await show([], { lastVisit: lastVisit([native, right]) });
+    await press(button("copy-last-visit"));
+    expect(choices().map((c) => c.disabled)).toEqual([false, false]);
+    expect(actions.readings.mock.calls.map(([args]) => args.blockId)).toEqual(["neck", "right"]);
+  });
+
+  it("keeps all choices unavailable when neither action is recognized", async () => {
+    actions.pair.mockRejectedValueOnce(actions.missing);
+    actions.readings.mockRejectedValueOnce(actions.missing).mockRejectedValueOnce(actions.missing);
+    await show([], { lastVisit: lastVisit([native, right]) });
+    await press(button("copy-last-visit"));
+    expect(choices().map((c) => c.disabled)).toEqual([true, true]);
+  });
+
+  it("waits for one pair at a time and uses the original action for the odd block", async () => {
+    const first = Promise.withResolvers<unknown>();
+    actions.pair.mockReturnValueOnce(first.promise).mockResolvedValueOnce({
+      third: success("third", "unit-1", 34), fourth: success("fourth", "unit-2", 45),
+    });
+    actions.readings.mockResolvedValueOnce(success("fifth", "unit-1", 56));
+    await show([], { lastVisit: lastVisit([native, right, { ...native, id: "third" }, { ...right, id: "fourth" }, { ...native, id: "fifth" }]) });
+    await press(button("copy-last-visit"));
+    expect(button("copy-last-visit").disabled).toBe(true);
+    expect(actions.pair).toHaveBeenCalledTimes(1);
+    expect(actions.readings).not.toHaveBeenCalled();
+    await act(async () => first.resolve({ neck: leftRead, right: rightRead }));
+    expect(actions.pair.mock.calls.map(([args]) => args.blockIds)).toEqual([["neck", "right"], ["third", "fourth"]]);
+    expect(actions.readings).toHaveBeenCalledExactlyOnceWith({ blockId: "fifth", clientId: "c1", sessionId: "s0" });
+    expect(choices().map((c) => c.textContent?.match(/EL (\d+)/)?.[1])).toEqual(["12", "23", "34", "45", "56"]);
   });
 
   it("offers all areas of the last visit, and says so when that could not be checked", async () => {

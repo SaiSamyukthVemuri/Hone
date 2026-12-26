@@ -193,6 +193,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     recordReadingsAction: "staff",
     recordSetupSubmissionAction: "staff",
     readingsForBlockAction: "staff",
+    readingsForBlockPairAction: "staff",
     listSelectableForCaller: "staff",
     lookupAreaCreateClaimAction: "staff",
   },
