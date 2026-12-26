@@ -72,8 +72,7 @@ export async function syncStripeRecords(reader: StripeReader, input: { range: Re
     return reader.list({ limit: 100, created, expand: ["data.source"], ...(after ? { starting_after: after } : {}) });
   };
   try {
-    let { readFrom } = input.range;
-    const { readThrough } = input.range;
+    const { readFrom, readThrough } = input.range;
     if (readFrom && readThrough) {
       const since = { gte: seconds(new Date(Math.max(Date.parse(readThrough) - OVERLAP_MS, Date.parse(readFrom))).toISOString()) };
       for (let after: string | undefined; ; ) {
@@ -87,18 +86,20 @@ export async function syncStripeRecords(reader: StripeReader, input: { range: Re
         after = got.data[got.data.length - 1]!.id;
       }
     }
-    for (let after: string | undefined; !readFrom || seconds(readFrom) > seconds(input.wantedFrom); ) {
+    const before = readFrom ?? now;
+    const older = { gte: seconds(input.wantedFrom), lte: seconds(before) };
+    for (let after: string | undefined; !readFrom || seconds(readFrom) > older.gte; ) {
       if (outOfTime()) return { ok: true, complete: false, changed, failure: null };
-      const got: Awaited<ReturnType<typeof page>> = await page({ gte: seconds(input.wantedFrom), lte: seconds(readFrom ?? now) }, after);
-      const last = !got.has_more || got.data.length === 0;
-      const reached = last ? input.wantedFrom : iso(got.data[got.data.length - 1]!.created);
+      const got = await page(older, after);
+      const oldest = got.data[got.data.length - 1];
+      const last = !got.has_more || !oldest;
+      // Constraint: the next page can hold more of the oldest second, so only the seconds after it are claimed.
+      const reached = last ? input.wantedFrom : iso(Math.min(oldest.created + 1, seconds(before)));
       const saved = await reader.save({ records: got.data.map(recordFromTransaction), range: { from: reached, through: readFrom ? reached : now }, failure: null });
       if (!saved.ok) return { ok: false, complete: false, changed, failure: "not_saved" };
       changed += saved.changed;
       if (last) break;
-      after = undefined;
-      if (readFrom && seconds(reached) >= seconds(readFrom)) after = got.data[got.data.length - 1]!.id;
-      readFrom = reached;
+      after = oldest.id;
     }
     return { ok: true, complete: true, changed, failure: null };
   } catch (error) {
