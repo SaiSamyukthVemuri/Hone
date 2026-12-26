@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useEffect,
   useRef,
@@ -68,59 +69,26 @@ function ContextTags({
   );
 }
 
-export function TreatmentImagesManager({
-  clientId,
-  images,
-  sessionOptions = [],
-  portraitImageId = null,
-  portraitEnabled = false,
-}: {
+type Props = {
   clientId: string;
   images: Row[];
   sessionOptions?: SessionAttachOption[];
   portraitImageId?: string | null;
   portraitEnabled?: boolean;
-}) {
+};
+
+const PhotoGallery = memo(function PhotoGallery({
+  clientId,
+  images,
+  sessionOptions = [],
+  portraitImageId = null,
+  portraitEnabled = false,
+  openPreview,
+}: Props & { openPreview: (img: Row) => void }) {
   const photoSessionDateLabel = usePhotoSessionDateLabel();
-  const [modal, setModal] = useState<Row | null>(null);
-  const [preview, setPreview] = useState<PhotoPreviewState | null>(null);
-  const previewOpener = useRef<HTMLElement | null>(null);
-  const { anchorRef: galleryFocusRef, arm: returnToGallery } = useReturnFocus<HTMLDivElement>(modal !== null);
-  const previewRequests = useRef<ReturnType<typeof createPhotoPreviewController> | null>(null);
-  if (!previewRequests.current) {
-    previewRequests.current = createPhotoPreviewController({
-      request: (imageId) => getTreatmentImageSignedUrlAction({ imageId }),
-      write: setPreview,
-    });
-  }
-  const currentPreview = preview?.imageId === modal?.id ? preview : null;
-  const modalUrl = currentPreview?.url ?? null;
-  const modalLoading = currentPreview?.status === "loading";
-  const modalError = currentPreview?.status === "error";
-
-  useEffect(() => () => previewRequests.current?.dispose(), []);
-
-  const closePreview = useCallback(() => {
-    if (previewOpener.current && !previewOpener.current.isConnected) returnToGallery();
-    previewRequests.current?.close();
-    setModal(null);
-  }, [returnToGallery]);
-  const modalPhoto = modal ? images.find((image) => image.id === modal.id) ?? null : null;
-
-  const { panelRef } = useDialogKeyboard<HTMLDivElement>({
-    open: modal !== null,
-    busy: false,
-    onClose: closePreview,
-  });
-
-  function openPreview(img: Row) {
-    previewOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setModal(img);
-    void previewRequests.current?.open(img.id);
-  }
 
   return (
-    <div ref={galleryFocusRef} tabIndex={-1} role="region" aria-label="Treatment photos" className="flex flex-col gap-6">
+    <>
       <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-700 dark:text-neutral-300">
           Treatment Photos
@@ -225,6 +193,53 @@ export function TreatmentImagesManager({
       <p className="text-xs text-neutral-500">
         Stored privately. Visible to practitioners in this studio.
       </p>
+    </>
+  );
+});
+
+export function TreatmentImagesManager(props: Props) {
+  const { clientId, images } = props;
+  const photoSessionDateLabel = usePhotoSessionDateLabel();
+  const [modal, setModal] = useState<Row | null>(null);
+  const [preview, setPreview] = useState<PhotoPreviewState | null>(null);
+  const previewOpener = useRef<HTMLElement | null>(null);
+  const { anchorRef: galleryFocusRef, arm: returnToGallery } = useReturnFocus<HTMLDivElement>(modal !== null);
+  const previewRequests = useRef<ReturnType<typeof createPhotoPreviewController> | null>(null);
+  if (!previewRequests.current) {
+    previewRequests.current = createPhotoPreviewController({
+      request: (imageId) => getTreatmentImageSignedUrlAction({ imageId }),
+      write: setPreview,
+    });
+  }
+  const currentPreview = preview?.imageId === modal?.id ? preview : null;
+  const modalUrl = currentPreview?.url ?? null;
+  const modalLoading = currentPreview?.status === "loading";
+  const modalError = currentPreview?.status === "error";
+
+  useEffect(() => () => previewRequests.current?.dispose(), []);
+
+  const closePreview = useCallback(() => {
+    if (previewOpener.current && !previewOpener.current.isConnected) returnToGallery();
+    previewRequests.current?.close();
+    setModal(null);
+  }, [returnToGallery]);
+  const modalPhoto = modal ? images.find((image) => image.id === modal.id) ?? null : null;
+
+  const { panelRef } = useDialogKeyboard<HTMLDivElement>({
+    open: modal !== null,
+    busy: false,
+    onClose: closePreview,
+  });
+
+  const openPreview = useCallback((img: Row) => {
+    previewOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setModal(img);
+    void previewRequests.current?.open(img.id);
+  }, []);
+
+  return (
+    <div ref={galleryFocusRef} tabIndex={-1} role="region" aria-label="Treatment photos" className="flex flex-col gap-6">
+      <PhotoGallery {...props} openPreview={openPreview} />
 
       {modal && (
         <div
