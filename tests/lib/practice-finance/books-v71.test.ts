@@ -214,6 +214,69 @@ describe("issue 3: cancellation recovery in minutes", () => {
     expect(c).toMatchObject({ lateCancels: 2, bookedMinutes: 90, recoveredMinutes: 30, unrecoveredMinutes: 60, partlyRefilled: 1, unfilled: 1 });
   });
 
+  it("counts duplicate cancellations and their fees but only credits the uncovered minutes of each slot", () => {
+    const c = cancellationFacts([
+      late("z", "14:00", "15:00", { feeChargedCents: 500 }),
+      late("a", "14:00", "15:00", { feeChargedCents: 300, cancelledAt: T("04:00") }),
+      late("b", "14:45", "15:30"),
+      fill("too-early-for-a", "14:00", "14:30"),
+      fill("first", "14:40", "15:10", { createdAt: T("04:00") }),
+      fill("second", "14:50", "15:20"),
+    ], P, 48);
+    expect(c).toMatchObject({
+      lateCancels: 3, bookedMinutes: 90, recoveredMinutes: 40, unrecoveredMinutes: 50,
+      partlyRefilled: 2, refilled: 0, unfilled: 0, feesOnCountedCents: 800,
+    });
+  });
+
+  it("keeps simultaneous losses separate by staff and accepts a booking at the no-show start", () => {
+    const c = cancellationFacts([
+      late("x", "14:00", "15:00"),
+      appt("n", { status: "no_show", practitionerId: "other" }),
+      fill("one", "13:45", "15:15"),
+      fill("two", "14:00", "14:20", { practitionerId: "other", createdAt: T("14:00") }),
+      fill("before", "14:20", "15:00", { practitionerId: "other", createdAt: T("13:59") }),
+    ], P, 48);
+    expect(c).toMatchObject({ lateCancels: 1, noShows: 1, bookedMinutes: 120, recoveredMinutes: 80, refilled: 1, partlyRefilled: 1 });
+  });
+
+  it("uses each cancellation time even when the later visit was cancelled first", () => {
+    const c = cancellationFacts([
+      late("first", "14:00", "15:00", { cancelledAt: T("12:00") }),
+      late("second", "15:00", "16:00", { cancelledAt: T("10:00") }),
+      fill("both", "14:30", "15:30", { createdAt: T("11:00") }),
+      appt("invalid", { status: "no_show", startsAt: T("12:00"), endsAt: T("13:00"), cancelledAt: "invalid" }),
+    ], P, 48);
+    expect(c).toMatchObject({ bookedMinutes: 180, recoveredMinutes: 30, partlyRefilled: 1, unfilled: 2 });
+  });
+
+  it("scopes losses by local date but allows a replacement from the preceding day to cross midnight", () => {
+    const c = cancellationFacts([
+      late("start", "00:00", "01:00", { localDate: P.start, startsAt: T("00:00", P.start), endsAt: T("01:00", P.start), cancelledAt: T("20:00", "2026-02-28") }),
+      fill("previous", "23:50", "00:15", {
+        localDate: "2026-02-28", startsAt: T("23:50", "2026-02-28"), endsAt: "2026-03-01T01:15:00+01:00", createdAt: T("20:00", "2026-02-28"),
+      }),
+      appt("end", { status: "no_show", localDate: P.end, startsAt: T("14:00", P.end), endsAt: T("15:00", P.end) }),
+      late("outside", "11:00", "12:00", { localDate: "2026-04-01", feeChargedCents: 700 }),
+      late("cutoff", "14:00", "15:00", { cancelledAt: T("14:00", "2026-03-08"), feeChargedCents: 400 }),
+    ], P, 48);
+    expect(c).toMatchObject({
+      lateCancels: 1, noShows: 1, earlyCancels: 1, bookedMinutes: 120, recoveredMinutes: 15,
+      partlyRefilled: 1, unfilled: 1, feesChargedCents: 400, feesOnCountedCents: 0,
+    });
+  });
+
+  it("ignores invalid, empty, adjacent and same-id replacements", () => {
+    const c = cancellationFacts([
+      late("x", "14:00", "15:00"), late("bad", "14:00", "15:00", { endsAt: "invalid" }),
+      fill("x", "14:00", "15:00"), fill("before", "13:00", "14:00"), fill("after", "15:00", "16:00"),
+      fill("invalid", "14:00", "15:00", { createdAt: "invalid" }), fill("empty", "14:30", "14:30"),
+      fill("reversed", "14:45", "14:15"), fill("bad-end", "14:00", "15:00", { endsAt: "invalid" }),
+      fill("pending", "14:00", "15:00", { status: "confirmed" }),
+    ], P, 48);
+    expect(c).toMatchObject({ lateCancels: 2, bookedMinutes: 60, recoveredMinutes: 0, unfilled: 1 });
+  });
+
   it("matches by practitioner id, never by display name, and an unassigned booking is never refilled", () => {
     const sameName = cancellationFacts([late("x", "14:00", "15:00"), fill("y", "14:00", "15:00", { practitionerId: "p-other-avery" })], P, 48);
     expect(sameName).toMatchObject({ recoveredMinutes: 0, unfilled: 1 });
