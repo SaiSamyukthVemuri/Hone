@@ -82,7 +82,8 @@ const nothingSaved = () => {
 beforeEach(() => {
   vi.clearAllMocks();
   actions.loadMachines.mockResolvedValue(context);
-  actions.readings.mockResolvedValue({ ok: true, readings: multiplex, unitNames: { "unit-1": "xCell Pur room 1" } });
+  actions.pair.mockReset();
+  actions.readings.mockReset().mockResolvedValue({ ok: true, readings: multiplex, unitNames: { "unit-1": "xCell Pur room 1" } });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -225,6 +226,30 @@ describe("Copy last visit", () => {
       expect(actions.readings).not.toHaveBeenCalled();
     },
   );
+
+  it("keeps a partial single fallback retryable after the lost pair finishes late", async () => {
+    const server = Promise.withResolvers<unknown>();
+    const lost = Promise.withResolvers<never>();
+    actions.pair.mockImplementationOnce(() => Promise.race([server.promise, lost.promise]))
+      .mockResolvedValueOnce({ neck: leftRead, right: rightRead });
+    actions.readings.mockResolvedValueOnce(success("right", "unit-2", 34));
+    await show([], { lastVisit: lastVisit([native, right]) });
+    await press(button("copy-last-visit"));
+    expect(button("copy-last-visit").disabled).toBe(true);
+    await act(async () => lost.reject(new Error("reply lost")));
+    expect(actions.readings).toHaveBeenCalledExactlyOnceWith({ blockId: "right", clientId: "c1", sessionId: "s0" });
+    const state = () => choices().map((c) => [c.disabled, c.textContent?.match(/EL (\d+)/)?.[1]]);
+    expect(state()).toEqual([[true, undefined], [false, "34"]]);
+
+    await act(async () => server.resolve({ neck: success("neck", "unit-1", 45), right: success("right", "unit-2", 56) }));
+    expect(state()).toEqual([[true, undefined], [false, "34"]]);
+    await answer("Cancel");
+    await press(button("copy-last-visit"));
+    expect(actions.pair).toHaveBeenCalledTimes(2);
+    expect(state()).toEqual([[false, "12"], [false, "23"]]);
+    expect(actions.readings).toHaveBeenCalledTimes(1);
+    nothingSaved();
+  });
 
   it.each(["lost request", "lost reply", "timeout", "lineage failure"])(
     "after a %s keeps the first unavailable and reads only the remaining blocks individually", async (failure) => {

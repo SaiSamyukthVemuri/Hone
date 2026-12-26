@@ -1,10 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { lastVisitReadings } from "@/app/(app)/clients/[id]/sessions/[sessionId]/last-visit-readings";
 import { reuseSources } from "@/lib/sessions/reuse-settings";
-import {
-  readingsForBlockAction,
-  readingsForBlockPairAction,
-} from "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions";
+import * as actions from "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions";
+
+const { readingsForBlockAction, readingsForBlockPairAction } = actions;
 
 const db = vi.hoisted(() => ({ identity: vi.fn(), from: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: db.identity }));
@@ -50,6 +49,49 @@ beforeEach(() => {
     return query;
   });
   db.rpc.mockImplementation(async (_name, args) => rows(args.p_block_id));
+});
+
+it("discards a late first pair when the single fallback runs in another studio", async () => {
+  const started = Promise.withResolvers<void>();
+  const first = Promise.withResolvers<ReturnType<typeof rows>>();
+  const second = Promise.withResolvers<ReturnType<typeof rows>>();
+  db.rpc.mockReturnValueOnce(first.promise).mockImplementationOnce(() => {
+    started.resolve();
+    return second.promise;
+  });
+
+  const lost = Promise.withResolvers<never>();
+  const server = Promise.withResolvers<Awaited<ReturnType<typeof readingsForBlockPairAction>>>();
+  const pair = vi.spyOn(actions, "readingsForBlockPairAction").mockImplementationOnce((args) => {
+    server.resolve(readingsForBlockPairAction(args));
+    return Promise.race([server.promise, lost.promise]);
+  });
+  const single = vi.spyOn(actions, "readingsForBlockAction");
+  onTestFinished(() => { pair.mockRestore(); single.mockRestore(); });
+
+  const pending = lastVisitReadings(clientId, sessionId, [a, b]);
+  await started.promise;
+  expect(db.identity).toHaveBeenCalledTimes(1);
+  expect(single).not.toHaveBeenCalled();
+  db.identity.mockResolvedValue({ studio: { id: id(9) }, practitioner: { id: id(10) } });
+  lost.reject(new Error("reply lost"));
+  const result = await pending;
+  expect(pair).toHaveBeenCalledExactlyOnceWith(input);
+  expect(single).toHaveBeenCalledExactlyOnceWith({ clientId, sessionId, blockId: b });
+  expect(await single.mock.results[0].value).toEqual({ ok: false, refused: "unavailable" });
+  expect(db.identity).toHaveBeenCalledTimes(2);
+  expect(db.rpc.mock.calls.map(([, args]) => args.p_block_id)).toEqual([a, b]);
+  expect(db.from.mock.calls).toEqual([["sessions"], ["sessions"]]);
+  expect(result).toEqual({ read: {}, names: {} });
+
+  second.resolve(rows(b));
+  first.resolve(rows(a));
+  expect(await server.promise).toMatchObject({
+    [a]: { ok: true, readings: [{ blockId: a }], unitNames: { [machineA]: "Room 1" } },
+    [b]: { ok: true, readings: [{ blockId: b }], unitNames: { [machineB]: "Room 2" } },
+  });
+  expect(result).toEqual({ read: {}, names: {} });
+  expect(db.rpc).toHaveBeenCalledTimes(2);
 });
 
 describe("Copy last visit reauthorizes the single read after a denied second pair", () => {
