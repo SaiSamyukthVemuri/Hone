@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadLinkableAppointments } from "@/lib/waitlist/followup-linkable";
 import type { FollowUpRow } from "@/lib/waitlist/followups-owner";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-11-09T12:00:00.000Z");
-function fake(tables: Record<string, Array<Record<string, unknown>>>) {
+type BeforeRead = (table: string) => "fail" | void | Promise<"fail" | void>;
+
+function fake(tables: Record<string, Array<Record<string, unknown>>>, beforeRead?: BeforeRead) {
   const inCols: Array<[string, string]> = [];
   const inSizes: Array<[string, number]> = [];
   const limits: Array<[string, number]> = [];
@@ -29,7 +31,9 @@ function fake(tables: Record<string, Array<Record<string, unknown>>>) {
             }
             return 0;
           });
-          return Promise.resolve({ data: sorted.slice(0, cap), error: null }).then(res);
+          return Promise.resolve(beforeRead?.(table)).then((state) => res(
+            state === "fail" ? { data: null, error: { code: "unavailable" } } : { data: sorted.slice(0, cap), error: null },
+          ));
         },
       };
       return q;
@@ -67,7 +71,7 @@ describe("link-booking candidates", () => {
   });
 });
 describe("every displayed open follow-up is linkable, not just the first 20", () => {
-  const many = (n: number) => {
+  const many = (n: number, beforeRead?: BeforeRead) => {
     const entries: Array<Record<string, unknown>> = [];
     const clients: Array<Record<string, unknown>> = [];
     const appointments: Array<Record<string, unknown>> = [];
@@ -78,7 +82,7 @@ describe("every displayed open follow-up is linkable, not just the first 20", ()
       appointments.push({ id: `a${i}`, studio_id: STUDIO, client_id: `c${i}`, starts_at: "2026-11-12T15:00:00.000Z", created_at: "2026-11-01T09:00:00.000Z", status: "scheduled" });
       rows.push(row({ followupId: `f${i}`, entryId: `e${i}`, invitationId: `i${i}` }));
     }
-    return { rows, w: fake({ new_client_waitlist_entries: entries, clients, appointments }) };
+    return { rows, w: fake({ new_client_waitlist_entries: entries, clients, appointments }, beforeRead) };
   };
   it("25 open responses: the 25th gets its Link booking control", async () => {
     const { rows, w } = many(25);
@@ -93,6 +97,45 @@ describe("every displayed open follow-up is linkable, not just the first 20", ()
     expect(out.get("f119")?.items[0].id).toBe("a119");
     expect(Math.max(...w.inSizes.map(([, n]) => n))).toBeLessThanOrEqual(50);
   });
+  it("loads entry chunks and client chunks together while keeping the stages ordered", async () => {
+    let releaseEntries!: () => void;
+    let releaseClients!: () => void;
+    const entries = new Promise<void>((resolve) => { releaseEntries = resolve; });
+    const clients = new Promise<void>((resolve) => { releaseClients = resolve; });
+    const starts = new Map<string, number>();
+    const { rows, w } = many(120, (table) => {
+      const current = (starts.get(table) ?? 0) + 1;
+      starts.set(table, current);
+      if (current === 1) {
+        if (table === "new_client_waitlist_entries") return entries;
+        if (table === "clients") return clients;
+      }
+    });
+    const pending = loadLinkableAppointments(w.db, STUDIO, rows, "UTC", NOW);
+    try {
+      await vi.waitFor(() => expect(starts.has("new_client_waitlist_entries")).toBe(true));
+      expect(starts.get("new_client_waitlist_entries")).toBe(3);
+      expect(starts.has("clients")).toBe(false);
+      releaseEntries();
+      await vi.waitFor(() => expect(starts.has("clients")).toBe(true));
+      expect(starts.get("clients")).toBe(3);
+      expect(starts.has("appointments")).toBe(false);
+    } finally {
+      releaseEntries();
+      releaseClients();
+    }
+    expect((await pending).get("f119")?.items[0].id).toBe("a119");
+  });
+
+  it.each(["new_client_waitlist_entries", "clients"])("skips all appointment reads when a %s chunk fails", async (failing) => {
+    let seen = 0;
+    const { rows, w } = many(120, (table) => {
+      if (table === failing && ++seen === 2) return "fail";
+    });
+    expect((await loadLinkableAppointments(w.db, STUDIO, rows, "UTC", NOW)).size).toBe(0);
+    expect(w.limits.some(([table]) => table === "appointments")).toBe(false);
+  });
+
   it("a person with several upcoming appointments never hides another person's candidates", async () => {
     const { rows, w } = many(3);
     const extra = Array.from({ length: 30 }, (_, k) => ({ id: `x${k}`, studio_id: STUDIO, client_id: "c0", starts_at: `2026-11-1${(k % 9) + 1}T09:00:00.000Z`, created_at: `2026-11-02T09:${String(k).padStart(2, "0")}:00.000Z`, status: "scheduled" }));
