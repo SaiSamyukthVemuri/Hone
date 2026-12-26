@@ -48,30 +48,34 @@ function partsFormatterFor(tz: string): Intl.DateTimeFormat {
   return f;
 }
 
-const MISSES_TO_RESTORE_ORIGINAL_ZONE = 8;
+const EXTRA_MISS_LIMIT = 8;
 
 function lastSlot() {
   let originalZone: string;
-  let originalMisses = 0;
+  let extraMisses = 0;
+  let consecutiveMisses = 0;
   let zone: string;
   let pending: string | undefined;
   return {
     hit(tz: string) {
-      if (tz === zone) originalMisses = 0;
+      if (tz === zone && tz !== originalZone && extraMisses > 0) extraMisses--;
       pending = undefined;
     },
     store(cache: Map<string, Intl.DateTimeFormat>, tz: string, formatter: Intl.DateTimeFormat) {
       if (cache.size === MAX_FORMATTERS_PER_KIND) {
-        if (tz === originalZone) originalMisses++;
-        if (pending !== tz && originalMisses < MISSES_TO_RESTORE_ORIGINAL_ZONE) {
-          pending = tz;
-          return;
+        consecutiveMisses = pending === tz ? consecutiveMisses + 1 : 1;
+        pending = tz;
+        if (tz === originalZone) extraMisses++;
+        if (extraMisses < EXTRA_MISS_LIMIT) {
+          if (consecutiveMisses < 2) return;
+        } else if (tz !== originalZone) {
+          if (consecutiveMisses < EXTRA_MISS_LIMIT) return;
+          extraMisses = 0;
         }
         cache.delete(zone);
       } else {
         originalZone = tz;
       }
-      originalMisses = 0;
       cache.set(tz, formatter);
       zone = tz;
       pending = undefined;
