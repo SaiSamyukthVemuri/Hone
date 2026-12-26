@@ -21,6 +21,7 @@ import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 import { SignOutFlightProvider } from "./signout-flight";
 import { BlockDraftScope } from "@/components/block-draft-scope";
 import { draftScope } from "@/lib/note-drafts/scope";
+import { PageCutOff } from "@/components/page-cut-off";
 import { PageStudioGuard } from "@/components/page-studio-guard";
 import { ShowArrivedData } from "@/components/show-arrived-data";
 import { StudioClockProvider } from "@/components/studio-clock";
@@ -199,6 +200,7 @@ export default async function AppLayout({
       {practitioner.role === "owner" && <OwnerFreeTimeNotice studioId={studio.id} />}
       {practitioner.role === "owner" && <OwnerSupportNotice studioId={studio.id} timeZone={studio.timezone} />}
       <AppMain>{children}</AppMain>
+      <PageCutOff />
       </NotificationsProvider>
       </SignOutFlightProvider>
       </SoundsProvider>

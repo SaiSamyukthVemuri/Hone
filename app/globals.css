@@ -314,6 +314,19 @@
   transition-duration: 0s;
 }
 
+/* The line of a page that React never took over (components/page-cut-off.tsx).
+ * Hidden also from screen readers until its 20 seconds are over. This is a delay,
+ * not a movement, so reduced motion keeps it. */
+.hone-late-line {
+  visibility: hidden;
+  animation: hone-late-line 1ms linear 20s forwards;
+}
+@keyframes hone-late-line {
+  to {
+    visibility: visible;
+  }
+}
+
 /* Reduced motion: the primitives become instant rather than losing their
  * state change. 1ms (not 0) so transitionend still fires for anything that
  * ever listens for it. The skeleton stops pulsing entirely. */

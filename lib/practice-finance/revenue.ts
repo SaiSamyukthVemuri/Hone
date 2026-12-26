@@ -97,6 +97,9 @@ function bucketTotals(b: StatementBucket) {
   };
 }
 
+// Constraint: a paid visit is one the studio kept treatment money for; waived and fully refunded visits are not.
+export const isPaidVisit = (e: Pick<RevenueEntry, "feeOnly" | "netCollectedCents">): boolean => !e.feeOnly && e.netCollectedCents > 0;
+
 export function sumEntries(entries: readonly RevenueEntry[]): RevenueTotals {
   const by = new Map<string, { name: string; cents: number }>();
   let gross = 0, refunds = 0, listedApart = 0, net = 0, waived = 0, unresolved = 0, minutes = 0, minutesKnown = true, tax = 0, taxKnown = true;
@@ -108,7 +111,7 @@ export function sumEntries(entries: readonly RevenueEntry[]): RevenueTotals {
     net += e.netCollectedCents;
     waived += e.waivedCents;
     unresolved += e.unresolvedCount;
-    if (!e.feeOnly && (e.grossCollectedCents > 0 || e.waivedCents > 0)) {
+    if (isPaidVisit(e)) {
       if (e.treatmentMinutes === null) minutesKnown = false; else minutes += e.treatmentMinutes;
     }
     if (e.taxCollectedCents === null) taxKnown = false; else tax += e.taxCollectedCents;
@@ -119,7 +122,7 @@ export function sumEntries(entries: readonly RevenueEntry[]): RevenueTotals {
   }
   return {
     grossCollectedCents: gross, refundsCents: refunds, listedApartCents: listedApart, netCollectedCents: net, waivedCents: waived, unresolvedCount: unresolved,
-    visits: entries.filter((e) => !e.feeOnly && (e.grossCollectedCents > 0 || e.waivedCents > 0)).length,
+    visits: entries.filter(isPaidVisit).length,
     treatmentMinutes: minutesKnown ? minutes : null,
     taxCollectedCents: taxKnown ? tax : null,
     byPractitioner: [...by.entries()].map(([key, v]) => ({ ...(key.startsWith("name:") ? {} : { id: key }), name: v.name, netCollectedCents: v.cents })),
@@ -184,7 +187,7 @@ export function revenueMonthFromStatement(input: {
     return {
       appointmentId: v.appointmentId,
       practitionerId: v.practitionerId,
-      feeOnly: feeLines > 0 && waived === 0 && treatment.keptCents !== null && treatment.keptCents <= 0,
+      feeOnly: feeLines > 0 && treatment.keptCents !== null && treatment.keptCents <= 0,
       date: localDateString(new Date(v.startsAt), input.timezone),
       practitioner: v.practitionerId ? input.practitionerNames[v.practitionerId] ?? "Practitioner" : "Unassigned",
       grossCollectedCents: gross,

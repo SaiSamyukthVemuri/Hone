@@ -198,12 +198,6 @@ export function treatmentMoney(lines: readonly Pick<StatementMoneyLine, "kind" |
   };
 }
 
-// Constraint: a treatment refunded in full beside a fee is not a paid visit, in Books and in analytics.
-export function onlyFeeLeft(lines: Parameters<typeof treatmentMoney>[0]): boolean {
-  const { keptCents, refundedCents } = treatmentMoney(lines);
-  return lines.some((l) => l.kind === "collected_card_fee" || l.kind === "refunded_card_fee") && keptCents !== null && keptCents <= 0 && refundedCents > 0;
-}
-
 export function buildStatement(input: {
   studioCurrency: string;
   appointments: readonly StatementAppointment[];

@@ -151,12 +151,12 @@ it("1,200 completed visits at $65.00 in a month are all in the Financials figure
 });
 
 describe("labels say what is counted", () => {
-  it("one visit paid and one waived are two paid or waived visits", async () => {
+  it("one visit paid and one waived are one paid visit", async () => {
     await open(CHICAGO, "2026-12-15 14:00", (k) => { k.visit("a", "2026-12-14 10:00"); k.settle("a", "paid_cash", 12000); k.visit("w", "2026-12-13 10:00"); k.settle("w", "waived", 12000); });
     const p = text(panel("Studio activity"));
-    expect(p).toContain("Paid or waived visits2");
-    expect(p).toContain("Average per paid or waived visit$60.00");
-    expect(p).not.toMatch(/Paid visits|Average visit/);
+    expect(p).toContain("Paid visits1");
+    expect(p).toContain("Average per paid visit$120.00");
+    expect(p).not.toMatch(/waived/);
   });
 
   it("two paid hours and eight unpaid: the hourly figure says whose hours it uses", async () => {
@@ -164,10 +164,10 @@ describe("labels say what is counted", () => {
       for (let i = 0; i < 2; i += 1) { k.visit("a" + i, "2026-12-14 1" + i + ":00"); k.settle("a" + i, "paid_cash", 12000); }
       for (let i = 0; i < 8; i += 1) { k.visit("u" + i, "2026-12-0" + (i + 1) + " 10:00"); k.settle("u" + i, "still_owes", 12000); }
     });
-    expect(text()).toContain("Revenue per treatment hour, paid or waived visits only$120.00");
+    expect(text()).toContain("Revenue per treatment hour, paid visits only$120.00");
     expect(text()).toContain("Completed visits with no payment yet are left out of these figures.");
     await click(button("Profitability"));
-    expect(text()).toContain("Revenue per treatment hour, paid or waived visits only");
+    expect(text()).toContain("Revenue per treatment hour, paid visits only");
   });
 
   it("a visit charged $100.00 whose list price later went to $120.00 is not blamed for a price change", async () => {

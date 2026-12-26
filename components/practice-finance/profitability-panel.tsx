@@ -60,14 +60,14 @@ export function ProfitabilityPanel({ p, currency, assumptions, onAssumptions, on
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <MetricCard title={HOURLY_LABEL} metric={p.revenuePerTreatmentHour} value={m(p.revenuePerTreatmentHour.value ?? 0)} />
         <MetricCard title={`${profitWord} per billable hour`} metric={p.profitPerBillableHour} value={m(p.profitPerBillableHour.value ?? 0)} sub="After operating costs and processing fees" />
-        <MetricCard title="Consumables per appointment" metric={p.consumablesPerAppointment} value={m(p.consumablesPerAppointment.value ?? 0)} sub="Bought, not measured use. Paid or waived visits only" />
+        <MetricCard title="Consumables per appointment" metric={p.consumablesPerAppointment} value={m(p.consumablesPerAppointment.value ?? 0)} sub="Bought, not measured use. Paid visits only" />
       </div>
 
       <Panel title="Break-even appointments" aside={<BasisBadge basis="estimate" />}>
         {be ? (
           <>
             <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-              <b className="text-lg">{be.visitsActual} paid or waived visits</b>
+              <b className="text-lg">{be.visitsActual} paid visits</b>
               <span className={be.visitsActual >= be.visitsNeeded ? "text-success-fg" : "text-danger-fg"}>{be.visitsActual >= be.visitsNeeded ? `${be.visitsActual - be.visitsNeeded} above break-even` : `${be.visitsNeeded - be.visitsActual} more needed`}</span>
             </div>
             <Progress shareBp={(be.visitsActual * 10_000) / Math.max(1, be.visitsNeeded)} tone={be.visitsActual >= be.visitsNeeded ? "positive" : be.visitsActual >= be.visitsNeeded * 0.8 ? "attention" : "negative"} label="Visits against break-even" />

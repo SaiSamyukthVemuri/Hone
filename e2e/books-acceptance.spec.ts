@@ -1,3 +1,5 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -400,3 +402,91 @@ test("a vendor rule moves only the previewed expenses, keeps every amount, undoe
   await d.getByLabel("Paid to").fill("synthetic probes co");
   await expect(d.getByRole("combobox", { name: /^Category/ })).toHaveValue("probes");
 });
+
+test("one visit paid and one waived: one paid visit, with the same average in Books and in Analytics", async ({ page }) => {
+  const s = await studio("CA", "cad", false);
+  const { clientId } = await seedE2eDashboardClient(s, { label: "Paid visits", withEmail: false });
+  const visit = async (time: string, method: string, cents: number) => {
+    const [a] = await sql<{ id: string }>(
+      `insert into public.appointments (studio_id, client_id, practitioner_id, starts_at, ends_at, duration_minutes, status)
+       select $1::uuid, $2::uuid, $3::uuid, x.starts, x.starts + interval '60 minutes', 60, 'completed'
+       from (select (date_trunc('month', now() at time zone 'America/Toronto') + $4::interval) at time zone 'America/Toronto' as starts) x returning id`,
+      [s.studioId, clientId, s.ownerPractitionerId, time]);
+    await sql("insert into public.appointment_settlements (studio_id, appointment_id, method, amount_cents, currency, quoted_amount_cents, recorded_by_practitioner_id) values ($1, $2, $3, $4, 'cad', $4, $5)", [s.studioId, a!.id, method, cents, s.ownerPractitionerId]);
+  };
+  await visit("9 hours", "paid_cash", 10000);
+  await visit("11 hours", "waived", 8000);
+  await loginAsOwner(page, s);
+  await books(page);
+  const activity = (term: string) => page.getByRole("region", { name: "Studio activity" }).locator("div").filter({ has: page.getByText(term, { exact: true }) }).last().locator("dd");
+  await expect(activity("Paid visits")).toHaveText("1");
+  await expect(activity("Average per paid visit")).toHaveText("$100.00");
+  await page.getByRole("region", { name: "Studio activity" }).screenshot({ path: `${SHOTS}/paid-visits.png` });
+  await page.goto("/financials/analytics");
+  await expect(page.locator('[data-figure="ov-avgpaid"]')).toContainText("$100.00");
+});
+
+// Next sends the page's HTML first, then the data React needs to take the page over, and the older months last.
+const BREAKS = {
+  "before the page's data": 'self.__next_f.push([1,',
+  "while the older months arrive": '{\\"status\\":\\"available\\",\\"appointments\\":',
+};
+
+// Passes everything on to the application, and breaks the first Books page off before the script that holds this text.
+async function breakingProxy(before: string) {
+  const app = new URL(E2E_APP_ORIGIN);
+  let broken = 0;
+  const server = http.createServer((req, res) => {
+    const cut = broken === 0 && req.method === "GET" && req.url === "/financials/books" && !req.headers.rsc;
+    const headers = { ...req.headers, host: app.host, ...(cut ? { "accept-encoding": "identity" } : {}) };
+    const up = http.request({ hostname: app.hostname, port: app.port, path: req.url, method: req.method, headers }, (answer) => {
+      res.writeHead(answer.statusCode ?? 502, answer.headers);
+      if (!cut) { answer.pipe(res); return; }
+      let sent = "";
+      answer.setEncoding("utf8");
+      answer.on("data", (chunk: string) => {
+        if (broken > 0) return;
+        const all = sent + chunk;
+        const data = all.indexOf(before);
+        const at = data < 0 ? -1 : all.lastIndexOf("<script", data);
+        res.write(at < 0 ? chunk : all.slice(sent.length, Math.max(at, sent.length)));
+        sent = all;
+        if (at >= 0) { broken += 1; setTimeout(() => res.destroy(), 500); }
+      });
+      answer.on("end", () => { if (broken === 0) res.end(); });
+    });
+    up.on("error", () => res.destroy());
+    req.pipe(up);
+  });
+  await new Promise<void>((ready) => server.listen(0, ready));
+  return { origin: `http://${app.hostname}:${(server.address() as AddressInfo).port}`, broken: () => broken, close: () => { server.closeAllConnections(); server.close(); } };
+}
+
+for (const [when, before] of Object.entries(BREAKS)) {
+  const early = before === BREAKS["before the page's data"];
+  test(`a page whose connection breaks ${when} says so and is whole again after a reload`, async ({ page }) => {
+    // Constraint: reduced motion is the harder case, the line of the early break is shown by a CSS animation.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await loginAsOwner(page, cad);
+    const proxy = await breakingProxy(before);
+    try {
+      await page.goto(`${proxy.origin}/financials/books`, { waitUntil: "commit" });
+      const main = page.locator("main");
+      await expect(main.getByText("The earlier months are still loading.")).toBeVisible({ timeout: 30_000 });
+      await expect.poll(() => proxy.broken(), { timeout: 30_000 }).toBe(1);
+      const notice = page.getByRole("status").filter({ hasText: early ? "This page is taking longer than usual." : "Part of this page hasn't arrived." });
+      await expect(notice).toHaveCount(0);
+      await expect(notice).toBeVisible({ timeout: 40_000 });
+      expect(await page.evaluate(() => document.readyState)).toBe("loading");
+      await expect(page.getByText("Reload page").filter({ visible: true })).toHaveCount(1);
+      await page.screenshot({ path: `${SHOTS}/cut-off-${early ? "early" : "later"}.png` });
+      await notice.getByRole(early ? "link" : "button", { name: "Reload page" }).click();
+      await page.waitForFunction(() => document.readyState === "complete", null, { timeout: 60_000 });
+      await expect(main.getByText("Mini charts show the last 12 months.")).toBeVisible({ timeout: 30_000 });
+      await expect(main.getByText("The earlier months are still loading.")).toHaveCount(0);
+      await expect(page.locator("aside").filter({ hasText: "Reload page" })).toHaveCount(0);
+    } finally {
+      proxy.close();
+    }
+  });
+}

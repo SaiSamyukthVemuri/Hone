@@ -13,8 +13,11 @@ export type ChunkRead<Row> = { data: Row[] | null; error: unknown };
 export async function readInChunks<Row>(
   ids: readonly string[],
   read: (chunk: string[]) => PromiseLike<ChunkRead<Row>>,
+  atOnce = Infinity,
 ): Promise<{ ok: true; rows: Row[] } | { ok: false }> {
-  const parts = await Promise.all(chunkIds(ids).map((c) => read(c)));
+  const chunks = chunkIds(ids);
+  const parts: Array<ChunkRead<Row>> = [];
+  while (parts.length < chunks.length) parts.push(...await Promise.all(chunks.slice(parts.length, parts.length + atOnce).map((c) => read(c))));
   const rows: Row[] = [];
   for (const p of parts) {
     if (p.error) return { ok: false };

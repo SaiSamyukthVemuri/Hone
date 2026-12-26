@@ -118,7 +118,7 @@ export function OverviewPanel({
           <div><span className="block text-xs text-fg-muted">{inclusive ? "Cash surplus" : "Profit"} per billable hour</span><b className="text-lg tabular-nums">{p.profitPerBillableHour.value === null ? absent : m(p.profitPerBillableHour.value)}</b></div>
           <div><span className="block text-xs text-fg-muted">Consumables bought per visit</span><b className="text-lg tabular-nums">{p.consumablesPerAppointment.value === null ? absent : m(p.consumablesPerAppointment.value)}</b></div>
           <button type="button" onClick={onGoProfitability} className={cx("justify-self-start rounded-md px-3 text-sm font-medium underline underline-offset-4 sm:justify-self-end", CONTROL_MIN_TOUCH, FOCUS_RING)}>See profitability</button>
-          <p className="col-span-full text-xs text-fg-muted">Completed visits with no payment yet are left out of these figures. A visit that was paid and then refunded still counts.</p>
+          <p className="col-span-full text-xs text-fg-muted">Completed visits with no payment yet are left out of these figures. So are visits that were waived or refunded in full.</p>
         </div>
       ) : null}
 
@@ -197,8 +197,8 @@ export function OverviewPanel({
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Panel title="Studio activity" aside="Selected period">
           <dl className="grid grid-cols-2 gap-3 text-sm">
-            <div><dt className="text-xs text-fg-muted">Paid or waived visits</dt><dd className="text-lg font-semibold tabular-nums">{o.visits ?? "Not available"}</dd></div>
-            <div><dt className="text-xs text-fg-muted">Average per paid or waived visit</dt><dd className="text-lg font-semibold tabular-nums">{o.averageVisitCents === null ? "Not available" : m(o.averageVisitCents)}</dd></div>
+            <div><dt className="text-xs text-fg-muted">Paid visits</dt><dd className="text-lg font-semibold tabular-nums">{o.visits ?? "Not available"}</dd></div>
+            <div><dt className="text-xs text-fg-muted">Average per paid visit</dt><dd className="text-lg font-semibold tabular-nums">{o.averageVisitCents === null ? "Not available" : m(o.averageVisitCents)}</dd></div>
             <div><dt className="text-xs text-fg-muted">Equipment bought</dt><dd className="text-lg font-semibold tabular-nums">{m(c.equipmentCents)}</dd></div>
             <div><dt className="text-xs text-fg-muted">{inclusive ? "Surplus share" : "Operating margin"}</dt><dd className="text-lg font-semibold tabular-nums">{c.marginBp === null ? "Not available" : percentFromBp(c.marginBp)}</dd></div>
             {c.depositsCents ? <div className="col-span-2"><dt className="text-xs text-fg-muted">Refundable deposits paid (not an expense)</dt><dd className="font-semibold tabular-nums">{m(c.depositsCents)}</dd></div> : null}
