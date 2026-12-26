@@ -13,6 +13,7 @@ import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import { loadLinkableVisits } from "@/lib/sessions/link-chart-candidates";
 import {
   getClientById,
+  getRequestUserMetadata,
   sessionPerformerName,
   sessionRecordedByName,
   requirePractitionerWithStudio,
@@ -155,6 +156,14 @@ export default async function SessionDetailPage({
   const linkedAppointmentId = session.appointment_id ?? null;
   const isOwner = practitioner.role === "owner";
 
+  const isFinalized =
+    session.record_status === "finalized" || session.record_status === "void";
+
+  const readBilledVisit = async (appointmentId: string) => {
+    const visitBilled = await visitIsBilled(studio.id, appointmentId);
+    const billedLedger = visitBilled ? await loadVisitLedger(studio.id, appointmentId) : null;
+    return { visitBilled, billedLedger };
+  };
   const readLinkedAppointment = async () => {
     const supabaseForDefault = await createClient();
     const result = await supabaseForDefault
@@ -244,6 +253,12 @@ export default async function SessionDetailPage({
     copyDescriptorResult,
     checkoutSaleTax,
     chartEdited,
+    { visitBilled, billedLedger },
+    visitAftercare,
+    chartingInitialView,
+    pinned,
+    chartPaymentState,
+    linkableVisits,
   ] = await Promise.all([
     timed("session-chart.photos", () =>
       signedSessionPhotos({ studioId: studio.id, clientId: id, sessionId: session.id }),
@@ -311,6 +326,35 @@ export default async function SessionDetailPage({
     timed("session-chart.chart-edited", () =>
       chartEditedAfterCompletion(session.id, session.chart_completed_at ?? null),
     ),
+    isOwner && linkedAppointmentId
+      ? timed("session-chart.visit-bill", () => readBilledVisit(linkedAppointmentId))
+      : Promise.resolve({ visitBilled: false, billedLedger: null }),
+    linkedAppointmentId
+      ? timed("session-chart.aftercare", () =>
+          createClient().then((db) => loadVisitAftercareView(db, linkedAppointmentId, studio)),
+        )
+      : Promise.resolve(null),
+    timed("session-chart.view", () => chartingViewForPage(getRequestUserMetadata)),
+    timed("session-chart.pinned", () => getPinnedNotesForClient(studio.id, id).catch(() => null)),
+    isOwner && linkedAppointmentId
+      ? timed("session-chart.payment-state", () =>
+          getAppointmentPaymentStates(studio.id, [linkedAppointmentId], studio.timezone, isOwner)
+            .then((states) => states.get(linkedAppointmentId) ?? null)
+            .catch(() => null),
+        )
+      : Promise.resolve(null),
+    isOwner && !linkedAppointmentId && !isFinalized
+      ? timed("session-chart.linkable-visits", () =>
+          createClient().then((db) => loadLinkableVisits(db, {
+            studioId: studio.id,
+            clientId: id,
+            practitionerId: session.practitioner_id,
+            chartStartedAt: session.started_at,
+            timezone: studio.timezone,
+            timeFormat: resolveTimeFormat(studio),
+          })),
+        )
+      : Promise.resolve(null),
   ]);
 
   const sessionEntryIds = new Set([
@@ -345,8 +389,6 @@ export default async function SessionDetailPage({
       ? (settlementLoad.byAppointmentId.get(linkedAppointmentId) ?? null)
       : null;
 
-  const visitBilled = linkedAppointmentId && isOwner ? await visitIsBilled(studio.id, linkedAppointmentId) : false;
-  const billedLedger = visitBilled && linkedAppointmentId ? await loadVisitLedger(studio.id, linkedAppointmentId) : null;
   const billedMoney = billedLedger?.ok ? visitMoneySummary(billedLedger.ledger) : null;
   const billedCurrency = billedLedger?.ok ? (billedLedger.ledger.bill?.currency ?? null) : null;
   const billedEntries = billedLedger?.ok ? historyLines(billedLedger.ledger) : undefined;
@@ -398,9 +440,6 @@ export default async function SessionDetailPage({
     } | null;
   }
 
-  const visitAftercare = linkedAppointmentId
-    ? await loadVisitAftercareView(await createClient(), linkedAppointmentId, studio)
-    : null;
   const finishPostcare = finishPostcareSettings(studio, visitAftercare);
   const blockData = electrolysisContext?.blockChain.blockData ?? null;
   const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = electrolysisContext?.blockChain.nativeReadings ?? {};
@@ -517,33 +556,6 @@ export default async function SessionDetailPage({
       ? ` · ${priorLaserCount} laser session${priorLaserCount === 1 ? "" : "s"} previously`
       : "";
 
-  const isFinalized =
-    session.record_status === "finalized" || session.record_status === "void";
-
-  const [chartingInitialView, pinned, chartPaymentState, linkableVisits] = await Promise.all([
-    chartingViewForPage(async () => {
-      const {
-        data: { user: authUser },
-      } = await (await createClient()).auth.getUser();
-      return authUser?.user_metadata;
-    }),
-    getPinnedNotesForClient(studio.id, id).catch(() => null),
-    isOwner && linkedAppointmentId
-      ? getAppointmentPaymentStates(studio.id, [linkedAppointmentId], studio.timezone, isOwner)
-          .then((states) => states.get(linkedAppointmentId) ?? null)
-          .catch(() => null)
-      : null,
-    isOwner && !linkedAppointmentId && !isFinalized
-      ? createClient().then((db) => loadLinkableVisits(db, {
-          studioId: studio.id,
-          clientId: id,
-          practitionerId: session.practitioner_id,
-          chartStartedAt: session.started_at,
-          timezone: studio.timezone,
-          timeFormat: resolveTimeFormat(studio),
-        }))
-      : null,
-  ]);
   domainSpan.end();
 
   const savedBlocks = (blockData?.blocks ?? []).filter(b => b.deleted_at == null);
