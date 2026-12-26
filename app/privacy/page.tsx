@@ -369,6 +369,15 @@ export default function PrivacyPolicyPage() {
         Practitioners and clients in Canada should be aware that by using Hone,
         their information is transferred to and processed in the United States.
       </P>
+      <P>
+        <strong>Backups.</strong> Supabase makes backups of our database, so that we can
+        restore it after a fault. They reach back 7 days. They hold the records in the
+        database, not photo files. To test a restore, we have copied the database into
+        a separate project at Supabase and deleted that project afterwards. We may also
+        make our own copies of the database, for example before larger work. Such a copy
+        can be kept on a computer of our team and can contain the same information as the
+        database.
+      </P>
 
       <H2 id="how-we-share-personal-information">
         6. How we share personal information
@@ -699,7 +708,8 @@ export default function PrivacyPolicyPage() {
         erases archived records. Requests for permanent deletion are handled by hand,
         case by case, through the process above, or through your practitioner where
         they are the controller of the record. After a deletion, copies can remain in
-        backups. We do not state a period for backups here yet.
+        Supabase&rsquo;s backups for up to 7 days, and in a copy that we made ourselves until
+        we delete it by hand.
       </P>
       <P>
         A few short-lived items are erased automatically. Among them are a draft of a
