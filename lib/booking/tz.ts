@@ -29,7 +29,7 @@ export function zoneLabel(d: Date, tz: string): string {
 const PARTS_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function partsFormatterFor(tz: string): Intl.DateTimeFormat {
   let f = PARTS_FORMATTERS.get(tz);
-  if (f) partsSlot.hit();
+  if (f) partsSlot.hit(tz);
   else {
     f = new Intl.DateTimeFormat("en-CA", {
       timeZone: tz,
@@ -48,21 +48,30 @@ function partsFormatterFor(tz: string): Intl.DateTimeFormat {
   return f;
 }
 
+const MISSES_TO_RESTORE_ORIGINAL_ZONE = 8;
+
 function lastSlot() {
+  let originalZone: string;
+  let originalMisses = 0;
   let zone: string;
   let pending: string | undefined;
   return {
-    hit() {
+    hit(tz: string) {
+      if (tz === zone) originalMisses = 0;
       pending = undefined;
     },
     store(cache: Map<string, Intl.DateTimeFormat>, tz: string, formatter: Intl.DateTimeFormat) {
       if (cache.size === MAX_FORMATTERS_PER_KIND) {
-        if (pending !== tz) {
+        if (tz === originalZone) originalMisses++;
+        if (pending !== tz && originalMisses < MISSES_TO_RESTORE_ORIGINAL_ZONE) {
           pending = tz;
           return;
         }
         cache.delete(zone);
+      } else {
+        originalZone = tz;
       }
+      originalMisses = 0;
       cache.set(tz, formatter);
       zone = tz;
       pending = undefined;
@@ -123,7 +132,7 @@ const MAX_FORMATTERS_PER_KIND = 64;
 const DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function dateFormatterFor(tz: string): Intl.DateTimeFormat {
   let f = DATE_FORMATTERS.get(tz);
-  if (f) dateSlot.hit();
+  if (f) dateSlot.hit(tz);
   else {
     f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
     if (DATE_FORMATTERS.size < MAX_FORMATTERS_PER_KIND - 1) DATE_FORMATTERS.set(tz, f);
@@ -144,7 +153,7 @@ export function localTimeString(d: Date, tz: string): string {
 const TIME_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function timeFormatterFor(tz: string): Intl.DateTimeFormat {
   let f = TIME_FORMATTERS.get(tz);
-  if (f) timeSlot.hit();
+  if (f) timeSlot.hit(tz);
   else {
     f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false });
     if (TIME_FORMATTERS.size < MAX_FORMATTERS_PER_KIND - 1) TIME_FORMATTERS.set(tz, f);

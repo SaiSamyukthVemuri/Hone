@@ -4,7 +4,8 @@ import { localDateString, localTimeString, tzOffsetMinutes } from "@/lib/booking
 it("reuses repeated zones after 64 without churning on a scan or isolated misses", () => {
   const last = "Pacific/Honolulu";
   const next = "Asia/Kathmandu";
-  const resident = Intl.supportedValuesOf("timeZone").filter((z) => z !== last && z !== next).slice(0, 63);
+  const other = "Europe/London";
+  const resident = Intl.supportedValuesOf("timeZone").filter((z) => ![last, next, other].includes(z)).slice(0, 63);
   const zones = [...resident, last, next];
   const date = new Date("2026-03-08T07:00:00Z");
   const read = (zone: string) => [localDateString(date, zone), localTimeString(date, zone), tzOffsetMinutes(date, zone)];
@@ -42,6 +43,30 @@ it("reuses repeated zones after 64 without churning on a scan or isolated misses
     expect(builds).toBe(0);
     for (let i = 0; i < 10; i++) expect(read(last)).toEqual(expected[63]);
     expect(builds).toBe(2 * 3);
+
+    read(next);
+    read(next);
+    builds = 0;
+    for (let i = 0; i < 16; i++) {
+      expect(read(last)).toEqual(expected[63]);
+      expect(read(next)).toEqual(expected[64]);
+      expect(read(next)).toEqual(expected[64]);
+    }
+    expect(builds).toBe(16 * 3);
+    builds = 0;
+
+    for (const zone of [last, other, last, next, next]) read(zone);
+    expect(builds).toBe(3 * 3);
+    builds = 0;
+
+    for (let i = 0; i < 32; i++) {
+      read(other);
+      expect(read(last)).toEqual(expected[63]);
+    }
+    expect(builds).toBeLessThanOrEqual((32 + 8) * 3);
+    builds = 0;
+    expect(read(last)).toEqual(expected[63]);
+    expect(builds).toBe(0);
   } finally {
     Intl.DateTimeFormat = original;
   }
