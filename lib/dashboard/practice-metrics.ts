@@ -7,8 +7,8 @@ import {
 } from "@/lib/booking/reporting-period";
 import type { ClientDetailField, RecordDetailGap, VisitDetailField } from "@/lib/record-keeping/detail-gaps";
 import {
-  getClientProcedureRecords,
-  type ClientProcedureRecord,
+  getProcedureCompletenessRecords,
+  type ProcedureCompletenessRecord,
 } from "@/lib/record-keeping/queries";
 
 export type AppointmentMetricsInput = ReadonlyArray<{
@@ -64,7 +64,7 @@ export type ProcedureActionMetrics = {
   detailGaps?: RecordDetailGap[];
 };
 
-function missingOnClient(r: ClientProcedureRecord): ClientDetailField[] {
+function missingOnClient(r: ProcedureCompletenessRecord): ClientDetailField[] {
   if (!r.clientRead) return [];
   const missing: ClientDetailField[] = [];
   if (!r.dateOfBirth) missing.push("date_of_birth");
@@ -74,7 +74,7 @@ function missingOnClient(r: ClientProcedureRecord): ClientDetailField[] {
   return missing;
 }
 
-function missingOnVisit(r: ClientProcedureRecord): VisitDetailField[] {
+function missingOnVisit(r: ProcedureCompletenessRecord): VisitDetailField[] {
   const missing: VisitDetailField[] = [];
   if (!r.operatorId) missing.push("practitioner");
   if (r.areas.length === 0 && r.laserCharted !== true) missing.push("treatment_area");
@@ -82,7 +82,7 @@ function missingOnVisit(r: ClientProcedureRecord): VisitDetailField[] {
 }
 
 export function summarizeProcedureCompleteness(
-  records: ReadonlyArray<ClientProcedureRecord>,
+  records: ReadonlyArray<ProcedureCompletenessRecord>,
 ): ProcedureActionMetrics {
   let incomplete = 0;
   let missingLots = 0;
@@ -241,7 +241,7 @@ export async function getPracticeDashboardMetrics(
   };
   const [
     { data: apptRows, error: appointmentsError },
-    procedureRecords,
+    actions,
     { completedRows, firstChartedByAppointment },
   ] = await Promise.all([
       supabase
@@ -250,7 +250,7 @@ export async function getPracticeDashboardMetrics(
         .eq("studio_id", studioId)
         .gte("starts_at", startUtc.toISOString())
         .lt("starts_at", endUtc.toISOString()),
-      getClientProcedureRecords(studioId, { limit: PROCEDURE_RECORD_WINDOW }),
+      getProcedureActionMetrics(studioId),
       loadChartTimes(),
     ]);
   if (appointmentsError) {
@@ -272,7 +272,7 @@ export async function getPracticeDashboardMetrics(
     period,
     periodLabel: range.label,
     appointments,
-    actions: summarizeProcedureCompleteness(procedureRecords),
+    actions,
     chartedWithin24h,
   };
 }
@@ -281,6 +281,6 @@ export async function getProcedureActionMetrics(
   studioId: string,
 ): Promise<ProcedureActionMetrics> {
   return summarizeProcedureCompleteness(
-    await getClientProcedureRecords(studioId, { limit: PROCEDURE_RECORD_WINDOW }),
+    await getProcedureCompletenessRecords(studioId, PROCEDURE_RECORD_WINDOW),
   );
 }
