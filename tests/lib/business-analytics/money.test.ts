@@ -146,11 +146,16 @@ describe("the practitioner filter reconciles against the statement's byPractitio
   });
 });
 describe("average paid per visit: one visit set for both sides", () => {
-  const pv = (id: string, state: PaidVisit["state"], paidCents: number): PaidVisit => ({ appointmentId: id, state, paidCents });
+  const pv = (id: string, state: PaidVisit["state"], paidCents: number, over: Partial<PaidVisit> = {}): PaidVisit => ({ appointmentId: id, state, paidCents, refundedCents: 0, waivedCents: 0, ...over });
   it("an unknown-state visit is in neither the numerator nor the denominator, and is counted", () => {
     const r = averagePaidPerVisit([pv("1", "paid", 10000), pv("2", "unknown", 5000), pv("3", "confirmed_unpaid", 0), pv("4", "paid", 5000)]);
     expect(r).toMatchObject({ numeratorCents: 15000, denominatorVisits: 3, excludedUnknownVisits: 1, completedVisits: 4 });
     expect(r.averageCents).toEqual({ known: true, value: 5000 });
+  });
+  it("a visit waived or refunded in full is on neither side; one refunded in part stays at the money kept", () => {
+    const r = averagePaidPerVisit([pv("1", "paid", 10000), pv("2", "adjusted", 0, { waivedCents: 8000 }), pv("3", "adjusted", 0, { refundedCents: 8000 }), pv("4", "paid", 6000, { refundedCents: 4000 })]);
+    expect(r).toMatchObject({ numeratorCents: 16000, denominatorVisits: 2, completedVisits: 4, averageCents: { known: true, value: 8000 } });
+    expect(averagePaidPerVisit([pv("2", "adjusted", 0, { waivedCents: 8000 })]).averageCents).toEqual({ known: false, reason: "Every completed visit was waived or refunded in full." });
   });
   it("rounds half up to a whole cent, and a repeated id counts once", () => {
     expect(averagePaidPerVisit([pv("1", "paid", 1), pv("2", "paid", 2)]).averageCents).toEqual({ known: true, value: 2 });

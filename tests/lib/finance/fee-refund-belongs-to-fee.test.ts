@@ -75,11 +75,11 @@ describe("a $50 treatment and a $100 fee on one visit: a ledger refund belongs t
     const tables = { payment_charge_attempts: [fee()], visit_external_payments: [{ id: "x", appointment_id: A, method: "paid_cash", amount_cents: 5000, currency: "cad", state: "confirmed" }], payment_refunds: [refund("fee", 10000)] };
     expect(await figures(tables)).toMatchObject({ feeOnly: false, net: 5000, books: [1, 5000], analytics: [1, 5000] });
   });
-  it("a waived treatment beside a kept fee, and a refunded treatment without a fee, count as visits as before", async () => {
+  it("a waived treatment beside a kept fee, and a refunded treatment without a fee, are not paid visits (HON-101)", async () => {
     const waived = { payment_charge_attempts: [fee()], appointment_settlements: [{ id: "s", appointment_id: A, method: "waived", amount_cents: 5000, currency: "cad", quoted_amount_cents: 5000 }] };
-    expect((await figures(waived)).feeOnly).toBe(false);
+    expect(await figures(waived)).toMatchObject({ feeOnly: true, net: 10000, books: [0, null], analytics: [0, 0] });
     const alone = await figures({ payment_charge_attempts: [treatment], payment_refunds: [refund("treat", 5000)] });
-    expect([alone.feeOnly, alone.books[0], alone.analytics[0]]).toEqual([false, 1, 1]);
+    expect([alone.feeOnly, alone.books[0], alone.analytics[0]]).toEqual([false, 0, 0]);
   });
   it("a refund with no known charge stays a visit, as before, and its tax is as before", async () => {
     const unknown = (rows: StatementSettlementRow[]) => rows.map((r) => ({ ...r, refundOf: undefined }));

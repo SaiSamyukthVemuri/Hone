@@ -403,6 +403,29 @@ test("a vendor rule moves only the previewed expenses, keeps every amount, undoe
   await expect(d.getByRole("combobox", { name: /^Category/ })).toHaveValue("probes");
 });
 
+test("one visit paid and one waived: one paid visit, with the same average in Books and in Analytics", async ({ page }) => {
+  const s = await studio("CA", "cad", false);
+  const { clientId } = await seedE2eDashboardClient(s, { label: "Paid visits", withEmail: false });
+  const visit = async (time: string, method: string, cents: number) => {
+    const [a] = await sql<{ id: string }>(
+      `insert into public.appointments (studio_id, client_id, practitioner_id, starts_at, ends_at, duration_minutes, status)
+       select $1::uuid, $2::uuid, $3::uuid, x.starts, x.starts + interval '60 minutes', 60, 'completed'
+       from (select (date_trunc('month', now() at time zone 'America/Toronto') + $4::interval) at time zone 'America/Toronto' as starts) x returning id`,
+      [s.studioId, clientId, s.ownerPractitionerId, time]);
+    await sql("insert into public.appointment_settlements (studio_id, appointment_id, method, amount_cents, currency, quoted_amount_cents, recorded_by_practitioner_id) values ($1, $2, $3, $4, 'cad', $4, $5)", [s.studioId, a!.id, method, cents, s.ownerPractitionerId]);
+  };
+  await visit("9 hours", "paid_cash", 10000);
+  await visit("11 hours", "waived", 8000);
+  await loginAsOwner(page, s);
+  await books(page);
+  const activity = (term: string) => page.getByRole("region", { name: "Studio activity" }).locator("div").filter({ has: page.getByText(term, { exact: true }) }).last().locator("dd");
+  await expect(activity("Paid visits")).toHaveText("1");
+  await expect(activity("Average per paid visit")).toHaveText("$100.00");
+  await page.getByRole("region", { name: "Studio activity" }).screenshot({ path: `${SHOTS}/paid-visits.png` });
+  await page.goto("/financials/analytics");
+  await expect(page.locator('[data-figure="ov-avgpaid"]')).toContainText("$100.00");
+});
+
 // Next sends the page's HTML first, then the data React needs to take the page over, and the older months last.
 const BREAKS = {
   "before the page's data": 'self.__next_f.push([1,',
