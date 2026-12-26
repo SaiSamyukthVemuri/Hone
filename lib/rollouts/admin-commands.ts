@@ -1,0 +1,37 @@
+import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin-server";
+import type { RolloutKey } from "@/lib/rollouts/rollout-keys";
+
+export const ROLLOUT_MODES = ["off", "pilot"] as const;
+export type RolloutMode = (typeof ROLLOUT_MODES)[number];
+export type Actor = { userId: string; email: string };
+export type RolloutRpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string; code?: string } | null }>;
+
+export type RolloutOutcome = { kind: "ok"; value: string } | { kind: "refused" } | { kind: "unknown" };
+
+const REFUSAL_CLASSES = /^(22|23|42|P0)[0-9A-Z]{3}$/;
+
+const defaultRpc: RolloutRpc = (fn, args) => createAdminClient().rpc(fn, args) as unknown as ReturnType<RolloutRpc>;
+
+async function call(rpc: RolloutRpc, fn: string, args: Record<string, unknown>): Promise<RolloutOutcome> {
+  try {
+    const { data, error } = await rpc(fn, args);
+    if (error) return typeof error.code === "string" && REFUSAL_CLASSES.test(error.code) ? { kind: "refused" } : { kind: "unknown" };
+    return typeof data === "string" ? { kind: "ok", value: data } : { kind: "unknown" };
+  } catch {
+    return { kind: "unknown" };
+  }
+}
+
+export const setRolloutMode = (key: RolloutKey, mode: RolloutMode, actor: Actor, rpc: RolloutRpc = defaultRpc) =>
+  call(rpc, "set_platform_rollout_mode", { p_key: key, p_mode: mode, p_actor_user_id: actor.userId, p_actor_email: actor.email });
+export const addPilotStudio = (key: RolloutKey, studioId: string, actor: Actor, rpc: RolloutRpc = defaultRpc) =>
+  call(rpc, "add_platform_rollout_studio", { p_key: key, p_studio: studioId, p_actor_user_id: actor.userId, p_actor_email: actor.email });
+export const removePilotStudio = (key: RolloutKey, studioId: string, actor: Actor, rpc: RolloutRpc = defaultRpc) =>
+  call(rpc, "remove_platform_rollout_studio", { p_key: key, p_studio: studioId, p_actor_user_id: actor.userId, p_actor_email: actor.email });
+export async function logBlockedAttempt(userId: string, action: "platform_rollout_mode_set" | "platform_rollout_studio_added" | "platform_rollout_studio_removed", rpc: RolloutRpc = defaultRpc): Promise<void> {
+  try {
+    await rpc("log_refused_platform_rollout_attempt", { p_actor_user_id: userId, p_action: action });
+  } catch {
+  }
+}

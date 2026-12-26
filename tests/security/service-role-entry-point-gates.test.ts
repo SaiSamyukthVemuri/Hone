@@ -2,38 +2,16 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import path from "node:path";
 import { SERVICE_ROLE_ALLOWLIST } from "./service-role-allowlist";
-
-// A SPELLING TRIPWIRE, not a proof. service-role-allowlist.test.ts already pins every createAdminClient() call site and requires a
-// scopeGuard string in the file; that string can be anything. This test asks one narrower question of the files a request can reach:
-// does an entry point (a route, page, layout or "use server" file) that holds the service role, directly or by importing a file that does,
-// CALL a recognised actor gate, so that a signed-in user with no practitioner row (a receptionist, an invited member who has not joined) is
-// not served by it? Entry points that are anonymous or pre-proof by design are listed in GATE_EXCEPTIONS with a reason.
-//
-// What it checks, exactly: for each such file, after removing comments, import statements and string literals, one of the gate names below
-// appears followed by "(". Nothing more.
-// What it does NOT check:
-//   * It is per FILE, not per exported action: in a file with many exports one gated action satisfies the whole file.
-//   * Gates match identifiers: a call that is never reached, or a gate that is called and ignored, passes.
-//   * A gate whose name is not listed here is not recognised (the test fails closed: the file must be listed with a reason).
-//   * Hashing or minting a token is deliberately NOT a gate; only verify/resolve/consume calls are. A hashed lookup followed by a miss check
-//     cannot be matched reliably by spelling, so those routes are listed as exceptions with a reason.
-//   * Files that reach the service role only through a helper are covered only by the caller sweep below, which looks at direct imports of
-//     inventory helper files (not entry points) and nothing deeper.
-
 const REPO_ROOT = path.resolve(__dirname, "../..");
-
 export const GATES: Record<string, RegExp> = {
   practitioner_or_owner: /\b(requirePractitionerWithStudio|getCurrentPractitionerWithStudio|resolveActivePractitioner|requireActivePractitioner|requireOwner|assertOwner|isStudioOwner|requireStudioOwner)\s*\(/,
-  platform_admin: /\b(isAdmin|requirePlatformAdmin)\s*\(/,
+  // commercialOperator (lib/commercial/server.ts) refuses anybody who is not isAdmin before a service client exists.
+  platform_admin: /\b(isAdmin|requirePlatformAdmin|commercialOperator)\s*\(/,
   portal_session: /\b(getCurrentPortalSession|requirePortalSessionForAction)\s*\(/,
-  // verify / resolve / consume CALLS only. Hashing or minting a token, or selecting a token_hash column, is not proof.
   token_proof: /\b(verifyIntakeToken|verifyCancellationToken|resolveInvitation|consumeOAuthState)\s*\(/,
   webhook_signature: /\b(validateTwilioFormRequest|constructEvent)\s*\(/,
   cron_secret: /\bisAuthorizedCronRequest\s*\(/,
 };
-
-// Entry points with no listed gate, each with the reason it is acceptable. Keyed by file; a stale entry (file gone, now gated, or no longer
-// an entry point) fails. A reason is a claim a reviewer read, not a proof; it is not enforced by this test.
 export const GATE_EXCEPTIONS: Record<string, string> = {
   "app/(auth)/no-access/page.tsx": "the no-studio gate page: its user has no membership by definition; its one service-role read (hone_owner_signup_state, lib/subscriptions/paid-awaiting-acceptance.ts) is asked only about the getUser-confirmed email of the signed-in user, after that user's own row-scoped my_pending_invitation names an owner invitation, and answers a boolean",
   "app/signup/actions.ts": "pre-membership signup verifies the email OTP before invitation routing. The privileged invitation check re-reads the same authenticated user and confirmed email, then answers only whether the verified address has a pending operator owner invitation.",
@@ -58,14 +36,9 @@ export const GATE_EXCEPTIONS: Record<string, string> = {
   "app/intake/[token]/page.tsx": "token landing page: the intake token proof (verifyIntakeToken) runs inside lib/intake/load-for-token.ts, the only read this page makes",
   "app/portal/logout/actions.ts": "destroys the caller's own portal session only; reads and returns no client data",
 };
-
 export function isEntryPoint(file: string, text: string): boolean {
   return /(^|\/)(route|page|layout)\.tsx?$/.test(file) || /^\s*["']use server["']/m.test(text);
 }
-
-// Comments and string/template literals are removed by a small scanner (not regexes: a "/*" inside a line comment, or "//" inside a string,
-// must not swallow real code). A scanner that is confused by an unusual literal (for example a regex containing a quote) can only REMOVE code,
-// so it fails closed: a gate call lost this way makes a file red, never green. Import names are not followed by "(", so an import never counts.
 export function codeOnly(text: string): string {
   let out = "";
   for (let i = 0; i < text.length; ) {
@@ -97,7 +70,6 @@ export function gatesIn(text: string, file?: string): string[] {
   }
   return Object.entries(GATES).filter(([, rx]) => rx.test(code)).map(([name]) => name);
 }
-
 function listSources(dir: string): string[] {
   const out: string[] = [];
   for (const name of readdirSync(path.join(REPO_ROOT, dir))) {
@@ -108,11 +80,8 @@ function listSources(dir: string): string[] {
   }
   return out;
 }
-
 const inventory = new Set(SERVICE_ROLE_ALLOWLIST.map((e) => e.path));
 const read = (p: string) => readFileSync(path.join(REPO_ROOT, p), "utf8");
-
-// Which repo files does `text` (at `file`) import? Resolves "@/..." and relative specifiers to existing .ts/.tsx/index files.
 export function importedFiles(file: string, text: string): string[] {
   const specs = [...text.matchAll(/^\s*(?:import|export)\s[^;]*?\sfrom\s+["']([^"']+)["']/gm)].map((m) => m[1]);
   const out: string[] = [];
@@ -123,17 +92,12 @@ export function importedFiles(file: string, text: string): string[] {
   }
   return out;
 }
-
-// The swept set: every entry point that holds the service role itself (inventory) or imports an inventory file directly.
 const allSources = [...listSources("app"), ...listSources("lib")];
 const swept = allSources.filter((p) => {
   const text = read(p);
   if (!isEntryPoint(p, text)) return false;
-  // An importer counts when it imports an inventory HELPER. Importing another entry point (a page importing its own ./actions) is not a
-  // second route to the service role: that target is swept on its own.
   return inventory.has(p) || importedFiles(p, text).some((f) => inventory.has(f) && !isEntryPoint(f, read(f)));
 });
-
 describe("entry points that hold the service role, or import a file that does, call a recognised actor gate (spelling tripwire)", () => {
   it("every such route/page/layout/server-action file has a listed gate call or a reasoned exception", () => {
     const ungated = swept.filter((p) => gatesIn(read(p), p).length === 0 && !(p in GATE_EXCEPTIONS)).sort();
@@ -153,12 +117,10 @@ describe("entry points that hold the service role, or import a file that does, c
     expect(direct.length).toBeGreaterThan(50);
     expect(importersOnly.length).toBeGreaterThan(10);
     expect(swept.filter((p) => gatesIn(read(p)).length > 0).length).toBeGreaterThan(50);
-    // The three app/ inventory helpers are not entry points by themselves; their entry-point callers are in the sweep.
     for (const helper of ["app/(app)/clients/[id]/sessions/postcare-auto-send.ts", "app/(app)/clients/[id]/sign-treatment-image.ts"]) {
       if (inventory.has(helper)) expect(isEntryPoint(helper, read(helper))).toBe(false);
     }
   });
-
   it("no exception is stale: each names an existing swept entry point that still has no listed gate", () => {
     for (const p of Object.keys(GATE_EXCEPTIONS)) {
       expect(existsSync(path.join(REPO_ROOT, p)), `${p} does not exist`).toBe(true);
@@ -169,12 +131,10 @@ describe("entry points that hold the service role, or import a file that does, c
       expect(GATE_EXCEPTIONS[p].length).toBeGreaterThan(20);
     }
   });
-
   describe("NEGATIVE CONTROLS: each of these planted files is NOT gated", () => {
     const head = `"use server";\nimport { createAdminClient } from "@/lib/supabase/admin-server";\n`;
     const body = `export async function leak() {\n  return createAdminClient().from("clients").select("name");\n}\n`;
     const plant = (extra: string, imports = "") => `${head}${imports}${extra}\n${body}`;
-
     it("only a signed-in-user check", () => {
       expect(isEntryPoint("app/x/actions.ts", plant(""))).toBe(true);
       expect(gatesIn(plant("const { data: { user } } = await supabase.auth.getUser(); if (!user) return null;"))).toEqual([]);

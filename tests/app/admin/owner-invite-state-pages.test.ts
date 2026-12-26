@@ -2,7 +2,7 @@ import { renderToReadableStream } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import AdminStudioPage from "@/app/admin/studios/[id]/page";
-import AdminIndexPage from "@/app/admin/page";
+import StudiosPage from "@/app/admin/studios/page";
 vi.mock("@/lib/auth/require-platform-admin", () => ({ requirePlatformAdmin: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/admin/studio-list-sign-in", () => ({ loadStudioListSignIns: async () => new Map() }));
@@ -16,7 +16,8 @@ beforeEach(() => {
     from(table: string) {
       const studio = { id: "studio-a", name: "Studio A", slug: "a", timezone: "UTC", owner_email: "owner@example.test",
         created_at: "2026-12-01T00:00:00Z", practitioners: [{ count: ctx.practitioners }] };
-      const list = table === "studios" ? [studio] : table === "pending_invitations"
+      const listed = { ...studio, practitioners: ctx.practitioners ? [{ display_name: "Owner", role: "owner", active: true }] : [] };
+      const list = table === "studios" ? [listed] : table === "pending_invitations"
         ? [{ studio_id: "studio-a", status: ctx.status, expires_at: new Date(Date.now() + ctx.expires).toISOString() }] : [];
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq", "gt", "gte", "lt", "in", "is", "not", "or", "order", "limit", "range"]) q[m] = () => q;
@@ -37,9 +38,9 @@ it("a lapsed owner invitation reads Expired on both Admin pages, with Send a new
   expect(page).toContain(">Expired<");
   expect(page).toContain("Send a new invitation");
   expect(page).not.toContain("Resend welcome email");
-  const index = await html(AdminIndexPage({}) as Promise<React.ReactElement>);
-  expect(index).toContain(">Expired<");
-  expect(index).not.toContain(">Pending<");
+  const index = await html(StudiosPage({}) as Promise<React.ReactElement>);
+  expect(index).toContain("Invitation expired");
+  expect(index).not.toContain("Until");
 });
 it("a cancelled owner invitation reads Cancelled and can be sent again", async () => {
   ctx.status = "revoked";
@@ -54,5 +55,5 @@ it.each([["open", "pending", day, 0], ["accepted", "accepted", -day, 1], ["lapse
     expect(page).toContain("Resend welcome email");
     expect(page).not.toContain("Send a new invitation");
     expect(page).not.toContain(">Expired<");
-    expect(await html(AdminIndexPage({}) as Promise<React.ReactElement>)).not.toContain(">Expired<");
+    expect(await html(StudiosPage({}) as Promise<React.ReactElement>)).not.toContain("Invitation expired");
   });

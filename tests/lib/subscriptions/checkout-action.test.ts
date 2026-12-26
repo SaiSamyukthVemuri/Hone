@@ -1,5 +1,8 @@
+import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { beginStudioCheckout } from "@/app/(auth)/no-access/checkout-action";
+import { CHARGE_CONSENT_LABEL, CHARGE_CONSENT_VERSION, chargeConsentDetails, chargeConsentValue } from "@/lib/subscriptions/charge-consent";
+import { COMMERCIAL_AGREEMENT } from "@/lib/subscriptions/policy-consent";
 import {
   fakeBilling,
   price,
@@ -7,9 +10,11 @@ import {
   STUDIO_PRICE,
   ENV_ON,
 } from "./helpers/fake-billing-client";
+import { savedPolicy } from "./helpers/saved-policy";
 
 const hooks = vi.hoisted(() => ({
   rpc: vi.fn(),
+  consents: vi.fn(),
   user: vi.fn(),
   billing: vi.fn(),
   origin: vi.fn(() => "https://sandbox.example.test"),
@@ -45,7 +50,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ rpc: hooks.rpc }),
+  createAdminClient: () => ({ ...savedPolicy(), rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args)) }),
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: hooks.origin }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({
@@ -75,13 +80,15 @@ function submit(plan = "solo") {
   form.set("plan", plan);
   form.set("studio", "Sandbox studio");
   form.set("owner", "Test owner");
-  form.set("consent", "on");
+  form.set("charge_consent", chargeConsentValue(plan as "solo" | "studio"));
+  form.set("consent", POLICY_PUBLISHED_ON);
   form.set("country", "US");
   return beginStudioCheckout(form);
 }
 beforeEach(() => {
   vi.resetAllMocks();
   for (const [key, value] of Object.entries(ENV_ON)) vi.stubEnv(key, value);
+  hooks.consents.mockResolvedValue({ data: true, error: null });
   hooks.user.mockResolvedValue({ data: { user } });
   hooks.origin.mockReturnValue("https://sandbox.example.test");
   hooks.receptionistRows.mockResolvedValue({ data: [], error: null });
@@ -139,19 +146,72 @@ it.each([
   hooks.billing.mockReturnValue(stripe);
   const form = new FormData();
   form.set("plan", "solo");
+  form.set("charge_consent", chargeConsentValue("solo"));
   if (value !== null) form.set("consent", value);
   await expect(beginStudioCheckout(form)).rejects.toThrow(/^redirect \/no-access\?reason=checkout-consent&plan=solo$/);
   expect(hooks.rpc).not.toHaveBeenCalled();
   expect(stripe.calls.createCheckoutSession).toHaveLength(0);
 });
 
-it("an acceptance sent as \"true\" is accepted like the box's own \"on\", and no policy version comes from the browser", async () => {
+// The monthly charge has its own box, apart from the Terms. Its value names the words and the plan it was shown for.
+it.each([
+  ["no charge box", null],
+  ["the Terms box's own value", "on"],
+  ["the box of the other plan", chargeConsentValue("studio")],
+  ["a box with earlier words", "2026-01-01.solo"],
+])("refuses a purchase without the charge authorization for this plan (%s)", async (_label, value) => {
+  const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+  hooks.billing.mockReturnValue(stripe);
+  const form = new FormData();
+  form.set("plan", "solo");
+  form.set("consent", POLICY_PUBLISHED_ON);
+  form.set("country", "US");
+  if (value !== null) form.set("charge_consent", value);
+  await expect(beginStudioCheckout(form)).rejects.toThrow(/^redirect \/no-access\?reason=checkout-charge&plan=solo&country=US$/);
+  expect(hooks.rpc).not.toHaveBeenCalled();
+  expect(hooks.consents).not.toHaveBeenCalled();
+  expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+});
+
+it.each([["solo", SOLO_PRICE, 4900], ["studio", STUDIO_PRICE, 9900]] as const)(
+  "saves what the owner agreed to for %s before Stripe is asked",
+  async (plan, id, amount) => {
+    const stripe = fakeBilling({ prices: { [id]: price({ id, unit_amount: amount }) }, checkoutUrl });
+    hooks.billing.mockReturnValue(stripe);
+    hooks.rpc.mockResolvedValueOnce({ data: attempt(plan) }).mockResolvedValueOnce({ data: 1 }).mockResolvedValueOnce({ data: true });
+    hooks.consents.mockImplementation(async () => {
+      expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+      return { data: true, error: null };
+    });
+    await expect(submit(plan)).rejects.toThrow("redirect " + checkoutUrl);
+    expect(hooks.consents.mock.calls).toEqual([[{
+      p_attempt: attempt().id, p_user: user.id, p_restart: null, p_plan: plan, p_price_minor: amount, p_price_currency: "usd",
+      p_charge_version: CHARGE_CONSENT_VERSION, p_charge_text: [COMMERCIAL_AGREEMENT, CHARGE_CONSENT_LABEL, chargeConsentDetails(plan)].join(" "),
+    }]]);
+  },
+);
+
+it.each([
+  ["the database has no such command yet", { data: null, error: { code: "PGRST202" } }],
+  ["the purchase is not this owner's open one", { data: false, error: null }],
+])("opens no Checkout when the consent is not saved: %s", async (_label, answer) => {
+  const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+  hooks.billing.mockReturnValue(stripe);
+  hooks.rpc.mockResolvedValue({ data: { ...attempt(), url: checkoutUrl, session: "cs_test" } });
+  hooks.consents.mockResolvedValue(answer);
+  await expect(submit()).rejects.toThrow("reason=checkout-unavailable");
+  expect(hooks.rpc.mock.calls.map((c) => c[0])).toEqual(["claim_hone_signup"]);
+  expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+});
+
+it("no policy version of the browser's own is passed on", async () => {
   const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
   hooks.billing.mockReturnValue(stripe);
   hooks.rpc.mockResolvedValueOnce({ data: attempt() }).mockResolvedValueOnce({ data: 1 }).mockResolvedValueOnce({ data: true });
   const form = new FormData();
   form.set("plan", "solo");
-  form.set("consent", "true");
+  form.set("charge_consent", chargeConsentValue("solo"));
+  form.set("consent", POLICY_PUBLISHED_ON);
   form.set("country", "US");
   form.set("terms_version", "1999-01-01");
   await expect(beginStudioCheckout(form)).rejects.toThrow("redirect " + checkoutUrl);
@@ -205,14 +265,14 @@ it("with no webhook signing secret, claims nothing and sends no one to an existi
   expect(hooks.rpc).not.toHaveBeenCalled();
 });
 
-it("reuses a bound checkout and refuses to start a different plan alongside it", async () => {
-  const stripe = fakeBilling();
+it("reuses a bound checkout and starts no other plan while Stripe still reports it open", async () => {
+  const stripe = fakeBilling({ prior: { id: "cs_test", status: "open", url: checkoutUrl, expires_at: Math.floor(Date.now() / 1000) + 20 * 60 } });
   hooks.billing.mockReturnValue(stripe);
   hooks.rpc.mockResolvedValue({
     data: { ...attempt(), url: checkoutUrl, session: "cs_test" },
   });
   await expect(submit()).rejects.toThrow("redirect " + checkoutUrl);
-  await expect(submit("studio")).rejects.toThrow("reason=checkout-open");
+  await expect(submit("studio")).rejects.toThrow("reason=checkout-close&plan=studio&country=US");
   expect(stripe.calls.createCheckoutSession).toHaveLength(0);
 });
 
@@ -250,6 +310,48 @@ it("expires a bound attempt whose session Stripe reports expired, without a leas
   await expect(submit()).rejects.toThrow("checkout-expired");
   expect(hooks.rpc.mock.calls.map((c) => c[0])).toEqual(["claim_hone_signup", "expire_hone_checkout"]);
   expect(hooks.rpc.mock.calls[1][1]).toMatchObject({ p_session: "cs_bound", p_generation: null });
+});
+
+// A first payment that was refused, refunded and canceled in Stripe: Stripe's answer reopens the purchase, never the buyer's page.
+describe("a finished Checkout", () => {
+  const paid = (age: number) => ({ ...attempt(), created: Math.floor(Date.now() / 1000) - age, session: "cs_bound", url: checkoutUrl });
+  const setup = (age: number, purchaseEnded: boolean, expired = true) => {
+    const stripe = fakeBilling({ prior: { id: "cs_bound", status: "complete", url: null, expires_at: 0, purchaseEnded } as never });
+    hooks.billing.mockReturnValue(stripe);
+    hooks.rpc.mockImplementation(async (fn: string) => ({ data: fn === "claim_hone_signup" ? paid(age) : expired }));
+    return stripe;
+  };
+  const commands = () => hooks.rpc.mock.calls.map((c) => c[0]);
+
+  it.each([60, 3600])("whose subscription has ended lets the buyer choose again, %is after it began, on either plan", async (age) => {
+    for (const plan of ["solo", "studio"]) {
+      hooks.rpc.mockClear();
+      const stripe = setup(age, true);
+      await expect(submit(plan)).rejects.toThrow("reason=checkout-expired&plan=" + plan);
+      expect(commands()).toEqual(["claim_hone_signup", "expire_hone_checkout"]);
+      expect(hooks.rpc.mock.calls[1][1]).toEqual({ p_attempt: attempt().id, p_user: user.id, p_session: "cs_bound", p_generation: null });
+      expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+    }
+  });
+
+  it.each([60, 3600])("whose subscription is live, unpaid or still processing stays closed, %is after it began", async (age) => {
+    const stripe = setup(age, false);
+    await expect(submit()).rejects.toThrow("reason=confirming-payment");
+    expect(commands()).toEqual(["claim_hone_signup"]);
+    expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+  });
+
+  it("the second of two presses is told the same, not that a payment is being confirmed", async () => {
+    setup(3600, true, false);
+    await expect(submit()).rejects.toThrow("reason=checkout-expired");
+  });
+
+  it("stays closed when Stripe does not answer", async () => {
+    const stripe = setup(3600, true);
+    Object.assign(stripe, { findAttemptSession: vi.fn().mockRejectedValue(new Error("away")) });
+    await expect(submit()).rejects.toThrow("reason=checkout-unavailable");
+    expect(commands()).toEqual(["claim_hone_signup"]);
+  });
 });
 
 it("refuses an unverified account before reserving a purchase or opening Checkout", async () => {
@@ -610,7 +712,8 @@ describe("names come from the account until onboarding", () => {
   const planOnly = (plan = "studio") => {
     const form = new FormData();
     form.set("plan", plan);
-    form.set("consent", "on");
+    form.set("charge_consent", chargeConsentValue(plan as "solo" | "studio"));
+    form.set("consent", POLICY_PUBLISHED_ON);
     form.set("country", "US");
     return beginStudioCheckout(form);
   };

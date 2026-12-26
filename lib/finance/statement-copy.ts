@@ -55,3 +55,7 @@ export const STATEMENT_NO_TOTAL = "no amount";
 export const STATEMENT_UNNAMED_PRACTITIONER = "Practitioner (name not available)";
 
 export const STATEMENT_MONTH_NOTICE = "That month is not available, so the current month is shown. Choose a month from January 2000 to the current month.";
+
+export const STATEMENT_PLATFORM_FEE_LABEL = "Hone platform fee";
+export const STATEMENT_PLATFORM_FEE_DISPUTE_NOTE = "Money lost in a payment dispute is not taken off here. See it in Stripe.";
+export const STATEMENT_PLATFORM_FEE_NOTE = "Your studio pays this fee, not your clients, and it is not taken off the amounts above. Stripe's own processing fees are separate. See them in Stripe.";

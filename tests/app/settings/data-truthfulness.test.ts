@@ -97,18 +97,9 @@ describe("#4b — the manifest does not overclaim completeness", () => {
     expect(DATA_PAGE).toMatch(/not point-in-time consistent/i);
   });
 });
-describe("#8 — the Terms do not describe automated Hone subscription billing as live", () => {
-  it("no live subscription lifecycle is claimed", () => {
-    expect(TERMS).not.toMatch(/Subscriptions are billed in advance/i);
-    expect(TERMS).not.toMatch(
-      /If your payment fails, we may suspend your account/i,
-    );
-  });
-  it("the current commercial posture is stated instead", () => {
-    expect(TERMS).toMatch(
-      /no automated Hone subscription billing system at this time/i,
-    );
-    expect(TERMS).toMatch(/agreed directly with you as a\s*\n?\s*participating studio/i);
+describe("#8 — the Terms describe the Hone subscription (statements pinned in tests/app/policies)", () => {
+  it("the pilot wording that denied subscriptions is gone", () => {
+    expect(TERMS.replace(/\s+/g, " ")).not.toMatch(/no automated Hone subscription billing|supervised pilot/i);
   });
   it("studio-to-client Stripe payments are explicitly NOT changed", () => {
     expect(TERMS).toMatch(/separate from the payments your studio takes from its own clients/i);
@@ -136,6 +127,7 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
       "app/(app)/settings/subscription/invoice-history.tsx",
       "app/(app)/settings/subscription/page.tsx",
       "app/(app)/settings/subscription/payment-recovery.tsx",
+      "app/(app)/settings/subscription/studio-plan-choice.tsx",
       "app/(app)/settings/subscription/subscription-controls.tsx",
       "app/(app)/settings/team/InviteForm.tsx",
       "app/(app)/settings/team/actions.ts",
@@ -145,8 +137,22 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
       "app/(auth)/no-access/page.tsx",
       "app/(desk)/desk/booking-actions.ts",
       "app/_components/marketing/SiteHeader.tsx",
+      "app/admin/onboarding/page.tsx",
+      "app/admin/studios/[id]/access-ending-actions.ts",
+      "app/admin/studios/[id]/agreement-section.tsx",
+      "app/admin/studios/[id]/end-access/page.tsx",
+      "app/admin/studios/[id]/subscription-section.tsx",
+      "app/admin/studios/offer-wizard.tsx",
+      "app/admin/subscriptions/page.tsx",
+      "app/admin/taxes/[registration]/page.tsx",
+      "app/admin/taxes/actions.ts",
+      "app/admin/taxes/emails-waiting.tsx",
+      "app/admin/taxes/new/page.tsx",
+      "app/admin/taxes/page.tsx",
+      "app/admin/taxes/tax-change-form.tsx",
       "app/api/billing/webhook/route.ts",
       "app/api/cron/subscription-changes/route.ts",
+      "app/api/cron/subscription-compare/route.ts",
       "app/api/cron/subscription-emails/route.ts",
       "app/page.tsx",
       "app/pricing/page.tsx",
@@ -155,8 +161,24 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
       "app/signup/actions.ts",
       "app/signup/existing-actions.ts",
       "app/signup/page.tsx",
+      "components/billing/charge-consent.tsx",
+      "components/billing/next-payment.tsx",
+      "components/billing/plan-choice.tsx",
+      "components/billing/policy-consent.tsx",
+      "components/billing/purchase-review.tsx",
+      "lib/admin/console-reads.ts",
+      "lib/admin/held.ts",
+      "lib/admin/renewals.ts",
+      "lib/commercial/access-ending.ts",
+      "lib/commercial/agreement.ts",
+      "lib/commercial/offer.ts",
+      "lib/commercial/owner-agreement.ts",
+      "lib/commercial/server.ts",
+      "lib/commercial/statement.ts",
+      "lib/email/send-studio-invitation.ts",
       "lib/email/send-studio-welcome.ts",
       "lib/email/send-welcome.ts",
+      "lib/email/templates/access-ending.ts",
       "lib/email/templates/studio-welcome.ts",
       "lib/platform-alerts/signup-alert-server.ts",
       "lib/sessions/session-command-errors.ts",

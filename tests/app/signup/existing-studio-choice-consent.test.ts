@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { CHARGE_CONSENT_LABEL, chargeConsentLines } from "@/lib/subscriptions/charge-consent";
+import { COMMERCIAL_AGREEMENT } from "@/lib/subscriptions/policy-consent";
 
 vi.mock("@/app/(auth)/no-access/checkout-action", () => ({ beginAnotherStudioCheckout: async () => {} }));
 vi.mock("@/app/signup/existing-actions", () => ({ openOwnedStudio: async () => {} }));
@@ -30,12 +32,28 @@ describe("create another studio: the current-policies acceptance", () => {
     expect(box).toMatch(/type="checkbox"/);
     expect(box).toMatch(/required/);
     expect(box).not.toMatch(/checked/);
-    expect(textOf(form)).toContain("I agree to the current Terms of Service and Privacy Policy.");
+    expect(textOf(form)).toContain(COMMERCIAL_AGREEMENT.replace("'", "&#x27;"));
     expect(form).toContain('href="/terms"');
     expect(form).toContain('href="/privacy"');
   });
 
+  it("has its own unchecked, required box for the monthly charge of the chosen plan only", async () => {
+    const html = await render();
+    const end = html.indexOf("Continue to payment for a new studio");
+    const form = html.slice(html.lastIndexOf("<form", end), end);
+    for (const line of Object.values(chargeConsentLines("solo"))) expect(textOf(form)).toContain(line);
+    expect(textOf(form)).toContain(COMMERCIAL_AGREEMENT.replace("'", "&#x27;") + CHARGE_CONSENT_LABEL);
+    expect(textOf(form)).not.toContain("$99");
+    const box = form.match(/<input[^>]*name="charge_consent"[^>]*>/)?.[0] ?? "";
+    expect(box).toMatch(/type="checkbox"/);
+    expect(box).toMatch(/required/);
+    expect(box).not.toMatch(/checked/);
+    const id = box.match(/aria-describedby="([^"]+)"/)?.[1];
+    expect(form).toContain(` id="${id}"`);
+  });
+
   it("a purchase refused for a missing acceptance says why", async () => {
-    expect(await render("checkout-consent")).toContain("Please confirm you agree to the current Terms of Service and Privacy Policy.");
+    expect(await render("checkout-charge")).toContain("Please confirm the monthly charge for your plan.");
+    expect(await render("checkout-consent")).toContain("Please confirm that you may subscribe for this business and that you agree to the current Terms of Service.");
   });
 });

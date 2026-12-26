@@ -222,6 +222,8 @@ function paidSignupStripeTestEnv(): Record<string, string> {
 export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   ...paidSignupStripeTestEnv(),
   HONE_NOTE_DRAFTS_STUDIO_IDS: E2E_NOTE_DRAFTS_STUDIO_ID,
+  // Sign-in by the emailed code beside the link, as on production (e2e/email-code-sign-in.spec.ts).
+  HONE_LOGIN_CODE_ENTRY_ENABLED: "true",
   // Exercise the receptionist route in the disposable local browser stack.
   HONE_RECEPTIONIST_DESK_ENABLED: "true",
   // HELD portrait policy: OFF unless the outer process explicitly enables it

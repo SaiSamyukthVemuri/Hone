@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHARGE_CONSENT_LABEL } from "@/lib/subscriptions/charge-consent";
+import { COMMERCIAL_AGREEMENT } from "@/lib/subscriptions/policy-consent";
 
 // /no-access with self-serve checkout on (HON-70, Sam's rules of 6 Dec 2026).
 //  1. A receptionist always follows their Front Desk journey and is NEVER offered owner signup or payment, whatever the state of their
@@ -80,7 +82,7 @@ const textOf = (html: string): string => {
 
 const render = async (params: Record<string, string> = {}) =>
   renderToStaticMarkup(await NoAccessPage({ searchParams: Promise.resolve(params) }));
-const PURCHASE = /Start your studio|Continue to Stripe/;
+const PURCHASE = /Review your subscription|Continue to Stripe/;
 const row = (active: boolean): Row => ({ id: "r1", user_id: "u1", active });
 
 beforeEach(() => {
@@ -140,7 +142,8 @@ describe("with self-serve checkout on, an active receptionist never sees the pai
 
   it("a user with no studio, no receptionist row and no invitation still gets the form", async () => {
     const html = await render({ plan: "solo" });
-    expect(html).toMatch(/Start your studio/);
+    expect(html).toMatch(/Review your subscription/);
+    expect(html).toMatch(/aria-current="step"[^>]*>.*?Review/);
     expect(html).toContain("Continue to Stripe");
     expect(S.paidAsked).toEqual([]);
   });
@@ -153,9 +156,34 @@ describe("with self-serve checkout on, an active receptionist never sees the pai
     expect(box).toMatch(/type="checkbox"/);
     expect(box).toMatch(/required/);
     expect(box).not.toMatch(/checked/);
-    expect(textOf(form)).toContain("I agree to the current Terms of Service and Privacy Policy.");
+    expect(textOf(form)).toContain(COMMERCIAL_AGREEMENT.replace("'", "&#x27;"));
     expect(form).toContain('href="/terms"');
     expect(form).toContain('href="/privacy"');
+  });
+
+  it.each([["solo", "$49", "Solo", "$99"], ["studio", "$99", "Studio", "$49"]])(
+    "the monthly charge has its own unchecked, required box for the chosen plan only (%s)", async (plan, amount, label, other) => {
+      const html = await render({ plan });
+      const form = html.slice(html.lastIndexOf("<form", html.indexOf("Continue to Stripe")), html.indexOf("Continue to Stripe"));
+      const box = form.match(/<input[^>]*name="charge_consent"[^>]*>/)?.[0] ?? "";
+      expect(box).toMatch(/type="checkbox"/);
+      expect(box).toMatch(/required/);
+      expect(box).not.toMatch(/checked/);
+      // The summary stands above the two agreements, in the order and the words that are saved with them.
+      const words = textOf(form.replace(/<(?:dt|h2|legend)[^>]*>[^<]*(?:<!-- -->[^<]*)*<\/(?:dt|h2|legend)>/g, "").replace(/<\/dd>/g, " "));
+      const saved = words.slice(words.indexOf("Today you pay"));
+      expect(saved.replace(" ".repeat(2), " ")).toBe(
+          `Today you pay ${amount} USD for the first month of the ${label} plan, plus applicable taxes. Stripe shows the taxes and the total before you pay. ` +
+          `Your subscription renews one month after you pay and then every month, at ${amount} USD a month plus applicable taxes, until you cancel. ` +
+          "You can cancel at any time in Settings, Subscription, and keep full access until the end of your current paid billing period. " + COMMERCIAL_AGREEMENT.replace("'", "&#x27;") + CHARGE_CONSENT_LABEL,
+      );
+      expect(form).toContain(`id="${box.match(/aria-describedby="([^"]+)"/)?.[1]}"`);
+      expect(words).not.toContain(other);
+    });
+
+  it("asks for no charge before a plan is chosen, and says why a purchase was refused", async () => {
+    expect(await render()).not.toContain('name="charge_consent"');
+    expect(await render({ plan: "solo", reason: "checkout-charge" })).toContain("Please confirm the monthly charge for your plan.");
   });
 
   // HON-89 (Sam, 7 Dec): the studio's country is a required choice with no default and no guess from location.
@@ -171,13 +199,11 @@ describe("with self-serve checkout on, an active receptionist never sees the pai
     }
     const text = form.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     expect(text).toContain("Where is your studio?");
-    expect(text).toContain("Canada Your clients are charged in CAD.");
-    expect(text).toContain("United States Your clients are charged in USD.");
-    expect(text).toContain("Your Hone subscription is billed in US dollars (USD) either way.");
+    expect(text).not.toContain("Your clients");
     // The plan step names USD on both prices before the owner confirms, for Canadian and US studios alike.
     const plans = html.slice(html.lastIndexOf("<form", html.indexOf("Continue to Stripe")), html.indexOf("Continue to Stripe")).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-    expect(plans).toContain("Solo · $49 USD/month");
-    expect(plans).toContain("Studio · $99 USD/month");
+    expect(plans).toContain("Hone Solo");
+    expect(plans).toContain("$49 USD/month");
     expect(plans).not.toContain("CAD/month");
   });
 
@@ -188,7 +214,7 @@ describe("with self-serve checkout on, an active receptionist never sees the pai
 
   it("a purchase refused for a missing acceptance says why", async () => {
     const html = await render({ plan: "solo", reason: "checkout-consent" });
-    expect(html).toContain("Please confirm you agree to the current Terms of Service and Privacy Policy.");
+    expect(html).toContain("Please confirm that you may subscribe for this business and that you agree to the current Terms of Service.");
   });
 });
 
@@ -259,15 +285,39 @@ describe("an existing owner arriving with a plan", () => {
 
 // Sam (6 Dec): the purchase step asks only for the plan; the studio details come after payment, in onboarding.
 describe("the purchase form", () => {
-  it("asks for no names and offers both plans in place, with the chosen one selected", async () => {
+  it("asks for no names and keeps the plan from the pricing page, with one small way to change it", async () => {
     const html = await render({ plan: "studio" });
     expect(html).toContain("Continue to Stripe");
     expect(html).not.toMatch(/name="owner"|name="studio"/);
-    const radio = (plan: string) => html.match(new RegExp(`<input[^>]*type="radio"[^>]*value="${plan}"[^>]*>`))?.[0] ?? "";
-    expect(radio("studio")).toContain('checked=""');
-    expect(radio("solo")).not.toBe("");
-    expect(radio("solo")).not.toContain("checked");
-    expect(html).toContain("You add your studio details after payment.");
+    expect(html.match(/<input[^>]*name="plan"[^>]*>/g)).toEqual(['<input type="hidden" name="plan" value="studio"/>']);
+    expect(html).toContain("Change plan");
+    expect(html).toContain("You add your studio details after you pay.");
+  });
+
+  it("offers both plans when the link names none", async () => {
+    const plans = (await render()).match(/<input[^>]*name="plan"[^>]*>/g) ?? [];
+    expect(plans.map((p) => p.match(/value="([^"]*)"/)?.[1])).toEqual(["solo", "studio"]);
+    expect(plans.join()).not.toContain("checked");
+  });
+
+  it.each([["CA", "Your clients pay in CAD. Hone bills you in USD."], ["US", "Your clients and your Hone subscription use USD."]])("keeps the country after a refusal and explains it (%s)", async (country, sentence) => {
+    const html = await render({ plan: "solo", country, reason: "checkout-close" });
+    expect(html).toMatch(new RegExp(`<input[^>]*(?:checked=""[^>]*value="${country}"|value="${country}"[^>]*checked="")`));
+    expect(textOf(html)).toContain(sentence);
+    expect(html).toContain("so we opened no new one");
+  });
+
+  it("says each thing once", async () => {
+    const html = await render({ plan: "solo", country: "CA" });
+    const sentences = textOf(html.replace(/<\/(?:p|dd|dt|h1|h2|span|legend|li)>/g, "\n")).split(/\n|(?<=\.) /).map((s) => s.trim()).filter((s) => s.length > 12);
+    expect(sentences.filter((s, i) => sentences.indexOf(s) !== i)).toEqual([]);
+  });
+
+  it("shows step 3 while Stripe confirms the payment, with no form", async () => {
+    const html = await render({ plan: "solo", reason: "confirming-payment" });
+    expect(html).toMatch(/aria-current="step"[^>]*>.*?Payment/);
+    expect(html).toContain("PAYMENT-CONFIRMATION-POLLING");
+    expect(html).not.toContain('name="charge_consent"');
   });
 });
 
@@ -278,13 +328,13 @@ describe("a purchase refused because the account may not buy a new studio (reaso
   it("an invited owner is told why and sent to accept their invitation", async () => {
     S.invitation = { status: "ok", role: "owner", studio_name: "Twin Operator Studio" };
     const html = await render({ plan: "solo", reason: "another-ineligible" });
-    expect(html).toMatch(/<p role="alert">[^<]*invitation to Twin Operator Studio[^<]*<\/p>/);
+    expect(html).toMatch(/<p role="alert"[^>]*>[^<]*invitation to Twin Operator Studio[^<]*<\/p>/);
     expect(html).toMatch(/href="\/accept-invitation"[^>]*>Accept your invitation</);
   });
 
   it("any other refused account is told it can't start a new studio and whom to contact, with no invitation link", async () => {
     const html = await render({ plan: "solo", reason: "another-ineligible" });
-    expect(html).toContain('<p role="alert">This account can’t start a new studio. Email hello@hone.care.</p>');
+    expect(html).toMatch(/<p role="alert"[^>]*>This account can’t start a new studio\. Email hello@hone\.care\.<\/p>/);
     expect(html).not.toContain('href="/accept-invitation"');
   });
 });

@@ -1,5 +1,6 @@
 import "server-only";
 import Stripe from "stripe";
+import { settlePlatformFeeAfterRefund } from "@/lib/billing/platform-fee-settlement";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { getSessionPaymentStripe } from "@/lib/stripe/session-payment-stripe";
@@ -103,6 +104,7 @@ type AttemptRow = {
   stripe_refund_event_created: number | null;
   stripe_refund_event_id: string | null;
   visit_bill_id: string | null;
+  platform_fee_cents?: number | null;
 };
 
 export async function refundPaymentChargeAttempt(args: {
@@ -117,9 +119,8 @@ export async function refundPaymentChargeAttempt(args: {
 
   const { data: rawRow, error: loadErr } = await admin
     .from("payment_charge_attempts")
-    .select(
-      "id, studio_id, client_id, charge_reason, status, stripe_livemode, stripe_account_id, stripe_customer_id, stripe_payment_intent_id, stripe_charge_id, amount_cents, currency, charged_at, refund_status, refund_amount_cents, refunded_at, stripe_refund_id, stripe_refund_status, stripe_refund_event_created, stripe_refund_event_id, visit_bill_id",
-    )
+    // Constraint: every column, so a stored platform fee arrives in this one read, before and after 0597.
+    .select("*")
     .eq("id", args.attemptId)
     .maybeSingle();
   if (loadErr) {
@@ -265,6 +266,7 @@ export async function refundPaymentChargeAttempt(args: {
       message: "The refund could not be started. Nothing was changed; try again in a moment.",
     };
   }
+  const hasPlatformFee = typeof attempt.platform_fee_cents === "number";
   const idempotencyKey = buildRefundIdempotencyKey(attempt.id);
   const refundAmountCents = attempt.amount_cents;
   const { data: claimedRows, error: claimErr } = await admin
@@ -316,6 +318,7 @@ export async function refundPaymentChargeAttempt(args: {
       {
         charge: attempt.stripe_charge_id,
         amount: refundAmountCents,
+        ...(hasPlatformFee ? { refund_application_fee: true } : {}),
         metadata: {
           hone_payment_charge_attempt_id: attempt.id,
           hone_studio_id: attempt.studio_id,
@@ -595,6 +598,7 @@ export async function refundPaymentChargeAttempt(args: {
   if (!refundedAtIso) {
     return { ok: false, outcome: "needs_manual_review", message: "The saved refund could not be confirmed. The studio owner will reconcile it." };
   }
+  if (hasPlatformFee) await settlePlatformFeeAfterRefund({ id: attempt.id, studioId: attempt.studio_id, clientId: attempt.client_id });
 
   return {
     ok: true,

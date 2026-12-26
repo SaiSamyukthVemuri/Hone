@@ -89,7 +89,7 @@ describe("the settings page states the scope instead of implying it", () => {
 
   it("names the biggest omissions on the surface, not only behind a disclosure", () => {
     const summary = page.slice(0, page.indexOf("See all {pending.length}"));
-    for (const phrase of ["treatment photos", "intake forms", "signed consents", "service\n                menu", "payment records"]) {
+    for (const phrase of ["treatment photos", "some chart details of each treated area", "waitlist", "client messages", "payment records"]) {
       expect(summary, `${phrase} should be named without expanding a details element`).toContain(phrase);
     }
   });
@@ -113,11 +113,11 @@ describe("terms section 16 is an open legal-policy decision, not a copy fix", ()
   });
 
   it("still points a departing studio at the self-serve export", () => {
-    expect(terms).toMatch(/Export Your Data\s*\n?\s*before you terminate/);
+    expect(terms).toMatch(/Export Your Data\s*\n?\s*before you close/);
   });
 
-  it("the effective date is unchanged by TRUTH-01A (last updated moved deliberately for the appointment text section)", () => {
-    expect(terms).toMatch(/effectiveDate="May 22, 2026"/);
-    expect(terms).toMatch(/lastUpdated="December 26, 2026"/);
+  it("both dates come from the publish date in lib/legal/policy-dates.ts, none is written on the page", () => {
+    expect(terms).toMatch(/effectiveDate=\{policyDates\(\)\.effective\}/);
+    expect(terms).toMatch(/lastUpdated=\{policyDates\(\)\.published\}/);
   });
 });

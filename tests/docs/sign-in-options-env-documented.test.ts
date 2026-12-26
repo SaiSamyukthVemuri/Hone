@@ -17,11 +17,12 @@ describe("sign-in option flags are documented", () => {
     expect(r).toMatch(/exact value `false`/);
     expect(r).toMatch(/build time/);
   });
-  it("the code-entry row says off by default, staging only, never production, read at build time", () => {
+  it("the code-entry row says off by default, allowed on production, independent of the magic link, read at build time", () => {
     const r = row(LOGIN_CODE_ENTRY_FLAG_ENV);
     expect(r).toMatch(/off by default/);
-    expect(r).toMatch(/Staging only: never set it on production/);
+    expect(r).toMatch(/Allowed on production/);
     expect(r).toMatch(/exact value `true`/);
+    expect(r).toMatch(/magic link does not depend on it/);
     expect(r).toMatch(/build time/);
   });
   it("the sign-in browser cookie secret is in .env.local.example and its row says it must differ from the appointment secret", () => {

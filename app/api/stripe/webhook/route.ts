@@ -14,6 +14,7 @@ import {
   shouldIgnoreLiveModeEvent,
 } from "@/lib/billing/payment-webhook-reconciliation";
 import {
+  type AttemptRow,
   PaymentDeclineCleanupRetryError,
   PaymentOriginalBindingPendingError,
 } from "@/lib/billing/payment-webhook-reconciliation";
@@ -21,6 +22,7 @@ import {
   PaymentWebhookMaintenanceDeferral,
   paymentWebhookMaintenanceOn,
 } from "@/lib/billing/payment-webhook-maintenance";
+import { PlatformFeeWaitingError, settlePlatformFeeForEvent } from "@/lib/billing/platform-fee-settlement";
 import { ensureCardChangeNotification } from "@/lib/billing/card-change-notification";
 import { boundedErrorLabel, dbErrorCode, stripeErrorFields, thrownErrorClass } from "@/lib/logging/error-class";
 
@@ -182,7 +184,8 @@ export async function POST(req: Request): Promise<Response> {
       logInternal("stripe_webhook_maintenance_deferred", { eventType: err.eventType });
     } else if (
       !(err instanceof PaymentOriginalBindingPendingError) &&
-      !(err instanceof PaymentDeclineCleanupRetryError)
+      !(err instanceof PaymentDeclineCleanupRetryError) &&
+      !(err instanceof PlatformFeeWaitingError)
     ) {
       logInternal("stripe_webhook_handler_failed", {
         eventId: event.id,
@@ -230,6 +233,19 @@ export async function POST(req: Request): Promise<Response> {
     }
     return NextResponse.json({ ok: false }, { status: 500 });
   }
+}
+
+type EventCtx = { studioId: string | null; stripeAccountId: string | null; livemode: boolean };
+
+async function withPlatformFee(
+  event: Stripe.Event,
+  ctx: EventCtx,
+  handle: (ctx: EventCtx & { onAttempt: (row: AttemptRow) => void }) => Promise<Record<string, unknown>>,
+): Promise<Record<string, unknown>> {
+  let attempt: AttemptRow | null = null;
+  const handled = await handle({ ...ctx, onAttempt: (row) => { attempt = row; } });
+  const platformFee = await settlePlatformFeeForEvent(event, ctx, attempt);
+  return platformFee === "no_fee" ? handled : { ...handled, platformFee };
 }
 
 async function handleStripeEvent(
@@ -325,14 +341,17 @@ async function handleStripeEvent(
     case "refund.created":
     case "refund.updated":
     case "refund.failed": {
-      return await handleRefundStatusEvent(event, ctx);
+      return withPlatformFee(event, ctx, (ctx) => handleRefundStatusEvent(event, ctx));
     }
     case "charge.refunded": {
       if (paymentWebhookMaintenanceOn()) throw new PaymentWebhookMaintenanceDeferral(event.type);
-      return await handleChargeRefunded(event, ctx);
+      return withPlatformFee(event, ctx, (ctx) => handleChargeRefunded(event, ctx));
     }
     case "charge.dispute.created": {
-      return await handleChargeDisputeCreated(event, ctx);
+      return withPlatformFee(event, ctx, (ctx) => handleChargeDisputeCreated(event, ctx));
+    }
+    case "charge.dispute.closed": {
+      return withPlatformFee(event, ctx, async () => ({ eventType: event.type, ignoredInPhase1: true }));
     }
 
     default:

@@ -18,7 +18,12 @@ import { buildPortalMagicLinkEmail } from "@/lib/email/templates/portal-magic-li
 import { buildPortalMessageNotificationEmail } from "@/lib/email/templates/portal-message-notification";
 import { buildPortalReplyNotificationEmail } from "@/lib/email/templates/portal-reply-notification";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
+import { buildStatement } from "@/lib/commercial/statement";
+import { buildAccessEndingEmail } from "@/lib/email/templates/access-ending";
+import { buildStudioInvitationEmail } from "@/lib/email/templates/studio-invitation";
 import { buildStudioWelcomeEmail } from "@/lib/email/templates/studio-welcome";
+import { buildPlatformFeeNoticeEmail } from "@/lib/email/templates/platform-fee-notice";
+import { buildTermsNoticeEmail } from "@/lib/email/templates/terms-notice";
 import { buildWaitlistRecipientProofEmail } from "@/lib/email/templates/waitlist-recipient-proof";
 import { buildWaitlistInvitationEmail } from "@/lib/email/templates/waitlist-invitation";
 import { buildWaitlistDeclineOwnerEmail } from "@/lib/email/templates/waitlist-decline-owner";
@@ -28,41 +33,6 @@ import {
 } from "@/lib/email/templates/new-client-waitlist";
 import { buildAppointmentMovedEmail } from "@/lib/email/notify-appointment-moved";
 import { FORBIDDEN, plainTextPreview, previewLeaks, simulatedPreview } from "./helpers/email-preview";
-
-// ===========================================================================
-// THE EMAIL SUBJECT SWEEP (#1049 Codex rounds 1–3: 4354990813, 4354990818,
-// 4355048639, 4355360162, 4355360168, 4355360172).
-//
-// Every round found another template whose minimum-necessary subject was
-// identical for two DIFFERENT events to one recipient, so Gmail and Outlook
-// thread them together and bury the newer one. Fixing one template per round
-// does not converge, so this file decides EVERY email at once:
-//
-//   * PER_EVENT: two distinct events can reach the same recipient (two
-//     bookings, two cancellations, a 24h reminder per appointment, ...). The
-//     subject carries a non-sensitive per-event reference
-//     (lib/email/booking-reference.ts), so distinct events have distinct
-//     normalized subjects while one event keeps one subject (a retry does not
-//     fork a thread).
-//   * SUPERSEDES: a newer message makes every older one obsolete (a fresh
-//     sign-in link, a fresh code, a pointer to the same portal inbox, a
-//     re-invite). Threading them is harmless, so the subject stays stable.
-//     The reason is recorded per entry.
-//   * HELD: a decision outside this lane, named with its owner.
-//
-// The LISTS ARE DERIVED FROM THE SOURCE, not maintained by hand. Every
-// exported `build…Email` / `render…Email` in lib/email/templates/** and
-// lib/email/notify-appointment-moved.ts must have a decision here, and every
-// file that SENDS an email must be listed with the builders it uses. A new
-// template or a new send site without a decision fails this file.
-//
-// Every subject is checked against the subject rule (no client name, service,
-// date or time), and every built email's inbox preview (filler-stripping HTML
-// and plain text) at the SHORTEST studio name the product admits (one
-// non-blank character; app/(app)/settings/studio/actions.ts:39-41,
-// lib/studios/new-studio.ts:83-84) and at a long one.
-// ===========================================================================
-
 const ROOT = path.resolve(__dirname, "../../..");
 const SHORTEST = "Q";
 const LONG = "Synthetic Studio of the Northern Riverside Wellness Collective";
@@ -71,10 +41,6 @@ const SERVICE = "Synthetic Upper Lip Electrolysis";
 const TZ = "America/Toronto";
 const START = new Date("2031-03-04T20:45:00Z");
 const END = new Date("2031-03-04T21:30:00Z");
-
-// The subject rule: no client name, service, date or time (relative dates too).
-// "Appointment cancelled" may stand in a subject, so the attendance word list
-// of the preview rule is not applied to subjects.
 const SUBJECT_FORBIDDEN: RegExp[] = [
   /Zephyrine/,
   /Electrolysis|Upper Lip/i,
@@ -85,22 +51,13 @@ const SUBJECT_FORBIDDEN: RegExp[] = [
   /\b(today|tomorrow|tonight)\b/i,
   /\b2031\b/,
 ];
-
 type Email = { subject: string; html: string; text: string };
-
 type Decision =
   | { kind: "PER_EVENT"; build: (studio: string, ref: string) => Email; event: string }
-  | { kind: "SUPERSEDES"; build: (studio: string) => Email; why: string }
+  // publicDay: a day that is no appointment and that the owner of Hone wants in the first lines. Only that exact text is allowed.
+  | { kind: "SUPERSEDES"; build: (studio: string) => Email; why: string; publicDay?: string }
   | { kind: "HELD"; why: string; owner: string };
-
-/**
- * Entries whose fix lives on the stacked #1051 (fix/email-minimum-necessary-remaining),
- * which owns these templates. The decision is RECORDED here; it is ENFORCED
- * there, where this set is emptied.
- */
-// Emptied on #1051, which owns the waitlist templates: every decision is enforced.
 const ENFORCED_ON_1051 = new Set<string>([]);
-
 const reminderProps = (studio: string, ref: string) => ({
   clientName: CLIENT,
   studioName: studio,
@@ -117,7 +74,6 @@ const reminderProps = (studio: string, ref: string) => ({
   treatmentTimeLine: null,
   bookingReference: ref,
 });
-
 const cancellation = (isClient: boolean) => (studio: string, ref: string) =>
   buildCancellationEmail({
     recipientName: isClient ? CLIENT : "Synthetic Practitioner",
@@ -133,7 +89,6 @@ const cancellation = (isClient: boolean) => (studio: string, ref: string) =>
     isClient,
     bookingReference: ref,
   });
-
 const moved = (kind: "moved" | "reassigned" | "moved_and_reassigned") => (studio: string, ref: string) =>
   buildAppointmentMovedEmail({
     kind,
@@ -146,8 +101,6 @@ const moved = (kind: "moved" | "reassigned" | "moved_and_reassigned") => (studio
     rescheduleUrl: "https://hone.care/reschedule/tok_SYNTH",
     bookingReference: ref,
   });
-
-/** The decision for every builder, keyed by its exported name. */
 const DECISIONS: Record<string, Decision[]> = {
   buildClientConfirmationEmail: [{
     kind: "PER_EVENT", event: "each booking",
@@ -208,9 +161,27 @@ const DECISIONS: Record<string, Decision[]> = {
     kind: "SUPERSEDES", why: "One per studio membership; a re-invite replaces the previous one, and the studio name already separates different studios. Staff-facing; takes no client data.",
     build: (s) => buildInvitationEmail({ inviteeEmail: "staff@synthetic.invalid", inviteeDisplayName: "Synthetic Practitioner", studioName: s, inviterName: "Synthetic Owner", signInUrl: "https://hone.care/login" }),
   }],
+  buildAccessEndingEmail: [{
+    kind: "SUPERSEDES", why: "One open end per studio; sending again repeats the same day, and another day needs the first one taken back. Staff-facing; takes no client data.",
+    build: (s) => buildAccessEndingEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName: s, lastDay: "2031-03-06", origin: "https://hone.care" }),
+  }],
+  buildStudioInvitationEmail: [{
+    kind: "SUPERSEDES", why: "One open offer per studio; a changed offer closes the older one, and every copy opens the same activation page, which shows the newest agreement. The subject is the owner of Hone's own wording. Staff-facing; takes no client data.",
+    build: (s) => buildStudioInvitationEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName: s, ownerFirstName: "Synthetic", statement: buildStatement({ plan: "studio", practitioners: 3, receptionists: 1, arrangement: "complimentary", freeThrough: null }, true), origin: "https://hone.care" }),
+  }],
   buildStudioWelcomeEmail: [{
     kind: "SUPERSEDES", why: "One per new studio (0430's durable claim); an operator's resend replaces the previous one, and the studio name already separates different studios. Staff-facing; takes no client data.",
     build: (s) => buildStudioWelcomeEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName: s, ownerName: "Synthetic Owner", plan: "studio", invited: true, paid: false, origin: "https://hone.care" }),
+  }],
+  buildPlatformFeeNoticeEmail: [{
+    kind: "SUPERSEDES", why: "One for each owner, rate and wording (0669's unique index); a second one follows only a refused or bounced one and says the newer day. Staff-facing; takes no client data.",
+    publicDay: "March 4, 2031",
+    build: (s) => buildPlatformFeeNoticeEmail({ studioName: s, currency: "cad", earliestDay: "March 4, 2031", origin: "https://hone.care" }),
+  }],
+  buildTermsNoticeEmail: [{
+    kind: "SUPERSEDES", why: "One for each address and version (0607's unique index), and a later version replaces the earlier one. The subject is the owner of Hone's approved wording. Staff-facing; takes no client data.",
+    publicDay: "March 4, 2031",
+    build: () => buildTermsNoticeEmail({ firstName: "Synthetic", appliesFrom: "March 4, 2031", isOwner: true }),
   }],
   buildWaitlistRecipientProofEmail: [{
     kind: "SUPERSEDES", why: "A new code makes every earlier code stop working, and the body says so (template header, 'KNOWN LIMITATION').",
@@ -235,8 +206,6 @@ const DECISIONS: Record<string, Decision[]> = {
   buildPaymentReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Lawyer-approved receipt strings (lib/billing/receipt-document.ts 'DO NOT PARAPHRASE'); proposal in privacy/PRIV-EMAIL-REST-END.json R1." }],
   renderReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Same document as buildPaymentReceiptEmail." }],
 };
-
-/** Every file that sends email, and the builders it renders (or why it renders none). */
 const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "lib/email/send-appointment.ts": [
     "buildClientConfirmationEmail", "buildPractitionerNotificationEmail", "buildCancellationEmail",
@@ -246,6 +215,8 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "lib/email/notify-appointment-moved.ts": ["buildAppointmentMovedEmail"],
   "lib/email/send-welcome.ts": ["buildStudioWelcomeEmail"],
   "lib/email/send-studio-welcome.ts": ["buildStudioWelcomeEmail"],
+  "lib/email/send-studio-invitation.ts": ["buildStudioInvitationEmail"],
+  "lib/email/studio-notices.ts": { inline: "transport wrapper: sends what an operator queued, buildTermsNoticeEmail or buildPlatformFeeNoticeEmail" },
   "lib/email/new-client-waitlist-send.ts": { inline: "transport wrapper: sends what its callers built" },
   "lib/waitlist/delivery/send.ts": ["buildWaitlistInvitationEmail", "buildWaitlistRecipientProofEmail"],
   "lib/waitlist/decline-owner-email.ts": ["buildWaitlistDeclineOwnerEmail"],
@@ -257,7 +228,7 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "app/(app)/clients/[id]/portal-messages-actions.ts": ["buildPortalMessageNotificationEmail"],
   "app/(app)/settings/team/actions.ts": ["buildInvitationEmail"],
   "lib/billing/payment-receipt.ts": ["buildPaymentReceiptEmail"],
-  "app/api/cron/subscription-emails/route.ts": {
+  "lib/subscriptions/send-notices.ts": {
     inline: "sandbox owner billing notices, restricted to the configured acceptance inbox; production subject/threading review belongs to HON-89 before activation",
   },
   "lib/ops/alert-email.ts": {
@@ -270,7 +241,6 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
     inline: "LEAD-ALERT-01 operator alert to Hone's own operator about a Hone sales lead (never a studio's client); subject is `New Hone <demo request|early-access signup> (<received time>)`, rendered by lib/platform-leads/alert-email.ts, and names no person",
   },
 };
-
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = path.join(dir, name);
@@ -281,7 +251,6 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 const rel = (p: string) => path.relative(ROOT, p).split(path.sep).join("/");
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
-
 function discoveredBuilders(): string[] {
   const files = [
     ...walk(path.join(ROOT, "lib/email/templates")),
@@ -291,7 +260,6 @@ function discoveredBuilders(): string[] {
     .flatMap((f) => [...strip(readFileSync(f, "utf8")).matchAll(/export\s+function\s+((?:build|render)\w*Email)\s*\(/g)].map((m) => m[1]))
     .sort();
 }
-
 function discoveredSendSites(): string[] {
   const files = [...walk(path.join(ROOT, "lib")), ...walk(path.join(ROOT, "app"))];
   return files
@@ -302,14 +270,8 @@ function discoveredSendSites(): string[] {
     .map(rel)
     .sort();
 }
-
 const normalized = (s: string) =>
   s.replace(/^\s*((re|fwd?|aw|sv)\s*:\s*)+/i, "").replace(/\s+/g, " ").trim().toLowerCase();
-
-// The preview rule's list, except that the SERVICE is matched by the synthetic
-// service's distinctive words: staff emails describe Hone itself as "the
-// charting tool for electrolysis and laser practitioners", which is product
-// copy, not a client's service.
 const GENERIC_SERVICE = String(/Electrolysis|Upper Lip/i);
 function previewRest(html: string, text: string, subject: string): string[] {
   const leaks: string[] = [];
@@ -319,7 +281,6 @@ function previewRest(html: string, text: string, subject: string): string[] {
   }
   return [...new Set(leaks)].sort();
 }
-
 describe("the sweep covers every email (derived from the source)", () => {
   it("every exported builder has a decision, and every decision names a real builder", () => {
     expect(Object.keys(DECISIONS).sort()).toEqual(discoveredBuilders());
@@ -331,9 +292,7 @@ describe("the sweep covers every email (derived from the source)", () => {
     expect([...ENFORCED_ON_1051]).toEqual([]);
   });
 });
-
 const entries = Object.entries(DECISIONS).flatMap(([name, ds]) => ds.map((d, i) => ({ name, i, d })));
-
 describe("PER_EVENT: distinct events have distinct subjects; one event keeps one", () => {
   const perEvent = entries.filter((e) => e.d.kind === "PER_EVENT" && !ENFORCED_ON_1051.has(e.name));
   it.each(perEvent.map((e) => [`${e.name}#${e.i}`, e.d] as const))("%s", (_label, d) => {
@@ -346,7 +305,6 @@ describe("PER_EVENT: distinct events have distinct subjects; one event keeps one
     }
   });
 });
-
 describe("every built email: subject rule and preview at the shortest and a long studio name", () => {
   const buildable = entries.filter((e) => e.d.kind !== "HELD" && !ENFORCED_ON_1051.has(e.name));
   it.each(buildable.map((e) => [`${e.name}#${e.i}`, e.d] as const))("%s", (_label, d) => {
@@ -354,11 +312,12 @@ describe("every built email: subject rule and preview at the shortest and a long
       const email = d.kind === "PER_EVENT" ? d.build(studio, "K3M9QX") : d.kind === "SUPERSEDES" ? d.build(studio) : null;
       if (!email) throw new Error("unreachable");
       for (const re of SUBJECT_FORBIDDEN) expect(email.subject, `${studio}: subject ${email.subject}`).not.toMatch(re);
-      expect(previewRest(email.html, email.text, email.subject), `${studio}: preview`).toEqual([]);
+      const day = (d.kind === "SUPERSEDES" && d.publicDay) || null;
+      const [html, text] = [email.html, email.text].map((s) => (day ? s.replaceAll(day, "") : s));
+      expect(previewRest(html, text, email.subject), `${studio}: preview`).toEqual([]);
     }
   });
 });
-
 describe("HELD and SUPERSEDES decisions are recorded with a reason", () => {
   it.each(entries.filter((e) => e.d.kind !== "PER_EVENT").map((e) => [`${e.name}#${e.i}`, e.d] as const))("%s", (_l, d) => {
     expect("why" in d && d.why.length > 20).toBe(true);

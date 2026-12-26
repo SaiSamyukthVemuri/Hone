@@ -65,6 +65,19 @@ const RULES = [
     exactly: 2,
   },
   {
+    name: "applicationFees.createRefund",
+    pattern: /applicationFees\.createRefund/g,
+    allowlist: ["lib/billing/platform-fee-settlement.ts"],
+    exactly: 1,
+  },
+  {
+    // Constraint: one place sends it; the test fakes only answer with it, as Stripe does.
+    name: "application fee on a charge",
+    pattern: /application_fee_(?:amount|percent):/g,
+    allowlist: ["lib/billing/session-payment-charge.ts", "lib/stripe/e2e-fake-stripe.ts"],
+    exactly: 2,
+  },
+  {
     name: "subscriptions.update",
     pattern: /\bsubscriptions\.update\b/g,
     allowlist: ["lib/subscriptions/billing-client.ts"],
@@ -91,8 +104,16 @@ const RULES = [
     exactly: 2,
   },
   {
+    // Constraint: closes a payment page the buyer left for another plan or country; it can never charge.
+    name: "checkout.sessions.expire",
+    pattern: /checkout\.sessions\.expire\s*\(/g,
+    allowlist: ["lib/subscriptions/billing-client.ts"],
+    exactly: 1,
+    stripComments: true,
+  },
+  {
     name: "checkout.sessions",
-    pattern: /checkout\.sessions(?!\.(?:list|retrieve)\s*\()/g,
+    pattern: /checkout\.sessions(?!\.(?:list|retrieve|expire)\s*\()/g,
     allowlist: [
       "lib/subscriptions/billing-client.ts",
     ],
@@ -110,7 +131,15 @@ const RULES = [
     pattern: /customers\.create/g,
     allowlist: [
       "lib/stripe/setup-intent.ts",
+      "lib/subscriptions/billing-client.ts",
     ],
+    exactly: 2,
+    stripComments: true,
+  },
+  {
+    name: "testClocks.create",
+    pattern: /\btestClocks\.create\b/g,
+    allowlist: ["lib/subscriptions/billing-client.ts"],
     exactly: 1,
     stripComments: true,
   },
@@ -163,6 +192,20 @@ const RULES = [
     allowlist: [
       "app/portal/PortalPaymentMethodForm.tsx",
     ],
+    exactly: 1,
+    stripComments: true,
+  },
+  {
+    name: "tax.registrations.create",
+    pattern: /tax\.registrations\.create\b/g,
+    allowlist: ["lib/subscriptions/tax-registrations.ts"],
+    exactly: 1,
+    stripComments: true,
+  },
+  {
+    name: "tax.registrations.update",
+    pattern: /tax\.registrations\.update\b/g,
+    allowlist: ["lib/subscriptions/tax-registrations.ts"],
     exactly: 1,
     stripComments: true,
   },
@@ -309,7 +352,7 @@ function evaluateRule(rule, files) {
 }
 
 const STRIPE_SERVER_WRITE_SHAPE =
-  /\bstripe\.[a-zA-Z0-9_.]+\.(createLoginLink|create|update|delete|del|cancel|confirm|capture|finalize|void|expire|reject|attach|detach|approve|decline|release|increment|decrement|verify)\b/g;
+  /\bstripe\.[a-zA-Z0-9_.]+\.(createLoginLink|createRefund|create|update|delete|del|cancel|confirm|capture|finalize|void|expire|reject|attach|detach|approve|decline|release|increment|decrement|verify)\b/g;
 const STRIPE_BROWSER_WRITE_SHAPE = /\b(confirmSetup|confirmPayment|confirmCardPayment)\s*\(/g;
 
 const CLASSIFIED_WRITE_PATTERNS = [
@@ -317,14 +360,18 @@ const CLASSIFIED_WRITE_PATTERNS = [
   /paymentIntents\.create/,
   /paymentIntents\.cancel/,
   /refunds\.create/,
+  /^stripe\.applicationFees\.createRefund$/,
   /charges\.create/,
   /checkout\.sessions\.create/,
+  /^stripe\.checkout\.sessions\.expire$/,
   /^stripe\.billingPortal\.sessions\.create$/,
+  /^stripe\.testHelpers\.testClocks\.create$/,
   /customers\.create/,
   /setupIntents\.create/,
   /accounts\.createLoginLink/,
   /accounts\.create\b/,
   /accountLinks\.create/,
+  /^stripe\.tax\.registrations\.(?:create|update)$/,
   /confirmSetup\s*\(/,
 ];
 

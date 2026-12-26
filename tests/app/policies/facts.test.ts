@@ -4,8 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("next/font/local", () => ({ default: () => ({ className: "", variable: "", style: { fontFamily: "x" } }) }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/privacy" }));
 import OldPrivacy from "@/app/privacy/2026-11-22/page";
+import { POLICY_CORRECTED_ON } from "@/lib/legal/policy-dates";
+import CorrectedPrivacy from "@/app/privacy/2026-11-22-corrected/page";
 import Privacy from "@/app/privacy/page";
 import OldTerms from "@/app/terms/2026-11-22/page";
+import CorrectedTerms from "@/app/terms/2026-11-22-corrected/page";
 import Terms from "@/app/terms/page";
 import { CONSENT_DAYS } from "@/lib/tracking-consent/choice";
 import { NO_TIMES_WORK_NOTICE } from "@/lib/waitlist/decline-copy";
@@ -38,13 +41,14 @@ describe("the public policy names what Hone does", () => {
     expect(PRIVACY + TERMS).not.toMatch(/Anthropic|passwords are hashed|aggregate, anonymized|and delete it afterwards|TikTok/);
   });
 
-  it("claims nothing that comes with a later release", () => {
-    expect(PRIVACY + TERMS).not.toMatch(/Turnstile|Persona\b|support tool|platform fee|monthly plan/i);
+  it("the corrected version says nothing that came with a later release", () => {
+    expect(words(CorrectedPrivacy) + words(CorrectedTerms)).not.toMatch(/Turnstile|Persona\b|support tool|platform fee|monthly plan/i);
   });
 
-  it("keeps the versions of November 22, 2026 readable", () => {
+  it("keeps the version of November 22, 2026 and the corrected one readable", () => {
     for (const old of [words(OldPrivacy), words(OldTerms)]) expect(old).toMatch(/Last updated:? November 22, 2026/);
-    expect(PRIVACY).toContain("We corrected this policy on");
-    expect(TERMS).toContain("We corrected facts in these Terms on");
+    for (const old of [words(CorrectedPrivacy), words(CorrectedTerms)]) expect(old).toContain(POLICY_CORRECTED_ON);
+    expect(words(CorrectedPrivacy)).toContain("We corrected this policy on");
+    expect(words(CorrectedTerms)).toContain("We corrected facts in these Terms on");
   });
 });

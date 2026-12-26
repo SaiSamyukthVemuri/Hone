@@ -27,6 +27,31 @@ export async function alertNoticeMayHaveArrived(notice: string, kind: string): P
   });
 }
 
+const NOT_SENT = {
+  renewal: {
+    event: "subscription_renewal_notice_failed",
+    message: "The email before a Hone renewal could not be sent. Hone tries again every five minutes until the renewal. If this alert is still true close to the renewal, write to the owner before they are charged.",
+  },
+  tax: {
+    event: "subscription_tax_notice_failed",
+    message: "An email about tax on a Hone subscription could not be sent. Hone tries again every five minutes until the renewal. If this alert is still true close to the renewal, write to the owner: they must know before the first charge with tax.",
+  },
+  price_change: {
+    event: "subscription_price_notice_failed",
+    message: "The email about a new price of a Hone subscription could not be sent. Hone tries again every five minutes while 30 days are left. Do not change the price of this studio before its owner was told: after that, choose a later day.",
+  },
+} as const;
+
+export async function alertRenewalNoticeFailed(notice: string, kind: string): Promise<void> {
+  await recordOpsAlertDurably({
+    severity: "critical",
+    ...NOT_SENT[kind === "renewal" || kind === "price_change" ? kind : "tax"],
+    route: "app/api/cron/subscription-emails",
+    safeDetails: { notice, kind },
+    dedupeKey: notice,
+  });
+}
+
 export async function alertStalledNoticeDrain(mode: "owners" | "test_inbox"): Promise<void> {
   try {
     const admin = createAdminClient();

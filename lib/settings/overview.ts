@@ -6,7 +6,7 @@ import {
   type NavEntry,
   type NavSearchContext,
 } from "@/lib/search/navigation-registry";
-import type { SettingsNavItem } from "./nav";
+import type { SettingsNavChildItem, SettingsNavItem } from "./nav";
 
 const categories = [
   { name: "Getting started", ids: ["getting-started"] },
@@ -16,7 +16,7 @@ const categories = [
   { name: "Client forms & care", ids: ["studio-client-portal", "consent", "forms-intake-preview", "forms-postcare", "forms-cancellation-policy"] },
   { name: "Studio & team", ids: ["studio-details", "team", "subscription", "calendar-display", "launch"] },
   { name: "Services & machines", ids: ["services", "machines"] },
-  { name: "Connections & data", ids: ["integrations-google", "integrations-marketing", "import", "data"] },
+  { name: "Connections & data", ids: ["integrations-google", "integrations-marketing", "import", "data", "support-access"] },
   { name: "My profile", ids: ["profile-details", "profile-sounds", "settings-calendar-feed", "settings-google-calendar-own"] },
 ];
 
@@ -35,7 +35,7 @@ export function buildSettingsOverview(
   items: readonly SettingsNavItem[],
   context: NavSearchContext,
 ): OverviewSection[] {
-  const leaves = items.flatMap((item) =>
+  const leaves: SettingsNavChildItem[] = items.flatMap((item) =>
     item.children.length ? [...item.children] : [{ id: item.id, label: item.label, href: item.href }],
   );
   const visiblePaths = new Set(leaves.map((leaf) => leaf.href));
@@ -50,6 +50,7 @@ export function buildSettingsOverview(
     }
   }
 
+  const vocabularyAt = (href: string) => entries.filter((entry) => entry.href === href).map(searchVocabulary).join(" ");
   const byHref = new Set(leaves.map((leaf) => leaf.href));
   const byId = new Map(leaves.map((leaf) => [leaf.id, leaf]));
   const categoriesWithFallback = [...categories, { name: "Other settings", ids: leaves.map((leaf) => leaf.id) }];
@@ -59,7 +60,7 @@ export function buildSettingsOverview(
     for (const id of ids) {
       const leaf = byId.get(id);
       if (!leaf) continue;
-      const keywords = entries.filter((entry) => entry.href === leaf.href).map(searchVocabulary).join(" ");
+      const keywords = vocabularyAt(leaf.href);
       const controls = entries
         .filter((entry) => entry.href.startsWith(leaf.href + "#") && !byHref.has(entry.href))
         .map((entry) => ({ label: entry.title, href: entry.href, keywords: searchVocabulary(entry) }));

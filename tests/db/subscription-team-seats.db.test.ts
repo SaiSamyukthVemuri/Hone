@@ -395,6 +395,9 @@ async function requestChange(t: Team, target: string, version: string | null = n
   return (await userQuery(actor, "select public.request_hone_subscription_change($1,$2,$3,$4) as decision",
     [t.studio, target, version, impact?.version ?? null])).rows[0].decision;
 }
+// 0602: a tier change is claimed only with the saved consent of an owner.
+const consent = async (t: Team, id: string, plan: PlanKey) => expect((await adminQuery(
+  "select public.record_hone_plan_change_consent($1,$2,$3,$4,'usd','v','w') as saved", [id, t.owner, plan, PLANS[plan].unitAmount])).rows[0].saved).toBe(true);
 const settle = async (id: string) =>
   (await adminQuery("select public.finish_hone_subscription_change($1,true) as applied", [id])).rows[0].applied;
 const billingState = async (t: Team) =>
@@ -449,6 +452,7 @@ it("keeps a pending tier change through an external cancellation, so the worker 
   const t = await signup("studio");
   const down = await requestChange(t, "solo");
   expect(down.result).toBe("pending");
+  await consent(t, down.id, "solo");
   const claim = (await adminQuery("select public.claim_hone_subscription_change($1) as job", [down.id])).rows[0].job;
   // Stripe accepted the downgrade, then Hone's settlement was lost; Stripe then cancels the subscription.
   const cancel = () => adminQuery("select public.record_hone_subscription_canceled($1,$2,$3,$4) as ok", [claim.subscription,claim.customer,claim.attempt,t.owner]);

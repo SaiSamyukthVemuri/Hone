@@ -1,72 +1,41 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import {
-  STUDIO_ACTIVITY_SOURCES,
-  STUDIO_ACTIVITY_WINDOW_MS,
-  classifyStudioActivity,
-  loadStudioActivity,
-} from "@/lib/admin/studio-activity";
+import { STUDIO_ACTIVITY_WINDOW_MS, loadStudioActivity } from "@/lib/admin/studio-activity";
 import { STAFF_SIGN_IN_CAP, loadStaffSignIns, signInState } from "@/lib/admin/staff-sign-in";
 const NOW = Date.parse("2026-11-27T12:00:00Z");
 const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
-describe("classifyStudioActivity", () => {
-  it("the window is exactly 24 hours", () => expect(STUDIO_ACTIVITY_WINDOW_MS).toBe(86_400_000));
-  it("inside the window is active; just outside is inactive with its time", () => {
-    expect(classifyStudioActivity(hoursAgo(23.9), 0, NOW)).toEqual({ state: "active", at: hoursAgo(23.9) });
-    expect(classifyStudioActivity(hoursAgo(24), 0, NOW).state).toBe("active");
-    expect(classifyStudioActivity(hoursAgo(24.1), 0, NOW)).toEqual({ state: "inactive", at: hoursAgo(24.1) });
-  });
-  it("no rows anywhere is inactive with no time, and only when every source answered", () => {
-    expect(classifyStudioActivity(null, 0, NOW)).toEqual({ state: "inactive", at: null });
-    expect(classifyStudioActivity(null, 1, NOW)).toEqual({ state: "unknown", at: null });
-    expect(classifyStudioActivity(hoursAgo(48), 1, NOW)).toEqual({ state: "unknown", at: null });
-  });
-  it("a positive that was read stays true even if another source failed", () => {
-    expect(classifyStudioActivity(hoursAgo(1), 2, NOW).state).toBe("active");
-  });
-});
-type Call = { table: string; select: string; eq: [string, unknown][]; order: string; limit: number };
-function activityClient(rows: Record<string, unknown>, fail: string[] = [], throwFor: string[] = []) {
-  const calls: Call[] = [];
+function activityClient(at: string | null, broken: "error" | "throw" | "missing" | null = null) {
+  const calls: unknown[] = [];
   return {
     calls,
     client: {
-      from(table: string) {
-        const c: Call = { table, select: "", eq: [], order: "", limit: 0 };
-        calls.push(c);
-        const q: Record<string, unknown> = {};
-        q.select = (s: string) => ((c.select = s), q);
-        q.eq = (k: string, v: unknown) => (c.eq.push([k, v]), q);
-        q.order = (col: string) => ((c.order = col), q);
-        q.limit = async (n: number) => {
-          c.limit = n;
-          if (throwFor.includes(table)) throw new Error("boom");
-          if (fail.includes(table)) return { data: null, error: { message: "x" } };
-          return { data: rows[table] === undefined ? [] : [{ [c.select]: rows[table] }], error: null };
-        };
-        return q;
+      rpc(name: string, args: unknown) {
+        calls.push([name, args]);
+        const page = { order: () => page, range: async () => {
+          if (broken === "throw") throw new Error("boom");
+          if (broken === "error") return { data: null, error: { code: "PGRST202", message: "x" } };
+          return { data: broken === "missing" ? [] : [{ studio_id: "studio-1", last_activity_at: at, new_work_stops_at: null }], error: null };
+        } };
+        return page;
       },
     } as never,
   };
 }
+const activity = (at: string | null, broken?: "error" | "throw" | "missing") => loadStudioActivity(activityClient(at, broken).client, "studio-1", NOW);
 describe("loadStudioActivity", () => {
-  it("reads only the fixed list, scoped by studio, one timestamp column each, newest first, one row", async () => {
-    const { client, calls } = activityClient({ appointments: hoursAgo(30), sessions: hoursAgo(5) });
-    const r = await loadStudioActivity(client, "studio-1", NOW);
-    expect(r).toEqual({ state: "active", at: hoursAgo(5) });
-    expect(calls.map((c) => c.table).sort()).toEqual(STUDIO_ACTIVITY_SOURCES.map((s) => s.table).sort());
-    for (const c of calls) {
-      expect(c.eq).toEqual([["studio_id", "studio-1"]]);
-      expect(c.limit).toBe(1);
-      expect(c.select).toBe(c.order);
-      expect(c.select).toMatch(/_at$/);
-    }
+  it("asks for one studio, and the window is exactly 24 hours", async () => {
+    const { client, calls } = activityClient(hoursAgo(5));
+    expect(await loadStudioActivity(client, "studio-1", NOW)).toEqual({ state: "active", at: hoursAgo(5) });
+    expect(calls).toEqual([["hone_admin_studio_facts", { p_studio: "studio-1" }]]);
+    expect(STUDIO_ACTIVITY_WINDOW_MS).toBe(86_400_000);
+    expect((await activity(hoursAgo(24))).state).toBe("active");
+    expect(await activity(hoursAgo(24.1))).toEqual({ state: "inactive", at: hoursAgo(24.1) });
+    expect(await activity(null)).toEqual({ state: "inactive", at: null });
   });
-  it("one failing or throwing source never claims inactive", async () => {
-    expect((await loadStudioActivity(activityClient({}, ["sessions"]).client, "s", NOW)).state).toBe("unknown");
-    expect((await loadStudioActivity(activityClient({}, [], ["appointments"]).client, "s", NOW)).state).toBe("unknown");
-    expect((await loadStudioActivity(activityClient({}).client, "s", NOW)).state).toBe("inactive");
+  it("a read that failed is unknown, never inactive", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const broken of ["error", "throw", "missing"] as const) expect(await activity(null, broken)).toEqual({ state: "unknown", at: null });
   });
 });
 describe("signInState", () => {

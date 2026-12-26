@@ -13,6 +13,8 @@ export const POSITIONING = {
   keepPhrase: "Treatment memory for electrologists",
   assuranceLine:
     "Setup is founder-led, standard client import is free, there is no setup fee and you can cancel anytime.",
+  selfServeAssuranceLine:
+    "Your studio opens when you pay, standard client import is free, there is no setup fee and you can cancel anytime.",
   noCapsLine:
     "Every plan includes the full treatment workflow, with no cap on clients or appointments.",
   everyPlanIncludes:
@@ -104,7 +106,15 @@ export const PRICING_ASSURANCES: ReadonlyArray<string> = [
   "Cancel anytime",
 ] as const;
 
-export const PAYMENT_QUALIFIER = "Payments are enabled during guided onboarding." as const;
+export const SELF_SERVE_ASSURANCES: ReadonlyArray<string> = ["Your studio opens when you pay", ...PRICING_ASSURANCES.slice(1)];
+
+export const PLUS_TAX = "plus tax where it applies" as const;
+
+export const PAYMENT_QUALIFIER =
+  "You connect your own Stripe account in Hone. Hone's 0.5% fee on card payments starts only after you accept it." as const;
+
+export const CARD_FEE_LINE =
+  "Card payments: Stripe's fees plus a 0.5% Hone fee on eligible client payments. The Hone fee starts for your studio only after its owner accepts it." as const;
 
 export const REPLACES_STATEMENT =
   "Hone can replace a separate booking calendar, intake tool, treatment-notes system, and client portal for practices that fit Hone's current workflow." as const;

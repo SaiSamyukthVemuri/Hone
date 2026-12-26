@@ -9,7 +9,7 @@ export function quickbooksDateHint(format: QuickbooksDateFormat): string {
 }
 
 export const QUICKBOOKS_EXPORT_HINT =
-  "Every payment and refund for visits in these dates, one row each, refunds as negative amounts. Rows are dated by the visit, so the totals match Statements. Payments still settling or in another currency are left out. QuickBooks Online takes up to 1,000 rows per upload: Banking, Upload from file. Stripe's fee is not recorded in Hone, so that column is blank.";
+  "Every payment and refund for visits in these dates, one row each, refunds as negative amounts. Rows are dated by the visit, so the totals match Statements. Payments still settling or in another currency are left out. QuickBooks Online takes up to 1,000 rows per upload: Banking, Upload from file. This file does not include Stripe's fee, so that column is blank.";
 
 const INPUT = cx("rounded-lg border border-line-strong bg-white px-3 text-sm text-fg", CONTROL_MIN_TOUCH, FOCUS_RING);
 const BUTTON = cx("inline-flex items-center rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-fg hover:bg-surface-sunken", CONTROL_MIN_TOUCH, FOCUS_RING);

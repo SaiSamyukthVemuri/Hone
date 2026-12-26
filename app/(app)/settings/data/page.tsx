@@ -118,8 +118,8 @@ export default async function DataSettingsPage() {
               These are your records and they are safe in Hone, but this export
               does not carry them yet. Most important:{" "}
               <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                treatment photos, intake forms, signed consents, your service
-                menu and payment records
+                treatment photos, some chart details of each treated area, your
+                waitlist, client messages and payment records
               </span>
               . If you need any of them, email hello@hone.care and we will get
               them to you.

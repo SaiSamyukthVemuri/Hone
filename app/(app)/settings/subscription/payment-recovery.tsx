@@ -3,10 +3,10 @@ import { PendingButton } from "@/components/pending-button";
 import { buttonClasses } from "@/components/ui/button";
 import { formatBillingDeadline } from "@/lib/subscriptions/billing-deadline";
 import type { PaymentRecovery } from "@/lib/subscriptions/billing-overview";
+import { RECORDS_KEPT } from "@/lib/subscriptions/lock-message";
 import type { OwnerBilling } from "@/lib/subscriptions/owner-billing";
 import { subscriptionMoney } from "@/lib/subscriptions/plans";
 
-export const RECORDS_KEPT = "You can still view, edit and export your records, and chart visits booked before the pause.";
 const panel = "mt-6 space-y-4 rounded-xl border border-line bg-surface-sunken p-4 text-sm sm:p-5";
 const title = "text-base font-semibold tracking-tight";
 const link = "inline-flex min-h-11 items-center font-medium underline decoration-line-strong underline-offset-4 hover:decoration-current";
@@ -56,7 +56,7 @@ export function PaymentRecoveryPanel({ billing, recovery, moreUnpaid, timezone, 
       : <form action={pay}><PendingButton variant="primary" busyLabel="Opening invoice…">Pay outstanding invoice</PendingButton></form>}
     {!stuck && <div className="text-fg-muted"><p>Need to use a different card? {!bill ? "A new card may not pay this invoice by itself."
       : next === null ? "A new card does not pay this invoice by itself."
-      : "Stripe charges the card on your Hone plan at the next automatic attempt. To pay now, pay the invoice here."}</p>
+      : "Add it to your Hone plan under Payment method. Stripe takes this payment from it when you save it there."}</p>
       <a href="#billing-payment" className={link}>Go to Payment method</a></div>}
   </section>;
 }

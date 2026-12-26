@@ -18,14 +18,16 @@ const FILES = [
   ["Outstanding", "Balances still owed, by visit date and age, without client names"],
 ] as const;
 
-export function ExportPanel({ api, start, end }: { api: PracticeFinanceApi; start: string; end: string }) {
+const FEE_FILE = ["Payment fees", "Each fee as Stripe recorded it, dated by its visit"] as const;
+
+export function ExportPanel({ api, start, end, stripeFees = false }: { api: PracticeFinanceApi; start: string; end: string; stripeFees?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   return (
     <div className="flex max-w-[640px] flex-col gap-4">
       <p className="text-sm">One file for your accountant covering <strong>{shortDate(start)} to {shortDate(end)}</strong>. Change the period above to cover a different stretch.</p>
       <ul className="flex flex-col rounded-lg border border-line">
-        {FILES.map(([name, what]) => (
+        {(stripeFees ? [...FILES.slice(0, 5), FEE_FILE, ...FILES.slice(5)] : FILES).map(([name, what]) => (
           <li key={name} className="flex flex-col border-t border-line px-4 py-2 first:border-t-0 sm:flex-row sm:justify-between sm:gap-4">
             <span className="text-sm font-medium">{name}</span>
             <span className="text-sm text-fg-muted">{what}</span>

@@ -12,7 +12,7 @@ const JAN = 1_790_000_000;
 const FEB = JAN + 31 * 86_400;
 const opts = (over = {}) => ({ attempt: ATTEMPT, invoice: "in_a", operator: "ops-test", reason: "reviewed", apply: false, ...over });
 const invoice = (id: string, status: string, created: number, over = {}) => ({
-  id, live: false, status, customer: "cus_a", subscription: "sub_a", reason: "subscription_cycle", created, total: 4900, amountPaid: status === "paid" ? 4900 : 0, ...over,
+  id, live: false, status, customer: "cus_a", subscription: "sub_a", reason: "subscription_cycle", created, total: 4900, amountPaid: status === "paid" ? 4900 : 0, credit: 0, ...over,
 });
 
 function deps(status: string, over: Record<string, unknown> = {}) {
@@ -126,6 +126,14 @@ describe("recover-written-off-renewal: the two recovery paths", () => {
     d.atStripe.in_a = invoice("in_a", "paid", JAN, { amountPaid: 1000 });
     expect(await recoverWrittenOffRenewal(opts({ apply: true }), d)).toMatchObject({ outcome: "refused_status", exitCode: 1 });
     expect(writes(d)).toBe(0);
+  });
+
+  it("paid by a credit, wholly or together with the card, counts as paid", async () => {
+    for (const parts of [{ amountPaid: 0, credit: 4900 }, { amountPaid: 3900, credit: 1000 }]) {
+      const d = deps("paid");
+      d.atStripe.in_a = invoice("in_a", "paid", JAN, parts);
+      expect(await recoverWrittenOffRenewal(opts({ apply: true }), d)).toMatchObject({ outcome: "recorded", exitCode: 0 });
+    }
   });
 
   it("a database answer other than success exits 1", async () => {

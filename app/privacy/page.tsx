@@ -7,37 +7,34 @@ import {
   PolicyLayout,
 } from "@/app/_components/PolicyLayout";
 
+import { PolicyVersionNote } from "@/app/_components/PolicyVersionNote";
+import { policyDates } from "@/lib/legal/policy-dates";
+
+export const dynamic = "error";
+
 export const metadata: Metadata = {
   title: { absolute: "Privacy Policy | Hone" },
   description:
     "How Hone collects, uses, stores, shares, and protects personal information.",
 };
 
-const EFFECTIVE_DATE = "May 22, 2026";
+const EFFECTIVE_DATE = policyDates().effective;
 
-const LAST_UPDATED = "December 26, 2026";
+const LAST_UPDATED = policyDates().published;
 
 export default function PrivacyPolicyPage() {
   return (
     <PolicyLayout
-      title="Hone Privacy Policy"
+      title={policyDates().draft ? "Draft: Hone Privacy Policy" : "Hone Privacy Policy"}
       effectiveDate={EFFECTIVE_DATE}
       lastUpdated={LAST_UPDATED}
     >
-      <P>
-        We corrected this policy on {LAST_UPDATED}. It now names services that were missing, says how Hone measures its own use and that you can
-        choose, and says more exactly how sign-in, staff access, backups and deletion
-        work. The version before is{" "}
-        <a className="underline" href="/privacy/2026-11-22">
-          here
-        </a>
-        .
-      </P>
+      <PolicyVersionNote name="policy" />
 
       <H2 id="who-we-are">1. Who we are</H2>
       <P>
-        Hone is a software service for electrolysis and skincare practitioners
-        to manage client records, appointments, treatment notes, and related
+        Hone is a software service for electrolysis, laser and IPL hair removal, and
+        skincare practitioners to manage client records, appointments, treatment notes, and related
         practice operations.
       </P>
       <P>
@@ -49,12 +46,6 @@ export default function PrivacyPolicyPage() {
           privacy@hone.care
         </a>
         .
-      </P>
-      <P>
-        A formal mailing address will be provided here once our registered
-        business address is established. In the interim, written correspondence
-        may be sent to privacy@hone.care and we will provide a mailing address
-        for service of legal documents upon request.
       </P>
 
       <H2 id="scope">2. Scope</H2>
@@ -102,8 +93,27 @@ export default function PrivacyPolicyPage() {
           with it
         </li>
         <li>Studio name, business address, business contact info</li>
-        <li>Billing information (processed by our payment processor, not stored by Hone)</li>
+        <li>
+          Billing information, if you sign up for a Hone plan: your name, email
+          address, studio name, plan and studio country; your subscription&rsquo;s
+          status and dates; which invoices were paid or not paid; which billing
+          emails we sent you; when you accepted our Terms and Privacy Policy, and
+          which version; when you allowed the monthly charge, with the plan, the price
+          and the words you agreed to; and Stripe&rsquo;s reference numbers
+        </li>
       </UL>
+      <P>
+        Stripe collects and keeps your card details, your business name,
+        your billing address with its country and state or province, and any
+        business tax ID you add. Stripe uses the address, the tax ID and the
+        plan to calculate any tax on your subscription. Hone reads from
+        Stripe your card type, last four digits and expiry date, your
+        billing country and state or province, your tax ID, and your
+        invoices with their dates, discounts, credits, tax and totals and
+        their payment and refund status. We use this to show you your
+        billing and to check and correct it. Hone does not store full card
+        numbers.
+      </P>
 
       <H3 id="from-practitioners-about-clients">
         From practitioners about their clients
@@ -255,41 +265,46 @@ export default function PrivacyPolicyPage() {
           staff&rdquo; below allows
         </li>
       </UL>
-
       <H3 id="access-by-our-staff">Access by our own staff</H3>
       <UL>
         <li>
           <strong>Account information.</strong> To run Hone, our staff see a
-          studio&rsquo;s name, its team and their email addresses, its setup, and
-          payments or errors that need checking. These can carry an internal
-          reference number for a client. This is ordinary administration.
+          studio&rsquo;s name, its team and their email addresses, its setup and its
+          billing, and payments or errors that need checking. These can carry an
+          internal reference number for a client. This is ordinary administration.
+        </li>
+        <li>
+          <strong>The schedule, the services and settings, and which messages were sent.</strong>{" "}
+          Our support tool shows these only when the studio&rsquo;s owner allows it, and only for the time
+          the owner allowed. We record the reason, the parts, the time and the person. The
+          owner can stop it at any time.
         </li>
         <li>
           <strong>Client and clinical records.</strong> Our staff open these only
           when the studio has given permission for a support request, or when the
-          law requires it. The people who run Hone&rsquo;s database can technically
-          reach the records in it, and the product does not keep a record of that
-          access yet.
+          law requires it. Our support tool cannot open them. The people who run
+          Hone&rsquo;s database can technically reach the records in it, and the
+          product does not keep a record of that access yet.
         </li>
       </UL>
 
       <H3 id="appointment-text-messages">Appointment text messages</H3>
       <P>
-        If you tick the text-message box when you book online, Hone sends you
-        text messages <strong>on behalf of the studio you booked with</strong>:
-        appointment confirmations and reminders only. Nothing else is sent
-        under this consent. Hone does not send marketing or promotional texts.
-        Appointment texts go to clients who opted in on that studio&rsquo;s
-        booking form; they then cover that client&rsquo;s appointments at that
+        If you tick the text-message box on a form of a studio, such as its booking form,{" "}
+        <strong>the studio may send you text messages, using Hone</strong>, once text messages
+        are available for it:
+        appointment confirmations, also after a change, and reminders only. Nothing else is sent
+        under this consent, and no marketing or promotional texts are sent.
+        Appointment texts go only to clients who agreed to them, for example on that
+        studio&rsquo;s booking form; they then cover that client&rsquo;s appointments at that
         studio, including ones the studio books for them.
       </P>
       <P>
-        If a studio runs a waitlist for new clients, Hone also texts on that
-        studio&rsquo;s behalf about that waitlist only: usually one text when
+        If a studio runs a waitlist for new clients, its form may ask whether it may text
+        you. If you answer Yes, the studio may text you, using Hone, once text messages are
+        available for it, about that waitlist only: usually one text when
         you join and one for each invitation to book. Waitlist texts are sent
-        only to people who agreed: either by answering Yes on the studio&rsquo;s
-        waitlist form, or by telling the studio they agree, which the studio
-        then records in Hone for that studio&rsquo;s waitlist only. Your
+        only to people who agreed to them. Your
         agreement applies to that studio&rsquo;s waitlist only; it does not
         subscribe you to other studios. Answering No still joins the waitlist, with email used
         instead. Rates, HELP and STOP work as described below, and the full
@@ -310,18 +325,29 @@ export default function PrivacyPolicyPage() {
         </li>
         <li>
           <strong>Help and opting out:</strong> reply <strong>HELP</strong> for
-          help, or email support@hone.care. Reply <strong>STOP</strong> at any
-          time to opt out; this opts that number out of every matching client and waitlist record at that time, across studios, and email may still be used for
-          appointment messages.
+          how to opt out and where to get help, or email Hone support at support@hone.care. Reply <strong>STOP</strong> at any
+          time to opt out. A STOP to a number that several studios use
+          also opts your number out at the other studios on it that have it at that time. The{" "}
+        <a className="underline" href="/sms-terms">
+          SMS Terms
+        </a>{" "}
+        say which texts a STOP stops. Email may still be used for
+          appointment messages. See section 9 for what we keep so that we can
+          honour it.
         </li>
         <li>
           <strong>Not a condition of booking:</strong> the box is optional and
           never pre-ticked, and you can book without it.
         </li>
         <li>
-          <strong>Who decides and who sends:</strong> the studio decides
-          whether to use text messages and which reminders to turn on; Hone
-          sends them, from a Hone phone number, and handles your reply.
+          <strong>Who decides and who sends:</strong> the studio is the
+          sender. Where text messages are available for a studio, Hone may switch on
+          confirmations and reminders for it, and its owner decides which of them stay on. It texts
+          from a number of its own, which Hone operates for it, or, for some
+          studios in Canada, from Hone&rsquo;s shared number; Hone
+          sends those shared-number texts on the studio&rsquo;s behalf.
+          Hone&rsquo;s software handles your reply. A studio with no number
+          to text from reaches you by email.
         </li>
         <li>
           <strong>Your choice:</strong> opting in is optional. Consent you gave
@@ -332,7 +358,8 @@ export default function PrivacyPolicyPage() {
         </li>
         <li>
           <strong>Who handles them:</strong> we use Twilio, our service
-          provider, to deliver the texts. We do not sell your mobile number or
+          provider, to deliver the texts. The shared
+          number is Hone&rsquo;s. We do not sell your mobile number or
           your text-message consent, and we do not share them with third
           parties for marketing or promotional purposes.
         </li>
@@ -368,23 +395,29 @@ export default function PrivacyPolicyPage() {
       </P>
       <UL>
         <li>Supabase (database and authentication)</li>
-        <li>
-          Vercel (web hosting and, if you accept analytics, statistics on visits to
-          our public website and its speed, see section 7.1)
-        </li>
+        <li>Vercel (web hosting and, if you accept analytics, statistics on visits to
+          our public website and its speed, see section 7.1)</li>
         <li>Resend (transactional email delivery)</li>
-        <li>Twilio (SMS delivery, when enabled by practitioner)</li>
-        <li>Stripe (payment processing, when enabled by practitioner)</li>
+        <li>Twilio (SMS delivery, where a studio uses text messages)</li>
+        <li>
+          Stripe (your clients&rsquo; payments, when you turn them on, and your
+          studio&rsquo;s Hone subscription). For a subscription, Stripe processes
+          the payments, calculates any tax, manages the renewals and makes the
+          invoices and receipts.
+          We also use these records to meet our financial record-keeping
+          obligations. We send Stripe your account email, the plan you choose, your
+          studio&rsquo;s country, and internal identifiers for your account and
+          purchase. We do not send it client records, treatment notes or health
+          information, for your subscription or to calculate tax.
+        </li>
         <li>
           Google (sign-in, if you choose it, and the calendar connection, if a
           practitioner turns it on). Google Calendar receives the time of an
           appointment under the title &ldquo;Hone appointment&rdquo;, without client
           details
         </li>
-        <li>
-          PostHog (statistics on how Hone is used, if you accept analytics, see
-          section 7.1)
-        </li>
+        <li>PostHog (statistics on how Hone is used, if you accept analytics, see
+          section 7.1)</li>
         <li>Sentry (error and performance reports, see section 7.1)</li>
         <li>
           Upstash (short-term limits against abuse, and keeping background jobs such
@@ -470,8 +503,8 @@ export default function PrivacyPolicyPage() {
       <UL>
         <li>Authentication (keeping you signed in, and recognizing your browser)</li>
         <li>
-          Session management (for example the studio you selected, or a booking you
-          started)
+          Session management (for example the studio you selected, a booking you
+          started, or the plan you chose at sign-up)
         </li>
         <li>Security (preventing cross-site request forgery)</li>
         <li>Your cookie choice (whether you accept analytics, kept for six months)</li>
@@ -490,9 +523,9 @@ export default function PrivacyPolicyPage() {
         Saving the entry, or signing out in that tab, removes it.
       </P>
       <P>
-        Hone does not enable advertising or cross-site behavioral tracking by default, and
-        Hone itself does not use third-party advertising cookies to target you
-        across the web.
+        Hone does not enable advertising or cross-site behavioral tracking by
+        default, and Hone itself does not use third-party advertising cookies to
+        target you across the web.
       </P>
 
       <H3 id="how-hone-measures-its-service">
@@ -579,8 +612,7 @@ export default function PrivacyPolicyPage() {
       <UL>
         <li>the event name or type (for example, that a booking was confirmed)</li>
         <li>the event time and a booking-derived event identifier</li>
-        <li>the address of Hone&rsquo;s booking site, without the studio&rsquo;s page
-          name</li>
+        <li>the address of Hone&rsquo;s booking site, without the studio&rsquo;s page name</li>
         <li>
           a hashed email address, where consent and configuration permit. We send your
           email address in a scrambled form that Meta can match with its own accounts,
@@ -588,7 +620,6 @@ export default function PrivacyPolicyPage() {
           phone number or text-message consent given for appointment texts is
           never included.
         </li>
-        
       </UL>
       <P>
         Hone does not send sensitive clinical information to marketing or
@@ -651,12 +682,12 @@ export default function PrivacyPolicyPage() {
       </P>
 
       <H2 id="data-retention">9. Data retention</H2>
-      <P>We retain personal information for as long as:</P>
+      <P>We keep personal information for these reasons:</P>
       <UL>
         <li>The practitioner&rsquo;s account is active</li>
-        <li>Necessary to provide the service</li>
+        <li>We need it to provide the service</li>
         <li>
-          Required by legal or regulatory obligations. We keep billing records for as
+          Legal or regulatory obligations require it. We keep billing records for as
           long as the law requires. They are not deleted automatically
         </li>
       </UL>
@@ -664,10 +695,16 @@ export default function PrivacyPolicyPage() {
         When a practitioner closes their account, their data is retained so the
         account can be recovered and so we can meet our legal and
         record-keeping obligations. Practitioners may request deletion in
-        writing at <strong>privacy@hone.care</strong>. We review
+        writing at <strong>privacy@hone.care</strong>. Closing an account, giving a copy
+        of its data and deleting data are done by hand after such a request. We review
         permanent-deletion requests and respond based on what can be deleted,
         subject to applicable legal and professional record-retention
-        requirements.
+        requirements. Section{" "}
+        <a href="/terms#data-export" className="underline">
+          16 of the Terms
+        </a>{" "}
+        says how a studio gets a copy of its data before its account is closed and
+        for 30 days after.
       </P>
       <P>
         When a client is deleted by their practitioner in Hone, the record is{" "}
@@ -678,22 +715,48 @@ export default function PrivacyPolicyPage() {
         request we have reviewed and actioned.
       </P>
       <P>
-        We do not currently operate an automatic timed purge that permanently
-        erases archived records. Requests for permanent deletion are handled by hand,
-        case by case, through the process above, or through your practitioner where
-        they are the controller of the record. After a deletion, copies can remain in
-        backups. We do not state a period for backups here yet.
+        Hone does not yet have a set retention period for each kind of record. We
+        do not currently operate an automatic timed purge that permanently erases
+        archived records. This is a
+        limit of the present product. It is not a decision to keep information for
+        ever. Requests for permanent deletion are handled by hand, case by case,
+        through the process above, or through your practitioner where they are the
+        controller of the record. After a deletion, copies can remain in backups.
+        We do not state a period for backups here yet.
       </P>
       <P>
-        Two short-lived items are erased automatically: a draft of a client note that
-        was never saved to the record, 14 days after its last change; and the answer
-        someone gives when they decline a waitlist invitation, 90 days after it was
-        given at the latest.
+        A few short-lived items are erased automatically: the purchase details of
+        a sign-up that was never finished, 30 days after its last activity, or 90 days if a
+        checkout page was opened and not closed (your sign-in with its email address stays until you ask us to delete it); a draft of a client note that was
+        never saved to the record, 14 days after its last change; and the answer someone gives when they decline
+        a waitlist invitation, 90 days after it was given at the latest.
+      </P>
+      <P>
+        We keep the record of what you agreed to before a checkout, also when the
+        purchase was not finished: the versions of the Terms and this policy, the plan,
+        the price, the words you agreed to, the time, and Stripe&rsquo;s reference
+        numbers. It has no end date yet.
       </P>
       <P>
         Our providers for error reports, analytics, hosting logs, emails and texts keep
         their own records for a time set in their service or in our account with them.
         We do not state a period here yet.
+      </P>
+      <P>
+        <strong>Text-message opt-outs.</strong> When you reply STOP to a text
+        from a studio that uses Hone, we record the opt-out so that we keep
+        honouring it: that your phone number opted out, the time, and the text
+        provider&rsquo;s message ID. We do not keep the words of your reply. We
+        set no fixed deletion date for this record. We may keep it when you ask
+        us to delete your information, because it is what stops texts to you.
+        You can email privacy@hone.care with questions about it.
+      </P>
+      <P>
+        <strong>Text-message consent.</strong> If you agree to appointment
+        texts, we keep a record of when and how you agreed with your client
+        record, so it is archived with it and removed if that record is
+        permanently deleted. A log entry for each STOP we act on is kept in the
+        studio&rsquo;s activity log, showing the time.
       </P>
       <P>
         When a practitioner disconnects a Google Calendar, we delete the encrypted key.
@@ -724,7 +787,7 @@ export default function PrivacyPolicyPage() {
       </P>
       <P>
         Deletion can also be constrained by law and by professional
-        record-retention obligations. Electrolysis and laser treatment records
+        record-retention obligations. Electrolysis, laser and IPL treatment records
         are clinical records, and practitioners are frequently required to
         retain them for a minimum period. Where such an obligation applies, we
         will retain the data for at least as long as it requires. When it ends, the
@@ -742,13 +805,13 @@ export default function PrivacyPolicyPage() {
           studio&rsquo;s data
         </li>
         <li>
-          Sign-in through Supabase Auth, with a link that we email to you, or with
-          Google. You never choose a password for Hone, and we never see one
+          Sign-in through Supabase Auth, with a link or a code that we email to you,
+          or with Google. You never choose a password for Hone, and we never see one
         </li>
         <li>We review security-sensitive changes before deployment</li>
       </UL>
       <P>
-        No system is completely secure. If we become aware of a security breach
+        Hone does not claim HIPAA compliance. No system is completely secure. If we become aware of a security breach
         affecting your personal information, we will notify you and applicable
         regulators as required by law.
       </P>
@@ -787,13 +850,17 @@ export default function PrivacyPolicyPage() {
       </P>
       <P>
         The two dates at the top of this page mean different things.{" "}
-        <strong>Effective date</strong> is when this policy took effect.{" "}
+        <strong>Effective date</strong> is when this version takes effect: on
+        the day it is published for new accounts, and on the day named in our email for accounts that
+        already existed. That day is at least 30 full days after we sent the email.{" "}
         <strong>Last updated</strong> is when its text was last revised. Where a
         revision is a material change, it takes effect for account holders only
         after the 30-day notice described above; where it is not, the revised
         text is simply the current policy from the day it is published here. We
         do not apply a revision retroactively to information already collected
-        under an earlier version.
+        under an earlier version. If you agree to a new version early, for a new
+        subscription or because you join a studio, it covers only the information we collect
+        from then on for that subscription or for your own account at that studio.
       </P>
 
       <H2 id="contact">14. Contact</H2>

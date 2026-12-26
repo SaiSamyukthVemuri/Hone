@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
+import { PREVIOUS_POLICY, PREVIOUS_POLICY_PATHS } from "../lib/legal/policy-dates";
 import { CONSENT_COOKIE, encodeChoice } from "../lib/tracking-consent/choice";
 
 // The notice and what really leaves the browser before and after each answer.
@@ -176,14 +177,16 @@ for (const [size, viewport] of [
   });
 }
 
-for (const path of ["/privacy", "/terms"]) {
-  test(`${path}: signed out, the version before and every other link on the page open`, async ({ page, request }) => {
+for (const [path, before] of [["/privacy", PREVIOUS_POLICY_PATHS.privacy], ["/terms", PREVIOUS_POLICY_PATHS.terms]] as const) {
+  test(`${path}: signed out, both versions before and every other link on the page open`, async ({ page, request }) => {
     await page.goto(path);
+    await page.getByRole("link", { name: PREVIOUS_POLICY, exact: true }).first().click();
+    await expect(page).toHaveURL(E2E_APP_ORIGIN + before);
     await page.getByRole("link", { name: "here", exact: true }).click();
     await expect(page).toHaveURL(`${E2E_APP_ORIGIN}${path}/2026-11-22`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
-    for (const from of [path, `${path}/2026-11-22`]) {
+    for (const from of [path, before, `${path}/2026-11-22`]) {
       await page.goto(from);
       const links = await page.locator("a[href]").evaluateAll((all) => [...new Set(all.map((a) => (a as HTMLAnchorElement).href))]);
       const own = links.map((href) => new URL(href)).filter((url) => url.origin === new URL(E2E_APP_ORIGIN).origin);

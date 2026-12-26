@@ -14,6 +14,8 @@ export type Step =
   | "undoes the cancellation"
   | "paid period ends"
   | "Stripe gives up"
+  | "gets a month of credit"
+  | "gets $10 of credit"
   | "comes back and pays";
 
 /** Steps the owner takes inside Hone. Stripe's waiting events have always arrived by then. */
@@ -26,11 +28,14 @@ export type OwnerEmail =
 
 export type Status = "active" | "past_due" | "paused" | "canceling" | "canceled";
 
+/** The price a charge was made at, and how much of it a credit paid instead of the card. */
+export type PaidAt = "first plan" | "other plan" | "first plan (all from credit)" | "first plan ($10 from credit)";
+
 export type Scenario = {
   name: string;
   steps: readonly Step[];
   /** Every charge, in order, by the price it was made at: the plan first bought, or the one changed to. */
-  charges: readonly ("first plan" | "other plan")[];
+  charges: readonly PaidAt[];
   /** Owner emails besides the receipts: there is always exactly one receipt per charge and one welcome. */
   emails: readonly Exclude<OwnerEmail, "receipt">[];
   /** Emails that are rightly not sent when the news arrives only after it stopped being true. */
@@ -48,6 +53,10 @@ export const SCENARIOS: readonly Scenario[] = [
     charges: ["first plan"], emails: [], status: "active", newBookings: true,
   },
   { name: "Renewal", steps: [BUY, "renews"], charges: ["first plan", "first plan"], emails: [], status: "active", newBookings: true },
+  {
+    name: "Renewals paid from credit", steps: [BUY, "gets a month of credit", "renews", "gets $10 of credit", "renews"],
+    charges: ["first plan", "first plan (all from credit)", "first plan ($10 from credit)"], emails: [], status: "active", newBookings: true,
+  },
   {
     name: "Failed renewal", steps: [BUY, "renewal is declined", "is declined again"],
     charges: ["first plan"], emails: ["payment failed"], status: "past_due", newBookings: true,
@@ -112,23 +121,6 @@ export const DELIVERIES = {
 export type Delivery = keyof typeof DELIVERIES;
 export const PLANS = ["solo", "studio"] as const;
 export type Plan = (typeof PLANS)[number];
-
-/**
- * KNOWN DEFECT, found by this rehearsal and not fixed here. When Stripe sends an old, already handled invoice event again
- * after one of these stories, the owner is unaffected but Hone stores a critical operator alert saying a paid invoice was
- * refused or not applied. The alert is false: the invoice was applied the first time. After a plan change the first
- * invoice no longer matches the plan (lib/subscriptions/paid-signup.ts); after a restart the old subscription no longer
- * matches the purchase, and that check runs before the one for repeated events (0481's apply_hone_billing_invoice).
- * Each story lists exactly the alerts it stores, sorted by name; any other story must store none.
- */
-export const FALSE_ALARM_ON_OLD_EVENTS: ReadonlyMap<string, readonly string[]> = new Map([
-  ["Plan change", ["paid_invoice_not_applied_for_operator"]],
-  ["Coming back after a cancellation", ["paid_invoice_refused_for_operator"]],
-  ["Coming back after non-payment", ["failed_renewal_refused_for_operator", "paid_invoice_refused_for_operator"]],
-  ["A whole subscription life", [
-    "paid_invoice_not_applied_for_operator", "paid_invoice_refused_for_operator", "paid_invoice_refused_for_operator", "paid_invoice_refused_for_operator",
-  ]],
-]);
 
 /** The table as docs/billing/SUBSCRIPTION-REHEARSAL.md prints it. */
 export function scenarioTable(): string {

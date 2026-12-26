@@ -2,6 +2,7 @@ import {
   BILLING_LOCK_OWNER_CANCELED_MESSAGE,
   BILLING_LOCK_OWNER_MESSAGE,
   BILLING_LOCK_STAFF_MESSAGE,
+  FREE_TIME_LOCK_OWNER_MESSAGE,
 } from "@/lib/subscriptions/lock-message";
 export const SESSION_START_REFUSALS = [
   "assigned_elsewhere",
@@ -20,11 +21,12 @@ export function parseSessionStartRefusal(value: unknown): SessionStartRefusal | 
     : null;
 }
 
-export type BillingPauseOwnerReason = "unpaid" | "canceled";
+export type BillingPauseOwnerReason = "unpaid" | "canceled" | "free_access_ended";
 
 const OWNER_PAUSE_MESSAGE: Record<BillingPauseOwnerReason, string> = {
   unpaid: BILLING_LOCK_OWNER_MESSAGE,
   canceled: BILLING_LOCK_OWNER_CANCELED_MESSAGE,
+  free_access_ended: FREE_TIME_LOCK_OWNER_MESSAGE,
 };
 
 export const ASSIGNED_ELSEWHERE_RAISED = "Appointment is assigned to a different practitioner.";

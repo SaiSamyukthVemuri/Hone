@@ -155,10 +155,6 @@
     "outlineNone": 1,
     "bareFocus": 0
   },
-  "app/admin/studios/new/page.tsx": {
-    "outlineNone": 1,
-    "bareFocus": 4
-  },
   "app/book/[slug]/NewClientWaitlistForm.tsx": {
     "outlineNone": 2,
     "bareFocus": 0

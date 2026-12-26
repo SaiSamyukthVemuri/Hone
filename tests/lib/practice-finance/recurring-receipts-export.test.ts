@@ -151,6 +151,13 @@ describe("issue 2: the accountant export refuses to be silently incomplete", () 
     const r = buildAccountantExport({ ...base, pnl: p3 });
     expect(r.ok && r.files.find((f) => f.name === "summary.csv")!.text).toMatch(/Estimated operating profit/);
   });
+  it("Hone's fee: no total while what was returned is unknown for a payment, and the file says why", () => {
+    const withFee = (returnedCents: number | null) => buildAccountantExport({ ...base, payments: [{ ...payments[0]!, platformFee: { cents: 60, returnedCents: 10, returnedForDisputesCents: 0 } }, payments[1]!, payments[2]!, { ...payments[3]!, platformFee: { cents: 38, returnedCents, returnedForDisputesCents: returnedCents } }, payments[4]!] });
+    const text = (r: ReturnType<typeof withFee>, n: string) => (r.ok ? r.files.find((f) => f.name === n)!.text : r.problems.join());
+    expect(text(withFee(0), "summary.csv")).toMatch(/not taken off above\)"?,0\.88/);
+    expect(text(withFee(null), "summary.csv")).toMatch(/not taken off above\)"?,not known for every payment/);
+    expect(text(withFee(null), "export-checks.csv")).toMatch(/not known yet for 1 payment: that cell is blank and there is no total/);
+  });
   it("payments leave out client names", () => {
     expect(paymentsCsv(payments, "cad")).not.toMatch(/Jane/);
   });

@@ -12,7 +12,7 @@ describe("renderPlatformLeadAlert", () => {
     expect(out.text).toContain("A new Hone demo request was saved.");
     expect(out.text).toContain("Received: 2026-10-11 18:05 UTC");
     expect(out.text).toContain("sign-in required");
-    expect(out.html).toContain(`<a href="${ORIGIN}/admin">`);
+    expect(out.html).toContain(`<a href="${ORIGIN}/admin/leads">`);
     expect(out.html).toContain("sign-in required");
   });
   it("an early-access signup says so", () => {
@@ -39,10 +39,10 @@ describe("renderPlatformLeadAlert", () => {
       expect(all, detail).not.toContain(detail);
     }
   });
-  it("one link only, to the /admin lead list; the subject carries no time or detail", () => {
+  it("one link only, to the page that lists leads; the subject carries no time or detail", () => {
     const out = renderPlatformLeadAlert({ kind: "demo_request", eventAt: AT }, URL_);
-    expect([...out.text.matchAll(/https?:\/\/\S+/g)].map((m) => m[0])).toEqual([`${ORIGIN}/admin`]);
-    expect([...out.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual([`${ORIGIN}/admin`]);
+    expect([...out.text.matchAll(/https?:\/\/\S+/g)].map((m) => m[0])).toEqual([`${ORIGIN}/admin/leads`]);
+    expect([...out.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual([`${ORIGIN}/admin/leads`]);
     expect(out.subject).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
   it("is deterministic: the same lead renders the same bytes (every retry reuses its keys)", () => {
@@ -59,9 +59,9 @@ describe("helpers", () => {
     expect(formatEventTime("2026-01-02T03:04:59.999Z")).toBe("2026-01-02 03:04 UTC");
     expect(formatEventTime("not a time")).toBe("Time not recorded");
   });
-  it("the console link is the configured origin plus the /admin lead lists, whatever the trailing slashes", () => {
-    expect(leadConsoleUrl("https://hone.example//", "demo_request", LEAD_ID)).toBe("https://hone.example/admin");
-    expect(leadConsoleUrl("https://hone.example", "early_access", LEAD_ID)).toBe("https://hone.example/admin");
+  it("the console link is the configured origin plus the Leads page, whatever the trailing slashes", () => {
+    expect(leadConsoleUrl("https://hone.example//", "demo_request", LEAD_ID)).toBe("https://hone.example/admin/leads");
+    expect(leadConsoleUrl("https://hone.example", "early_access", LEAD_ID)).toBe("https://hone.example/admin/leads");
   });
 });
 describe("every link in the email resolves to a page that exists on this tree", () => {
@@ -84,6 +84,6 @@ describe("every link in the email resolves to a page that exists on this tree", 
   it("never links to the one-lead page, which is a follow-up and does not exist yet", () => {
     const out = renderPlatformLeadAlert({ kind: "demo_request", eventAt: AT }, URL_);
     expect(`${out.html}${out.text}`).not.toContain("/admin/leads/");
-    expect(existsSync("app/admin/leads")).toBe(false);
+    expect(existsSync("app/admin/leads/[id]")).toBe(false);
   });
 });

@@ -4,13 +4,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { verifyAuthUser, adminQuery, closePool, userQuery } from "./helpers/harness";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import type { BillingSubscription } from "@/lib/subscriptions/billing-client";
-import { ENV_ON, SOLO_PRICE, subscription } from "../lib/subscriptions/helpers/fake-billing-client";
+import { ENV_ON, SOLO_PRICE, subscription, untaxed } from "../lib/subscriptions/helpers/fake-billing-client";
 
 // The real billing webhook route against the local stack, with Stripe replaced by an in-memory world: events are
 // signed with this run's own secret and verified by the real client, and only the Stripe reads are fake. No network.
-type Invoice = {
+type Invoice = ReturnType<typeof untaxed> & {
   id: string; live: boolean; subscription: string | null; customer: string | null; reason: string; status: string;
-  currency: string; total: number; amountPaid: number; collected: number; price: string | null;
+  currency: string; price: string | null;
 };
 const world = vi.hoisted(() => ({
   subs: new Map<string, unknown>(),
@@ -57,7 +57,7 @@ let POST: (request: Request) => Promise<Response>;
 function invoiceFor(sub: BillingSubscription, over: Partial<Invoice> = {}): Invoice {
   return {
     id: stripeId("in"), live: false, subscription: sub.id, customer: sub.customer, reason: "subscription_cycle",
-    status: "paid", currency: "usd", total: 4900, amountPaid: 4900, collected: 4900, price: SOLO_PRICE, ...over,
+    status: "paid", currency: "usd", ...untaxed(), price: SOLO_PRICE, ...over,
   };
 }
 
@@ -309,7 +309,7 @@ describe("billing webhook: unknown customers, held purchases and cancellation", 
     quiet.mockRestore();
     expect(await alerts()).toEqual([{
       event: "paid_signup_held_for_operator", severity: "critical", stripe_event_id: first.id,
-      safe_details: { attempt_id: f.attempt, subscription_id: f.sub.id, invoice_id: f.first.id },
+      safe_details: { attempt_id: f.attempt, subscription_id: f.sub.id, invoice_id: f.first.id, reason: "owner_works_elsewhere" },
     }]);
     expect(await attempt()).toEqual(before);
   });

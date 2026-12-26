@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({ rpc: vi.fn(), change: vi.fn(), welcome: vi.fn() })
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: h.rpc }) }));
 vi.mock("@/lib/subscriptions/subscription-change", () => ({ processSubscriptionChange: h.change }));
 vi.mock("@/lib/email/send-studio-welcome", () => ({ drainStudioWelcomes: h.welcome, studioWelcomeDeps: () => ({}) }));
+vi.mock("@/lib/email/send-studio-invitation", () => ({ drainStudioMessages: async () => 0, studioMailDeps: () => ({}) }));
 
 import { POST as webhook } from "@/app/api/billing/webhook/route";
 import { GET as changes } from "@/app/api/cron/subscription-changes/route";

@@ -5,7 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { aggregateRefundGaps } from "@/lib/billing/visit-payments-core";
 
-import type { MoneyVia, RefundOf, StatementCardRow, StatementLegacyFeeRow } from "./statement";
+import { readWithPlatformFee } from "@/lib/billing/platform-fee";
+import type { MoneyVia, RefundOf, StatementCardRow, StatementLegacyFeeRow, StatementPlatformFee } from "./statement";
 import type { AssembleAppointment, AssembleSettlementRow } from "./statement-document-assemble";
 
 const PAGE = 500;
@@ -88,18 +89,27 @@ type CardDb = {
   appointment_id: string | null;
   session_id: string | null;
   stripe_payment_intent_id: string | null;
+  platform_fee_cents?: number | null;
+  platform_fee_refunded_cents?: number | null;
+  platform_fee_returns?: Array<{ amount: number; dispute?: string }> | null;
+  platform_fee_checked_at?: string | null;
 };
+const statementPlatformFee = (r: CardDb & { platform_fee_cents: number }): StatementPlatformFee =>
+  r.platform_fee_checked_at && typeof r.platform_fee_refunded_cents === "number"
+    ? { cents: r.platform_fee_cents, returnedCents: r.platform_fee_refunded_cents, returnedForDisputesCents: (r.platform_fee_returns ?? []).reduce((n, f) => n + (f.dispute ? f.amount : 0), 0) }
+    : { cents: r.platform_fee_cents, returnedCents: null, returnedForDisputesCents: null };
 const CARD_COLS =
   "id, charge_reason, status, amount_cents, currency, refund_status, refund_amount_cents, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id, stripe_livemode, appointment_id, session_id, visit_bill_id, stripe_payment_intent_id";
 const EXTERNAL_VIA: Record<string, MoneyVia> = { paid_cash: "cash", paid_e_transfer: "e_transfer", paid_other_external: "other" };
 
 export type MoneyRows = { cardRows: StatementCardRow[]; settlementRows: AssembleSettlementRow[]; legacyFeeRows: StatementLegacyFeeRow[] };
 
+// Security: platformFees is only for the owner's own statement and exports, never a client's.
 export async function readMoneyForAppointments(
   supabase: SupabaseClient,
   studioId: string,
   ids: readonly string[],
-  opts: { references?: boolean } = {},
+  opts: { references?: boolean; platformFees?: boolean } = {},
 ): Promise<({ ok: true } & MoneyRows) | { ok: false }> {
   const withRefs = opts.references === true;
   const ref = (reference: string | null | undefined, via?: MoneyVia) => (withRefs ? { reference: reference ?? null, ...(via ? { via } : {}) } : {});
@@ -135,6 +145,8 @@ export async function readMoneyForAppointments(
     if (e.state === "voided") continue;
     ledgerRows.push({ appointmentId: e.appointment_id, method: e.state === "confirmed" ? e.method : "still_owes", amountCents: e.amount_cents, currency: e.currency, quotedAmountCents: null, ...ref(e.id, EXTERNAL_VIA[e.method]) });
   }
+  const treatmentCards = (read: (columns: string) => PromiseLike<{ data: CardDb[] | null; error: unknown }>) =>
+    opts.platformFees === true ? readWithPlatformFee(CARD_COLS, "platform_fee_cents, platform_fee_refunded_cents, platform_fee_returns, platform_fee_checked_at", read) : read(CARD_COLS);
   const [feeCards, sessionCardsBySession, sessionCardsByAppt, settlements, legacy] = await Promise.all([
     readInChunks<CardDb>(ids, (chunk) =>
       supabase.from("payment_charge_attempts").select(CARD_COLS).eq("studio_id", studioId).in("charge_reason", FEE_REASONS).in("appointment_id", chunk),
@@ -142,10 +154,10 @@ export async function readMoneyForAppointments(
     sessionToAppt.size === 0
       ? Promise.resolve({ ok: true as const, rows: [] as CardDb[] })
       : readInChunks<CardDb>([...sessionToAppt.keys()], (chunk) =>
-          supabase.from("payment_charge_attempts").select(CARD_COLS).eq("studio_id", studioId).eq("charge_reason", "session_payment").in("session_id", chunk),
+          treatmentCards((columns) => supabase.from("payment_charge_attempts").select<string, CardDb>(columns).eq("studio_id", studioId).eq("charge_reason", "session_payment").in("session_id", chunk)),
         ),
     readInChunks<CardDb>(ids, (chunk) =>
-      supabase.from("payment_charge_attempts").select(CARD_COLS).eq("studio_id", studioId).eq("charge_reason", "session_payment").in("appointment_id", chunk),
+      treatmentCards((columns) => supabase.from("payment_charge_attempts").select<string, CardDb>(columns).eq("studio_id", studioId).eq("charge_reason", "session_payment").in("appointment_id", chunk)),
     ),
     readInChunks<{ id: string; appointment_id: string; method: string; amount_cents: number | null; currency: string | null; quoted_amount_cents: number | null }>(ids, (chunk) =>
       supabase
@@ -207,6 +219,9 @@ export async function readMoneyForAppointments(
       cumulativeFullRefundVerified: !splitRefundedAttempts.has(r.id) && typeof r.stripe_charge_refund_event_id === "string" && r.stripe_charge_refund_event_id.length > 0,
       stripeLivemode: r.stripe_livemode,
       inBill: typeof r.visit_bill_id === "string" && r.visit_bill_id.length > 0,
+      ...(typeof r.platform_fee_cents === "number" && r.status === "succeeded" && r.stripe_livemode === true
+        ? { platformFee: statementPlatformFee({ ...r, platform_fee_cents: r.platform_fee_cents }) }
+        : {}),
       ...ref(r.stripe_payment_intent_id ?? r.id),
       ...(withRefs ? { refundReference: splitRefundedAttempts.has(r.id) ? null : r.stripe_refund_id } : {}),
     });

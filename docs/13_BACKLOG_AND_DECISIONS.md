@@ -19,6 +19,12 @@
 
 This section **is** maintained as current. Everything under "Decision log" below is history.
 
+### HON-90 — 0.5% platform fee on card treatment payments — `Built, switched off`
+
+**Decision (2026-12-07, recovered and extended to Canada 2026-12-23):** a studio pays Hone 0.5% of each saved-card treatment payment, in CAD or USD, on top of Stripe's processing fees. Clients pay no surcharge. The base includes treatment tax. Refunds and lost payment disputes return the same share, a full refund returns all of it (lost disputes decided 2026-12-23). A studio can be exempt by a separate agreement that an operator records. Cash, payments outside Hone, late cancellation fees and no-show fees carry none. It is off for every studio until the operator enables it, so the "0% Hone platform fee in v1" entries below stay true for a studio whose fee is not enabled, the pilot studio included. Rules and operator steps: [docs/16 §12.7](./16_LIVE_PAYMENTS_READINESS.md#127-application-fee-decision).
+
+**Still needs the owner:** the wording, applying 0597, and enabling each studio (the pilot studio on its own). **Still needs Stripe:** which account and structure is right for Canadian payments.
+
 ### SMS-03 — a fresh reminder after a practitioner moves an already-reminded appointment — `Open, specified, not started`
 
 **Status (2026-10-07; updated 2026-10-09): OPEN. Deliberately left out of the SMS P0 slice by operator decision, to keep that slice bounded.** The slice is SMS-00 (#812, merged), then SMS-02 and SMS-01 as sequential replacement PRs for the closed #813 and #814: SMS-02 is #818 (merged), and SMS-01 is #819 (open, with `0208` migration-first). Needs a migration of its own; derive its number with `npm run migration:state` at the moment of claim.
