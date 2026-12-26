@@ -75,12 +75,13 @@ type ApptSets = { current: ApptRead; comparison: ApptRead; history: ApptRead; pa
 export async function readSetsSeparately(supabase: SupabaseClient, studioId: string, timezone: string, period: ResolvedPeriod, now: Date): Promise<ApptSets> {
   const cw = windowInstants(period.current, timezone);
   const pw = windowInstants(period.comparison, timezone);
-  const current = await readAppointmentsKeyset(supabase, studioId, { startUtc: cw.startUtc, endUtc: cw.endUtc });
-  const comparison = await readAppointmentsKeyset(supabase, studioId, { startUtc: pw.startUtc, endUtc: pw.endUtc });
-  const history = await readAppointmentsKeyset(supabase, studioId, { endUtc: cw.startUtc });
-  const [past, future] = await Promise.all([
-    readAppointmentsKeyset(supabase, studioId, { endUtc: now.toISOString() }),
-    readAppointmentsKeyset(supabase, studioId, { startUtc: now.toISOString() }),
+  const nowIso = now.toISOString();
+  const [current, comparison, history, past, future] = await Promise.all([
+    readAppointmentsKeyset(supabase, studioId, { startUtc: cw.startUtc, endUtc: cw.endUtc }),
+    readAppointmentsKeyset(supabase, studioId, { startUtc: pw.startUtc, endUtc: pw.endUtc }),
+    readAppointmentsKeyset(supabase, studioId, { endUtc: cw.startUtc }),
+    readAppointmentsKeyset(supabase, studioId, { endUtc: nowIso }),
+    readAppointmentsKeyset(supabase, studioId, { startUtc: nowIso }),
   ]);
   return { current, comparison, history, past, future };
 }
