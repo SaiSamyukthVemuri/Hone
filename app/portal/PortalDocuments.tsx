@@ -13,10 +13,18 @@ async function records({ kind, studioId, clientId }: Props) {
       .not("stripe_payment_intent_id", "is", null).not("charged_at", "is", null)
       .order("charged_at", { ascending: false });
     if (error) throw error;
-    return data.map(row => ({
-      kind: "receipt", downloadable: row.visit_bill_id === null, id: row.id, date: row.charged_at,
-      title: new Intl.NumberFormat("en-CA", { style: "currency", currency: row.currency, currencyDisplay: "code" }).format(row.amount_cents / 100),
-    }));
+    const currencies = new Map<string, Intl.NumberFormat>();
+    return data.map(row => {
+      let formatter = currencies.get(row.currency);
+      if (!formatter) {
+        formatter = new Intl.NumberFormat("en-CA", { style: "currency", currency: row.currency, currencyDisplay: "code" });
+        currencies.set(row.currency, formatter);
+      }
+      return {
+        kind: "receipt", downloadable: row.visit_bill_id === null, id: row.id, date: row.charged_at,
+        title: formatter.format(row.amount_cents / 100),
+      };
+    });
   }
   const [intake, consent] = await Promise.all([
     db.from("client_intake_forms").select("id,submitted_at")
@@ -35,12 +43,15 @@ async function records({ kind, studioId, clientId }: Props) {
 export async function PortalDocuments(props: Props) {
   const rows = await records(props).catch(() => null);
   const receipts = props.kind === "receipts";
+  let dates: Intl.DateTimeFormat | undefined;
   return <section className="my-4 rounded-xl border border-line bg-surface p-5">
     <h3 className="font-serif text-xl">{receipts ? "Card receipts" : "Completed forms"}</h3>
     {!rows ? <p role="status">Documents are temporarily unavailable. Please try again.</p>
       : rows.length === 0 ? <p className="mt-2 text-sm text-fg-muted">{receipts ? "No card receipts yet." : "No completed forms yet."}</p>
       : <ul className="mt-2 divide-y divide-line">{rows.map(row => {
-        const date = new Date(row.date).toLocaleDateString("en-CA", { dateStyle: "medium", timeZone: "UTC" });
+        const at = new Date(row.date);
+        dates ??= new Intl.DateTimeFormat("en-CA", { dateStyle: "medium", timeZone: "UTC" });
+        const date = Number.isNaN(at.getTime()) ? at.toString() : dates.format(at);
         return <li key={row.kind + row.id} className="flex items-center justify-between gap-3 py-3 text-sm">
           <div className="min-w-0 break-words">{row.title}<div className="text-xs text-fg-muted">{date} UTC</div></div>
           {"downloadable" in row && !row.downloadable ? <span className="text-fg-muted">PDF unavailable for this payment</span> : <a download href={`/portal/documents/${row.kind}/${row.id}`} aria-label={`Download ${row.title} from ${date} as PDF`}
