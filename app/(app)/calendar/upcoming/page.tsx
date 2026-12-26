@@ -62,6 +62,7 @@ export default async function UpcomingPage() {
             <li key={a.id}>
               <Link
                 href={`/calendar/${a.id}`}
+                prefetch={false}
                 className="flex flex-wrap items-baseline justify-between gap-3 px-4 py-3 hover:bg-neutral-50 dark:hover:bg-neutral-900"
               >
                 <div className="min-w-0 flex-1">
