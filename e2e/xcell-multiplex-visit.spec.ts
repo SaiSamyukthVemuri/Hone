@@ -4,6 +4,7 @@ import { chartingRolloutEnabledFor, seedE2eStudio, seedE2eMember, sql } from "./
 import { loginByMagicLink } from "./helpers/flows";
 import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { planContractPublication } from "../lib/machines/contract-publication";
+import { showMachinePanel } from "./helpers/machine-panel";
 const T = 20_000;
 test.use({ video: process.env.HONE_E2E_RECORD === "1" ? "on" : "off" });
 async function seedStudio() {
@@ -54,44 +55,40 @@ async function noOverflow(page: Page) {
 const pill = (page: Page, label: string) => page.locator("button", { hasText: new RegExp(`^${label}$`) }).and(page.locator(":not([data-testid^='machine-mode-'])")).first();
 const draft = (page: Page) => page.getByTestId("machine-setting-draft").locator("input");
 const modality = (page: Page) => page.getByTestId("modality-select");
+// With the machine switches on the only machine is chosen already and shown as plain text.
+async function chooseXcell(page: Page) {
+  const single = page.getByTestId("machine-single");
+  await expect(single.or(page.getByTestId("machine-select")).first()).toBeVisible({ timeout: T });
+  if (await single.isVisible()) await expect(single).toHaveText("Apilus xCell Pur");
+  else await page.getByTestId("machine-select").selectOption("legacy:xcell");
+}
 async function chooseMultiplex(page: Page) {
   if ((await page.locator('[data-testid="modality-select"] option[value="Multiplex"]').count()) === 0) await pill(page, "Thermolysis").click();
   await modality(page).selectOption("Multiplex");
 }
 const V = { el: "12", slowDur: "1.85", slowInt: "30", flashDur: "0.033", flashInt: "60", pulses: "3" };
-test.describe("press Save while the MultiPlex pick is still settling", () => {
+test.describe("press Save right after the MultiPlex pick", () => {
   test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== "chromium", "chromium project only"); });
-  test("a held pick, then Blend, then Save: the saved area has no legacy mode and no legacy readings", async ({ page }) => {
+  test("MultiPlex, Blend, MultiPlex again, then Save: the saved area has no legacy mode and no legacy readings", async ({ page }) => {
     const s = await seedStudio();
     await loginByMagicLink(page, s.member.email);
     const sessionId = await startSession(page, s.clientId);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-    await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
-    await expect(page.getByTestId("machine-single")).toHaveText("Apilus xCell Pur", { timeout: T });
+    await showMachinePanel(page, T);
+    await chooseXcell(page);
     await pill(page, "Thermolysis").click();
     await page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first().fill("42");
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((r) => { release = r; });
-    let armed = false;
-    let held = 0;
-    await page.route("**/*", async (route) => {
-      const req = route.request();
-      if (armed && held === 0 && req.method() === "POST" && req.headers()["next-action"]) {
-        held += 1;
-        await gate;
-      }
-      await route.continue().catch(() => undefined);
-    });
-    armed = true;
+    let asked = 0;
+    page.on("request", (req) => { if (req.method() === "POST" && req.headers()["next-action"]) asked += 1; });
     await chooseMultiplex(page);
-    await expect.poll(() => held, { timeout: T }).toBe(1);
+    await expect(page.getByTestId("machine-setting-draft")).toBeVisible({ timeout: T });
+    expect(asked, "a pick on a new area asks the server for nothing, so Save has no pending pick to wait for").toBe(0);
     await pill(page, "Blend").click();
+    await chooseMultiplex(page);
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await page.getByTestId("laterality-Chin-left").click();
+    expect((await blocksOf(sessionId)).length, "nothing is written before Save").toBe(0);
     await page.getByTestId("save-treatment-area").click({ timeout: T });
-    await page.waitForTimeout(1500);
-    expect((await blocksOf(sessionId)).length, "Save does not run ahead of the pending pick").toBe(0);
-    release();
     let blocks: Awaited<ReturnType<typeof blocksOf>> = [];
     await expect.poll(async () => (blocks = await blocksOf(sessionId)).length, { timeout: T * 2 }).toBe(1);
     const saved = blocks[0]!;
@@ -118,8 +115,8 @@ for (const device of DEVICES) {
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-      await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
-      await expect(page.getByTestId("machine-single")).toHaveText("Apilus xCell Pur", { timeout: T });
+      await showMachinePanel(page, T);
+      await chooseXcell(page);
       await pill(page, "Thermolysis").click();
       const legacyIntensity = page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first();
       await legacyIntensity.fill("42");
@@ -142,18 +139,18 @@ for (const device of DEVICES) {
       const firstInputY = (await inputs.nth(0).boundingBox())!.y;
       expect(regionY, "the Treatment readings region is below the Mode buttons").toBeGreaterThan(modeY);
       expect(firstInputY, "the first reading is inside and below the Treatment readings heading").toBeGreaterThan(regionY);
-      await inputs.nth(0).fill(V.el);
-      await inputs.nth(1).fill(V.slowDur);
-      await inputs.nth(2).fill(V.slowInt);
-      await inputs.nth(3).fill(V.flashDur);
-      await inputs.nth(4).fill(V.flashInt);
-      await inputs.nth(5).fill(V.pulses);
+      await page.getByTestId("reading-displayed_el").fill(V.el);
+      await page.getByTestId("reading-slow_thermolysis_duration").fill(V.slowDur);
+      await page.getByTestId("reading-slow_thermolysis_intensity").fill(V.slowInt);
+      await page.getByTestId("reading-snap_duration").fill(V.flashDur);
+      await page.getByTestId("reading-snap_intensity").fill(V.flashInt);
+      await page.getByTestId("reading-snap_count").fill(V.pulses);
       await pill(page, "Blend").click();
       await chooseMultiplex(page);
-      await expect(inputs.nth(1)).toHaveValue(V.slowDur);
-      await expect(inputs.nth(3)).toHaveValue(V.flashDur);
-      await expect(inputs.nth(5)).toHaveValue(V.pulses);
-      await expect(inputs.nth(6)).toHaveValue("");
+      await expect(page.getByTestId("reading-slow_thermolysis_duration")).toHaveValue(V.slowDur);
+      await expect(page.getByTestId("reading-snap_duration")).toHaveValue(V.flashDur);
+      await expect(page.getByTestId("reading-snap_count")).toHaveValue(V.pulses);
+      await expect(page.getByTestId("reading-snap_interval")).toHaveValue("");
       await page.getByRole("button", { name: "Chin", exact: true }).click();
       await page.getByTestId("laterality-Chin-left").click();
       await noOverflow(page);
@@ -228,7 +225,7 @@ for (const device of DEVICES) {
       await sql("update public.sessions set started_at = now() - interval '2 hours' where id = $1", [sessionId]);
       const next = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-      await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
+      await showMachinePanel(page, T);
       await expect(page.getByTestId("machine-prior-setup")).toContainText("1.85", { timeout: T });
       await expect(page.getByTestId("machine-prior-setup")).toContainText("0.033");
       await expect(page.locator("body")).not.toContainText(/\b1 pulse\b/);

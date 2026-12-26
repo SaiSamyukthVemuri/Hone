@@ -58,7 +58,6 @@ describe("the idle card is HYDRATION-SAFE — it renders no runtime-locale date"
     expect(PANEL).toMatch(/<FormattedDateTime iso=\{iso \?\? ""\} format="date" \/>/);
     expect(PANEL.match(/<VisitDate iso=\{\w+\} \/>/g)).toEqual([
       "<VisitDate iso={knownSourceStartedAt} />",
-      "<VisitDate iso={knownSourceStartedAt} />",
       "<VisitDate iso={sourceStartedAt} />",
     ]);
   });
@@ -275,7 +274,7 @@ describe("(19) after the copy she lands in TODAY'S editor — no close/refresh/s
   });
   it("the editor she lands in is the one-page form that owns TODAY'S facts", () => {
     expect(VIEW).toMatch(
-      /\{editing \? \(\s*\n\s*<BlockSetupForm[\s\S]{0,400}?block=\{block\}[\s\S]{0,200}?firstEntry=\{entriesSorted\[0\] \?\? null\}/,
+      /\{editing && \(\s*\n\s*<Movable key="edit" to=\{slot\}>\s*\n\s*<BlockSetupForm[\s\S]{0,400}?block=\{block\}[\s\S]{0,200}?firstEntry=\{entriesSorted\[0\] \?\? null\}/,
     );
   });
   it("the landing param is ONE-SHOT: consumed and cleared without a refetch", () => {

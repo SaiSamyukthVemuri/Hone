@@ -55,7 +55,7 @@ describe("the next-visit note reports to This visit", () => {
     expect(out().dataset.all).not.toContain("7731");
     await press();
     expect(out().dataset.all).not.toContain("7731");
-    expect(Object.keys(JSON.parse(out().dataset.all!)).sort()).toEqual(["attention", "draftAreas", "machine", "unsaved"]);
+    expect(Object.keys(JSON.parse(out().dataset.all!)).sort()).toEqual(["attention", "draftAreas", "machine", "unsaved", "unsavedTreatment"]);
   });
   it("the recency token is the note's length and an edit counter, never its text", () => {
     const src = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm.tsx", "utf8");

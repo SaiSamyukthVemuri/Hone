@@ -18,20 +18,20 @@ afterEach(() => {
   root = host = null;
 });
 
-async function mount() {
+async function mount(view: "new" | "current" = "new") {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () =>
     root!.render(
       createElement(
         ChartingViewContext.Provider,
-        { value: { view: "new", setView: () => undefined, notice: null } },
+        { value: { view, setView: () => undefined, notice: null } },
         createElement(ChartingVisitDraftProvider, null, createElement(SimplifiedEntryForm, { block: BLOCK as never, sessionId: "s1", clientId: "c1" })),
       ),
     ),
   );
 }
-const group = (name: string) => host!.querySelector<HTMLElement>(`[role="group"][aria-label="${name}"]`);
+const group = (name: string) => [...host!.querySelectorAll<HTMLElement>('[role="group"]')].find((el) => el.getAttribute("aria-label") === name) ?? null;
 const chip = (label: string) => host!.querySelector<HTMLButtonElement>(`[data-testid="obs-chip-${label}"]`)!;
 
 describe("the pass form shows redness, swelling and sensitivity as groups of independent choices", () => {
@@ -41,7 +41,17 @@ describe("the pass form shows redness, swelling and sensitivity as groups of ind
     expect(group("Redness")?.contains(chip("Redness (erythema)"))).toBe(true);
     expect(group("Swelling")?.contains(chip("Swelling"))).toBe(true);
     expect(group("Sensitivity")?.contains(chip("Sensitive skin"))).toBe(true);
+    expect(group("Hair & follicle")?.contains(chip("Coarse hair"))).toBe(true);
+    expect(group("Growth")?.contains(chip("Lots of anagen"))).toBe(true);
+    expect(group("Other")?.contains(chip("Client tolerated well"))).toBe(true);
+    expect(chip("Coarse hair").textContent).toBe("Coarse hair");
+  });
+
+  it("the Classic view keeps its four groups and the plus on an open choice", async () => {
+    await mount("current");
     expect(group("Other observations")?.contains(chip("Coarse hair"))).toBe(true);
+    expect(group("Hair & follicle")).toBeNull();
+    expect(chip("Coarse hair").textContent).toBe("+ Coarse hair");
   });
 
   it("two chips in one group are selected independently, and unselecting one leaves the other", async () => {

@@ -352,7 +352,7 @@ describe("form wiring — provenance is PER PROBE, not a global latch", () => {
     expect(end).toBeGreaterThan(start);
     const body = FORM.slice(start, end);
     expect(body).not.toMatch(/\breturn;/);
-    expect(FORM).toMatch(/const manualLotSelection = isNewView && !isEdit && !reuse;/);
+    expect(FORM, "in the New view a new block never fills in a lot by itself, also not after a copy").toMatch(/const manualLotSelection = isNewView && !isEdit && !reuse\?\.reselected;/);
     expect(body).toMatch(/const result = manualLotSelection\s*\? \{ kind: "none" \} as const\s*: resolveProbeLotAutofill\(\{/);
     expect(body).toMatch(/setLotOwnerProbeKey\(draft\.probeKey\);/);
     expect(body).toMatch(/const patch = probeLotDraftPatch\(result\);/);

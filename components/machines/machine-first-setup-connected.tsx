@@ -1,14 +1,15 @@
 "use client";
 
-import { isUnspecifiedDeviceId } from "@/lib/machines/unspecified-machine";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { FieldLabel } from "@/components/ui/field";
 import { SectionLabel } from "@/components/ui/section-label";
 import { MachineFirstSetupPanel } from "./machine-first-setup-panel";
 import { NO_PERSISTENCE } from "@/lib/machines/selection-store";
 import { selectableDevices } from "@/lib/machines/selection";
-import { preselectOnlyChoice } from "@/lib/machines/preselect";
+import { LEGACY_MACHINE_PROFILE_ID } from "@/lib/machines/legacy-machine";
+import { newAreaPreselect, preselectOnlyChoice } from "@/lib/machines/preselect";
 import { useChartingView } from "@/components/charting-view-context";
 import type { MachineSetupContext } from "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions";
 import type { ReusedMachineSetup } from "@/lib/machines/pending-setup";
@@ -18,7 +19,6 @@ export const RECORD_UNAVAILABLE_AFTER_SAVE_NOTICE =
 export const ACCESS_REFUSED_AFTER_SAVE_NOTICE =
   "Saved. You no longer have access to this treatment record, so its readings are not shown.";
 export const SAVED_REFRESH_FAILED_NOTE = "Saved. The latest readings couldn't be refreshed; reload to see them.";
-export const PREFERENCE_NOT_REMEMBERED = "That machine was not remembered for your next visit.";
 export const SAVED_MACHINE_CANNOT_BE_CLEARED =
   "Choose another machine to change this one. A saved machine cannot be cleared.";
 
@@ -40,12 +40,16 @@ export type MachineFirstSetupConnectedProps = {
   blockVersion?: string | null;
   onBlockVersion?: (updatedAt: string) => void;
   legacyReadingsLocked?: boolean;
+  convertFromLegacy?: boolean;
+  convertOffered?: boolean;
+  parkStore?: { current: Map<string, import("./machine-setting-draft").ParkedSettingDraft> };
   load?: () => Promise<MachineSetupContext>;
   record?: MachineFirstSetupPanelRecord;
   settingDraftFrozen?: boolean;
   onIdentityWritePending?: (pending: boolean) => void;
   holdAutoSelect?: boolean;
   openOnMount?: boolean;
+  soleMachine?: string | null;
   onSettingDraft?: NonNullable<
     Parameters<typeof MachineFirstSetupPanel>[0]["onSettingDraft"]
   >;
@@ -60,6 +64,7 @@ export type MachineFirstSetupConnectedProps = {
     modeKey: string | null;
   } | null;
   reuse?: ReusedMachineSetup | null;
+  reuseSeq?: number;
   onSavedDeviceChange?: (deviceId: string | null) => void;
   onKindChange?: NonNullable<
     Parameters<typeof MachineFirstSetupPanel>[0]["onKindChange"]
@@ -119,7 +124,10 @@ export function relayRecordResult(out: {
 }
 
 export function MachineFirstSetupConnected({
-  blockId = null,
+  blockId: blockIdProp = null,
+  convertFromLegacy = false,
+  convertOffered = false,
+  parkStore,
   clientId,
   sessionId,
   load,
@@ -130,8 +138,10 @@ export function MachineFirstSetupConnected({
   onIdentityWritePending,
   holdAutoSelect = false,
   openOnMount = false,
+  soleMachine = null,
   savedIdentity: savedIdentityProp = null,
   reuse = null,
+  reuseSeq = 0,
   onKindChange,
   onSavedDeviceChange,
   onIdentityDraft,
@@ -148,6 +158,7 @@ export function MachineFirstSetupConnected({
   onMultiplexOutcome,
   onPanelPresence,
 }: MachineFirstSetupConnectedProps) {
+  const blockId = convertFromLegacy ? null : blockIdProp;
   const identityAttemptRef = useRef<{ sig: string; key: string; choice: IdentityChoice } | null>(null);
   const [written, setWritten] = useState<NonNullable<MachineFirstSetupConnectedProps["savedIdentity"]> | null>(null);
   const savedIdentity = written ?? savedIdentityProp;
@@ -219,7 +230,45 @@ export function MachineFirstSetupConnected({
   useEffect(() => {
     if (openOnMount && !blockId && state === "idle" && ctx === null) void open();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [reuseSeq]);
+  const soleText = isNewView && !blockId && !openOnMount ? soleMachine : null;
+  const namesSole = ctx === null && soleText !== null;
+  // Constraint: a name on the screen is a name in the record, so the only machine goes along with Save.
+  useEffect(() => {
+    if (!namesSole) return;
+    onChosenModel?.(soleText);
+    onKindChange?.("legacy");
+    onIdentityDraft?.({ deviceId: null, modeKey: null, profileId: LEGACY_MACHINE_PROFILE_ID }, false);
+    return () => {
+      onChosenModel?.(null);
+      onIdentityDraft?.(null, false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [namesSole, reuseSeq]);
+  const loadFailure = state === "failed" && (
+    <p className="text-xs text-neutral-600 dark:text-neutral-400" role="status">
+      Your machines could not be loaded. The treatment fields below are
+      unaffected and still save normally.
+    </p>
+  );
+  if (!ctx && isNewView) {
+    return (
+      <section className="flex flex-col gap-1.5" data-testid="machine-first-trigger">
+        <FieldLabel label="Machine">
+          {soleText !== null ? (
+            <p className="py-2 text-sm font-medium" data-testid="machine-single">{soleText}</p>
+          ) : state === "loading" ? (
+            <p className="py-2 text-sm text-fg-muted" role="status" data-testid="machine-loading">Loading…</p>
+          ) : (
+            <Button type="button" variant="secondary" size="sm" onClick={open} disabled={settingDraftFrozen} data-testid="machine-first-open">
+              Choose machine
+            </Button>
+          )}
+        </FieldLabel>
+        {loadFailure}
+      </section>
+    );
+  }
   if (!ctx) {
     return (
       <section
@@ -243,12 +292,7 @@ export function MachineFirstSetupConnected({
         >
           {state === "loading" ? "Loading…" : "Choose machine"}
         </Button>
-        {state === "failed" && (
-          <p className="text-xs text-neutral-600 dark:text-neutral-400" role="status">
-            Your machines could not be loaded. The treatment fields below are
-            unaffected and still save normally.
-          </p>
-        )}
+        {loadFailure}
       </section>
     );
   }
@@ -391,24 +435,7 @@ export function MachineFirstSetupConnected({
         return revertedTo(IDENTITY_SETTLED_DIFFERENTLY);
       }
     }
-    let pref: { ok: boolean; error?: string } = { ok: true };
-    const choseUnspecified =
-      choice.deviceId !== null &&
-      (isUnspecifiedDeviceId(choice.deviceId) || ctx.devices.some((d) => d.deviceId === choice.deviceId && d.isUnspecified === true));
-    if (!choice.legacy && !choseUnspecified) {
-      try {
-        const out =
-          choice.deviceId === null
-            ? await mod.clearMachineSelectionAction()
-            : await mod.rememberMachineSelectionAction({
-                deviceId: choice.deviceId,
-                modeKey: choice.modeKey,
-              });
-        pref = out.ok ? { ok: true } : { ok: false, error: out.error };
-      } catch {
-        pref = { ok: false, error: PREFERENCE_NOT_REMEMBERED };
-      }
-    }
+    const pref: { ok: boolean; error?: string } = { ok: true };
     if (!blockId) {
       onIdentityDraft?.(chosen, true);
       return pref;
@@ -438,9 +465,10 @@ export function MachineFirstSetupConnected({
   const freshArea = !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered && !ctx.manualMachineOnly;
   const onlyChoice =
     freshArea && ctx.scope
-      ? ((isNewView ? preselectOnlyChoice(selectableDevices(ctx.scope, ctx.devices, ctx.catalogue.length > 0 ? ctx.catalogue : undefined), ctx.legacyMachine !== null, ctx.multiplexRoute !== null && ctx.legacyMachine !== null) : null) ??
-        ctx.defaultMachine ??
-        null)
+      ? newAreaPreselect(
+          ctx.defaultMachine,
+          preselectOnlyChoice(selectableDevices(ctx.scope, ctx.devices, ctx.catalogue.length > 0 ? ctx.catalogue : undefined), ctx.legacyMachine !== null, ctx.multiplexRoute !== null && ctx.legacyMachine !== null),
+        )
       : null;
 
   if (refusedAfterSave) {
@@ -454,6 +482,7 @@ export function MachineFirstSetupConnected({
   return (
     <>
     <MachineFirstSetupPanel
+      key={reuseSeq}
       scope={ctx.scope}
       devices={ctx.devices}
       initialDeviceId={newAreaLast ? newAreaLast.deviceId : (autoRemembered?.deviceId ?? null)}
@@ -470,14 +499,17 @@ export function MachineFirstSetupConnected({
       }
       legacyMachine={ctx.legacyMachine}
       reuse={reuse}
-      singleMachineAsText={openOnMount && !blockId && !reuse}
+      singleMachineAsText={(openOnMount || soleText !== null) && !blockId && !reuse}
       multiplexRoute={ctx.multiplexRoute}
       multiplexRequest={ctx.multiplexRoute ? multiplexRequest : null}
       applyRequestOnMount={multiplexLoadToken !== null && multiplexLoadToken === multiplexRequest?.seq}
       onMultiplexOutcome={onMultiplexOutcome}
       readingsHost={readingsHost}
       modeHost={modeHost}
-      nativeLocked={Boolean(blockId) && legacyReadingsLocked}
+      nativeLocked={convertFromLegacy || (Boolean(blockId) && legacyReadingsLocked)}
+      hideNativeLockedNote={convertFromLegacy}
+      convertOffered={convertOffered}
+      parkStore={parkStore}
       savedDeviceId={blockId ? (savedIdentity?.deviceId ?? null) : null}
       savedModeKey={blockId ? (savedIdentity?.modeKey ?? null) : null}
       initialLegacyChosen={

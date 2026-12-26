@@ -419,7 +419,8 @@ describe("the create form carries the key in the URL", () => {
     //               NO key and duplicate (Codex, #922 4305550889).
     const src = read(FORM_SRC);
     const save = readBlockSaveGuard(src);
-    expect(src).toMatch(/function runSave\(\): Promise<SaveOutcome> \{\s*if \(saveBlocked\) return Promise\.resolve\(\{ status: "held"/);
+    expect(src).toMatch(/function runSave\(\): Promise<SaveOutcome> \{\s*const labelOnlyIdle = [^\n]*\n\s*return runSaveFor\([^\n]*\n\s*\}/);
+    expect(src).toMatch(/function runSaveFor\(draft: Draft, labelOnlyIdle: boolean\): Promise<SaveOutcome> \{\s*if \(saveBlocked\) return Promise\.resolve\(\{ status: "held"/);
     for (const term of [
       "pending",
       'resume.state === "checking"',
@@ -635,7 +636,9 @@ describe("the create form carries the key in the URL", () => {
 
   it("a FOUND claim navigates to the current settled URL and refetches the chart", () => {
     const src = read(FORM_SRC);
-    const found = src.slice(src.indexOf("if (res.found)"), src.indexOf("// NOTHING COMMITTED."));
+    // Bounded by the NEXT STATEMENT, not a comment: `read` strips comments, so a comment marker finds nothing and the slice ran to the end of the file.
+    const found = src.slice(src.indexOf("if (res.found)"), src.indexOf('setResume({ state: "absent" })'));
+    expect(found.length, "the found-claim block was located").toBeGreaterThan(50);
     expect(found).toContain("settledAreaOperationHref(resumedSaveKey)");
     expect(found).toContain("router.replace(settledHref, { scroll: false })");
     expect(found.indexOf("router.replace(")).toBeLessThan(found.indexOf('setResume({ state: "saved"'));

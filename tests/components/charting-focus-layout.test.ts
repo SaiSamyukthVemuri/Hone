@@ -12,7 +12,7 @@ import { createElement as h, useState } from "react";
 import { readFileSync } from "node:fs";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
-import { ChartingViewContext } from "@/components/charting-view-context";
+import { ChartingViewContext, ClassicViewOnly } from "@/components/charting-view-context";
 import { MultiAreaEditor } from "@/components/multi-area-editor";
 import type { BlockArea } from "@/lib/sessions/block-areas";
 
@@ -24,7 +24,7 @@ Element.prototype.scrollIntoView = vi.fn();
 const inView = (view: "current" | "new", child: React.ReactNode) =>
   h(ChartingViewContext.Provider, { value: { view, setView: vi.fn(), notice: null } }, child);
 import { ChartRailProvider } from "@/app/(app)/clients/[id]/sessions/[sessionId]/chart-rail";
-import { FocusActionRow } from "@/app/(app)/clients/[id]/sessions/[sessionId]/FocusActionRow";
+import { LastVisitBox } from "@/app/(app)/clients/[id]/sessions/[sessionId]/LastVisitBox";
 import { ChartPaymentDetails } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
 import { ChartingViewShell } from "@/components/charting-view-shell";
 import { LastTreatmentMemoryCard } from "@/components/last-treatment-memory-card";
@@ -63,13 +63,25 @@ describe("Charting Focus layout: items 1-3", () => {
     expect(PAGE).toMatch(/className=\{`\$\{styles\.currentOnly\}[^`]*`\}>\s*\{runningTotal\.sessionNumber === 1/);
   });
 
-  it("3: pinned notes and the last-visit reminder sit in a context row above the treatment editor", () => {
+  it("3: allergies, cautions and an unread note stand right under the name, then the pinned notes and an unread note, before the states, the plan and the last-visit reminder", () => {
+    const order = ["</h1>", "<ChartWarnings", "{pinnedNotes}", "className={styles.unreadNote}", "<VisitStateStrip states={states} placement=\"header\" />", "className={styles.belowHeader}", "className={styles.context}", "<TreatmentPlanBanner", "<LastVisitBox"].map((part) => PAGE.indexOf(part, PAGE.indexOf("className={styles.clientName}")));
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
     const context = PAGE.indexOf("className={styles.context}");
-    expect(context).toBeGreaterThan(0);
-    expect(PAGE.indexOf("<FromLastVisitBand", context)).toBeGreaterThan(context);
-    expect(PAGE.indexOf("{pinnedNotes}", context)).toBeGreaterThan(context);
     expect(context).toBeLessThan(PAGE.indexOf('id="chart-treatment"'));
     expect(CSS).toContain('[data-charting-view="new"] .context { display: grid;');
+  });
+
+  it("3b: the warnings are drawn over every bar that is fixed to the screen", () => {
+    const layer = (rule: RegExp) => Math.max(...[...CSS.matchAll(rule)].map((m) => Number(m[1])));
+    const bars = layer(/position: fixed; z-index: (\d+)/g);
+    expect(bars).toBeGreaterThan(0);
+    expect(layer(/\.warnings \{ position: relative; z-index: (\d+);[^}]*background: var\(--color-canvas\)/g)).toBeGreaterThan(bars);
+  });
+  it("3c: a long list of areas never squeezes Reuse, and Add area is as high as a finger needs", () => {
+    expect(CSS).toMatch(/\.passHead button \{[^}]*flex: none/);
+    const touch = [...CSS.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
+    expect(touch).toMatch(/\[data-testid\$="-area-custom-add"\][^{]*\{ min-height: 2\.75rem; \}/);
   });
 });
 
@@ -113,21 +125,52 @@ it.each([
   await unmount();
 });
 
-describe("Charting Focus layout: item 4, the action row", () => {
-  const row = (props: Record<string, unknown>) => h(FocusActionRow, { copy: h("button", { type: "button" }, "Copy last session"), previous: h("p", null, "Chin, last visit"), reuseBlockId: null, canAdd: true, ...props } as never);
-  const chart = (props: Record<string, unknown>) => inView("new", h(ChartRailProvider, null,
-    row(props), h(SessionBlocksView as never, { sessionId: "s1", clientId: "c1", blocks: [saved], orphanEntries: [] } as never)));
+describe("Charting Focus layout: item 4, the last visit", () => {
+  const session = { id: "previous", startedAt: "2026-12-01T10:00:00Z" };
+  const box = (props: Record<string, unknown> = {}) => h(LastVisitBox, { note: "Start lower on the chin.", session, clientId: "c1", details: h("p", null, "Chin, last visit"), ...props } as never);
+  const chart = (more: Record<string, unknown> = {}) => inView("new", h(ChartRailProvider, null,
+    h(SessionBlocksView as never, { sessionId: "s1", clientId: "c1", blocks: [saved], orphanEntries: [], ...more } as never)));
 
-  it("shows Copy last session, + New settings block, Reuse for another area and View previous settings in Focus", async () => {
-    const { el, unmount } = await mount(inView("new", h(ChartRailProvider, null, row({}))));
-    expect(button(el, "Copy last session")).toBeTruthy();
-    expect(button(el, "+ New settings block")!.disabled).toBe(false);
-    expect(button(el, "Reuse for another area")!.disabled).toBe(true);
-    const details = el.querySelector("details")!;
-    expect(details.open).toBe(false);
-    expect(details.querySelector("summary")!.textContent).toContain("View previous settings");
-    expect(details.textContent).toContain("Chin, last visit");
+  it("shows the whole note, and the date opens what was recorded then, with the way to that visit", async () => {
+    const { el, unmount } = await mount(inView("new", box()));
+    expect(el.textContent).toContain("Start lower on the chin.");
+    expect(document.querySelector('[data-testid="confirm-dialog"]')).toBeNull();
+    const open = el.querySelector<HTMLButtonElement>('[data-testid="last-visit-open"]')!;
+    expect(open.textContent).toContain("Show the visit on");
+    await act(async () => open.click());
+    const dialog = document.querySelector('[data-testid="confirm-dialog"]')!;
+    expect(dialog.textContent).toContain("Chin, last visit");
+    expect(dialog.querySelector('[data-testid="from-last-visit-link"]')!.getAttribute("href")).toBe("/clients/c1/sessions/previous");
+    await act(async () => button(dialog as HTMLElement, "Close")!.click());
     await unmount();
+  });
+
+  it("without a note it says so, and without a visit it shows nothing", async () => {
+    const a = await mount(inView("new", box({ note: null })));
+    expect(a.el.textContent).toContain("No note was left for today.");
+    expect(a.el.querySelector('[data-testid="last-visit-open"]')).not.toBeNull();
+    await a.unmount();
+    const b = await mount(inView("new", box({ note: null, session: null, details: null })));
+    expect(b.el.textContent).toBe("");
+    await b.unmount();
+  });
+
+  it("never says that no note was left when the note could not be loaded", async () => {
+    const { el, unmount } = await mount(inView("new", box({ note: null, session: null, unavailable: true })));
+    expect(el.textContent).not.toContain("No note was left");
+    expect(el.textContent).toContain("The note could not be loaded. Reload to try again.");
+    await unmount();
+  });
+
+  it("the Classic view keeps the band with its link, only for a note", async () => {
+    const a = await mount(inView("current", box()));
+    expect(a.el.textContent).toContain("From last visit, for today");
+    expect(a.el.querySelector('[data-testid="from-last-visit-link"]')).not.toBeNull();
+    expect(a.el.querySelector('[data-testid="last-visit-open"]')).toBeNull();
+    await a.unmount();
+    const b = await mount(inView("current", box({ note: null })));
+    expect(b.el.textContent).toBe("");
+    await b.unmount();
   });
 
   it.each(["new", "current"] as const)("shows the last visit's cautions once, above the previous settings and never inside them (%s view)", async (view) => {
@@ -138,17 +181,20 @@ describe("Charting Focus layout: item 4, the action row", () => {
       plan: "Plan specific to the last chart", consultationNote: null, skinHairNote: null,
       blocklessNote: null, supersededByEmptySession: false,
     };
-    const previous = h(LastTreatmentMemoryCard, { clientId: "c1", memory, notesHref: "/clients/c1?tab=notes" });
+    const details = h(LastTreatmentMemoryCard, { clientId: "c1", memory, notesHref: "/clients/c1?tab=notes" });
     const { el, unmount } = await mount(inView(view, h(ChartRailProvider, null,
       h(ChartWarnings, { allergies: null, lastVisitCautions: memory.watchLines }),
-      row({ previous }),
+      box({ details }),
+      h(ClassicViewOnly, null, details),
     )));
     try {
-      const warnings = Array.from(el.querySelectorAll("p")).filter((p) => p.textContent?.includes(caution));
+      if (view === "new") await act(async () => el.querySelector<HTMLButtonElement>('[data-testid="last-visit-open"]')!.click());
+      const warnings = Array.from(document.querySelectorAll("p")).filter((p) => p.textContent?.includes(caution));
       expect(warnings).toHaveLength(1);
       expect(warnings[0].closest("details")).toBeNull();
       expect(warnings[0].closest('[data-testid="previous-treatment-cautions"]')).not.toBeNull();
-      const card = el.querySelector('[data-testid="last-treatment-memory"]')!;
+      expect(document.querySelectorAll('[data-testid="last-treatment-memory"]')).toHaveLength(1);
+      const card = document.querySelector('[data-testid="last-treatment-memory"]')!;
       expect(card.textContent).not.toContain(caution);
       expect(card.textContent).toContain(memory.plan);
     } finally {
@@ -157,30 +203,32 @@ describe("Charting Focus layout: item 4, the action row", () => {
     expect(PAGE).toMatch(/className=\{styles\.focusContext\}>\s*\{pinnedNotes\}/);
   });
 
-  it("opens a seeded draft for Reuse and a blank one for + New", async () => {
-    const a = await mount(chart({ reuseBlockId: saved.id }));
-    expect(a.el.querySelector("#new-settings-block")).toBeNull();
-    await act(async () => button(a.el, "Reuse for another area")!.click());
-    expect(a.el.textContent).toContain("Reusing settings from Chin");
+  it("opens a blank block at the left of an unfinished chart, and only on request on a finished one", async () => {
+    const a = await mount(chart());
+    expect(a.el.querySelector("#new-settings-block")).not.toBeNull();
+    expect(a.el.querySelector('[data-testid="add-settings-block-cta"]')).not.toBeNull();
     await a.unmount();
-    const b = await mount(chart({ reuseBlockId: saved.id }));
-    await act(async () => button(b.el, "+ New settings block")!.click());
+    const b = await mount(chart({ chartFinished: true }));
+    expect(b.el.querySelector("#new-settings-block")).toBeNull();
+    const add = Array.from(b.el.querySelectorAll("button")).filter((x) => /settings block/.test(x.textContent ?? ""));
+    expect(add.map((x) => x.textContent)).toEqual(["+ Add settings block"]);
+    await act(async () => add[0].click());
     expect(b.el.querySelector("#new-settings-block")).not.toBeNull();
-    expect(b.el.textContent).not.toContain("Reusing settings from");
+    expect(b.el.querySelector("[data-copy-note]")).toBeNull();
     await b.unmount();
   });
 
-  it("keeps the Current view as before: the memory card then the copy panel, no new buttons", async () => {
-    const { el, unmount } = await mount(inView("current", h(ChartRailProvider, null, row({ reuseBlockId: "b1" }))));
-    expect(el.textContent).toBe("Chin, last visitCopy last session");
-    expect(el.querySelector("details")).toBeNull();
-    await unmount();
-  });
-
-  it("hides the add buttons when the chart cannot add a block", async () => {
-    const { el, unmount } = await mount(inView("new", h(ChartRailProvider, null, row({ canAdd: false }))));
-    expect(button(el, "+ New settings block")).toBeUndefined();
-    expect(button(el, "Reuse for another area")).toBeUndefined();
-    await unmount();
+  it("pinned notes stand under the cautions, also for a client without cautions", async () => {
+    const pinned = h("p", null, "Prefers short breaks.");
+    const a = await mount(inView("new", h(ChartWarnings, { allergies: "Latex", lastVisitCautions: [], children: pinned } as never)));
+    const box = a.el.querySelector('[data-testid="chart-warnings"]')!;
+    expect(box.lastElementChild!.textContent).toBe("Prefers short breaks.");
+    expect(box.textContent).toContain("Latex");
+    expect(box.className).not.toContain("notesOnly");
+    await a.unmount();
+    const b = await mount(inView("new", h(ChartWarnings, { allergies: null, lastVisitCautions: [], children: pinned } as never)));
+    expect(b.el.textContent).toBe("Prefers short breaks.");
+    expect(b.el.querySelector('[data-testid="chart-warnings"]')!.className).toContain("notesOnly");
+    await b.unmount();
   });
 });

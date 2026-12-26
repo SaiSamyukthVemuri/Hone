@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runUploadBatch, selectUploads, type UploadBatchFile } from "@/lib/images/upload-batch";
+import { runUploadBatch, selectUploads, type UploadBatchFile, type UploadCallResult } from "@/lib/images/upload-batch";
 import { validateTreatmentImageUpload } from "@/lib/images/treatment-images";
 function file(name: string, type = "image/jpeg", size = 1000): UploadBatchFile {
   return { name, type, size };
@@ -85,6 +85,34 @@ describe("runUploadBatch", () => {
       status: "uploaded",
       note: "label not saved; set it on the photo",
     });
+  });
+});
+describe("a photo that is stored without its details", () => {
+  const details = "details not saved; try again, or set them on the photo";
+  it("says so on that photo only and keeps that photo to send again", async () => {
+    const [a, b] = [file("a.jpg"), file("b.jpg")];
+    const outcome = await runUploadBatch({
+      files: [a, b],
+      validate: validateTreatmentImageUpload,
+      upload: async (f) => (f === a ? { ok: true, detailsNotSaved: true } : { ok: true }),
+    });
+    expect(outcome.results).toEqual([{ name: "a.jpg", status: "uploaded", note: details }, { name: "b.jpg", status: "uploaded" }]);
+    expect(outcome.retry).toEqual([a]);
+    expect(outcome.detailsNotSaved).toBe(true);
+    expect(outcome.anyUploaded).toBe(true);
+  });
+  it("keeps saying so while the details are refused, and stops when they are saved", async () => {
+    const a = file("a.jpg");
+    const answers: UploadCallResult[] = [{ ok: true, detailsNotSaved: true }, { ok: true, detailsNotSaved: true }, { ok: true }];
+    const send = () => runUploadBatch({ files: [a], validate: validateTreatmentImageUpload, upload: async () => answers.shift()! });
+    expect((await send()).retry).toEqual([a]);
+    expect((await send()).results[0].note).toBe(details);
+    expect(await send()).toEqual({ results: [{ name: "a.jpg", status: "uploaded" }], retry: [], anyUploaded: true, detailsNotSaved: false });
+  });
+  it("the result type takes no flag that has no note", () => {
+    // @ts-expect-error a new flag must first get its note in UPLOAD_NOTES
+    const result: UploadCallResult = { ok: true, somethingElseNotSaved: true };
+    expect(result.ok).toBe(true);
   });
 });
 describe("selectUploads", () => {

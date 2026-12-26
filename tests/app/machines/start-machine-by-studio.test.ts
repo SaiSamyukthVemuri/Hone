@@ -139,8 +139,8 @@ describe.each([["Senior", SEN, JUN], ["Junior", JUN, SEN]])("a studio with a %s"
       const history = [...times(12, () => own(OWN)), xcell("stray")];
       for (const def of [PUR, OWN]) expect(await start({ units: one, switches: on(def, OWN), history, client: "stray" }), def).toBe("own-1");
     });
-    it("a client's last xCell area carries over in a studio that charts on the xCell", async () => {
-      for (const def of [PUR, OWN]) expect(await start({ units: one, switches: on(def, OWN), history: times(8, xcell), client: "x" }), def).toBe("xCell");
+    it("a returning client starts as the studio does, not on the machine of an earlier visit", async () => {
+      for (const [def, machine] of [[PUR, "xCell"], [OWN, "own-1"]] as const) expect(await start({ units: one, switches: on(def, OWN), history: times(8, xcell), client: "x" }), def).toBe(machine);
     });
     it("the machine the owner made the default always wins", async () => {
       for (const [name, history] of [...STRAY, ...XCELL]) expect(await start({ units: one, switches: on(OWN, OWN), history }), name).toBe("own-1");
@@ -266,11 +266,11 @@ describe.each([["Senior", SEN, JUN], ["Junior", JUN, SEN]])("a studio with a %s"
         expect(await start({ units: [pur, unit("own-1", OWN, GONE)], switches: on(PUR, OWN), history }), "out of service").toBe("xCell");
       }
     });
-    it("the client's last machine and the machine of this visit still come first", async () => {
+    it("the machine of this visit comes first, and the machine of the client's earlier visit decides nothing", async () => {
       const history = [...times(12, () => own(OWN)), xcell("stray")];
       const settings = { units, switches: on(PUR, OWN) };
-      expect(await start({ ...settings, history, client: "stray" }), "last on the xCell").toBe("xCell");
-      expect(await start({ ...settings, history: times(10, onThePur).concat(own(OWN)), client: "own" }), "last on its own machine").toBe("own-1");
+      expect(await start({ ...settings, history, client: "stray" }), "last on the xCell").toBe("chooses");
+      expect(await start({ ...settings, history: times(10, onThePur).concat(own(OWN)), client: "own" }), "last on its own machine, in a studio that charts on the xCell").toBe("xCell");
       expect(await start({ ...settings, history: [...times(12, () => own(OWN)), thisVisit(xcell())] }), "the xCell in this visit").toBe("xCell");
       expect(await start({ ...settings, history: [...times(12, xcell), thisVisit(own(OWN))] }), "its own machine in this visit").toBe("own-1");
     });
@@ -281,7 +281,7 @@ describe.each([["Senior", SEN, JUN], ["Junior", JUN, SEN]])("a studio with a %s"
       expect(await start({ units, switches: on(PUR, OWN), history: times(10, xcell), fail: "history" })).toBe("chooses");
       const ctx = await actions.loadMachineSetupContext({ clientId: "new", sessionId: "s-new" });
       expect(ctx.manualMachineOnly).toBe(false);
-      expect(await start({ units, switches: on(PUR, OWN), history: times(10, xcell), client: "x", fail: "history" }), "the client's last machine").toBe("xCell");
+      expect(await start({ units, switches: on(PUR, OWN), history: times(10, xcell), client: "x", fail: "history" }), "the client's earlier visits decide nothing").toBe("chooses");
     });
   });
 

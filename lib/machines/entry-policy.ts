@@ -10,6 +10,12 @@ const QUIET_ON_ENTRY: ReadonlySet<string> = new Set([
   ID("dectro-apilus:junior-3g", "electrolysis", "galvanic_current"),
 ]);
 
+const WITHOUT_FIELD_NOTES: ReadonlySet<string> = new Set([`${XCELL_PUR_PROFILE_ID}::multiplex`]);
+
+export function hidesFieldNotes(profileId: string, modeKey: string): boolean {
+  return WITHOUT_FIELD_NOTES.has(`${profileId}::${modeKey}`);
+}
+
 export function isRetiredFromNewEntry(profileId: string, modeKey: string, fieldKey: string): boolean {
   return RETIRED_FROM_NEW_ENTRY.has(ID(profileId, modeKey, fieldKey));
 }

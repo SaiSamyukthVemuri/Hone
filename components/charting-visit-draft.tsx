@@ -13,10 +13,13 @@ export type VisitDraftReport = {
 
 type Kept = VisitDraftReport & { seq: number };
 
+export const NEXT_VISIT_NOTE_DRAFT = "next-visit-note";
+
 export type VisitDraftSummary = {
   machine: string | null;
   draftAreas: string[];
   unsaved: boolean;
+  unsavedTreatment: boolean;
   attention: boolean;
 };
 
@@ -35,7 +38,7 @@ export function visitMachineLine(label: string | null, frequency: string | null 
   return f ? `${label} · ${f}` : label;
 }
 
-export const EMPTY_VISIT_DRAFT: VisitDraftSummary = { machine: null, draftAreas: [], unsaved: false, attention: false };
+export const EMPTY_VISIT_DRAFT: VisitDraftSummary = { machine: null, draftAreas: [], unsaved: false, unsavedTreatment: false, attention: false };
 
 export function summarizeReports(reports: Record<string, VisitDraftReport & { seq?: number }>): VisitDraftSummary {
   const list = Object.keys(reports)
@@ -47,6 +50,7 @@ export function summarizeReports(reports: Record<string, VisitDraftReport & { se
     machine: list.find((r) => r.machine)?.machine ?? null,
     draftAreas: areas,
     unsaved: list.some((r) => r.unsaved),
+    unsavedTreatment: Object.keys(reports).some((id) => id !== NEXT_VISIT_NOTE_DRAFT && reports[id].unsaved),
     attention: list.some((r) => r.attention),
   };
 }

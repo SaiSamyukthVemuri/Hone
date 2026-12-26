@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Presence } from "@/components/motion/presence";
 import { signOut } from "./dashboard/actions";
 import { endIdentity } from "@/lib/note-drafts/draft-registry";
+import { endBlockDrafts } from "@/lib/sessions/block-draft-scope";
 import { SignOutMenuItem } from "./SignOutMenuItem";
 import { useSetSignOutInFlight, useSignOutInFlight } from "./signout-flight";
 import { SignOutFlightReporter } from "./SignOutFlightReporter";
@@ -87,6 +88,7 @@ export function AccountMenu({
           submitted.current = true;
           setSignOutInFlight(true);
           endIdentity();
+          endBlockDrafts();
         }}
       >
         <SignOutFlightReporter />

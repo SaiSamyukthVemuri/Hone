@@ -310,6 +310,8 @@ export type Appointment = {
   postcare_email_failed_at: string | null;
   postcare_email_last_error: string | null;
   postcare_email_last_attempt_at: string | null;
+  postcare_override_text: string | null;
+  postcare_skipped_at: string | null;
   cancellation_token_hash: string | null;
   referral_source: string | null;
   buffer_minutes_snapshot: number;
@@ -911,6 +913,11 @@ export type TreatmentImage = {
   uploaded_by: string | null;
   practitioner_note: string | null;
   capture_stage: "before" | "after" | null;
+  photo_title: string | null;
+  photo_area: string | null;
+  photo_side: SessionBlockSide | null;
+  photo_taken_on: string | null;
+  gallery_stage: "before" | "after" | "other" | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
