@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import { SuccessCheck } from "@/components/ui/success-check";
 import { SwitchRow } from "@/components/ui/switch";
 import { actionFailureMessage } from "@/lib/actions/action-result";
@@ -32,7 +33,7 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice 
     const own = status?.key === key ? status : null;
     return (
       <div data-reminder={key} className="border-t border-[#e8e5de] py-3">
-        <SwitchRow label={label} description={note} pending={own?.phase === "saving"} disabled={saving && !own}
+        <SwitchRow autoComplete="off" label={label} description={note} pending={own?.phase === "saving"} disabled={saving && !own}
           checked={own && own.phase !== "failed" ? own.checked : choices[key]}
           onChange={(event) => void change(key, event.currentTarget.checked)} />
         <p role="status" className="flex min-h-5 items-center gap-1.5 text-sm text-[#605e57]">
@@ -49,6 +50,7 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice 
     );
   }
   return (
+    <OnlyOnceStarted>
     <div className={styles.stack}>
       <p className="rounded-xl bg-[#f3f1e9] px-5 py-4 text-sm">
         Choose your appointment reminders. Each change saves on its own.
@@ -77,5 +79,6 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice 
         )}
       </section>
     </div>
+    </OnlyOnceStarted>
   );
 }

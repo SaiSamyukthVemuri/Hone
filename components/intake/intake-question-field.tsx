@@ -1,5 +1,9 @@
 "use client";
 
+import type { RefCallback } from "react";
+import { OnlyOnceStarted } from "@/components/forms/only-once-started";
+import { SavedText } from "@/components/forms/saved-text";
+import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { studioAnswerLimit } from "@/lib/intake/studio-questions";
 import { NONE_VALUE, type Question } from "@/lib/intake/questions";
 
@@ -13,6 +17,13 @@ type FieldProps = {
   error?: string;
 };
 
+// Constraint: A box can draw a saved answer differently (an old date, line ends). That is no new answer.
+function changedSince(box: HTMLInputElement | HTMLTextAreaElement, saved: unknown): boolean {
+  const drawn = box.cloneNode() as typeof box;
+  drawn.value = typeof saved === "string" ? saved : "";
+  return box.value !== drawn.value;
+}
+
 export function IntakeQuestionField({
   noneValue = NONE_VALUE,
   q,
@@ -23,6 +34,12 @@ export function IntakeQuestionField({
   error,
 }: FieldProps) {
   const showTopLabel = q.type !== "checkbox";
+  const early = useEarlyAnswer<HTMLInputElement | HTMLTextAreaElement>((box) => {
+    if (changedSince(box, value)) onChange(box.value);
+  });
+  const earlyNotes = useEarlyAnswer<HTMLTextAreaElement>((box) => {
+    if (changedSince(box, notesValue)) onNotesChange(box.value);
+  });
   return (
     <div className="flex flex-col gap-2">
       {showTopLabel && (
@@ -40,7 +57,7 @@ export function IntakeQuestionField({
         </div>
       )}
 
-      {renderControl(q, value, onChange, error, noneValue)}
+      {renderControl(q, value, onChange, early, error, noneValue)}
 
       {error && (
         <p id={`${q.key}_error`} className="text-xs text-red-700" role="alert">
@@ -56,13 +73,16 @@ export function IntakeQuestionField({
           >
             {q.followUpNotesPrompt}
           </label>
-          <textarea
-            id={`${q.key}_notes`}
-            value={typeof notesValue === "string" ? notesValue : ""}
-            onChange={(e) => onNotesChange(e.target.value)}
-            rows={3}
-            className="w-full min-h-[44px] rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm leading-relaxed focus:border-neutral-900 focus:outline-none"
-          />
+          <SavedText saved={notesValue}>
+            <textarea
+              ref={earlyNotes}
+              id={`${q.key}_notes`}
+              value={typeof notesValue === "string" ? notesValue : ""}
+              onChange={(e) => onNotesChange(e.target.value)}
+              rows={3}
+              className="w-full min-h-[44px] rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm leading-relaxed focus:border-neutral-900 focus:outline-none"
+            />
+          </SavedText>
         </div>
       )}
     </div>
@@ -78,6 +98,7 @@ function renderControl(
   q: Question,
   value: unknown,
   onChange: (v: unknown) => void,
+  early: RefCallback<HTMLInputElement | HTMLTextAreaElement>,
   error?: string,
   noneValue: string = NONE_VALUE,
 ): React.ReactNode {
@@ -87,6 +108,7 @@ function renderControl(
   if (q.type === "short_text") {
     return (
       <input
+        ref={early}
         id={q.key}
         maxLength={studioAnswerLimit(q)}
         type="text"
@@ -108,19 +130,23 @@ function renderControl(
   }
   if (q.type === "long_text") {
     return (
-      <textarea
-        id={q.key}
-        maxLength={studioAnswerLimit(q)}
-        value={typeof value === "string" ? value : ""}
-        onChange={(e) => onChange(e.target.value)}
-        rows={4}
-        className={`${baseInputClass} leading-relaxed`}
-      />
+      <SavedText saved={value}>
+        <textarea
+          ref={early}
+          id={q.key}
+          maxLength={studioAnswerLimit(q)}
+          value={typeof value === "string" ? value : ""}
+          onChange={(e) => onChange(e.target.value)}
+          rows={4}
+          className={`${baseInputClass} leading-relaxed`}
+        />
+      </SavedText>
     );
   }
   if (q.type === "date") {
     return (
       <input
+        ref={early}
         id={q.key}
         type="date"
         value={typeof value === "string" ? value : ""}
@@ -222,11 +248,13 @@ function renderControl(
     const errorId = error ? `${q.key}_error` : undefined;
     const describedBy = [helpId, errorId].filter(Boolean).join(" ") || undefined;
     return (
+      <OnlyOnceStarted>
       <div className="flex flex-col gap-1.5">
         <label className="flex items-start gap-3 rounded-md border border-neutral-300 bg-white px-3 py-3 text-sm leading-relaxed text-neutral-700">
           <input
             id={q.key}
             type="checkbox"
+            autoComplete="off"
             checked={checked}
             onChange={(e) => onChange(e.target.checked)}
             aria-required={q.required || undefined}
@@ -245,6 +273,7 @@ function renderControl(
           </span>
         )}
       </div>
+      </OnlyOnceStarted>
     );
   }
   return null;

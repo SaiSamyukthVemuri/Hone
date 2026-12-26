@@ -9,6 +9,7 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { bookAppointment } from "./helpers/flows";
+import { expectNotStarted, holdScripts, started } from "./helpers/slow-scripts";
 
 // ===========================================================================
 // PUBLIC RESCHEDULE v2 (migration 0171) — browser contract.
@@ -344,6 +345,34 @@ test.describe("public reschedule v2", () => {
   });
 
   // B2 ---------------------------------------------------------------------
+  test("a day chosen before the page's scripts arrive is the day that counts, a tick only from the running page", async ({ page }) => {
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
+    await setStudioPolicy(seed.studioId, "Cancel at least 24 hours ahead.");
+    const { appointmentId, token } = await bookAndTokenise(page, seed);
+    const letScriptsIn = await holdScripts(page);
+    await page.goto(`/reschedule/${token}`, { waitUntil: "commit" });
+    const day = page.locator('input[type="date"]');
+    await expectNotStarted(day);
+    const later = new Date(`${await day.inputValue()}T12:00:00Z`);
+    later.setUTCDate(later.getUTCDate() + 3);
+    const chosen = later.toISOString().slice(0, 10);
+    await day.fill(chosen);
+    const understood = page.locator("input[type=checkbox]");
+    await understood.click({ force: true });
+    await letScriptsIn();
+    await expect.poll(() => started(day), { timeout: 30_000 }).toBe(true);
+    await expect(understood).not.toBeChecked();
+    await understood.check();
+    await slotButtons(page).first().click({ timeout: 30_000 });
+    await expect(day).toHaveValue(chosen);
+    await page.getByRole("button", { name: /confirm new time/i }).click();
+    await expect(page.getByText(/You.re rescheduled\./i)).toBeVisible({ timeout: 20_000 });
+    expect(await sql(
+      `select (starts_at at time zone $2)::date::text as day from public.appointments where rescheduled_from_appointment_id = $1`,
+      [appointmentId, await getStudioTimezone(seed.studioId)],
+    )).toEqual([{ day: chosen }]);
+  });
+
   test("B2 policy acknowledgement is required and blocks submission", async ({ page }) => {
     const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     await setStudioPolicy(seed.studioId, "Cancel at least 24 hours ahead.");
