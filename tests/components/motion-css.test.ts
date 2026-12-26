@@ -226,6 +226,8 @@ describe("a choice that turns from dark on light to light on dark", () => {
     ["a toggle, no longer chosen", '<button data-t aria-pressed="false">x</button>'],
     ["the current page's button", '<nav><button data-t aria-current="page">x</button><button>y</button></nav>'],
     ["the button that was current, which has no attribute left", '<nav><button aria-current="page">x</button><button data-t>y</button></nav>'],
+    ["a choice before the current one", '<nav><button data-t>x</button><span></span><button aria-current="page">y</button></nav>'],
+    ["a choice after the current one", '<nav><button aria-current="page">x</button><span></span><button data-t>y</button></nav>'],
     ["a day in a calendar grid", '<button data-t role="gridcell" aria-selected="false">1</button>'],
     ["a radio tile", '<label data-t><input type="radio">x</label>'],
     ["a toggle with the shared 180ms class", '<button data-t aria-pressed="true" class="hone-transition-ui">x</button>'],
@@ -235,6 +237,7 @@ describe("a choice that turns from dark on light to light on dark", () => {
   ])("%s changes colour at once", (_, html) => expect(eases(html)).toBe(false));
   it.each([
     ["a button", "<button data-t>x</button>"],
+    ["a button outside the current item's group", '<div><nav><button aria-current="page">x</button></nav><button data-t>y</button></div>'],
     ["a button with the shared press class", '<button data-t class="hone-transition-press">x</button>'],
     ["a link", '<a data-t href="/x">x</a>'],
     ["a tab whose words stay dark", '<button data-t role="tab" aria-selected="true" class="hone-transition-ui">x</button>'],
