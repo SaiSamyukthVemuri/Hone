@@ -1103,7 +1103,9 @@ export default function TermsOfServicePage() {
         use. We do not currently guarantee a fixed timetable for permanent
         erasure or for the expiry of backup copies; we review permanent-deletion
         requests and respond based on what can be deleted, subject to applicable
-        legal and professional record-retention requirements. This is a limit of
+        legal and professional record-retention requirements. Section 5 of
+        our <a href="/privacy#where-we-store-data" className="underline">Privacy Policy</a>{" "}
+        says which backups we keep. This is a limit of
         the present product. It is not a decision to keep Your Data for ever.
       </P>
 

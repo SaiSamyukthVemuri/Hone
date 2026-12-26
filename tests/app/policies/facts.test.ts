@@ -31,10 +31,15 @@ describe("the public policy names what Hone does", () => {
     expect(CONSENT_DAYS).toBe(180);
   });
 
-  it("promises no end date for backups, on the policy and on the decline page", () => {
-    const line = "copies can remain in backups. We do not state a period for backups here yet.";
-    expect(PRIVACY).toContain(line);
-    expect(NO_TIMES_WORK_NOTICE).toContain(line);
+  it("says which backups exist and how far back they reach, and does not count photo files among them", () => {
+    for (const page of [PRIVACY, words(CorrectedPrivacy)]) {
+      expect(page).toContain("They reach back 7 days. They hold the records in the database, not photo files.");
+      expect(page).toContain("We may also make our own copies of the database, for example before larger work. Such a copy can be kept on a computer of our team and can contain the same information as the database.");
+      expect(page).toMatch(/copies can remain in Supabase.s backups for up to 7 days, and in a copy that we made ourselves until we delete it by hand\./);
+      expect(page).not.toMatch(/do not state a period for backups|no other cop(y|ies)/i);
+    }
+    for (const page of [TERMS, words(CorrectedTerms)]) expect(page).toMatch(/Section 5 of our Privacy Policy says which backups we keep\./);
+    expect(NO_TIMES_WORK_NOTICE).toContain("copies can remain in backups. We do not state a period for backups here yet.");
   });
 
   it.each([["the new version", PRIVACY], ["the corrected version", words(CorrectedPrivacy)]])("%s says which payment details and money records Hone keeps, and does not count what ends by itself", (_name, policy) => {

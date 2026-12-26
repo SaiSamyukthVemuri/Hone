@@ -1,6 +1,6 @@
 {
   "pr": 2483,
-  "runtime": false,
+  "runtime": true,
   "migrations": [
     "supabase/migrations/0596_policy_version_publish_day.sql"
   ],

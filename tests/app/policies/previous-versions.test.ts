@@ -26,8 +26,8 @@ describe("the earlier versions stay readable, word for word", () => {
   it.each([
     ["terms of November 22", PreviousTermsPage, "02879f1723033df60177a405407a25c33c77c6cfede84a19c9c314d87441f147"],
     ["privacy of November 22", PreviousPrivacyPage, "9ac355c1473bf19c20c8bc77c342977bbc7b2bfcf76fc34b34cee132b1b94bac"],
-    ["corrected terms", CorrectedTermsPage, "c01cb498dcdfecc43a111a01eaa44db7ba0360c182b9d4ef1858ae6596b4984f"],
-    ["corrected privacy", CorrectedPrivacyPage, "e2f1e26223a70b224b2820646adf573c780849307da396d825e18da784941bcb"],
+    ["corrected terms", CorrectedTermsPage, "e2d0972a8c02b1f2008516cd36c0c892147a8f777e6cbcbb3d205fc503b13ee8"],
+    ["corrected privacy", CorrectedPrivacyPage, "f2cc7d097bd37267e610ecbd4c2befffd27f8296c7c624d1819a80e030571960"],
   ] as const)("%s", (_name, page, published) => {
     expect(createHash("sha256").update(wording(page)).digest("hex")).toBe(published);
     expect(render(page)).toContain("This is an earlier version, kept for reference.");
