@@ -1099,3 +1099,16 @@ export function matchNavEntries(
   }
   return deduped;
 }
+
+export function navResults(query: string, ctx: NavSearchContext) {
+  return matchNavEntries(query, ctx).map(({ entry }) => ({
+    id: `page:${entry.id}`,
+    type: "page" as const,
+    title: entry.title,
+    subtitle: entry.description,
+    href: entry.href,
+  }));
+}
+
+// Security: only links available to every signed-in role belong in the shared header.
+export const SEARCH_SHORTCUTS = navResults("", { isOwner: false, googleCalendarEnabled: false });

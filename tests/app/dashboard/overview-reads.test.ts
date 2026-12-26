@@ -119,3 +119,23 @@ describe("the server knows the choice before the first paint", () => {
     expect(all(page, OverviewPart).map((part) => part.part)).toEqual(["tiles", "more"]);
   });
 });
+
+it("loads the practitioner list while the appointment roster is pending", async () => {
+  const names = await import("@/lib/clients/preferred-name-read");
+  const read = names.readWithPreferredName;
+  const gate = Promise.withResolvers<void>();
+  const blocked = vi.spyOn(names, "readWithPreferredName").mockImplementation(async (attempt) => {
+    await gate.promise;
+    return read(attempt);
+  });
+  const reading = open("owner", undefined);
+  try {
+    await vi.waitFor(() => expect(blocked).toHaveBeenCalled());
+    expect(state.reads).toContain("practitioners");
+  } finally {
+    gate.resolve();
+    await reading;
+    blocked.mockRestore();
+  }
+  expect(state.reads.filter(table => table === "practitioners")).toHaveLength(1);
+});
