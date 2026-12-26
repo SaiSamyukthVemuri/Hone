@@ -314,7 +314,11 @@ async function loadScopeSlots(
     starts_on: string;
     ends_on: string;
   }>;
-  const reservations = (reservationRes.data ?? []) as ReservationRow[];
+  const reservations = (reservationRes.data ?? []).map((row) => ({
+    row,
+    start: Date.parse(row.starts_at),
+    end: Date.parse(row.ends_at),
+  }));
   const holds = protectedIntervals(opts.blockingHolds ?? [], 0);
 
   const overrideByDate = new Map(overrides.map((o) => [o.effective_date, o]));
@@ -340,16 +344,10 @@ async function loadScopeSlots(
       new Date(dayStart),
       buffer,
     ).getTime();
-    const dayReservations = reservations.filter((r) => {
-      const s = Date.parse(r.starts_at);
-      const e = Date.parse(r.ends_at);
-      return (
-        Number.isFinite(s) &&
-        Number.isFinite(e) &&
-        s < dayEnd &&
-        e > dayReservationStart
-      );
-    });
+    const dayReservations: ReservationRow[] = [];
+    for (const { row, start, end } of reservations) {
+      if (start < dayEnd && end > dayReservationStart) dayReservations.push(row);
+    }
 
     const futureSlots = filterFutureSlots(
       buildDaySlots({

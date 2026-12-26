@@ -232,6 +232,23 @@ describe("the weekday comes from the STUDIO-LOCAL date", () => {
     expect([...days].some((d) => d === "2026-10-04" || d === "2026-10-05")).toBe(true);
     expect(out.slots.length).toBeGreaterThan(0);
   });
+  it("skips repeated parsing on unrelated days and blocks both days of an overnight booking", async () => {
+    let starts = 0;
+    let ends = 0;
+    scenario.reservations = [{
+      get starts_at() { starts++; return "2026-10-05T13:00:00Z"; },
+      get ends_at() { ends++; return "2026-10-06T21:00:00Z"; },
+      source_kind: "appointment", source_id: "overnight",
+    }];
+    const out = await fetchPublicSlotsForDates({
+      slug: "studio-a", serviceId: "svc", dates: range("2026-10-05", "2026-10-18"),
+    });
+    if (!out.ok) throw new Error(out.error);
+    expect(out.slots[0]?.start).toBe("2026-10-07T13:00:00.000Z");
+    // One range read and at most one for each of the two affected days.
+    expect(starts).toBeLessThanOrEqual(3);
+    expect(ends).toBeLessThanOrEqual(3);
+  });
   it("a blockout covering a date removes it", async () => {
     scenario.blockouts = [{ starts_on: "2026-10-05", ends_on: "2026-10-05" }];
     const out = await fetchPublicSlotsForDates({
