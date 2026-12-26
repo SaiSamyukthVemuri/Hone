@@ -352,7 +352,9 @@ describe("Copy last visit", () => {
     await type(byId("additional-notes")!, "Still editing.");
     if (via === "card") {
       await press(byId("reuse-area-neck"));
-      await press(byId("reuse-area-neck")!.closest("details")!.querySelector("button"));
+      const opener = byId("reuse-area-neck")!.closest("details")!.querySelector("button")!;
+      opener.focus();
+      await press(opener);
     } else {
       await press(button("reuse-settings"));
       await press(choices().find((c) => c.textContent?.includes("Left Neck")));
@@ -369,6 +371,7 @@ describe("Copy last visit", () => {
       await show([chin, native], updated);
     }
     expect(byId("confirm-dialog")).toBeNull();
+    if (via === "card" && change === "removed") expect(document.activeElement).toBe(button("reuse-settings"));
     await press(confirm);
     expect(field("Galvanic mA").value).toBe("0.6");
     expect(note()).toContain("Chin");
