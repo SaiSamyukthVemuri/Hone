@@ -88,7 +88,7 @@ export function GlobalSearch({
 
   const answered = answers[term]?.ok === true;
   useEffect(() => {
-    // Constraint: the first text is searched at once. Later text waits for a short pause in typing, so one word does not cost a search per letter.
+    // Constraint: the first text is searched at once, later text after a short pause, to spare a search per letter.
     askFromRef.current = lastTermRef.current ? Date.now() + TYPING_PAUSE_MS : 0;
     lastTermRef.current = open ? term : "";
     wantedRef.current = !open || answered ? "" : term;
