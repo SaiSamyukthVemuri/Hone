@@ -323,6 +323,126 @@ describe("Copy last visit", () => {
     expect(submitted?.some((r) => r.fieldKey === "displayed_ul")).toBe(false);
   });
 
+  it.each(["removed", "changed", "unavailable"])("dismisses a Reuse chooser when a treatment is %s", async (change) => {
+    await show([chin, native], cardReadings(foreign));
+    const opener = button("reuse-settings");
+    opener.focus();
+    await press(opener);
+    const neck = choices().find((c) => c.textContent?.includes("Left Neck"))!;
+    expect(neck.textContent).toContain("4 pulses");
+    if (change === "removed") await show([chin]);
+    else await show([chin, native], change === "unavailable" ? { nativeReadings: {} } : {});
+    expect(byId("confirm-dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    await show([chin, native], cardReadings(foreign));
+    expect(byId("confirm-dialog")).toBeNull();
+    await press(neck);
+    expect(pulses()).toBeUndefined();
+    expect(note()).toBeNull();
+    nothingSaved();
+  });
+
+  it.each([
+    ["card", "removed"], ["card", "unavailable"], ["card", "changed"],
+    ["chooser", "removed"], ["chooser", "unavailable"], ["chooser", "changed"],
+    ["chooser", "new capture"], ["chooser", "new practitioner"],
+  ])("withdraws a pending %s replacement on refresh (%s) and keeps the unsaved draft", async (via, change) => {
+    await show([chin, native], cardReadings(foreign));
+    await press(byId("reuse-area-chin"));
+    await type(byId("additional-notes")!, "Still editing.");
+    if (via === "card") {
+      await press(byId("reuse-area-neck"));
+      await press(byId("reuse-area-neck")!.closest("details")!.querySelector("button"));
+    } else {
+      await press(button("reuse-settings"));
+      await press(choices().find((c) => c.textContent?.includes("Left Neck")));
+    }
+    const confirm = button("confirm-dialog-confirm");
+    expect(byId("confirm-dialog")!.textContent).toContain("4 pulses");
+    if (change === "removed") await show([chin]);
+    if (change === "unavailable") await show([chin, native], { nativeReadings: {} });
+    if (change === "changed") await show([chin, native]);
+    if (change === "new practitioner") await show([chin, native], { ...cardReadings(foreign), draftScope: "p2:studio" });
+    if (change === "new capture") {
+      const updated = cardReadings(foreign);
+      for (const r of updated.nativeReadings.neck.readings) r.captureId = "recaptured";
+      await show([chin, native], updated);
+    }
+    expect(byId("confirm-dialog")).toBeNull();
+    await press(confirm);
+    expect(field("Galvanic mA").value).toBe("0.6");
+    expect(note()).toContain("Chin");
+    expect(pulses()).toBeUndefined();
+    if (change === "changed") {
+      await press(button("reuse-settings"));
+      await press(choices().find((c) => c.textContent?.includes("Left Neck")));
+      expect(byId("confirm-dialog")!.textContent).toContain("3 pulses");
+      await answer("Copy settings");
+      expect(pulses()).toBe("3");
+    }
+    await show([chin, native], cardReadings(foreign));
+    expect(byId("confirm-dialog")).toBeNull();
+    expect(byId<HTMLTextAreaElement>("additional-notes")!.value).toBe("Still editing.");
+    expect(actions.pair).not.toHaveBeenCalled();
+    expect(actions.readings).not.toHaveBeenCalled();
+    nothingSaved();
+  });
+
+  it("keeps an equivalent Reuse chooser and a selected treatment through unrelated updates until Cancel", async () => {
+    await show([chin, native], { ...lastNeck, ...cardReadings(foreign) });
+    await press(byId("reuse-area-chin"));
+    await press(button("reuse-settings"));
+    const focused = document.activeElement;
+    await show(structuredClone([chin, native]), { ...structuredClone(lastNeck), ...cardReadings(foreign) });
+    expect(document.activeElement).toBe(focused);
+    await press(choices().find((c) => c.textContent?.includes("Left Neck")));
+    const confirm = button("confirm-dialog-confirm");
+    await show([lip, chin, native], { ...lastNeck, ...cardReadings(foreign) });
+    expect(document.activeElement).toBe(confirm);
+    expect(byId("confirm-dialog")!.textContent).toContain("4 pulses");
+    await answer("Cancel");
+    expect(field("Galvanic mA").value).toBe("0.6");
+    expect(actions.readings).not.toHaveBeenCalled();
+    nothingSaved();
+  });
+
+  it("keeps last-visit choices and confirmation independent of a refresh to the current visit", async () => {
+    const prior = { lastVisit: lastVisit([native, lip]) };
+    await show([chin, native], { ...prior, ...cardReadings(foreign) });
+    await press(byId("reuse-area-chin"));
+    await press(button("copy-last-visit"));
+    await show([chin], prior);
+    await press(choices().find((c) => c.textContent?.includes("Left Neck")));
+    await show([chin, native], { ...prior, nativeReadings: {} });
+    expect(byId("confirm-dialog")!.textContent).toContain("3 pulses");
+    await answer("Copy settings");
+    expect(pulses()).toBe("3");
+    expect(actions.readings).toHaveBeenCalledTimes(1);
+    expect(actions.pair).not.toHaveBeenCalled();
+    nothingSaved();
+  });
+
+  it("withdraws a pending Reuse replacement during Save, even if Save is rejected", async () => {
+    const create = vi.mocked(blockActions.createTreatmentAreaWithEntryAction);
+    const save = Promise.withResolvers<Awaited<ReturnType<typeof create>>>();
+    create.mockReturnValueOnce(save.promise);
+    await show([chin, native]);
+    await press(byId("reuse-area-chin"));
+    await press([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Jawline"));
+    await press(byId("reuse-area-neck"));
+    expect(byId("confirm-dialog")!.textContent).toContain("3 pulses");
+    await press(button("save-treatment-area"));
+    const during = byId("confirm-dialog");
+    await act(async () => save.resolve({ ok: false, error: "Save rejected", unresolved: false }));
+    expect(during).toBeNull();
+    expect(byId("confirm-dialog")).toBeNull();
+    expect(field("Galvanic mA").value).toBe("0.6");
+    expect(pressed()).toContain("Jawline");
+    expect(create).toHaveBeenCalledTimes(1);
+    create.mockClear();
+    nothingSaved();
+  });
+
   it("keeps the existing replacement prompt after reviewing a mixed card", async () => {
     await show([chin, native], cardReadings(foreign));
     await press(byId("reuse-area-chin"));
@@ -1020,6 +1140,19 @@ describe("while a saved block is corrected", () => {
 });
 
 describe("while a pass is added", () => {
+  it("withdraws a pending direct pass replacement when the source pass disappears", async () => {
+    await show([lip, chin]);
+    await press(byId("add-pass-lip"));
+    await press(button("reuse-settings"));
+    await press(choices()[0]);
+    await press(byId("reuse-pass-p2"));
+    expect(byId("confirm-dialog")!.textContent).toContain("pass 2");
+    await show([{ ...lip, electrolysis_entries: [lip.electrolysis_entries[0]] }, chin]);
+    expect(byId("confirm-dialog")).toBeNull();
+    expect(field("Thermolysis duration").value).toBe("0.08");
+    nothingSaved();
+  });
+
   it("copies the readings of an earlier pass and keeps areas, hairs and notes", async () => {
     await show([lip, chin]);
     await press(byId("add-pass-lip"));
