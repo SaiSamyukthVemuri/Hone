@@ -85,12 +85,12 @@ export function GlobalSearch({
   }
 
   // Constraint: Clearing or closing invalidates pending reads even when the user retypes the same query.
-  const searching = open && term !== "";
+  const searchReset = !open || term === "";
   useEffect(() => {
-    if (searching) return;
+    if (!searchReset) return;
     searchSession.current += 1;
     setAnswers({});
-  }, [searching]);
+  }, [searchReset]);
 
   const answered = answers[term]?.ok === true;
   useEffect(() => {
