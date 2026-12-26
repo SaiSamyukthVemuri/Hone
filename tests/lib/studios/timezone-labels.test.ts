@@ -30,6 +30,42 @@ describe("friendly timezone names", () => {
     expect(timezoneLabel("Asia/Kathmandu")).not.toMatch(/^,/);
   });
 
+  it.each([
+    ["Named", "Pacific Time", "Pacific Time", 0],
+    ["Offset", "GMT+5:30", "UTC+5:45", 1],
+    ["Missing", null, "UTC+5:45", 1],
+    ["Unsupported", new RangeError(), "UTC+5:45", 1],
+  ] as const)("requests a short name only as a fallback for Test/%s", (city, generic, expected, shortCount) => {
+    const zone = `Test/${city}`;
+    const before = Intl.DateTimeFormat;
+    let short = 0;
+    Intl.DateTimeFormat = new Proxy(before, {
+      construct(_, [, options]) {
+        if (options.timeZoneName === "short") {
+          short++;
+          return {
+            formatToParts: (at: Date) => [
+              { type: "timeZoneName", value: at.getUTCMonth() === 0 ? "GMT+5:45" : "GMT+6:45" },
+            ],
+          };
+        }
+        if (generic instanceof RangeError) throw generic;
+        return { formatToParts: () => generic ? [{ type: "timeZoneName", value: generic }] : [] };
+      },
+    });
+    try {
+      expect(timezoneLabel(zone)).toBe(`${expected}, ${city}`);
+      expect(filterTimezones([zone], expected)).toEqual([zone]);
+      expect(short).toBe(shortCount);
+    } finally {
+      Intl.DateTimeFormat = before;
+    }
+  });
+
+  it("uses UTC with the city when neither format accepts the zone", () => {
+    expect(timezoneLabel("Invalid/Unknown_City")).toBe("UTC, Unknown City");
+  });
+
   it("builds each option once, with its label, so the browser never recomputes it", () => {
     const [toronto] = timezoneOptions(["America/Toronto"]);
     expect(toronto.value).toBe("America/Toronto");
