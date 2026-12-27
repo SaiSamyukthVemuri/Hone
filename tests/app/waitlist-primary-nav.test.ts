@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import type { SettingsRole } from "@/lib/settings/nav";
 import type { OverviewSection } from "@/lib/settings/overview";
 import {
   NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV,
@@ -14,7 +15,7 @@ const scenario = {
   rows: [] as Array<{ studio_id: string; status: string }>,
   error: null as null | { code: string },
   countCalls: 0,
-  countThrows: false,
+  presenceThrows: false,
 };
 const idOf = () => (scenario.studio === "A" ? "studio-id-a" : "studio-id-b");
 const slugOf = () => (scenario.studio === "A" ? SLUG_A : SLUG_B);
@@ -35,16 +36,24 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from() {
       const filters: Array<[string, string, unknown]> = [];
+      let limit: number | undefined;
       const builder = {
         select: () => builder,
         eq: (c: string, v: unknown) => (filters.push(["eq", c, v]), builder),
         in: (c: string, v: unknown[]) => (filters.push(["in", c, v]), builder),
+        limit: (n: number) => (limit = n, builder),
         then(resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) {
           scenario.countCalls += 1;
-          if (scenario.countThrows) return Promise.reject(new Error("count transport failure")).then(resolve, reject);
+          if (scenario.presenceThrows) return Promise.reject(new Error("presence transport failure")).then(resolve, reject);
           if (scenario.error) return Promise.resolve({ data: null, count: null, error: scenario.error }).then(resolve, reject);
-          const n = scenario.rows.filter((r) => filters.every(([op, c, v]) => (op === "eq" ? (r as Record<string, unknown>)[c] === v : (v as unknown[]).includes((r as Record<string, unknown>)[c])))).length;
-          return Promise.resolve({ data: null, count: n, error: null }).then(resolve, reject);
+          const data = scenario.rows
+            .filter((r) => filters.every(([op, c, v]) => {
+              const value = (r as Record<string, unknown>)[c];
+              return op === "eq" ? value === v : (v as unknown[]).includes(value);
+            }))
+            .slice(0, limit)
+            .map(({ studio_id }) => ({ studio_id }));
+          return Promise.resolve({ data, error: null }).then(resolve, reject);
         },
       };
       return builder;
@@ -65,11 +74,11 @@ async function settingsTabShown() {
 }
 async function navShown() {
   const { showWaitlistInPrimaryNav } = await import("@/lib/settings/nav-registry");
-  return showWaitlistInPrimaryNav({ role: scenario.role === "owner" ? "owner" : "practitioner", studio: { id: idOf(), slug: slugOf(), name: "Synthetic Studio" } as never });
+  return showWaitlistInPrimaryNav({ role: scenario.role as SettingsRole, studio: { id: idOf(), slug: slugOf(), name: "Synthetic Studio" } as never });
 }
 beforeEach(() => {
   saved = envKeys.map((k) => [k, process.env[k]] as const);
-  Object.assign(scenario, { studio: "A", role: "owner", rows: [], error: null, countCalls: 0, countThrows: false });
+  Object.assign(scenario, { studio: "A", role: "owner", rows: [], error: null, countCalls: 0, presenceThrows: false });
   admission.value = { ok: true, mode: "open", source: "persisted" };
   setFlags(false);
 });
@@ -116,6 +125,7 @@ describe("enabled, disabled, Closed, roles, studio switching, failure", () => {
     scenario.role = "member"; scenario.rows = [{ studio_id: "studio-id-a", status: "waiting" }];
     admission.value = { ok: true, mode: "waitlist", source: "persisted" };
     expect(await navShown()).toBe(false);
+    expect(scenario.countCalls).toBe(0);
   });
   it("studio switching: the answer is for the CURRENT studio only", async () => {
     scenario.rows = [{ studio_id: "studio-id-a", status: "waiting" }];
@@ -133,7 +143,7 @@ describe("enabled, disabled, Closed, roles, studio switching, failure", () => {
     await expect(navShown()).resolves.toBe(false);
   });
 });
-describe("HON-195: the admission read and the queue count run together", () => {
+describe("HON-195: the admission read and the queue presence read run together", () => {
   const flush = () => new Promise((r) => setTimeout(r, 0));
   async function withHeldAdmission(value: typeof admission.value) {
     const mod = await import("@/lib/booking/new-client-admission");
@@ -142,14 +152,14 @@ describe("HON-195: the admission read and the queue count run together", () => {
     vi.mocked(mod.getNewClientAdmissionMode).mockImplementationOnce(() => held as never);
     const answer = navShown();
     await flush();
-    const countStartedWhileAdmissionHeld = scenario.countCalls;
+    const presenceStartedWhileAdmissionHeld = scenario.countCalls;
     release();
-    return { countStartedWhileAdmissionHeld, shown: await answer };
+    return { presenceStartedWhileAdmissionHeld, shown: await answer };
   }
-  it("the count query starts while the admission read is still pending", async () => {
+  it("the presence query starts while the admission read is still pending", async () => {
     scenario.rows = [{ studio_id: "studio-id-a", status: "waiting" }];
-    const { countStartedWhileAdmissionHeld, shown } = await withHeldAdmission({ ok: true, mode: "open", source: "persisted" });
-    expect(countStartedWhileAdmissionHeld).toBe(1);
+    const { presenceStartedWhileAdmissionHeld, shown } = await withHeldAdmission({ ok: true, mode: "open", source: "persisted" });
+    expect(presenceStartedWhileAdmissionHeld).toBe(1);
     expect(shown).toBe(true);
   });
   it("live waitlist: shown, with or without entries", async () => {
@@ -163,8 +173,8 @@ describe("HON-195: the admission read and the queue count run together", () => {
     scenario.rows = [];
     expect((await withHeldAdmission({ ok: true, mode: "closed", source: "persisted" })).shown).toBe(false);
   });
-  it("a count that rejects does not hide a live waitlist, and hides a non-live one", async () => {
-    scenario.countThrows = true;
+  it("a presence read that rejects does not hide a live waitlist, and hides a non-live one", async () => {
+    scenario.presenceThrows = true;
     await expect(withHeldAdmission({ ok: true, mode: "waitlist", source: "persisted" })).resolves.toMatchObject({ shown: true });
     scenario.rows = [{ studio_id: "studio-id-a", status: "waiting" }];
     await expect(withHeldAdmission({ ok: true, mode: "open", source: "persisted" })).resolves.toMatchObject({ shown: false });
@@ -219,9 +229,10 @@ describe("receptionists never reach this navigation, and the gate is false for t
   it("a role that is not 'owner' (including 'receptionist', an empty string or an unknown one) is hidden", async () => {
     scenario.rows = [{ studio_id: "studio-id-a", status: "waiting" }];
     admission.value = { ok: true, mode: "waitlist", source: "persisted" };
-    for (const role of ["receptionist", "", "admin", "OWNER", "member"]) {
+    for (const role of ["practitioner", "receptionist", "", "admin", "OWNER", "member"]) {
       scenario.role = role;
       expect(await navShown(), `role ${JSON.stringify(role)}`).toBe(false);
+      expect(scenario.countCalls).toBe(0);
     }
   });
 });
