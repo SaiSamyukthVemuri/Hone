@@ -155,7 +155,7 @@ describe("HON-108 Getting Started menu entry", () => {
         expect(entry(h)).toBeNull();
       });
 
-      it("a reopen never shows the previous open's answer while its own read is pending", async () => {
+      it("keeps setup hidden while the reopened menu waits for fresh status", async () => {
         completeResult = async () => true;
         const h = render(menu.el("owner"));
         await open(h, menu.trigger);
@@ -164,7 +164,7 @@ describe("HON-108 Getting Started menu entry", () => {
         completeResult = () => new Promise<boolean>(() => {});
         await open(h, menu.trigger);
         expect(completeAction).toHaveBeenCalledTimes(2);
-        expect(entry(h)).not.toBeNull();
+        expect(entry(h)).toBeNull();
       });
 
       it("a slow answer from an earlier open cannot overwrite the current one", async () => {

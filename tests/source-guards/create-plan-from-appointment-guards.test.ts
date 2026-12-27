@@ -10,8 +10,12 @@ const CARD = "components/treatment-plans-card.tsx";
 
 describe("create-plan-from-appointment — briefing CTA", () => {
   const b = read(BRIEFING);
-  it("shows a primary 'Create treatment plan' CTA + a secondary 'View treatment plans'", () => {
-    expect(b).toMatch(/Create treatment plan/);
+  it("keeps plan creation behind a closed disclosure and targets the appointment on entry", () => {
+    expect(b).toContain('id="appointment-details"');
+    const group = b.match(/<details className="basis-full">([\s\S]*?)<\/details>/)?.[1];
+    expect(group).toContain("Create treatment plan");
+    expect(group).toContain("View treatment plans");
+    expect(group).not.toContain('variant: "primary"');
     expect(b).toMatch(/View treatment plans/);
   });
   it("CTA opens the treatment tab + create form with returnTo to THIS appointment, using the appointment's own client id", () => {

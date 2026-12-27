@@ -125,6 +125,8 @@ import { ClientBirthdayCard } from "@/components/client-birthday-card";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
+import { ClientAvatar, PhotoGroup } from "../ClientAvatar";
+import { ContactLinks } from "../ContactLinks";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { getOverviewVisitAppointments } from "@/lib/clients/profile-appointments";
@@ -779,13 +781,11 @@ export default async function ClientCheatSheetPage({
         </Link>
         <div className="mt-1 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 lg:items-center">
           <div className="flex min-w-0 items-center gap-3">
-            <span
-              aria-hidden
-              data-testid="client-profile-avatar"
-              className="flex size-[46px] shrink-0 items-center justify-center rounded-full border border-line bg-surface text-base font-semibold text-fg-muted md:size-[52px] md:text-[19px]"
-            >
-              {clientAvatarInitials(clientDisplay)}
-            </span>
+            <PhotoGroup ids={client.archived_at ? [] : [client.id]}>
+              <ClientAvatar id={client.id} name={clientDisplay} editable={!client.archived_at}>
+                <span data-testid="client-profile-avatar">{clientAvatarInitials(clientDisplay)}</span>
+              </ClientAvatar>
+            </PhotoGroup>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="min-w-0 [overflow-wrap:anywhere] text-[25px] font-semibold leading-tight tracking-[-0.04em] md:text-[29px]">
@@ -795,6 +795,7 @@ export default async function ClientCheatSheetPage({
                   <StatusPill>Archived</StatusPill>
                 )}
               </div>
+              <ContactLinks phone={client.phone} email={client.email} />
               <p data-testid="client-profile-subline" className="mt-0.5 text-xs text-fg-muted">
                 {client.pronouns && <span>{client.pronouns} · </span>}
                 {client.archived_at ? "Archived client" : "Client profile"}

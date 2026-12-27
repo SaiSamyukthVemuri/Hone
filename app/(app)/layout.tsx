@@ -2,6 +2,7 @@ import { OwnerBillingNotice } from "@/lib/subscriptions/OwnerBillingNotice";
 import { PendingLink } from "@/components/pending-link";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { PrimaryNavLink } from "./PrimaryNavLink";
+import { StaffPhotoScope } from "./clients/ClientAvatar";
 import { AppMain } from "./AppMain";
 import { NavigationProgress } from "./NavigationProgress";
 import { Suspense } from "react";
@@ -173,7 +174,9 @@ export default async function AppLayout({
       </header>
       </SearchProvider>
       {practitioner.role === "owner" && <OwnerBillingNotice studioId={studio.id} timeZone={studio.timezone} />}
-      <AppMain>{children}</AppMain>
+      <StaffPhotoScope key={studio.id + practitioner.id} enabled={process.env.HONE_STAFF_ID_PHOTOS_ENABLED === "true" && ["owner", "practitioner"].includes(practitioner.role)}>
+        <AppMain>{children}</AppMain>
+      </StaffPhotoScope>
       </NotificationsProvider>
       </SignOutFlightProvider>
       </SoundsProvider>

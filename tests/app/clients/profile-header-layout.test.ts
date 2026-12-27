@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 const PAGE = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
 const HEADER = PAGE.slice(PAGE.indexOf('<section data-testid="client-profile-header">'), PAGE.indexOf("<ProfileTabBar"));
 describe("profile header (HON-69 phase 1)", () => {
-  it("identifies the client by initials only: no image element and no photo source", () => {
+  it("keeps initials as fallback without exposing a treatment photo URL", () => {
     expect(HEADER).toMatch(/data-testid="client-profile-avatar"[\s\S]{0,400}\{clientAvatarInitials\(clientDisplay\)\}/);
+    expect(HEADER).toContain("<ContactLinks phone={client.phone} email={client.email} />");
     expect(HEADER).not.toMatch(/<img\b|<Image\b|portrait|signedUrl|images\//i);
   });
   it("actions in reference order: Log session, Book appointment, owner-only View statement, Edit client", () => {

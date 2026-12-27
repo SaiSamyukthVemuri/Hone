@@ -11,6 +11,7 @@ import { UnarchiveRowControl } from "./UnarchiveRowControl";
 import { ClientPhone } from "./ClientPhone";
 import { OverviewFrame } from "./OverviewFrame";
 import { formatStudioDate, formatStudioDateTime } from "@/lib/clients/last-visit";
+import { ClientAvatar, PhotoGroup } from "./ClientAvatar";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import type { LastVisitFilter } from "@/lib/clients/last-visit-filter";
 import {
@@ -138,19 +139,21 @@ export function DirectoryResults({
         {archived ? <span>Archived on</span> : <><span>Last visit</span><span>Next appointment</span><span>Intake</span></>}
         <span />
       </div>
-      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface lg:-mt-3 lg:rounded-t-none lg:border-t-0">
-        {data.rows.map((row) => (
-          <DirectoryRowView
-            key={row.id}
-            row={row}
-            state={state}
-            lastVisits={lastVisits}
-            selected={row.id === selectedId}
-            overview={row.id === selectedId ? overview : null}
-            timeZone={timeZone}
-          />
-        ))}
-      </ul>
+      <PhotoGroup ids={archived ? [] : data.rows.map(row => row.id)}>
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface lg:-mt-3 lg:rounded-t-none lg:border-t-0">
+          {data.rows.map((row) => (
+            <DirectoryRowView
+              key={row.id}
+              row={row}
+              state={state}
+              lastVisits={lastVisits}
+              selected={row.id === selectedId}
+              overview={row.id === selectedId ? overview : null}
+              timeZone={timeZone}
+            />
+          ))}
+        </ul>
+      </PhotoGroup>
       <Pagination state={state} data={data} />
     </div>
   );
@@ -187,18 +190,6 @@ export function lastVisitCell(
   return timeZone ? { kind: "at", iso: at, label: formatStudioDate(at, timeZone) } : { kind: "at", iso: at };
 }
 
-function ClientInitials({ name }: { name: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      data-testid="client-row-initials"
-      className="flex size-9 shrink-0 items-center justify-center rounded-full border border-neutral-200 bg-neutral-100 text-xs font-semibold text-neutral-600 dark:bg-neutral-800 dark:text-neutral-200"
-    >
-      {clientAvatarInitials(name)}
-    </span>
-  );
-}
-
 function IntakePill({ state }: { state: IntakeState }) {
   return (
     <StatusPill tone={INTAKE_TONE[state]}>{INTAKE_LABEL[state]}</StatusPill>
@@ -226,7 +217,9 @@ function DirectoryRowView({
     <li id={`client-${row.id}`} className={selected ? "bg-surface-sunken" : undefined}>
       <div className={cx("group/row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm hover:bg-surface-sunken lg:gap-4 [&:has(a:active)]:bg-line", UI_TRANSITION, archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS)}>
         <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-3 lg:col-auto lg:row-auto">
-          <ClientInitials name={row.displayName} />
+          <ClientAvatar id={row.id} name={row.displayName} small editable={!archived}>
+            <span aria-hidden="true" data-testid="client-row-initials">{clientAvatarInitials(row.displayName)}</span>
+          </ClientAvatar>
           <div className="min-w-0">
             <PendingLink href={`/clients/${row.id}`} prefetch={false} pendingLabel="Opening client…" className="static! bg-transparent! break-words font-semibold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-inset">
               {row.displayName}

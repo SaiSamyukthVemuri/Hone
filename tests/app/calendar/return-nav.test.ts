@@ -69,7 +69,7 @@ describe("calendar return-nav wiring (source pins)", () => {
   it("the appointment preview carries the return context on its full-details link", () => {
     expect(DAYCOL).toMatch(/<AppointmentPreviewDrawer[\s\S]*?returnTo=\{returnTo\}/);
     const PREVIEW = read("app/(app)/calendar/AppointmentPreviewDrawer.tsx");
-    expect(PREVIEW).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}`\}/);
+    expect(PREVIEW).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}#appointment-details`\}/);
   });
   it("the detail page reads searchParams and uses a safe back href", () => {
     expect(DETAIL).toMatch(/calendarReturnHref\(await searchParams\)/);

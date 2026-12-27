@@ -349,7 +349,8 @@ describe("mobile sheets (PR #234)", () => {
 
   it("no profile/logo upload was introduced", () => {
     const LAYOUT_ALL = LAYOUT + MENU + read("app/(app)/AccountMenu.tsx");
-    expect(LAYOUT_ALL).not.toMatch(/upload|avatar|profile.photo/i);
+    const shell = LAYOUT_ALL.replace('import { StaffPhotoScope } from "./clients/ClientAvatar";', "");
+    expect(shell).not.toMatch(/upload|avatar|profile.photo|type=["']file["']/i);
   });
 });
 

@@ -83,11 +83,9 @@ describe("0231 portrait in the profile header: the Photos-tab trust boundary", (
     expect(helper).toMatch(/return \{ url: data\.signedUrl, thumbUrl \};/);
   });
 
-  it("the redesigned profile header shows initials only: no portrait is read, signed or rendered", () => {
-    // Sam (2026-11-01): the profile layout is independent of the held identification-photo
-    // feature. The 0231 portrait components stay in the repo for the Photos lane, but the profile
-    // page neither signs nor renders one. The images route keeps its own gated use (tests above).
+  it("the profile uses only the separate ID store, never a treatment image", () => {
     const page = readFileSync(join(ROOT, "app/(app)/clients/[id]/page.tsx"), "utf8");
+    expect(page).toContain("<ClientAvatar id={client.id}");
     expect(page).not.toMatch(/signedClientPortraitUrl|ClientPortrait\b|clientPortraitEnabled|portrait_image_id/);
     expect(page).toMatch(/data-testid="client-profile-avatar"/);
     expect(page).toMatch(/clientAvatarInitials\(clientDisplay\)/);

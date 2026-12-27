@@ -185,7 +185,7 @@ export function GlobalSearch({
 
   const current: SearchResponse | null = term
     ? answers[term] ?? null
-    : { ok: true, results: setupComplete ? shortcuts.filter((r) => r.href !== "/getting-started") : shortcuts };
+    : { ok: true, results: setupComplete !== false ? shortcuts.filter((r) => r.href !== "/getting-started") : shortcuts };
   const { results = [], clientsTruncated, referenceTruncated } = current?.ok ? current : {};
   const groups = groupResults(results);
   const panel = (
