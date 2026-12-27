@@ -1,6 +1,10 @@
 {
   "crons": [
     {
+      "path": "/api/cron/monthly-benchmarks",
+      "schedule": "17 7 3-7 * *"
+    },
+    {
       "path": "/api/cron/materialize-recurring-breaks",
       "schedule": "0 8 * * *"
     },
