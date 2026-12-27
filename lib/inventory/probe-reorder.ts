@@ -14,7 +14,6 @@ export type ProbeForecast = {
   today: string;
   lots: readonly CountedLot[];
   recentDailyUsage: readonly number[];
-  /** Starts today in the studio's local calendar. Include at least one day after delivery. */
   bookedUnitsByDay: readonly number[];
   leadDays: number;
   packSize: number;
@@ -34,7 +33,6 @@ function units(n: number): number {
   return n;
 }
 
-/** Advisory only. The caller supplies a single authorized studio and probe's demand. */
 export function planProbeReorder(input: ProbeForecast) {
   const { studioId, probeKey, lots, leadDays, packSize, recentDailyUsage, bookedUnitsByDay } = input;
   const today = calendarDay(input.today);
@@ -66,7 +64,6 @@ export function planProbeReorder(input: ProbeForecast) {
   let reorderUnits = 0;
   for (const [day, count] of bookedUnitsByDay.entries()) {
     booked = units(booked + units(count));
-    // Bookings are a floor on cumulative demand, since history already includes appointments.
     const expected = recentDailyUsage.length
       ? Math.ceil(units(consumed * (day + 1)) / recentDailyUsage.length)
       : 0;
