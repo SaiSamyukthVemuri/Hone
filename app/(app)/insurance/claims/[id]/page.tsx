@@ -1,3 +1,5 @@
+import { ClaimAssistant } from "@/components/insurance/claim-assistant";
+import { claimAssistantInput } from "@/lib/treatment-review/claim-assistant";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -43,6 +45,9 @@ export default async function ClaimPage({ params }: { params: Promise<{ id: stri
       <PageHeader title={names.get(c.client_id) ?? "Client"} description={[claimName(c), formatLocalDateLabel(c.service_on), s.payer.name].join(", ")} action={<StatusPill tone={label.tone}>{label.word}</StatusPill>} />
       {c.status === "corrected" && latest && <p className="text-sm">This is what was sent before. <Link className="underline underline-offset-2" href={`/insurance/claims/${latest.id}`}>Open the corrected claim</Link></p>}
 
+      {process.env.NEXT_PUBLIC_HONE_TREATMENT_REVIEW === "1" && (
+        <ClaimAssistant key={c.id + ":" + c.revision} review={claimAssistantInput(c)} />
+      )}
       <Section title="Next step" testId="claim-next">
         {c.reason && <p>{c.reason}</p>}
         {editable && c.missing.length > 0 && (
