@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { act, createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { openedAttention } from "./helpers/opened-attention";
 const role = vi.hoisted(() => ({ value: "owner" }));
@@ -89,6 +90,24 @@ describe("the panel", () => {
     expect(html).toContain("Payment could not be checked");
     expect(html.match(/data-testid="attention-dismiss"/g)).toHaveLength(2);
     expect(html.replace(/ class="[^"]*"/g, "")).not.toMatch(/[$€£]|\bCAD\b|\bUSD\b|\d+\.\d{2}|amount/i);
+  });
+  it("dismisses only the selected client's current reminders, using their separate instance tokens", async () => {
+    const first = model.clients.find(c => c.clientId === "c1")!;
+    const original = first.items[0];
+    const second = { ...original, id: "intake:c1:second", stamp: "newer" };
+    const needs = { ...model, clients: [{ ...first, items: [original, second] }, ...model.clients.filter(c => c !== first)] };
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(NeedsAttentionPanel, { needs, isOwner: true, dismissalsEnabled: true })));
+      const button = host.querySelector<HTMLButtonElement>('button[aria-label="Dismiss 2 current reminders for Ada Client"]');
+      expect(button).not.toBeNull();
+      await act(async () => { button!.click(); });
+      expect(rpc.mock.calls.map(c => (c[1] as { p_item_key: string }).p_item_key)).toEqual([original.id, second.id]);
+      expect(rpc.mock.calls[1][1]).toMatchObject({ p_instance_token: "newer" });
+    } finally {
+      act(() => root.unmount());
+    }
   });
   it("non-owner: no Dismiss, no Dismissed view, even if rows were passed", () => {
     const html = render({ isOwner: false, dismissed: [{ itemKey: "k", who: "X", label: "L", detail: null, kind: "studio", href: "/h", actionLabel: "Open" }] });

@@ -36,7 +36,8 @@ export function moreCardsLabel(hidden: number, beforeVisit: number): string {
   return beforeVisit > 0 ? `Show ${clients}, ${beforeVisit} before a visit` : `Show ${clients}`;
 }
 
-type DismissApi = { enabled: boolean; busy: boolean; error: string | null; dismiss: (key: string, token: string) => void };
+type CurrentReminder = NonNullable<ReturnType<typeof itemIdentity>>;
+type DismissApi = { dismissGroup: (items: CurrentReminder[]) => void; enabled: boolean; busy: boolean; error: string | null; dismiss: (key: string, token: string) => void };
 
 function DismissButton({ api, identity, what }: { api: DismissApi; identity: { itemKey: string; instanceToken: string } | null; what: string }) {
   if (!api.enabled || identity === null) return null;
@@ -55,6 +56,7 @@ function DismissButton({ api, identity, what }: { api: DismissApi; identity: { i
 }
 
 function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
+  const reminders = card.items.map(itemIdentity).filter((item): item is CurrentReminder => item !== null);
   return (
     <li data-attention-client={card.clientId} data-attention-tier={card.tier} className="min-w-0 px-4 py-3">
       <ul className="flex flex-col gap-3">
@@ -88,6 +90,13 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
           </li>
         ))}
       </ul>
+      {api.enabled && reminders.length > 1 && reminders.length === card.items.length && (
+        <button type="button" disabled={api.busy} className={cx(QUIET_CLASS, "mt-2")}
+          onClick={() => api.dismissGroup(reminders)}
+          aria-label={`Dismiss ${reminders.length} current reminders for ${card.clientName}`}>
+          Dismiss all for this client ({reminders.length})
+        </button>
+      )}
     </li>
   );
 }
@@ -186,15 +195,38 @@ export function NeedsAttentionPanel({
   const run = (fn: () => Promise<{ ok: boolean }>) => {
     setActionError(null);
     startTransition(async () => {
-      const r = await fn();
-      if (r.ok) router.refresh();
-      else setActionError("Could not update that reminder. Nothing was changed. Try again.");
+      try {
+        const r = await fn();
+        if (r.ok) router.refresh();
+        else setActionError("Could not update that reminder. Nothing was changed. Try again.");
+      } catch {
+        setActionError("Could not confirm the change. Check the updated list.");
+        router.refresh();
+      }
     });
   };
   const api: DismissApi = {
     enabled: isOwner && dismissalsEnabled && !dismissalsUnavailable,
     busy: pending,
     error: actionError,
+    dismissGroup: (items) => {
+      setActionError(null);
+      startTransition(async () => {
+        try {
+          for (const item of items) {
+            const result = await dismissAttentionAction(item.itemKey, item.instanceToken);
+            if (!result.ok) {
+              setActionError("Some reminders could not be dismissed. Check the updated list.");
+              break;
+            }
+          }
+        } catch {
+          setActionError("Could not confirm all changes. Check the updated list.");
+        } finally {
+          router.refresh();
+        }
+      });
+    },
     dismiss: (key, token) => run(() => dismissAttentionAction(key, token)),
   };
   const restore = (key: string) => run(() => restoreAttentionAction(key));

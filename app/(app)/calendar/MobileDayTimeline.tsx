@@ -349,7 +349,7 @@ export function MobileDayTimeline({
           return (
             <Link
               key={a.id}
-              href={`/calendar/${a.id}${returnTo}`}
+              href={`/calendar/${a.id}${returnTo}#appointment-details`}
               prefetch={false}
               style={{ top, height }}
               className={`absolute inset-x-1 z-10 min-h-[44px] min-w-[44px] overflow-hidden rounded-lg border-l-4 ${appointmentCardClasses(a.service)} px-2 py-1 text-[12px] leading-tight shadow-sm transition active:brightness-95 ${terminal ? "saturate-75" : ""} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}

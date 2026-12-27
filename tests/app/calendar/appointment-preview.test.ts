@@ -35,7 +35,7 @@ describe("preview shows safe summary from existing data + the full-details link"
   });
   it("includes an 'Open full details' deep link to /calendar/[id] with returnTo", () => {
     expect(PREVIEW).toMatch(/Open full details/);
-    expect(PREVIEW).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}`\}/);
+    expect(PREVIEW).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}#appointment-details`\}/);
   });
   it("the full detail route still exists (not duplicated in the preview)", () => {
     expect(existsSync(path.resolve(__dirname, "../../../app/(app)/calendar/[id]/page.tsx"))).toBe(true);
@@ -61,7 +61,7 @@ describe("other interactions unchanged", () => {
     expect(DAYCOL).toMatch(/openDraftAtY/);
   });
   it("the mobile #380 day view still navigates via its appointment Link (unchanged)", () => {
-    expect(MOBILE).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}`\}/);
+    expect(MOBILE).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}#appointment-details`\}/);
     expect(MOBILE).not.toMatch(/AppointmentPreviewDrawer/);
   });
 });

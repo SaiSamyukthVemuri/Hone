@@ -1,5 +1,6 @@
 "use client";
 
+import { ClientAvatar, PhotoGroup } from "../clients/ClientAvatar";
 import Link from "next/link";
 import { useEffect } from "react";
 import type { AppointmentWithPractitionerColor } from "@/lib/booking/queries";
@@ -86,7 +87,12 @@ export function AppointmentPreviewDrawer({
       >
         <header className="flex items-start justify-between gap-3">
           <div className="flex flex-col gap-0.5">
-            <h2 className="text-base font-semibold">{clientName}</h2>
+            <div className="flex min-w-0 items-center gap-2">
+              {a.client && <PhotoGroup ids={[a.client.id]}>
+                <ClientAvatar id={a.client.id} name={clientName} small />
+              </PhotoGroup>}
+              <h2 className="break-words text-base font-semibold">{clientName}</h2>
+            </div>
             <p className="text-sm text-neutral-500">
               {dayLabel(a.starts_at, studioTimezone)}
             </p>
@@ -148,7 +154,8 @@ export function AppointmentPreviewDrawer({
         )}
 
         <Link
-          href={`/calendar/${a.id}${returnTo}`}
+          href={`/calendar/${a.id}${returnTo}#appointment-details`}
+          prefetch={false}
           className="mt-1 inline-flex items-center justify-center rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
         >
           Open full details

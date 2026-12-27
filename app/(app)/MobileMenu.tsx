@@ -254,7 +254,7 @@ export function MobileMenu({
             <div className="mt-0.5 flex flex-col gap-0.5 border-t border-neutral-200 pt-1 dark:border-neutral-800">
               {[
                 { href: "/settings", label: "Settings" },
-                ...(role === "owner" && !setupComplete
+                ...(role === "owner" && setupComplete === false
                     ? [{ href: "/getting-started", label: "Getting Started" }]
                     : []),
                 ...(canSwitchStudio

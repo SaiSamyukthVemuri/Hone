@@ -1240,6 +1240,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "p_session",
   },
   {
+    path: "app/(app)/clients/id-photo-actions.ts",
+    purpose: "Upload a studio ID photo after client permission.",
+    why: "Private storage has no browser policy. The authenticated practitioner reserves a studio and client scoped path via 0375. Only that path can receive the re-encoded square WebP.",
+    scopeGuard: "validPhotoPath",
+  },
+  {
+    path: "app/api/clients/[clientId]/identification-photo/route.ts",
+    purpose: "Serve an authorized client identification image without a reusable storage URL.",
+    why: "Private bucket access requires the service role. The active studio and consent-gated RLS read select the object server-side. The same path is checked again after download.",
+    scopeGuard: "validPhotoPath",
+  },
+  {
     path: "app/portal/profile-photo-actions.ts",
     purpose: "Portal identification-photo action (held: 0467 unapplied, HONE_PORTAL_ID_PHOTO_ENABLED off).",
     why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. The action resolves the session before any submitted value is read.",

@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ClientAvatar, PhotoGroup } from "../../clients/ClientAvatar";
+import { ContactLinks } from "../../clients/ContactLinks";
 import { loadVisitAftercareView } from "@/lib/postcare/visit-aftercare";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
@@ -326,7 +328,7 @@ export default async function AppointmentDetailPage({
     ? await loadVisitAftercareView(supabase, id, studio)
     : null;
   return (
-    <div className="flex flex-col gap-6">
+    <div id="appointment-details" tabIndex={-1} className="flex scroll-mt-24 flex-col gap-6">
       <Link
         href={backHref}
         className={cx(CONTROL_MIN_TOUCH, "self-start text-sm text-neutral-500", TEXT_LINK_FEEDBACK)}
@@ -813,13 +815,15 @@ function ClientBriefingCard({
       </section>
     );
   }
-  const contact = [client.email, client.phone].filter(Boolean).join(" · ");
   return (
     <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
       <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
         Client
       </h2>
-      <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <PhotoGroup ids={[client.id]}>
+          <ClientAvatar id={client.id} name={client.name} small />
+        </PhotoGroup>
         <Link
           href={`/clients/${client.id}`}
           className={cx("text-base font-medium", TEXT_LINK_FEEDBACK)}
@@ -830,8 +834,7 @@ function ClientBriefingCard({
           <span className="text-sm text-neutral-500">{client.pronouns}</span>
         )}
       </div>
-      {
-}
+      <ContactLinks phone={client.phone} email={client.email} />
       <nav
         aria-label="Client navigation"
         className="mt-3 flex flex-wrap gap-2 text-xs"
@@ -854,28 +857,26 @@ function ClientBriefingCard({
         >
           Health &amp; Forms
         </Link>
-        {
-}
-        <Link
-          href={`/clients/${client.id}?tab=notes&create_plan=1&returnTo=${encodeURIComponent(
-            `/calendar/${appointmentId}`,
-          )}`}
-          className={buttonClasses({ variant: "primary", size: "sm" })}
-        >
-          Create treatment plan
-        </Link>
-        <Link
-          href={`/clients/${client.id}?tab=notes`}
-          className={buttonClasses({ variant: "secondary", size: "sm" })}
-        >
-          View treatment plans
-        </Link>
+        <details className="basis-full">
+          <summary className="min-h-11 w-fit cursor-pointer py-3 font-medium">Treatment plans</summary>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href={`/clients/${client.id}?tab=notes&create_plan=1&returnTo=${encodeURIComponent(
+                `/calendar/${appointmentId}`,
+              )}`}
+              className={buttonClasses({ variant: "secondary", size: "sm" })}
+            >
+              Create treatment plan
+            </Link>
+            <Link
+              href={`/clients/${client.id}?tab=notes`}
+              className={buttonClasses({ variant: "secondary", size: "sm" })}
+            >
+              View treatment plans
+            </Link>
+          </div>
+        </details>
       </nav>
-      {contact && (
-        <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-          {contact}
-        </p>
-      )}
       {tags.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {tags.map((t) => (

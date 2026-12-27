@@ -130,7 +130,7 @@ export function AccountMenu({
             </div>
             {[
               { href: "/settings", label: "Settings" },
-              ...(role === "owner" && !setupComplete
+              ...(role === "owner" && setupComplete === false
                 ? [{ href: "/getting-started", label: "Getting Started" }]
                 : []),
               ...(canSwitchStudio

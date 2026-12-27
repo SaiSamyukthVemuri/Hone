@@ -16,7 +16,7 @@ async function readComplete(signal: AbortSignal): Promise<boolean> {
   return typeof body === "object" && body !== null && (body as { complete?: unknown }).complete === true;
 }
 
-export function useGettingStartedCompleteOnOpen(open: boolean, enabled: boolean): boolean {
+export function useGettingStartedCompleteOnOpen(open: boolean, enabled: boolean): boolean | null {
   const [openCount, setOpenCount] = useState(0);
   const [wasOpen, setWasOpen] = useState(false);
   const [answer, setAnswer] = useState<{ openCount: number; complete: boolean } | null>(null);
@@ -33,5 +33,6 @@ export function useGettingStartedCompleteOnOpen(open: boolean, enabled: boolean)
     readComplete(controller.signal).then(settle, () => settle(false));
     return () => controller.abort();
   }, [open, enabled, openCount]);
-  return open && enabled && answer?.openCount === openCount && answer.complete;
+  if (!open || !enabled) return false;
+  return answer?.openCount === openCount ? answer.complete : null;
 }

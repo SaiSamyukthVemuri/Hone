@@ -117,6 +117,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     addClinicalNoteAction: "staff",
     reviseClinicalNoteAction: "staff",
   },
+  "app/(app)/clients/id-photo-actions.ts": {
+    changeClientIdPhoto: "staff+admin",
+  },
   "app/(app)/clients/[id]/images/actions.ts": {
     uploadTreatmentImageAction: "staff+admin",
     getTreatmentImageSignedUrlAction: "staff",
@@ -563,6 +566,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/calendar/change-fingerprint/route.ts": {
     GET: "staff",
   },
+  "app/api/clients/[clientId]/identification-photo/route.ts": {
+    GET: "staff+admin",
+  },
+  "app/api/clients/identification-photos/route.ts": {
+    POST: "staff",
+  },
   "app/api/clients/[clientId]/images/[imageId]/signed-url/route.ts": {
     GET: "staff",
   },
@@ -801,6 +810,13 @@ export const RPC_NAMES: readonly string[] = [
   "start_first_visit_booking",
   "portal_edit_profile",
   "portal_identification_photo",
+  "client_id_photo_enabled",
+  "client_id_photo_wording_current",
+  "record_client_id_photo_consent",
+  "withdraw_client_id_photo_consent",
+  "reserve_client_id_photo_path",
+  "set_client_id_photo",
+  "remove_client_id_photo",
   "pending_client_id_photo_object_deletions",
   "ack_client_id_photo_object_deletion",
   "appointment_sale_tax_rate",
@@ -1101,6 +1117,13 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   start_first_visit_booking: "--sD",
   portal_edit_profile: "--sD",
   portal_identification_photo: "ABSENT",
+  client_id_photo_enabled: "-u-D",
+  client_id_photo_wording_current: "-u-D",
+  record_client_id_photo_consent: "-u-D",
+  withdraw_client_id_photo_consent: "-u-D",
+  reserve_client_id_photo_path: "-u-D",
+  set_client_id_photo: "-u-D",
+  remove_client_id_photo: "-u-D",
   pending_client_id_photo_object_deletions: "--sD",
   ack_client_id_photo_object_deletion: "--sD",
   appointment_sale_tax_rate: "--sD",
