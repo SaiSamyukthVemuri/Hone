@@ -9,6 +9,7 @@ import { InsuredVisitNote } from "@/components/insured-visit-note";
 import type { VisitInsurance } from "@/lib/insurance/visit-insurance";
 import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { useChartingView } from "@/components/charting-view-context";
+import { useKeptPress } from "@/components/kept-press";
 import { useKeyboardInset } from "@/components/use-keyboard-inset";
 import { useVisitDraftSummary } from "@/components/charting-visit-draft";
 import { useVisitSave } from "@/components/charting-visit-save";
@@ -22,7 +23,7 @@ import { actionFailureMessage } from "@/lib/actions/action-result";
 import type { ChartCheckoutEntry } from "./chart-checkout-entry";
 import styles from "./workspace.module.css";
 
-const OpenCheckout = createContext<(() => void) | null>(null);
+const OpenCheckout = createContext<{ visit: string; open: () => void } | null>(null);
 const FinishFlow = createContext<{ resultAppointmentId: string | null; entry: ChartCheckoutEntry | null; trigger: RefObject<(() => void) | null> } | null>(null);
 
 export function ChartCheckout({ children, entry, resultAppointmentId = null }: {
@@ -35,9 +36,10 @@ export function ChartCheckout({ children, entry, resultAppointmentId = null }: {
   if (openId && openId !== visibleId) setOpenId(null);
   const trigger = useRef<(() => void) | null>(null);
   const router = useRouter();
-  const opener = entry?.kind === "checkout" ? () => setOpenId(entry.appointmentId)
-    : entry?.kind === "finish_and_checkout" ? () => trigger.current?.()
-    : null;
+  const opener = entry && {
+    visit: entry.appointmentId,
+    open: entry.kind === "checkout" ? () => setOpenId(entry.appointmentId) : () => trigger.current?.(),
+  };
   return (
     <OpenCheckout.Provider value={opener}>
       <FinishFlow.Provider value={{ entry, trigger, resultAppointmentId }}>
@@ -80,11 +82,12 @@ export function ChartFinishCheckout() {
 }
 
 export function ChartCheckoutButton() {
-  const open = useContext(OpenCheckout);
-  const view = useChartingView();
-  if (view !== "new" || !open) return null;
+  const checkout = useContext(OpenCheckout);
+  const shown = useChartingView() === "new" ? checkout : null;
+  const press = useKeptPress(shown?.visit ?? null, () => shown?.open());
+  if (!shown) return null;
   return (
-    <button type="button" onClick={open} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-neutral-900 px-5 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900">
+    <button type="button" {...press} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-neutral-900 px-5 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
         <rect x="2" y="5" width="20" height="14" rx="3" /><path d="M2 10h20M6 15h4"/>
       </svg>
@@ -107,8 +110,8 @@ export function ChartInsuranceNote({ insurance, currency }: { insurance: VisitIn
 }
 
 export function ChartPaymentDue({ due }: { due: PaymentDueSummary | null }) {
-  const open = useContext(OpenCheckout);
-  if (useChartingView() !== "new" || !open) return null;
+  const canCheckOut = useContext(OpenCheckout) !== null;
+  if (useChartingView() !== "new" || !canCheckOut) return null;
   return (
     <section className={styles.paymentDue} data-testid="chart-payment-due">
       <div>

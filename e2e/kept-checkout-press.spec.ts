@@ -9,13 +9,21 @@ const VISITS = {
   confirmed: { status: "confirmed", startsMinutesFromNow: -20, endsMinutesFromNow: 40 },
 } as const;
 
-async function pressBeforeScripts(page: Page, kind: keyof typeof VISITS, how: "pointer" | "Enter", phone: boolean, meanwhile?: (page: Page) => Promise<void>) {
+async function pressBeforeScripts(page: Page, on: "dashboard" | "chart", kind: keyof typeof VISITS, how: "pointer" | "Enter", phone: boolean, meanwhile?: (page: Page) => Promise<void>) {
   const studio = await seedE2eStudio();
   // The seeded consultation is free, and a free visit has no payment to check out.
   await sql("update public.services set price_cents = 9000 where id = $1 and studio_id = $2", [await getE2eServiceId(studio.studioId), studio.studioId]);
   const { clientId } = await seedE2eDashboardClient(studio, { label: "Early press" });
   await seedE2eActiveCardOnFile(studio, clientId);
   const { appointmentId } = await seedE2eTodayAppointment(studio, { clientId, withService: true, ...VISITS[kind] });
+  let path = "/dashboard";
+  if (on === "chart") {
+    const [chart] = await sql<{ id: string }>(
+      "insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, appointment_id) select gen_random_uuid(), studio_id, client_id, practitioner_id, 'electrolysis', id from public.appointments where id = $1 returning id",
+      [appointmentId],
+    );
+    path = `/clients/${clientId}/sessions/${chart!.id}`;
+  }
   await loginAsOwner(page, studio);
   await page.waitForLoadState("load");
 
@@ -24,8 +32,9 @@ async function pressBeforeScripts(page: Page, kind: keyof typeof VISITS, how: "p
   let release = () => {};
   const gate = new Promise<void>((go) => { release = go; });
   await page.route("**/_next/static/**/*.js*", async (route) => { await gate; await route.continue(); });
-  await page.goto("/dashboard", { waitUntil: "commit" });
-  const button = page.locator(`#appointment-${appointmentId}`).getByRole("button", { name: "Checkout", exact: true });
+  await page.goto(path, { waitUntil: "commit" });
+  const place = on === "dashboard" ? page.locator(`#appointment-${appointmentId}`) : page.locator("main");
+  const button = place.getByRole("button", { name: "Checkout", exact: true }).filter({ visible: true }).first();
   await expect(button).toBeVisible({ timeout: 30_000 });
   // The seeded page moves to the current visit first; the press comes after that.
   await button.scrollIntoViewIfNeeded();
@@ -45,9 +54,9 @@ for (const [device, use] of [
   test.describe(`a Checkout press before the page's scripts, ${device}`, () => {
     test.use(use);
     for (const kind of ["completed", "confirmed"] as const) {
-      for (const how of ["pointer", "Enter"] as const) {
-        test(`opens the window of a ${kind} visit once (${how})`, async ({ page }) => {
-          const { asked, appointmentId } = await pressBeforeScripts(page, kind, how, device === "phone");
+      for (const [on, how] of [["dashboard", "pointer"], ["dashboard", "Enter"], ["chart", "pointer"]] as const) {
+        test(`opens the window of a ${kind} visit once (${on}, ${how})`, async ({ page }) => {
+          const { asked, appointmentId } = await pressBeforeScripts(page, on, kind, how, device === "phone");
           const window = page.locator('[aria-modal="true"]');
           await expect(window).toBeVisible({ timeout: 20_000 });
           await expect(window).toHaveCount(1);
@@ -60,7 +69,7 @@ for (const [device, use] of [
     }
 
     test("opens nothing when the scripts come more than five seconds later, and the next press opens it", async ({ page }) => {
-      const { button } = await pressBeforeScripts(page, "completed", "pointer", device === "phone", (p) => p.waitForTimeout(5_500));
+      const { button } = await pressBeforeScripts(page, "dashboard", "completed", "pointer", device === "phone", (p) => p.waitForTimeout(5_500));
       const window = page.locator('[aria-modal="true"]');
       await expect.poll(() => button.evaluate((e) => Object.keys(e).some((k) => k.startsWith("__reactProps"))), { timeout: 30_000 }).toBe(true);
       await page.waitForTimeout(1_000);
