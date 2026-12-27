@@ -33,7 +33,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const { getGettingStartedSignals } = await import("@/lib/onboarding/getting-started");
-const { getNewClientReadiness } = await import("@/lib/booking/new-client-readiness");
+const { getNewClientReadiness, setupServices } = await import("@/lib/booking/new-client-readiness");
 
 async function render(ids: string[]) {
   const internals = serverReact().__SERVER_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
@@ -50,6 +50,7 @@ async function render(ids: string[]) {
       return Promise.all([
         getNewClientReadiness(studio),
         getGettingStartedSignals({ ...studio }, "Synthetic", { viewerIsOwner: true }),
+        setupServices(studio.id).then((services) => services.length),
       ]);
     }));
   } finally {
@@ -59,6 +60,7 @@ async function render(ids: string[]) {
 
 it("shares each setup read across owner cards, isolated by studio and by server request", async () => {
   const first = await render(["a", "b"]);
+  expect(first[0][2]).toBe(0);
   expect(first[0][1].liveTreatmentConsent).toBe(true);
   for (const read of Object.values(reads)) expect(read).toHaveBeenCalledTimes(2);
   reads.consent.mockResolvedValue({ ok: true, ready: false });

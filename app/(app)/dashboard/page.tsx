@@ -20,9 +20,6 @@ import {
 } from "@/lib/billing/appointment-payment-state";
 import { timed } from "@/lib/observability/perf-timing";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
-import {
-  getActiveServices,
-} from "@/lib/booking/queries";
 import { getPinnedNotesByClient } from "@/lib/client-pinned-notes/queries";
 import {
   canNavigateNext,
@@ -50,6 +47,7 @@ import {
 } from "@/lib/booking/tz";
 import {
   getNewClientReadiness,
+  setupServices,
   type NewClientReadiness,
 } from "@/lib/booking/new-client-readiness";
 import {
@@ -225,7 +223,7 @@ export default async function DashboardPage({
   const attentionSourcesPromise = settleLater(
     timed("dashboard.attention-sources", () => Promise.all([
       getIntakesAwaitingReview(supabase, studio.id).catch(() => CHECK_UNAVAILABLE),
-      countActiveServices(studio.id),
+      setupServices(studio.id).then((services) => services.length),
       isOwner ? loadPaymentStatus(supabase, studio.id) : Promise.resolve(null),
     ] as const)),
   );
@@ -845,11 +843,6 @@ async function loadIntakeStatusByClient(
     throw new Error("Failed to load intake status");
   }
   return selectCurrentIntakeByClient((data ?? []) as TodayIntakeRow[]);
-}
-
-async function countActiveServices(studioId: string): Promise<number> {
-  const services = await getActiveServices(studioId);
-  return services.length;
 }
 
 type PaymentStatusForDashboard = {

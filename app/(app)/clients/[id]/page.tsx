@@ -378,8 +378,25 @@ export default async function ClientCheatSheetPage({
     ? `${getRequiredAppOrigin()}/portal/login?studio=${encodeURIComponent(studio.slug)}`
     : `${getRequiredAppOrigin()}/portal/login`;
   const visitNowMs = Date.now();
+  const startTimeline = (appointmentTimeline: Awaited<ReturnType<typeof getAppointmentsForClientProfile>>) => {
+    const sessionTimeline = planSessionTimeline(sessions, appointmentTimeline, visitNowMs, sp.sessions_page);
+    const timelineAttachmentsTask = loadTimelineAttachments({
+      studioId: studio.id, clientId: client.id, viewerRole: practitioner.role, rows: sessionTimeline.rows,
+    });
+    // Constraint: other tab reads may fail before the attachment result is consumed.
+    timelineAttachmentsTask.catch(() => undefined);
+    const bookingAttributionTask = createClient().then((db) => loadBookingAttribution(db, {
+      studioId: studio.id,
+      appointmentIds: [
+        ...sessionTimeline.rows.flatMap((row) => row.session?.appointment_id ?? row.appointment?.id ?? []),
+        ...sessionTimeline.otherAppointments.map((row) => row.id),
+      ],
+      viewer: { practitionerId: practitioner.id, role: practitioner.role },
+    })).catch(() => null);
+    return { sessionTimeline, timelineAttachmentsTask, bookingAttributionTask };
+  };
   const [
-    appointmentTimeline,
+    timeline,
     services,
     healthIntake,
     intakeSummary,
@@ -409,8 +426,8 @@ export default async function ClientCheatSheetPage({
     budgetContext,
   ] = await Promise.all([
     needsSessionsData
-      ? getAppointmentsForClientProfile(studio.id, client.id)
-      : Promise.resolve([] as Awaited<ReturnType<typeof getAppointmentsForClientProfile>>),
+      ? getAppointmentsForClientProfile(studio.id, client.id).then(startTimeline)
+      : null,
     getActiveServices(studio.id, priceReads),
     needsFullIntake
       ? getLatestIntakeForClient(studio.id, client.id)
@@ -525,22 +542,11 @@ export default async function ClientCheatSheetPage({
     (s) => s.price_paid_cents != null,
   ).length;
 
-  const sessionTimeline = needsSessionsData ? planSessionTimeline(sessions, appointmentTimeline, visitNowMs, sp.sessions_page) : null;
+  const sessionTimeline = timeline?.sessionTimeline ?? null;
+  const timelineAttachmentsTask = timeline?.timelineAttachmentsTask ?? null;
+  const bookingAttributionTask = timeline?.bookingAttributionTask ?? null;
   const visibleTimelineSessionIds = new Set(sessionTimeline?.rows.flatMap((row) => row.session?.id ?? []));
   const summarySessionIds = [...new Set([...recentSessions.map((session) => session.id), ...visibleTimelineSessionIds])];
-  const timelineAttachmentsTask = sessionTimeline
-    ? loadTimelineAttachments({ studioId: studio.id, clientId: client.id, viewerRole: practitioner.role, rows: sessionTimeline.rows })
-    : Promise.resolve(null);
-  const bookingAttributionTask = sessionTimeline
-    ? createClient().then((db) => loadBookingAttribution(db, {
-        studioId: studio.id,
-        appointmentIds: [
-          ...sessionTimeline.rows.flatMap((row) => row.session?.appointment_id ?? row.appointment?.id ?? []),
-          ...sessionTimeline.otherAppointments.map((row) => row.id),
-        ],
-        viewer: { practitionerId: practitioner.id, role: practitioner.role },
-      })).catch(() => null)
-    : Promise.resolve(null);
   let lastTreatment: (typeof sessions)[number] | null = null;
   let lastTreatmentSummary: LastSessionSummary | null = null;
   let lastTreatmentBlocks: ClinicalSummaryBlock[] = [];

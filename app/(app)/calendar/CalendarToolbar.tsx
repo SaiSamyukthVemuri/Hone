@@ -117,7 +117,7 @@ export function CalendarToolbar({
 
 async function ReviewAssignments({ target }: { target: Promise<string | undefined> }) {
   const href = await target;
-  if (!href) return null;
+  if (!href) return <span hidden data-testid="calendar-review-unavailable" />;
   return (
     <PendingLink
       href={href}

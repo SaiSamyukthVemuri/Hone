@@ -43,7 +43,7 @@ export async function fetchPublicSlotsForDates(params: {
 }): Promise<PublicSlotRangeResult> {
   const studio = await getStudioBySlug(params.slug);
   if (!studio) return { ok: false, error: "Studio not found." };
-  return fetchStudioSlotsForDates(studio, params);
+  return readSlotsForDates(studio, params, "public");
 }
 
 export type SlotStudio = Pick<Studio, "id" | "timezone" | "public_booking_horizon_months" | "buffer_minutes">;
@@ -53,21 +53,44 @@ export async function fetchStudioSlotsForDates(
   studio: SlotStudio,
   params: { serviceId: string; dates: readonly string[] },
 ): Promise<PublicSlotRangeResult> {
+  return readSlotsForDates(studio, params, "owner");
+}
+
+async function readSlotsForDates(
+  studio: SlotStudio,
+  params: { serviceId: string; dates: readonly string[] },
+  source: "public" | "owner",
+): Promise<PublicSlotRangeResult> {
   const admin = createAdminClient();
   const tz = studio.timezone;
+  const serviceQuery = () => admin
+    .from("services")
+    .select("default_duration_minutes")
+    .eq("id", params.serviceId)
+    .eq("studio_id", studio.id)
+    .eq("active", true)
+    .maybeSingle();
+  const countActive = () => admin
+    .from("services")
+    .select("id", { count: "exact", head: true })
+    .eq("studio_id", studio.id)
+    .eq("active", true);
 
-  const [servicesRes, availabilityRes] = await Promise.all([
-    admin
-      .from("services")
-      .select("id", { count: "exact", head: true })
-      .eq("studio_id", studio.id)
-      .eq("active", true),
+  // Security: only the verified owner's estimate starts the service read early.
+  const [earlyService, count, availabilityRes] = await Promise.all([
+    source === "owner" ? serviceQuery() : null,
+    source === "public" ? countActive() : null,
     admin
       .from("studio_availability_default")
       .select("is_open,open_time,close_time")
       .eq("studio_id", studio.id),
   ]);
-  if (servicesRes.error || availabilityRes.error) {
+  if (earlyService?.error || availabilityRes.error) {
+    return { ok: false, error: "Availability could not be read." };
+  }
+  // Constraint: An active match proves the >= 1 threshold. A missing service proves nothing about other services.
+  const servicesRes = count ?? (earlyService?.data ? { count: 1, error: null } : await countActive());
+  if (servicesRes.error) {
     return { ok: false, error: "Availability could not be read." };
   }
   const openAvailabilityDaysCount = (
@@ -95,13 +118,7 @@ export async function fetchStudioSlotsForDates(
     };
   }
 
-  const { data: service, error: serviceError } = await admin
-    .from("services")
-    .select("default_duration_minutes")
-    .eq("id", params.serviceId)
-    .eq("studio_id", studio.id)
-    .eq("active", true)
-    .maybeSingle();
+  const { data: service, error: serviceError } = earlyService ?? await serviceQuery();
   if (serviceError) return { ok: false, error: "Availability could not be read." };
   if (!service) return { ok: false, error: "Service not found." };
 

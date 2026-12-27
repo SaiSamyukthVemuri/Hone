@@ -12,6 +12,7 @@ const scenario = {
     public_booking_horizon_months: 3,
   } as Record<string, unknown> | null,
   activeServices: 1,
+  missingSelection: false,
   defaults: [] as Array<Record<string, unknown>>,
   overrides: [] as Array<Record<string, unknown>>,
   blockouts: [] as Array<Record<string, unknown>>,
@@ -60,7 +61,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           return scenario.servicesError
             ? { data: null, count: null, error: scenario.servicesError }
             : {
-                data: { default_duration_minutes: 60 },
+                data: scenario.missingSelection || !scenario.activeServices ? null : { default_duration_minutes: 60 },
                 count: scenario.activeServices,
                 error: null,
               };
@@ -139,6 +140,7 @@ beforeEach(() => {
     public_booking_horizon_months: 3,
   };
   scenario.activeServices = 1;
+  scenario.missingSelection = false;
   scenario.defaults = [0, 1, 2, 3, 4, 5, 6].map(openDay);
   scenario.overrides = [];
   scenario.blockouts = [];
@@ -161,11 +163,26 @@ describe("the window costs a FIXED number of queries, whatever its length", () =
     const studio = { id: "studio-1", timezone: "America/Toronto", buffer_minutes: 0, public_booking_horizon_months: 3 } as const;
     expect(await fetchStudioSlotsForDates(studio, params)).toEqual(expected);
     const services = scopedFilters.filter((f) => f.table === "services");
-    expect(services).toHaveLength(2);
+    expect(services).toHaveLength(1);
+    expect(services[0].filters).toContainEqual(["id", "svc"]);
+    expect(services[0].filters).toContainEqual(["active", true]);
     for (const { filters } of services) expect(filters).toContainEqual(["studio_id", "studio-1"]);
     scenario.availabilityError = { code: "42501" };
     expect(await fetchStudioSlotsForDates(studio, params)).toMatchObject({ ok: false });
   });
+  it("keeps closed weeks, missing services and read failures distinct for owner estimates", async () => {
+    const studio = { id: "studio-1", timezone: "America/Toronto", buffer_minutes: 0, public_booking_horizon_months: 3 } as const;
+    const params = { serviceId: "svc", dates: ["2026-10-05"] };
+    scenario.missingSelection = true;
+    expect(await fetchStudioSlotsForDates(studio, params)).toEqual({ ok: false, error: "Service not found." });
+    scenario.defaults = [];
+    expect(await fetchStudioSlotsForDates(studio, params)).toMatchObject({ ok: false, reason: "no_open_days" });
+    scenario.activeServices = 0;
+    expect(await fetchStudioSlotsForDates(studio, params)).toEqual({ ok: false, error: "This studio is not accepting bookings online." });
+    scenario.servicesError = { code: "42501" };
+    expect(await fetchStudioSlotsForDates(studio, params)).toEqual({ ok: false, error: "Availability could not be read." });
+  });
+
   it("does not scale reads with the number of dates", async () => {
     const short = range("2026-10-05", "2026-10-07");
     await fetchPublicSlotsForDates({ slug: "studio-a", serviceId: "svc", dates: short });
