@@ -66,6 +66,22 @@ async function overlap<A, B>(users: [string, string], first: (c: Client) => Prom
   }
 }
 
+const perTreatment = (on: boolean, studioId = studio.studioId) =>
+  adminQuery("update public.studios set separate_chart_per_treatment = $2 where id = $1", [studioId, on]);
+const linkAs = (c: Client, chartId: string, appointmentId: string) =>
+  c.query<{ r: string }>("select public.link_chart_to_appointment($1, $2, $3) as r", [studio.studioId, chartId, appointmentId]).then((r) => r.rows[0]!.r);
+async function looseChart(modality: string): Promise<string> {
+  const { rows } = await adminQuery(
+    "insert into public.sessions (studio_id, client_id, practitioner_id, performed_by_practitioner_id, modality) values ($1, $2, $3, $3, $4) returning id",
+    [studio.studioId, studio.clientId, studio.practitionerId, modality],
+  );
+  return (rows[0] as { id: string }).id;
+}
+async function asMember<T>(userId: string, run: (c: Client) => Promise<T>): Promise<T> {
+  const { client } = await connectAs(userId);
+  try { return await run(client); } finally { await client.end(); }
+}
+
 const charts = async (appointmentId: string) =>
   (await adminQuery("select id from public.sessions where appointment_id = $1 and deleted_at is null", [appointmentId])).rows.map((r) => (r as { id: string }).id);
 
@@ -93,14 +109,10 @@ describe("one chart for one visit, two overlapping starts", () => {
 
   it("the owner links an earlier chart while a chart of the other treatment is started: one chart", async () => {
     const id = await visit(studio.practitionerId);
-    const { rows } = await adminQuery(
-      "insert into public.sessions (studio_id, client_id, practitioner_id, performed_by_practitioner_id, modality) values ($1, $2, $3, $3, 'electrolysis') returning id",
-      [studio.studioId, studio.clientId, studio.practitionerId],
-    );
-    const earlier = (rows[0] as { id: string }).id;
+    const earlier = await looseChart("electrolysis");
     const [linked, started] = await overlap(
       [studio.userId, studio.userId],
-      (c) => c.query<{ r: string }>("select public.link_chart_to_appointment($1, $2, $3) as r", [studio.studioId, earlier, id]).then((r) => r.rows[0]!.r),
+      (c) => linkAs(c, earlier, id),
       (c) => start(c, "laser", id),
     );
     expect(linked).toBe("linked");
@@ -113,6 +125,15 @@ describe("one chart for one visit, two overlapping starts", () => {
     const [one, two] = await overlap([studio.userId, studio.userId], (c) => start(c, "electrolysis", a), (c) => start(c, "laser", b));
     expect(await charts(a)).toEqual([one.session_id]);
     expect(await charts(b)).toEqual([two.session_id]);
+  });
+
+  it("another studio's choice has no effect here", async () => {
+    const other = await seedStudio("one-chart-other");
+    await perTreatment(true, other.studioId);
+    const id = await visit(studio.practitionerId);
+    const [one, two] = await overlap([studio.userId, studio.userId], (c) => start(c, "electrolysis", id), (c) => start(c, "laser", id));
+    expect(two).toEqual({ session_id: one.session_id, reused: true });
+    expect(await charts(id)).toHaveLength(1);
   });
 
   // Last on purpose: a voided chart cannot be deleted again, so the cleanup before each test could not remove it.
@@ -132,5 +153,89 @@ describe("one chart for one visit, two overlapping starts", () => {
       await a.client.end();
       await b.client.end();
     }
+  });
+});
+
+describe("one chart for each treatment", () => {
+  beforeEach(() => perTreatment(true));
+  afterAll(() => perTreatment(false));
+
+  it("the same treatment twice at the same moment, by one person or by two: one chart", async () => {
+    for (const second of [studio.userId, member.userId]) {
+      const id = await visit(null);
+      const [one, two] = await overlap([studio.userId, second], (c) => start(c, "laser", id), (c) => start(c, "laser", id));
+      expect(await charts(id)).toEqual([one.session_id]);
+      expect(two).toEqual({ session_id: one.session_id, reused: true });
+    }
+  });
+
+  it("two treatments at the same moment, by one person or by two: two charts, and every later start opens its own", async () => {
+    for (const second of [studio.userId, member.userId]) {
+      const id = await visit(null);
+      const [one, two] = await overlap([studio.userId, second], (c) => start(c, "electrolysis", id), (c) => start(c, "laser", id));
+      expect(two.reused).toBe(false);
+      expect((await charts(id)).sort()).toEqual([one.session_id, two.session_id].sort());
+      await adminQuery("update public.sessions set started_at = now() - interval '5 hours' where appointment_id = $1", [id]);
+      await asMember(studio.userId, async (c) => {
+        expect(await start(c, "electrolysis", id)).toEqual({ session_id: one.session_id, reused: true });
+        expect(await start(c, "laser", id)).toEqual({ session_id: two.session_id, reused: true });
+      });
+      expect(await charts(id)).toHaveLength(2);
+    }
+  });
+
+  it("a link and a start of the same treatment at the same moment: one chart; of the other treatment: two", async () => {
+    const same = await visit(studio.practitionerId), laser = await looseChart("laser");
+    const [linked, started] = await overlap([studio.userId, studio.userId], (c) => linkAs(c, laser, same), (c) => start(c, "laser", same));
+    expect([linked, started]).toEqual(["linked", { session_id: laser, reused: true }]);
+    expect(await charts(same)).toEqual([laser]);
+
+    const both = await visit(studio.practitionerId);
+    await asMember(studio.userId, async (c) => {
+      const first = await start(c, "electrolysis", both);
+      expect(await linkAs(c, await looseChart("electrolysis"), both)).toBe("appointment_has_chart");
+      const second = await looseChart("laser");
+      expect(await linkAs(c, second, both)).toBe("linked");
+      expect((await charts(both)).sort()).toEqual([first.session_id, second].sort());
+    });
+  });
+
+  it("the choice counts at each start: on gives the second chart, off again changes and adds nothing", async () => {
+    const id = await visit(studio.practitionerId);
+    await perTreatment(false);
+    await asMember(studio.userId, async (c) => {
+      const one = await start(c, "electrolysis", id);
+      expect(await start(c, "laser", id)).toEqual({ session_id: one.session_id, reused: true });
+      await perTreatment(true);
+      const two = await start(c, "laser", id);
+      expect(two.reused).toBe(false);
+      const rows = async () => (await adminQuery("select to_jsonb(s) as row from public.sessions s where s.appointment_id = $1 order by s.id", [id])).rows;
+      const before = await rows();
+      await perTreatment(false);
+      for (const modality of ["electrolysis", "laser"]) expect((await start(c, modality, id)).session_id).toBe(two.session_id);
+      expect(await linkAs(c, await looseChart("laser"), id)).toBe("appointment_has_chart");
+      expect(await rows()).toEqual(before);
+    });
+  });
+
+  it("a deleted chart of one treatment gives way to a new one, and the other treatment's chart stays", async () => {
+    const id = await visit(studio.practitionerId);
+    await asMember(studio.userId, async (c) => {
+      const kept = await start(c, "electrolysis", id);
+      const gone = await start(c, "laser", id);
+      await adminQuery("update public.sessions set deleted_at = now() where id = $1", [gone.session_id]);
+      const again = await start(c, "laser", id);
+      expect(again.reused).toBe(false);
+      expect((await charts(id)).sort()).toEqual([kept.session_id, again.session_id].sort());
+    });
+  });
+
+  it("only an active owner of the studio changes the choice", async () => {
+    const flip = "update public.studios set separate_chart_per_treatment = false where id = $1 returning id";
+    const outsider = await seedStudio("one-chart-outsider");
+    for (const user of [member.userId, outsider.userId]) {
+      expect(await asMember(user, async (c) => (await c.query(flip, [studio.studioId])).rowCount)).toBe(0);
+    }
+    expect(await asMember(studio.userId, async (c) => (await c.query(flip, [studio.studioId])).rowCount)).toBe(1);
   });
 });
