@@ -28,6 +28,7 @@ const added: [string, EventListener][] = [];
 const listen = window.addEventListener.bind(window);
 let root: Root | null = null;
 let box: HTMLElement;
+let note: HTMLTextAreaElement;
 const onOpen = vi.fn();
 const completed = (id = "visit-a") => h(CheckoutButton, { appointmentId: id, status: "completed" });
 const confirmed = (id = "visit-a", startsAt = "2026-01-01T10:00:00Z") =>
@@ -52,12 +53,14 @@ beforeEach(() => {
   onOpen.mockClear();
   vi.mocked(markAppointmentCompleteAction).mockClear();
   box = document.body.appendChild(document.createElement("div"));
+  note = document.body.appendChild(document.createElement("textarea"));
   runScript();
 });
 afterEach(async () => {
   await act(async () => { root?.unmount(); });
   root = null;
   box.remove();
+  note.remove();
   for (const [name, f] of added.splice(0)) window.removeEventListener(name, f, { capture: true });
   delete window.keptPress;
   vi.useRealTimers();
@@ -110,6 +113,8 @@ describe("a Checkout press before the app is loaded", () => {
   it.each<[string, () => void]>([
     ["after more than five seconds", () => { vi.advanceTimersByTime(5001); }],
     ["after Escape", () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); }],
+    ["after typing", () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true })); }],
+    ["after the focus moved to a note", () => { note.focus(); }],
     ["after a press elsewhere", () => { document.body.click(); }],
     ["after leaving the page", () => { window.dispatchEvent(new Event("pagehide")); }],
     ["after the button scrolled away", () => {
@@ -126,7 +131,7 @@ describe("a Checkout press before the app is loaded", () => {
 
   it.each<[string, () => void]>([
     ["just under five seconds", () => { vi.advanceTimersByTime(4900); }],
-    ["another key", () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" })); }],
+    ["the focus came back to the pressed button", () => { buttons()[0]!.focus(); }],
     ["a small scroll", () => {
       buttons()[0]!.getBoundingClientRect = () => ({ top: 24 }) as DOMRect;
       document.dispatchEvent(new Event("scroll"));
@@ -135,6 +140,20 @@ describe("a Checkout press before the app is loaded", () => {
     early(completed());
     press();
     meanwhile();
+    await start(completed());
+    expect(opened.windows).toBe(1);
+  });
+
+  it.each<[string, string, ("keydown" | "keyup" | "click")[]]>([
+    ["Enter", "Enter", ["keydown", "click", "keyup"]],
+    ["Space", " ", ["keydown", "keyup", "click"]],
+  ])("opens for a press with %s, whose own keys do not count", async (_, key, order) => {
+    early(completed());
+    buttons()[0]!.focus();
+    for (const type of order) {
+      if (type === "click") press();
+      else buttons()[0]!.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }));
+    }
     await start(completed());
     expect(opened.windows).toBe(1);
   });

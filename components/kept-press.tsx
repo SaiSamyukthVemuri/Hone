@@ -14,7 +14,7 @@ export const KEEP_PRESS_SCRIPT =
   "(()=>{let p=null;const on=(n,f)=>addEventListener(n,f,{capture:true,passive:true}),forget=()=>{p=null},top=b=>b.getBoundingClientRect().top;"
   + "window.keptPress={forget,take(v){if(!p||p.visit!==v)return false;const at=p.at;p=null;return performance.now()-at<=5000}};"
   + "on('click',e=>{const b=e.target.closest?.('[data-keep-press]');p=b&&!b.disabled&&!b.working?{visit:b.dataset.keepPress,at:performance.now(),b,top:top(b)}:null});"
-  + "on('keydown',e=>{if(e.key==='Escape')forget()});"
+  + "on('keydown',forget);on('focusin',e=>{if(p&&e.target!==p.b)forget()});"
   + "on('scroll',()=>{if(p&&Math.abs(top(p.b)-p.top)>24)forget()});"
   + "on('pagehide',forget)})()";
 
