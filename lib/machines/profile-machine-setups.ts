@@ -1,4 +1,4 @@
-import { thrownErrorClass } from "@/lib/logging/error-class";
+import { thrownErrorClass, type ThrownErrorClass } from "@/lib/logging/error-class";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { readingsForBlock, type MachineDb } from "@/lib/machines/machine-queries";
@@ -13,9 +13,17 @@ export type MachineSetupBlock = {
   studio_machine_id?: string | null;
 };
 
-function reportReadFailure(stage: "connect" | "read", error: unknown) {
+function failureClass(error: unknown): ThrownErrorClass {
   try {
-    console.error(JSON.stringify({ event: "profile_machine_read_failed", stage, errorClass: thrownErrorClass(error) }));
+    return thrownErrorClass(error);
+  } catch {
+    return "non_error";
+  }
+}
+
+function reportReadFailure(stage: "connect" | "read", errorClass: ThrownErrorClass) {
+  try {
+    console.error(JSON.stringify({ event: "profile_machine_read_failed", stage, errorClass }));
   } catch {
     // Constraint: Diagnostics must not prevent the rest of the profile from loading.
   }
@@ -32,7 +40,7 @@ export async function readMachineSetups(
   try {
     db = await connect();
   } catch (error) {
-    reportReadFailure("connect", error);
+    reportReadFailure("connect", failureClass(error));
     for (const b of native) out.set(b.id, "unavailable");
     return out;
   }
@@ -42,7 +50,7 @@ export async function readMachineSetups(
       const got = await readingsForBlock(db, b.id, b.session_id).catch((error: unknown) => {
         if (!reported) {
           reported = true;
-          reportReadFailure("read", error);
+          reportReadFailure("read", failureClass(error));
         }
         return null;
       });
