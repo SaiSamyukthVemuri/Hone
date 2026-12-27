@@ -1,4 +1,4 @@
-import { ACCEPTED_PLAN_SQL, OPEN_CANADA_SQL, TURN_ON_SQL } from "@/tests/fixtures/shared-texting-sql";
+import { ACCEPTED_PLAN_SQL, OPEN_CANADA_SQL, TURN_ON_SQL } from "../../fixtures/shared-texting-sql";
 import { adminQuery, type SeededStudio, type UserQuery } from "./harness";
 
 export type TextingState = { state: string; by_itself: boolean };
