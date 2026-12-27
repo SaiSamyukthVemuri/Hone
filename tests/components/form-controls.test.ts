@@ -52,6 +52,22 @@ describe("Switch", () => {
     expect(input.getAttribute("aria-busy")).toBe("true");
     expect(document.activeElement).toBe(input);
     expect(onChange).not.toHaveBeenCalled();
+    expect(sent()).toEqual([["reminders", "on"]]);
+  });
+
+  it.each([true, false])("ignores repeated presses while saving %s and accepts the very next press", (checked) => {
+    const onChange = vi.fn();
+    const control = (pending: boolean) => createElement(Switch, { key: "s", checked, pending, onChange });
+    form(control(true));
+    const input = host.querySelector("input")!;
+    for (let n = 0; n < 3; n++) {
+      act(() => input.click());
+      expect(input.checked).toBe(checked);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => root!.render(createElement("form", null, control(false))));
+    act(() => input.click());
+    expect(onChange).toHaveBeenCalledOnce();
   });
 });
 

@@ -6,7 +6,8 @@ import { SuccessCheck } from "@/components/ui/success-check";
 import { loadClientsWithNoNextBooking, NO_NEXT_BOOKING_HREF, NO_NEXT_BOOKING_PAGE_SIZE } from "@/lib/dashboard/no-next-visit";
 import { practitionerFilterForScope, resolveRosterScope, rosterScopeParam, type RosterScope } from "@/lib/dashboard/roster-scope";
 import { parseUnfinishedPage } from "@/lib/dashboard/unfinished-visits";
-import { getPractitionersForStudio, requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { hasMultipleActivePractitioners } from "../has-multiple-active-practitioners";
 import { RosterScopeToggle } from "../roster-scope-toggle";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +32,7 @@ export default async function NoNextBookingPage({
   const mine = scope === "mine";
   const [rows, team] = await Promise.all([
     loadClientsWithNoNextBooking(practitioner, studio.id, new Date().toISOString(), practitionerFilterForScope(scope, practitioner.id)).catch(() => null),
-    getPractitionersForStudio(studio.id).then((people) => people.length > 1).catch(() => false),
+    hasMultipleActivePractitioners(studio.id).catch(() => false),
   ]);
   const pageCount = Math.max(1, Math.ceil((rows?.length ?? 0) / NO_NEXT_BOOKING_PAGE_SIZE));
   const page = Math.min(parseUnfinishedPage(sp.page), pageCount);

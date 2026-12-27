@@ -241,13 +241,11 @@
 [data-charting-view="new"] .photoCard [data-dropzone] { border: 1px dashed var(--color-strong, #d4d4d4); border-radius: .5rem; padding: .875rem 1rem; }
 [data-charting-view="new"] .photoCard [data-testid="session-photos"] { border: 0; padding: 0; box-shadow: none; }
 [data-charting-view="new"] .photoCard #session-photos-heading { font-size: .8125rem; font-weight: 500; color: var(--color-fg-muted, #737373); }
-.actions button, .paymentDue button, .photoCard label, .header .status button {
-  transition: transform var(--hone-duration-press) ease-out, background-color var(--hone-duration-ui) ease-out;
+.actions button, .paymentDue button, .photoCard label, .header .status button, .primaryAction {
+  transition: opacity var(--hone-duration-press) ease-out, background-color var(--hone-duration-ui) ease-out;
 }
-.actions button:active, .paymentDue button:active, .photoCard label:active, .header .status button:active { transform: scale(0.98); }
-@media (prefers-reduced-motion: reduce) {
-  .actions button, .paymentDue button, .photoCard label, .header .status button { transition: background-color var(--hone-duration-ui) ease-out; }
-  .actions button:active, .paymentDue button:active, .photoCard label:active, .header .status button:active { transform: none; }
+:is(.actions button, .paymentDue button, .photoCard label, .header .status button, .primaryAction):is(:active, [data-touch-press]):not(:disabled, [aria-disabled="true"], :has(input:disabled)) {
+  opacity: .8;
 }
 .headerStates { display: contents; }
 .visitStates { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-right: auto; min-width: 0; }
@@ -263,11 +261,8 @@
   display: inline-flex; min-height: 2.75rem; align-items: center; justify-content: center;
   border-radius: .5rem; padding: .5rem 1.25rem; font-size: .875rem; font-weight: 600;
   background: var(--color-fg, #171717); color: var(--color-surface, #fff);
-  transition: transform var(--hone-duration-press) ease-out;
 }
-.primaryAction:active { transform: scale(0.98); }
 .primaryAction:disabled { cursor: not-allowed; opacity: .5; }
-@media (prefers-reduced-motion: reduce) { .primaryAction { transition: none; } .primaryAction:active { transform: none; } }
 [data-charting-view="new"] .editor [data-region] > span { text-transform: none; letter-spacing: 0; font-size: .8125rem; font-weight: 500; color: var(--color-fg-muted, #525252); }
 @media (min-width: 640px) {
   [data-charting-view="new"] .editor [data-region] { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: start; gap: .75rem; }

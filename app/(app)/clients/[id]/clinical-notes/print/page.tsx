@@ -1,8 +1,7 @@
 import { displayArea } from "@/lib/sessions/display-area";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
-import { getClientById } from "@/lib/supabase/queries";
+import { getClientRowById, requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { getClinicalNotesForExport } from "@/lib/clinical-notes/queries";
 import type { ClinicalNoteKind, ClinicalNoteWithAuthor } from "@/lib/types/database";
@@ -42,9 +41,8 @@ export default async function ClinicalNotesPrintPage({
 }) {
   const { id } = await params;
   const { studio } = await requirePractitionerWithStudio();
-  const data = await getClientById(studio.id, id);
-  if (!data) notFound();
-  const { client } = data;
+  const client = await getClientRowById(studio.id, id);
+  if (!client) notFound();
 
   const [consultation, skinHair] = await Promise.all([
     getClinicalNotesForExport(id, "consultation"),

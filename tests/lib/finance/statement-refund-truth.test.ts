@@ -4,12 +4,12 @@ import { readMoneyForAppointments } from "@/lib/finance/statement-money-read";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const A = "22222222-2222-4222-8222-222222222222";
 const ATT = "33333333-3333-4333-8333-333333333333";
-function fake(tables: Record<string, unknown[]>, failing: string | null = null) {
+function fake(tables: Record<string, unknown[]>, failing: string | null = null, beforeRead?: (table: string) => Promise<void> | undefined) {
   return { from(t: string) {
     const q: Record<string, unknown> = {};
     const self = () => q;
     Object.assign(q, { select: self, eq: self, is: self, not: self, in: self, order: self, range: self, limit: self,
-      then: (res: (v: unknown) => unknown) => res({ data: failing === t ? null : tables[t] ?? [], error: failing === t ? { code: "x" } : null }) });
+      then: (res: (v: unknown) => unknown) => Promise.resolve(beforeRead?.(t)).then(() => res({ data: failing === t ? null : tables[t] ?? [], error: failing === t ? { code: "x" } : null })) });
     return q;
   } } as never;
 }
@@ -34,6 +34,46 @@ describe("the statement read of a billed card payment refunded in two places", (
     const r = await readMoneyForAppointments(fake(tables({}, [], [{ appointment_id: A, amount_cents: 3000, currency: "cad" }])), STUDIO, [A]);
     expect(moneyOf(r)).toEqual([["refund_in_flight", 3000]]);
   });
+  it("starts appointment ledger reads while session IDs are pending and waits for both", async () => {
+    const started = new Set<string>();
+    let releaseSessions!: () => void;
+    const sessions = new Promise<void>((resolve) => { releaseSessions = resolve; });
+    const data = {
+      ...tables({ appointment_id: null, session_id: "session-1" }, []),
+      sessions: [{ id: "session-1", appointment_id: A }],
+    };
+    const result = readMoneyForAppointments(fake(data, null, (table) => {
+      started.add(table);
+      return table === "sessions" ? sessions : undefined;
+    }), STUDIO, [A]);
+    try {
+      await vi.waitFor(() => expect(started.has("sessions")).toBe(true));
+      for (const table of ["visit_bills", "visit_external_payments", "payment_refunds", "payment_refund_reviews"]) {
+        expect(started.has(table)).toBe(true);
+      }
+      expect(started.has("payment_charge_attempts")).toBe(false);
+    } finally {
+      releaseSessions();
+    }
+    const read = await result;
+    expect(read.ok && read.cardRows.map((row) => row.appointmentId)).toEqual([A]);
+    expect(read.ok && read.settlementRows).toContainEqual(expect.objectContaining({
+      appointmentId: A,
+      method: "bill_total",
+      quotedAmountCents: 10000,
+    }));
+  });
+
+  it("does not start payment attempts after a failed session lookup", async () => {
+    const started = new Set<string>();
+    const read = await readMoneyForAppointments(fake(tables({}, []), "sessions", (table) => {
+      started.add(table);
+      return undefined;
+    }), STUDIO, [A]);
+    expect(read).toEqual({ ok: false });
+    expect(started.has("payment_charge_attempts")).toBe(false);
+  });
+
   it("a failed read of the reviews fails the whole read", async () => {
     expect((await readMoneyForAppointments(fake(tables({}, []), "payment_refund_reviews"), STUDIO, [A])).ok).toBe(false);
   });
