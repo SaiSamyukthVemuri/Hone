@@ -309,4 +309,31 @@ describe("long id lists — chunked, complete, studio-scoped", () => {
       }
     }
   }, 60_000);
+
+  it("a finished visit charted with a laser entry only leaves the missing list and counts within 24 hours", async () => {
+    const { getPersonalChartedWithin24h } = await import("@/lib/dashboard/personal-charting");
+    const { getMissingRecordsAssistant } = await import("@/lib/dashboard/missing-records-assistant");
+    // The newest visit was charted late, with an area. Remove the area: nothing live is left in the chart.
+    const visit = (await adminQuery(
+      `select a.id, a.ends_at, s.id session_id from public.appointments a join public.sessions s on s.appointment_id = a.id
+        where a.studio_id = $1 and a.practitioner_id = $2 order by a.ends_at desc limit 1`,
+      [studioA, practitionerA],
+    )).rows[0] as { id: string; ends_at: Date; session_id: string };
+    const now = new Date().toISOString();
+    const read = async () => {
+      const missing = await getMissingRecordsAssistant(studioA, now);
+      return {
+        needsCharting: missing.allItems!.some((i) => i.type === "charting" && i.appointmentId === visit.id),
+        within24h: (await getPersonalChartedWithin24h(studioA, practitionerA, now)).chartedWithin24hCount,
+      };
+    };
+    await adminQuery("update public.session_blocks set deleted_at = now() where session_id = $1", [visit.session_id]);
+    expect(await read()).toEqual({ needsCharting: true, within24h: WEEK_APPOINTMENTS - LATE });
+
+    await adminQuery(
+      "insert into public.laser_entries (session_id, zone, created_at) values ($1, 'Upper lip', $2::timestamptz + interval '1 hour')",
+      [visit.session_id, visit.ends_at],
+    );
+    expect(await read()).toEqual({ needsCharting: false, within24h: WEEK_APPOINTMENTS - LATE + 1 });
+  }, 60_000);
 });
