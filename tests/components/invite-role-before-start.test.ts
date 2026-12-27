@@ -10,7 +10,7 @@ vi.mock("@/app/(app)/settings/team/actions", () => ({ invitePractitionerAction: 
 const { InviteForm } = await import("@/app/(app)/settings/team/InviteForm");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const form = createElement(InviteForm, { signInOrigin: "https://studio.example.test", receptionistInvites: "available" });
+const form = createElement(InviteForm, { receptionistInvites: "available" });
 const email = () => field<HTMLInputElement>("input[type=email]");
 const role = () => field<HTMLSelectElement>("select");
 async function type(box: HTMLInputElement | HTMLSelectElement, value: string) {

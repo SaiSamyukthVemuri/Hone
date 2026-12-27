@@ -84,6 +84,7 @@ it("says the times could not be loaded, never that the day is empty, and tries a
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(VisitBooking, {
+      pageOwner: "owner",
       slug: "studio",
       services: [
         { id: "one", name: "Synthetic Consult", durationMinutes: 30 },
