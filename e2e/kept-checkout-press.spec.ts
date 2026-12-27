@@ -27,8 +27,8 @@ async function pressBeforeScripts(page: Page, on: "dashboard" | "chart", kind: k
   await loginAsOwner(page, studio);
   await page.waitForLoadState("load");
 
-  const asked: string[] = [];
-  page.on("request", (r) => { const id = r.headers()["next-action"]; if (id) asked.push(id); });
+  const asked: { action: string; body: string }[] = [];
+  page.on("request", (r) => { const action = r.headers()["next-action"]; if (action) asked.push({ action, body: r.postData() ?? "" }); });
   let release = () => {};
   const gate = new Promise<void>((go) => { release = go; });
   await page.route("**/_next/static/**/*.js*", async (route) => { await gate; await route.continue(); });
@@ -61,8 +61,14 @@ for (const [device, use] of [
           await expect(window).toBeVisible({ timeout: 20_000 });
           await expect(window).toHaveCount(1);
           await expect(window).toContainText("90.00", { timeout: 20_000 });
-          expect(asked.length, "each read is asked once").toBe(new Set(asked).size);
-          if (kind === "confirmed") expect(asked, "one state read and one price read").toHaveLength(2);
+          expect(asked.length, "each read is asked once").toBe(new Set(asked.map((a) => a.action)).size);
+          if (kind === "confirmed") {
+            expect(asked.filter((a) => a.body.includes(appointmentId)), "one state read and one price read").toHaveLength(2);
+            // The chart itself reads the machines for its open form, with the chart's id and not the visit's.
+            const others = () => asked.filter((a) => !a.body.includes(appointmentId)).map((a) => a.body.includes('"sessionId"'));
+            if (on === "chart") await expect.poll(() => others().length, { timeout: 20_000 }).toBeGreaterThan(0);
+            expect(others(), "nothing else is asked").toEqual(on === "chart" ? [true] : []);
+          }
           expect(await sql("select status from public.appointments where id = $1", [appointmentId])).toEqual([{ status: VISITS[kind].status }]);
         });
       }
