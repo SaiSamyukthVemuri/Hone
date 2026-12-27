@@ -166,6 +166,46 @@ it("reports every missing file across groups, including missing rows and failed 
   expect(fetchReceipt).toHaveBeenCalledTimes(1 + ids.length);
 });
 
+it("reads the next batch serially after each HTTP 429 and resumes pairs without retrying", async () => {
+  const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+  readExpenses.mockReturnValue(ids.map(entry));
+  fetchReceipt.mockResolvedValueOnce(Response.json(ids.map((id) => metadata(id, 1))));
+  const groups: string[][] = [];
+  let active = 0;
+  fetchReceipt.mockImplementation(async (input) => {
+    const file = new URL(String(input)).pathname.split("/").pop()!;
+    if (active++ === 0) groups.push([]);
+    groups[groups.length - 1].push(file);
+    await tick();
+    active--;
+    if (file === "a.pdf") return Response.json({ code: "busy" }, { status: 429 });
+    if (file === "d.pdf") return new Response("busy", { status: 429 });
+    if (file === "g.pdf") return Response.json({ statusCode: "429" }, { status: 404 });
+    return new Response("file");
+  });
+  const result = await get();
+  expect(result.status).toBe(409);
+  expect(await result.json()).toEqual({ error: "incomplete", problems: ["3 receipt files couldn't be included."] });
+  expect(groups.map((group) => group.sort())).toEqual([
+    ["a.pdf", "b.pdf"], ["c.pdf"], ["d.pdf"], ["e.pdf"], ["f.pdf"], ["g.pdf", "h.pdf"], ["i.pdf", "j.pdf"],
+  ]);
+});
+
+it("stops a throttled export on a thrown body error before starting the next receipt", async () => {
+  const ids = ["a", "b", "c", "d"];
+  readExpenses.mockReturnValue(ids.map(entry));
+  fetchReceipt.mockResolvedValueOnce(Response.json(ids.map((id) => metadata(id, 1))));
+  const failure = new Error("interrupted");
+  fetchReceipt.mockImplementation(async (input) => {
+    if (String(input).endsWith("b.pdf")) return Response.json({}, { status: 429 });
+    const response = new Response("file");
+    if (String(input).endsWith("c.pdf")) response.blob = async () => { throw failure; };
+    return response;
+  });
+  await expect(get()).rejects.toBe(failure);
+  expect(fetchReceipt).toHaveBeenCalledTimes(4);
+});
+
 it("refuses staff before any receipt read and reports a failed metadata query to the owner", async () => {
   who.mockReturnValueOnce({ practitioner: { role: "staff" }, studio });
   expect((await get()).status).toBe(403);

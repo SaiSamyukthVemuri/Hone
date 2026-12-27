@@ -99,17 +99,21 @@ export async function GET(request: NextRequest) {
   if (withReceipts.length > 0) {
     const { data: rows, error: receiptsError } = await supabase.from("practice_expense_receipts").select("id, storage_path, byte_size").eq("studio_id", who.studio.id).in("id", withReceipts.map((e) => e.receiptId as string));
     if (receiptsError) return refuse(503, "incomplete", ["Receipt records couldn't be read."]);
+    const download = async (path: string) => {
+      try {
+        return await supabase.storage.from("practice-receipts").download(path);
+      } catch (error) {
+        return { thrown: error };
+      }
+    };
+    let serializeNextBatch = false;
     for (const batch of receiptBatches(withReceipts, rows ?? [])) {
-      const downloads = batch.map(async ({ path }) => {
-        try {
-          return await supabase.storage.from("practice-receipts").download(path);
-        } catch (error) {
-          return { thrown: error };
-        }
-      });
+      const downloads = serializeNextBatch ? [] : batch.map(({ path }) => download(path));
+      serializeNextBatch = false;
       for (const { expense: e, path } of batch) {
-        const file = await downloads.shift()!;
+        const file = await (downloads.shift() ?? download(path));
         if ("thrown" in file) throw file.thrown;
+        if (file.error?.status === 429) serializeNextBatch = true;
         if (file.error || !file.data) continue;
         const name = `receipts/${e.incurredOn}-${(e.vendor ?? "receipt").replace(/[^A-Za-z0-9]+/g, "-").slice(0, 40)}-${e.id.slice(0, 8)}.${String(path).split(".").pop()}`;
         zip.file(name, new Uint8Array(await file.data.arrayBuffer()));
