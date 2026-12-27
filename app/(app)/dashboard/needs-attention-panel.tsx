@@ -63,7 +63,7 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
             <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
               {place === 0 && (
                 <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-                  <Link href={`/clients/${card.clientId}`} className={cx("min-w-0 max-w-full break-words font-medium text-fg [overflow-wrap:anywhere]", NAME_LINK)}>
+                  <Link prefetch={false} href={`/clients/${card.clientId}`} className={cx("min-w-0 max-w-full break-words font-medium text-fg [overflow-wrap:anywhere]", NAME_LINK)}>
                     {card.clientName}
                   </Link>
                   {card.tier === "preparation" && <StatusPill tone="warning">Before visit</StatusPill>}
@@ -81,7 +81,7 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
             </div>
             <span className="flex flex-wrap items-center gap-1">
               <DismissButton api={api} identity={itemIdentity(item)} what={`${card.clientName}, ${item.label}`} />
-              <PendingLink href={item.href} className={ACTION_CLASS}>
+              <PendingLink prefetch={false} href={item.href} className={ACTION_CLASS}>
                 {item.actionLabel}
               </PendingLink>
             </span>
