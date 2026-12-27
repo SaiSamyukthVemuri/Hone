@@ -39,7 +39,10 @@ export default async function CheckPractitionerPage() {
         .order("id")
         .range(page * PAGE, page * PAGE + PAGE - 1),
     );
-  const pracPromise = supabase.from("practitioners").select("id, role, active, display_name, email").eq("studio_id", studio.id);
+  const pracPromise = Promise.resolve(
+    supabase.from("practitioners").select("id, role, active, display_name, email").eq("studio_id", studio.id),
+  );
+  pracPromise.catch(() => undefined);
   const pageData: unknown[] = [];
   let apptError: unknown = null;
   let complete = false;
