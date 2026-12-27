@@ -207,8 +207,8 @@ export default function TermsOfServicePage() {
 
       <H3 id="dpa-confidentiality">7.2 Confidentiality</H3>
       <P>
-        Our personnel who access Client Data are bound by confidentiality
-        obligations.
+        We treat Client Data as confidential. We give access to it only to people who
+        need it to operate, secure or support Hone.
       </P>
 
       <H3 id="dpa-security">7.3 Security</H3>

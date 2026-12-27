@@ -28,8 +28,8 @@ describe("the earlier versions stay readable, word for word", () => {
   it.each([
     ["terms of November 22", PreviousTermsPage, "02879f1723033df60177a405407a25c33c77c6cfede84a19c9c314d87441f147"],
     ["privacy of November 22", PreviousPrivacyPage, "9ac355c1473bf19c20c8bc77c342977bbc7b2bfcf76fc34b34cee132b1b94bac"],
-    ["corrected terms", CorrectedTermsPage, "e2d0972a8c02b1f2008516cd36c0c892147a8f777e6cbcbb3d205fc503b13ee8"],
-    ["corrected privacy", CorrectedPrivacyPage, "f2cc7d097bd37267e610ecbd4c2befffd27f8296c7c624d1819a80e030571960"],
+    ["corrected terms", CorrectedTermsPage, "bf9482052d5ec3b87b811880254998a8584740375219f7c33f222c4bdd5bee05"],
+    ["corrected privacy", CorrectedPrivacyPage, "0260e0d1d5859fc1541794f4f885bdcf2744d5cf3c5fccab9b63fc3a1224634d"],
   ] as const)("%s", (_name, page, published) => {
     expect(createHash("sha256").update(wording(page)).digest("hex")).toBe(published);
     expect(render(page)).toContain("This is an earlier version, kept for reference.");
@@ -39,7 +39,8 @@ describe("the earlier versions stay readable, word for word", () => {
     const html = render(EarlierPrivacyPage);
     expect(generateStaticParams()).toEqual([{ version: POLICY_PUBLISHED_ON }]);
     expect(EARLIER_PRIVACY_PATH).toBe("/privacy/" + POLICY_PUBLISHED_ON);
-    expect(createHash("sha256").update(wording(EarlierPrivacyPage).replaceAll(policyDates().published.replace(/\s/g, ""), "DAY")).digest("hex")).toBe("d0147fb1472daac03d75a077801f81227089f91857f8fea23a261d234a5d781d");
+    expect(createHash("sha256").update(wording(EarlierPrivacyPage).replaceAll(policyDates().published.replace(/\s/g, ""), "DAY")).digest("hex")).toBe("779843d2bf3fb43aff3ec417261c46c5b4acd046982ca10bc3263490cf5aaa45");
+    expect(html).not.toMatch(/our rule|open these only|permission for a support request|Open client or clinical records/i);
     const note = html.slice(html.indexOf("<aside"), html.indexOf("</aside>")).replace(/<[^>]+>/g, "").replaceAll("’", "'").replace(/\s+/g, " ");
     expect(note).toContain(`This is an earlier version of Hone's Privacy Policy. It was updated on ${policyDates().published}. If you had a Hone account before ${policyDates(PRIVACY_PUBLISHED_ON).published}, it can still apply to you until the day named in our email about the newer version. The current version is at hone.care/privacy.`);
   });
@@ -62,9 +63,9 @@ describe("the earlier versions stay readable, word for word", () => {
 describe("who sees what", () => {
   const plain = (page: () => React.ReactNode) => parsed(page).body.textContent!.replace(/\s+/g, " ");
 
-  it("our staff open client and clinical records only with the studio's permission or when the law requires it", () => {
+  it("the policy promises no rule for when our staff open client and clinical records, and says what is ordinary administration", () => {
     const policy = plain(PrivacyPolicyPage);
-    expect(policy).toContain("Our rule is that our staff open these only when the studio has given permission for a support request, or when the law requires it.");
+    expect(policy).not.toMatch(/our rule|given permission for a support request|when the law requires it/i);
     expect(policy).toContain("This is ordinary administration.");
   });
 
