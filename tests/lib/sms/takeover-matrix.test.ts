@@ -54,6 +54,7 @@ class TakeoverStore implements ProvisioningStore {
   async releaseUnpurchased(): Promise<ReleaseResult> {
     return "not_releasable";
   }
+  async allowPurchase() { return { answer: "allowed" as const, boughtToday: 1, heldNow: 1 }; }
   async renewLease(): Promise<boolean> {
     this.fenceChecks += 1;
     return this.fenceChecks <= this.allowChecks;

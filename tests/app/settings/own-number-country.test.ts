@@ -87,10 +87,12 @@ describe("a US studio sets up its own toll-free number, and never a local one", 
     m.country.mockResolvedValue({ ok: true, jurisdiction: { country: "US", currency: "usd" } });
     m.setup.mockResolvedValue({ ok: true, account: US_STUDIO_ACCOUNT });
   });
-  it("Hone picks the number: with none posted, it is searched for on the studio's own account", async () => {
-    await actions.selectSenderNumberAction(PICKER_IDLE, setup("", "US"));
+  it("the list of numbers is read on the studio's own account, and without a choice nothing is asked", async () => {
+    await search("US");
     expect(m.setup).toHaveBeenCalledExactlyOnceWith({ admin: {}, studioId: "studio", kind: "live", holdsNumber: false });
-    expect(m.reached).toEqual(["consents.record", "provider.searchAvailableNumbers"]);
+    expect(m.reached).toEqual(["provider.searchAvailableNumbers"]);
+    expect(await actions.selectSenderNumberAction(PICKER_IDLE, setup("", "US"))).toMatchObject({ ok: false });
+    expect(m.reached).toEqual(["provider.searchAvailableNumbers"]);
   });
   it("a local number is refused before the agreement, the claim or Twilio", async () => {
     for (const run of [actions.selectSenderNumberAction, actions.connectSenderNumberAction]) {

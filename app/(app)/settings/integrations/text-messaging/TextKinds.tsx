@@ -10,7 +10,7 @@ export function TextKindsFields({ choice }: { choice: TextChoice }) {
   return (
     <fieldset data-testid="text-kinds" className="flex flex-col">
       <legend className="text-sm font-medium">Texts your clients get</legend>
-      <p className="text-sm text-fg-muted">These start by themselves once your number is approved, for clients who agreed to texts.</p>
+      <p className="text-sm text-fg-muted">These start once your number is approved and Hone has turned texts on, for clients who agreed to texts.</p>
       <input type="hidden" name={TEXT_CHOICE_SHOWN} value="yes" />
       {TEXT_KINDS.map(({ key, label }) => (
         <label key={key} className="flex min-h-[44px] items-center gap-3 text-sm">

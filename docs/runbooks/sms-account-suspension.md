@@ -361,7 +361,19 @@ at midnight GMT, a month on the first.
   `update public.texting_limit_settings set studio_month_stop_usd = 100, updated_at = now();`. It counts for every studio, at once, without a
   deploy. The database refuses an alert above its stop, and a studio's stop above the stop for all.
 
-## 13. Twilio refuses to sell a number, or does not open a form
+## 13. Buying numbers: Hone's limit, and what Twilio refuses
+
+- **`texting_number_bought`** (critical, by email; once for each number). Hone bought a studio's number. `studio_id` names the studio. A
+  toll-free number costs about 2.15 US dollars a month until it is given back.
+- **`texting_number_limit_reached`** (critical, by email; once a day for each limit). A studio could not get a number, because Hone buys at
+  most 5 numbers in 24 hours (`day_limit`) and holds at most 25 (`held_limit`), for all studios together (0723). Nothing was bought. The
+  studio keeps its details and presses again later.
+- **Change a limit.** Look first at `select * from public.studio_number_purchases order by allowed_at desc;`: are these real studios? Then, with
+  the owner's yes, in the database console, for example
+  `update public.texting_limit_settings set numbers_per_day = 10, updated_at = now();` or `numbers_held = 50`. It counts at once, without a
+  deploy. **0 stops every purchase**; numbers that are there go on.
+- **What counts.** Each permission to buy counts, also when Twilio's answer was lost, because the number may be there. A number that somebody
+  else took does not. A number that was given back leaves the total, not the last 24 hours. A deleted studio's number stays in the total.
 
 - **`sms_number_not_bought`** (critical, by email; once a day for each account). `status` and `twilio_code` are Twilio's answer. Nothing was
   bought. The studio's request is parked with its number: the owner presses the same button again and it goes on, or gets another number when

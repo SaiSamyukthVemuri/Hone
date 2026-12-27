@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 407,
-    "last": "0722_own_number_needs_a_plan.sql",
-    "sha256": "a26418ec5731cb6087879d0e7d48a5f4a3e71e04e4fa75af0b3c83006ed30e4a"
+    "count": 408,
+    "last": "0723_limit_on_numbers_bought.sql",
+    "sha256": "f7d487ad1ee9f6024a03dbce7f04641b8d4cfc32088fc2729b62a59cd9b7acc5"
   },
   "public": {
     "tables": [
@@ -172,6 +172,7 @@
       "studio_machine_setting_events",
       "studio_machines",
       "studio_manual_fee_setting_changes",
+      "studio_number_purchases",
       "studio_onboarding",
       "studio_payment_jurisdiction_changes",
       "studio_payment_jurisdictions",
@@ -273,6 +274,7 @@
       "admit_new_client_waitlist_entry",
       "advance_intake_revision",
       "all_booking_card_ready",
+      "allow_studio_number_purchase",
       "amend_finalized_session",
       "amend_finalized_session_with_image",
       "answer_support_request",

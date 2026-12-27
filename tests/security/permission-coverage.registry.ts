@@ -1098,6 +1098,7 @@ export const RPC_NAMES: readonly string[] = [
   "get_payment_refund_failure_reviews",
   "resolve_approved_studio_sms_sender",
   "studio_own_number_plan",
+  "allow_studio_number_purchase",
   "get_live_studio_sms_sender_registration_state",
   "get_releasable_studio_sms_claim",
   "release_unpurchased_studio_sms_claim",
@@ -1515,6 +1516,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   get_payment_refund_failure_reviews: "-u-D",
   resolve_approved_studio_sms_sender: "--sD",
   studio_own_number_plan: "--sD",
+  // 0723: service_role only. Asked right before Hone buys a studio's number.
+  allow_studio_number_purchase: "--sD",
   get_live_studio_sms_sender_registration_state: "--sD",
   get_releasable_studio_sms_claim: "--sD",
   release_unpurchased_studio_sms_claim: "--sD",

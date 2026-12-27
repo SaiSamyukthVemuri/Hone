@@ -28,7 +28,7 @@ export const PICKER_IDLE: PickerActionState = { ok: true, message: null };
 export type PickerResume = { phoneNumber: string; country: "US" | "CA"; areaCode: string | null; method: "saved" | "claimed" };
 
 const WAITING_FOR_APPROVAL = {
-  none: "Your studio's texts will start once the carrier approves this number. Until then no texts are sent to clients.",
+  none: "Your studio's texts can start once the carrier approves this number and Hone has turned texts on. Until then no texts are sent to clients.",
   shared: "Your studio's texts move to this number once the carrier approves it. Until then they keep leaving from Hone's shared number.",
   paused: "Hone has paused this studio's texts, so none are sent, even after the carrier approves this number, until Hone resumes them.",
 } as const;
@@ -63,6 +63,8 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
     case "no_number_free":
     case "search_failed":
       return "Hone could not get a number for your studio just now. Try again in a few minutes. Nothing was set up.";
+    case "number_limit":
+      return "Hone can't add a new texting number right now. Hone has been told. Your details are saved and nothing was bought. Try again tomorrow. Your emails still go out.";
     case "account_busy":
       return "Setup is already running for this studio. Try again in two minutes.";
     case "account_stopped":

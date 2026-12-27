@@ -252,6 +252,7 @@ class CensusStore implements ProvisioningStore {
   async releaseUnpurchased(): Promise<ReleaseResult> {
     return "not_releasable";
   }
+  async allowPurchase() { return { answer: "allowed" as const, boughtToday: 1, heldNow: 1 }; }
   async renewLease(): Promise<boolean> {
     return true;
   }
@@ -474,6 +475,7 @@ describe("the selected number is canonicalized once", () => {
     async releaseUnpurchased(): Promise<ReleaseResult> {
       return "not_releasable";
     }
+    async allowPurchase() { return { answer: "allowed" as const, boughtToday: 1, heldNow: 1 }; }
     async renewLease(input: { phoneNumber: string }): Promise<boolean> {
       this.seen.renew.push(input.phoneNumber);
       // THE DATABASE'S RULE, MODELLED: the row stores btrim(...), so the fence
@@ -576,6 +578,7 @@ describe("identifiersRecorded reflects DB acknowledgement, never inference", () 
     async releaseUnpurchased(): Promise<ReleaseResult> {
       return "not_releasable";
     }
+    async allowPurchase() { return { answer: "allowed" as const, boughtToday: 1, heldNow: 1 }; }
     async renewLease(): Promise<boolean> {
       return true;
     }
@@ -650,6 +653,7 @@ describe("a parking write that finds the row ACTIVE reports success", () => {
     async releaseUnpurchased(): Promise<ReleaseResult> {
       return "not_releasable";
     }
+    async allowPurchase() { return { answer: "allowed" as const, boughtToday: 1, heldNow: 1 }; }
     async renewLease(): Promise<boolean> {
       return true;
     }

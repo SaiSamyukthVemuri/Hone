@@ -6,7 +6,6 @@ import {
   searchAvailableSenderNumbers,
   type ProvisionOutcome,
   type ProvisioningStore,
-  type SearchOutcome,
 } from "./provisioning";
 import { adoptExistingStudioSmsSender, type AdoptionOutcome } from "./adoption";
 import { SMS_STATUS_CALLBACK_PATH } from "./delivery-ledger";
@@ -48,7 +47,6 @@ export type PickerContext = {
 export type PickerRateLimitedAction = "refresh" | "submit";
 
 export const PICKER_PAGE_SIZE = 5;
-const NUMBERS_TRIED_PER_PRESS = 3;
 
 export type PickerConsent = { testText: boolean; clientsOptIn: boolean };
 export type PickerIdentity = { displayName: string; helpContact: string; confirmed: boolean };
@@ -72,7 +70,6 @@ export type PickerRefusal =
 
 export type PickerSearchResult =
   | { ok: true; candidates: AvailableNumberCandidate[]; hasMore: boolean }
-  | Exclude<SearchOutcome, { ok: true }>
   | { ok: false; reason: PickerRefusal };
 export type PickerSelectResult = ProvisionOutcome | { ok: false; result: "refused"; reason: PickerRefusal };
 export type PickerConnectResult = AdoptionOutcome | { ok: false; result: "refused"; reason: PickerRefusal };
@@ -192,7 +189,7 @@ export async function pickerSearch(
     numberType,
     limit: Math.max(limit, SEARCH_LIMITS.min),
   });
-  if (!found.ok) return found;
+  if (!found.ok) return { ok: false, reason: found.reason === "no_numbers_available" ? "no_number_free" : "search_failed" };
   const candidates = found.candidates.slice(page * PICKER_PAGE_SIZE, limit).map((c) => ({ ...c, formatted: formatNanp(c.phoneNumber) }));
   return { ok: true, candidates, hasMore: page + 1 < MAX_PAGES && found.candidates.length >= limit };
 }
@@ -214,15 +211,14 @@ export async function pickerSelect(
   const country = confirmedCountry(ctx, input.country);
   if (country === "country_not_confirmed" || country === "invalid_input") return { ok: false, result: "refused", reason: country };
   const wantsTollFree = senderNumberTypeFor(country) === "toll_free";
-  // Constraint: no posted number means Hone picks it; a posted one is a saved attempt being finished.
-  const honePicks = wantsTollFree && input.phoneNumber.trim() === "";
-  const chosen = honePicks ? null : normalizePhoneForSms(input.phoneNumber);
-  const localRetry = wantsTollFree && chosen !== null && !TOLL_FREE_E164.test(chosen);
+  const chosen = normalizePhoneForSms(input.phoneNumber);
+  if (!chosen) return { ok: false, result: "refused", reason: "invalid_input" };
+  const localRetry = wantsTollFree && !TOLL_FREE_E164.test(chosen);
   const retry = localRetry ? await ctx.recoverLocal?.() : null;
-  if (!honePicks && (!chosen || (localRetry ? retry?.phoneNumber !== chosen : wantsTollFree !== TOLL_FREE_E164.test(chosen)))) {
+  if (localRetry ? retry?.phoneNumber !== chosen : wantsTollFree !== TOLL_FREE_E164.test(chosen)) {
     return { ok: false, result: "refused", reason: "invalid_input" };
   }
-  const tollFree = chosen === null || TOLL_FREE_E164.test(chosen);
+  const tollFree = TOLL_FREE_E164.test(chosen);
   if (tollFree && input.areaCode) return { ok: false, result: "refused", reason: "invalid_input" };
   if (!(await ctx.rateLimit("submit")).allowed) return { ok: false, result: "refused", reason: "rate_limited" };
   const testDestination = tollFree ? null : normalizePhoneForSms(input.testDestination);
@@ -235,7 +231,8 @@ export async function pickerSelect(
     input.identity,
   );
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
-  const buy = (phoneNumber: string) => provisionStudioSmsSender({
+  if (!(await numberStillAvailable(ctx, country, chosen))) return { ok: false, result: "refused", reason: "number_taken" };
+  const outcome = await provisionStudioSmsSender({
     store: ctx.store,
     provider: ctx.provider!,
     studioId: ctx.actor.studioId,
@@ -244,26 +241,15 @@ export async function pickerSelect(
     country,
     areaCode: wantsTollFree ? retry?.areaCode ?? null : input.areaCode,
     recoverySenderId: retry?.senderId,
-    phoneNumber,
+    phoneNumber: chosen,
     inboundWebhookUrl: urls.inbound,
     statusCallbackUrl: urls.status,
     testDestination: testDestination ?? "",
     serviceLabel: `Hone studio ${ctx.actor.studioId}`,
     testBody: pickerTestBody(ctx.actor.studioName),
   });
-  if (chosen !== null) {
-    if (!(await numberStillAvailable(ctx, country, chosen))) return { ok: false, result: "refused", reason: "number_taken" };
-    const outcome = await buy(chosen);
-    return outcome.result === "failed" && outcome.claimReleased ? { ok: false, result: "refused", reason: "number_taken" } : outcome;
-  }
-  const found = await searchAvailableSenderNumbers({ provider: ctx.provider!, country, areaCode: null, numberType: "toll_free", limit: SEARCH_LIMITS.min });
-  if (!found.ok) return { ok: false, result: "refused", reason: found.reason === "no_numbers_available" ? "no_number_free" : "search_failed" };
-  // Constraint: a number taken meanwhile gives its claim back, so the same press tries the next one.
-  for (const candidate of found.candidates.slice(0, NUMBERS_TRIED_PER_PRESS)) {
-    const outcome = await buy(candidate.phoneNumber);
-    if (outcome.result !== "failed" || !outcome.claimReleased) return outcome;
-  }
-  return { ok: false, result: "refused", reason: "no_number_free" };
+  // Constraint: a number taken meanwhile gives its claim back; another one is never bought in its place.
+  return outcome.result === "failed" && outcome.claimReleased ? { ok: false, result: "refused", reason: "number_taken" } : outcome;
 }
 
 export async function pickerConnect(

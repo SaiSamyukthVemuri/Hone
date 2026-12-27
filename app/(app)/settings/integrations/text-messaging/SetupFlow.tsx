@@ -66,7 +66,7 @@ export function SetupFlow({ path, step: openAt, country, prefill, texts = null, 
     ? { phoneNumber: resume.phoneNumber, formatted: displayTextNumber(resume.phoneNumber), locality: null, region: null }
     : picked && picked.phoneNumber !== taken ? picked : null;
   // Constraint: a taken number or a lapsed mobile check takes the owner back to the step that can fix it.
-  const shown: SetupStep = path === "dedicated" && !chosen ? 1 : step === 3 && path === "dedicated" && !mobileVerified ? 2 : step;
+  const shown: SetupStep = !chosen ? 1 : step === 3 && path === "dedicated" && !mobileVerified ? 2 : step;
   if (shown !== step) setStep(shown);
   const accepted = answer.path !== null && answer.ok;
 
@@ -107,7 +107,7 @@ export function SetupFlow({ path, step: openAt, country, prefill, texts = null, 
 
   const refusal = !answer.ok && answer.message && answer.path === path && read !== answer ? <p role="alert" className="text-sm text-danger-fg">{answer.message}</p> : null;
   const back = (to: SetupStep) => <Button variant="quiet" disabled={submitting} onClick={() => go(to)}>Back</Button>;
-  const title = shown === 3 ? "Request approval" : shown === 2 ? "Confirm your details" : path === "toll_free" ? "Your studio's texting number" : "Choose your number";
+  const title = shown === 3 ? "Request approval" : shown === 2 ? "Confirm your details" : "Choose your number";
 
   return (
     <div className="flex flex-col gap-5">
@@ -118,27 +118,24 @@ export function SetupFlow({ path, step: openAt, country, prefill, texts = null, 
         {shown === 1 ? (
           <>
             {path === "toll_free" ? (
-              <p className="text-sm">Hone picks a toll-free number for your studio. It is used only for your studio&apos;s texts, and clients see it on each one.</p>
+              <p className="text-sm">Choose a toll-free number. It becomes your studio&apos;s own, for its texts only, and clients see it on each one.</p>
             ) : null}
-            {path !== "dedicated" ? (
-              <div><Button variant="primary" onClick={() => go(2)}>Continue</Button></div>
-            ) : (
-              <NumberSearch
-                country={country}
-                areaCode={areaCode}
-                onAreaCode={setAreaCode}
-                found={found}
-                search={search}
-                searching={searching}
-                taken={taken}
-                notice={taken ? refusal : null}
-                picked={picked?.phoneNumber ?? null}
-                onPick={(candidate) => {
-                  setPicked(candidate);
-                  go(2);
-                }}
-              />
-            )}
+            <NumberSearch
+              country={country}
+              withAreaCode={path === "dedicated"}
+              areaCode={areaCode}
+              onAreaCode={setAreaCode}
+              found={found}
+              search={search}
+              searching={searching}
+              taken={taken}
+              notice={taken ? refusal : null}
+              picked={picked?.phoneNumber ?? null}
+              onPick={(candidate) => {
+                setPicked(candidate);
+                go(2);
+              }}
+            />
           </>
         ) : null}
 

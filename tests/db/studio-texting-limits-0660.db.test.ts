@@ -43,7 +43,7 @@ afterAll(async () => { await closePool(); });
 describe("0660: the approved limits", () => {
   it("are 25 and 75 for a studio, 200 and 500 for all, 500 parts a day with an alert at 80 percent", async () => {
     expect((await adminQuery("select * from public.texting_limit_settings")).rows).toEqual([
-      expect.objectContaining({ studio_month_alert_usd: "25.00", studio_month_stop_usd: "75.00", all_month_alert_usd: "200.00", all_month_stop_usd: "500.00", studio_day_parts: 500, day_alert_percent: 80, part_price_usd: "0.0200" }),
+      expect.objectContaining({ studio_month_alert_usd: "25.00", studio_month_stop_usd: "75.00", all_month_alert_usd: "200.00", all_month_stop_usd: "500.00", studio_day_parts: 500, day_alert_percent: 80, part_price_usd: "0.0200", numbers_per_day: 5, numbers_held: 25 }),
     ]);
   });
   it.each([

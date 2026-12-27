@@ -28,8 +28,9 @@ export function PickerCandidates({ candidates, picked = null }: { candidates: Pi
   );
 }
 
-export function NumberSearch({ country, areaCode, onAreaCode, found, search, searching, taken, notice, picked, onPick }: {
+export function NumberSearch({ country, withAreaCode, areaCode, onAreaCode, found, search, searching, taken, notice, picked, onPick }: {
   country: "US" | "CA";
+  withAreaCode: boolean;
   areaCode: string;
   onAreaCode: (areaCode: string) => void;
   found: PickerActionState;
@@ -46,7 +47,7 @@ export function NumberSearch({ country, areaCode, onAreaCode, found, search, sea
     <div className="flex flex-col gap-4">
       <form ref={ref} action={search} onSubmit={onSubmit} noValidate data-picker-step="search" className="flex flex-col gap-3">
         <input type="hidden" name="country" value={country} />
-        {country === "CA" ? (
+        {withAreaCode && country === "CA" ? (
           <SetupTextField
             label="Area code"
             hint="Optional."

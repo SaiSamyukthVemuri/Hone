@@ -123,7 +123,7 @@ describe("the texting setup page", () => {
     m.own.mockReturnValue(true);
     const html = await render();
     expect(view(html)).toBe("setup");
-    expect(html).toContain("Your studio's texting number");
+    expect(html).toContain("Choose your number");
     expect(html).not.toMatch(/Texting enabled|shared number/i);
   });
   it("an existing Canadian studio turns texts on alone: one button, what clients get, STOP and the terms, and no form or approval", async () => {

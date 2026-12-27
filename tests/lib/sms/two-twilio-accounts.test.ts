@@ -214,12 +214,22 @@ describe("a US studio with its own toll-free number", () => {
   it.each([
     ["no US account", {}],
     ["sending off", { ...HONE_ENV, TWILIO_HONE_REGISTRATION_ENABLED: "true" }],
-    ["sending set to something other than true", { ...HONE_ENV, TWILIO_HONE_SENDING_ENABLED: "TRUE" }],
+    ...["", "false", "TRUE", "1", "yes", " true"].map((value): [string, Record<string, string>] => [`sending set to "${value}"`, { ...HONE_ENV, TWILIO_HONE_REGISTRATION_ENABLED: "true", TWILIO_HONE_SENDING_ENABLED: value }]),
   ])("%s: nothing is sent, no account is asked, and no alarm says a listed studio went silent", async (_name, settings) => {
     setEnv(settings);
     expect(await everyText(AMERICAN)).toEqual(NOTHING);
     expect(twilio.calls).toEqual([]);
     expect(alerts).toEqual([]);
+  });
+  it("the switch opens later: opening sends nothing by itself, and an invitation that was skipped is not sent late", async () => {
+    setEnv({ ...HONE_ENV, TWILIO_HONE_REGISTRATION_ENABLED: "true", TWILIO_HONE_SENDING_ENABLED: "false" });
+    claimedOnce = new Set();
+    expect(await everyText(AMERICAN)).toEqual(NOTHING);
+    expect([...claimedOnce], "a visit's texts are not even begun; the invitation is settled as skipped").toEqual(["claim_waitlist_invitation_sms:inv-1"]);
+    setEnv({ TWILIO_HONE_SENDING_ENABLED: "true" });
+    expect(twilio.sent).toEqual([]);
+    await everyText(AMERICAN);
+    expect(twilio.sent.map((t) => t.account), "only the confirmation and the two reminders that are due now").toEqual(Array(3).fill("us"));
   });
   it.each([true, false])("sending on (registration on: %s): every text leaves from its own number on the US account", async (registration) => {
     setEnv({ ...HONE_ENV, TWILIO_HONE_SENDING_ENABLED: "true", TWILIO_HONE_REGISTRATION_ENABLED: String(registration) });

@@ -2,6 +2,7 @@ import "server-only";
 import { fenceProviderMutations } from "./provider/fenced";
 import { STUDIO_NOT_ALLOWLISTED, studioMaySetUpTexts } from "./studio-allowlist";
 import { STUDIO_SMS_PAUSED, studioSmsPaused } from "./studio-pause";
+import { tellNumberBought, tellNumberLimit } from "./number-purchase-alerts";
 import { normalizePhoneForSms } from "./twilio";
 import {
   SEARCH_LIMITS,
@@ -69,7 +70,12 @@ export type FailResult =
   | "claim_not_found"
   | "invalid_input";
 
+export type PurchaseAnswer = "allowed" | "no_plan" | "day_limit" | "held_limit" | "lease_lost" | "unreadable";
+export type PurchasePermission = { answer: PurchaseAnswer; boughtToday: number | null; heldNow: number | null };
+
 export interface ProvisioningStore {
+  allowPurchase(input: { studioId: string; claimKey: string; leaseGeneration: number }): Promise<PurchasePermission>;
+
   claim(input: {
     studioId: string;
     actorUserId: string;
@@ -190,7 +196,7 @@ export type ProvisionOutcome =
   | {
       ok: false;
       result: "refused";
-      reason: ClaimResult | typeof STUDIO_NOT_ALLOWLISTED | typeof STUDIO_SMS_PAUSED;
+      reason: ClaimResult | typeof STUDIO_NOT_ALLOWLISTED | typeof STUDIO_SMS_PAUSED | "no_paid_plan" | "number_limit";
     }
   | {
       ok: false;
@@ -382,6 +388,17 @@ export async function provisionStudioSmsSender(
     }
     if (!availability.available) return releaseTakenNumber();
 
+    // Security: the last question before Hone spends money. The database answers it for one purchase at a time.
+    const permission = await input.store.allowPurchase({ studioId: input.studioId, claimKey, leaseGeneration });
+    if (permission.answer === "lease_lost") return displaced();
+    if (permission.answer === "unreadable") return failWith("provider_unavailable", true, false);
+    if (permission.answer !== "allowed") {
+      if (permission.answer !== "no_plan") await tellNumberLimit(permission.answer, permission);
+      const stopped = await failWith("purchase_refused", true, false);
+      if (stopped.result !== "failed") return stopped;
+      return { ok: false, result: "refused", reason: permission.answer === "no_plan" ? "no_paid_plan" : "number_limit" };
+    }
+
     const purchase = await provider.purchaseNumber({
       claimKey,
       phoneNumber: chosenNumber,
@@ -401,6 +418,8 @@ export async function provisionStudioSmsSender(
   if (!phoneNumber || !phoneNumberSid) {
     return failWith("provider_response_unparseable", false, true);
   }
+  // Constraint: also for a purchase whose answer was lost and that this try found; the claim makes it one alert.
+  await tellNumberBought(input.studioId, claimKey);
 
   if (!messagingServiceSid) {
     const service = await provider.createMessagingService({

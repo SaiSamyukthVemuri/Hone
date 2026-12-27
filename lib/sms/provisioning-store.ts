@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkSenderAccount } from "./sender-account";
+import { studioNamedForOwnNumber } from "./studio-allowlist";
 import type { TwilioAccount } from "./twilio-account";
 import type {
   ClaimResult,
@@ -9,6 +10,8 @@ import type {
   FinalizeResult,
   ParkResult,
   ProvisioningStore,
+  PurchaseAnswer,
+  PurchasePermission,
   ReleaseResult,
 } from "./provisioning";
 
@@ -65,6 +68,8 @@ export const RELEASE_RESULTS: readonly ReleaseResult[] = [
   "not_owner",
   "invalid_input",
 ];
+
+export const PURCHASE_ANSWERS: readonly PurchaseAnswer[] = ["allowed", "no_plan", "day_limit", "held_limit", "lease_lost"];
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -184,6 +189,20 @@ export function createProvisioningStore(
         return "invalid_input";
       }
       return data as FailResult;
+    },
+
+    // Constraint: an answer that is lost or unknown buys nothing.
+    async allowPurchase(input): Promise<PurchasePermission> {
+      const { data, error } = await admin.rpc("allow_studio_number_purchase", {
+        p_studio_id: input.studioId,
+        p_claim_key: input.claimKey,
+        p_lease_generation: input.leaseGeneration,
+        p_needs_no_plan: studioNamedForOwnNumber(input.studioId),
+      });
+      const row = error ? null : firstRow(data);
+      const answer = PURCHASE_ANSWERS.find((known) => known === row?.answer);
+      const count = (value: unknown) => (typeof value === "number" ? value : null);
+      return answer ? { answer, boughtToday: count(row!.bought_today), heldNow: count(row!.held_now) } : { answer: "unreadable", boughtToday: null, heldNow: null };
     },
 
     async renewLease(input): Promise<boolean> {

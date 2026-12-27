@@ -97,6 +97,8 @@ const { firstBookingSmsFingerprint } = await import("@/lib/booking/first-booking
 const { TwilioVerifyProvider } = await import("@/lib/waitlist/mobile-verification/twilio-verify-provider");
 const { lookupPhoneWideSuppression } = await import("@/lib/sms/phone-suppression-lookup");
 
+// An invitation is not texted at night, so its test never reads the real clock.
+const DAYTIME = Date.parse("2026-12-10T17:00:00Z");
 const twilio = async (input: unknown, init?: RequestInit): Promise<Response> => {
   const url = new URL(String(input));
   if (init?.method === "POST") {
@@ -133,7 +135,7 @@ const PATHS: Array<[string, () => Promise<unknown>]> = [
   ["booking confirmation", () => sendBookingConfirmationSmsToClient({ admin: admin(), appointmentId: "a1", startsAt: new Date("2026-12-10T15:00:00Z"), timezone: "America/Toronto", studio, client, intakeUrl: null, manageUrl: null })],
   ["24 hour reminder", () => send24hReminderSmsToClient(reminder())],
   ["2 hour reminder", () => send2hReminderSmsToClient(reminder())],
-  ["waitlist invitation", () => sendWaitlistInvitationSms({ admin: admin(), studio, invitationId: "i1", invitationUrl: "https://hone.care/invitation/x" })],
+  ["waitlist invitation", () => sendWaitlistInvitationSms({ admin: admin(), studio, invitationId: "i1", invitationUrl: "https://hone.care/invitation/x", nowMs: DAYTIME })],
   ["waitlist acknowledgement", () => sendWaitlistJoinAckSms({ admin: admin(), studio, entryId: "e1" })],
   ["verification code", () => startMobileVerification({ entryId: "e1", studioId: "s1", storedPhone: PHONE }, {
     start: async ({ e164 }: { e164: string }) => { started.push(e164); return "started" as const; },

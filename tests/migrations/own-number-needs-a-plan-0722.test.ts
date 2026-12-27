@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { REQUIRED_REVOKES, grantedRoles, revokedRoles } from "./helpers/grant-posture";
-import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0722")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0722_own_number_needs_a_plan.down.sql", "utf8");
@@ -19,7 +19,6 @@ const fn = (sql: string) => {
 describe("0722 a studio's own number needs a plan", () => {
   it("is one file in its own transaction, with the lock limit inside, up and down", () => {
     expect(countVersion("0722")).toBe(1);
-    expect(isRepoMax("0722")).toBe(true);
     for (const f of [UP, DOWN]) expect(stripComments(f).replace(/\s+/g, " ").trim()).toMatch(/^begin; set local lock_timeout = '5s'; .* commit;$/);
   });
   it("keeps 0458's rule and adds one line to each of its two ways", () => {

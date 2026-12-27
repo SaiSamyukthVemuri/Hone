@@ -26,13 +26,19 @@ export async function liveSenders(studioId: string): Promise<Sender[]> {
 }
 
 export async function getOwnNumber(page: Page, studioId: string): Promise<string> {
+  // Every walk on one local stack buys its numbers within the same 24 hours; the real limits are in the 0723 database test.
+  await sql("update public.texting_limit_settings set numbers_per_day = 1000, numbers_held = 1000", []);
   await page.goto(TEXTING_SETUP);
   const setup = page.getByTestId("sender-picker");
-  await expect(setup.getByRole("heading", { name: "Your studio's texting number" })).toBeVisible();
-  await expect(setup.getByText("Hone picks a toll-free number for your studio.", { exact: false })).toBeVisible();
+  await expect(setup.getByRole("heading", { name: "Choose your number" })).toBeVisible();
+  await expect(setup.getByText("Choose a toll-free number.", { exact: false })).toBeVisible();
   await expect(setup.getByLabel("Area code")).toHaveCount(0);
-  await expect(setup.getByRole("radio"), "no list and no other way is offered").toHaveCount(0);
   await expect(page.getByText(/shared number/i)).toHaveCount(0);
+  await setup.getByRole("button", { name: "Find numbers" }).click();
+  await expect(setup.getByRole("radio")).toHaveCount(5);
+  const wanted = setup.getByRole("radio").nth(2);
+  await wanted.check();
+  const chosen = await wanted.inputValue();
   await setup.getByRole("button", { name: "Continue" }).click();
   await expect(setup.locator("input[name=testDestination]"), "no test text for a toll-free number").toHaveCount(0);
   await setup.getByLabel(/Studio name/).fill("E2E Studio");
@@ -41,7 +47,9 @@ export async function getOwnNumber(page: Page, studioId: string): Promise<string
   await setup.locator("input[name=consentClientsOptIn]").check();
   await setup.getByRole("button", { name: "Continue" }).click();
   await expect.poll(() => liveSenders(studioId), { timeout: 30_000 }).toEqual([expect.objectContaining({ status: "awaiting_verification" })]);
-  return (await liveSenders(studioId))[0]!.phone_number;
+  const got = (await liveSenders(studioId))[0]!.phone_number;
+  expect(got, "the number the owner chose, never another one").toBe(chosen);
+  return got;
 }
 
 export async function carrierAnswers(studioId: string, status: "pending" | "requires_information" | "approved", missing: string | null): Promise<void> {

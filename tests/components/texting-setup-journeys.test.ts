@@ -63,6 +63,7 @@ const visible = () => {
 const CANDIDATE = { phoneNumber: "+16045550102", formatted: "(604) 555-0102", locality: "Vancouver", region: "BC" };
 const OTHER = { phoneNumber: "+16045550103", formatted: "(604) 555-0103", locality: "Vancouver", region: "BC" };
 const TOLL_FREE = { phoneNumber: "+18445550123", formatted: "(844) 555-0123", locality: null, region: null };
+const OTHER_TOLL_FREE = { phoneNumber: "+18445550124", formatted: "(844) 555-0124", locality: null, region: null };
 const finds = (...candidates: object[]) => calls.search.mockResolvedValue({ ok: true, message: null, candidates, areaCode: null, page: 0, hasMore: false });
 
 describe("step 1: choose your number", () => {
@@ -72,16 +73,20 @@ describe("step 1: choose your number", () => {
     expect(heading().textContent).toBe("Choose your number");
     expect(button("Find numbers")).toBeTruthy();
   });
-  it.each(["US", "CA"] as const)("a studio's own number in %s: Hone picks it, with no list, no area code and no shared number", async (country) => {
+  it.each(["US", "CA"] as const)("a studio's own number in %s: the owner picks it from a list, with no area code and no shared number", async (country) => {
+    finds(TOLL_FREE, OTHER_TOLL_FREE);
     await show(flow({ path: "toll_free", country }));
-    expect(heading().textContent).toBe("Your studio's texting number");
+    expect(heading().textContent).toBe("Choose your number");
     for (const name of ["numberChoice", "areaCode", "phoneNumber"]) expect(field(name), name).toBeNull();
-    expect(button("Find numbers")).toBeUndefined();
-    expect(host.textContent).toContain("Hone picks a toll-free number for your studio.");
+    expect(host.textContent).toContain("Choose a toll-free number.");
     expect(host.textContent).not.toMatch(/shared|Canadian/i);
+    expect(calls.search, "opening the page asks Twilio for nothing").not.toHaveBeenCalled();
+    await press("Find numbers");
+    expect([...host.querySelectorAll<HTMLInputElement>('input[name="phoneNumber"]')].map((i) => i.value)).toEqual([TOLL_FREE.phoneNumber, OTHER_TOLL_FREE.phoneNumber]);
+    await act(async () => host.querySelector<HTMLInputElement>(`input[value="${OTHER_TOLL_FREE.phoneNumber}"]`)!.click());
     await press("Continue");
     expect(shownStep()).toBe("2");
-    expect(calls.search).not.toHaveBeenCalled();
+    expect(visible()).toContain(OTHER_TOLL_FREE.formatted);
   });
   it("a bad area code is refused beside the field before any search", async () => {
     await show(flow({ path: "dedicated" }));
@@ -97,7 +102,7 @@ describe("what the owner agrees to", () => {
   it.each<[SetupPath, "CA" | "US", string]>([["dedicated", "CA", "consentTestText"], ["toll_free", "US", "consentTestText"]])("%s: two unticked statements in the recorded wording, and every disclosure under Learn more", async (path, country, second) => {
     finds(CANDIDATE);
     await show(flow({ path, country }));
-    if (path === "dedicated") await press("Find numbers");
+    await press("Find numbers");
     await press("Continue");
     const boxes = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     expect(boxes.map((b) => [b.name, b.checked, b.required])).toEqual([["consentClientsOptIn", false, true], [second, false, true]]);
@@ -118,9 +123,9 @@ describe("what the details step says without opening Learn more", () => {
     ["dedicated", "CA", "Client texts start once the phone carrier approves the number."],
     ["toll_free", "US", "No texts go to clients until the phone carrier approves this number."],
   ])("%s: client texts wait for the phone carrier", async (path, country, line) => {
-    finds(CANDIDATE);
+    finds(path === "dedicated" ? CANDIDATE : TOLL_FREE);
     await show(flow({ path, country }));
-    if (path === "dedicated") await press("Find numbers");
+    await press("Find numbers");
     await press("Continue");
     for (const text of [PUBLIC_CONTACT, AGREED, line]) expect(visible()).toContain(text);
     if (path === "dedicated") expect(field("testDestination").closest("label")!.textContent).toContain("Message and data rates may apply.");
@@ -234,16 +239,17 @@ describe("an own local number, with the mobile check", () => {
 });
 
 describe("the studio's own number", () => {
-  it.each(["US", "CA"] as const)("%s: no mobile check, and Hone picks the number at the end of the details", async (country) => {
+  it.each(["US", "CA"] as const)("%s: no mobile check, and one press after the details gets the chosen number", async (country) => {
     calls.select.mockResolvedValue({ ok: true, message: "Reserved." });
+    finds(TOLL_FREE);
     await show(flow({ path: "toll_free", country }));
+    await press("Find numbers");
     await press("Continue");
     expect(field("testDestination")).toBeNull();
     await tick("consentClientsOptIn");
     await tick("consentTestText");
     await press("Continue");
-    expect(sentBy(calls.select)).toMatchObject({ consentClientsOptIn: "yes", consentTestText: "yes" });
-    expect(sentBy(calls.select)).not.toHaveProperty("phoneNumber");
+    expect(sentBy(calls.select)).toMatchObject({ consentClientsOptIn: "yes", consentTestText: "yes", phoneNumber: TOLL_FREE.phoneNumber });
     expect(host.textContent).not.toContain("Request submitted");
     expect(calls.refresh).toHaveBeenCalledTimes(1);
   });
@@ -269,7 +275,21 @@ describe("the studio's own number", () => {
     await press("Continue");
     expect(visible()).not.toContain("Finish setting up");
     expect(host.textContent).toContain("That number was just taken.");
-    expect(button("Continue")).toBeTruthy();
+    expect(button("Find numbers")).toBeTruthy();
+  });
+  it("a chosen number that was taken goes from the list, the others stay, and none is picked silently", async () => {
+    calls.select.mockResolvedValue({ ok: false, message: "That number was just taken, choose another.", taken: TOLL_FREE.phoneNumber });
+    finds(TOLL_FREE, OTHER_TOLL_FREE);
+    await show(flow({ path: "toll_free", country: "US" }));
+    await press("Find numbers");
+    await press("Continue");
+    await tick("consentClientsOptIn");
+    await tick("consentTestText");
+    await press("Continue");
+    expect(shownStep()).toBe("1");
+    expect(host.querySelector('[role="alert"]')!.textContent).toBe("That number was just taken, choose another.");
+    expect([...host.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((i) => i.value)).toEqual([OTHER_TOLL_FREE.phoneNumber]);
+    expect(calls.select).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -364,15 +384,17 @@ describe("what no customer screen may show", () => {
 describe("the texts that start with the approval", () => {
   const TEXTS = { send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: false };
   const fillDetails = async () => {
+    await press("Find numbers");
     await press("Continue");
     for (const box of ["consentClientsOptIn", "consentTestText"]) await tick(box);
   };
   it("confirmations and the 24-hour reminder are ticked, the 2-hour one not, and the owner's ticks go with the details, also on a second try", async () => {
     calls.select.mockResolvedValue({ ok: false, message: "That didn't save. Try again." });
+    finds(TOLL_FREE);
     await show(flow({ path: "toll_free", country: "US", texts: TEXTS }));
     await fillDetails();
     expect(Object.keys(TEXTS).map((name) => field(name).checked)).toEqual([true, true, false]);
-    expect(visible()).toContain("These start by themselves once your number is approved, for clients who agreed to texts.");
+    expect(visible()).toContain("These start once your number is approved and Hone has turned texts on, for clients who agreed to texts.");
     await tick("send_24h_sms_reminders");
     for (let i = 0; i < 2; i++) await press("Continue");
     expect(calls.select).toHaveBeenCalledTimes(2);
@@ -382,7 +404,9 @@ describe("the texts that start with the approval", () => {
     expect(sent).not.toHaveProperty("send_2h_sms_reminders");
   });
   it.each<[string, SetupPath, typeof TEXTS | null]>([["a studio that may not choose", "toll_free", null]])("is not asked for %s", async (_name, path, texts) => {
+    finds(TOLL_FREE);
     await show(flow({ path, texts }));
+    await press("Find numbers");
     await press("Continue");
     expect(host.querySelector('[data-testid="text-kinds"]')).toBeNull();
     expect(field("textKindsShown")).toBeNull();

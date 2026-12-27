@@ -4,6 +4,8 @@ import type {
   FinalizeResult,
   ParkResult,
   ProvisioningStore,
+  PurchaseAnswer,
+  PurchasePermission,
   ReleaseResult,
 } from "@/lib/sms/provisioning";
 
@@ -218,6 +220,14 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
       senderStatus: existing.status,
       leaseGeneration: null,
     };
+  }
+
+  /** 0723: what the database answers right before a purchase, and how often it was asked. */
+  purchaseAnswer: PurchaseAnswer = "allowed";
+  purchaseQuestions = 0;
+  async allowPurchase(): Promise<PurchasePermission> {
+    this.purchaseQuestions += 1;
+    return { answer: this.purchaseAnswer, boughtToday: 1, heldNow: 1 };
   }
 
   async renewLease(input: {

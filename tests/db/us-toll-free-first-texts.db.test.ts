@@ -132,6 +132,7 @@ const checkAfter = (answer: Review) => {
 };
 
 let visits = 0;
+let waited: Awaited<ReturnType<typeof booked>>;
 async function booked(s: SeededStudio, phone = randomNanpTestNumber("212")) {
   const starts = new Date(Date.now() + 5 * 86_400_000 + (visits += 1) * 5 * 60_000);
   const [clientId, visitId] = [randomUUID(), randomUUID()];
@@ -181,8 +182,23 @@ describe("a US studio's own number, with made-up answers of Twilio", () => {
     expect(sent, "not from the shared Canadian number either").toEqual([]);
   });
 
-  it("the check that finds the approval turns texting on, and the first text leaves from the studio's own number and account", async () => {
+  it("Twilio approves while Hone's switch for US texts is closed: the number is ready, and still no text leaves", async () => {
+    vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", "");
     expect(await checkAfter({ status: "TWILIO_APPROVED" })).toEqual({ result: "recorded", status: "approved", activated: true });
+    expect((await adminQuery("select status from public.studio_sms_senders where studio_id = $1", [US.studioId])).rows).toEqual([{ status: "active" }]);
+    waited = await booked(US);
+    for (const value of ["", "false", "TRUE", "1"]) {
+      vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", value);
+      expect(await waited.send(), value).toMatchObject({ ok: false, skipped: true, reason: "no_approved_sender" });
+    }
+    await checkAfter({ status: "TWILIO_APPROVED" });
+    expect(sent, "not from the shared Canadian number either").toEqual([]);
+  });
+
+  it("the switch opens: the visit booked before gets nothing late, and the next text leaves from the studio's own number and account", async () => {
+    await checkAfter({ status: "TWILIO_APPROVED" });
+    expect(sent).toEqual([]);
+    expect(await waited.text(), "nothing was put aside for later").toBeUndefined();
     const visit = await booked(US);
     expect(await visit.send()).toMatchObject({ ok: true });
     expect(sent).toHaveLength(1);
@@ -269,5 +285,12 @@ describe("a US studio's own number, with made-up answers of Twilio", () => {
     expect(await checkAfter({ status: "TWILIO_REJECTED", code: 30498 })).toEqual({ result: "recorded", status: "requires_information" });
     expect(await (await booked(US)).send()).toMatchObject({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(sent).toEqual([]);
+  });
+
+  it("a new approval while the switch is open turns texting on again", async () => {
+    expect(await checkAfter({ status: "PENDING_REVIEW" })).toEqual({ result: "recorded", status: "pending" });
+    expect(await checkAfter({ status: "TWILIO_APPROVED" })).toMatchObject({ result: "recorded", status: "approved" });
+    expect(await (await booked(US)).send()).toMatchObject({ ok: true });
+    expect(sent.map((s) => s.account)).toEqual([OWN.sid]);
   });
 });

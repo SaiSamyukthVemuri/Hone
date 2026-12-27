@@ -2462,6 +2462,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Which studios existed when 0661 was applied and when texting from Hone's shared number was first opened, so that neither starts anything for them. Studio ids only. Written once for each moment.",
   },
+  studio_number_purchases: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Each permission Hone gave itself to buy a texting number, so that it never buys more than its limits, live once migration 0723 is applied. Hone's own cost control: a claim key, the studio, Hone's account at Twilio and the time. Holds no phone and no client data. Written only by allow_studio_number_purchase.",
+  },
   texting_limit_settings: {
     kind: "excluded",
     category: "platform",

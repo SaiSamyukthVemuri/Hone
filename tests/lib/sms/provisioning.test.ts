@@ -350,6 +350,9 @@ class InMemoryStore implements ProvisioningStore {
 
   }
 
+  async allowPurchase() {
+    return { answer: "allowed" as const, boughtToday: 1, heldNow: 1 };
+  }
   async releaseUnpurchased(): Promise<ReleaseResult> {
     return "not_releasable";
   }
@@ -680,6 +683,7 @@ describe("at most one purchase per studio attempt", () => {
         finalize: store.finalize.bind(store),
         fail: store.fail.bind(store),
         parkForVerification: async () => "not_toll_free" as const,
+        allowPurchase: async () => ({ answer: "allowed" as const, boughtToday: 1, heldNow: 1 }),
         renewLease: store.renewLease.bind(store),
         releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
@@ -739,6 +743,7 @@ describe("at most one purchase per studio attempt", () => {
         finalize: store.finalize.bind(store),
         fail: store.fail.bind(store),
         parkForVerification: async () => "not_toll_free" as const,
+        allowPurchase: async () => ({ answer: "allowed" as const, boughtToday: 1, heldNow: 1 }),
         renewLease: store.renewLease.bind(store),
         releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
@@ -796,6 +801,7 @@ describe("at most one purchase per studio attempt", () => {
         // Fence check passes so the flow reaches the failure write, which is
         // where the database reveals the takeover.
         parkForVerification: async () => "not_toll_free" as const,
+        allowPurchase: async () => ({ answer: "allowed" as const, boughtToday: 1, heldNow: 1 }),
         renewLease: async () => true,
         releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
@@ -847,6 +853,7 @@ describe("at most one purchase per studio attempt", () => {
         finalize: store.finalize.bind(store),
         fail: store.fail.bind(store),
         parkForVerification: async () => "not_toll_free" as const,
+        allowPurchase: async () => ({ answer: "allowed" as const, boughtToday: 1, heldNow: 1 }),
         renewLease: store.renewLease.bind(store),
         releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
