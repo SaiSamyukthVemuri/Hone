@@ -115,6 +115,20 @@ export function hasChartedContent(
   return false;
 }
 
+type MadeRow = { created_at: string; deleted_at?: string | null };
+
+// Constraint: null when the chart does not count as charted, so "when" and "whether" never disagree.
+export function firstChartedAt(
+  session: ChartedSessionCandidate & { electrolysis_entries?: ReadonlyArray<MadeRow> | null; laser_entries?: ReadonlyArray<MadeRow> | null },
+  blocksBySession: ReadonlyMap<string, ReadonlyArray<MadeRow>>,
+): string | null {
+  if (!isChartedSessionCandidate(session) || !hasChartedContent(session, blocksBySession)) return null;
+  const live = [blocksBySession.get(session.id), session.electrolysis_entries, session.laser_entries]
+    .flatMap((rows) => rows ?? [])
+    .filter((r) => r.deleted_at == null);
+  return live.reduce<string | null>((first, r) => (first === null || r.created_at < first ? r.created_at : first), null);
+}
+
 export function pickNewestChartedSession<T extends ChartedSessionCandidate>(
   sessions: ReadonlyArray<T>,
   blocksBySession: ReadonlyMap<string, ReadonlyArray<ChartedBlockRow>>,

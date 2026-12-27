@@ -2,6 +2,7 @@ import { unfinishedVisitHref } from "@/lib/dashboard/unfinished-visits";
 import { TODO_DISCLOSURE_LIMIT } from "@/lib/dashboard/todo-model";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
+import { hasChartedContent, isChartedSessionCandidate, type ChartedBlockRow, type ChartedSessionCandidate } from "@/lib/sessions/charted-session";
 import { createClient } from "@/lib/supabase/server";
 
 export type MissingRecordType =
@@ -386,15 +387,14 @@ export async function getMissingRecordsAssistant(
     if (completedApptIds.length > 0) {
       const { data: chartedRows, error: chartedError } = await supabase
         .from("sessions")
-        .select("appointment_id, session_blocks!inner(session_id)")
+        .select("id, appointment_id, started_at, record_status, deleted_at, session_blocks(deleted_at), electrolysis_entries(deleted_at), laser_entries(deleted_at)")
         .eq("studio_id", studioId)
         .in("appointment_id", completedApptIds)
         .is("deleted_at", null);
       if (chartedError) throw new Error("Failed to load missing records");
-      for (const r of (chartedRows ?? []) as Array<{
-        appointment_id: string | null;
-      }>) {
-        if (r.appointment_id) chartedApptIds.add(r.appointment_id);
+      for (const r of (chartedRows ?? []) as Array<ChartedSessionCandidate & { session_blocks: ChartedBlockRow[] | null }>) {
+        if (!r.appointment_id || !isChartedSessionCandidate(r)) continue;
+        if (hasChartedContent(r, new Map([[r.id, r.session_blocks ?? []]]))) chartedApptIds.add(r.appointment_id);
       }
     }
     return { completedAppts, chartedApptIds };

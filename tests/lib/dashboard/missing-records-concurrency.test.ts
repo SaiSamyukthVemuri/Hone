@@ -6,7 +6,7 @@ const pending: Pending[] = [];
 let failLabel: string | null = null;
 
 function labelOf(table: string, columns: string): string {
-  if (table === "sessions") return columns.includes("session_blocks!inner") ? "charted" : "session-scan";
+  if (table === "sessions") return columns.includes("appointment_id") ? "charted" : "session-scan";
   if (table === "appointments") return columns.includes("sessions(") ? "unfinished" : "completed";
   if (table === "session_blocks") return "blocks";
   if (table === "client_intake_forms") return "intakes";
