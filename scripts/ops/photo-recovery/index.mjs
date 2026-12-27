@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { backup, recover } from "./worker.mjs";
+import { backup, checkSnapshots, recover } from "./worker.mjs";
 import { mkdir, writeFile, rename } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -60,5 +60,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } catch {
     console.error("Recovery failed. Quarantine any incomplete scratch directory.");
     process.exitCode = 1;
+  }
+}
+
+export async function monitor() {
+  try {
+    const { SOURCE_PROJECT: project, INCLUDE_PORTRAITS } = process.env;
+    if (!["yes", "no"].includes(INCLUDE_PORTRAITS)) throw new Error();
+    const result = await checkSnapshots({ project, portraits: INCLUDE_PORTRAITS === "yes",
+      vault: client({}), target: target() });
+    console.log(JSON.stringify({ event: "photo-snapshot-health", ...result }));
+    if (!result.healthy) throw new Error();
+    return result;
+  } catch {
+    throw new Error("Photo snapshot health check failed. Review the recovery runbook.");
   }
 }

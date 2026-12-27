@@ -137,3 +137,49 @@ export async function recover({ vault, target, project, receipt, studio, stage }
   }
   return files.length;
 }
+
+async function readHealthInventory({ vault, request, target, project, portraits, Key, now }) {
+  const reply = await vault("GetObject", { ...request, Key, ChecksumMode: "ENABLED" });
+  valid(reply.ContentLength > 0 && reply.ContentLength <= maxPhoto && version(reply.VersionId));
+  valid(reply.ServerSideEncryption === "aws:kms" && reply.SSEKMSKeyId === target.keyArn);
+  const data = await readBytes(reply, reply.ContentLength);
+  valid(checksum(data) === reply.ChecksumSHA256);
+  const { schema, project: source, started, finished, selected, entries } = JSON.parse(data.toString("utf8"));
+  valid(schema === 1 && source === project && Array.isArray(entries) && entries.length > 0);
+  valid(JSON.stringify(selected) === JSON.stringify(portraits ? buckets : buckets.slice(0, 1)));
+  const time = Date.parse(finished);
+  const start = Date.parse(started);
+  valid(start <= time && time <= now && new Date(time).toISOString() === finished);
+  valid(Key.startsWith("snapshots/v1/" + finished + "-"));
+  const names = new Set();
+  for (const file of entries) {
+    checkPath(file.key);
+    valid(selected.includes(file.bucket) && version(file.versionId));
+    valid(Number.isSafeInteger(file.size) && file.size > 0 && file.size <= maxPhoto);
+    valid(/^[A-Za-z0-9+/]{43}=$/.test(file.checksum));
+    const name = file.bucket + "/" + file.key;
+    valid(!names.has(name));
+    names.add(name);
+  }
+  return { names, time, start };
+}
+
+export async function checkSnapshots({ vault, target, project, portraits, now = Date.now() }) {
+  valid(/^[a-z0-9]{20}$/.test(project) && typeof portraits === "boolean");
+  const request = await verifyTarget(vault, target);
+  const prefix = "snapshots/v1/";
+  const windowStart = now - 3 * 3600000;
+  const page = await vault("ListObjectsV2", { ...request, Prefix: prefix,
+    StartAfter: prefix + new Date(windowStart).toISOString(), MaxKeys: 32 });
+  valid(page.IsTruncated === false && Array.isArray(page.Contents) && page.Contents.length >= 2);
+  const keys = page.Contents.map(item => item.Key).sort().reverse();
+  valid(keys.every(key => /^snapshots\/v1\/[0-9TZ:.-]+-[0-9a-f-]+\.json$/.test(key)));
+  const read = Key => readHealthInventory({ vault, request, target, project, portraits, Key, now });
+  const latest = await read(keys[0]);
+  const prior = await read(keys[1]);
+  valid(prior.time >= windowStart && prior.time < latest.time && prior.time <= latest.start);
+  let removed = 0;
+  for (const name of prior.names) if (!latest.names.has(name)) removed++;
+  const ageMinutes = Math.floor((now - latest.start) / 60000);
+  return { count: latest.names.size, removed, ageMinutes, healthy: removed === 0 && ageMinutes < 90 };
+}

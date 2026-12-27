@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { it, expect } from "vitest";
 import { makeTmpDir } from "../helpers/tmp-dir";
 // @ts-expect-error The operator scripts run directly in Node.
-import { backup } from "../../scripts/ops/photo-recovery/worker.mjs";
+import { backup, checkSnapshots } from "../../scripts/ops/photo-recovery/worker.mjs";
 // @ts-expect-error The operator scripts run directly in Node.
 import { stageRecovery } from "../../scripts/ops/photo-recovery/index.mjs";
 
@@ -104,3 +104,59 @@ it.each(["manifest", "data", "studio", "project"])("rejects a wrong or damaged %
     project: fault === "project" ? "y".repeat(20) : project }, out)).rejects.toThrow();
   expect(existsSync(join(out, "verified"))).toBe(false);
 });
+
+async function monitorFixture(fault = "") {
+  const { saved, options } = fake();
+  const now = Date.parse("2026-12-26T15:00:00Z");
+  const run = (minutes: number) => backup({ ...options, now: () => new Date(now - minutes * 60000) });
+  await run(120);
+  if (fault !== "one") await run(60);
+  const keys = [...saved.keys()].filter(k => k.startsWith("snapshots/"));
+  const vault = async (op: string, req: Request & { Prefix?: string; StartAfter?: string }) => {
+    expect(req.ExpectedBucketOwner).toBe(target.ExpectedBucketOwner);
+    if (op === "ListObjectsV2") {
+      expect(req.Prefix).toBe("snapshots/v1/");
+      return { IsTruncated: fault === "truncated", Contents: keys.filter(k => k > req.StartAfter!).map(Key => ({ Key })) };
+    }
+    if (op !== "GetObject") {
+      expect(["GetBucketVersioning", "GetPublicAccessBlock"]).toContain(op);
+      return options.vault(op, req);
+    }
+    expect(req.Key).toMatch(/^snapshots\/v1\//);
+    const item = saved.get(req.Key)!;
+    const m = JSON.parse(item.Body.toString());
+    if (req.Key === keys[1]) {
+      if (fault === "replaced") m.entries[0].key = key.replace("a.webp", "other.webp");
+      if (fault === "duplicate") m.entries.push(m.entries[0]);
+      if (fault === "bucket") m.selected.pop();
+      if (fault === "foreign") m.project = "y".repeat(20);
+      if (fault === "timestamp") m.finished = new Date(now + 60000).toISOString();
+    }
+    const bytes = Buffer.from(JSON.stringify(m));
+    return {
+      ...item, ContentLength: bytes.length, Body: { transformToByteArray: () => bytes },
+      VersionId: fault === "unversioned" ? "null" : item.VersionId,
+      SSEKMSKeyId: fault === "key" ? "wrong" : item.SSEKMSKeyId,
+      ChecksumSHA256: fault === "corrupt" ? "bad" : createHash("sha256").update(bytes).digest("base64"),
+    };
+  };
+  return (offset = 0) => checkSnapshots({ project, target, portraits: true, vault, now: now + offset });
+}
+
+it("measures age from capture with a strict 90-minute limit and exposes only counts", async () => {
+  const check = await monitorFixture();
+  expect(await check(30 * 60000 - 1)).toEqual({ count: 3, removed: 0, healthy: true, ageMinutes: 89 });
+  expect(await check(30 * 60000)).toEqual({ count: 3, removed: 0, healthy: false, ageMinutes: 90 });
+});
+
+it("alerts on a missing path even when a new upload leaves the total unchanged", async () => {
+  const check = await monitorFixture("replaced");
+  expect(await check()).toEqual({ count: 3, removed: 1, healthy: false, ageMinutes: 60 });
+});
+
+it.each(["one", "truncated", "duplicate", "bucket", "foreign", "timestamp", "key", "unversioned", "corrupt"])(
+  "fails closed on %s snapshot evidence", async fault => {
+    const check = await monitorFixture(fault);
+    await expect(check()).rejects.toThrow("Photo recovery verification failed");
+  },
+);
