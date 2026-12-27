@@ -146,7 +146,7 @@ describe("0723: a plan that runs now, asked in the same step", () => {
     ["a paid plan", "allowed", async () => undefined],
     ["a paid plan that ends on a day still ahead", "allowed", attempts("cancel_at = now() + interval '3 days'")],
     ["a failed invoice that was paid later", "allowed", (q, id) => invoice(q, id, "failed_at = now() - interval '1 hour', paid = true")],
-    ["a failed invoice that was voided", "allowed", (q, id) => invoice(q, id, "failed_at = now() - interval '1 hour', voided_at = now()")],
+    ["a failed invoice that was voided", "allowed", (q, id) => invoice(q, id, "failed_at = now() - interval '1 hour', voided_at = now(), voided_event_id = 'evt_voided', voided_by_paid_invoice = 'in_replacement'")],
     ["no plan", "no_plan", null],
     ["a payment that failed an hour ago", "no_plan", (q, id) => invoice(q, id, "failed_at = now() - interval '1 hour'")],
     ["a planned end that has passed", "no_plan", attempts("cancel_at = now() - interval '1 minute'")],
