@@ -321,6 +321,51 @@ describe("Books V7.1 corrections, mounted", () => {
     expect(text()).toMatch(/Imported 5 expenses and 2 income rows/);
   });
 
+  it("keeps bank edits focused and updates later duplicate rows before importing", async () => {
+    const { api } = mount();
+    const save = vi.spyOn(api, "importBatch").mockResolvedValue({ ok: false, message: "Import refused." });
+    await tab("Expenses");
+    await section("Import from Notion");
+    const csv = [
+      "Date,Amount,Category,Vendor",
+      "2026-01-03,USD 9.00,Supplies,Sample supplier",
+      "2026-01-03,USD 10.00,Supplies,Sample supplier",
+    ].join("\n");
+    const file = host!.querySelector<HTMLInputElement>('input[accept*="csv"]')!;
+    Object.defineProperty(file, "files", { value: [Object.assign(new File([csv], "bank.csv"), { text: async () => csv })] });
+    await act(async () => { file.dispatchEvent(new Event("change", { bubbles: true })); });
+
+    const first = host!.querySelector<HTMLInputElement>('[aria-label="Bank amount in CAD for row 2"]')!;
+    const second = host!.querySelector<HTMLInputElement>('[aria-label="Bank amount in CAD for row 3"]')!;
+    expect(button("Import 0 rows").disabled).toBe(true);
+    setValue(first, "12.50");
+    second.focus();
+    setValue(second, "12.50");
+    expect(document.activeElement).toBe(second);
+    expect(second.closest("tr")!.textContent).toContain("Repeats an earlier row in this file.");
+    expect(text()).toContain("Already there1 · $12.50");
+
+    first.focus();
+    setValue(first, "");
+    expect(first.closest("tr")!.textContent).toContain("Recorded as US$9.00");
+    expect(second.closest("tr")!.textContent).toContain("Will import");
+    expect(text()).toContain("Not in CAD: US$9.00");
+    setValue(first, "0");
+    expect(first.closest("tr")!.textContent).toContain("Enter the bank amount in CAD");
+    setValue(first, "13.75");
+    expect(document.activeElement).toBe(first);
+    expect(second.value).toBe("12.50");
+    expect(text()).toContain("Will import2 · $26.25");
+    await click(button("Import 2 rows"));
+    expect(save.mock.calls[0]?.[0].expenses).toMatchObject([
+      { total: "13.75", foreignAmount: "9.00" },
+      { total: "12.50", foreignAmount: "10.00" },
+    ]);
+    expect(text()).toContain("Import refused.");
+    expect(first.isConnected).toBe(true);
+    expect(first.value).toBe("13.75");
+  });
+
   it("pauses reports while a record is in another currency, then resumes once its CAD amount is entered", async () => {
     mount(false, false, (d) => {
       const first = d.expenses[0]!;
