@@ -142,6 +142,26 @@ describe("a second payment entry", () => {
     expect(m.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it("from the dashboard: the old answer goes away once something is recorded in the sheet", async () => {
+    m.context.mockReset().mockResolvedValueOnce(context()).mockResolvedValue(PAID);
+    m.record.mockReset()
+      .mockResolvedValueOnce({ ok: false, code: "fee_changed", message: "The booked price has changed." })
+      .mockResolvedValue({ ok: true, code: "recorded", message: "Recorded.", settlementId: "first" });
+    await show(createElement(DashboardCheckoutEntry, {
+      appointmentId: "visit", startsAt: new Date(Date.now() - 60_000).toISOString(), status: "confirmed", paymentState: "chargeable", cardOnFile: "no_card", chartOpenable: true,
+    } as Parameters<typeof DashboardCheckoutEntry>[0], null));
+    await click("mark-appointment-complete");
+    await click("settlement-open-paid_cash");
+    await click("confirm-dialog-confirm");
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("The booked price has changed.");
+    await click("settlement-open-paid_cash");
+    await click("settlement-confirm-paid_cash");
+    expect(m.record).toHaveBeenCalledTimes(2);
+    expect(byId("appointment-settlement-recorded")?.textContent).toContain("Paid · cash");
+    expect(host.textContent, "neither the sheet nor the row keeps the old answer").not.toContain("The booked price has changed.");
+    expect(m.sound).toHaveBeenCalledTimes(1);
+  });
+
   it("from the dashboard: no success line, and the answer stands in the sheet that opens", async () => {
     m.context.mockReset().mockResolvedValue(PAID);
     await show(createElement(DashboardCheckoutEntry, {

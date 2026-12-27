@@ -7,7 +7,7 @@ vi.mock("next/cache", () => ({ revalidatePath: revalidate }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: whoami }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: client }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
-vi.mock("@/lib/billing/appointment-settlement", () => ({ resolveAppointmentQuotedAmountCents: vi.fn().mockResolvedValue(9000), getAppointmentSettlements: vi.fn() }));
+vi.mock("@/lib/billing/appointment-settlement", () => ({ resolveAppointmentQuotedAmountCents: async () => 9000, getAppointmentSettlements: vi.fn() }));
 
 import { recordAppointmentSettlementAction } from "@/app/(app)/appointment-settlement-actions";
 
@@ -57,6 +57,14 @@ describe("a payment that is already recorded when the button is pressed", () => 
     expect(await press(agreed)).toMatchObject({ ok: false, code: "already_settled" });
     entry.mockResolvedValue({ data: { ...cash, amount_cents: 5000, quoted_amount_cents: 5000 }, error: null });
     expect(await press(agreed)).toMatchObject({ ok: true, code: "already_settled" });
+  });
+
+  it("an unchanged fee is not the same press as a record with an agreed fee", async () => {
+    const unchanged = { reference_fee_cents: "9000", final_fee_cents: "9000", amount_cents: "5000" };
+    entry.mockResolvedValue({ data: { ...cash, amount_cents: 5000, quoted_amount_cents: 5000 }, error: null });
+    expect(await press(unchanged)).toMatchObject({ ok: false, code: "already_settled" });
+    entry.mockResolvedValue({ data: { ...cash, amount_cents: 5000, quoted_amount_cents: 9000 }, error: null });
+    expect(await press(unchanged)).toMatchObject({ ok: true, code: "already_settled" });
   });
 
   it.each([
