@@ -228,7 +228,7 @@ function DirectoryRowView({
         <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-3 lg:col-auto lg:row-auto">
           <ClientInitials name={row.displayName} />
           <div className="min-w-0">
-            <PendingLink href={`/clients/${row.id}`} pendingLabel="Opening client…" className="static! bg-transparent! break-words font-semibold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-inset">
+            <PendingLink href={`/clients/${row.id}`} prefetch={false} pendingLabel="Opening client…" className="static! bg-transparent! break-words font-semibold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-inset">
               {row.displayName}
             </PendingLink>
             {row.pronouns && <div className="text-xs text-neutral-600 dark:text-neutral-400">{row.pronouns}</div>}

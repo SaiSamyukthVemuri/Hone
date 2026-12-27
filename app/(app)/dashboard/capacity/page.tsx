@@ -125,6 +125,7 @@ function CapacityBriefing({ briefing }: { briefing: OwnerCapacityBriefing }) {
                 <li key={c.clientId}>
                   <Link
                     href={`/clients/${c.clientId}`}
+                    prefetch={false}
                     className={cx("-mx-2 flex min-h-11 items-center rounded-md px-2 [overflow-wrap:anywhere]", INTERACTIVE_ROW)}
                   >
                     {c.name}

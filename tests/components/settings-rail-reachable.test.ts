@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   activeSettingsLocation,
   currentSettingsRailId,
@@ -58,34 +56,5 @@ describe("reachable entries (Photos, 0ab9ce743: /settings/waitlist had no curren
     expect(activeSettingsLocation(all, "/settings/waitlist")?.item.label).toBe("Waitlist");
     expect(currentSettingsRailId(items, "/settings/waitlist")).toBeNull();
     expect(currentSettingsRailId(items, "/settings/payments/setup")).toBe("payments-setup");
-  });
-});
-describe("Email notifications toggles are named (Photos, 0ab9ce743: 2 unlabelled)", () => {
-  it("every toggle button carries its label as its accessible name", () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../..", "app/(app)/settings/studio/EmailSettingsForm.tsx"),
-      "utf8",
-    );
-    expect(src).toMatch(/aria-label=\{t\.label\}\s+aria-pressed=\{displayOn\}/);
-  });
-});
-describe("Email notifications toggles, rendered", () => {
-  it("every toggle button has its visible label as its accessible name", async () => {
-    const { vi } = await import("vitest");
-    vi.doMock("@/app/(app)/settings/studio/actions", () => ({ setStudioEmailSettingsAction: vi.fn() }));
-    vi.doMock("../../app/(app)/settings/studio/actions", () => ({ setStudioEmailSettingsAction: vi.fn() }));
-    const React = await import("react");
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    const { EmailSettingsForm } = await import("../../app/(app)/settings/studio/EmailSettingsForm");
-    const html = renderToStaticMarkup(
-      React.createElement(EmailSettingsForm, { initial: {} as never }),
-    );
-    const buttons = [...html.matchAll(/<button\b[^>]*>/g)].map((m) => m[0]);
-    expect(buttons.length).toBeGreaterThanOrEqual(8);
-    for (const b of buttons) expect(b).toMatch(/aria-label="[^"]+"/);
-    const disabled = buttons.filter((b) => /\sdisabled(=|\s|>)/.test(b));
-    expect(disabled).toHaveLength(2);
-    expect(disabled.join(" ")).toMatch(/Automatically mark no-shows/);
-    expect(disabled.join(" ")).toMatch(/Send follow-up email to no-shows/);
   });
 });

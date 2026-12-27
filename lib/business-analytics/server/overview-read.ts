@@ -75,12 +75,13 @@ type ApptSets = { current: ApptRead; comparison: ApptRead; history: ApptRead; pa
 export async function readSetsSeparately(supabase: SupabaseClient, studioId: string, timezone: string, period: ResolvedPeriod, now: Date): Promise<ApptSets> {
   const cw = windowInstants(period.current, timezone);
   const pw = windowInstants(period.comparison, timezone);
-  const current = await readAppointmentsKeyset(supabase, studioId, { startUtc: cw.startUtc, endUtc: cw.endUtc });
-  const comparison = await readAppointmentsKeyset(supabase, studioId, { startUtc: pw.startUtc, endUtc: pw.endUtc });
-  const history = await readAppointmentsKeyset(supabase, studioId, { endUtc: cw.startUtc });
-  const [past, future] = await Promise.all([
-    readAppointmentsKeyset(supabase, studioId, { endUtc: now.toISOString() }),
-    readAppointmentsKeyset(supabase, studioId, { startUtc: now.toISOString() }),
+  const nowIso = now.toISOString();
+  const [current, comparison, history, past, future] = await Promise.all([
+    readAppointmentsKeyset(supabase, studioId, { startUtc: cw.startUtc, endUtc: cw.endUtc }),
+    readAppointmentsKeyset(supabase, studioId, { startUtc: pw.startUtc, endUtc: pw.endUtc }),
+    readAppointmentsKeyset(supabase, studioId, { endUtc: cw.startUtc }),
+    readAppointmentsKeyset(supabase, studioId, { endUtc: nowIso }),
+    readAppointmentsKeyset(supabase, studioId, { startUtc: nowIso }),
   ]);
   return { current, comparison, history, past, future };
 }
@@ -156,11 +157,19 @@ export async function loadOverview(
   const sets = await timed("analytics.appointments", async () => (strategy === "shared" ? await readSetsShared(supabase, studio.id, studio.timezone, period, now) : null) ?? (await readSetsSeparately(supabase, studio.id, studio.timezone, period, now)));
   const history = historyFrom(sets.history);
   const followThrough = followThroughFrom(sets.past, sets.future);
-  const [current, comparison, lifetimeHistory, sources] = await Promise.all([
+  const [current, comparison, lifetimeHistory, sources, names] = await Promise.all([
     windowFrom(supabase, studio.id, sets.current),
     windowFrom(supabase, studio.id, sets.comparison),
     opts.clients ? readLifetimeHistory(supabase, studio.id, history, sets.current) : Promise.resolve(undefined),
     opts.sources ? sourcesFor(supabase, studio.id, sets.current) : Promise.resolve(undefined),
+    opts.names === false
+      ? Promise.resolve<NameLookup>({ ok: false })
+      : timed("analytics.names", () => readClientNames(supabase, studio.id, candidateClientIds({
+          timezone: studio.timezone,
+          period,
+          filter: parsed.params.practitioner,
+          current: historyFrom(sets.current),
+        }))),
   ]);
   const input = {
     timezone: studio.timezone,
@@ -175,7 +184,6 @@ export async function loadOverview(
     practitioners: people.rows,
     classesRead: CLASSES_READ,
   };
-  const names: NameLookup = opts.names === false ? { ok: false } : await timed("analytics.names", () => readClientNames(supabase, studio.id, candidateClientIds(input)));
   const clients = opts.clients && lifetimeHistory ? { ...opts.clients, lifetimeHistory } : undefined;
   const view = await timed("analytics.build", async () => buildOverview({ ...input, names, clients, ...(sources ? { sources } : {}) }));
   const practitionerOptions = optionsFor(people.rows, parsed.params);

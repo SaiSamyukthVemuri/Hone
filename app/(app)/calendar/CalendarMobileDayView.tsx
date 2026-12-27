@@ -10,7 +10,8 @@ import { spinnerClasses } from "@/components/ui/spinner";
 import { withSelection } from "@/lib/calendar/practitioner-selection";
 import { useRouter } from "next/navigation";
 import { MINI_PICK_EVENT } from "@/lib/calendar/mini-pick";
-import type { Service, StudioTimedBlock } from "@/lib/types/database";
+import type { ServiceMenuItem } from "@/lib/booking/format";
+import type { StudioTimedBlock } from "@/lib/types/database";
 import type {
   AppointmentWithPractitionerColor,
   RecurringBreakOccurrenceWithRule,
@@ -53,7 +54,7 @@ type Props = {
   currentPractitionerId: string;
   currentPractitionerName: string;
   clients: QuickBookClient[];
-  services: Service[];
+  services: ServiceMenuItem[];
   returnTo: string;
   blockScopeNames?: BlockScopeNames;
   selectionParam?: string;
