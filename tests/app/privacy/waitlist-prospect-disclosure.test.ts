@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { mixedUpWith, POLICY_PUBLISHED_ON, policyDates } from "@/lib/legal/policy-dates";
 
 // ===========================================================================
 // WAIT-02B STAGE B1 — THE DISCLOSURE, AND THE GATE THAT DEPENDS ON IT
@@ -637,6 +638,7 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
   });
 
   it("invents no new statutory retention number anywhere", () => {
+    // The policy names no number of years, because no code keeps or deletes by one.
     const years = [...PRIVACY.matchAll(/(\d+)\s*years?/gi)].map((m) => m[0]);
     expect(years).toEqual([]);
   });
@@ -653,27 +655,27 @@ describe("policy dates — the section 13 rule is stated, not invented", () => {
   });
 
   it("explains what the two header dates mean, so a revision is not read as retroactive", () => {
-    expect(PRIVACY).toMatch(/<strong>Effective date<\/strong> is when this policy took effect/);
+    expect(PRIVACY).toMatch(/<strong>Effective date<\/strong> is when this version takes effect: on\s+the day it is published for new accounts, and on the day named in our email for accounts that\s+already existed\. That day is at least 30 full days after we sent the email/);
     expect(PRIVACY).toMatch(/<strong>Last updated<\/strong> is when its text was last revised/);
     expect(PRIVACY).toMatch(/We\s+do not apply a revision retroactively/);
   });
 
-  it("carries the effective date in ONE named constant, so the operator edits one line", () => {
-    expect(PRIVACY).toMatch(/const EFFECTIVE_DATE = "[^"]+";/);
-    expect(PRIVACY).toMatch(/const LAST_UPDATED = "[^"]+";/);
+  it("takes both dates from the ONE publish date in lib/legal/policy-dates.ts, so the operator edits one line", () => {
+    expect(PRIVACY).toContain("const EFFECTIVE_DATE = policyDates().effective;");
+    expect(PRIVACY).toContain("const LAST_UPDATED = policyDates().published;");
     expect(PRIVACY).toMatch(/effectiveDate=\{EFFECTIVE_DATE\}/);
     expect(PRIVACY).toMatch(/lastUpdated=\{LAST_UPDATED\}/);
   });
 
 
-  it("the revision moved lastUpdated forward without back-dating the text", () => {
-    const effective = PRIVACY.match(/const EFFECTIVE_DATE = "([^"]+)";/)?.[1];
-    const lastUpdated = PRIVACY.match(/const LAST_UPDATED = "([^"]+)";/)?.[1];
-    expect(effective).toBeTruthy();
-    expect(lastUpdated).toBeTruthy();
-    expect(Date.parse(lastUpdated as string)).toBeGreaterThan(
-      Date.parse(effective as string),
-    );
+  it("the new version is never older than the correction, and nobody can mix the two up, also when both have one day", () => {
+    expect(mixedUpWith(POLICY_PUBLISHED_ON)).toBeNull();
+    const apart = { day: "2027-03-01", name: "November 22, 2026, corrected on March 1, 2027", paths: { terms: "/terms/2026-11-22-corrected", privacy: "/privacy/2026-11-22-corrected" } };
+    for (const day of ["2027-03-01", "2027-03-02", "draft-2027-03-01"]) expect(mixedUpWith(day, apart), day).toBeNull();
+    expect(mixedUpWith("2027-02-28", apart)).toContain("must not be older");
+    expect(mixedUpWith("soon", apart)).toContain("must not be older");
+    expect(mixedUpWith("2027-03-01", { ...apart, name: "March 1, 2027" })).toContain("same name");
+    for (const page of ["terms", "privacy"] as const) expect(mixedUpWith("2027-03-01", { ...apart, paths: { ...apart.paths, [page]: `/${page}/2027-03-01` } }), page).toContain("address");
   });
 });
 

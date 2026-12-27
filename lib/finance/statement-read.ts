@@ -84,7 +84,7 @@ export async function loadStatementView(
     return { access: "granted", ok: true, month, label: range.label, timezone: studio.timezone, startLocal: range.startLocal, endLocalExclusive: range.endLocalExclusive, statement: empty, visitInfo: {}, practitionerNames: {}, settlementQuotes: {}, noPaymentVisits: [] };
   }
 
-  const money = await readMoneyForAppointments(supabase, studio.id, ids);
+  const money = await readMoneyForAppointments(supabase, studio.id, ids, { platformFees: true });
   if (!money.ok) return { access: "granted", ok: false, reason: "read_failed" };
   const { cardRows, settlementRows, legacyFeeRows } = money;
 

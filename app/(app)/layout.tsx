@@ -1,4 +1,8 @@
+import { OwnerFreeTimeNotice } from "@/lib/commercial/OwnerFreeTimeNotice";
+import { readFreeAccessNotice } from "@/lib/commercial/owner-agreement";
 import { OwnerBillingNotice } from "@/lib/subscriptions/OwnerBillingNotice";
+import { OwnerSupportNotice } from "@/lib/support-access/OwnerSupportNotice";
+import { readSupportNotice } from "@/lib/support-access/owner";
 import { PendingLink } from "@/components/pending-link";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { PrimaryNavLink } from "./PrimaryNavLink";
@@ -68,6 +72,8 @@ export default async function AppLayout({
             studio,
           }),
         ),
+        practitioner.role === "owner" ? readFreeAccessNotice(studio.id) : null,
+        practitioner.role === "owner" ? readSupportNotice(studio.id) : null,
       ]),
   );
 
@@ -169,6 +175,8 @@ export default async function AppLayout({
       </header>
       </SearchProvider>
       {practitioner.role === "owner" && <OwnerBillingNotice studioId={studio.id} timeZone={studio.timezone} />}
+      {practitioner.role === "owner" && <OwnerFreeTimeNotice studioId={studio.id} />}
+      {practitioner.role === "owner" && <OwnerSupportNotice studioId={studio.id} timeZone={studio.timezone} />}
       <AppMain>{children}</AppMain>
       </NotificationsProvider>
       </SignOutFlightProvider>

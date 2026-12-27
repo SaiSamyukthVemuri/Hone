@@ -12,6 +12,7 @@ const options: Record<string, unknown>[] = [];
 const list = vi.fn();
 vi.mock("stripe", () => ({
   default: class {
+    on() {}
     checkout = { sessions: { list, retrieve: vi.fn() } };
     constructor(_key: string, opts: Record<string, unknown>) {
       options.push(opts);

@@ -58,16 +58,15 @@ describe("sign-in links in team emails", () => {
     expect(`${e.html}${e.text}`).not.toMatch(/https:\/\/hone\.care/);
   });
 
-  it("neither template keeps a hard-coded sign-in address", () => {
-    for (const p of ["lib/email/templates/invitation.ts", "lib/email/templates/studio-welcome.ts"]) {
+  it("no template keeps a hard-coded sign-in address", () => {
+    for (const p of ["lib/email/templates/invitation.ts", "lib/email/templates/studio-welcome.ts", "lib/email/templates/studio-invitation.ts"]) {
       expect(read(p)).not.toMatch(/https:\/\/hone\.care\/login/);
     }
   });
 
   it("every sender builds the link from the canonical app origin", () => {
     expect(read("app/(app)/settings/team/actions.ts")).toMatch(/signInUrl: `\$\{getRequiredAppOrigin\(\)\}\/login`/);
-    for (const [p, calls] of [["app/admin/studios/[id]/actions.ts", 2], ["app/admin/studios/new/actions.ts", 1]] as const) {
-      expect(read(p).match(/(?:deliverOwnerWelcome|welcomeNewAdminStudio)\(admin, \{[^}]*?origin: getRequiredAppOrigin\(\),\s*\}\)/g)).toHaveLength(calls);
-    }
+    expect(read("app/admin/studios/[id]/actions.ts").match(/deliverOwnerWelcome\(admin, \{[^}]*?origin: getRequiredAppOrigin\(\),\s*\}\)/g)).toHaveLength(2);
+    expect(read("lib/commercial/server.ts")).toMatch(/studioInvitationPayload\(\{[^}]*origin: getRequiredAppOrigin\(\) \}\)/);
   });
 });

@@ -6,7 +6,7 @@ import type {
 } from "./billing-client";
 import {
   PLANS,
-  planForPriceId,
+  planPriceOf,
   type PlanKey,
   type SubscriptionEnv,
 } from "./plans";
@@ -105,10 +105,11 @@ export function decideBillingEvent(input: {
     return { kind: "refused", reason: "no_single_item" };
   }
   const item = subscription.items[0];
-  const planKey = planForPriceId(item.price.id, env);
-  if (planKey === null) {
+  const sold = planPriceOf(item.price.id, env);
+  if (sold === null) {
     return { kind: "refused", reason: "price_not_allowlisted" };
   }
+  const planKey = sold.plan;
   const plan = PLANS[planKey];
   if (item.price.currency !== plan.currency) {
     return { kind: "refused", reason: "currency" };
@@ -120,7 +121,7 @@ export function decideBillingEvent(input: {
   ) {
     return { kind: "refused", reason: "interval" };
   }
-  if (item.price.unit_amount !== plan.unitAmount) {
+  if (item.price.unit_amount !== sold.amount) {
     return { kind: "refused", reason: "amount" };
   }
   if (item.quantity !== 1) return { kind: "refused", reason: "quantity" };

@@ -186,6 +186,31 @@ describe("revocation, expiry and the switch stop a live receptionist's own token
     expect(await access(u.id)).toEqual([]);
   });
 
+  it("the rollout set to Off closes Front Desk for a seated receptionist and refuses new ones; the seat stays, and Pilot opens it again", async () => {
+    await clear();
+    await switchOn();
+    await grant(2);
+    const u = await authUser("off");
+    await addDesk(u.id, u.email);
+    const mode = (to: string) => adminQuery("select public.set_platform_rollout_mode('front_desk',$1,$2,$3)", [to, ACTOR[0], ACTOR[1]]);
+    const kept = () => adminQuery(
+      `select (select to_jsonb(r) from public.studio_receptionists r where r.studio_id=$1) as person, (select to_jsonb(g) from public.studio_front_desk_seats g where g.studio_id=$1) as seat,
+        (select count(*)::int from public.platform_rollout_studios p where p.studio_id=$1 and p.rollout_key='front_desk') as listed`, [S.studioId]).then((r) => r.rows[0]);
+    const before = await kept();
+    expect(await access(u.id)).toEqual([S.studioId]);
+    await mode("off");
+    try {
+      expect(await access(u.id)).toEqual([]);
+      await expect(deskTz(u.id)).rejects.toBeTruthy();
+      await expect(invite("late-" + u.email)).rejects.toThrow(/front_desk_not_enabled/);
+      expect(await kept()).toEqual(before);
+    } finally {
+      await mode("pilot");
+    }
+    expect(await access(u.id)).toEqual([S.studioId]);
+    await invite("late-" + u.email);
+  });
+
   it("over the limit: the OLDEST active receptionist keeps the seat and the newest is refused (rank by created_at, id)", async () => {
     await clear();
     await switchOn();

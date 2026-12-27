@@ -6,8 +6,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { localDateString, utcInstantFromLocal } from "../lib/booking/tz";
 import { monthLabel, rangeText, shortDate } from "../lib/practice-finance/format";
 import { monthEnd } from "../lib/practice-finance/period";
+import JSZip from "jszip";
+
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
-import { seedE2eDashboardClient, seedE2eMember, seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
+import { E2E_APP_ORIGIN } from "./helpers/local-env";
+import { listMessageIds, waitForMagicLink } from "./helpers/mail";
+import { seedE2eDashboardClient, seedE2eMember, seedE2eStudio, seedOperatorAuthUser, sql, type E2eSeed } from "./helpers/seed";
 
 const FIXTURE = path.join(__dirname, "../tests/lib/practice-finance/fixtures/willow-notion-columns-synthetic.csv");
 const RECEIPT = path.join(__dirname, "../tests/lib/practice-finance/fixtures/receipt-synthetic.png");
@@ -189,6 +193,118 @@ test.describe("Books acceptance in a real browser", () => {
     await axe(page, "Add expense dialog");
   });
 
+});
+
+// Made-up live-mode rows, because Books and Statements count live money only. No Stripe account is read.
+test("Stripe's fees and Hone's fee: from the first month on, each cost once, and an unknown one is said to be unknown", async ({ page }) => {
+  test.skip(process.env.HONE_BOOKS_STRIPE_FEES !== "on", "Needs the server switch for Stripe's fees.");
+  test.setTimeout(180_000);
+  const s = await studio("CA", "cad", false);
+  const { clientId } = await seedE2eDashboardClient(s, { label: "Fees" });
+  const now = new Date();
+  const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1, 12));
+  const day = (d: number) => `${month.toISOString().slice(0, 8)}${String(d).padStart(2, "0")}`;
+  const before = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 0, 12)).toISOString().slice(0, 10);
+  const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0, 12)).toISOString().slice(0, 10);
+  const run = randomUUID().replace(/-/g, "").slice(0, 12);
+  const account = `acct_${run}`;
+  const pay = async (n: number, on: string, live = true) => {
+    const [visit] = await sql<{ id: string }>(`insert into public.appointments (studio_id, client_id, practitioner_id, starts_at, ends_at, duration_minutes, buffer_minutes_snapshot, blocked_ends_at, status)
+      values ($1,$2,$3,$4::timestamptz,$4::timestamptz + interval '1 hour',60,0,$4::timestamptz + interval '1 hour','completed') returning id`, [s.studioId, clientId, s.ownerPractitionerId, `${on}T15:00:00Z`]);
+    const [session] = await sql<{ id: string }>("insert into public.sessions (studio_id, practitioner_id, client_id, appointment_id, started_at, modality) values ($1,$2,$3,$4,$5,'electrolysis') returning id", [s.studioId, s.ownerPractitionerId, clientId, visit!.id, `${on}T15:00:00Z`]);
+    const [paid] = await sql<{ id: string }>(`insert into public.payment_charge_attempts (studio_id, charge_reason, client_id, session_id, appointment_id, created_by_practitioner_id, amount_cents, currency, status, stripe_livemode, stripe_account_id, stripe_payment_intent_id, stripe_charge_id, charged_at, created_at, platform_fee_bps, platform_fee_cents)
+      values ($1,'session_payment',$2,$3,$4,$5,10000,'cad','succeeded',$6,$7,$8,$9,$10,$10,50,50) returning id`, [s.studioId, clientId, session!.id, visit!.id, s.ownerPractitionerId, live, account, `pi_${run}${n}`, `ch_${run}${n}`, `${on}T16:00:00Z`]);
+    return paid!.id;
+  };
+  const compared = async (id: string, returns: unknown[] = []) => expect((await sql<{ r: string }>("select public.record_platform_fee_state($1,$2,50,$3::jsonb) r", [id, `fee_${id.slice(0, 8)}`, JSON.stringify(returns)]))[0]!.r).toBe("ok");
+  const early = await pay(0, before), plain = await pay(1, day(10)), lost = await pay(2, day(12)), open = await pay(3, day(15));
+  // Compared already, so no check in this test asks Stripe about it.
+  await compared(await pay(4, day(16), false));
+  await compared(early);
+  await compared(plain);
+  await compared(lost, [{ id: "fr_1", amount: 25, created: 1 }, { id: `txn_${run}fail`, amount: -25, created: 2, failed_refund: "re_1" }, { id: "fr_2", amount: 25, created: 3, dispute: "du_1" }, { id: `txn_${run}hand`, amount: 25, created: 4, returned_for: "re_1" }]);
+  const record = (id: string, n: number, d: number, type: string, category: string, source: string, amount: number, stripe = 0, hone = 0) => sql(`insert into public.practice_stripe_records
+      (studio_id, stripe_account_id, id, livemode, type, category, source_id, payment_intent_id, charge_id, stripe_created_at, currency, amount_cents, fee_cents, net_cents, stripe_fee_cents, fee_tax_cents, application_fee_cents, other_fee_cents)
+      values ($1,$2,$3,true,$4,$5,$6,$7,$8,$9,'cad',$10,$11,$12,$13,0,$14,0)`, [s.studioId, account, `txn_${run}${id}`, type, category, source, `pi_${run}${n}`, `ch_${run}${n}`, `${day(d)}T16:00:00Z`, amount, stripe + hone, amount - stripe - hone, stripe, hone]);
+  for (const [n, d] of [[1, 10], [2, 12], [3, 15]] as const) await record(`c${n}`, n, d, "charge", "charge", `ch_${run}${n}`, 10_000, 320, 50);
+  await record("re", 2, 13, "refund", "refund", "re_1", -5_000);
+  await record("b1", 2, 13, "adjustment", "fee", `ch_${run}2`, 25);
+  await record("fail", 2, 14, "refund_failure", "refund_failure", "re_1", 5_000, 0, 25);
+  await record("du", 2, 15, "adjustment", "dispute", "du_1", -10_000, 1_500);
+  await record("b2", 2, 16, "adjustment", "fee", `ch_${run}2`, 25);
+  await record("hand", 2, 17, "adjustment", "fee", "re_1", 25);
+  await sql("insert into public.practice_stripe_reads (studio_id, stripe_account_id, livemode, read_from, read_through, checked_at) values ($1,$2,true,$3::timestamptz - interval '90 days',now(),now())", [s.studioId, account, `${day(1)}T00:00:00Z`]);
+  await sql("insert into public.practice_expenses (studio_id, client_request_id, incurred_on, vendor, category_key, total_cents, currency, payment_method, created_by) values ($1,gen_random_uuid(),$2,'Typed for the month','processing_fees',900,'CAD','card',$3)", [s.studioId, day(1), s.ownerPractitionerId]);
+
+  await loginAsOwner(page, s);
+  const openLastMonth = async () => { await books(page); await tab(page, "Profit and loss"); await page.locator("#pf-period").selectOption("last-month"); };
+  const line = (name: string) => page.getByRole("row", { name: new RegExp(`^${name}`) }).first();
+  const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${projectName()}/fees-${name}.png`, fullPage: true });
+  await openLastMonth();
+  const card = page.getByRole("region", { name: "Stripe's own fees" });
+  await expect(card.getByText("Test payments are not counted.")).toBeVisible();
+  await expect(card.getByText("If a client paid before the first month for a visit in or after it, that fee counts too.")).toBeVisible();
+  await expect(line("Payment processing fees")).toContainText("9.00");
+  await shot("1-before");
+  await card.getByLabel("First month").selectOption(day(1));
+  await card.getByRole("button", { name: "Use Stripe's fees" }).click();
+  await expect(card.getByText(/^Fees from Stripe since/)).toBeVisible({ timeout: 30_000 });
+  await expect(card.getByText("Test payments are not counted.")).toBeVisible();
+  await expect(line("Stripe processing fees")).toContainText("24.60");
+  await expect(line("Hone platform fee")).toContainText("1.00 (1 to check)");
+  await expect(line("Processing fees you recorded")).toHaveCount(0);
+  await expect(line("Net after payment fees")).toContainText("274.40");
+  await expect(card.getByText("Hone hasn't checked its platform fee with Stripe for 1 card payment yet. The fee is in the totals and may still change. Press Check Stripe now. If it stays, contact Hone.")).toBeVisible();
+  await expect(card.getByText(/doesn't show which fee/)).toHaveCount(0);
+  await noHorizontalScroll(page, "Stripe's fees");
+  await shot("2-after");
+  await axe(page, "Stripe's fees in use");
+  await card.getByRole("button", { name: "Already in Stripe's fees" }).click();
+  await expect(card.getByText(/not added, the fee in Stripe's records is counted/)).toBeVisible();
+
+  if (["chromium", "books-desktop-chromium"].includes(projectName())) {
+    const context = await page.context().browser()!.newContext({ baseURL: E2E_APP_ORIGIN });
+    const admin = await context.newPage();
+    const { email } = await seedOperatorAuthUser();
+    await admin.goto("/login");
+    await admin.getByLabel("I am using my invited email address").check();
+    await admin.locator("#login-email").fill(email);
+    const seen = await listMessageIds(email);
+    await admin.getByRole("button", { name: /send magic link/i }).click();
+    const link = await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen });
+    await expect(admin.getByText("Check your email.")).toBeVisible({ timeout: 20_000 });
+    await admin.goto(link);
+    await admin.goto("/admin/revenue");
+    const own = admin.getByRole("table", { name: "Hone platform fee by studio" }).getByRole("row", { name: new RegExp(`^${s.studioName} Canada CAD 4 2.00`) });
+    await expect(own).toContainText("Not known for 1 payment");
+    for (const width of [1280, 390]) {
+      await admin.setViewportSize({ width, height: 900 });
+      await noHorizontalScroll(admin, "Hone revenue");
+      await admin.screenshot({ path: `${SHOTS}/${projectName()}/fees-admin-${width}.png`, fullPage: true });
+    }
+    await context.close();
+  }
+
+  const first = `${before.slice(0, 8)}01`;
+  const exported = () => page.request.get(`/financials/books/export.zip?from=${first}&to=${last}`);
+  const refused = await exported();
+  expect(refused.status()).toBe(409);
+  expect((await refused.json()).problems).toEqual(["1 card payment is waiting for Hone to check its platform fee with Stripe. Press Check Stripe now in Profit and loss, then export again. If it stays, contact Hone."]);
+  await compared(open);
+  await openLastMonth();
+  await expect(line("Hone platform fee")).toContainText("1.00");
+  await expect(page.getByText("to check")).toHaveCount(0);
+  await expect(line("Net after payment fees")).toContainText("274.40");
+  await shot("3-checked");
+  const made = await exported();
+  expect(made.status()).toBe(200);
+  const zip = await JSZip.loadAsync(await made.body());
+  const text = async (name: string) => (await zip.file(name)!.async("string"));
+  const summary = await text("summary.csv");
+  expect(summary).toContain("Stripe processing fees,24.60");
+  expect(summary).toContain("Hone platform fee,1.00");
+  expect(summary).toMatch(new RegExp(`from ${first} to ${before}, less what Hone returned \\(not taken off above\\)"?,0\\.50`));
+  expect(await text("export-checks.csv")).not.toContain("processing fees are not in this export");
 });
 
 test("custom income labels persist for one owner and stay out of the other studio", async ({ page }) => {

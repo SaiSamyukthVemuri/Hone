@@ -94,14 +94,10 @@ merge/apply out of order):
 
 ## 3. Admin studio creation
 
-`/admin/studios/new` → `createStudioWithOwnerInvite`. New opt-in checkbox
-**"Enable guided onboarding"**:
-
-- **Off (default):** byte-for-byte today's — flag stays false, **no** welcome
-  email, **no** `studio_onboarding` seed row.
-- **On:** sets `onboarding_v2_enabled` at insert, then (best-effort, never blocks
-  the create) sends the welcome email and seeds `studio_onboarding`. Emits the
-  `studio_created` analytics event regardless.
+Since migrations 0599 and 0600 a studio is made in the five steps of docs/20 §2.0. **Guided setup**
+in step 1 sets `onboarding_v2_enabled`. The owner always gets the one invitation email with the
+agreement (`lib/email/templates/studio-invitation.ts`), with or without guided setup, and never the
+welcome email below as well. The welcome email and its resend stay for studios without an agreement.
 
 **Welcome email** (`lib/email/templates/welcome.ts`): ONE truthful invitation
 email for **both** new and existing accounts (no account-variant is inferred).

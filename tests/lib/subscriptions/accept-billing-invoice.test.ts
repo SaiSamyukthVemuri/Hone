@@ -16,6 +16,7 @@ import {
   SOLO_PRICE,
   STUDIO_PRICE,
   subscription,
+  untaxed,
 } from "./helpers/fake-billing-client";
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -41,9 +42,7 @@ function setup(plan: Plan = "solo") {
     reason: "subscription_create",
     status: "paid",
     currency: "usd",
-    total: AMOUNT[plan] as number,
-    amountPaid: AMOUNT[plan] as number,
-    collected: AMOUNT[plan] as number,
+    ...untaxed(AMOUNT[plan]),
     live: false,
     price: PRICE[plan] as string | null,
   };
@@ -124,9 +123,7 @@ describe("acceptBillingInvoice: which first invoice may provision a studio", () 
 
   it("an invoice whose total is not the plan's price provisions nothing", async () => {
     const s = setup("studio");
-    s.invoice.total = AMOUNT.solo;
-    s.invoice.amountPaid = AMOUNT.solo;
-    s.invoice.collected = AMOUNT.solo;
+    Object.assign(s.invoice, untaxed(AMOUNT.solo));
     await s.run();
     expect(s.apply).not.toHaveBeenCalled();
   });

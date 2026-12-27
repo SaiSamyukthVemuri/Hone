@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BillingEvent } from "@/lib/subscriptions/billing-client";
-import { ENV_ON, subscription } from "./helpers/fake-billing-client";
+import { ENV_ON, subscription, untaxed } from "./helpers/fake-billing-client";
 
 // Synthetic ids only, through the real webhook route. Hone records a renewal first and looks at the older invoices after it.
 // When that second step fails, Stripe sends the event again and the database answers "duplicate": the step must still finish.
@@ -73,7 +73,7 @@ vi.mock("@/lib/subscriptions/billing-client", () => ({
       const { status, created } = S.stripe[id];
       const paid = status === "paid" ? 4900 : 0;
       return { id, subscription: "sub_a", customer: "cus_a", reason: "subscription_cycle", status, created, currency: "usd",
-        total: 4900, amountPaid: paid, collected: paid, live: false, price: ENV_ON.HONE_STRIPE_PRICE_SOLO };
+        ...untaxed(), amountPaid: paid, collected: paid, live: false, price: ENV_ON.HONE_STRIPE_PRICE_SOLO };
     },
     retrieveSubscription: async () => subscription({
       id: "sub_a", customer: "cus_a", metadata: { hone_attempt_id: ATTEMPT, hone_user_id: USER, hone_plan: "solo" },
