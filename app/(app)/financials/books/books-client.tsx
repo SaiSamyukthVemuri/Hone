@@ -38,7 +38,15 @@ export function BooksClient({ data, studioId }: { data: PracticeFinanceData; stu
         return { ok: false, message };
       }
     },
-    reverseBatch: (id) => reverseBatchAction(id),
+    reverseBatch: async (id) => {
+      try {
+        return await reverseBatchAction(id);
+      } catch {
+        const message = "We couldn’t confirm whether the import was undone. Reload Books and review Past imports before trying again.";
+        setIncomplete(message);
+        return { ok: false, message };
+      }
+    },
     uploadReceipt: async (file) => {
       const fd = new FormData();
       fd.set("file", file);

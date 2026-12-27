@@ -41,16 +41,18 @@ export function ImportPanel({ api, categories, currency, todayLocal, honeRevenue
   const headers = rows?.[0] ? Object.keys(rows[0]) : [];
   const names = useMemo(() => (rows ? sourceCategories(rows, columns) : []), [rows, columns]);
   const generation = useRef(0);
+  const [progress, setProgress] = useState<"reading" | "checking" | "failed" | null>(null);
   const [history, setHistory] = useState<Awaited<ReturnType<PracticeFinanceApi["importHistory"]>>>(null);
   async function checkHistory(parsed: Record<string, string>[], cols: ColumnMap) {
     const id = ++generation.current;
     setHistory(null);
     setMsg(null);
+    setProgress(cols.date ? "checking" : null);
     if (!cols.date) return;
     const dates = parsed.map(row => parseSourceDate(row[cols.date!] ?? "")).filter((d): d is string => !!d && d <= todayLocal).sort();
     const result = dates.length ? await api.importHistory(dates[0]!, dates[dates.length - 1]!).catch(() => null) : { expenses: [], income: [] };
     if (generation.current !== id) return;
-    if (!result) setMsg({ tone: "warning", text: "Could not check existing transactions. Select the CSV again to retry." });
+    setProgress(result ? null : "failed");
     setHistory(result);
   }
   const plan = useMemo(() => (rows && history && columnsReady(columns) ? planImport({ rows, columns, categoryMap: catMap, currency, todayLocal, honeRevenueFrom, categories, existingExpenses: [...expenses, ...history.expenses], existingIncome: [...income, ...history.income], bankAmounts: bank, ...(taxPolicy ? { taxPolicy } : {}) }) : null), [rows, history, columns, catMap, currency, todayLocal, honeRevenueFrom, categories, expenses, income, bank, taxPolicy]);
@@ -60,11 +62,12 @@ export function ImportPanel({ api, categories, currency, todayLocal, honeRevenue
     setMsg(null);
     const id = ++generation.current;
     setRows(null);
+    setProgress("reading");
     setHistory(null);
     let parsed: Array<Record<string, string>>;
-    try { parsed = parseCsv(await file.text()); } catch { if (id !== generation.current) return; setMsg({ tone: "warning", text: "That file couldn't be read. Export the Notion database as CSV and try again." }); return; }
+    try { parsed = parseCsv(await file.text()); } catch { if (id !== generation.current) return; setProgress(null); setMsg({ tone: "warning", text: "That file couldn't be read. Export the Notion database as CSV and try again." }); return; }
     if (id !== generation.current) return;
-    if (parsed.length === 0) { setMsg({ tone: "warning", text: "That file has no rows." }); return; }
+    if (parsed.length === 0) { setProgress(null); setMsg({ tone: "warning", text: "That file has no rows." }); return; }
     const cols = guessColumns(Object.keys(parsed[0]!));
     request.current = crypto.randomUUID();
     void checkHistory(parsed, cols);
@@ -95,6 +98,15 @@ export function ImportPanel({ api, categories, currency, todayLocal, honeRevenue
         Choose CSV file
         <input disabled={busy} type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void load(f); }} />
       </label>
+      <div role="status" className="empty:hidden text-sm">
+        {progress === "reading" ? "Reading CSV…" : progress === "checking" ? "Checking existing transactions…" : null}
+        {progress === "failed" && rows ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Notice tone="warning">Could not check existing transactions. Import is paused.</Notice>
+            <Button disabled={busy} onClick={() => void checkHistory(rows, columns)}>Retry duplicate check</Button>
+          </div>
+        ) : null}
+      </div>
       {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
 
       {rows ? (

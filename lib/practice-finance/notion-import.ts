@@ -141,6 +141,17 @@ export type ImportPlan = {
 const cents2 = (n: number) => `${Math.trunc(Math.abs(n) / 100)}.${String(Math.abs(n) % 100).padStart(2, "0")}`;
 const near = (a: string | null, b: string | null) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
 
+function groupByDate<T>(entries: readonly T[], dateOf: (entry: T) => string): Map<string, T[]> {
+  const byDate = new Map<string, T[]>();
+  for (const entry of entries) {
+    const date = dateOf(entry);
+    const day = byDate.get(date);
+    if (day) day.push(entry);
+    else byDate.set(date, [entry]);
+  }
+  return byDate;
+}
+
 // Constraint: Hone's own income is never imported; each row has one outcome, so totals reconcile per currency.
 export function planImport(input: {
   rows: ReadonlyArray<Record<string, string>>;
@@ -158,6 +169,8 @@ export function planImport(input: {
   const studio = input.currency.toUpperCase();
   const col = (r: Record<string, string>, k: ColumnKey) => (input.columns[k] ? (r[input.columns[k]!] ?? "").trim() : "");
   const seen = new Set<string>();
+  const expensesByDate = groupByDate(input.existingExpenses, (x) => x.incurredOn);
+  const incomeByDate = groupByDate(input.existingIncome, (x) => x.receivedOn);
   const rows: PlannedRow[] = input.rows.map((r, i) => {
     const line = i + 2;
     const costText = col(r, "amount");
@@ -212,7 +225,7 @@ export function planImport(input: {
       const form: ExternalIncomeInput = { receivedOn: date, categoryKey: key, amount: cents2(cents), tax: foreign ? "" : cents2(taxCents), description: col(r, "description") || col(r, "vendor"), refund, ...foreignFields };
       if (covered) return { ...row, kind: "income", status: "covered_by_hone", reason: covered, income: form };
       const sig = `i|${date}|${cents}|${key}`;
-      const dupe = input.existingIncome.some((x) => x.voidedAt === null && x.receivedOn === date && x.amountCents === cents && categoryFor(x.categoryKey, input.categories).key === key) ? "Already in your income." : seen.has(sig) ? "Repeats an earlier row in this file." : null;
+      const dupe = incomeByDate.get(date)?.some((x) => x.voidedAt === null && x.amountCents === cents && categoryFor(x.categoryKey, input.categories).key === key) ? "Already in your income." : seen.has(sig) ? "Repeats an earlier row in this file." : null;
       seen.add(sig);
       return { ...row, kind: "income", status: dupe ? "duplicate" : "ready", reason: dupe, income: form };
     }
@@ -225,7 +238,7 @@ export function planImport(input: {
     if (!v.ok) return { ...row, kind: "expense", status: "error", reason: Object.values(v.errors).filter((x) => typeof x === "string").join(" "), expense: form };
     const sig = `e|${date}|${cents}|${vendor.toLowerCase()}`;
     const ref = base.receiptReference;
-    const book = input.existingExpenses.find((x) => x.voidedAt === null && x.incurredOn === date && x.totalCents === cents && (near(x.vendor, vendor) || (ref !== null && x.receiptReference === ref)));
+    const book = expensesByDate.get(date)?.find((x) => x.voidedAt === null && x.totalCents === cents && (near(x.vendor, vendor) || (ref !== null && x.receiptReference === ref)));
     const dupe = book ? `Already in your expenses (${categoryFor(book.categoryKey, input.categories).label}).` : seen.has(sig) ? "Repeats an earlier row in this file." : null;
     seen.add(sig);
     return { ...row, kind: "expense", status: dupe ? "duplicate" : "ready", reason: dupe, expense: form };
