@@ -22,7 +22,7 @@ export default function TermsOfServicePage() {
     >
       <P>
         We corrected facts in these Terms on December 27, 2026: the treatments that Hone
-        records, the services in section 7.4, the marketing integration in section 7.9,
+        records, the confidentiality wording in section 7.2, the services in section 7.4, the marketing integration in section 7.9,
         and the list in section 14. Your obligations, and the limits in these Terms, are
         the same. The version before is{" "}
         <a className="underline" href="/terms/2026-11-22">

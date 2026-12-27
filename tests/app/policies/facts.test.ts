@@ -51,7 +51,7 @@ describe("the public policy names what Hone does", () => {
 
   it.each([["the policy", PRIVACY, ""]])("%s promises no rule for when our staff open client records, and says who can reach them", (_name, policy, tool) => {
     expect(policy).toContain("Client and clinical records. " + tool + "The people who run Hone's database can technically reach the records in it, and the product does not keep a record of that access yet.");
-    expect(policy).not.toMatch(/our rule|open these only|permission for a support request|Open client or clinical records/i);
+    expect(policy).not.toMatch(/our rule|open these only|permission for a support request|Open client or clinical records|Section 4 says when/i);
   });
 
   it.each([["the Terms", TERMS]])("%s promises no confidentiality agreement with our team, and says who gets access", (_name, terms) => {
@@ -77,6 +77,6 @@ describe("the public policy names what Hone does", () => {
   it("keeps the versions of November 22, 2026 readable", () => {
     for (const old of [words(OldPrivacy), words(OldTerms)]) expect(old).toMatch(/Last updated:? November 22, 2026/);
     expect(PRIVACY).toContain("We corrected this policy on");
-    expect(TERMS).toContain("We corrected facts in these Terms on");
+    expect(TERMS).toMatch(/We corrected facts in these Terms on [^:]+: the treatments that Hone records, the confidentiality wording in section 7\.2, the services in section 7\.4,/);
   });
 });
