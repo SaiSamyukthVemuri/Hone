@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { hitsFromRows, likePattern, mergeReleased, normalizeQuery, SECTION_OF_STATUS } from "@/lib/waitlist/entry-search";
-import { describeInvitation, historyFromRows, outcomeOf, type InvitationFacts } from "@/lib/waitlist/invitation-history";
+import { createInvitationDescriber, describeInvitation, historyFromRows, outcomeOf, type InvitationFacts } from "@/lib/waitlist/invitation-history";
 import { InvitationFacts as FactsView } from "@/components/waitlist/invitation-facts";
 
 const ROOT = join(__dirname, "..", "..", "..");
@@ -113,12 +113,21 @@ describe("invitation facts: recorded, never inferred", () => {
     const d = describeInvitation(base, "America/Toronto", NOW);
     expect(d.facts[1]!.value).toContain("10:00");
   });
+  it("falls back to the original timestamp only where formatting fails", () => {
+    const inToronto = createInvitationDescriber("America/Toronto", NOW);
+    const invalid = inToronto({ ...base, issuedAt: "invalid" });
+    expect(invalid.facts[0]).toEqual({ label: "Invited", value: "invalid" });
+    expect(invalid.facts[1]!.value).toContain("10:00");
+    expect(inToronto(base)).toEqual(describeInvitation(base, "America/Toronto", NOW));
+    expect(describeInvitation(base, "Invalid/Zone", NOW).facts).toEqual([
+      { label: "Invited", value: base.issuedAt },
+      { label: "Deadline", value: base.expiresAt },
+    ]);
+  });
   it("each terminal outcome has its own label and a release says the reason is not recorded", () => {
     expect(outcomeOf({ ...base, declinedAt: "2026-11-11T00:00:00Z" }, NOW)).toBe("declined");
     expect(outcomeOf({ ...base, redeemedAt: "2026-11-11T00:00:00Z" }, NOW)).toBe("booked_link_used");
     expect(outcomeOf({ ...base, releasedAt: "2026-11-11T00:00:00Z" }, NOW)).toBe("released");
-    expect(describeInvitation({ ...base, releasedAt: "2026-11-11T00:00:00Z" }, "UTC", NOW).outcome).toBe("Released without a recorded reason");
-    // The em dash (U+2014) exactly, and never a claim about who released.
     expect(describeInvitation({ ...base, releasedAt: "2026-11-11T00:00:00Z" }, "UTC", NOW).outcome).toBe("Released without a recorded reason");
     expect(describeInvitation({ ...base, releasedAt: "2026-11-11T00:00:00Z" }, "UTC", NOW).outcome).not.toMatch(/cancel|owner|withdr/i);
   });
@@ -136,7 +145,7 @@ describe("invitation facts: recorded, never inferred", () => {
     expect(m.has(E2)).toBe(false);
   });
   it("the view says plainly when there is no history or it could not be read", () => {
-    const html = (h: InvitationFacts[] | null) => renderToStaticMarkup(createElement(FactsView, { entryId: E1, history: h, timeZone: "UTC", nowMs: NOW }));
+    const html = (h: InvitationFacts[] | null) => renderToStaticMarkup(createElement(FactsView, { entryId: E1, history: h, describe: createInvitationDescriber("UTC", NOW) }));
     expect(html([])).toContain("No invitation has been recorded");
     expect(html(null)).toContain("unavailable just now");
     expect(html([{ ...base, expiredAt: "2026-11-13T09:30:00Z" }])).toContain("Expiry recorded at");

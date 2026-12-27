@@ -4,6 +4,7 @@ import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { InvitationFacts } from "@/components/waitlist/invitation-facts";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { listReleasedEntries, RELEASED_LIMIT } from "@/lib/waitlist/entry-search";
+import { createInvitationDescriber } from "@/lib/waitlist/invitation-history";
 import { loadInvitationHistory } from "@/lib/waitlist/invitation-history-server";
 
 export const dynamic = "force-dynamic";
@@ -15,8 +16,7 @@ export default async function WaitlistReleasedPage() {
   }
   const list = await listReleasedEntries(studio.id);
   const history = list.kind === "ok" ? await loadInvitationHistory(studio.id, list.hits.map((h) => h.id)) : null;
-  const tz = studio.timezone ?? "UTC";
-  const now = Date.now();
+  const describeInvitation = createInvitationDescriber(studio.timezone ?? "UTC", Date.now());
   return (
     <main className="mx-auto flex max-w-2xl flex-col gap-4 p-4 text-sm">
       <h1 className="text-lg font-medium">Released and expired history</h1>
@@ -30,7 +30,7 @@ export default async function WaitlistReleasedPage() {
             <li key={h.id} className="rounded-lg border p-3" data-entry-id={h.id} data-testid="released-entry">
               <p className="font-medium break-words">{h.name}</p>
               <p className="text-neutral-600">{h.status === "expired" ? "Section: Expired" : "Section: Released"}</p>
-              <InvitationFacts entryId={h.id} history={history?.kind === "ok" ? (history.byEntry.get(h.id) ?? []) : null} timeZone={tz} nowMs={now} />
+              <InvitationFacts entryId={h.id} history={history?.kind === "ok" ? (history.byEntry.get(h.id) ?? []) : null} describe={describeInvitation} />
             </li>
           ))}
         </ul>
