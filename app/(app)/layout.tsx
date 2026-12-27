@@ -82,15 +82,14 @@ export default async function AppLayout({
     <div className="min-h-screen bg-canvas text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <SkipLink />
       <BlockDraftScope scope={draftScope(practitioner.id, studio.id)} />
-      {canSwitchStudio && (
-        <PageStudioGuard
-          key={studio.id}
-          studioId={studio.id}
-          studioName={studio.name}
-          checkAction={pageStudioStatusAction}
-          switchBackAction={switchStudioAction}
-        />
-      )}
+      <PageStudioGuard
+        key={studio.id}
+        studioId={studio.id}
+        studioName={studio.name}
+        checkOnReturn={canSwitchStudio}
+        checkAction={pageStudioStatusAction}
+        switchBackAction={switchStudioAction}
+      />
       <Suspense fallback={null}>
         <NavigationProgress />
       </Suspense>
