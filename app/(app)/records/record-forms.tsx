@@ -3,6 +3,7 @@
 import { Fragment, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { PendingLink } from "@/components/pending-link";
+import { useMountedByClient } from "@/components/motion/mounted-by-client";
 import { useChartingView } from "@/components/charting-view-context";
 import type { RecordActionResult } from "./actions";
 import { PROBE_OPTIONS } from "@/lib/probes";
@@ -637,6 +638,25 @@ export function AftercareExplainedToggle({
     </button>
     <span role={message?.kind === "error" ? "alert" : "status"} className="text-xs text-neutral-600 empty:hidden dark:text-neutral-400">{message?.text ?? ""}</span>
     </span>
+  );
+}
+
+export function PurchaseEditDetails({
+  summary,
+  children,
+}: {
+  summary: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const mountedByClient = useMountedByClient();
+  const [showForm, setShowForm] = useState(!mountedByClient);
+  const reveal = showForm ? undefined : () => setShowForm(true);
+
+  return (
+    <details onClick={reveal} onToggle={reveal}>
+      {summary}
+      {showForm && children}
+    </details>
   );
 }
 
