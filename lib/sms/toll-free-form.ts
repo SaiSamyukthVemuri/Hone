@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RateLimitResult } from "@/lib/rate-limit/public";
 import { closeRequest, syncStudioCampaignBinding } from "./campaign-binding-sync";
 import { correctionFor, readCarrierAnswer } from "./carrier-answer";
+import { planForHeldNumber, planForNewNumber } from "./number-plan";
 import type { CampaignStatusReader, TollfreeInquiryStarter } from "./provider/types";
 import type { TwilioAccount } from "./twilio-account";
 import { verificationForSender } from "./sender-status";
@@ -64,6 +65,9 @@ export async function openTollFreeForm(input: {
   const access = await currentAccess();
   if (access !== "first" && access !== "correction") return refuseFor(access);
   const correction = access === "correction";
+  // Constraint: a first request needs a paid plan; a correction needs what the number's texts need.
+  const plan = await (correction ? planForHeldNumber : planForNewNumber)(admin, actor.studioId);
+  if (plan !== "ok") return refuse(plan === "no_plan" ? "no_paid_plan" : "plan_unreadable");
   const out = await startTollFreeVerification({
     actor,
     sender: input.sender,

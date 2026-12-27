@@ -92,11 +92,13 @@ function run(store: ProvisioningStore) {
     testDestination: "+14165559999",
     serviceLabel: "Studio A",
     testBody: "Hone provisioning test.",
+    planForPurchase: async () => "ok" as const,
   });
 }
 const PURCHASE_PATH_OPERATIONS = [
   "lookupResourcesByClaim",
   "isNumberAvailable",
+  "accountHoldsNumber",
   "purchaseNumber",
   "createMessagingService",
   "attachNumberToService",
@@ -111,13 +113,14 @@ const ADOPTION_PATH_ONLY_OPERATIONS = [
 const POINTS: Array<{ name: string; allow: number; effectsExpected: number }> = [
   { name: "before reconcile", allow: 0, effectsExpected: 0 },
   { name: "before exact number availability", allow: 1, effectsExpected: 0 },
-  { name: "before purchase", allow: 2, effectsExpected: 0 },
-  { name: "after purchase / before service create", allow: 3, effectsExpected: 1 },
-  { name: "after service create / before attach", allow: 4, effectsExpected: 2 },
-  { name: "after attach / before inbound webhook", allow: 5, effectsExpected: 3 },
-  { name: "before status callback", allow: 6, effectsExpected: 4 },
-  { name: "before provider test", allow: 7, effectsExpected: 5 },
-  { name: "after provider test / before finalize", allow: 8, effectsExpected: 6 },
+  { name: "before asking whether the account holds a number", allow: 2, effectsExpected: 0 },
+  { name: "before purchase", allow: 3, effectsExpected: 0 },
+  { name: "after purchase / before service create", allow: 4, effectsExpected: 1 },
+  { name: "after service create / before attach", allow: 5, effectsExpected: 2 },
+  { name: "after attach / before inbound webhook", allow: 6, effectsExpected: 3 },
+  { name: "before status callback", allow: 7, effectsExpected: 4 },
+  { name: "before provider test", allow: 8, effectsExpected: 5 },
+  { name: "after provider test / before finalize", allow: 9, effectsExpected: 6 },
 ];
 describe("takeover matrix: a displaced generation has ZERO authority", () => {
   it.each(POINTS)("takeover $name", async ({ allow, effectsExpected }) => {
@@ -228,7 +231,7 @@ describe("the matrix stays exhaustive", () => {
   });
   it("counts effects, not operations: reads are fenced but cost nothing", () => {
     expect(BILLABLE_OR_MUTATING_EFFECTS).toHaveLength(6);
-    expect(PURCHASE_PATH_OPERATIONS).toHaveLength(8);
+    expect(PURCHASE_PATH_OPERATIONS).toHaveLength(9);
     const partitioned = new Set<string>([
       ...PURCHASE_PATH_OPERATIONS,
       ...ADOPTION_PATH_ONLY_OPERATIONS,

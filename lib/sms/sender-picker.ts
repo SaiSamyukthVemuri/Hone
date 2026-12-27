@@ -13,6 +13,7 @@ import { SMS_STATUS_CALLBACK_PATH } from "./delivery-ledger";
 import { normalizePhoneForSms } from "./phone";
 import { pickerConsentFor } from "./sender-picker-copy";
 import { ownNumberPath } from "./own-number-countries";
+import type { NumberPlan } from "./number-plan";
 import type { OwnerConsentRecorder } from "./owner-consent";
 import { SEARCH_LIMITS, TOLL_FREE_E164, type AvailableNumberCandidate, type SenderNumberType, type SmsProvisioningProvider } from "./provider/types";
 import type { RateLimitResult } from "@/lib/rate-limit/public";
@@ -43,6 +44,7 @@ export type PickerContext = {
   confirmedCountry: SenderPickerCountry | null;
   holdsClaim: boolean;
   rateLimit: (action: PickerRateLimitedAction) => Promise<RateLimitResult>;
+  planForPurchase: () => Promise<NumberPlan>;
 };
 
 export type PickerRateLimitedAction = "refresh" | "submit";
@@ -250,6 +252,7 @@ export async function pickerSelect(
     testDestination: testDestination ?? "",
     serviceLabel: `Hone studio ${ctx.actor.studioId}`,
     testBody: pickerTestBody(ctx.actor.studioName),
+    planForPurchase: ctx.planForPurchase,
   });
   if (chosen !== null) {
     if (!(await numberStillAvailable(ctx, country, chosen))) return { ok: false, result: "refused", reason: "number_taken" };

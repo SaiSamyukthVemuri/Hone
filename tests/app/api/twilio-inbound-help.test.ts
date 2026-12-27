@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { HONE_OPEN_ENV } from "@/tests/fixtures/twilio-accounts";
 const h: { newAccount: boolean; validSignature: boolean; adminCreated: number; studio: { senders: unknown[]; row: Record<string, unknown> } | null; tables: string[]; writes: number } = {
   newAccount: true,
   validSignature: true,
@@ -69,6 +70,7 @@ const say = (text: string) => post({ From: "+16475551234", To: "+15550001111", B
 let logged: string[] = [];
 beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
+  for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
   h.newAccount = true;
   h.validSignature = true;
   h.adminCreated = 0;

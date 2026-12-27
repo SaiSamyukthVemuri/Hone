@@ -80,6 +80,7 @@ export type FakeProviderScript = {
   testSendFromMissing?: boolean;
   serviceConfigFails?: ProviderErrorCode;
   unavailableNumbers?: string[];
+  accountHoldsNumber?: boolean;
 };
 
 type PurchasedNumber = { phoneNumber: string; phoneNumberSid: string };
@@ -212,6 +213,11 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
       ...this.ownedNumbers(),
     ]);
     return { ok: true, available: !taken.has(input.phoneNumber) };
+  }
+
+  // Constraint: one stand-in serves every made-up studio, so its own purchases say nothing about one account.
+  async accountHoldsNumber(): Promise<ProviderResult<{ holds: boolean }>> {
+    return { ok: true, holds: this.script.accountHoldsNumber === true };
   }
 
   async lookupOwnedNumber(input: {

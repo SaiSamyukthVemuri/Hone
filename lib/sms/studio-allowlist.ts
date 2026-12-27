@@ -38,9 +38,12 @@ export type SetupStudio = { studioId: string; studioCreatedAt: string };
 
 // Constraint: the shared-number list never opens setup; unset, empty or malformed names no earlier studio.
 export function studioMaySetUpTexts(studio: SetupStudio, env: Record<string, string | undefined> = process.env): boolean {
-  if (Date.parse(studio.studioCreatedAt) >= TEXTS_WAIT_FROM) return true;
+  return Date.parse(studio.studioCreatedAt) >= TEXTS_WAIT_FROM || studioNamedForOwnNumber(studio.studioId, env);
+}
+
+export function studioNamedForOwnNumber(studioId: string, env: Record<string, string | undefined> = process.env): boolean {
   const named = parseSmsStudioAllowlist(env[SMS_OWN_NUMBER_STUDIOS_ENV]);
-  return named.ok && named.studioIds.has(studio.studioId.trim().toLowerCase());
+  return named.ok && named.studioIds.has(studioId.trim().toLowerCase());
 }
 
 export type SharedSenderPermission = "allowed" | "not_listed" | "malformed" | "unset";

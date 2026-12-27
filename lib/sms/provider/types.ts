@@ -174,6 +174,8 @@ export interface SmsProvisioningProvider {
     expectedMessagingServiceSid: string;
   }): Promise<ProviderResult<{ facts: OwnedNumberFacts }>>;
 
+  accountHoldsNumber(): Promise<ProviderResult<{ holds: boolean }>>;
+
   readMessagingServiceConfig(input: {
     messagingServiceSid: string;
   }): Promise<ProviderResult<{ config: MessagingServiceConfig }>>;

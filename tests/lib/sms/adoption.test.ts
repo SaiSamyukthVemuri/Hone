@@ -620,6 +620,7 @@ describe("10. ordinary purchase-new behaviour is unchanged", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
     expect(outcome).toMatchObject({ ok: true, result: "activated" });
     expect(provider.calls.purchase).toBe(1);
@@ -642,6 +643,7 @@ describe("10. ordinary purchase-new behaviour is unchanged", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
     expect(provider.calls.ownedLookup).toBe(0);
   });

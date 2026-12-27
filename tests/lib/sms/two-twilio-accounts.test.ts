@@ -355,7 +355,7 @@ describe("registration on the US account", () => {
     setEnv({ ...HONE_OPEN_ENV, ...FORM });
     expect(await startTollFreeVerification({ actor, sender, starter: twilioTollfreeInquiryStarter(US_STUDIO_ACCOUNT), env: process.env, businessType: "business", approvedCustomerProfileSid: PRIMARY })).toEqual({ ok: false, reason: "not_configured" });
     const store = { read: async () => ({ customerId: "x", customerProfileSid: PRIMARY, status: "draft" }), record: vi.fn() };
-    expect(await startCustomerProfile({ actor, sender, store: store as never, provider: twilioCustomerProfileProvider(US_STUDIO_ACCOUNT), env: process.env })).toEqual({ ok: false, reason: "not_configured" });
+    expect(await startCustomerProfile({ plan: async () => "ok", actor, sender, store: store as never, provider: twilioCustomerProfileProvider(US_STUDIO_ACCOUNT), env: process.env })).toEqual({ ok: false, reason: "not_configured" });
     expect(twilio.calls).toEqual([]);
   });
   it("Twilio's limit on form sessions (HTTP 500) is one request and the words to try again", async () => {

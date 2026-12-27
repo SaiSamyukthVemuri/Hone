@@ -29,6 +29,7 @@ const ctx = (country: "US" | "CA" | null): PickerContext => ({
   confirmedCountry: country,
   holdsClaim: false,
   rateLimit: async () => ({ allowed: true as const }),
+  planForPurchase: async () => "ok" as const,
 });
 const press = (country: "US" | "CA" | null, phoneNumber = "") =>
   pickerSelect(ctx(country), {

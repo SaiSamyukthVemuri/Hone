@@ -321,6 +321,19 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     };
   },
 
+  // Constraint: Hone buys nothing on the older account, and that one holds the shared numbers.
+  async accountHoldsNumber(): Promise<ProviderResult<{ holds: boolean }>> {
+    if (account.owner === "legacy") return providerError("provider_not_configured", false);
+    const creds = await accountCredentials(account);
+    if (!creds.ok) return credentialsError(creds);
+    const url = `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}/IncomingPhoneNumbers.json?PageSize=1`;
+    const res = await request(creds, url, { method: "GET" });
+    if (!res.ok) return res;
+    if (res.status !== 200) return httpError(res.status);
+    const numbers = asArray(asRecord(res.json)?.incoming_phone_numbers);
+    return numbers ? { ok: true, holds: numbers.length > 0 } : providerError("provider_response_unparseable", false);
+  },
+
   async readMessagingServiceConfig(input: {
     messagingServiceSid: string;
   }): Promise<ProviderResult<{ config: MessagingServiceConfig }>> {

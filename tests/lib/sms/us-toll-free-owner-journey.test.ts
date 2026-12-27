@@ -115,6 +115,8 @@ const admin = {
       return Promise.resolve({ data: { phone: CLIENT_PHONE, purposes: ["appointment_confirmations", "appointment_reminders"], unworded_consent: false, keywords: [] }, error: null });
     }
     if (fn === "waitlist_prospect_suppression_candidates") return noOptOuts();
+    if (fn === "hone_admin_subscriptions") return Promise.resolve({ data: [{ studio_id: STUDIO, status: "active", cancel_at: null }], error: null });
+    if (fn === "studio_own_number_plan") return Promise.resolve({ data: "runs", error: null });
     if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
     if (fn === "sms_legacy_stop_sender") return Promise.resolve({ data: { sender: null }, error: null });
     if (fn === "shared_texting_state") return Promise.resolve({ data: [{ state: "not_canadian", by_itself: true }], error: null });
@@ -142,6 +144,7 @@ const ctx = () => ({
   confirmedCountry: "US" as const,
   holdsClaim: store.rows.some((r) => r.status !== "released"),
   rateLimit: async () => ({ allowed: true as const }),
+  planForPurchase: async () => "ok" as const,
 });
 
 async function verifiedTestPhone(): Promise<string> {

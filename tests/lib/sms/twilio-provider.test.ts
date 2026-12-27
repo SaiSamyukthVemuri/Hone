@@ -69,6 +69,17 @@ describe("isNumberAvailable", () => {
     if (res.ok) expect(res.available).toBe(false);
   });
 });
+describe("accountHoldsNumber", () => {
+  it.each([[[], false], [[{ sid: "any" }], true]])("%j in the account: %s, whatever key it was bought under", async (incoming_phone_numbers, holds) => {
+    stubFetch([{ status: 200, json: { incoming_phone_numbers } }]);
+    expect(await (await adapter(US_STUDIO_ACCOUNT)).accountHoldsNumber()).toEqual({ ok: true, holds });
+    expect([calls[0].method, new URL(calls[0].url).search]).toEqual(["GET", "?PageSize=1"]);
+  });
+  it.each([[200, {}], [500, {}], [401, {}]])("status %i with %j is no answer", async (status, json) => {
+    stubFetch([{ status, json }]);
+    expect((await (await adapter(US_STUDIO_ACCOUNT)).accountHoldsNumber()).ok).toBe(false);
+  });
+});
 describe("purchaseNumber", () => {
   it.each([21421, 21422, 21452])(
     "maps Twilio code %i to number_no_longer_available",

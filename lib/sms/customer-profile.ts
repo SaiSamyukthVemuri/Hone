@@ -5,6 +5,8 @@ import {
   type CustomerProfileProvider,
   type CustomerProfileStatus,
 } from "@/lib/sms/provider/types";
+import type { NumberPlan } from "@/lib/sms/number-plan";
+import { NEEDS_PAID_PLAN, PLAN_NOT_READ } from "@/lib/sms/sender-picker-copy";
 import { verifiableTollFreeNumber } from "@/lib/sms/toll-free-verification";
 import { honeNotificationEmail, honePrimaryProfileSid } from "@/lib/sms/twilio-account";
 
@@ -51,7 +53,9 @@ export type CustomerProfileRefusal =
   | "unavailable"
   | "already_approved"
   | "in_review"
-  | "record_failed";
+  | "record_failed"
+  | "no_paid_plan"
+  | "plan_unreadable";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -65,6 +69,7 @@ export async function startCustomerProfile(input: {
   store: CustomerProfileStore;
   provider: CustomerProfileProvider | null;
   env: Env;
+  plan: (step: "first" | "correction") => Promise<NumberPlan>;
 }): Promise<{ ok: true; sessionId: string; sessionToken: string } | { ok: false; reason: CustomerProfileRefusal }> {
   if (input.actor.role !== "owner") return { ok: false, reason: "not_owner" };
   if (!verifiableTollFreeNumber(input.sender)) return { ok: false, reason: "no_waiting_number" };
@@ -78,6 +83,8 @@ export async function startCustomerProfile(input: {
   if (existing?.customerProfileSid === primaryProfileSid) return { ok: false, reason: "not_configured" };
   if (existing?.status === "approved") return { ok: false, reason: "already_approved" };
   if (existing?.status === "pending_review" || existing?.status === "in_review") return { ok: false, reason: "in_review" };
+  const plan = await input.plan(existing ? "correction" : "first");
+  if (plan !== "ok") return { ok: false, reason: plan === "no_plan" ? "no_paid_plan" : "plan_unreadable" };
   const out = await input.provider.startCustomerProfileInquiry({
     primaryProfileSid,
     notificationEmail,
@@ -122,6 +129,10 @@ export function customerProfileMessage(reason: CustomerProfileRefusal): string {
     case "unavailable":
     case "record_failed":
       return "The business profile form could not be opened just now. Try again in a few minutes.";
+    case "no_paid_plan":
+      return NEEDS_PAID_PLAN;
+    case "plan_unreadable":
+      return PLAN_NOT_READ;
     case "already_approved":
       return "Your business profile is already approved.";
     case "in_review":
