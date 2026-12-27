@@ -20,7 +20,7 @@ import { ensureUnspecifiedMachine, isUnspecifiedDeviceId, listUnspecifiedMachine
 import { createReceiptLookup, guardXcellRollout } from "@/lib/machines/xcell-rollout-guard";
 import { currentProfile } from "@/lib/machines/profile-contract";
 import { resolveWritingIdentity } from "@/lib/supabase/writing-identity";
-import { listStudioDevices } from "@/lib/machines/studio-devices";
+import { findSetupDevice } from "@/lib/machines/setup-device";
 import type {
   MachineDb,
   ReadingSubmission,
@@ -751,16 +751,10 @@ export async function createTreatmentAreaWithEntryAction(
     if (isUnspecifiedDeviceId(resolvedSetupMachineId)) resolvedSetupMachineId = ensured.value;
     if (isUnspecifiedDeviceId(resolvedIdentityMachineId)) resolvedIdentityMachineId = ensured.value;
   }
-  const placeholderRead =
-    resolvedSetupMachineId !== null || resolvedIdentityMachineId !== null
-      ? await listUnspecifiedMachines(supabase as unknown as MachineDb, studio.id)
-      : null;
-  const placeholderIds = new Set(placeholderRead?.ok ? placeholderRead.value.map((d) => d.deviceId) : []);
   if (withSetup) {
     const setup = input.initialSetup!;
     const db = supabase as unknown as MachineDb;
-    const inventory = await listStudioDevices(db, studio.id);
-    const device = [...inventory.devices, ...(placeholderRead?.ok ? placeholderRead.value : [])].find((d) => d.deviceId === resolvedSetupMachineId);
+    const device = await findSetupDevice(db, studio.id, resolvedSetupMachineId);
     if (!device) {
       return {
         ok: false,
@@ -802,6 +796,10 @@ export async function createTreatmentAreaWithEntryAction(
     identity !== null &&
     (identity.machineId !== null || identity.profileId !== null);
   if (identityOnly) {
+    const placeholderRead = resolvedIdentityMachineId !== null
+      ? await listUnspecifiedMachines(supabase as unknown as MachineDb, studio.id)
+      : null;
+    const placeholderIds = new Set(placeholderRead?.ok ? placeholderRead.value.map((d) => d.deviceId) : []);
     const allowed = await checkIdentityChoice(supabase as unknown as MachineDb, { studioId: studio.id, practitionerId: practitioner.id }, {
       deviceId: resolvedIdentityMachineId,
       modeKey: identity.modeKey,

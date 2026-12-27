@@ -62,6 +62,6 @@ export const CONTROL_DISABLED =
   "disabled:cursor-not-allowed disabled:opacity-50";
 
 export const LEAF_CONTROL_PRESS = cx(
-  "active:scale-[0.98] motion-reduce:active:scale-100",
+  "hone-press-target motion-reduce:active:scale-100",
   PRESS_TRANSITION,
 );

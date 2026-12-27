@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useBotCheck } from "@/components/auth/useBotCheck";
 import { EMAIL_CODE_FIELD, EMAIL_CODE_WORDS } from "@/lib/auth/email-code";
 import { requestPractitionerMagicLinkAction, verifyLoginCodeAction } from "./actions";
+import { LEAF_CONTROL_PRESS } from "@/components/ui/control-base";
 
 const PALETTE = {
   bg: "#FAFAF7",
@@ -297,7 +298,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
               <button
                 type="submit"
                 disabled={gateDisabled}
-                className="mb-8 block min-h-[48px] w-full rounded-lg px-8 py-3 text-[15px] font-medium transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.98] disabled:opacity-50 motion-reduce:active:scale-100"
+                className={`mb-8 block min-h-[48px] w-full rounded-lg px-8 py-3 text-[15px] font-medium enabled:hover:opacity-90 disabled:opacity-50 ${LEAF_CONTROL_PRESS}`}
                 style={{
                   backgroundColor: PALETTE.ink,
                   color: PALETTE.bg,
@@ -474,7 +475,7 @@ function CodeForm(props: {
       <button
         type="submit"
         disabled={props.gateDisabled}
-        className="mb-6 block min-h-[48px] w-full rounded-lg px-8 py-3 text-[15px] font-medium transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.98] disabled:opacity-50 motion-reduce:active:scale-100"
+        className={`mb-6 block min-h-[48px] w-full rounded-lg px-8 py-3 text-[15px] font-medium enabled:hover:opacity-90 disabled:opacity-50 ${LEAF_CONTROL_PRESS}`}
         style={{
           backgroundColor: PALETTE.ink,
           color: PALETTE.bg,

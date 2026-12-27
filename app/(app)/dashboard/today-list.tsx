@@ -136,7 +136,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
 
   const remember = useCallback((inUse: string | null = null) => {
     const box = list.current;
-    const spot = box && rowToHold(box, inUse);
+    const spot = box && rowToHold(box, latest.current.rows, inUse);
     held.current = spot && { ...spot, scrolledTo: scrolledTo(box) };
   }, []);
   const hold = useCallback(() => {

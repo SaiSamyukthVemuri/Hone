@@ -44,7 +44,7 @@ function SelectedPhotoPreview({ file }: { file: File }) {
   if (!url) return null;
   return (
     /* eslint-disable-next-line @next/next/no-img-element */
-    <img alt="" src={url} className="size-16 shrink-0 rounded-md bg-surface-sunken object-cover" />
+    <img alt="" loading="lazy" src={url} className="size-16 shrink-0 rounded-md bg-surface-sunken object-cover" />
   );
 }
 

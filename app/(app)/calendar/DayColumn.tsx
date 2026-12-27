@@ -3,7 +3,8 @@
 import { CalendarOpeningMarker } from "./CalendarOpeningPreview";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { appointmentLanes, calendarCollisionGroups, timedBlockCollisionId, calendarGroupNeedsChooser } from "@/lib/calendar/appointment-lanes";
-import type { Service, StudioTimedBlock } from "@/lib/types/database";
+import type { ServiceMenuItem } from "@/lib/booking/format";
+import type { StudioTimedBlock } from "@/lib/types/database";
 import type {
   AppointmentWithPractitionerColor,
   RecurringBreakOccurrenceWithRule,
@@ -112,7 +113,7 @@ type Props = {
   currentPractitionerId: string;
   currentPractitionerName: string;
   clients: QuickBookClient[];
-  services: Service[];
+  services: ServiceMenuItem[];
   isToday: boolean;
   availability: DayAvailability | null;
   closedDay: boolean;
