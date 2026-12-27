@@ -292,6 +292,9 @@ describe("the shipped column comments are what the catalog actually holds", () =
       "2e7d4d519d32e32c7a7208f4ee571bc8042ae7c5bf8ad9000f40cc025156901e",
     send_waitlist_withdrawn_email:
       "0a3da716b2c5a2bf538b9d3d8f703dbd9a532acfdd4b74e59d4095cf400a1658",
+    // 0708: the owner's choice between one chart per appointment and one per treatment.
+    separate_chart_per_treatment:
+      "a18ee4c7b01daa5b9a8770921efbc044d33e637e49025cbb2411c0d84c9e29d3",
     time_format_preference:
       "bb4f8a9f352072719fa9155f9301c0b59c5171de48e8913eedad7a70d65a8f0a",
   };
