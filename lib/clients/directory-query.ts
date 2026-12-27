@@ -1,4 +1,4 @@
-import { directoryMatchRank, directorySortKey, matchesDirectoryQuery, normalizeDirectoryQuery } from "@/lib/clients/directory-search";
+import { directorySortKey, normalizeDirectoryQuery, prepareDirectorySearch } from "@/lib/clients/directory-search";
 import type { DirectoryIdentityRow } from "@/lib/clients/directory-rules";
 import { lastVisitMatcher, parseLastVisitFilter, type LastVisitFilter } from "@/lib/clients/last-visit-filter";
 
@@ -126,7 +126,8 @@ export function queryDirectory(
   params: DirectoryParams,
   clock: DirectoryClock = { nowIso: new Date().toISOString(), timeZone: "UTC" },
 ): DirectoryPage {
-  const { rows, nextUnavailable, intakeUnavailable } = directoryPageDetails(source, aggregates);
+  const nextUnavailable = aggregates.nextAppointments === null;
+  const intakeUnavailable = aggregates.intake === null;
   const lastVisits = aggregates.lastVisits ?? null;
   const needsLastVisit = params.sort === "lastvisit" || params.lastVisit !== "any";
   const lastVisitUnavailable = needsLastVisit && lastVisits === null;
@@ -153,64 +154,49 @@ export function queryDirectory(
   };
   if (blockedFilters.length > 0 || lastVisitBlocked) return { ...base, rows: [], total: 0 };
 
-  const searchNames = params.q ? new Map(source.map((r) => [r.id, r.searchNames])) : null;
-  const searchable = (r: DirectoryRow) => ({ ...r, searchNames: searchNames?.get(r.id) });
-  let set = searchNames ? rows.filter((r) => matchesDirectoryQuery(searchable(r), params.q)) : rows;
-  if (params.filters.includes("intake_review")) set = set.filter((r) => r.intake === "awaiting_review");
-  if (params.filters.includes("no_upcoming")) set = set.filter((r) => r.next.state === "none");
-  if (params.lastVisit === "none") {
-    set = set.filter((r) => !lastVisits!.has(r.id));
-  } else if (params.lastVisit !== "any") {
-    const atLeast = lastVisitMatcher(Number(params.lastVisit), clock.nowIso, clock.timeZone);
-    set = set.filter((r) => {
-      const at = lastVisits!.get(r.id);
-      return at !== undefined && atLeast(at);
+  const match = params.q ? prepareDirectorySearch(params.q) : null;
+  const needsReview = params.filters.includes("intake_review");
+  const noUpcoming = params.filters.includes("no_upcoming");
+  const atLeast = params.lastVisit === "none" || params.lastVisit === "any"
+    ? null : lastVisitMatcher(Number(params.lastVisit), clock.nowIso, clock.timeZone);
+  const sortNext = params.sort === "next" && !nextUnavailable;
+  const sortLast = params.sort === "lastvisit" && !lastVisitUnavailable;
+  type Candidate = { row: DirectoryIdentityRow; score: number; key: string; time: string | null };
+  const set: Candidate[] = [];
+  for (const row of source) {
+    if (needsReview && aggregates.intake?.get(row.id) !== "submitted") continue;
+    const next = sortNext || noUpcoming ? aggregates.nextAppointments?.get(row.id) : null;
+    if (noUpcoming && next) continue;
+    if (params.lastVisit === "none" && lastVisits!.has(row.id)) continue;
+    const last = atLeast || sortLast ? lastVisits!.get(row.id) : undefined;
+    if (atLeast && (last === undefined || !atLeast(last))) continue;
+    const score = match ? match(row) : 0;
+    if (score === null) continue;
+    set.push({
+      row,
+      score,
+      key: params.sort === "archived" ? "" : directorySortKey(row),
+      time: sortNext ? next || null : last ?? null,
     });
   }
-
-  const nameKeys = new Map<DirectoryRow, string>();
-  function nameKey(row: DirectoryRow): string {
-    const cached = nameKeys.get(row);
-    if (cached !== undefined) return cached;
-    const key = directorySortKey(row);
-    nameKeys.set(row, key);
-    return key;
+  function byName(a: Candidate, b: Candidate): number {
+    return (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || compareById(a.row, b.row);
   }
-  function byName(a: DirectoryRow, b: DirectoryRow): number {
-    const ka = nameKey(a);
-    const kb = nameKey(b);
-    return (ka < kb ? -1 : ka > kb ? 1 : 0) || compareById(a, b);
-  }
-
-  if (params.sort === "next" && !nextUnavailable) {
+  if (sortNext || sortLast) {
     set.sort((a, b) => {
-      const ta = a.next.state === "scheduled" ? a.next.startsAt : null;
-      const tb = b.next.state === "scheduled" ? b.next.startsAt : null;
-      if (ta !== null && tb !== null && ta !== tb) return ta < tb ? -1 : 1;
-      if (ta !== null && tb === null) return -1;
-      if (ta === null && tb !== null) return 1;
-      return byName(a, b);
-    });
-  } else if (params.sort === "lastvisit" && !lastVisitUnavailable) {
-    set.sort((a, b) => {
-      const ta = lastVisits!.get(a.id) ?? null;
-      const tb = lastVisits!.get(b.id) ?? null;
-      if (ta !== null && tb !== null && ta !== tb) return ta < tb ? -1 : 1;
-      if (ta !== null && tb === null) return -1;
-      if (ta === null && tb !== null) return 1;
-      return byName(a, b);
+      if (a.time === b.time) return byName(a, b);
+      if (a.time === null) return 1;
+      if (b.time === null) return -1;
+      return a.time < b.time ? -1 : 1;
     });
   } else if (params.sort === "archived") {
-    set.sort((a, b) => {
+    set.sort(({ row: a }, { row: b }) => {
       const ta = a.archivedAt ? Date.parse(a.archivedAt) : 0;
       const tb = b.archivedAt ? Date.parse(b.archivedAt) : 0;
       return tb - ta || compareById(a, b);
     });
-  } else if (params.q.length > 0) {
-    const rank = new Map(set.map((r) => [r.id, directoryMatchRank(searchable(r), params.q)]));
-    set.sort((a, b) => (rank.get(a.id)! - rank.get(b.id)!) || byName(a, b));
   } else {
-    set.sort(byName);
+    set.sort((a, b) => a.score - b.score || byName(a, b));
   }
 
   const total = set.length;
@@ -220,7 +206,7 @@ export function queryDirectory(
   const slice = set.slice(start, start + DIRECTORY_PAGE_SIZE);
   return {
     ...base,
-    rows: slice,
+    rows: buildDirectoryRows(slice.map(({ row }) => row), aggregates),
     total,
     page,
     pageCount,

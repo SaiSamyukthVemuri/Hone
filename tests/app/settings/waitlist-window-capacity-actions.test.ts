@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   role: "owner" as string,
+  slotsReady: vi.fn(),
   rpc: vi.fn(),
   liveCount: { count: 0 as number | null, error: null as unknown },
   liveCalls: 0,
@@ -21,7 +22,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 vi.mock("@/lib/booking/public-slot-range", () => ({
-  fetchPublicSlotsForDates: async () => ({ ok: true, slots: h.slots }),
+  fetchPublicSlotsForDates: async () => {
+    await h.slotsReady();
+    return { ok: true, slots: h.slots };
+  },
 }));
 vi.mock("@/lib/supabase/server", () => {
   type LiveCountQuery = { eq: () => LiveCountQuery; is: () => LiveCountQuery; gt: () => Promise<typeof h.liveCount> };
@@ -46,11 +50,31 @@ const slot = (n: number) => ({
 beforeEach(() => {
   h.role = "owner";
   h.rpc.mockReset();
+  h.slotsReady.mockReset();
   h.liveCount = { count: 7, error: null };
   h.liveCalls = 0;
   h.slots = [slot(0), slot(1), slot(2), slot(3), slot(4)];
 });
 describe("capacity estimate — outstanding invitations", () => {
+  it("counts invitations while reading slots for the same studio window", async () => {
+    const delay = () => new Promise(resolve => setTimeout(resolve, 20));
+    h.slotsReady.mockImplementation(delay);
+    h.rpc.mockImplementation(async () => {
+      await delay();
+      return { data: 2, error: null };
+    });
+    vi.useFakeTimers({ now: new Date("2026-11-25T23:59:59.990Z") });
+    try {
+      const start = Date.now();
+      const pending = estimateWindowCapacityAction({ serviceId: SERVICE, windowDays: 7, allowedWeekdays: null });
+      await vi.runAllTimersAsync();
+      expect(await pending).toEqual({ ok: true, fit: 5, outstanding: 2, open: 3, outstandingScope: "window" });
+      expect(h.rpc.mock.calls[0][1]).toMatchObject({ p_from: "2026-11-25", p_to: "2026-12-01" });
+      expect(Date.now() - start).toBe(20);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("uses the owner-gated function when it exists and reports a window-scoped count", async () => {
     h.rpc.mockResolvedValue({ data: 2, error: null });
     const r = await estimateWindowCapacityAction({ serviceId: SERVICE, windowDays: 14, allowedWeekdays: [1, 3] });

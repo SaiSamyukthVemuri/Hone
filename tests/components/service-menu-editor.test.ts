@@ -5,7 +5,19 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FormDirtyGuard } from "@/components/settings/form-dirty-guard";
 import { UnsavedChangesProvider } from "@/components/settings/unsaved-changes";
 import { ServiceOrderList, ServiceSaveForm } from "@/app/(app)/settings/services/ServiceOrderList";
-vi.mock("@/app/(app)/settings/services/actions", () => ({ moveServiceAction: vi.fn() }));
+import ServicesSettingsPage from "@/app/(app)/settings/services/page";
+import { createServiceAction } from "@/app/(app)/settings/services/actions";
+vi.mock("@/app/(app)/settings/services/actions", () => ({
+  moveServiceAction: vi.fn(),
+  createServiceAction: vi.fn(async () => ({ ok: true })),
+}));
+vi.mock("@/lib/supabase/queries", () => ({
+  requirePractitionerWithStudio: async () => ({ studio: { id: "demo" }, practitioner: { role: "owner" } }),
+}));
+vi.mock("@/lib/booking/queries", () => ({
+  getAllServices: async () => [],
+  servicesHaveCalendarColor: async () => true,
+}));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: vi.fn() }),
@@ -24,9 +36,8 @@ afterEach(async () => {
 });
 function ServiceMenu({ save }: { save: (name: string) => Promise<string> }) {
   const [names, setNames] = useState(["Consultation", "Electrolysis"]);
-  const rows = names.map((name, i) => ({
-    id: String(i), name, active: true, duration: 30, price: "$90.00", colorKey: null, visibility: null,
-    editor: createElement(ServiceSaveForm, {
+  const rows = names.map((name, i) => {
+    const editorProps = {
       title: name, serviceId: String(i), saveAction: async (data: FormData) => {
         const result = await save(String(data.get("name")));
         setNames((stored) => stored.map((v, index) => index === i ? result : v));
@@ -36,13 +47,17 @@ function ServiceMenu({ save }: { save: (name: string) => Promise<string> }) {
         createElement(FormDirtyGuard, { key: "guard", name: `service-edit-${i}`, token: name }),
         createElement("input", { key: "name", name: "name", defaultValue: name, required: true }),
       ],
-    }),
-  }));
-  return createElement(UnsavedChangesProvider, {
-    children: createElement(ServiceOrderList, {
-      rows, groups: [{ label: "Menu", ids: ["0", "1"] }], createEditor: null,
-    }),
+    };
+    return {
+      id: String(i), name, active: true, duration: 30, price: "$90.00", colorKey: null, visibility: null,
+      editor: createElement(ServiceSaveForm, editorProps),
+    };
   });
+  return createElement(UnsavedChangesProvider, null,
+    createElement(ServiceOrderList, {
+      rows, groups: [{ label: "Consultations", ids: ["0"] }, { label: "Electrolysis", ids: ["1"] }], createEditor: null,
+    }),
+  );
 }
 function select(index: number) {
   return act(async () => document.getElementById(`service-select-${index}`)!.click());
@@ -86,8 +101,8 @@ it("keeps the draft and navigation guard on refusal, then restores the accepted 
   expect(isDirty()).toBe(false);
 });
 it("keeps Discard edits disabled while a save is in flight, so a newer draft is never erased, and re-enables it after a refused save", async () => {
-  let release!: (value: string) => void; let refuse!: (error: Error) => void;
-  const pending = new Promise<string>((resolve, reject) => { release = resolve; refuse = reject; });
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<string>((_, reject) => { refuse = reject; });
   const save = vi.fn<(name: string) => Promise<string>>()
     .mockReturnValueOnce(pending)
     .mockResolvedValueOnce("Second save");
@@ -116,4 +131,43 @@ it("keeps Discard edits disabled while a save is in flight, so a newer draft is 
   await act(async () => { nameInput(0).value = "Unsaved"; nameInput(0).dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => discard().click());
   expect(host.querySelector('[role="status"]')?.textContent).toMatch(/discarded/i);
+});
+it("keeps the booking fields visible before the palette and the action row after all editable fields", async () => {
+  const page = await ServicesSettingsPage();
+  await act(async () => root.render(createElement(UnsavedChangesProvider, null, page)));
+  await act(async () => document.getElementById("service-select-new")!.click());
+  const form = host.querySelector<HTMLFormElement>('form[aria-label="New service"]')!;
+  const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  const colour = form.querySelector('[name="calendar_color"]')!;
+  for (const key of ["name", "price_dollars", "modality", "default_duration_minutes", "description"]) {
+    const field = form.elements.namedItem(key) as HTMLElement;
+    expect(field.closest("details")).toBeNull();
+    expect(field.compareDocumentPosition(colour) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+  expect(form.querySelector('details [name="pre_care_instructions"]')!.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(submit.textContent).toBe("Add service");
+  await act(async () => submit.click());
+  expect(createServiceAction).not.toHaveBeenCalled();
+  await act(async () => {
+    (form.elements.namedItem("name") as HTMLInputElement).value = "Follow-up";
+    (form.elements.namedItem("description") as HTMLInputElement).value = "Second visit";
+    (form.elements.namedItem("price_dollars") as HTMLInputElement).value = "39.95";
+    (form.elements.namedItem("modality") as HTMLSelectElement).value = "laser";
+    submit.click();
+  });
+  expect(createServiceAction).toHaveBeenCalledTimes(1);
+  expect(Object.fromEntries(vi.mocked(createServiceAction).mock.calls[0][0])).toMatchObject({
+    name: "Follow-up", price_dollars: "39.95", description: "Second visit", modality: "laser",
+    default_duration_minutes: "60", calendar_color: "sky",
+  });
+});
+it("uses positions in the full booking order for move controls", async () => {
+  await act(async () => root.render(createElement(ServiceMenu, { save: async (name) => name })));
+  const reorder = Array.from(host.querySelectorAll("button")).find(button => button.textContent === "Reorder services")!;
+  await act(async () => reorder.click());
+  const move = (direction: string, index: number) => host.querySelector<HTMLButtonElement>(`[data-testid="move-${direction}-${index}"]`)!;
+  expect(move("up", 0).disabled).toBe(true);
+  expect(move("down", 0).disabled).toBe(false);
+  expect(move("up", 1).disabled).toBe(false);
+  expect(move("down", 1).disabled).toBe(true);
 });

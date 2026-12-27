@@ -258,8 +258,8 @@ describe("P-1: includePrices is only ever derived from the owner role", () => {
         }
         if (ts.isPropertyAssignment(n) && propName(n) === "includePrices") {
           const text = n.initializer.getText(sf);
-          if (text === "false") return;
           found.push(`${f}: ${text}`);
+          if (text === "false") return;
           const ok = ownerDerived(sf, text);
           expect(ok, `${f}: includePrices: ${text}`).toBe(true);
         }
@@ -274,7 +274,10 @@ describe("P-1: includePrices is only ever derived from the owner role", () => {
         }
       });
     }
-    expect(found.length).toBeGreaterThanOrEqual(2);
+    expect(found).toEqual(expect.arrayContaining([
+      "app/(app)/clients/[id]/page.tsx: isOwner",
+      "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx: false",
+    ]));
   }, 30_000);
   it("a file that defines isOwner as a constant true would not pass the resolver", () => {
     const sf = ts.createSourceFile("x.tsx", "const isOwner = true; read({ includePrices: isOwner });", ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);

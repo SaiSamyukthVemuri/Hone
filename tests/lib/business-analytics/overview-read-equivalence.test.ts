@@ -143,14 +143,14 @@ describe("the Overview read: failure and cap semantics are unchanged", () => {
     const shared = await load(studioClient(big).client, "shared");
     expect(shared).toEqual(separate);
   });
-  it("a studio at the single read's row limit goes straight to the separate reads: no wasted twenty-page scan, same answer", async () => {
-    const big = synthetic(10_100);
+  it.each([10_000, 10_100])("the counted first page at %i rows falls back immediately without scanning the whole studio", async (size) => {
+    const big = synthetic(size);
     const sep = studioClient(big);
     const sepResult = await load(sep.client, "separate");
     const shared = studioClient(big);
     const sharedResult = await load(shared.client, "shared");
     expect(sharedResult).toEqual(sepResult);
-    expect(shared.log.appointmentPages, "the count told the loader not to try the single read").toBe(sep.log.appointmentPages);
+    expect(shared.log.appointmentPages, "one counted page replaces the standalone count").toBe(sep.log.appointmentPages + 1);
   });
   it("a studio under the limit still uses the single read (the count does not turn it off)", async () => {
     const small = synthetic(1100);

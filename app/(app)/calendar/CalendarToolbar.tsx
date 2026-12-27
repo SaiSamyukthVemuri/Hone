@@ -1,5 +1,5 @@
 import { withDashboardRebook, type RebookOrigin } from "@/lib/calendar/dashboard-rebook";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
 import { CalendarViewToggle } from "./ViewToggle";
@@ -17,7 +17,7 @@ type Props = {
   todayHref: string;
   nextHref: string;
   upcomingHref: string;
-  reviewAssignmentsHref?: string;
+  reviewAssignmentsHref?: Promise<string | undefined>;
   hideStepNavOnMobile: boolean;
   changeProbe?: ChangeProbeProps;
   children?: ReactNode;
@@ -104,18 +104,28 @@ export function CalendarToolbar({
         >
           Upcoming
         </PendingLink>
-        {reviewAssignmentsHref && (
-          <PendingLink
-            href={reviewAssignmentsHref}
-            data-testid="calendar-review-assignments"
-            pendingLabel="Opening review…"
-            className={TOOL}
-          >
-            Review practitioner assignments
-          </PendingLink>
-        )}
         {children}
+        {reviewAssignmentsHref && (
+          <Suspense fallback={null}>
+            <ReviewAssignments target={reviewAssignmentsHref} />
+          </Suspense>
+        )}
       </div>
     </header>
+  );
+}
+
+async function ReviewAssignments({ target }: { target: Promise<string | undefined> }) {
+  const href = await target;
+  if (!href) return null;
+  return (
+    <PendingLink
+      href={href}
+      data-testid="calendar-review-assignments"
+      pendingLabel="Opening review…"
+      className={TOOL}
+    >
+      Review practitioner assignments
+    </PendingLink>
   );
 }

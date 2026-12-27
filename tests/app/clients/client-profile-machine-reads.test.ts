@@ -35,6 +35,7 @@ const requestFor = (n: number) => ({ p_block_id: `b${n}`, p_session_id: `s${n}` 
 type Block = MachineSetupBlock & { primary_area: string };
 
 async function renderProfile(tab: string, page = "1", options: {
+  beforeRead?: (url: URL) => Promise<void>;
   summary?: Block[];
   intel?: Block[];
   result?: "missing" | "failed";
@@ -44,6 +45,7 @@ async function renderProfile(tab: string, page = "1", options: {
     auth: { autoRefreshToken: false, persistSession: false },
     global: { fetch: async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
+      await options.beforeRead?.(url);
       if (url.pathname.endsWith("/session_blocks")) {
         const summary = url.searchParams.get("select")?.includes("sort_order");
         return Response.json((summary ? options.summary : options.intel) ?? blocks);
@@ -122,4 +124,25 @@ it.each(["failed", "missing"] as const)("preserves the %s setting fallback", asy
 
 it.each(["health", "photos", "notes", "messages", "billing"])("does not fetch machine settings on %s", async (tab) => {
   expect((await renderProfile(tab)).calls).toEqual([]);
+});
+
+it("attaches treatment areas while the independent photo list is still loading", async () => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const reads: string[] = [];
+  const profile = renderProfile("photos", "1", {
+    beforeRead: async ({ pathname }) => {
+      reads.push(pathname);
+      if (pathname.endsWith("/treatment_images")) await pending;
+    },
+  });
+  try {
+    await vi.waitFor(() => {
+      expect(reads).toContain("/rest/v1/treatment_images");
+      expect(reads).toContain("/rest/v1/session_block_areas");
+    });
+  } finally {
+    release();
+    await profile;
+  }
 });

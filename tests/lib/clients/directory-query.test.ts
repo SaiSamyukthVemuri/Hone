@@ -54,7 +54,7 @@ describe("search lists the best match first (G2), from shown fields only", () =>
 describe("directory sort (S4)", () => {
   it("sorts by the DISPLAYED name, not the stored name (control: opposite orders)", () => {
     const rows = [src("1", "Alpha Stored", "Yan"), src("2", "Zulu Stored", "Bea")];
-    const stored = [...rows].sort((a, b) => ("Alpha Stored" === (a.id === "1" ? "Alpha Stored" : "Zulu Stored") ? -1 : 1));
+    const stored = [...rows].sort((a, b) => a.searchNames.at(-1)!.localeCompare(b.searchNames.at(-1)!));
     expect(stored.map((r) => r.id)).toEqual(["1", "2"]);
     const page = queryDirectory(rows, agg({}, {}), P());
     expect(page.rows.map((r) => r.id)).toEqual(["2", "1"]);
@@ -96,6 +96,14 @@ describe("count, filters and paging cover exactly the searched set (S5)", () => 
     for (let n = 1; n <= first.pageCount; n += 1) seen.push(...queryDirectory(many, agg({}, {}), P({ page: n })).rows.map((r) => r.id));
     expect(new Set(seen).size).toBe(60);
     expect(seen).toHaveLength(60);
+  });
+  it("only builds display details for the selected page of search results", () => {
+    let reads = 0;
+    const rows = many.map((row) => ({ ...row, get pronouns() { reads++; return row.pronouns; } }));
+    const p = queryDirectory(rows, agg({}, {}), P({ q: "client", page: 3 }));
+    expect(p.total).toBe(many.length);
+    expect(reads).toBe(p.rows.length);
+    expect(p.rows.every((row) => !("searchNames" in row))).toBe(true);
   });
   it("a page past the end clamps to the last page", () => {
     const p = queryDirectory(many, agg({}, {}), P({ page: 999 }));

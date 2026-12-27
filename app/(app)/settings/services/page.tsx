@@ -31,7 +31,7 @@ export default async function ServicesSettingsPage() {
   return (
     <section className="min-w-0 space-y-4">
       <div>
-        <h2 tabIndex={-1} data-settings-heading className="text-2xl font-semibold tracking-tight outline-none">Service menu</h2>
+        <h2 tabIndex={-1} data-settings-heading className="text-2xl font-semibold tracking-tight outline-hidden">Service menu</h2>
         <p className="mt-1 text-sm text-fg-muted">Set booking prices, durations, and the colour of each service on your calendar.</p>
       </div>
       <ServiceOrderList
@@ -76,67 +76,61 @@ function ServiceForm({ service, calendarColorAvailable, timeFormat, studioAutoSe
         <FormDirtyGuard name="service-create" token={Date.now().toString(36)} />
       )}
       {service && <input type="hidden" name="id" value={service.id} />}
-      <div className={calendarColorAvailable ? "grid min-w-0 @[655px]/editor:grid-cols-[minmax(0,.95fr)_minmax(0,1.05fr)]" : ""}>
-        {calendarColorAvailable && (
-          <div className="min-w-0 border-b border-line p-4 @[655px]/editor:border-r @[655px]/editor:border-b-0">
-            <CalendarColorField
-              name="calendar_color"
-              defaultValue={service?.calendar_color ?? "sky"}
-              previewName={name}
-              previewDuration={duration}
-              timeFormat={timeFormat}
-            />
-          </div>
-        )}
-        <div className="min-w-0 space-y-4 p-4">
-          <SectionLabel as="h4">Service details</SectionLabel>
-          <FieldLabel label="Service name" required>
+      <div className="min-w-0 space-y-3 px-4 pb-3">
+        <div className="grid gap-3 @[280px]/editor:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @[520px]/editor:grid-cols-[minmax(0,1fr)_7rem_10rem]">
+          <FieldLabel label="Service name" required className="col-span-full min-w-0 @[520px]/editor:col-span-1">
             <input name="name" defaultValue={name} required placeholder="e.g. Electrolysis 30 min" className={fieldControlClass()} />
           </FieldLabel>
-          <fieldset className="min-w-0 space-y-1.5">
-            <legend><SectionLabel size="caption">Duration</SectionLabel></legend>
-            <DurationField name="default_duration_minutes" defaultValue={duration} required />
-          </fieldset>
-          <div className="grid gap-4 @[810px]/editor:grid-cols-2">
-            <FieldLabel label="Price">
-              <div className="relative">
-                <span aria-hidden className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-muted">$</span>
-                <input
-                  name="price_dollars" type="number" min={0} step="0.01" inputMode="decimal"
-                  defaultValue={service?.price_cents != null ? service.price_cents / 100 : ""}
-                  className={fieldControlClass({ className: "pl-7 tabular-nums" })}
-                />
-              </div>
-            </FieldLabel>
-            <FieldLabel label="Modality">
-              <select name="modality" defaultValue={service?.modality ?? ""} className={fieldControlClass()}>
-                {KNOWN_MODALITIES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-                {service?.modality && !KNOWN_MODALITIES.some((m) => m.value === service.modality) && (
-                  <option value={service.modality}>{service.modality}</option>
-                )}
-                <option value="">Other</option>
-              </select>
-            </FieldLabel>
-          </div>
-          <details className="group border-t border-line">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
-              <span aria-hidden className="size-2 -rotate-45 border-r border-b border-current group-open:rotate-45" />
-              Booking description &amp; care instructions
-            </summary>
-            <div className="space-y-4 pb-2">
-              <FieldLabel label="Booking description">
-                <input name="description" defaultValue={service?.description ?? ""} className={fieldControlClass()} />
-              </FieldLabel>
-              <FieldLabel label="Pre-appointment instructions" hint="Shown in confirmation and reminder emails and under Care instructions in the client portal.">
-                <textarea name="pre_care_instructions" defaultValue={service?.pre_care_instructions ?? ""} rows={3} className={fieldControlClass()} />
-              </FieldLabel>
-              {service && "postcare_auto_send" in service && (
-                <ServiceAftercareFields service={service} studioAutoSend={studioAutoSend} />
-              )}
+          <FieldLabel label="Price" className="min-w-0">
+            <div className="relative">
+              <span aria-hidden className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-muted">$</span>
+              <input
+                name="price_dollars" type="number" min={0} step="0.01" inputMode="decimal"
+                defaultValue={service?.price_cents != null ? service.price_cents / 100 : ""}
+                className={fieldControlClass({ className: "pl-7 tabular-nums" })}
+              />
             </div>
-          </details>
-          {!service && <p className="text-sm text-fg-muted">Adding this service makes it available in your booking menu.</p>}
+          </FieldLabel>
+          <FieldLabel label="Modality" className="min-w-0">
+            <select name="modality" defaultValue={service?.modality ?? ""} className={fieldControlClass()}>
+              {KNOWN_MODALITIES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+              {service?.modality && !KNOWN_MODALITIES.some((m) => m.value === service.modality) && (
+                <option value={service.modality}>{service.modality}</option>
+              )}
+              <option value="">Other</option>
+            </select>
+          </FieldLabel>
         </div>
+        <fieldset className="min-w-0 space-y-1.5">
+          <legend><SectionLabel size="caption">Duration (minutes)</SectionLabel></legend>
+          <DurationField name="default_duration_minutes" defaultValue={duration} required />
+        </fieldset>
+        <FieldLabel label="Booking description">
+          <input name="description" defaultValue={service?.description ?? ""} className={fieldControlClass()} />
+        </FieldLabel>
+        {calendarColorAvailable && (
+          <CalendarColorField
+            name="calendar_color"
+            defaultValue={service?.calendar_color ?? "sky"}
+            previewName={name}
+            previewDuration={duration}
+            timeFormat={timeFormat}
+          />
+        )}
+        <details className="group border-t border-line">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            <SectionLabel size="caption" tone="inherit">Care instructions</SectionLabel>
+            <span aria-hidden className="mr-1 size-2 rotate-45 border-r border-b border-current group-open:-rotate-135" />
+          </summary>
+          <div className="space-y-4 pb-2">
+            <FieldLabel label="Pre-appointment instructions" hint="Shown in confirmation and reminder emails and under Care instructions in the client portal.">
+              <textarea name="pre_care_instructions" defaultValue={service?.pre_care_instructions ?? ""} rows={3} className={fieldControlClass()} />
+            </FieldLabel>
+            {service && "postcare_auto_send" in service && (
+              <ServiceAftercareFields service={service} studioAutoSend={studioAutoSend} />
+            )}
+          </div>
+        </details>
       </div>
     </ServiceSaveForm>
   );

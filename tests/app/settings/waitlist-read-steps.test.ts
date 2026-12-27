@@ -101,9 +101,9 @@ describe("opening the waitlist asks its independent questions together", () => {
       "count_waitlist_times_feedback", "waitlist_invitation_booking_counts", "new_client_waitlist_invitations",
     ]));
     expect(html).toContain("Synthetic Person");
-    expect(steps).toHaveLength(4);
+    expect(steps).toHaveLength(3);
   });
-  it("adds one step for the people who declined", async () => {
+  it("loads the declined view in five steps", async () => {
     const declined = await open({ view: "declined" });
     expect(declined.html).toContain("Synthetic Person");
     expect(declined.steps).toHaveLength(5);

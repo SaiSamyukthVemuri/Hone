@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
-import { FOCUS_RING } from "@/components/ui/control-base";
+import { fieldControlClass } from "@/components/ui/field";
+import { FOCUS_RING, LEAF_CONTROL_PRESS } from "@/components/ui/control-base";
 import {
   SERVICE_COLOR_KEYS,
   isServiceColorKey,
@@ -91,11 +92,11 @@ export function CalendarColorField({
     : null;
 
   return (
-    <div className="@container min-w-0 space-y-4">
+    <div className="@container min-w-0 space-y-2">
       <fieldset className="min-w-0">
         <legend className="text-sm font-semibold">Calendar colour</legend>
         <input ref={hidden} type="hidden" name={name} value={value} />
-        <div className="mt-2 grid grid-cols-3 gap-1.5 @min-[16rem]:grid-cols-4 @min-[19.25rem]:grid-cols-5">
+        <div className="mt-1.5 grid grid-cols-3 gap-1 @min-[16rem]:grid-cols-4 @min-[19.25rem]:grid-cols-5 @min-[40rem]:grid-cols-10">
           {SERVICE_COLOR_KEYS.map((key) => {
             const selected = value === key;
             return (
@@ -105,13 +106,13 @@ export function CalendarColorField({
                 onClick={() => setValue(key)}
                 aria-pressed={selected}
                 aria-label={`Calendar color: ${key}`}
-                className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-1.5 rounded-md border px-1 py-2 text-xs capitalize cursor-pointer ${FOCUS_RING} ${
+                className={`flex min-h-11 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border py-1 text-xs capitalize @min-[29rem]:@max-[40rem]:flex-row ${FOCUS_RING} ${LEAF_CONTROL_PRESS} ${
                   selected
                     ? "border-fg bg-surface-sunken font-semibold shadow-[inset_0_0_0_1px_currentColor]"
                     : "border-line-strong bg-surface hover:bg-surface-sunken"
                 }`}
               >
-                <span aria-hidden="true" className={`size-4 rounded-full ${COLOR_SWATCH[key]}`} />
+                <span aria-hidden="true" className={`size-3 rounded-full ${COLOR_SWATCH[key]}`} />
                 {key}
               </button>
             );
@@ -119,13 +120,9 @@ export function CalendarColorField({
         </div>
       </fieldset>
       <figure aria-label="Calendar preview" className="min-w-0">
-        <figcaption className="mb-2 text-sm font-semibold">Calendar preview</figcaption>
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-lg border border-line bg-surface-sunken p-3">
-          <span aria-hidden="true" className="pt-2 text-xs tabular-nums text-fg-muted">{start}</span>
-          <div data-testid="service-calendar-preview" className={`rounded-md border-l-4 px-3 py-2 ${serviceColorClasses(value)}`}>
-            <strong className="block wrap-anywhere text-sm font-semibold">{serviceName.trim() || "New service"}</strong>
-            <span className="mt-0.5 block text-xs tabular-nums">{start}{end && ` – ${end}`}</span>
-          </div>
+        <div data-testid="service-calendar-preview" className={`flex flex-wrap items-center justify-between gap-x-3 rounded-md border-l-4 px-3 py-2 ${serviceColorClasses(value)}`}>
+          <strong className="wrap-anywhere text-sm font-semibold">{serviceName.trim() || "New service"}</strong>
+          <span className="text-xs tabular-nums">{start}{end && ` – ${end}`}</span>
         </div>
       </figure>
     </div>
@@ -166,8 +163,8 @@ export function DurationField({
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap gap-1">
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-auto basis-[236px] flex-wrap gap-1">
         {DURATION_PRESETS_MINUTES.map((m) => {
           const selected = value === String(m);
           return (
@@ -176,10 +173,10 @@ export function DurationField({
               type="button"
               onClick={() => applyPreset(m)}
               aria-pressed={selected}
-              className={`min-h-11 min-w-11 flex-1 rounded-md border px-2 py-1.5 text-[12px] tabular-nums transition ${
+              className={`min-h-11 min-w-11 flex-1 cursor-pointer rounded-md border px-2 py-1.5 text-sm tabular-nums ${FOCUS_RING} ${LEAF_CONTROL_PRESS} ${
                 selected
-                  ? "border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900"
-                  : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 hover:text-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:border-neutral-500 dark:hover:text-neutral-100"
+                  ? "border-accent bg-accent text-on-accent"
+                  : "border-line-strong bg-surface text-fg hover:bg-surface-sunken"
               }`}
             >
               {m}
@@ -187,7 +184,7 @@ export function DurationField({
           );
         })}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="relative">
         <input
           ref={ref}
           name={name}
@@ -200,9 +197,9 @@ export function DurationField({
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder="60"
-          className="min-h-11 w-20 rounded-md border border-neutral-300 bg-white px-2 py-2 text-base tabular-nums outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
+          className={fieldControlClass({ fullWidth: false, className: "w-28 pr-10 tabular-nums" })}
         />
-        <span className="text-xs text-neutral-500">minutes</span>
+        <span aria-hidden className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-fg-muted">min</span>
       </div>
     </div>
   );

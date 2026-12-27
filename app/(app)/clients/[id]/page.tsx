@@ -294,16 +294,16 @@ export default async function ClientCheatSheetPage({
   let notesSummaryRejected = false as boolean;
   let notesSummaryThrown: unknown = undefined;
 
-  const historyReads = (summarySessionIds: string[]) => [
-    (async () => {
+  const historyReads = (summarySessionIds: string[]) => {
+    const notes = (async () => {
       if (isOverview || activeTab === "health") {
         clinicalNotesSummary = await getClinicalNotesSummary(client.id);
       }
     })().catch((err: unknown) => {
       notesSummaryRejected = true;
       notesSummaryThrown = err;
-    }),
-    (async () => {
+    });
+    const summary = (async () => {
       if (needsLastTreatment && summarySessionIds.length > 0) {
         const supabaseForSummary = await createClient();
         const { data: recentBlocks, error: recentBlocksError } = await supabaseForSummary
@@ -335,8 +335,8 @@ export default async function ClientCheatSheetPage({
         summarySessionIds.length,
       );
       clinicalHistoryUnavailable = true;
-    }),
-    (async () => {
+    });
+    const intelligence = (async () => {
       if (sessions.length > 0) {
         const supabaseForIntel = await createClient();
         const intelRead = await readProfileIntelligenceBlocks<IntelBlockRow>(
@@ -364,8 +364,15 @@ export default async function ClientCheatSheetPage({
         Math.min(sessions.length, 200),
       );
       intelligenceUnavailable = true;
-    }),
-  ];
+    });
+    const areas = Promise.all([summary, intelligence]).then(() =>
+      attachStructuredAreas(
+        [...(summaryBlockRows ?? []), ...(intelBlockRows ?? [])],
+        studio.id,
+      ),
+    );
+    return [notes, areas];
+  };
 
   const portalLoginUrl = studio.slug
     ? `${getRequiredAppOrigin()}/portal/login?studio=${encodeURIComponent(studio.slug)}`
@@ -544,11 +551,6 @@ export default async function ClientCheatSheetPage({
     throw notesSummaryThrown;
   }
 
-  await attachStructuredAreas(
-    [...(summaryBlockRows ?? []), ...(intelBlockRows ?? [])],
-    studio.id,
-  );
-
   const blocksBySession = new Map<string, ClinicalSummaryBlock[]>();
   if (summaryBlockRows) {
     for (const block of summaryBlockRows) {
@@ -609,22 +611,16 @@ export default async function ClientCheatSheetPage({
 
   let treatmentIntelligence = buildTreatmentIntelligence({
     sessionsNewestFirst: sessions,
-    blocks: [],
+    blocks: (intelBlockRows ?? []).map((b) => ({
+      ...b,
+      entry_hairs: (b.electrolysis_entries ?? [])
+        .filter((e) => !e.deleted_at)
+        .map((e) => e.hairs_treated),
+      observation_chips_list: (b.electrolysis_entries ?? [])
+        .filter((e) => !e.deleted_at)
+        .map((e) => e.observation_chips),
+    })),
   });
-  if (intelBlockRows) {
-    treatmentIntelligence = buildTreatmentIntelligence({
-      sessionsNewestFirst: sessions,
-      blocks: intelBlockRows.map((b) => ({
-        ...b,
-        entry_hairs: (b.electrolysis_entries ?? [])
-          .filter((e) => !e.deleted_at)
-          .map((e) => e.hairs_treated),
-        observation_chips_list: (b.electrolysis_entries ?? [])
-          .filter((e) => !e.deleted_at)
-          .map((e) => e.observation_chips),
-      })),
-    });
-  }
 
   const visibleTimelineBlockIds = new Set(
     [...visibleTimelineSessionIds].flatMap((id) => (blocksBySession.get(id) ?? []).map((b) => b.id)),

@@ -28,7 +28,10 @@ vi.mock("next/navigation", () => ({
   },
   useRouter: () => ({ refresh: () => {} }),
 }));
-vi.mock("@/lib/supabase/queries", () => ({ listActiveStudioMemberships: async () => S.memberships }));
+vi.mock("@/lib/supabase/queries", () => ({
+  getRequestAuthUser: async () => ({ id: "u1", email: "owner-1@example.test", email_confirmed_at: "2026-12-06T00:00:00Z" }),
+  listActiveStudioMemberships: async () => S.memberships,
+}));
 vi.mock("@/app/(auth)/no-access/actions", () => ({ signOutFromGate: async () => {}, switchStudioAction: async () => {} }));
 vi.mock("@/app/(auth)/no-access/checkout-action", () => ({ beginStudioCheckout: async () => {} }));
 vi.mock("@/components/billing/payment-confirmation", () => ({ PaymentConfirmation: () => "PAYMENT-CONFIRMATION-POLLING" }));
@@ -43,9 +46,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: { id: "u1", email: "owner-1@example.test", email_confirmed_at: "2026-12-06T00:00:00Z" } } }),
-    },
     rpc: async (fn: string) =>
       fn === "my_pending_invitation"
         ? S.readFails

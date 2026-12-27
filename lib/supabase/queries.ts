@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { timed } from "@/lib/observability/perf-timing";
 import { SESSION_COLUMNS_WITHOUT_PRICE, type ProfileReadOptions } from "@/lib/clients/profile-pricing";
 import { redirect } from "next/navigation";
 import { createClient } from "./server";
@@ -80,6 +81,7 @@ type RequestIdentity =
       kind: "authenticated";
       userId: string;
       email: string | null;
+      emailConfirmedAt: string | null;
       metadata: Record<string, unknown>;
       rows: Array<Practitioner & { studio: Studio }>;
     };
@@ -97,21 +99,23 @@ const loadRequestIdentity = cache(async (): Promise<RequestIdentity> => {
   const supabase = await createClient();
   const {
     data: { session },
-  } = await supabase.auth.getSession();
+  } = await timed("shell.session-read", () => supabase.auth.getSession());
   if (!session) return { kind: "anonymous" };
   // Security: getUser still verifies every request; rows are kept only for the user it returns.
   const claimedUserId = unverifiedSubject(session.access_token);
-  const speculative = claimedUserId ? loadActiveMembershipRows(supabase, claimedUserId) : null;
+  const activeRows = (id: string) => timed("shell.active-rows", () => loadActiveMembershipRows(supabase, id));
+  const speculative = claimedUserId ? activeRows(claimedUserId) : null;
   speculative?.catch(() => undefined);
   const {
     data: { user },
-  } = await supabase.auth.getUser(session.access_token);
+  } = await timed("shell.verified-user", () => supabase.auth.getUser(session.access_token));
   if (!user) return { kind: "anonymous" };
-  const rows = speculative && user.id === claimedUserId ? await speculative : await loadActiveMembershipRows(supabase, user.id);
+  const rows = speculative && user.id === claimedUserId ? await speculative : await activeRows(user.id);
   return {
     kind: "authenticated",
     userId: user.id,
     email: user.email ?? null,
+    emailConfirmedAt: user.email_confirmed_at ?? null,
     metadata: user.user_metadata ?? {},
     rows,
   };
@@ -120,10 +124,11 @@ const loadRequestIdentity = cache(async (): Promise<RequestIdentity> => {
 export async function getRequestAuthUser(): Promise<{
   id: string;
   email: string | null;
+  email_confirmed_at: string | null;
 } | null> {
   const identity = await loadRequestIdentity();
   if (identity.kind === "anonymous") return null;
-  return { id: identity.userId, email: identity.email };
+  return { id: identity.userId, email: identity.email, email_confirmed_at: identity.emailConfirmedAt };
 }
 
 export async function getRequestUserMetadata(): Promise<Record<string, unknown>> {

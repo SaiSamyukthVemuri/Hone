@@ -1,3 +1,4 @@
+import { StudioChoice } from "./StudioChoice";
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { beginStudioCheckout } from "./checkout-action";
 import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
@@ -15,7 +16,7 @@ import {
 } from "@/lib/subscriptions/plans";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { listActiveStudioMemberships } from "@/lib/supabase/queries";
+import { getRequestAuthUser, listActiveStudioMemberships } from "@/lib/supabase/queries";
 import Link from "next/link";
 import { deskEntryAvailable, type EntrySupabase } from "@/lib/desk/entry";
 import { readGateAccount, type GateSupabase } from "@/lib/subscriptions/gate-account";
@@ -45,9 +46,7 @@ export default async function NoAccessPage({
   const { reason, plan: queryPlan } = await searchParams;
   const plan = parsePlanKey(queryPlan);
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getRequestAuthUser();
   if (!user) {
     if (plan && isSelfServeCheckoutEnabled(process.env)) redirect("/signup?plan=" + plan);
     redirect("/login");
@@ -213,31 +212,17 @@ export default async function NoAccessPage({
           </form>
         )}
         {multiple && (
-          <div className="mb-10 flex flex-col items-stretch gap-3">
+          <form action={switchStudioAction} className="mb-10 flex flex-col items-stretch gap-3">
             {memberships.map((m) => (
-              <form key={m.studioId} action={switchStudioAction}>
-                <input type="hidden" name="studio_id" value={m.studioId} />
-                <button
-                  type="submit"
-                  className="flex w-full flex-col items-start gap-0.5 px-5 py-3 text-left transition-opacity hover:opacity-80"
-                  style={{ border: `1px solid ${PALETTE.ink}` }}
-                >
-                  <span
-                    className="text-[16px] font-medium"
-                    style={{ color: PALETTE.ink }}
-                  >
-                    {m.studioName}
-                  </span>
-                  <span
-                    className="text-[13px]"
-                    style={{ color: PALETTE.muted }}
-                  >
-                    {m.role === "owner" ? "Owner" : "Practitioner"}
-                  </span>
-                </button>
-              </form>
+              <StudioChoice
+                key={m.studioId}
+                name="studio_id"
+                value={m.studioId}
+                studio={m.studioName}
+                roleLabel={m.role === "owner" ? "Owner" : "Practitioner"}
+              />
             ))}
-          </div>
+          </form>
         )}
 
         {deskOpen && (

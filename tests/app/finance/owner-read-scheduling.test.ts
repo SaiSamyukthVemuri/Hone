@@ -49,15 +49,15 @@ it("overlaps studio statement labels and ledger reads without changing the state
   expect(Date.now() - start).toBeLessThanOrEqual(3 * latency);
 });
 
-it("loads analytics currency with the first reads and preserves all figures", async () => {
+it.each([{}, { period: "year_to_date" }])("loads analytics appointments and currency together for %j and preserves all figures", async (raw) => {
   const now = new Date("2026-11-25T16:00:00Z");
-  const expected = await loadOverview(owner, studio, "cad", {}, { strict: false }, now, db);
+  const expected = await loadOverview(owner, studio, "cad", raw, { strict: false }, now, db);
   if (expected.access !== "granted" || !expected.ok) throw new Error("Expected a populated overview");
   vi.useFakeTimers({ now });
-  const pending = AnalyticsOverviewPage({ searchParams: Promise.resolve({}) });
+  const pending = AnalyticsOverviewPage({ searchParams: Promise.resolve(raw) });
   await vi.runAllTimersAsync();
   expect((await pending)?.props.view).toEqual(expected.view);
-  expect(Date.now() - now.getTime()).toBeLessThanOrEqual(4 * latency);
+  expect(Date.now() - now.getTime()).toBeLessThanOrEqual(3 * latency);
 });
 
 it("never runs the jurisdiction loader for a non-owner", async () => {

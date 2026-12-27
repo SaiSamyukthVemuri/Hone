@@ -5,6 +5,9 @@ import * as Sentry from "@sentry/nextjs";
 
 export const PERF_SPAN_IDS = [
   "shell.identity",
+  "shell.session-read",
+  "shell.verified-user",
+  "shell.active-rows",
   "shell.memberships",
   "shell.support-reads",
   "shell.waitlist-nav",
@@ -153,7 +156,9 @@ export function surfaceOf(span: PerfSpanId): PerfSurface {
   return prefix as PerfSurface;
 }
 
-const NESTED_SPANS: ReadonlySet<PerfSpanId> = new Set<PerfSpanId>(["shell.waitlist-nav"]);
+const NESTED_SPANS: ReadonlySet<PerfSpanId> = new Set<PerfSpanId>([
+  "shell.waitlist-nav", "shell.session-read", "shell.verified-user", "shell.active-rows",
+]);
 
 function phaseOf(span: PerfSpanId): string {
   return span.slice(span.indexOf(".") + 1);

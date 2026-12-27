@@ -366,6 +366,17 @@ describe("buildPerfSummary", () => {
     expect(summary.shell_total_ms).toBe(97);
     expect(summary.domain_total_ms).toBe(210);
   });
+  it("splits identity timing without double counting concurrent verification and membership reads", () => {
+    const summary = buildPerfSummary([
+      { span: "shell.identity", seq: 1, duration_ms: 98, startedAt: 1000, outcome: "ok" },
+      { span: "shell.session-read", seq: 2, duration_ms: 8, startedAt: 1000, outcome: "ok" },
+      { span: "shell.active-rows", seq: 3, duration_ms: 90, startedAt: 1008, outcome: "ok" },
+      { span: "shell.verified-user", seq: 4, duration_ms: 80, startedAt: 1008, outcome: "ok" },
+    ], 0, "2026-12-26T00:00:00Z");
+    expect(summary.shell_total_ms).toBe(98);
+    expect(summary.identity_total_ms).toBe(98);
+    expect(summary.span_count).toBe(4);
+  });
   it("does not count a nested span twice: a 100 ms window holding an 80 ms nested span totals 100", () => {
     const summary = buildPerfSummary(
       [

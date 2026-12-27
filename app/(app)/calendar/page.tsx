@@ -377,7 +377,7 @@ export default async function CalendarPage({
         todayHref={withSelection(`/calendar?view=week${gridParam}`, sidebar.param)}
         nextHref={withSelection(`/calendar?week=${nextWeek}${gridParam}`, sidebar.param)}
         upcomingHref="/calendar/upcoming"
-        reviewAssignmentsHref={await reviewAssignmentsHref}
+        reviewAssignmentsHref={isOwner ? reviewAssignmentsHref : undefined}
         hideStepNavOnMobile={!byPractitioner}
       >
         <CalendarBlockTime key={initialSelectedDate} showTrigger={byPractitioner} date={initialSelectedDate} studioTimezone={studio.timezone} blockScopeNames={blockScopeNames} isOwner={isOwner} currentPractitionerId={practitioner.id} currentPractitionerName={practitioner.display_name} />
@@ -693,7 +693,7 @@ async function renderMonthView(opts: {
         todayHref={withSelection("/calendar?view=month", sidebar.param)}
         nextHref={withSelection(`/calendar?view=month&month=${nextMonth}`, sidebar.param)}
         upcomingHref="/calendar/upcoming"
-        reviewAssignmentsHref={await reviewAssignmentsHref}
+        reviewAssignmentsHref={isOwner ? reviewAssignmentsHref : undefined}
         hideStepNavOnMobile={false}
       >
         <CalendarBlockTime date={selectedDate} studioTimezone={studio.timezone} isOwner={isOwner} currentPractitionerId={viewerId}
@@ -863,7 +863,7 @@ async function renderTeamDayView(opts: {
         todayHref={withSelection("/calendar?view=day", sidebar.param)}
         nextHref={withSelection(`/calendar?view=day&day=${addDays(date, 1)}`, sidebar.param)}
         upcomingHref="/calendar/upcoming"
-        reviewAssignmentsHref={await reviewAssignmentsHref}
+        reviewAssignmentsHref={isOwner ? reviewAssignmentsHref : undefined}
         hideStepNavOnMobile={false}
       >
         <CalendarBlockTime date={date} studioTimezone={studio.timezone} blockScopeNames={blockScopeNames} isOwner={isOwner}

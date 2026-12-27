@@ -68,9 +68,9 @@ export default async function ClientsPage({
   const clock = { nowIso, timeZone: studio.timezone };
   const none = <T,>() => Promise.resolve(new Map<string, T>());
 
-  const [source, otherViewCount, wholeNext, wholeIntake, wholeLastVisits] = await Promise.all([
+  const otherViewCountRead = readDirectoryCount(supabase as unknown as DirectoryCountSupabase, studio.id, !archived);
+  const [source, wholeNext, wholeIntake, wholeLastVisits] = await Promise.all([
     readDirectoryClients(db, studio.id, archived),
-    readDirectoryCount(supabase as unknown as DirectoryCountSupabase, studio.id, !archived),
     needAllNext ? readNextAppointments(db, studio.id, nowIso) : none<string>(),
     needAllIntake ? readCurrentIntake(db, studio.id) : none<"in_progress">(),
     needAllLastVisit
@@ -90,12 +90,13 @@ export default async function ClientsPage({
   const pageIds = page.rows.map((r) => r.id);
   if (selectedIdentity && !pageIds.includes(selectedIdentity.id)) pageIds.push(selectedIdentity.id);
 
-  const [lastVisits, nextAppointments, intake] = await Promise.all([
+  const [lastVisits, nextAppointments, intake, otherViewCount] = await Promise.all([
     archived || needAllLastVisit
       ? wholeLastVisits
       : readLastVisits(supabase as unknown as LastVisitSupabase, studio.id, pageIds, nowIso),
     archived || needAllNext ? wholeNext : readNextAppointments(db, studio.id, nowIso, pageIds),
     archived || needAllIntake ? wholeIntake : readCurrentIntake(db, studio.id, pageIds),
+    otherViewCountRead,
   ]);
   const details = { nextAppointments, intake };
   const data = { ...page, ...directoryPageDetails(page.rows, details) };

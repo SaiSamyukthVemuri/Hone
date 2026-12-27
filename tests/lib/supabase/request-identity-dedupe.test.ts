@@ -126,7 +126,7 @@ type RecordedQuery = {
 };
 
 type Ctx = {
-  user: { id: string } | null;
+  user: { id: string; email?: string; email_confirmed_at?: string } | null;
   dataset: Row[];
   selectedStudioId: string | null;
   failWith: { message: string } | null;
@@ -291,6 +291,19 @@ describe("the harness stands up a real request scope", () => {
 // ---------------------------------------------------------------------------
 
 describe("one authenticated navigation resolves identity ONCE", () => {
+  it("the chooser and gate share the verified identity and retain email confirmation", async () => {
+    const user = { id: "user-1", email: "u@example.test", email_confirmed_at: "2026-12-01T00:00:00Z" };
+    await request({ user }, async () => {
+      expect(await queries.getRequestAuthUser()).toEqual(user);
+      await queries.listActiveStudioMemberships();
+      expect(ctx.getUserCalls).toBe(1);
+      theMembershipQuery();
+    });
+    await request({ user: { id: "user-1" } }, async () => {
+      expect((await queries.getRequestAuthUser())?.email_confirmed_at).toBeNull();
+    });
+  });
+
   it("shell identity + shell memberships + page identity cost 1 getUser and 1 query", async () => {
     const out = await request({}, async () => {
       const shell = await queries.requirePractitionerWithStudio(); // layout

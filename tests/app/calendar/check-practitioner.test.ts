@@ -243,10 +243,11 @@ describe("navigation: an owner-only link, hidden for others, and independent of 
     const bar = read("app/(app)/calendar/CalendarToolbar.tsx");
     expect(bar).toMatch(/\{reviewAssignmentsHref && \(/);
     expect(bar).toContain("Review practitioner assignments");
+    expect(bar).toMatch(/<Suspense fallback=\{null\}>\s*<ReviewAssignments target=\{reviewAssignmentsHref\}/);
     const page = read("app/(app)/calendar/page.tsx");
     expect(page).toMatch(/const reviewAssignmentsHref: Promise<string \| undefined> = isOwner\s*\? shouldShowReviewLink\(studio\.id\)\.then\(/);
     expect(page).not.toMatch(/await shouldShowReviewLink/);
-    expect(page.match(/reviewAssignmentsHref=\{await reviewAssignmentsHref\}/g) ?? []).toHaveLength(3);
+    expect(page.match(/reviewAssignmentsHref=\{isOwner \? reviewAssignmentsHref : undefined\}/g) ?? []).toHaveLength(3);
     expect(page).not.toMatch(/reviewAssignmentsHref=\{[^}]*"\/calendar\/check-practitioner"/);
   });
 });

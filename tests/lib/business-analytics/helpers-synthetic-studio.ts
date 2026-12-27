@@ -4,9 +4,10 @@ type Filter = { op: string; col: string; val: unknown };
 const SERVER_MAX_ROWS = 1000;
 export function table(name: string, rows: Row[], log: { appointmentReads: number; appointmentPages: number }, failAppointmentsAt?: number) {
   const filters: Filter[] = [];
-  let order: string[] = [];
+  const order: string[] = [];
   let limit = SERVER_MAX_ROWS;
   let headCount = false;
+  let exactCount = false;
   const keyset = (or: string) => {
     const m = /^starts_at\.gt\."(.+?)",and\(starts_at\.eq\."(.+?)",id\.gt\."(.+?)"\)$/.exec(or);
     if (!m) throw new Error(`unsupported or(): ${or}`);
@@ -35,7 +36,7 @@ export function table(name: string, rows: Row[], log: { appointmentReads: number
             }),
           );
           if (order.length && name !== "appointments") out = [...out].sort((a, b) => order.reduce((acc, c) => acc || (String(a[c]) < String(b[c]) ? -1 : String(a[c]) > String(b[c]) ? 1 : 0), 0));
-          res({ data: out.slice(0, Math.min(limit, SERVER_MAX_ROWS)), error: null });
+          res({ data: out.slice(0, Math.min(limit, SERVER_MAX_ROWS)), count: exactCount ? out.length : null, error: null });
         };
       return (...args: unknown[]) => {
         if (prop === "eq" || prop === "gte" || prop === "lt" || prop === "is") filters.push({ op: prop, col: args[0] as string, val: args[1] });
@@ -44,7 +45,10 @@ export function table(name: string, rows: Row[], log: { appointmentReads: number
         else if (prop === "order") order.push(args[0] as string);
         else if (prop === "limit") limit = args[0] as number;
         else if (prop === "select" && (args[1] as { head?: boolean } | undefined)?.head) headCount = true;
-        else if (prop === "select" && name === "appointments") log.appointmentReads += 1;
+        else if (prop === "select" && name === "appointments") {
+          exactCount = (args[1] as { count?: string } | undefined)?.count === "exact";
+          log.appointmentReads += 1;
+        }
         return self;
       };
     },

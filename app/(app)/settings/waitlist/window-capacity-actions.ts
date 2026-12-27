@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { addDays } from "@/lib/booking/tz";
 import { estimateCapacity } from "@/lib/waitlist/consultation-capacity";
-import { computeConsultationFit } from "@/lib/waitlist/send-time-fit";
+import { computeConsultationFitForWindow, loadConsultationWindow } from "@/lib/waitlist/send-time-fit";
 
 export type WindowCapacityResult =
   | { ok: true; fit: number; outstanding: number; open: number; outstandingScope: OutstandingScope }
@@ -38,23 +38,20 @@ export async function estimateWindowCapacityAction(input: {
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     if (practitioner.role !== "owner") return { ok: false };
 
-    const computed = await computeConsultationFit({
-      admin: createAdminClient(),
-      studioId: studio.id,
-      serviceId: input.serviceId,
-      windowDays: input.windowDays,
-      allowedWeekdays: weekdays,
-    });
-    if (!computed.ok) return { ok: false };
-    const first = computed.firstDate;
+    const window = await loadConsultationWindow({ admin: createAdminClient(), studioId: studio.id });
+    if (!window) return { ok: false };
 
     const session = await createClient();
-    const rpc = await session.rpc("count_competing_waitlist_invitations", {
-      p_studio_id: studio.id,
-      p_from: first,
-      p_to: addDays(first, input.windowDays - 1),
-      p_weekdays: weekdays === null || weekdays.length === 0 ? null : weekdays,
-    });
+    const [computed, rpc] = await Promise.all([
+      computeConsultationFitForWindow(input, window),
+      session.rpc("count_competing_waitlist_invitations", {
+        p_studio_id: studio.id,
+        p_from: window.firstDate,
+        p_to: addDays(window.firstDate, input.windowDays - 1),
+        p_weekdays: weekdays === null || weekdays.length === 0 ? null : weekdays,
+      }),
+    ]);
+    if (!computed.ok) return { ok: false };
     let outstanding: number;
     let outstandingScope: OutstandingScope;
     if (!rpc.error) {
