@@ -115,10 +115,33 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
   }
 
   const supabase = await createClient();
-  const { data: rows, error } = await supabase.rpc(
-    "get_studio_payment_settings_display",
-    { p_studio_id: studio.id, p_stripe_livemode: inferStripeLivemode() },
-  );
+  const [
+    { data: rows, error },
+    serviceCount,
+    { data: authTemplate, error: authTemplateErr },
+  ] = await Promise.all([
+    supabase.rpc(
+      "get_studio_payment_settings_display",
+      { p_studio_id: studio.id, p_stripe_livemode: inferStripeLivemode() },
+    ),
+    view === "card-on-file"
+      ? supabase
+          .from("services")
+          .select("id", { count: "exact", head: true })
+          .eq("studio_id", studio.id)
+          .eq("active", true)
+          .gt("price_cents", 0)
+      : null,
+    supabase
+      .from("consent_form_templates")
+      .select("id")
+      .eq("studio_id", studio.id)
+      .eq("form_type", "card_authorization")
+      .eq("status", "active")
+      .eq("is_live", true)
+      .limit(1)
+      .maybeSingle(),
+  ]);
   if (error) {
     console.error(
       JSON.stringify({
@@ -139,13 +162,7 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
     livemode: typeof row?.livemode === "boolean" ? row.livemode : null,
   };
 
-  const { count: paidServiceCountRaw } = await supabase
-    .from("services")
-    .select("id", { count: "exact", head: true })
-    .eq("studio_id", studio.id)
-    .eq("active", true)
-    .gt("price_cents", 0);
-  const paidServiceCount = paidServiceCountRaw ?? 0;
+  const paidServiceCount = serviceCount?.error ? null : serviceCount?.count ?? null;
 
   const hasCancellationPolicy =
     (studio.cancellation_policy_text ?? "").trim().length > 0;
@@ -163,15 +180,6 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
         ? undefined
         : null,
   );
-  const { data: authTemplate, error: authTemplateErr } = await supabase
-    .from("consent_form_templates")
-    .select("id")
-    .eq("studio_id", studio.id)
-    .eq("form_type", "card_authorization")
-    .eq("status", "active")
-    .eq("is_live", true)
-    .limit(1)
-    .maybeSingle();
   const portalCard = authTemplateErr
     ? "unknown"
     : derivePortalCardCapability({

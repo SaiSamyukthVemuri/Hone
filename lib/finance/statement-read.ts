@@ -132,6 +132,15 @@ async function statementForAppointments(
 ): Promise<StatementView> {
   const range = monthRange(month);
   const ids = appts.map((a) => a.id);
+  const serviceIds = [...new Set(appts.map((a) => a.service_id).filter(Boolean))] as string[];
+  const practitionerIds = [...new Set(appts.map((a) => a.practitioner_id).filter(Boolean))] as string[];
+  const labels = Promise.all([
+    readInChunks<{ id: string; name: string }>(serviceIds, (chunk) => supabase.from("services").select("id, name").eq("studio_id", studio.id).in("id", chunk)),
+    readInChunks<{ id: string; display_name: string | null }>(practitionerIds, (chunk) => supabase.from("practitioners").select("id, display_name").eq("studio_id", studio.id).in("id", chunk)),
+  ]);
+  // Constraint: A failed ledger takes precedence even if a parallel label lookup throws.
+  labels.catch(() => undefined);
+
   const empty = buildStatement({ studioCurrency, appointments: [], cardRows: [], settlementRows: [], legacyFeeRows: [] });
   if (ids.length === 0) {
     return { access: "granted", ok: true, month, label: range.label, timezone: studio.timezone, startLocal: range.startLocal, endLocalExclusive: range.endLocalExclusive, statement: empty, visitInfo: {}, practitionerNames: {}, settlementQuotes: {}, noPaymentVisits: [] };
@@ -139,12 +148,7 @@ async function statementForAppointments(
 
   const money = await readMoneyForAppointments(supabase, studio.id, ids);
   if (!money.ok) return { access: "granted", ok: false, reason: "read_failed" };
-  const serviceIds = [...new Set(appts.map((a) => a.service_id).filter(Boolean))] as string[];
-  const practitionerIds = [...new Set(appts.map((a) => a.practitioner_id).filter(Boolean))] as string[];
-  const [svc, prac] = await Promise.all([
-    readInChunks<{ id: string; name: string }>(serviceIds, (chunk) => supabase.from("services").select("id, name").eq("studio_id", studio.id).in("id", chunk)),
-    readInChunks<{ id: string; display_name: string | null }>(practitionerIds, (chunk) => supabase.from("practitioners").select("id, display_name").eq("studio_id", studio.id).in("id", chunk)),
-  ]);
+  const [svc, prac] = await labels;
   const svcName = new Map(svc.ok ? svc.rows.map((s) => [s.id, s.name]) : []);
   const { cardRows, settlementRows, legacyFeeRows } = money;
 

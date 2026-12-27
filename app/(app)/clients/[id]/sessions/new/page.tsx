@@ -3,10 +3,8 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { notFound, redirect } from "next/navigation";
-import {
-  getClientById,
-  requirePractitionerWithStudio,
-} from "@/lib/supabase/queries";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { getNewSessionContext } from "@/lib/sessions/new-session-context";
 import { localLongDate } from "@/lib/booking/tz";
 import {
   buildLastSessionSummary,
@@ -49,24 +47,39 @@ export default async function NewSessionPage({
   const { id } = await params;
   const sp = (await searchParams) ?? {};
   const { studio, practitioner } = await requirePractitionerWithStudio();
-  const data = await getClientById(studio.id, id);
-  if (!data) notFound();
-
   const appointmentId = isAppointmentUuid(sp.appointment_id) ? sp.appointment_id : null;
   const malformedAppointmentId = typeof sp.appointment_id === "string" && sp.appointment_id.length > 0 && !appointmentId;
 
-  let refusal: SessionStartRefusal | null = malformedAppointmentId ? "appointment_missing" : null;
-  let assignedName: string | null = null;
-  let assigneeInactive = false;
-  if (appointmentId) {
+  const data = await getNewSessionContext(studio.id, id, appointmentId);
+  if (!data) notFound();
+  const linkedChart = appointmentId
+    ? data.linked.find((s) => s.appointment_id === appointmentId && !s.deleted_at)
+    : undefined;
+  const loadMemory = () => Promise.all([
+    loadLastChartedTreatment({ studioId: studio.id, sessions: data.sessions }),
+    getPinnedNotesForClient(studio.id, id).catch(() => null),
+  ]);
+  const checkAppointment = async () => {
+    if (!appointmentId) return null;
     const supabase = await createClient();
-    const { data: appt, error: apptErr } = await supabase
+    return supabase
       .from("appointments")
       .select(
         "studio_id, client_id, practitioner_id, practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name, active)",
       )
       .eq("id", appointmentId)
       .maybeSingle();
+  };
+  const [check, memory] = await Promise.all([
+    checkAppointment(),
+    linkedChart ? null : loadMemory(),
+  ]);
+
+  let refusal: SessionStartRefusal | null = malformedAppointmentId ? "appointment_missing" : null;
+  let assignedName: string | null = null;
+  let assigneeInactive = false;
+  if (check) {
+    const { data: appt, error: apptErr } = check;
     if (apptErr) {
       console.error(JSON.stringify({ event: "session_new_appointment_precheck_failed", code: dbErrorCode(apptErr) }));
       refusal = "check_failed";
@@ -78,10 +91,7 @@ export default async function NewSessionPage({
     }
   }
   // Constraint: one chart per visit, or a second chart could take a second card payment.
-  const linkedChart = appointmentId && !refusal
-    ? data.sessions.find((s) => s.appointment_id === appointmentId && !s.deleted_at)
-    : undefined;
-  if (linkedChart) redirect(`/clients/${encodeURIComponent(id)}/sessions/${encodeURIComponent(linkedChart.id)}`);
+  if (linkedChart && !refusal) redirect(`/clients/${encodeURIComponent(id)}/sessions/${encodeURIComponent(linkedChart.id)}`);
   // Security: only the neutral billing pause is read from the link; appointment refusals are recomputed.
   if (!refusal && sp.refused === "billing_paused") refusal = "billing_paused";
   // Security: the owner's role and the pause reason come from the server, never from the link.
@@ -97,10 +107,7 @@ export default async function NewSessionPage({
   const offerUnlinkedStart =
     refusal === "appointment_missing" || (refusal === "assigned_elsewhere" && assigneeInactive);
 
-  const [{ treatment: lastTreatment, unavailable: lastVisitUnavailable }, pinnedNotes] = await Promise.all([
-    loadLastChartedTreatment({ studioId: studio.id, sessions: data.sessions }),
-    getPinnedNotesForClient(studio.id, id).catch(() => null),
-  ]);
+  const [{ treatment: lastTreatment, unavailable: lastVisitUnavailable }, pinnedNotes] = memory ?? await loadMemory();
 
   let previousSummary: LastSessionSummary | null = null;
   let previousMeta: { startedAt: string; modality: string; sessionId: string } | null =

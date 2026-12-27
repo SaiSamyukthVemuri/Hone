@@ -5,7 +5,7 @@ const state = vi.hoisted(() => ({
   selects: [] as Array<{ table: string; columns: string }>,
 }));
 const clientWith = (preferred: string | null) => ({
-  id: "client-1", name: "Margaret Nowak", archived_at: null,
+  latest: [], id: "client-1", name: "Margaret Nowak", archived_at: null,
   ...(state.hasColumn ? { preferred_name: preferred } : {}),
 });
 function rows(table: string): unknown[] {
@@ -13,11 +13,11 @@ function rows(table: string): unknown[] {
   switch (table) {
     case "sessions":
       return [{
-        id: "sess-1", client_id: "client-1", started_at: "2026-10-20T15:00:00.000Z",
+        session_blocks: [], id: "sess-1", client_id: "client-1", started_at: "2026-10-20T15:00:00.000Z",
         next_session_note: "Recheck the area", aftercare_and_risks_explained_at: null, client,
       }];
     case "appointments":
-      return [{ id: "appt-1", client_id: "client-1", starts_at: "2026-10-20T15:00:00.000Z", client }];
+      return [{ charted: [], id: "appt-1", client_id: "client-1", starts_at: "2026-10-20T15:00:00.000Z", client }];
     case "session_blocks":
       return [{
         session_id: "sess-1", primary_area: "chin", block_name: null, custom_area_detail: null,

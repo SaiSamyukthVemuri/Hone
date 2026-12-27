@@ -64,7 +64,8 @@ beforeEach(() => {
       started_at: "2026-08-10T10:00:00.000Z",
       next_session_note: "PLAN_SENTINEL_DO_NOT_TRANSPORT",
       aftercare_and_risks_explained_at: "2026-08-10T11:00:00.000Z",
-      client: { id: "client-1", name: "A Client", archived_at: null },
+      session_blocks: [],
+      client: { latest: [], id: "client-1", name: "A Client", archived_at: null },
     },
   ];
   rows.session_blocks = [];

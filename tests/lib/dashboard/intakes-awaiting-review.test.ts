@@ -71,12 +71,14 @@ function fakeSupabase(
   const calls = {
     intakeReads: [] as Array<{ status?: unknown; inClientIds?: string[]; range?: [number, number] }>,
     notDeleted: 0,
+    names: 0,
   };
   const from = (table: string) => {
     const f: { eq: Record<string, unknown>; ids?: string[]; range?: [number, number]; deleted?: boolean } = { eq: {} };
     const b: Record<string, unknown> = {};
     const self = () => b;
-    b.select = self;
+    let columns = "";
+    b.select = (s: string) => { columns = s; return b; };
     b.order = self;
     b.eq = (c: string, v: unknown) => ((f.eq[c] = v), b);
     b.is = () => ((f.deleted = true), b);
@@ -93,10 +95,16 @@ function fakeSupabase(
         if (f.ids) rows = rows.filter((r) => f.ids!.includes(r.client_id));
         rows = rows.sort((x, y) => (x.created_at < y.created_at ? 1 : -1));
         const [a, z] = f.range ?? [0, rows.length];
-        return resolve({ data: rows.slice(a, z + 1), error: null });
+        const page = rows.slice(a, z + 1);
+        if (columns.includes("client:clients(")) {
+          calls.names++;
+          expect(f.eq["client.studio_id"]).toBe("studio-1");
+          if (opts.failStep === "names") return resolve({ data: null, error: { message: "x" } });
+          return resolve({ data: page.map(r => ({ ...r, client: clients.find(c => c.id === r.client_id) ?? null })), error: null });
+        }
+        return resolve({ data: page, error: null });
       }
-      if (opts.failStep === "names") return resolve({ data: null, error: { message: "x" } });
-      return resolve({ data: clients.filter((c) => f.ids?.includes(c.id)), error: null });
+      throw new Error("Pending intakes must not make a separate client lookup");
     };
     return b;
   };
@@ -123,6 +131,13 @@ describe("getIntakesAwaitingReview (bounded)", () => {
     const out = await getIntakesAwaitingReview(client, "studio-1");
     expect(out).toEqual([{ clientId: "a", clientName: "Client A", submittedAt: "2026-10-01T10:00:00Z" }]);
     expect(calls.notDeleted).toBe(calls.intakeReads.length);
+    expect(calls.names).toBe(1);
+  });
+  it("keeps an actionable review row even if the client name is unavailable", async () => {
+    const { client } = fakeSupabase([dbRow("1", "a", "submitted", "2026-10-01T10:00:00Z")], []);
+    expect(await getIntakesAwaitingReview(client, "studio-1")).toEqual([
+      { clientId: "a", clientName: "Client", submittedAt: "2026-10-01T10:00:00Z" },
+    ]);
   });
   it("never reads clients that have no submitted form (size follows submitted forms, not history)", async () => {
     const history: DbRow[] = Array.from({ length: 3000 }, (_, i) => dbRow(`r${i}`, `old${i}`, "reviewed", new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString()));

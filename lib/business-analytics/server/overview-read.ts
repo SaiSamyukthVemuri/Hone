@@ -2,7 +2,8 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { localDateString, utcInstantFromLocal } from "@/lib/booking/tz";
+import type { JurisdictionRead } from "@/lib/billing/payment-jurisdiction-server";
+import { localDateString } from "@/lib/booking/tz";
 import { APPOINTMENT_READ_CAP, readAppointmentsKeyset, readMoneyForAppointments } from "@/lib/finance/statement-money-read";
 import { timed } from "@/lib/observability/perf-timing";
 import { createClient } from "@/lib/supabase/server";
@@ -16,7 +17,7 @@ import type { ClientChip, ClientSort } from "../clients-table";
 import type { NameLookup } from "../named-clients";
 import { buildOverview, candidateClientIds, type FollowThroughData, type HistoryData, type OverviewView, type PractitionerInfo, type WindowData } from "../overview-model";
 import { parseOverviewParams, type OverviewParams, type RawParams } from "../overview-params";
-import { resolvePeriod, windowInstants, type PeriodWindow, type ResolvedPeriod } from "../period";
+import { resolvePeriod, windowInstants, type ResolvedPeriod } from "../period";
 import type { PriceEvidenceClass } from "../service-value";
 
 export const CLASSES_READ: readonly PriceEvidenceClass[] = ["recorded_at_visit"];
@@ -31,8 +32,9 @@ export type PractitionerOption = { id: string; label: string };
 
 type ApptRead = Awaited<ReturnType<typeof readAppointmentsKeyset>>;
 
-async function windowFrom(supabase: SupabaseClient, studioId: string, appts: ApptRead): Promise<FigureRead<WindowData>> {
+async function windowFrom(supabase: SupabaseClient, studioId: string, appts: ApptRead, currency: string | null): Promise<FigureRead<WindowData>> {
   if (!appts.ok) return { ok: false, reason: appts.reason === "too_many_appointments" ? "too_many_appointments" : "read_failed" };
+  if (currency === null) return { ok: true, value: { appointments: appts.rows, money: { ok: false, reason: "currency_unknown" } } };
   const money = await timed("analytics.money", () => readMoneyForAppointments(supabase, studioId, appts.rows.map((a) => a.id)));
   return {
     ok: true,
@@ -53,8 +55,9 @@ function followThroughFrom(past: ApptRead, future: ApptRead): FigureRead<FollowT
   return { ok: true, value: { past: past.rows, future: future.rows } };
 }
 
-async function readLifetimeHistory(supabase: SupabaseClient, studioId: string, history: FigureRead<HistoryData>, current: ApptRead): Promise<FigureRead<WindowData>> {
+async function readLifetimeHistory(supabase: SupabaseClient, studioId: string, history: FigureRead<HistoryData>, current: ApptRead, currency: string | null): Promise<FigureRead<WindowData>> {
   if (!history.ok) return { ok: false, reason: history.reason };
+  if (currency === null) return { ok: false, reason: "currency_unknown" };
   const periodClients = current.ok ? new Set(current.rows.map((a) => a.clientId)) : null;
   const appointments = periodClients ? history.value.appointments.filter((a) => periodClients.has(a.clientId)) : history.value.appointments;
   const money = await timed("analytics.money", () => readMoneyForAppointments(supabase, studioId, appointments.map((a) => a.id)));
@@ -122,7 +125,7 @@ function optionsFor(rows: ReadonlyArray<{ id: string; displayName: string | null
 export async function loadOverview(
   practitioner: { readonly role: string },
   studio: Pick<Studio, "id" | "timezone">,
-  studioCurrency: string | null,
+  studioCurrency: string | null | ((studioId: string) => Promise<JurisdictionRead>),
   raw: RawParams,
   opts: { strict: boolean; names?: boolean; clients?: { sort: ClientSort; chip: ClientChip; page: number }; sources?: boolean; appointmentReads?: AppointmentReadStrategy },
   now: Date,
@@ -131,9 +134,12 @@ export async function loadOverview(
   if (practitioner.role !== "owner") return { access: "refused" };
   const supabase = supabaseClient ?? (await createClient());
 
-  const [people, appointmentCount] = await Promise.all([
+  const [people, appointmentCount, currency] = await Promise.all([
     timed("analytics.people", () => readStudioPractitioners(supabase, studio.id)),
     opts.appointmentReads === "separate" ? Promise.resolve(null) : countAppointments(supabase, studio.id),
+    typeof studioCurrency === "function"
+      ? studioCurrency(studio.id).then(result => result.ok ? result.jurisdiction.currency : null)
+      : studioCurrency,
   ]);
   if (!people.ok) return { access: "granted", ok: false, reason: "read_failed", notices: [] };
 
@@ -158,9 +164,9 @@ export async function loadOverview(
   const history = historyFrom(sets.history);
   const followThrough = followThroughFrom(sets.past, sets.future);
   const [current, comparison, lifetimeHistory, sources, names] = await Promise.all([
-    windowFrom(supabase, studio.id, sets.current),
-    windowFrom(supabase, studio.id, sets.comparison),
-    opts.clients ? readLifetimeHistory(supabase, studio.id, history, sets.current) : Promise.resolve(undefined),
+    windowFrom(supabase, studio.id, sets.current, currency),
+    windowFrom(supabase, studio.id, sets.comparison, currency),
+    opts.clients ? readLifetimeHistory(supabase, studio.id, history, sets.current, currency) : Promise.resolve(undefined),
     opts.sources ? sourcesFor(supabase, studio.id, sets.current) : Promise.resolve(undefined),
     opts.names === false
       ? Promise.resolve<NameLookup>({ ok: false })
@@ -173,7 +179,7 @@ export async function loadOverview(
   ]);
   const input = {
     timezone: studio.timezone,
-    currency: studioCurrency,
+    currency,
     nowIso: now.toISOString(),
     period,
     filter: parsed.params.practitioner,
@@ -182,7 +188,7 @@ export async function loadOverview(
     history,
     followThrough,
     practitioners: people.rows,
-    classesRead: CLASSES_READ,
+    classesRead: currency === null ? [] : CLASSES_READ,
   };
   const clients = opts.clients && lifetimeHistory ? { ...opts.clients, lifetimeHistory } : undefined;
   const view = await timed("analytics.build", async () => buildOverview({ ...input, names, clients, ...(sources ? { sources } : {}) }));

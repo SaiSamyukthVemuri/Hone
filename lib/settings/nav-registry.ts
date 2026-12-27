@@ -6,7 +6,7 @@ import { resolveSettingsNavWithReachable } from "./nav";
 
 import { launchNav } from "@/app/(app)/settings/launch/nav";
 import { calendarNav } from "@/app/(app)/settings/calendar/nav";
-import { getNewClientAdmissionMode } from "@/lib/booking/new-client-admission";
+import { getNewClientAdmissionMode, resolveAdmission } from "@/lib/booking/new-client-admission";
 import { newClientWaitlistCommitIsDurable } from "@/lib/booking/new-client-waitlist-durability-bridge";
 import { createClient } from "@/lib/supabase/server";
 import { hasActiveWaitlistEntries } from "@/lib/waitlist/operator-queue-presence";
@@ -17,14 +17,21 @@ import type { SettingsNavContext, SettingsNavEntry } from "./nav";
 const BOTH = ["owner", "practitioner"] as const;
 const OWNER = ["owner"] as const;
 
-export const waitlistVisible: NonNullable<SettingsNavEntry["visibleWhen"]> = async (ctx) => {
-  if (ctx.role !== "owner") return false;
-  const hasEntries = createClient()
-    .then((supabase) => hasActiveWaitlistEntries(supabase, ctx.studio.id))
-    .catch(() => false);
-  const admission = await getNewClientAdmissionMode(ctx.studio);
-  const waitlistLive = newClientWaitlistCommitIsDurable(admission, ctx.studio.slug);
-  return waitlistLive || (await hasEntries);
+const queuePresent = cache(async (studioId: string) => createClient()
+  .then((supabase) => hasActiveWaitlistEntries(supabase, studioId))
+  .catch(() => false));
+
+export const waitlistVisible: NonNullable<SettingsNavEntry["visibleWhen"]> = async ({ role, studio }) => {
+  if (role !== "owner") return false;
+  const { new_client_admission_mode: storedMode, new_client_admission_mode_set_at: storedSetAt } = studio;
+  // Security: This snapshot only controls link visibility. Booking and invite actions recheck admission.
+  if (storedMode !== undefined && storedSetAt !== undefined) {
+    const admission = resolveAdmission({ storedMode, storedSetAt, readFailed: false, studioSlug: studio.slug });
+    return newClientWaitlistCommitIsDurable(admission, studio.slug) || queuePresent(studio.id);
+  }
+  const hasEntries = queuePresent(studio.id);
+  const admission = await getNewClientAdmissionMode(studio);
+  return newClientWaitlistCommitIsDurable(admission, studio.slug) || (await hasEntries);
 };
 
 export async function showWaitlistInPrimaryNav(ctx: SettingsNavContext): Promise<boolean> {

@@ -15,7 +15,9 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({ practitioner: { id: "practitioner", role: runtime.role }, studio: { id: "studio", timezone: "UTC" } }),
-  getClientById: async () => ({ client: { id: "client", name: "Client" }, sessions: [] }),
+}));
+vi.mock("@/lib/sessions/new-session-context", () => ({
+  getNewSessionContext: async () => ({ linked: [], client: { id: "client", name: "Client" }, sessions: [] }),
 }));
 vi.mock("@/lib/sessions/last-treatment-loader", () => ({
   loadLastChartedTreatment: async () => ({ treatment: null, unavailable: false }),

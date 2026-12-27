@@ -68,10 +68,22 @@ describe("the notice is derived, deduplicated by record, and ordered determinist
     expect(out[1].daysOverdueText).toBe("1 day overdue");
   });
 });
+it("requests only records due before the studio day, even on the other side of UTC midnight", async () => {
+  const before = vi.fn();
+  const query = {
+    from: () => query, select: () => query, eq: () => query, is: () => query,
+    lt: (column: string, value: string) => { before(column, value); return query; },
+    order: () => query, limit: async () => ({ data: [], error: null }),
+  };
+  const today = localDateString(new Date("2026-03-10T03:30:00Z"), "America/Toronto");
+  expect(await checkOverdueDisinfectantAlerts(query as never, "studio", today)).toEqual({ status: "ok", alerts: [] });
+  expect(before).toHaveBeenCalledWith("discard_due_date", "2026-03-09");
+});
+
 describe("a failed read is 'unavailable', never 'nothing overdue'", () => {
   const supa = (result: { data: unknown; error: unknown } | "throw") => {
     const b: Record<string, unknown> = {};
-    for (const m of ["from", "select", "eq", "is", "not", "order"]) b[m] = () => b;
+    for (const m of ["from", "select", "eq", "is", "lt", "order"]) b[m] = () => b;
     b.limit = async () => {
       if (result === "throw") throw new Error("socket");
       return result;
@@ -92,7 +104,7 @@ describe("a failed check leaves a trace without raw error text", () => {
   afterEach(() => vi.restoreAllMocks());
   const failing = (mode: "error" | "throw") => {
     const b: Record<string, unknown> = {};
-    for (const m of ["from", "select", "eq", "is", "not", "order"]) b[m] = () => b;
+    for (const m of ["from", "select", "eq", "is", "lt", "order"]) b[m] = () => b;
     b.limit = async () => {
       if (mode === "throw") throw new Error("secret detail host=db.internal");
       return { data: null, error: { code: "57014", message: "secret detail host=db.internal" } };

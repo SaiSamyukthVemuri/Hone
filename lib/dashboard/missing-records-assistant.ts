@@ -243,6 +243,9 @@ const SESSION_SCAN_CAP = 120;
 const COMPLETED_APPT_CAP = 100;
 const COMPLETED_WINDOW_DAYS = 30;
 
+type LinkedClient = { id: string; name: string; preferred_name?: string | null; archived_at: string | null };
+type ScanClient = LinkedClient & { latest: Array<{ status: string; created_at: string }> };
+
 type SessionScanRow = {
   modality: "laser" | "electrolysis";
   laser_entries: Array<{ deleted_at: string | null }> | null;
@@ -252,20 +255,11 @@ type SessionScanRow = {
   aftercare_and_risks_explained_at: string | null;
   chart_completed_at: string | null;
   chart_completion_tracked: boolean | null;
-  client:
-    | { id: string; name: string; preferred_name?: string | null; archived_at: string | null }
-    | { id: string; name: string; preferred_name?: string | null; archived_at: string | null }[]
-    | null;
+  session_blocks: Array<{ probe_lot_number: string | null }>;
+  client: ScanClient | ScanClient[] | null;
 };
 
-type BlockScanRow = {
-  session_id: string;
-  probe_lot_number: string | null;
-};
-
-function joinedClient(
-  raw: SessionScanRow["client"],
-): { id: string; name: string; preferred_name?: string | null; archived_at: string | null } | null {
+function joinedClient<T extends LinkedClient>(raw: T | T[] | null): T | null {
   return Array.isArray(raw) ? raw[0] ?? null : raw;
 }
 
@@ -289,11 +283,17 @@ export async function getMissingRecordsAssistant(
         supabase
           .from("sessions")
           .select(
-            `id, client_id, started_at, aftercare_and_risks_explained_at, chart_completed_at, chart_completion_tracked, modality, laser_entries(deleted_at), client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at)`,
+            `id, client_id, started_at, aftercare_and_risks_explained_at, chart_completed_at, chart_completion_tracked, modality, laser_entries(deleted_at), session_blocks(probe_lot_number), client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at, latest:client_intake_forms(status, created_at))`,
           )
           .eq("studio_id", studioId),
       )
         .is("deleted_at", null)
+        .eq("session_blocks.studio_id", studioId)
+        .is("session_blocks.deleted_at", null)
+        .eq("client.latest.studio_id", studioId)
+        .is("client.latest.deleted_at", null)
+        .order("created_at", { ascending: false, referencedTable: "client.latest" })
+        .limit(1, { referencedTable: "client.latest" })
         .order("started_at", { ascending: false })
         .limit(SESSION_SCAN_CAP),
     );
@@ -302,75 +302,40 @@ export async function getMissingRecordsAssistant(
     const sessions = ((sessRows ?? []) as unknown as SessionScanRow[])
       .map((r) => ({ row: r, client: joinedClient(r.client) }))
       .filter((s) => s.client && !s.client.archived_at);
-    const scanClientIds = [...new Set(sessions.map((s) => s.row.client_id))];
-
-    const loadBlocks = async () => {
-      const blocksBySession = new Map<string, BlockScanRow[]>();
-      if (sessions.every((s) => s.row.modality === "laser")) return blocksBySession;
-
-      const { data: blockRows, error: blocksError } = await supabase
-        .from("session_blocks")
-        .select("session_id, probe_lot_number")
-        .eq("studio_id", studioId)
-        .in("session_id", sessions.map((s) => s.row.id))
-        .is("deleted_at", null);
-      if (blocksError) throw new Error("Failed to load missing records");
-      for (const b of (blockRows ?? []) as BlockScanRow[]) {
-        const list = blocksBySession.get(b.session_id) ?? [];
-        list.push(b);
-        blocksBySession.set(b.session_id, list);
+    const incomplete = new Map<string, string>();
+    for (const { row, client } of sessions) {
+      if (!Array.isArray(row.session_blocks) || !Array.isArray(client?.latest)) {
+        throw new Error("Failed to load missing records");
       }
-      return blocksBySession;
-    };
-
-    const loadIncompleteIntakes = async () => {
-      const incompleteIntakeClientIds = new Set<string>();
-      if (scanClientIds.length === 0) return incompleteIntakeClientIds;
-      const { data: intakeRows, error: intakeError } = await supabase
-        .from("client_intake_forms")
-        .select("client_id, status, created_at")
-        .eq("studio_id", studioId)
-        .in("client_id", scanClientIds)
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false });
-      if (intakeError) throw new Error("Failed to load missing records");
-      const latestByClient = new Map<string, string>();
-      for (const r of (intakeRows ?? []) as Array<{
-        client_id: string;
-        status: string;
-      }>) {
-        if (!latestByClient.has(r.client_id)) {
-          latestByClient.set(r.client_id, r.status);
-        }
-      }
-      for (const [clientId, status] of latestByClient) {
-        if (status === "in_progress") incompleteIntakeClientIds.add(clientId);
-      }
-      return incompleteIntakeClientIds;
-    };
-
-    const [blocksBySession, incompleteIntakeClientIds] = await Promise.all([
-      loadBlocks(),
-      loadIncompleteIntakes(),
-    ]);
-    return { sessions, blocksBySession, incompleteIntakeClientIds };
+      const latest = client.latest[0];
+      if (latest?.status === "in_progress") incomplete.set(row.client_id, latest.created_at);
+    }
+    const incompleteIntakeClientIds = [...incomplete]
+      .sort((a, b) => newerFirst(a[1], b[1]))
+      .map(([clientId]) => clientId);
+    return { sessions, incompleteIntakeClientIds };
   };
 
   type CompletedApptRow = {
+    charted: { id: string }[] | { id: string } | null;
     id: string;
     client_id: string;
     starts_at: string;
-    client: SessionScanRow["client"];
+    client: LinkedClient | LinkedClient[] | null;
   };
   const loadCompleted = async () => {
     const { data: apptRows, error: apptError } = await readWithPreferredName((withPreferred) =>
       mine(
         supabase
           .from("appointments")
-          .select(`id, client_id, starts_at, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at)`)
+          .select(`id, client_id, starts_at, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at), charted:sessions!left(id, session_blocks!inner(session_id))`)
           .eq("studio_id", studioId),
       )
         .eq("status", "completed")
+        .eq("charted.studio_id", studioId)
+        .is("charted.deleted_at", null)
+        .limit(1, { referencedTable: "charted" })
+        .limit(1, { referencedTable: "charted.session_blocks" })
         .gte("starts_at", windowStartIso)
         .lte("starts_at", nowUtcIso)
         .order("starts_at", { ascending: false })
@@ -380,31 +345,17 @@ export async function getMissingRecordsAssistant(
     const completedAppts = ((apptRows ?? []) as unknown as CompletedApptRow[])
       .map((r) => ({ row: r, client: joinedClient(r.client) }))
       .filter((a) => a.client && !a.client.archived_at);
-    const completedApptIds = completedAppts.map((a) => a.row.id);
-
-    const chartedApptIds = new Set<string>();
-    if (completedApptIds.length > 0) {
-      const { data: chartedRows, error: chartedError } = await supabase
-        .from("sessions")
-        .select("appointment_id, session_blocks!inner(session_id)")
-        .eq("studio_id", studioId)
-        .in("appointment_id", completedApptIds)
-        .is("deleted_at", null);
-      if (chartedError) throw new Error("Failed to load missing records");
-      for (const r of (chartedRows ?? []) as Array<{
-        appointment_id: string | null;
-      }>) {
-        if (r.appointment_id) chartedApptIds.add(r.appointment_id);
-      }
-    }
-    return { completedAppts, chartedApptIds };
+    return completedAppts.filter(({ row }) => {
+      if (row.charted === undefined) throw new Error("Failed to load missing records");
+      return Array.isArray(row.charted) ? row.charted.length === 0 : row.charted === null;
+    });
   };
 
   type OpenApptRow = {
     id: string;
     client_id: string;
     starts_at: string;
-    client: SessionScanRow["client"];
+    client: LinkedClient | LinkedClient[] | null;
     sessions: Array<{ id: string }> | { id: string } | null;
   };
   const loadUnfinished = async () => {
@@ -444,13 +395,12 @@ export async function getMissingRecordsAssistant(
   };
 
   const [
-    { sessions, blocksBySession, incompleteIntakeClientIds },
-    { completedAppts, chartedApptIds },
+    { sessions, incompleteIntakeClientIds },
+    uncharted,
     unfinishedAppointments,
   ] = await Promise.all([loadSessionScan(), loadCompleted(), loadUnfinished()]);
 
-  const unchartedAppointments: UnchartedAppointment[] = completedAppts
-    .filter((a) => !chartedApptIds.has(a.row.id))
+  const unchartedAppointments: UnchartedAppointment[] = uncharted
     .map((a) => ({
       appointmentId: a.row.id,
       clientId: a.row.client_id,
@@ -459,7 +409,7 @@ export async function getMissingRecordsAssistant(
     }));
 
   const recordedSessions: RecordedSession[] = sessions.map((s) => {
-    const blocks = s.row.modality === "laser" ? [] : blocksBySession.get(s.row.id) ?? [];
+    const blocks = s.row.modality === "laser" ? [] : s.row.session_blocks;
     const hasTreatmentArea = s.row.modality === "laser"
       ? s.row.laser_entries?.some(entry => entry.deleted_at === null) === true
       : blocks.length > 0;
@@ -480,9 +430,7 @@ export async function getMissingRecordsAssistant(
   for (const s of sessions) {
     if (s.client) nameByClient.set(s.row.client_id, clientDisplayName(s.client));
   }
-  const incompleteIntakes: IncompleteIntake[] = [
-    ...incompleteIntakeClientIds,
-  ].map((clientId) => ({
+  const incompleteIntakes: IncompleteIntake[] = incompleteIntakeClientIds.map((clientId) => ({
     clientId,
     clientName: nameByClient.get(clientId) ?? "Client",
   }));

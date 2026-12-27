@@ -14,12 +14,12 @@ function labelOf(table: string, columns: string): string {
 }
 
 function rowsFor(label: string): unknown[] {
-  const client = { id: "c1", name: "Rae T.", archived_at: null };
+  const client = { latest: failLabel === "intakes" ? undefined : [], id: "c1", name: "Rae T.", archived_at: null };
   switch (label) {
     case "session-scan":
-      return [{ id: "s1", client_id: "c1", started_at: "2026-10-20T15:00:00.000Z", aftercare_and_risks_explained_at: null, client }];
+      return [{ session_blocks: failLabel === "blocks" ? undefined : [], id: "s1", client_id: "c1", started_at: "2026-10-20T15:00:00.000Z", aftercare_and_risks_explained_at: null, client }];
     case "completed":
-      return [{ id: "a1", client_id: "c1", starts_at: "2026-10-20T15:00:00.000Z", client }];
+      return [{ charted: failLabel === "charted" ? undefined : [], id: "a1", client_id: "c1", starts_at: "2026-10-20T15:00:00.000Z", client }];
     default:
       return [];
   }
@@ -86,7 +86,7 @@ beforeEach(() => {
   failLabel = null;
 });
 
-describe("HON-109: the dashboard follow-ups read waits on two round trips, not six", () => {
+describe("HON-109: the dashboard follow-ups read waits on one round trip", () => {
   it("issues the three independent reads together, before any of them returns", async () => {
     const result = getMissingRecordsAssistant("studio-1", NOW);
     result.catch(() => {});
@@ -94,11 +94,10 @@ describe("HON-109: the dashboard follow-ups read waits on two round trips, not s
     expect(inFlight.sort()).toEqual(["completed", "session-scan", "unfinished"]);
   });
 
-  it("issues the dependent reads together in the second round: blocks and intakes after the scan, charted after the completed read", async () => {
+  it("includes blocks, intakes and charting in the first round", async () => {
     const { rounds, result } = await runInRounds();
     expect(rounds).toEqual([
       ["completed", "session-scan", "unfinished"],
-      ["blocks", "charted", "intakes"],
     ]);
     await result;
   });

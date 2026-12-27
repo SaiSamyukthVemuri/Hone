@@ -78,7 +78,7 @@ export async function checkOverdueDisinfectantAlerts(
       .select("id, disinfectant_name, discard_due_date, date_discarded")
       .eq("studio_id", studioId)
       .is("date_discarded", null)
-      .not("discard_due_date", "is", null)
+      .lt("discard_due_date", todayYmd.slice(0, 10))
       .order("discard_due_date", { ascending: true })
       .limit(limit);
     if (error) {

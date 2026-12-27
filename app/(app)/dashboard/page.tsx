@@ -448,34 +448,22 @@ export default async function DashboardPage({
   if (visibleAppointments.length > 0) {
     const { data: linkedSessions, error: linkedError } = await timed("dashboard.linked-sessions", async () => await supabase
       .from("sessions")
-      .select("id, appointment_id")
+      .select("id, appointment_id, session_blocks(session_id)")
       .eq("studio_id", studio.id)
-      .in("appointment_id", apptIds)
-      .is("deleted_at", null));
+      .in("appointment_id", visibleAppointments.map((a) => a.id))
+      .is("deleted_at", null)
+      .eq("session_blocks.studio_id", studio.id)
+      .is("session_blocks.deleted_at", null)
+      .limit(1, { referencedTable: "session_blocks" }));
     if (linkedError) throw new Error("Failed to load charting status");
-    const sessions = (linkedSessions ?? []) as Array<{
-      id: string;
-      appointment_id: string;
-    }>;
-    if (sessions.length > 0) {
-      const { data: blockRows, error: blocksError } = await timed("dashboard.session-blocks", async () => await supabase
-        .from("session_blocks")
-        .select("session_id")
-        .eq("studio_id", studio.id)
-        .in("session_id", sessions.map((s) => s.id))
-        .is("deleted_at", null));
-      if (blocksError) throw new Error("Failed to load charting status");
-      const sessionsWithAreas = new Set(
-        ((blockRows ?? []) as Array<{ session_id: string }>).map(
-          (b) => b.session_id,
-        ),
-      );
-      for (const s of sessions) {
-        sessionByAppointment.set(s.appointment_id, {
-          sessionId: s.id,
-          hasChartedArea: sessionsWithAreas.has(s.id),
-        });
+    for (const s of linkedSessions ?? []) {
+      if (!Array.isArray(s.session_blocks) || s.session_blocks.some((block) => block.session_id !== s.id)) {
+        throw new Error("Failed to load charting status");
       }
+      sessionByAppointment.set(s.appointment_id, {
+        sessionId: s.id,
+        hasChartedArea: s.session_blocks.length > 0,
+      });
     }
   }
 

@@ -12,7 +12,9 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: run
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({ practitioner: { id: "practitioner" }, studio: { id: "studio" } }),
   requirePractitionerWithStudio: async () => ({ practitioner: { id: "practitioner" }, studio: { id: "studio", timezone: "UTC" } }),
-  getClientById: async () => ({ client: { id: "client", name: "Client" }, sessions: runtime.clientSessions }),
+}));
+vi.mock("@/lib/sessions/new-session-context", () => ({
+  getNewSessionContext: async () => ({ linked: runtime.clientSessions, client: { id: "client", name: "Client" }, sessions: [] }),
 }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: runtime.analytics }));
 vi.mock("@/lib/observability/perf-timing", () => ({ timed: async (_name: string, fn: () => unknown) => fn(), startPerfSpan: () => ({ end: vi.fn() }) }));
