@@ -17,7 +17,7 @@ function reportReadFailure(stage: "connect" | "read", error: unknown) {
   try {
     console.error(JSON.stringify({ event: "profile_machine_read_failed", stage, errorClass: thrownErrorClass(error) }));
   } catch {
-    // Diagnostics must not prevent the rest of the profile from loading.
+    // Constraint: Diagnostics must not prevent the rest of the profile from loading.
   }
 }
 
