@@ -432,7 +432,7 @@ export default async function CalendarPage({
         timeGrid={explicitTimeGrid}
       />
 
-      <CalendarScrollArea period={weekStart} firstHour={firstVisibleHour(mobileDays, studio.timezone)} className="hidden max-h-[calc(100dvh-13rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-sm md:block dark:border-neutral-800 dark:bg-neutral-950">
+      <CalendarScrollArea desktopOnly period={weekStart} firstHour={firstVisibleHour(mobileDays, studio.timezone)} className="hidden max-h-[calc(100dvh-13rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-sm md:block dark:border-neutral-800 dark:bg-neutral-950">
         <div>
           <div className="sticky top-0 z-20 grid grid-cols-[60px_repeat(7,_minmax(0,1fr))] border-b border-line-strong bg-surface">
             <div className="sticky left-0 z-30 border-r border-neutral-200 bg-surface dark:border-neutral-800" />
