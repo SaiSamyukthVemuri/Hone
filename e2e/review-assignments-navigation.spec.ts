@@ -43,6 +43,7 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       await loginByMagicLink(page, s.ownerEmail);
       await page.goto("/calendar?view=week");
       const link = page.getByTestId("calendar-review-assignments");
+      await expect(link).toHaveCount(1, { timeout: 30_000 });
       await expect(link).toBeVisible({ timeout: 30_000 });
       await expect(link).toHaveText(/Review practitioner assignments/);
       await link.click();

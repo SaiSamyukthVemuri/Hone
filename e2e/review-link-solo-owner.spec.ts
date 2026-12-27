@@ -24,8 +24,11 @@ async function openWithOwner(browser: import("@playwright/test").Browser, email:
 async function expectLinks(page: Page, shown: boolean) {
   for (const id of LINKS) {
     await page.goto(PAGES[id]);
-    if (shown) await expect(page.getByTestId(id)).toBeVisible({ timeout: 30_000 });
-    else {
+    if (shown) {
+      const link = page.getByTestId(id);
+      await expect(link).toHaveCount(1, { timeout: 30_000 });
+      await expect(link).toBeVisible({ timeout: 30_000 });
+    } else {
       await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId(id)).toHaveCount(0);
     }
@@ -73,7 +76,9 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       try {
         await expectLinks(page, true);
         await page.goto("/calendar?view=week");
-        await page.getByTestId("calendar-review-assignments").click();
+        const link = page.getByTestId("calendar-review-assignments");
+        await expect(link).toHaveCount(1, { timeout: 30_000 });
+        await link.click();
         await expect(page).toHaveURL(/\/calendar\/check-practitioner/, { timeout: 30_000 });
         await expect(page.getByTestId("check-practitioner-item")).toHaveCount(1);
       } finally {
