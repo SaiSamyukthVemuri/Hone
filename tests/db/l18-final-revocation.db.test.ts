@@ -180,11 +180,12 @@ describe("0169 — the command surface is untouched", () => {
         group by c.relname order by c.relname`,
     );
     const byTable = Object.fromEntries(r.rows.map((x) => [x.t, x.n]));
-    expect(byTable.sessions).toBe(7);
+    expect(byTable.sessions).toBe(8);
     const sessionTriggers = await adminQuery(
       "select tgname from pg_trigger where tgrelid='public.sessions'::regclass and not tgisinternal order by tgname",
     );
     expect(sessionTriggers.rows.map(x => x.tgname)).toEqual([
+      "closed_studio_takes_no_chart",
       "sessions_aftercare_audit",
       "sessions_guard_finalized",
       "sessions_guard_retired_finalization",

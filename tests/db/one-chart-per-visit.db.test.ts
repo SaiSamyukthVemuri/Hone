@@ -15,7 +15,7 @@ beforeAll(async () => {
   studio = await seedStudio("one-chart");
   member = await seedMember(studio, "one-chart");
 });
-beforeEach(() => adminQuery("delete from public.sessions where client_id = $1", [studio.clientId]));
+beforeEach(() => adminQuery("delete from public.sessions where client_id = $1 and record_status <> 'void'", [studio.clientId]));
 afterAll(closePool);
 
 async function visit(practitionerId: string | null): Promise<string> {
@@ -154,7 +154,6 @@ describe("one chart for one visit, two overlapping starts", () => {
     expect(await charts(id)).toHaveLength(1);
   });
 
-  // Last on purpose: a voided chart cannot be deleted again, so the cleanup before each test could not remove it.
   it.each(["deleted", "voided"] as const)("a visit whose only chart is %s starts a new one, also for another person", async (state) => {
     const id = await visit(null);
     const a = await connectAs(studio.userId);
