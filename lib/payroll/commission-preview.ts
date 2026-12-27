@@ -5,7 +5,6 @@ type PayPeriod = {
   end: string;
 };
 
-// The owner-authorized reader must attach its studio scope to each frozen statement.
 export type PayrollStatement = {
   studio_id: string;
   id: string;
@@ -31,8 +30,6 @@ function isDay(day: string) {
   return Number.isFinite(value.getTime()) && value.toISOString().slice(0, 10) === day;
 }
 
-// A preview uses the finalized balance, which already includes adjustments and
-// earlier negative carry. It never prorates a statement or creates a payment.
 export function previewCommissions(period: PayPeriod, statements: readonly PayrollStatement[]): Preview {
   if (!isDay(period.start) || !isDay(period.end) || period.start > period.end) {
     return { ok: false, reason: "invalid-period" };
