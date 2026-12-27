@@ -131,11 +131,18 @@ export function deriveAppointmentPaymentState(
 ): AppointmentPaymentState {
   if (!hasSession) return isFree ? "free" : "no_session";
   let processing = false;
+  let refundedInFull = false;
   for (const a of attempts) {
-    if (a.status === "succeeded") return appointmentRefundState(a);
+    if (a.status === "succeeded") {
+      const state = appointmentRefundState(a);
+      // Constraint: another chart of the visit can be charged after a full refund, and that payment counts.
+      if (state !== "refunded_full") return state;
+      refundedInFull = true;
+    }
     if (a.status === "pending_stripe") processing = true;
   }
   if (processing) return "processing";
+  if (refundedInFull) return "refunded_full";
   if (isFree) return "free";
   return "chargeable";
 }

@@ -447,12 +447,11 @@ describe("HON-65: the page's 'Paid' and Needs attention never contradict each ot
     expect(pageWord()).toBe("paid");
     expect(await listed()).toBe(0);
   });
-  it("7. two attempts, one fully refunded, in both orders: the page word follows (created_at, id) and the dashboard never lists a visit the page calls Paid", async () => {
+  it("7. two attempts, one fully refunded, in both orders: the payment that holds money gives the page word, and the dashboard never lists a visit the page calls Paid", async () => {
     const refunded = (at: string) => card({ id: `r-${at}`, created_at: at, amount_cents: 10000, refund_status: "succeeded", refund_amount_cents: 10000, stripe_refund_status: "succeeded" });
     const repaid = (at: string) => card({ id: `p-${at}`, created_at: at, amount_cents: 10000 });
-    // The rows are handed over in the WRONG array order on purpose: the order is the timestamp, on both surfaces.
-    db.rows.payment_charge_attempts = [repaid("2026-11-02T10:00:00Z"), refunded("2026-11-01T10:00:00Z")]; // refunded first, then repaid
-    expect(pageWord()).toBe("refunded_full");
+    db.rows.payment_charge_attempts = [repaid("2026-11-02T10:00:00Z"), refunded("2026-11-01T10:00:00Z")]; // refunded first, then repaid on the visit's other chart
+    expect(pageWord()).toBe("paid");
     expect(await listed()).toBe(0);
     db.rows.payment_charge_attempts = [refunded("2026-11-02T10:00:00Z"), repaid("2026-11-01T10:00:00Z")]; // repaid first, then refunded
     expect(pageWord()).toBe("paid");

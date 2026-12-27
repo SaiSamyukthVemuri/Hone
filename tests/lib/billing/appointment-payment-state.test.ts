@@ -50,6 +50,25 @@ describe("deriveAppointmentPaymentState — strongest terminal state wins", () =
     ).toBe("paid");
   });
 });
+describe("a visit with two charts: a payment on one chart after a full refund on the other", () => {
+  const REFUNDED = { status: "succeeded", refund_status: "succeeded", amount_cents: 5000, refund_amount_cents: 5000 };
+  it("says paid, not refunded, whichever was charged first", () => {
+    const paid = { status: "succeeded", refund_status: null, amount_cents: 5000 };
+    expect(deriveAppointmentPaymentState(true, [REFUNDED, paid])).toBe("paid");
+    expect(deriveAppointmentPaymentState(true, [paid, REFUNDED])).toBe("paid");
+  });
+  it("says processing while the second payment is on its way", () => {
+    expect(deriveAppointmentPaymentState(true, [REFUNDED, { status: "pending_stripe", refund_status: null }])).toBe("processing");
+  });
+  it("shows a part refund of the second payment, not the full refund of the first", () => {
+    const part = { status: "succeeded", refund_status: "succeeded", amount_cents: 5000, refund_amount_cents: 2000 };
+    expect(deriveAppointmentPaymentState(true, [REFUNDED, part])).toBe("refunded");
+  });
+  it("still says refunded in full when no other payment was taken", () => {
+    expect(deriveAppointmentPaymentState(true, [REFUNDED, { status: "failed", refund_status: null }])).toBe("refunded_full");
+    expect(deriveAppointmentPaymentState(true, [REFUNDED, REFUNDED])).toBe("refunded_full");
+  });
+});
 describe("loader is bounded + tenant-scoped (no N+1, no full history)", () => {
   const SRC = readFileSync(
     join(process.cwd(), "lib/billing/appointment-payment-state.ts"),

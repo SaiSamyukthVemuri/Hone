@@ -279,7 +279,7 @@ describe("retained card money is measured in cents, not inferred from a status",
   it("full and partial refunds are DERIVED apart before the row renders, through the payment card's refund rule", () => {
     const state = read("lib/billing/appointment-payment-state.ts");
     expect(state).toMatch(/import \{ refundDisplayState \} from "@\/lib\/billing\/refund-display-state";/);
-    expect(state).toMatch(/if \(a\.status === "succeeded"\) return appointmentRefundState\(a\);/);
+    expect(state).toMatch(/if \(a\.status === "succeeded"\) \{\s*const state = appointmentRefundState\(a\);/);
     expect(state).toMatch(/refund\.remainingRefundableCents === 0 \? "refunded_full" : "refunded"/);
     expect(state).not.toMatch(/function isFullyRefunded/);
   });
