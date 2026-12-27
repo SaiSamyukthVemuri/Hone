@@ -44,10 +44,10 @@ describe("getAppointmentsForClientProfile scope + shape", () => {
     const fn = helperBlock();
     expect(fn).toMatch(/\.is\(\s*["']deleted_at["']\s*,\s*null\s*\)/);
   });
-  it("collapses to ONE linked session per appointment id (newest wins)", () => {
+  it("keeps the newest chart as the linked one, lists the others, and counts the visit as charted when one of them is", () => {
     const fn = helperBlock();
     expect(fn).toMatch(/latestByAppointment\s*=\s*new Map/);
-    expect(fn).toMatch(/if \(latestByAppointment\.has\(s\.appointment_id\)\) continue;/);
+    expect(fn).toMatch(/if \(latest\) \{\s*latest\.charted \|\|= charted;\s*otherCharts\.set\(s\.appointment_id,[\s\S]*?continue;/);
   });
   it("uses the authenticated RLS server client (no admin / service role)", () => {
     const fn = helperBlock();

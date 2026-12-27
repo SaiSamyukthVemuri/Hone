@@ -5,6 +5,8 @@ import {
   STUDIO_WIDE_SCOPE,
 } from "@/components/settings/view-heading";
 import { PendingLink } from "@/components/pending-link";
+import { separateChartPerTreatment } from "@/lib/sessions/visit-charts";
+import { VisitChartsSwitch } from "./VisitChartsSwitch";
 import { StudioSettingsForm } from "../StudioSettingsForm";
 
 export default async function StudioDetailsPage() {
@@ -19,13 +21,17 @@ export default async function StudioDetailsPage() {
   return (
     <section className="flex flex-col gap-8">
       <SettingsViewHeading title="Studio details" scope={STUDIO_WIDE_SCOPE}>
-        Change your studio name and legal entity. Visible to your team.
+        Change your studio name, legal entity and how visits are charted. Visible to your team.
       </SettingsViewHeading>
       <StudioSettingsForm
         studioId={studio.id}
         initialName={studio.name}
         initialLegalEntity={studio.legal_entity_name ?? ""}
         ownerEmail={studio.owner_email}
+      />
+      <VisitChartsSwitch
+        initial={separateChartPerTreatment(studio)}
+        available={typeof studio.separate_chart_per_treatment === "boolean"}
       />
       <section aria-labelledby="studio-location-heading" className="flex flex-col gap-3">
         <h3 id="studio-location-heading" className="text-base font-medium">

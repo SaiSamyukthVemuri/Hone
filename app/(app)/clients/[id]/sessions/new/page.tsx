@@ -34,6 +34,7 @@ import {
   appointmentPath,
   type StartAppointmentLookup,
 } from "@/lib/sessions/session-start-refusal";
+import { liveVisitCharts, modalitiesWithoutChart, separateChartPerTreatment } from "@/lib/sessions/visit-charts";
 import { ModalityPicker } from "./ModalityPicker";
 import { ChartWarnings } from "../[sessionId]/ChartWarnings";
 import { SectionLabel } from "@/components/ui/section-label";
@@ -78,11 +79,11 @@ export default async function NewSessionPage({
       assigneeInactive = decided.assigneeInactive;
     }
   }
-  // Constraint: one chart per visit, or a second chart could take a second card payment.
-  const linkedChart = appointmentId && !refusal
-    ? data.sessions.find((s) => s.appointment_id === appointmentId && !s.deleted_at && s.record_status !== "void")
-    : undefined;
-  if (linkedChart) redirect(`/clients/${encodeURIComponent(id)}/sessions/${encodeURIComponent(linkedChart.id)}`);
+  const visitCharts = appointmentId && !refusal
+    ? liveVisitCharts(data.sessions.filter((s) => s.appointment_id === appointmentId))
+    : [];
+  const toStart = modalitiesWithoutChart(visitCharts, separateChartPerTreatment(studio));
+  if (visitCharts[0] && toStart.length === 0) redirect(`/clients/${encodeURIComponent(id)}/sessions/${encodeURIComponent(visitCharts[0].id)}`);
   // Security: only the neutral billing pause is read from the link; appointment refusals are recomputed.
   if (!refusal && sp.refused === "billing_paused") refusal = "billing_paused";
   // Security: the owner's role and the pause reason come from the server, never from the link.
@@ -208,9 +209,11 @@ export default async function NewSessionPage({
         {!refusalCopy && (
           <section aria-labelledby="choose-modality" className="flex min-w-0 flex-col gap-3">
             <h2 id="choose-modality" className="font-semibold">Choose a treatment modality</h2>
-            <ModalityPicker clientId={id} appointmentId={appointmentId} />
+            <ModalityPicker clientId={id} appointmentId={appointmentId} charted={visitCharts.map((c) => c.modality)} />
             <p className="text-sm text-neutral-500 dark:text-neutral-400">
-              A new treatment record opens immediately after you choose a modality.
+              {visitCharts.length > 0
+                ? "This appointment can have one chart for electrolysis and one for laser. The missing one opens as soon as you choose it."
+                : "A new treatment record opens immediately after you choose a modality."}
             </p>
             <Link href={profileHref} className={`inline-flex min-h-11 items-center gap-2 self-start rounded-md border border-neutral-300 px-3 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900 ${FOCUS_RING}`}>
               <span aria-hidden="true">←</span> Back to client

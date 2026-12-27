@@ -51,7 +51,7 @@ describe("session-start refusals (a booking assigned to a colleague is SAID, not
     expect(href).toBe("/clients/c-1/sessions/new?appointment_id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&refused=assigned_elsewhere");
   });
   it("the page never offers the modality picker while a refusal is shown", () => {
-    expect(PAGE).toMatch(/\{!refusalCopy && \(\s*<section aria-labelledby="choose-modality"[^>]*>\s*<h2[^>]*>Choose a treatment modality<\/h2>\s*<ModalityPicker clientId=\{id\} appointmentId=\{appointmentId\} \/>/);
+    expect(PAGE).toMatch(/\{!refusalCopy && \(\s*<section aria-labelledby="choose-modality"[^>]*>\s*<h2[^>]*>Choose a treatment modality<\/h2>\s*<ModalityPicker clientId=\{id\} appointmentId=\{appointmentId\} charted=\{visitCharts\.map\(\(c\) => c\.modality\)\} \/>/);
     expect(PAGE.match(/<ModalityPicker\b/g)).toHaveLength(1);
     expect(PAGE).toMatch(/data-testid="session-start-refusal"/);
     expect(PAGE).not.toMatch(/\.eq\("studio_id", studio\.id\)/);

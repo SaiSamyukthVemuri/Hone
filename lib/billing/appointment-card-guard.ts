@@ -9,7 +9,7 @@ export const CARD_MONEY_ELSEWHERE_ERROR =
 export const CARD_GUARD_UNAVAILABLE_ERROR =
   "The visit's card payments could not be checked, so nothing was charged. Refresh and try again.";
 
-type AttemptRow = {
+export type AttemptRow = {
   id: string;
   created_at: string | null;
   session_id: string | null;
@@ -23,7 +23,7 @@ type AttemptRow = {
   visit_bill_id: string | null;
 };
 
-const ATTEMPT_COLUMNS =
+export const ATTEMPT_COLUMNS =
   "id, created_at, session_id, status, stripe_livemode, stripe_payment_intent_id, charged_at, refund_status, refund_amount_cents, amount_cents, visit_bill_id";
 
 function rowsOf<T>(data: unknown): T[] {
@@ -31,7 +31,7 @@ function rowsOf<T>(data: unknown): T[] {
   return data ? [data as T] : [];
 }
 
-function holdsCardMoney(a: AttemptRow, countPrepared: boolean): boolean {
+export function holdsCardMoney(a: AttemptRow, countPrepared: boolean): boolean {
   if (a.status === "pending_stripe") return true;
   if (a.status === "ready") return countPrepared || a.stripe_payment_intent_id != null || a.charged_at != null;
   if (a.status === "succeeded") {
@@ -41,7 +41,7 @@ function holdsCardMoney(a: AttemptRow, countPrepared: boolean): boolean {
   return false;
 }
 
-function isExpiredNeverSent(a: AttemptRow): boolean {
+export function isExpiredNeverSent(a: AttemptRow): boolean {
   return a.stripe_payment_intent_id == null && a.charged_at == null && isPreparedChargeExpired(a);
 }
 

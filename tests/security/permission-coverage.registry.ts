@@ -188,6 +188,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/settings/machines/switch-actions.ts": {
     saveStudioMachinesAction: "owner(self)",
   },
+  "app/(app)/settings/studio/details/visit-charts-actions.ts": {
+    setSeparateChartsAction: "owner(self)",
+  },
   "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts": {
     loadMachineSetupContext: "staff",
     recordBlockMachineIdentityAction: "staff",

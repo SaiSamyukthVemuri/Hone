@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, formatTimeForStudio, localDateString, utcInstantFromLocal, type TimeFormat } from "@/lib/booking/tz";
+import type { Modality } from "@/lib/types/database";
 import type { LinkableVisit } from "@/lib/sessions/link-chart-to-visit";
 
 const OFFER_LIMIT = 5;
@@ -12,6 +13,7 @@ type Args = {
   clientId: string;
   practitionerId: string;
   chartStartedAt: string;
+  onlyModality?: Modality | null;
   timezone: string;
   timeFormat: TimeFormat;
   now?: Date;
@@ -56,12 +58,12 @@ async function linkableVisitsOn(supabase: SupabaseClient, args: Args, day: strin
     if (own.length > 0) {
       const { data: charted, error: chartErr } = await supabase
         .from("sessions")
-        .select("appointment_id")
+        .select("appointment_id, modality")
         .eq("studio_id", args.studioId)
         .in("appointment_id", own.map((v) => v.id))
         .is("deleted_at", null);
       if (chartErr || !Array.isArray(charted)) return null;
-      const taken = new Set(charted.map((r) => r.appointment_id));
+      const taken = new Set(charted.filter((r) => !args.onlyModality || r.modality === args.onlyModality).map((r) => r.appointment_id));
       for (const v of own) {
         if (taken.has(v.id)) continue;
         const timeLabel = formatTimeForStudio(new Date(v.starts_at as string), args.timezone, args.timeFormat);

@@ -520,6 +520,7 @@ export type ClientAppointmentTimelineRow = {
     modality: Modality;
     charted?: boolean;
   } | null;
+  other_charts?: Array<{ id: string; modality: Modality }>;
 };
 
 const CLIENT_APPOINTMENT_TIMELINE_LIMIT = 100;
@@ -588,15 +589,17 @@ export async function getAppointmentsForClientProfile(
     string,
     { id: string; started_at: string; modality: Modality; charted: boolean }
   >();
+  const otherCharts = new Map<string, Array<{ id: string; modality: Modality }>>();
   for (const s of sessions) {
     if (!s.appointment_id) continue;
-    if (latestByAppointment.has(s.appointment_id)) continue;
-    latestByAppointment.set(s.appointment_id, {
-      id: s.id,
-      started_at: s.started_at,
-      modality: s.modality,
-      charted: hasChartedContent(s, new Map([[s.id, s.session_blocks ?? []]])),
-    });
+    const charted = hasChartedContent(s, new Map([[s.id, s.session_blocks ?? []]]));
+    const latest = latestByAppointment.get(s.appointment_id);
+    if (latest) {
+      latest.charted ||= charted;
+      otherCharts.set(s.appointment_id, [...(otherCharts.get(s.appointment_id) ?? []), { id: s.id, modality: s.modality }]);
+      continue;
+    }
+    latestByAppointment.set(s.appointment_id, { id: s.id, started_at: s.started_at, modality: s.modality, charted });
   }
 
   return appts.map((a) => {
@@ -615,6 +618,7 @@ export async function getAppointmentsForClientProfile(
       postcare_email_sent_at: a.postcare_email_sent_at,
       postcare_email_send_attempts: a.postcare_email_send_attempts ?? 0,
       linked_session: latestByAppointment.get(a.id) ?? null,
+      other_charts: otherCharts.get(a.id) ?? [],
     };
   });
 }

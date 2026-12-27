@@ -193,6 +193,7 @@ export async function refundExternalPaymentAction(formData: FormData): Promise<S
 
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getSessionPaymentEligibility } from "@/lib/billing/session-payment-eligibility";
+import { visitPaymentChart } from "@/lib/billing/visit-payment-chart";
 import { parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { executeSessionPaymentChargeAction } from "@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions";
 
@@ -235,12 +236,11 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
   const refused = await insuredBillRefusal(who.studioId, appointmentId, await visitCopay(who.studioId, appointmentId), cents, load.ledger);
   if (refused) return splitFail(who.studioId, appointmentId, refused);
 
-  const sess = await admin.from("sessions").select("id").eq("studio_id", who.studioId).eq("appointment_id", appointmentId).is("deleted_at", null)
-    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
-  if (sess.error || !sess.data) {
+  const chart = await visitPaymentChart(admin, { studioId: who.studioId, appointmentId });
+  if (!chart.ok || !chart.sessionId) {
     return splitFail(who.studioId, appointmentId, "no_session", "Card payment needs a chart entry for this visit. Add one first, or record the payment as cash or a transfer.");
   }
-  const sessionId = sess.data.id as string;
+  const sessionId = chart.sessionId;
   await expireStalePreparedCharges(admin, { studioId: who.studioId, appointmentId, chargeReason: "session_payment" });
   const eligibility = await getSessionPaymentEligibility({ studioId: who.studioId, sessionId, allowActiveAttempt: true });
   if (!eligibility.eligible) {

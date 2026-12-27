@@ -42,7 +42,7 @@ describe("page order: charting → Finish appointment → session payment", () =
     for (const prop of [
       "sessionId={session.id}",
       "clientId={id}",
-      "eligibility={sessionPaymentEligibility}",
+      "eligibility={paymentEligibility ?? sessionPaymentEligibility}",
       // F-PAY-001 renamed this prop: the card now receives the SERVER's pricing
       // decision instead of an editable display default. Placement, wrapper,
       // anchor and every action prop are unchanged.
@@ -265,7 +265,7 @@ describe("BLOCKER 2: Finish uses sessions.appointment_id, not billing types", ()
     const c = code(PAGE);
     expect(c).not.toMatch(/sessionPaymentEligibility\.appointment/);
     // The eligibility object is still passed to the unchanged payment card.
-    expect(c).toMatch(/eligibility=\{sessionPaymentEligibility\}/);
+    expect(c).toMatch(/eligibility=\{paymentEligibility \?\? sessionPaymentEligibility\}/);
   });
 
   it("the appointment context query verifies id, studio AND client lineage", () => {

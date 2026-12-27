@@ -46,12 +46,13 @@ function hold<T>() {
 }
 
 function mockCheckoutRows(session: { id: string } | null, appt: typeof visit | null = visit) {
-  const sessionRead = vi.fn(async () => ({ data: session, error: null }));
+  const sessionRead = vi.fn(async () => ({ data: session ? [session] : [], error: null }));
   vi.mocked(createClient).mockResolvedValue({
     from(table: string) {
       const query = {
-        select: () => query, eq: () => query, is: () => query, order: () => query, limit: () => query,
-        maybeSingle: table === "appointments" ? async () => ({ data: appt, error: null }) : sessionRead,
+        select: () => query, eq: () => query, is: () => query, neq: () => query, order: () => query,
+        maybeSingle: async () => ({ data: table === "appointments" ? appt : null, error: null }),
+        then: (resolve: (v: unknown) => unknown) => sessionRead().then(resolve),
       };
       return query;
     },
@@ -120,10 +121,11 @@ const CAL = read("app/(app)/calendar/[id]/page.tsx");
 it.each([true, false])("keeps settlement closed only when the chart lookup fails (failed: %s)", async failed => {
   const appt = { id: "appointment", client_id: "client", status: "completed" };
   vi.mocked(createClient).mockResolvedValue({
-    from(table: string) {
+    from() {
       const query = {
-        select: () => query, eq: () => query, is: () => query, order: () => query, limit: () => query,
-        maybeSingle: async () => table === "appointments" ? { data: appt } : { data: null, error: failed ? { code: "timeout" } : null },
+        select: () => query, eq: () => query, is: () => query, neq: () => query, order: () => query,
+        maybeSingle: async () => ({ data: appt }),
+        then: (resolve: (v: unknown) => unknown) => resolve({ data: failed ? null : [], error: failed ? { code: "timeout" } : null }),
       };
       return query;
     },
@@ -141,8 +143,9 @@ it("a charted visit's settlement carries the studio currency, so Checkout names 
   vi.mocked(createClient).mockResolvedValue({
     from(table: string) {
       const query = {
-        select: () => query, eq: () => query, is: () => query, order: () => query, limit: () => query,
+        select: () => query, eq: () => query, is: () => query, neq: () => query, order: () => query,
         maybeSingle: async () => ({ data: rows[table] ?? null, error: null }),
+        then: (resolve: (v: unknown) => unknown) => resolve({ data: [rows[table]], error: null }),
       };
       return query;
     },
@@ -158,7 +161,7 @@ describe("resolver reuses the existing eligibility + amount path (no duplicated 
     expect(RESOLVER).not.toMatch(/resolveAuthoritativeSessionPaymentAmount\(/);
   });
   it("is session-scoped: requires a session for the appointment, else returns an ineligible reason", () => {
-    expect(RESOLVER).toMatch(/from\("sessions"\)/);
+    expect(RESOLVER).toMatch(/visitPaymentChart\(supabase, args\)/);
     expect(RESOLVER).toMatch(/No treatment session for this appointment yet/);
   });
   it("reads the appointment studio-scoped (no client-supplied studio/amount/status trusted)", () => {

@@ -88,6 +88,7 @@ import {
   getBeforeTodayPreviews,
   type BeforeTodayPreview,
 } from "@/lib/dashboard/before-today-previews";
+import { chartsForToday, type TodayChartRow } from "@/lib/sessions/visit-charts";
 import { loadLastChartedTreatmentsForClients } from "@/lib/sessions/last-treatment-loader";
 import {
   buildAppointmentPrepMemory,
@@ -448,22 +449,19 @@ export default async function DashboardPage({
   const plansForVisitPromise = prepLoadsPromise.then(
     (loads) => timed("dashboard.plans", () => immediateVisitPlans(supabase, studio.id, visibleAppointments, loads)),
   ).catch(() => new Map<string, string>());
-  const sessionByAppointment = new Map<
+  let sessionByAppointment = new Map<
     string,
     { sessionId: string; hasChartedArea: boolean }
   >();
   if (visibleAppointments.length > 0) {
     const { data: linkedSessions, error: linkedError } = await timed("dashboard.linked-sessions", async () => await supabase
       .from("sessions")
-      .select("id, appointment_id")
+      .select("id, appointment_id, started_at, modality, record_status, electrolysis_entries(deleted_at), laser_entries(deleted_at)")
       .eq("studio_id", studio.id)
       .in("appointment_id", apptIds)
       .is("deleted_at", null));
     if (linkedError) throw new Error("Failed to load charting status");
-    const sessions = (linkedSessions ?? []) as Array<{
-      id: string;
-      appointment_id: string;
-    }>;
+    const sessions = (linkedSessions ?? []) as TodayChartRow[];
     if (sessions.length > 0) {
       const { data: blockRows, error: blocksError } = await timed("dashboard.session-blocks", async () => await supabase
         .from("session_blocks")
@@ -472,17 +470,7 @@ export default async function DashboardPage({
         .in("session_id", sessions.map((s) => s.id))
         .is("deleted_at", null));
       if (blocksError) throw new Error("Failed to load charting status");
-      const sessionsWithAreas = new Set(
-        ((blockRows ?? []) as Array<{ session_id: string }>).map(
-          (b) => b.session_id,
-        ),
-      );
-      for (const s of sessions) {
-        sessionByAppointment.set(s.appointment_id, {
-          sessionId: s.id,
-          hasChartedArea: sessionsWithAreas.has(s.id),
-        });
-      }
+      sessionByAppointment = chartsForToday(sessions, (blockRows ?? []) as Array<{ session_id: string }>);
     }
   }
 

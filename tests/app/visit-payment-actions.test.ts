@@ -63,14 +63,14 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     from: (table: string) => {
       const chain: Record<string, unknown> = {};
       const self = () => chain;
-      let liveOnly = false; let cols = "";
+      let liveOnly = false;
       Object.assign(chain, {
-        select: (c?: string) => { cols = c ?? ""; return chain; }, eq: self, not: self, limit: self, order: self,
+        select: self, eq: self, neq: self, in: self, not: self, limit: self, order: self,
         is: (col: string, v: unknown) => { if (col === "deleted_at" && v === null) liveOnly = true; return chain; },
-        maybeSingle: async () => {
-          if (table !== "sessions") return { data: S.prior, error: null };
-          const rows = S.sessions.filter((r) => !liveOnly || r.deleted_at === null).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
-          return { data: rows[0] ? { id: rows[0].id } : null, error: null };
+        maybeSingle: async () => ({ data: S.prior, error: null }),
+        then: (resolve: (v: unknown) => unknown) => {
+          const charts = S.sessions.filter((r) => !liveOnly || r.deleted_at === null).sort((a, b) => b.created_at.localeCompare(a.created_at));
+          return resolve({ data: table === "sessions" ? charts.map(({ id }) => ({ id })) : [], error: null });
         },
         insert: (row: unknown) => { S.inserts.push(row); return { select: () => ({ single: async () => (S.insertError ? { data: null, error: S.insertError } : { data: { id: "att1" }, error: null }) }) }; },
       });

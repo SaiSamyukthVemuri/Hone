@@ -3,6 +3,7 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { createClient } from "@/lib/supabase/server";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
+import { visitPaymentChart } from "@/lib/billing/visit-payment-chart";
 import { getSessionPaymentEligibility } from "@/lib/billing/session-payment-eligibility";
 import { getAuthoritativeSessionPaymentAmount } from "@/lib/billing/authoritative-session-payment";
 import type { SessionPaymentAmountResult } from "@/lib/billing/session-payment-amount";
@@ -122,7 +123,7 @@ export async function resolveQuickCheckoutContext(
     };
   }
   const live = settlements.byAppointmentId.get(args.appointmentId) ?? null;
-  const [settledFeeTax, quotedAmountCents, saleTax, { data: sessionRow, error: sessionError }] = await Promise.all([
+  const [settledFeeTax, quotedAmountCents, saleTax, chart] = await Promise.all([
     readSettledFeeTax(args.studioId, live),
     resolveAppointmentQuotedAmountCents(
       args.studioId,
@@ -131,17 +132,9 @@ export async function resolveQuickCheckoutContext(
       args.viewerIsOwner,
     ),
     getAppointmentSaleTax(args.studioId, args.appointmentId),
-    supabase
-      .from("sessions")
-      .select("id")
-      .eq("studio_id", args.studioId)
-      .eq("appointment_id", args.appointmentId)
-      .is("deleted_at", null)
-      .order("started_at", { ascending: false, nullsFirst: false })
-      .limit(1)
-      .maybeSingle(),
+    visitPaymentChart(supabase, args),
   ]);
-  if (sessionError) {
+  if (!chart.ok) {
     return { ok: false, reason: "Could not verify this appointment’s treatment chart.", clientId, settlement: null, retryable: true };
   }
 
@@ -159,7 +152,7 @@ export async function resolveQuickCheckoutContext(
     saleTax,
   };
 
-  if (!sessionRow) {
+  if (!chart.sessionId) {
     const jurisdiction = settlement.canRecord ? await getStudioPaymentJurisdiction(args.studioId) : null;
     return {
       ok: false,
@@ -170,7 +163,7 @@ export async function resolveQuickCheckoutContext(
       settlement: inStudioCurrency(settlement, live?.currency ?? null, jurisdiction?.ok ? jurisdiction.jurisdiction.currency : null),
     };
   }
-  const sessionId = sessionRow.id as string;
+  const sessionId = chart.sessionId;
 
   const [jurisdiction, eligibility, priced] = await Promise.all([
     settlement.canRecord ? getStudioPaymentJurisdiction(args.studioId) : null,

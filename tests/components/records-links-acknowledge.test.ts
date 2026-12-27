@@ -22,8 +22,8 @@ describe("Records navigation links acknowledge the press", () => {
       expect(src).toMatch(/<PendingLink\s+href=\{`\/clients\/\$\{(?:client\.id|clientId)\}\/edit`\}/);
     }
   });
-  it("the timeline keeps all seven of its navigation buttons", () => {
+  it("the timeline keeps all eight of its navigation buttons", () => {
     const src = readFileSync(FILES[0]!, "utf8");
-    expect(src.match(/<PendingLink[\s>]/g)?.length).toBe(7);
+    expect(src.match(/<PendingLink[\s>]/g)?.length).toBe(8);
   });
 });

@@ -1,6 +1,7 @@
 import { cache } from "react";
 
 import { createClient } from "@/lib/supabase/server";
+import { liveVisitCharts, type VisitChart } from "@/lib/sessions/visit-charts";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 
@@ -30,7 +31,7 @@ type ApptRow = {
   starts_at: string;
   ends_at: string;
   client: { id: string; name: string | null; preferred_name?: string | null } | Array<{ id: string; name: string | null; preferred_name?: string | null }> | null;
-  sessions: Array<{ id: string }> | { id: string } | null;
+  sessions: VisitChart[] | VisitChart | null;
 };
 
 export function unfinishedVisitHref(v: { appointmentId: string; clientId: string; sessionId: string | null }): string {
@@ -55,7 +56,7 @@ export async function loadUnfinishedPage(
     const base = supabase
       .from("appointments")
       .select(
-        `id, client_id, starts_at, ends_at, client:clients!inner(id, name, ${preferredNameColumn(withPreferred)}archived_at), sessions(id, studio_id, deleted_at)`,
+        `id, client_id, starts_at, ends_at, client:clients!inner(id, name, ${preferredNameColumn(withPreferred)}archived_at), sessions(id, studio_id, started_at, modality, record_status, deleted_at)`,
         { count: "exact" },
       )
       .eq("studio_id", studioId);
@@ -73,7 +74,7 @@ export async function loadUnfinishedPage(
 
   const rows: UnfinishedVisitRow[] = [];
   for (const a of (data ?? []) as unknown as ApptRow[]) {
-    const sess = Array.isArray(a.sessions) ? (a.sessions[0] ?? null) : a.sessions;
+    const sess = liveVisitCharts(Array.isArray(a.sessions) ? a.sessions : a.sessions ? [a.sessions] : [])[0] ?? null;
     const client = Array.isArray(a.client) ? (a.client[0] ?? null) : a.client;
     if (!client) continue;
     const visit = { appointmentId: a.id, clientId: a.client_id, sessionId: sess?.id ?? null };

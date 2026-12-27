@@ -10,6 +10,9 @@ import { finishPostcareSettings, loadVisitAftercareView } from "@/lib/postcare/v
 import { clientDisplayName } from "@/lib/clients/identity";
 import { notFound } from "next/navigation";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
+import { eligibilityOnThisChart } from "@/lib/billing/visit-payment-chart";
+import { liveVisitCharts, modalitiesWithoutChart, separateChartPerTreatment } from "@/lib/sessions/visit-charts";
+import { OtherVisitCharts } from "@/components/other-visit-charts";
 import { loadLinkableVisits } from "@/lib/sessions/link-chart-candidates";
 import {
   getClientById,
@@ -368,6 +371,7 @@ export default async function SessionDetailPage({
             clientId: id,
             practitionerId: session.practitioner_id,
             chartStartedAt: session.started_at,
+            onlyModality: separateChartPerTreatment(studio) ? session.modality : null,
             timezone: studio.timezone,
             timeFormat: resolveTimeFormat(studio),
           })),
@@ -629,6 +633,13 @@ export default async function SessionDetailPage({
     : null;
   const modalityLabel = session.modality === "electrolysis" ? "Electrolysis" : session.modality === "laser" ? "Laser" : session.modality;
   const alreadyCharted = isFinalized ? null : visitAlreadyCharted(query[ASKED_MODALITY_PARAM], session, practitioner.id, sessionPerformerName({ practitioner_id: session.practitioner_id, performed_by_practitioner_id: null }, clientData.attributionRoster));
+  const visitCharts = linkedAppointmentId
+    ? liveVisitCharts(clientData.sessions.filter((s) => s.appointment_id === linkedAppointmentId))
+    : [];
+  const otherCharts = visitCharts.filter((c) => c.id !== session.id);
+  const paymentEligibility = visitBilled
+    ? sessionPaymentEligibility
+    : eligibilityOnThisChart(sessionPaymentEligibility, chartPaymentState, otherCharts.length > 0);
   const pinnedNotes = pinned === null ? (
     <p role="status" className="text-sm">Pinned notes unavailable. Reload to try again.</p>
   ) : pinned.length > 0 ? (
@@ -723,6 +734,14 @@ export default async function SessionDetailPage({
         <section role="status" data-testid="visit-already-charted" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
           {alreadyCharted}
         </section>
+      )}
+      {linkedAppointmentId && visitCharts.length > 0 && (
+        <OtherVisitCharts
+          clientId={id}
+          appointmentId={linkedAppointmentId}
+          others={otherCharts}
+          missing={isFinalized ? [] : modalitiesWithoutChart(visitCharts, separateChartPerTreatment(studio))}
+        />
       )}
       {isFinalized && (
         <section className="rounded-lg border border-stone-300 bg-stone-50 p-4 text-sm dark:border-stone-700 dark:bg-stone-900/40">
@@ -1122,7 +1141,7 @@ export default async function SessionDetailPage({
           <SessionPaymentPrepareCard
             sessionId={session.id}
             clientId={id}
-            eligibility={sessionPaymentEligibility}
+            eligibility={paymentEligibility ?? sessionPaymentEligibility}
             amountResult={sessionPaymentAmount}
             appointmentId={linkedAppointmentId}
             settledMethod={liveSettlement?.method ?? null}

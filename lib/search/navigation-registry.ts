@@ -673,6 +673,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 302,
   },
   {
+    id: "settings-visit-charts",
+    title: "Charts for each appointment",
+    category: "Settings",
+    href: "/settings/studio/details",
+    description: "One chart for the whole visit, or one for electrolysis and one for laser",
+    keywords: ["separate charts", "two charts", "charts per appointment", "chart per treatment", "separate charts for electrolysis and laser", "one chart"],
+    visibility: "owner",
+    priority: 305,
+  },
+  {
     id: "settings-birthday-color",
     title: "Birthday reminder color",
     category: "Settings",

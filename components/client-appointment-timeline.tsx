@@ -213,7 +213,7 @@ function TimelineRow({
               iso={row.linked_session.started_at}
               format="datetime"
             />{" "}
-            · {row.linked_session.modality}
+            · {[row.linked_session, ...(row.other_charts ?? [])].map((c) => c.modality).join(" · ")}
           </p>
         )}
         {row.postcare_email_sent_at && (
@@ -339,6 +339,15 @@ function TimelineActions({
         >
           View session
         </PendingLink>
+        {(row.other_charts ?? []).map((chart) => (
+          <PendingLink
+            key={chart.id}
+            href={`/clients/${clientId}/sessions/${chart.id}`}
+            className={buttonClasses({ variant: "secondary", size: "sm" })}
+          >
+            View {chart.modality} chart
+          </PendingLink>
+        ))}
         <PendingLink
           href={`/calendar/${row.id}`}
           className={buttonClasses({ variant: "secondary", size: "sm" })}

@@ -196,15 +196,15 @@ describe("Hone-verified money outranks attestation", () => {
 describe("a missing treatment session blocks CARD charging, never settlement", () => {
   it("the quick-checkout context resolves settlement BEFORE the session gate", () => {
     const settlementAt = QUICK.indexOf("const settlement: AppointmentSettlementContext");
-    const sessionGate = QUICK.indexOf("if (!sessionRow)");
+    const sessionGate = QUICK.indexOf("if (!chart.sessionId)");
     expect(settlementAt).toBeGreaterThan(0);
     expect(sessionGate).toBeGreaterThan(settlementAt);
   });
 
   it("the no-session refusal CARRIES the settlement context", () => {
     const branch = QUICK.slice(
-      QUICK.indexOf("if (!sessionRow)"),
-      QUICK.indexOf("const sessionId = sessionRow.id"),
+      QUICK.indexOf("if (!chart.sessionId)"),
+      QUICK.indexOf("const sessionId = chart.sessionId"),
     );
     expect(branch).toMatch(/settlement,/);
     // And it still says truthfully why the card path is unavailable.

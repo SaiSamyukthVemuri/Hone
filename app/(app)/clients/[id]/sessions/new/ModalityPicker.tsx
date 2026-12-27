@@ -43,9 +43,11 @@ function useHydrated(): boolean {
 export function ModalityPicker({
   clientId,
   appointmentId,
+  charted = [],
 }: {
   clientId: string;
   appointmentId: string | null;
+  charted?: readonly Modality[];
 }) {
   const hydrated = useHydrated();
   return (
@@ -59,7 +61,7 @@ export function ModalityPicker({
         <input type="hidden" name="appointment_id" value={appointmentId} />
       )}
       {MODALITIES.map((m) => (
-        <ModalityCard key={m.modality} {...m} />
+        <ModalityCard key={m.modality} {...m} description={charted.includes(m.modality) ? "Opens the existing chart." : m.description} />
       ))}
     </form>
   );

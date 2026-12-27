@@ -32,8 +32,9 @@ function fake(opts: { appt: Appt | null; linked?: string | null; rpc?: { session
         maybeSingle: async () => {
           if (table === "appointments") return { data: opts.appt ? { id: "appointment", studio_id: "studio", ...opts.appt } : null, error: null };
           if (filters.id) return { data: { appointment_id: opts.linkedAfter === undefined ? "appointment" : opts.linkedAfter }, error: null };
-          return { data: charts[0] ? { id: charts[0] } : null, error: null };
+          return { data: null, error: null };
         },
+        then: (resolve: (v: unknown) => unknown) => resolve({ data: charts.map((id) => ({ id })), error: null }),
       };
       return q;
     },

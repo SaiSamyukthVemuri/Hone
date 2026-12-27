@@ -17,19 +17,19 @@ describe("Cluster B: the hand-rolled short recipe is gone", () => {
       ).not.toMatch(/px-3 py-1\.5/);
     });
   }
-  it("all thirteen call sites now route through the primitive", () => {
+  it("all fourteen call sites now route through the primitive", () => {
     const sites =
       (read(FILES.timeline).match(/buttonClasses\(/g) ?? []).length +
       (read(FILES.plans).match(/<Button\b/g) ?? []).length +
       (read(FILES.portal).match(/<Button\b/g) ?? []).length;
-    expect(sites).toBe(13);
+    expect(sites).toBe(14);
   });
 });
 describe("Cluster B: intent was preserved, not redesigned", () => {
   it("the timeline's filled actions stay primary and its others secondary", () => {
     const src = read(FILES.timeline);
     expect((src.match(/variant: "primary"/g) ?? []).length).toBe(3);
-    expect((src.match(/variant: "secondary"/g) ?? []).length).toBe(4);
+    expect((src.match(/variant: "secondary"/g) ?? []).length).toBe(5);
   });
   it("pending controls keep their busy label through the primitive", () => {
     expect(read(FILES.plans)).toMatch(/busyLabel="Saving…"/);

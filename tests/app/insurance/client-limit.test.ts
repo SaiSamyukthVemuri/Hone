@@ -29,7 +29,7 @@ const from = (table: string) => {
   q.eq = (c: string) => { bySubmission ||= c === "submission_id"; return q; };
   q.maybeSingle = async () => ({ data: table === "sessions" ? { id: "sess-1" } : table === "payment_charge_attempts" && !bySubmission ? { id: "att", session_id: "sess-1", appointment_id: VISIT, currency: "usd", status: "ready", ...S.attempt } : null, error: null });
   q.insert = (row: Row) => { S.inserted.push(row); return { select: () => ({ single: async () => ({ data: { id: "att" }, error: null }) }) }; };
-  q.then = (done: (v: unknown) => unknown) => Promise.resolve({ data: S.fail === table ? null : table === "insurance_claims" ? S.claims : table === "visit_external_payments" && S.earlierForm ? [{ id: "x9" }] : [], error: S.fail === table ? { code: "57014" } : null }).then(done);
+  q.then = (done: (v: unknown) => unknown) => Promise.resolve({ data: S.fail === table ? null : table === "insurance_claims" ? S.claims : table === "visit_external_payments" && S.earlierForm ? [{ id: "x9" }] : table === "sessions" ? [{ id: "sess-1" }] : [], error: S.fail === table ? { code: "57014" } : null }).then(done);
   return q;
 };
 vi.mock("server-only", () => ({}));

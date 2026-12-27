@@ -51,6 +51,14 @@ describe("linkable visits for a chart from today", () => {
     expect(appt).toContainEqual({ table: "appointments", op: "lt", args: ["starts_at", "2026-12-18T05:00:00.000Z"] });
   });
 
+  it("with a chart for each treatment, only a chart of the same treatment takes the visit away", async () => {
+    const appts = ["a1", "a2"].map((id) => ({ id, starts_at: "2026-12-17T19:30:00Z", practitioner_id: "p1" }));
+    const charted = [{ appointment_id: "a1", modality: "electrolysis" }, { appointment_id: "a2", modality: "laser" }];
+    const offered = async (onlyModality: "laser" | null) => (await loadLinkableVisits(fake(appts, charted, []), { ...base, onlyModality }))?.map((v) => v.id);
+    expect(await offered("laser")).toEqual(["a1"]);
+    expect(await offered(null)).toEqual([]);
+  });
+
   it("answers null when a read fails, so the chart never says there is no visit", async () => {
     expect(await loadLinkableVisits(fake(null, [], []), base)).toBeNull();
     expect(await loadLinkableVisits(fake([{ id: "a1", starts_at: "2026-12-17T19:30:00Z", practitioner_id: "p1" }], null, []), base)).toBeNull();

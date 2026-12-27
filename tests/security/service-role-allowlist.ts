@@ -180,6 +180,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
+    path: "lib/billing/visit-payment-chart.ts",
+    purpose: "Choose which chart checkout uses when a visit has two: the one that already holds the visit's card payment.",
+    why: "Read-only. A staff member who opens checkout has no RLS read on payment attempts. The charts come first, read by studio and appointment, and the attempts are read only for those charts and the same server-derived studio. It returns one chart id and no payment detail.",
+    scopeGuard: ".eq(\"studio_id\", args.studioId)",
+  },
+  {
     path: "lib/billing/appointment-card-guard.ts",
     purpose: "HON-255: read a visit's card charge attempts (and its charts, deleted ones included) so a second card charge, or deleting a chart that holds card money, is refused.",
     why: "Read-only. Called only after the owner-gated prepare action, the session-payment executor, or the delete action has resolved the studio server-side and proved the session is visible. A deleted chart's payment must still be seen, and a staff practitioner deleting a chart has no RLS read on payment attempts. Every query is scoped by the server-derived studio id and by the appointment or session id; it writes nothing and returns only a verdict.",

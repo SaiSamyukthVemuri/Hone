@@ -60,6 +60,7 @@ export type Studio = {
     | 12;
   public_practitioner_choice_enabled?: boolean;
   booking_steps_v6_enabled?: boolean;
+  separate_chart_per_treatment?: boolean;
   hone_closed_at?: string | null;
   booking_all_card_mode?: "test" | "live" | null;
   booking_card_policy?: "disabled" | "optional" | "required";

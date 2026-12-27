@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { loadVisitAftercareView } from "@/lib/postcare/visit-aftercare";
 import { PendingLink } from "@/components/pending-link";
@@ -27,6 +28,9 @@ import {
   type AppointmentPrepMemory,
   type PrepNarrativeRenderItem,
 } from "@/lib/sessions/appointment-prep-memory";
+import { liveVisitCharts, modalitiesWithoutChart, separateChartPerTreatment, type VisitChart } from "@/lib/sessions/visit-charts";
+import { visitPaymentChart } from "@/lib/billing/visit-payment-chart";
+import { OtherVisitCharts } from "@/components/other-visit-charts";
 import type { AppointmentPrepLoad } from "@/lib/sessions/last-treatment-loader";
 import { AppointmentPrepMemoryCard } from "@/components/appointment-prep-memory-card";
 import { ConsultationNotesCard } from "@/components/consultation-notes-card";
@@ -174,14 +178,12 @@ export default async function AppointmentDetailPage({
             ? { data: null, error: null }
             : supabase
                 .from("sessions")
-                .select("id, started_at, modality")
+                .select("id, started_at, modality, record_status")
                 .eq("studio_id", studio.id)
                 .eq("client_id", clientId)
                 .eq("appointment_id", id)
                 .is("deleted_at", null)
-                .order("started_at", { ascending: false })
-                .limit(1)
-                .maybeSingle(),
+                .order("started_at", { ascending: false }),
           isCancelled ? null : getClinicalNotesSummary(clientId),
         ]);
         wave.catch(() => undefined);
@@ -295,6 +297,7 @@ export default async function AppointmentDetailPage({
   };
   let linkedSession: Pick<Session, "id" | "started_at" | "modality"> | null =
     null;
+  let visitCharts: VisitChart[] = [];
   let clinicalNotesSummary: Awaited<
     ReturnType<typeof getClinicalNotesSummary>
   > | null = null;
@@ -319,9 +322,13 @@ export default async function AppointmentDetailPage({
         `Failed to load linked session: ${dbErrorCode(linkedSessionRes.error)}`,
       );
     }
-    linkedSession = (linkedSessionRes.data ?? null) as
-      | Pick<Session, "id" | "started_at" | "modality">
-      | null;
+    const linkedRows = (linkedSessionRes.data ?? []) as VisitChart[];
+    visitCharts = liveVisitCharts(linkedRows);
+    linkedSession = visitCharts[0] ?? linkedRows[0] ?? null;
+    if (visitCharts.length > 1 && isOwner && typedStatus === "completed") {
+      const paid = await visitPaymentChart(supabase, { studioId: studio.id, appointmentId: id });
+      if (paid.ok) linkedSession = visitCharts.find((c) => c.id === paid.sessionId) ?? linkedSession;
+    }
 
     clinicalNotesSummary = clinicalNotesRes;
 
@@ -334,6 +341,15 @@ export default async function AppointmentDetailPage({
       );
     }
   }
+
+  const otherCharts = data.client && visitCharts.length > 0 ? (
+    <OtherVisitCharts
+      clientId={data.client.id}
+      appointmentId={id}
+      others={visitCharts.filter((c) => c.id !== linkedSession?.id)}
+      missing={modalitiesWithoutChart(visitCharts, separateChartPerTreatment(studio))}
+    />
+  ) : null;
 
   const bookingAttribution = await bookingAttributionTask;
   const activePlans = treatmentPlans.filter((p) => p.status === "active");
@@ -420,6 +436,7 @@ export default async function AppointmentDetailPage({
           appointmentId={id}
           clientId={data.client?.id ?? null}
           linkedSession={linkedSession}
+          otherCharts={otherCharts}
         />
       )}
 
@@ -548,6 +565,7 @@ export default async function AppointmentDetailPage({
           appointmentId={id}
           linkedSession={linkedSession}
           isOwner={isOwner}
+          otherCharts={otherCharts}
         />
       )}
 
@@ -1131,10 +1149,12 @@ function ChartSessionCard({
   appointmentId,
   clientId,
   linkedSession,
+  otherCharts,
 }: {
   appointmentId: string;
   clientId: string | null;
   linkedSession: Pick<Session, "id" | "started_at" | "modality"> | null;
+  otherCharts: ReactNode;
 }) {
   if (!clientId) {
     return null;
@@ -1154,6 +1174,7 @@ function ChartSessionCard({
           </Link>
           <span className="text-neutral-500"> · {linkedSession.modality}</span>
         </p>
+        {otherCharts}
       </section>
     );
   }
@@ -1181,11 +1202,13 @@ function NextStepCard({
   appointmentId,
   linkedSession,
   isOwner,
+  otherCharts,
 }: {
   clientId: string | null;
   appointmentId: string;
   linkedSession: Pick<Session, "id" | "started_at" | "modality"> | null;
   isOwner: boolean;
+  otherCharts: ReactNode;
 }) {
   if (!clientId) {
     return (
@@ -1242,6 +1265,7 @@ function NextStepCard({
           )}
         </p>
       )}
+      {otherCharts}
     </section>
   );
 }

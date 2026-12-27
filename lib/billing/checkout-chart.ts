@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { mapSessionCommandError } from "@/lib/sessions/session-command-errors";
+import { visitPaymentChart } from "@/lib/billing/visit-payment-chart";
 import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 
 export type CheckoutChartResult =
@@ -42,18 +43,9 @@ export async function ensureCheckoutChart(args: {
     return { ok: false, reason: CHECKOUT_CHART_REFUSED };
   }
 
-  const existing = await supabase
-    .from("sessions")
-    .select("id")
-    .eq("studio_id", args.studioId)
-    .eq("appointment_id", args.appointmentId)
-    .is("deleted_at", null)
-    .neq("record_status", "void")
-    .order("started_at", { ascending: false, nullsFirst: false })
-    .limit(1)
-    .maybeSingle();
-  if (existing.error) return { ok: false, reason: CHECKOUT_CHART_REFUSED };
-  if (existing.data) return { ok: true, sessionId: existing.data.id as string, created: false };
+  const existing = await visitPaymentChart(supabase, args);
+  if (!existing.ok) return { ok: false, reason: CHECKOUT_CHART_REFUSED };
+  if (existing.sessionId) return { ok: true, sessionId: existing.sessionId, created: false };
 
   // Constraint: start_session holds the per-visit advisory lock, so a double tap reuses one chart.
   const { data: rows, error: startErr } = await supabase.rpc("start_session", {

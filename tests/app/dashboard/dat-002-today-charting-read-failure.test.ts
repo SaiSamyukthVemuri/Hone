@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement } from "react";
 
 // A failed read must never present an already charted visit as "needs charting" or "started".
-const chartQueries = ["sessions(id,appointment_id)", "session_blocks(session_id)"];
+const chartQueries = ["sessions(id,appointment_id,started_at,modality,record_status,electrolysis_entries(deleted_at),laser_entries(deleted_at))", "session_blocks(session_id)"];
 const paymentSessions = "sessions(id,appointment_id,deleted_at)";
 
 const state = vi.hoisted(() => ({
