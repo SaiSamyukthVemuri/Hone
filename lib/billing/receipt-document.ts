@@ -66,7 +66,7 @@ const LIVE_TAX_DISCLAIMER = (studio: string) =>
   `This receipt confirms payment only. It is not a tax invoice unless ${studio} separately states that tax is included or provides a separate tax invoice.`;
 const LIVE_SUPPORT_BODY_LINE = (studio: string) =>
   `For questions about this payment, refund eligibility, cancellation fees, no-show fees, or services provided, please contact ${studio} directly.`;
-const LIVE_PLATFORM_NOTE =
+export const LIVE_PLATFORM_NOTE =
   "Hone is the software platform used by the studio and is not the treatment provider or merchant of record.";
 
 export function formatReceiptAmount(cents: number, currencyCode: string): string {
