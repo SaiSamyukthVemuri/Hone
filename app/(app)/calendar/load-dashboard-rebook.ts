@@ -20,13 +20,13 @@ type Source = {
   client: { name: string; preferred_name?: string | null; archived_at: string | null } | null;
 };
 
-export async function loadDashboardRebook(
+export async function startDashboardRebook(
   appointmentId: string | undefined,
   rawPeriod: string | undefined,
   studio: { id: string; timezone: string },
   today: string,
   timeFormat: TimeFormat,
-): Promise<DashboardRebook | null> {
+): Promise<{ ready: Promise<DashboardRebook> } | null> {
   if (!appointmentId || !isAppointmentUuid(appointmentId)) return null;
 
   const db = await createClient();
@@ -43,27 +43,8 @@ export async function loadDashboardRebook(
 
   const period = isReportingPeriod(rawPeriod) ? rawPeriod : undefined;
   const sourceDay = localDateString(new Date(source.starts_at), studio.timezone);
-  let next: DashboardRebook["next"] = null;
-  try {
-    const upcoming = await getNextVisitsForRoster(db, studio.id, [source], new Date().toISOString());
-    const nextVisit = upcoming.get(source.id);
-    if (nextVisit) {
-      const date = new Date(nextVisit.starts_at);
-      const dateLabel = date.toLocaleDateString("en-CA", {
-        month: "short", day: "numeric", year: "numeric", timeZone: studio.timezone,
-      });
-      const timeLabel = formatTimeForStudio(date, studio.timezone, timeFormat);
-      next = {
-        day: localDateString(date, studio.timezone),
-        label: `${dateLabel} · ${timeLabel} · ${nextVisit.service?.name ?? "Service not recorded"}`,
-      };
-    }
-  } catch {
-    next = "unavailable";
-  }
-
   const dashboard = dashboardDayHref({ day: sourceDay, todayLocal: today, period });
-  return {
+  const origin = {
     appointmentId: source.id,
     period,
     clientId: source.client_id,
@@ -72,6 +53,30 @@ export async function loadDashboardRebook(
     practitionerId: source.practitioner_id,
     durationMinutes: Math.round((Date.parse(source.ends_at) - Date.parse(source.starts_at)) / 60000),
     dashboardHref: `${dashboard}#appointment-${source.id}`,
-    next,
   };
+  const readNext = async (): Promise<DashboardRebook["next"]> => {
+    try {
+      const upcoming = await getNextVisitsForRoster(db, studio.id, [source], new Date().toISOString());
+      const nextVisit = upcoming.get(source.id);
+      if (!nextVisit) return null;
+
+      const date = new Date(nextVisit.starts_at);
+      const dateLabel = date.toLocaleDateString("en-CA", {
+        month: "short", day: "numeric", year: "numeric", timeZone: studio.timezone,
+      });
+      const timeLabel = formatTimeForStudio(date, studio.timezone, timeFormat);
+      return {
+        day: localDateString(date, studio.timezone),
+        label: `${dateLabel} · ${timeLabel} · ${nextVisit.service?.name ?? "Service not recorded"}`,
+      };
+    } catch {
+      return "unavailable";
+    }
+  };
+  return { ready: readNext().then(next => ({ ...origin, next })) };
+}
+
+export async function loadDashboardRebook(...args: Parameters<typeof startDashboardRebook>): Promise<DashboardRebook | null> {
+  const rebook = await startDashboardRebook(...args);
+  return rebook?.ready ?? null;
 }

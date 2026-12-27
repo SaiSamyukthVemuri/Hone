@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-import * as origin from "@/app/(app)/calendar/load-dashboard-rebook";
 import * as source from "@/lib/calendar/rebook-source";
 const state = vi.hoisted(() => ({
   role: "owner" as "owner" | "practitioner",
@@ -8,9 +7,21 @@ const state = vi.hoisted(() => ({
   capacity: false,
   roster: vi.fn<(studioId: string) => Promise<Array<{ id: string; display_name: string }>>>(),
   clientError: false,
+  visit: vi.fn(),
+  next: vi.fn(),
   release: null as null | ((v: boolean | Error) => void),
   checkCalls: 0,
 }));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    from: () => ({
+      select() { return this; },
+      eq() { return this; },
+      maybeSingle: state.visit,
+    }),
+  }),
+}));
+vi.mock("@/lib/dashboard/next-visit-for-roster", () => ({ getNextVisitsForRoster: state.next }));
 vi.mock("@/lib/appointments/review-link", () => ({
   shouldShowReviewLink: () => {
     state.checkCalls++;
@@ -105,14 +116,18 @@ describe("initial Calendar load", () => {
 describe("rebooking in Calendar", () => {
   const id = "12345678-1234-4234-8234-123456789012";
   const visit = {
-    appointmentId: id, clientId: "c", clientName: "Client", serviceId: "s",
-    practitionerId: "p-owner", durationMinutes: 30, dashboardHref: "/dashboard", next: null,
+    id, client_id: "c", service_id: "s", practitioner_id: "p-owner",
+    starts_at: "2030-01-16T01:00:00Z", ends_at: "2030-01-16T01:30:00Z",
+    client: { name: "Client", archived_at: null },
   };
-  beforeEach(() => { state.role = "practitioner"; });
+  beforeEach(() => {
+    state.role = "practitioner";
+    state.visit.mockReset().mockResolvedValue({ data: visit, error: null });
+    state.next.mockReset().mockResolvedValue(new Map());
+  });
   afterEach(() => { vi.restoreAllMocks(); });
   it.each(["day", "week", "month"])("starts the %s rebooking lookup alongside the range", async view => {
     state.roster.mockResolvedValue([{ id: "p-owner", display_name: "Owner" }]);
-    vi.spyOn(origin, "loadDashboardRebook").mockResolvedValue(visit);
     const lookup = vi.spyOn(source, "getCalendarRebookSource").mockImplementation(async () => {
       state.order.push("rebook");
       return null;
@@ -124,15 +139,66 @@ describe("rebooking in Calendar", () => {
     expect(lookup).toHaveBeenCalledWith("studio-1", id);
     expect(state.order.indexOf("rebook")).toBeLessThan(state.order.indexOf("appointments:ready"));
   });
+  it.each(["day", "week", "month"])("loads the %s grid while the next visit is pending", async view => {
+    state.roster.mockResolvedValue([{ id: "p-owner", display_name: "Owner" }]);
+    vi.spyOn(source, "getCalendarRebookSource").mockResolvedValue(null);
+    const next = Promise.withResolvers<Map<string, { starts_at: string }>>();
+    state.next.mockReturnValue(next.promise);
+    const page = CalendarPage({ searchParams: Promise.resolve({ view, rebook: id }) });
+    await new Promise(resolve => setImmediate(resolve));
+    const gridStarted = state.order.includes("load:appointments");
+    next.resolve(new Map([[id, { starts_at: "2030-02-04T01:30:00Z" }]]));
+    const tree = await page;
+    expect(gridStarted).toBe(true);
+    expect(tree.props.rebook).toMatchObject({ appointmentId: id, next: { day: "2030-02-03" } });
+  });
+  it("keeps overlapping requests for the same visit separate when the older label fails last", async () => {
+    vi.spyOn(source, "getCalendarRebookSource").mockResolvedValue(null);
+    const first = Promise.withResolvers<never>();
+    state.next.mockReturnValueOnce(first.promise);
+    const open = () => CalendarPage({ searchParams: Promise.resolve({ view: "week", rebook: id }) });
+    const older = open();
+    await new Promise(resolve => setImmediate(resolve));
+    state.visit.mockResolvedValue({ data: { ...visit, service_id: "edited" }, error: null });
+    const newer = await open();
+    first.reject(new Error("offline"));
+    expect((await older).props.rebook).toMatchObject({ serviceId: "s", next: "unavailable" });
+    expect(newer.props.rebook).toMatchObject({ serviceId: "edited", next: null });
+  });
+  it("keeps a grid failure visible if the next visit also fails", async () => {
+    state.clientError = true;
+    vi.spyOn(source, "getCalendarRebookSource").mockResolvedValue(null);
+    const next = Promise.withResolvers<never>();
+    state.next.mockReturnValue(next.promise);
+    const page = CalendarPage({ searchParams: Promise.resolve({ rebook: id }) });
+    const failed = expect(page).rejects.toThrow("Clients unavailable");
+    await new Promise(resolve => setImmediate(resolve));
+    next.reject(new Error("offline"));
+    await failed;
+  });
+  it("does not start grid or next visit reads when the source fails", async () => {
+    state.visit.mockResolvedValue({ data: null, error: { code: "XX000" } });
+    const lookup = vi.spyOn(source, "getCalendarRebookSource");
+    await expect(CalendarPage({ searchParams: Promise.resolve({ rebook: id }) })).rejects.toThrow("db_error:XX000");
+    expect(state.next).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(state.roster).not.toHaveBeenCalled();
+    expect(state.order).toEqual([]);
+  });
   it("still redirects an empty day view before looking up the rebooking source", async () => {
-    vi.spyOn(origin, "loadDashboardRebook").mockResolvedValue(visit);
     const lookup = vi.spyOn(source, "getCalendarRebookSource");
     await expect(CalendarPage({ searchParams: Promise.resolve({ view: "day", rebook: id }) })).rejects.toThrow("NEXT_REDIRECT");
     expect(lookup).not.toHaveBeenCalled();
   });
-  it("does not start the lookup or load a calendar when the origin is refused", async () => {
+  it.each([
+    { reason: "invalid", rebook: "bad-id", data: visit },
+    { reason: "missing", rebook: id, data: null },
+    { reason: "archived", rebook: id, data: { ...visit, client: { ...visit.client, archived_at: "2030-01-17" } } },
+  ])("does not load the calendar for a $reason origin", async ({ rebook, data }) => {
+    state.visit.mockResolvedValue({ data, error: null });
     const lookup = vi.spyOn(source, "getCalendarRebookSource");
-    await CalendarPage({ searchParams: Promise.resolve({ rebook: "bad-id" }) });
+    await CalendarPage({ searchParams: Promise.resolve({ rebook }) });
+    expect(state.next).not.toHaveBeenCalled();
     expect(lookup).not.toHaveBeenCalled();
     expect(state.roster).not.toHaveBeenCalled();
     expect(state.order).toEqual([]);
