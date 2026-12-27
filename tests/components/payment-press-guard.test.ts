@@ -210,6 +210,8 @@ const SURFACES: Surface[] = [
     before: () => show(feeCard([fee("ready")])), change: () => show(feeCard([fee("succeeded")])), button: () => find(/^Refund charge$/), ran: () => api.feeRefund.mock.calls.length },
 ];
 
+const REFUSED = "Nothing was done yet. Check the amount and press again.";
+
 describe.each(SURFACES)("$name", ({ words, before, change, button, ran }) => {
   it.each(Object.entries(PRESSES))("%s: nothing runs just after the change, and once it is at rest it runs once", async (_name, press) => {
     await before();
@@ -228,6 +230,22 @@ describe.each(SURFACES)("$name", ({ words, before, change, button, ran }) => {
     expect(said()).toContain(`Ready: ${words}`);
     await press(button()!);
     expect(ran()).toBe(1);
+  });
+
+  it("a refused press says so in words, and the next press that counts takes the line away", async () => {
+    await before();
+    await change();
+    await pass(100);
+    expect(said()).not.toContain(REFUSED);
+    await PRESSES.finger(button()!);
+    const line = [...host.querySelectorAll('[role="status"]')].find(n => n.textContent?.includes(REFUSED));
+    expect(line, "no line for a refused press").toBeDefined();
+    expect(line!.classList.contains("sr-only"), "only a screen reader gets the line").toBe(false);
+    await pass(750);
+    expect(said()).toContain(REFUSED);
+    await PRESSES.finger(button()!);
+    expect(ran()).toBe(1);
+    expect(said()).not.toContain(REFUSED);
   });
 
   it.each([100, 250, 600])("tapping every %i ms for 6 seconds across the change runs nothing", async every => {
@@ -268,6 +286,7 @@ describe("no payment method is chosen until the person chooses one", () => {
       await press(record()!);
       await pass(1000);
     }
+    expect(said(), "the missing method is the reason, not the amount").not.toContain(REFUSED);
     expect(saved()).toEqual([]);
     unavailable();
     await choose("paid_cash");

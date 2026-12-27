@@ -54,7 +54,9 @@ import { AppointmentSettlementControls } from "@/components/appointment-settleme
 import { CheckoutTaxRows } from "@/components/checkout-tax-rows";
 import type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { GuardedButton } from "@/components/guarded-button";
+import { PressStatus } from "@/components/press-status";
 import { usePressGuard } from "@/components/use-press-guard";
+import { useRefreshOnClose } from "@/components/use-refresh-on-close";
 import { savedCardLabel } from "@/lib/payment-methods/card-label";
 import { saleTaxBreakdown, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
@@ -228,6 +230,7 @@ export function SessionPaymentPrepareCard({
   const router = useRouter();
   const startEmpty = insurance !== null;
   const insuredCardBlocked = insurance === "unreadable" || (startEmpty && settledMethod !== "still_owes");
+  const refreshOnClose = useRefreshOnClose();
   const [prepareError, setPrepareError] = useState<string | null>(null);
   const [prepareNoCharge, setPrepareNoCharge] = useState<string | null>(null);
   const [prepareBlockingReasons, setPrepareBlockingReasons] = useState<string[]>(
@@ -370,6 +373,7 @@ export function SessionPaymentPrepareCard({
             const result = await waiveAppointmentFeeAction(waivedVisitData(appointmentId, feeDraft, fd.get("internal_note")));
             if (!result.ok) {
               setPrepareError(result.message);
+              if (result.code === "already_settled") refreshOnClose();
               return;
             }
             setPrepareNoCharge("Fee waiver recorded.");
@@ -1798,7 +1802,7 @@ function PrepareForm({
       >
         {pending ? (confirmWaiver ? "Recording..." : "Preparing...") : submitWords}
       </button>
-      {confirmWaiver && <span role="status" className="sr-only">{press.announcement}</span>}
+      {confirmWaiver && <PressStatus press={press} />}
     </form>
   );
 }

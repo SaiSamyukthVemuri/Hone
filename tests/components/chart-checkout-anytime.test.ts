@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement as h, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPaymentEligibility } from "@/lib/billing/session-payment-types";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
@@ -26,7 +27,8 @@ vi.mock("@/components/quick-checkout-modal", () => ({
 }));
 
 import { ChartingViewContext } from "@/components/charting-view-context";
-import { ChartActionBar, ChartCheckout, ChartCheckoutButton, ChartFinishCheckout } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
+import { KEEP_PRESS_SCRIPT } from "@/components/kept-press";
+import { ChartActionBar, ChartCheckout, ChartCheckoutButton, ChartFinishCheckout, ChartInsuranceNote } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
 import { chartCheckoutEntry, type ChartCheckoutEntry } from "@/app/(app)/clients/[id]/sessions/[sessionId]/chart-checkout-entry";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -82,16 +84,18 @@ function DraftBlock() {
   return h("input", { "data-testid": "draft", value, onChange: (e: { target: HTMLInputElement }) => setValue(e.target.value) });
 }
 
-async function renderChart(entry: ChartCheckoutEntry | null, resultAppointmentId: string | null = null) {
-  await act(async () => root.render(h(ChartingViewContext.Provider, { value: { view: "new", setView: vi.fn(), notice: null } },
+function chart(entry: ChartCheckoutEntry | null, resultAppointmentId: string | null = null) {
+  return h(ChartingViewContext.Provider, { value: { view: "new", setView: vi.fn(), notice: null } },
     h(ChartCheckout, { entry, resultAppointmentId, children: h("div", null,
       h("header", { "data-testid": "top" }, h(ChartCheckoutButton)),
       h(DraftBlock),
       h(ChartFinishCheckout),
       h("footer", { "data-testid": "bottom" }, h(ChartActionBar, { states: { appointment: null, chart: { done: true, label: "Charted · 1 block" }, payment: null }, finish: { sessionId: "s", doneHref: "/x", aftercareExplained: true } })),
     ) }),
-  )));
+  );
 }
+const renderChart = (entry: ChartCheckoutEntry | null, resultAppointmentId: string | null = null) =>
+  act(async () => root.render(chart(entry, resultAppointmentId)));
 
 const buttons = (label: string) => [...host.querySelectorAll("button")].filter(b => b.textContent === label);
 const click = async (el: HTMLElement) => {
@@ -194,8 +198,59 @@ describe("chart checkout for a finished visit", () => {
     expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBeNull();
   });
 
+  it("opens the same checkout from the insurance note", async () => {
+    const note = h(ChartInsuranceNote, { insurance: { copayCents: 3000 }, currency: "cad" });
+    await act(async () => root.render(h(ChartCheckout, { entry: { kind: "checkout", appointmentId: "appt" }, children: note })));
+    await click(buttons("Take the client's part")[0]);
+    await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+    expect(host.querySelectorAll('[data-testid="quick-checkout-modal"]')).toHaveLength(1);
+  });
+
   it("renders no Checkout when there is nothing to check out", async () => {
     await renderChart(null);
     expect([...host.querySelectorAll("button")].some(b => b.textContent?.includes("Checkout"))).toBe(false);
+  });
+});
+
+describe("a Checkout press on the chart before the app is loaded", () => {
+  const finished: ChartCheckoutEntry = { kind: "checkout", appointmentId: "appt" };
+  const confirmed: ChartCheckoutEntry = { kind: "finish_and_checkout", appointmentId: "appt", startsAt: past, paymentState: "chargeable" };
+  let listeners: unknown[][] = [];
+  beforeEach(() => {
+    const added = vi.spyOn(window, "addEventListener");
+    window.eval(KEEP_PRESS_SCRIPT);
+    listeners = [...added.mock.calls];
+    added.mockRestore();
+  });
+  afterEach(() => {
+    for (const [name, on] of listeners) window.removeEventListener(name as string, on as EventListener, { capture: true });
+    delete window.keptPress;
+  });
+
+  async function pressThenStart(place: "top" | "bottom", pressed: ChartCheckoutEntry, started = pressed) {
+    act(() => root.unmount());
+    host.innerHTML = renderToString(chart(pressed));
+    [...host.querySelectorAll<HTMLButtonElement>(`[data-testid="${place}"] button`)].find(b => b.textContent?.includes("Checkout"))!.click();
+    if (started !== pressed) host.innerHTML = renderToString(chart(started));
+    await act(async () => { root = hydrateRoot(host, chart(started)); });
+    await act(async () => { await new Promise(r => setTimeout(r, 20)); });
+  }
+
+  it.each(["top", "bottom"] as const)("opens the checkout of a finished visit once (%s button)", async place => {
+    await pressThenStart(place, finished);
+    expect(host.querySelectorAll('[data-testid="quick-checkout-modal"]')).toHaveLength(1);
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it.each(["top", "bottom"] as const)("opens the dialog of a confirmed visit once and finishes, waives and records nothing (%s button)", async place => {
+    await pressThenStart(place, confirmed);
+    expect(host.querySelectorAll('[role="alertdialog"]')).toHaveLength(1);
+    expect(loadQuote).toHaveBeenCalledTimes(1);
+    for (const confirms of [complete, finishWaive, record]) expect(confirms).not.toHaveBeenCalled();
+  });
+
+  it("opens nothing on the chart of another visit", async () => {
+    await pressThenStart("top", finished, { kind: "checkout", appointmentId: "other" });
+    expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBeNull();
   });
 });

@@ -7,6 +7,7 @@ import { PendingLink } from "@/components/pending-link";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { PrimaryNavLink } from "./PrimaryNavLink";
 import { AppMain } from "./AppMain";
+import { KeepPressScript } from "@/components/kept-press";
 import { NavigationProgress } from "./NavigationProgress";
 import { Suspense } from "react";
 import { HeaderCluster } from "./HeaderCluster";
@@ -94,6 +95,7 @@ export default async function AppLayout({
   return (
     <StudioClockProvider clock={studioClockTable(studio.timezone)}>
     <div className="min-h-screen bg-canvas text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+      <KeepPressScript />
       <SkipLink />
       <BlockDraftScope scope={draftScope(practitioner.id, studio.id)} />
       {canSwitchStudio && (

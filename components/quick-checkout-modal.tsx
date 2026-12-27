@@ -42,7 +42,11 @@ export function QuickCheckoutModal({
   initialFeeDraft,
   stayOnPage = false,
   receiptHrefFor,
+  notice,
+  onAnswered,
 }: {
+  notice?: string;
+  onAnswered?: () => void;
   receiptHrefFor?: ReceiptHrefFor;
   appointmentId: string;
   open: boolean;
@@ -124,9 +128,14 @@ export function QuickCheckoutModal({
   );
 
   const refetchAfterSettlement = useCallback(
-    () => fetchContext({ silent: true }),
-    [fetchContext],
+    () => fetchContext({ silent: true }).then(onAnswered),
+    [fetchContext, onAnswered],
   );
+  const withAnswer = <T extends { ok: boolean }>(action: (fd: FormData) => Promise<T>) => async (fd: FormData) => {
+    const result = await action(fd);
+    if (result.ok) onAnswered?.();
+    return result;
+  };
 
   const [chartPending, setChartPending] = useState(false);
   const [chartNote, setChartNote] = useState<string | null>(null);
@@ -239,6 +248,8 @@ export function QuickCheckoutModal({
           Take payment for this appointment. Charting is not affected; you can
           close this and finish charting later.
         </p>
+
+        {notice && <p className="mt-4 text-sm text-red-700 dark:text-red-400">{notice}</p>}
 
         {(loading || chartPending) && (
           <p
@@ -357,7 +368,7 @@ export function QuickCheckoutModal({
               amountResult={ctx.amountResult}
               isOwner={ctx.isOwner}
               prepareAction={withRefresh(prepareSessionPaymentChargeAction)}
-              executeAction={withRefresh(executeSessionPaymentChargeAction)}
+              executeAction={withAnswer(withRefresh(executeSessionPaymentChargeAction))}
               sendReceiptAction={withRefresh(sendPaymentChargeReceiptAction)}
               refundAction={withRefresh(refundPaymentChargeAttemptAction)}
               cancelReadyAction={withRefresh(cancelReadySessionPaymentAction)}
@@ -397,7 +408,10 @@ export function QuickCheckoutModal({
               insurance={split.insurance ?? null}
               onRetry={() => void fetchContext()}
               clientId={ctx?.clientId ?? null}
-              onChanged={(next) => setSplit((prev) => ({ ...prev, enabled: prev?.enabled ?? !splitBill.opening, state: next ?? prev?.state ?? null }))}
+              onChanged={(next) => {
+                onAnswered?.();
+                setSplit((prev) => ({ ...prev, enabled: prev?.enabled ?? !splitBill.opening, state: next ?? prev?.state ?? null }));
+              }}
             />
           </div>
         )}

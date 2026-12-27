@@ -15,6 +15,7 @@ export type ConfirmDialogProps = {
   tone?: "default" | "danger";
   pending?: boolean;
   error?: string | null;
+  confirmNote?: string;
   confirmProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, "aria-disabled" | "aria-describedby" | "onPointerDown" | "onKeyDown">;
   onConfirm?: () => void;
   onCancel: () => void;
@@ -48,6 +49,7 @@ export function ConfirmDialog({
   tone = "default",
   pending = false,
   error = null,
+  confirmNote,
   confirmProps,
   onConfirm,
   onCancel,
@@ -153,6 +155,8 @@ export function ConfirmDialog({
               </p>
             )}
           </div>
+
+          {confirmNote !== undefined && <p role="status" className="shrink-0 px-5 text-sm">{confirmNote}</p>}
 
           <div className="flex shrink-0 flex-col-reverse gap-2 px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3 sm:flex-row sm:justify-end">
             <button

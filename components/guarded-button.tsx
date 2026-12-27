@@ -1,6 +1,7 @@
 "use client";
 
 import type { ButtonHTMLAttributes } from "react";
+import { PressStatus } from "@/components/press-status";
 import { usePressGuard } from "@/components/use-press-guard";
 
 type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "type" | "onClick" | "onPointerDown" | "onKeyDown" | "aria-disabled"> & {
@@ -18,7 +19,7 @@ export function GuardedButton({ words, busy = false, busyWords, onClick, disable
         className={`${className} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}>
         {busy && busyWords ? busyWords : words}
       </button>
-      <span role="status" className="sr-only">{press.announcement}</span>
+      <PressStatus press={press} />
     </>
   );
 }

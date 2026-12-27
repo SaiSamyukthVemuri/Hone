@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { whoami, client, status, quote, loadSettlement, paymentStates, isBilledVisit, complete, rpc } = vi.hoisted(() => ({
+const { whoami, client, status, quote, loadSettlement, paymentStates, isBilledVisit, complete, rpc, revalidate } = vi.hoisted(() => ({
   whoami: vi.fn(), client: vi.fn(), status: vi.fn(), quote: vi.fn(), loadSettlement: vi.fn(),
-  paymentStates: vi.fn(), isBilledVisit: vi.fn(), complete: vi.fn(), rpc: vi.fn(),
+  paymentStates: vi.fn(), isBilledVisit: vi.fn(), complete: vi.fn(), rpc: vi.fn(), revalidate: vi.fn(),
 }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: revalidate }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: whoami }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: client }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
@@ -150,6 +150,16 @@ describe("finish visit and waive fee in one action", () => {
     expect(await finishVisitAndWaiveFeeAction(form())).toMatchObject({ ok: false, completed: true });
     expect(await waiveAppointmentFeeAction(form())).toMatchObject({ ok: false, code: "already_settled" });
     expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("a refused waiver leaves the refresh to the open checkout, which would lose its answer", async () => {
+    rpc.mockResolvedValue({ data: [{ result: "already_settled", settlement_id: SETTLEMENT }], error: null });
+    loadSettlement.mockResolvedValue(readback("paid_cash", 9000, 9000));
+    expect(await waiveAppointmentFeeAction(form())).toMatchObject({ ok: false, code: "already_settled" });
+    expect(revalidate).not.toHaveBeenCalled();
+    loadSettlement.mockResolvedValue(readback("waived"));
+    expect(await waiveAppointmentFeeAction(form())).toMatchObject({ ok: true });
+    expect(revalidate).toHaveBeenCalled();
   });
 
   it("does not claim success when the current settlement cannot be verified", async () => {

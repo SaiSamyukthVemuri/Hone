@@ -58,7 +58,7 @@ describe("AppointmentLifecycleActions: Mark completed button restoration", () =>
     // that the variant is filled, not the outline used by Mark no-show.
     const block =
       COMPONENT.match(
-        /<button[\s\S]{0,2000}onClick=\{openConfirm\}[\s\S]{0,2000}Mark completed/,
+        /<button[\s\S]{0,2000}\{\.\.\.press\}[\s\S]{0,2000}Mark completed/,
       )?.[0] ?? "";
     expect(block).toMatch(/buttonClasses\(\{ variant: "primary"/);
     expect(buttonClasses({ variant: "primary" })).toMatch(/bg-accent text-on-accent/);
@@ -73,7 +73,7 @@ describe("AppointmentLifecycleActions: Mark completed gating", () => {
   it("the Mark completed button is disabled when pending OR !canComplete", () => {
     const block =
       COMPONENT.match(
-        /<button[\s\S]{0,2000}onClick=\{openConfirm\}[\s\S]{0,2000}Mark completed/,
+        /<button[\s\S]{0,2000}\{\.\.\.press\}[\s\S]{0,2000}Mark completed/,
       )?.[0] ?? "";
     expect(block).toMatch(/disabled=\{pending \|\| !canComplete\}/);
   });
@@ -87,7 +87,7 @@ describe("AppointmentLifecycleActions: Mark completed gating", () => {
     // STARTING. The earlier wording was wrong for its rule; this one matches.
     const block =
       COMPONENT.match(
-        /onClick=\{openConfirm\}[\s\S]{0,2000}Mark completed/,
+        /\{\.\.\.press\}[\s\S]{0,2000}Mark completed/,
       )?.[0] ?? "";
     expect(block).toMatch(
       /Appointment can be marked completed once it has started\./,

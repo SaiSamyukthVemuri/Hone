@@ -3,6 +3,7 @@
 import { useEffect, useId, useState, useTransition, type RefObject, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { useKeptPress } from "@/components/kept-press";
 import { buttonClasses } from "@/components/ui/button";
 import { SuccessCheck } from "@/components/ui/success-check";
 import type { PressGuard } from "@/components/use-press-guard";
@@ -76,6 +77,10 @@ export function MarkAppointmentCompleteControl({
     setConfirming(true);
   }
 
+  const press = useKeptPress(checkout && !externalTrigger ? appointmentId : null, () => {
+    if (canComplete && !pending) openConfirm();
+  });
+
   useEffect(() => {
     if (!externalTrigger) return;
     externalTrigger.current = () => { if (!pending) openConfirm(); };
@@ -139,7 +144,7 @@ export function MarkAppointmentCompleteControl({
         data-testid={testId}
         disabled={pending || !canComplete}
         aria-describedby={!canComplete ? reasonId : undefined}
-        onClick={openConfirm}
+        {...press}
         title={
           canComplete
             ? "Mark this appointment completed. You will be asked to confirm."
@@ -176,6 +181,7 @@ export function MarkAppointmentCompleteControl({
         busyLabel={checkout?.finishAndSettle ? "Recording…" : checkout ? "Completing…" : "Marking completed…"}
         pending={pending}
         error={confirming ? error : null}
+        confirmNote={checkout?.press?.refusal}
         confirmProps={checkout?.press?.buttonProps}
         onConfirm={handleConfirm}
         onCancel={handleCancel}

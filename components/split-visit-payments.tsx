@@ -8,6 +8,7 @@ import { BALANCE_OWING_LABEL } from "@/lib/billing/part-paid";
 import { moneyRows, refundStatusLabel, visitMoneySummary } from "@/lib/billing/visit-money";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import { PendingLink } from "@/components/pending-link";
+import { PressStatus } from "@/components/press-status";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { cx } from "@/components/ui/control-base";
 import { ErrorState, SuccessState } from "@/components/ui/feedback-state";
@@ -356,7 +357,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
             {...press.buttonProps} onClick={() => { if (press.accepts()) void (tender === "card" ? chargeCard() : recordExternal()); }}>
             {submitLabel}
           </Button>
-          <span role="status" className="sr-only">{press.announcement}</span>
+          <PressStatus press={press} />
           {cents !== null && cents <= collectable && balance && (
             <p className="text-sm tabular-nums" data-testid="split-after">
               Collecting {fmt(cents)} now. {BALANCE_OWING_LABEL} after this payment: {fmt(Math.max(0, collectable - cents))}.
