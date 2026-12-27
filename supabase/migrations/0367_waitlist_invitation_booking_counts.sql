@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships
 -- Owner-only COUNTS of the waitlist invitations a studio sent in a period, and how many became a booking.
 --
 -- Read-only. It writes nothing and returns five integers, never a name, a contact detail or a token. The booking

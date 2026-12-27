@@ -3,7 +3,7 @@
   "migrations": {
     "count": 383,
     "last": "0669_platform_fee_notice.sql",
-    "sha256": "79168f162752ffb2b51b1d0f105100b1f19f19d3bc89e55c6186e938b635615b"
+    "sha256": "12876a5db50e429a0b2c4914b0e17d5b0de5fe6fb89709aadd7c9db73da5e581"
   },
   "public": {
     "tables": [

@@ -5,6 +5,6 @@
     "supabase/migrations/0367_waitlist_invitation_booking_counts.sql"
   ],
   "release_receipt": "01-ops/2661-release-receipt.json",
-  "deploy_before_apply": "safe",
-  "deploy_before_apply_reason": "The application already handles the missing function: the figures read Not available until it is applied."
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The application already calls this function, so the file is applied before this merges. Until then the figures read Not available."
 }
