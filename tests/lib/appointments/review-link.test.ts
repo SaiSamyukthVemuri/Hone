@@ -1,12 +1,13 @@
+import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { CANDIDATE_LIMIT, MAX_CANDIDATE_IDS, MAX_SESSION_PAGES, SESSION_PAGE, shouldShowReviewLink } from "@/lib/appointments/review-link";
 import { classifyForCheck, type OpenAppointment, type PractitionerLite } from "@/lib/appointments/check-practitioner";
 type Prac = { id: string; role: string; active: boolean; display_name: string; email: string | null };
 type Sess = { performed_by_practitioner_id: string | null; started_at: string | null; deleted_at: string | null };
 type Flat = Sess & { appointment_id: string } & Record<string, unknown>;
-type Appt = { id: string; status?: string; starts_at: string; practitioner_id: string | null; created_by_practitioner_id: string | null; sessions: Sess[] };
+type Appt = { id: string; studio_id: string; status?: string; starts_at: string; practitioner_id: string | null; created_by_practitioner_id: string | null; sessions: Sess[] };
 function db(opts: { pracs: Prac[] | Error; appts?: Appt[] | Error }) {
-  const log: { table: string; select: string; head: boolean }[] = [];
+  const log: { table: string; select: string; head: boolean; count?: string; limit?: number }[] = [];
   const inSizes: number[] = [];
   const confirmSizes: number[] = [];
   const fromAppointments = (select: string, o?: { count?: string; head?: boolean }) => {
@@ -15,19 +16,19 @@ function db(opts: { pracs: Prac[] | Error; appts?: Appt[] | Error }) {
     let limit = Infinity;
     let statusIs: string | null = null;
     const inner = select.includes("sessions!inner");
-    log.push({ table: "appointments", select, head: o?.head === true });
     const col = (c: string, f: (v: unknown) => boolean) => {
       if (c.startsWith("sessions.")) emb.push((s) => f((s as never)[c.slice(9)]));
       else top.push((a) => f((a as never)[c]));
     };
     const chain: Record<string, unknown> = {
-      eq: (c: string, v: unknown) => (c === "studio_id" ? chain : c === "status" ? ((statusIs = v as string), chain) : (col(c, (x) => (x ?? null) === v), chain)),
+      eq: (c: string, v: unknown) => (c === "status" ? ((statusIs = v as string), chain) : (col(c, (x) => (x ?? null) === v), chain)),
       neq: (c: string, v: unknown) => (col(c, (x) => x !== v), chain),
       is: (c: string, v: unknown) => (col(c, (x) => (x ?? null) === v), chain),
       not: (c: string, op: string, v: unknown) => (op === "is" ? col(c, (x) => (x ?? null) !== v) : null, chain),
       in: (c: string, v: string[]) => ((select.includes("starts_at") ? inSizes : confirmSizes).push(v.length), col(c, (x) => v.includes(x as string)), chain),
       limit: (n: number) => ((limit = n), chain),
       then: (resolve: (v: unknown) => void) => {
+        log.push({ table: "appointments", select, head: o?.head === true, count: o?.count, limit });
         if (opts.appts instanceof Error) return resolve({ data: null, error: { code: "XX" }, count: null });
         let rows = (opts.appts ?? []).filter((a) => statusIs === null || (a.status ?? "confirmed") === statusIs).filter((a) => top.every((f) => f(a)));
         if (inner) rows = rows.filter((a) => a.sessions.some((s) => emb.every((f) => f(s))));
@@ -80,7 +81,7 @@ function db(opts: { pracs: Prac[] | Error; appts?: Appt[] | Error }) {
 }
 const owner: Prac = { id: "o", role: "owner", active: true, display_name: "Owner", email: "o@x.test" };
 const second: Prac = { id: "p2", role: "practitioner", active: true, display_name: "Second", email: "p@x.test" };
-const appt = (o: Partial<Appt> & { id: string }): Appt => ({ starts_at: "2031-01-01T10:00:00Z", practitioner_id: "o", created_by_practitioner_id: "o", sessions: [], ...o });
+const appt = (o: Partial<Appt> & { id: string }): Appt => ({ studio_id: "s", starts_at: "2031-01-01T10:00:00Z", practitioner_id: "o", created_by_practitioner_id: "o", sessions: [], ...o });
 const sess = (by: string | null, deleted: string | null = null): Sess => ({ performed_by_practitioner_id: by, started_at: "2030-12-01T10:00:00Z", deleted_at: deleted });
 describe("shouldShowReviewLink", () => {
   it("(a) solo owner, nothing to review: hidden", async () => {
@@ -125,13 +126,38 @@ describe("shouldShowReviewLink", () => {
     const t = db({ pracs: [owner, { ...second, active: false }] });
     expect(await shouldShowReviewLink("s", t.client)).toBe(false);
   });
-  it("V-1 / L1: a busy solo studio costs one count and two bounded candidate reads, never a page-through of its appointments", async () => {
+  it("finds a late unassigned visit only in the selected studio", async () => {
+    const others = [
+      appt({ id: "foreign", studio_id: "other", practitioner_id: null }),
+      ...Array.from({ length: 3000 }, (_, i) => appt({ id: `assigned-${i}` })),
+    ];
+    expect(await shouldShowReviewLink("s", db({ pracs: [owner], appts: others }).client)).toBe(false);
+    const appts = [...others, appt({ id: "local", practitioner_id: null })];
+    expect(await shouldShowReviewLink("s", db({ pracs: [owner], appts }).client)).toBe(true);
+  });
+  it("shows the link if only the unassigned appointment read is denied", async () => {
+    const client = createClient("https://studio.test", "test", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: async (input) => {
+          const url = new URL(String(input));
+          if (url.pathname.endsWith("/practitioners")) return Response.json([owner]);
+          if (url.searchParams.get("practitioner_id") === "is.null") {
+            return Response.json({ code: "42501" }, { status: 403 });
+          }
+          return Response.json([]);
+        },
+      },
+    });
+    expect(await shouldShowReviewLink("s", client)).toBe(true);
+  });
+  it("V-1 / L1: a busy solo studio costs one existence check and two bounded candidate reads", async () => {
     const many = Array.from({ length: 3000 }, (_, i) => appt({ id: `a${i}`, sessions: [sess("o")] }));
     const t = db({ pracs: [owner], appts: many });
     expect(await shouldShowReviewLink("s", t.client)).toBe(false);
     expect(t.log.filter((x) => x.table === "appointments")).toHaveLength(2);
     expect(t.log.filter((x) => x.table === "sessions")).toHaveLength(1);
-    expect(t.log.filter((x) => x.head)).toHaveLength(1);
+    expect(t.log).toContainEqual({ table: "appointments", select: "studio_id", head: false, count: undefined, limit: 1 });
   });
   it("V-2b: the candidate limit bounds the final id filter, so its URL stays far under the gateway line limit", async () => {
     const worst = `id=in.(${Array.from({ length: MAX_CANDIDATE_IDS }, () => "00000000-0000-4000-8000-000000000000").join(",")})`;
