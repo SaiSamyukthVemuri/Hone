@@ -22,7 +22,7 @@ const NO_STORE = { "Cache-Control": "no-store, private" } as const;
 const refuse = (status: number, error: string, problems: string[] = []) => NextResponse.json({ error, problems }, { status, headers: NO_STORE });
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DAYS = 366;
-const MAX_RECEIPTS_PER_BATCH = 4;
+const MAX_RECEIPTS_PER_BATCH = 2;
 const MAX_BATCH_BYTES = 512 * 1024;
 
 type ReceiptRow = { id: string; storage_path: string; byte_size: number };
@@ -100,13 +100,16 @@ export async function GET(request: NextRequest) {
     const { data: rows, error: receiptsError } = await supabase.from("practice_expense_receipts").select("id, storage_path, byte_size").eq("studio_id", who.studio.id).in("id", withReceipts.map((e) => e.receiptId as string));
     if (receiptsError) return refuse(503, "incomplete", ["Receipt records couldn't be read."]);
     for (const batch of receiptBatches(withReceipts, rows ?? [])) {
-      const downloads = await Promise.allSettled(batch.map(async ({ path }) =>
-        supabase.storage.from("practice-receipts").download(path)
-      ));
+      const downloads = batch.map(async ({ path }) => {
+        try {
+          return await supabase.storage.from("practice-receipts").download(path);
+        } catch (error) {
+          return { thrown: error };
+        }
+      });
       for (const { expense: e, path } of batch) {
-        const result = downloads.shift()!;
-        if (result.status === "rejected") throw result.reason;
-        const file = result.value;
+        const file = await downloads.shift()!;
+        if ("thrown" in file) throw file.thrown;
         if (file.error || !file.data) continue;
         const name = `receipts/${e.incurredOn}-${(e.vendor ?? "receipt").replace(/[^A-Za-z0-9]+/g, "-").slice(0, 40)}-${e.id.slice(0, 8)}.${String(path).split(".").pop()}`;
         zip.file(name, new Uint8Array(await file.data.arrayBuffer()));

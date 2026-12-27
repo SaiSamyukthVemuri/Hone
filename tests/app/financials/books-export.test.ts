@@ -41,8 +41,8 @@ beforeEach(() => {
   fetchReceipt.mockReset();
 });
 
-it("limits simultaneous downloads by both count and recorded size, isolating unknown and large receipts", async () => {
-  const sizes = [1, 1, 1, 1, 256 * 1024, 256 * 1024, 1, 10 * 1024 * 1024, 1, undefined, 1, 0, 1, -1, 1, "1", 1];
+it("downloads at most two receipts within 512 KiB, isolating unknown and large receipts", async () => {
+  const sizes = [1, 1, 1, 1, 256 * 1024, 256 * 1024, 1, 512 * 1024, 1, 10 * 1024 * 1024, 1, undefined, 1, 0, 1, -1, 1, "1", 1];
   readExpenses.mockReturnValue(sizes.map((_, i) => entry(String(i))));
   const groups: string[][] = [];
   let active = 0;
@@ -56,14 +56,15 @@ it("limits simultaneous downloads by both count and recorded size, isolating unk
   });
   expect((await get()).status).toBe(200);
   expect(groups.map((group) => group.sort())).toEqual([
-    ["0.pdf", "1.pdf", "2.pdf", "3.pdf"], ["4.pdf", "5.pdf"], ["6.pdf"], ["7.pdf"],
+    ["0.pdf", "1.pdf"], ["2.pdf", "3.pdf"], ["4.pdf", "5.pdf"], ["6.pdf"], ["7.pdf"],
     ["8.pdf"], ["9.pdf"], ["10.pdf"], ["11.pdf"], ["12.pdf"], ["13.pdf"], ["14.pdf"], ["15.pdf"], ["16.pdf"],
+    ["17.pdf"], ["18.pdf"],
   ]);
 });
 
 it("keeps the studio scope, duplicate links, expense order and last file for a name collision", async () => {
   readExpenses.mockReturnValue([
-    entry("12345678-first"), { ...entry("other"), receiptId: "12345678-first" }, entry("12345678-last"),
+    entry("12345678-first"), entry("12345678-last"), { ...entry("other"), receiptId: "12345678-first" },
     expense({ receiptId: "void", voidedAt: "2026-11-11" }), expense(),
   ]);
   fetchReceipt.mockResolvedValueOnce(Response.json([metadata("12345678-last", 4), metadata("12345678-first", 5)]));
@@ -90,7 +91,7 @@ it("keeps the studio scope, duplicate links, expense order and last file for a n
   expect(await zip.file("expenses.csv")?.async("string")).toContain(other);
 });
 
-it.each(["download", "conversion"])("settles the group and throws the first expense's %s error before starting another group", async (failure) => {
+it.each(["download", "conversion"])("preserves the first expense's %s error when its sibling rejects first", async (failure) => {
   const ids = ["a", "b", "c", "d", "e"];
   readExpenses.mockReturnValue(ids.map(entry));
   fetchReceipt.mockResolvedValueOnce(Response.json(ids.map((id) => metadata(id, 1))));
@@ -112,7 +113,41 @@ it.each(["download", "conversion"])("settles the group and throws the first expe
     return response;
   });
   await expect(get()).rejects.toBe(first);
-  expect(finished.sort()).toEqual(["a.pdf", "b.pdf", "c.pdf", "d.pdf"]);
+  expect(finished.sort()).toEqual(["a.pdf", "b.pdf"]);
+});
+
+it.each(["download", "conversion"])("surfaces the first %s error while a sibling is stalled and handles its later rejection", async (failure) => {
+  const ids = ["a", "b", "c", "d"];
+  readExpenses.mockReturnValue(ids.map(entry));
+  fetchReceipt.mockResolvedValueOnce(Response.json(ids.map((id) => metadata(id, 1))));
+  const first = new Error("interrupted");
+  const stall = Promise.withResolvers<void>();
+  let siblingRejected = false;
+  fetchReceipt.mockImplementation(async (input) => {
+    const response = new Response();
+    response.blob = async () => {
+      if (String(input).endsWith("b.pdf")) {
+        await stall.promise;
+        siblingRejected = true;
+        throw new Error("late rejection");
+      }
+      if (failure === "download") throw first;
+      const blob = new Blob(["a"]);
+      blob.arrayBuffer = async () => { throw first; };
+      return blob;
+    };
+    return response;
+  });
+  const result = get().catch((error) => error);
+  try {
+    expect(await Promise.race([result, tick()])).toBe(first);
+    expect(fetchReceipt).toHaveBeenCalledTimes(3);
+    expect(siblingRejected).toBe(false);
+  } finally {
+    stall.resolve();
+    await tick();
+  }
+  expect(siblingRejected).toBe(true);
 });
 
 it("reports every missing file across groups, including missing rows and failed downloads", async () => {
@@ -121,12 +156,14 @@ it("reports every missing file across groups, including missing rows and failed 
   fetchReceipt.mockResolvedValueOnce(Response.json(ids.map((id) => metadata(id, 1))));
   fetchReceipt.mockImplementation(async (input) => {
     if (String(input).endsWith("a.pdf")) throw new TypeError("disconnected");
+    if (String(input).endsWith("c.pdf")) return Response.json({}, { status: 429 });
     if (String(input).endsWith("e.pdf")) return Response.json({}, { status: 404 });
     return new Response("file");
   });
   const result = await get();
   expect(result.status).toBe(409);
-  expect(await result.json()).toEqual({ error: "incomplete", problems: ["3 receipt files couldn't be included."] });
+  expect(await result.json()).toEqual({ error: "incomplete", problems: ["4 receipt files couldn't be included."] });
+  expect(fetchReceipt).toHaveBeenCalledTimes(1 + ids.length);
 });
 
 it("refuses staff before any receipt read and reports a failed metadata query to the owner", async () => {
