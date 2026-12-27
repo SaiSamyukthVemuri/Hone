@@ -395,7 +395,8 @@ describe("the client profile preserves both session_blocks read errors", () => {
     expect(PAGE_CODE).toMatch(
       /if \(needsLastTreatment && summarySessionIds\.length > 0\) \{/,
     );
-    expect(PAGE_CODE).toMatch(/const sessionTimeline = needsSessionsData \? planSessionTimeline/);
+    expect(PAGE_CODE).toMatch(/needsSessionsData\s+\? getAppointmentsForClientProfile\(studio\.id, client\.id\)\.then\(startTimeline\)\s+: null/);
+    expect(PAGE_CODE).toMatch(/const startTimeline = [\s\S]{0,130}?const sessionTimeline = planSessionTimeline\(sessions, appointmentTimeline, visitNowMs, sp\.sessions_page\)/);
     expect(PAGE_CODE).toMatch(/\.in\("session_id", summarySessionIds\)/);
     expect(PAGE_CODE).toMatch(/summarySessionIds = \[\.\.\.new Set\(\[\.\.\.recentSessions\.map[\s\S]{0,90}?visibleTimelineSessionIds/);
     // The charted-sessions stat sits above the tabs, so the intelligence read serves every tab.
