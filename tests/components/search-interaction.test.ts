@@ -78,7 +78,7 @@ it("waits for a short pause in typing after the first text", async () => {
     await advance(40);
   }
   expect(asked()).toEqual(["ca"]);
-  await advance(20);
+  await advance(5);
   expect(asked()).toEqual(["ca", "calen"]);
 });
 

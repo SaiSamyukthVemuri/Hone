@@ -9,8 +9,7 @@ type Status =
   | { kind: "idle" }
   | { kind: "submitting" }
   | { kind: "error"; message: string }
-  | { kind: "fading" }
-  | { kind: "done" };
+  | { kind: "fading" };
 
 const EMPTY: DemoPayload = {
   name: "",
@@ -93,13 +92,12 @@ export function DemoForm() {
       }
       track(ANALYTICS_EVENTS.walkthroughFormSubmitted);
       setStatus({ kind: "fading" });
-      window.setTimeout(() => setStatus({ kind: "done" }), 220);
     });
   }
 
-  if (status.kind === "done") {
+  if (status.kind === "fading") {
     return (
-      <div className="text-[1.0625rem] leading-[1.6] text-ink">
+      <div role="status" data-swap="odd" className="text-[1.0625rem] leading-[1.6] text-ink">
         <p className="font-medium">{WALKTHROUGH.successMessage}</p>
         <p className="mt-3 text-[0.9375rem] text-muted">
           There is no automatic booking, a real person will email you to find a time that
@@ -109,14 +107,12 @@ export function DemoForm() {
     );
   }
 
-  const fading = status.kind === "fading";
   const submitting = status.kind === "submitting";
 
   return (
     <form
       ref={formRef}
       onSubmit={handleSubmit}
-      style={{ opacity: fading ? 0 : 1, transition: "opacity 200ms ease-out" }}
       noValidate
       className="flex flex-col gap-5"
     >
@@ -198,7 +194,7 @@ export function DemoForm() {
       <div className="mt-1">
         <button
           type="submit"
-          disabled={submitting || fading}
+          disabled={submitting}
           aria-busy={submitting || undefined}
           className="inline-flex min-h-11 w-full items-center justify-center rounded-[8px] bg-mineral px-5 text-[0.9375rem] font-semibold text-paper transition-colors duration-[var(--hone-duration-ui)] hover:bg-[color:var(--color-mineral-deep)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-mineral)] disabled:opacity-60 sm:w-auto"
         >

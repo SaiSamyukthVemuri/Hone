@@ -139,7 +139,7 @@ import { ClientPhotoSettingsLink } from "./images/ClientPhotoSettingsLink";
 import { HealthTab } from "./_profile/tabs/HealthTab";
 import { MessagesTab } from "./_profile/tabs/MessagesTab";
 import { SessionsTab } from "./_profile/tabs/SessionsTab";
-import { loadTimelineAttachments, planSessionTimeline } from "./_profile/tabs/session-timeline-data";
+import { loadTimelineAttachments, planSessionTimeline, timelineCoveredByRecent } from "./_profile/tabs/session-timeline-data";
 import { loadBookingAttribution } from "@/lib/appointments/booking-attribution-load";
 import { readMachineSetups } from "@/lib/machines/profile-machine-setups";
 import type { MachineDb } from "@/lib/machines/machine-queries";
@@ -252,6 +252,121 @@ export default async function ClientCheatSheetPage({
   const needsPortalMessageReplies = activeTab === "messages";
   const needsConsultationNotes = activeTab === "notes";
 
+  const recentSessions = sessionsByRecency.slice(0, 25);
+  const waitForTimeline = needsSessionsData &&
+    !timelineCoveredByRecent(sp.sessions_page, recentSessions.length, sessions.length);
+  const needsLastTreatment = true;
+  let clinicalHistoryUnavailable = false as boolean;
+  type SummaryBlockRow = ClinicalSummaryBlock & {
+    id: string;
+    session_id: string;
+    machine_profile_id?: string | null;
+    machine_mode_key?: string | null;
+    studio_machine_id?: string | null;
+    electrolysis_entries?:
+      | Array<{ observation_chips: unknown; deleted_at: string | null }>
+      | null;
+  };
+  let summaryBlockRows = null as SummaryBlockRow[] | null;
+
+  let intelligenceUnavailable = false as boolean;
+  type IntelBlockRow = Omit<
+    IntelligenceBlockInput,
+    "entry_hairs" | "observation_chips_list"
+  > & {
+    id: string;
+    machine_profile_id?: string | null;
+    machine_mode_key?: string | null;
+    studio_machine_id?: string | null;
+    electrolysis_entries:
+      | Array<{
+          hairs_treated: number | null;
+          observation_chips: unknown;
+          deleted_at: string | null;
+        }>
+      | null;
+  };
+  let intelBlockRows = null as IntelBlockRow[] | null;
+
+  let clinicalNotesSummary = null as Awaited<
+    ReturnType<typeof getClinicalNotesSummary>
+  > | null;
+  let notesSummaryRejected = false as boolean;
+  let notesSummaryThrown: unknown = undefined;
+
+  const historyReads = (summarySessionIds: string[]) => [
+    (async () => {
+      if (isOverview || activeTab === "health") {
+        clinicalNotesSummary = await getClinicalNotesSummary(client.id);
+      }
+    })().catch((err: unknown) => {
+      notesSummaryRejected = true;
+      notesSummaryThrown = err;
+    }),
+    (async () => {
+      if (needsLastTreatment && summarySessionIds.length > 0) {
+        const supabaseForSummary = await createClient();
+        const { data: recentBlocks, error: recentBlocksError } = await supabaseForSummary
+          .from("session_blocks")
+          .select(
+            "id, session_id, sort_order, block_name, primary_area, side, custom_area_detail, mode, apilus_modality, energy_level, minutes_performed, machine_profile_id, machine_mode_key, studio_machine_id, probe_label, probe_lot_number, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, electrolysis_entries(observation_chips, deleted_at)",
+          )
+          .eq("studio_id", studio.id)
+          .in("session_id", summarySessionIds)
+          .is("deleted_at", null)
+          .order("sort_order", { ascending: true });
+        if (recentBlocksError || (recentBlocks?.length ?? 0) >= 1000) {
+          logClinicalReadFailure(
+            "client_profile_recent_blocks_read_failed",
+            studio.id,
+            dbErrorCode(recentBlocksError),
+            summarySessionIds.length,
+          );
+          clinicalHistoryUnavailable = true;
+        } else {
+          summaryBlockRows = (recentBlocks ?? []) as SummaryBlockRow[];
+        }
+      }
+    })().catch((err: unknown) => {
+      logClinicalReadFailure(
+        "client_profile_recent_blocks_read_failed",
+        studio.id,
+        dbErrorCode(err),
+        summarySessionIds.length,
+      );
+      clinicalHistoryUnavailable = true;
+    }),
+    (async () => {
+      if (sessions.length > 0) {
+        const supabaseForIntel = await createClient();
+        const intelRead = await readProfileIntelligenceBlocks<IntelBlockRow>(
+          supabaseForIntel,
+          studio.id,
+          sessionsByRecency.slice(0, 200).map((sess) => sess.id),
+        );
+        if (!intelRead.ok) {
+          logClinicalReadFailure(
+            "client_profile_intelligence_blocks_read_failed",
+            studio.id,
+            intelRead.code,
+            Math.min(sessions.length, 200),
+          );
+          intelligenceUnavailable = true;
+        } else {
+          intelBlockRows = intelRead.rows;
+        }
+      }
+    })().catch((err: unknown) => {
+      logClinicalReadFailure(
+        "client_profile_intelligence_blocks_read_failed",
+        studio.id,
+        dbErrorCode(err),
+        Math.min(sessions.length, 200),
+      );
+      intelligenceUnavailable = true;
+    }),
+  ];
+
   const portalLoginUrl = studio.slug
     ? `${getRequiredAppOrigin()}/portal/login?studio=${encodeURIComponent(studio.slug)}`
     : `${getRequiredAppOrigin()}/portal/login`;
@@ -283,6 +398,8 @@ export default async function ClientCheatSheetPage({
     receipts,
     photosData,
     portalChanges,
+    clinicalNoteSections,
+    budgetContext,
   ] = await Promise.all([
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
@@ -360,6 +477,10 @@ export default async function ClientCheatSheetPage({
       : Promise.resolve(null),
     loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone, photoSession: sp.photo_session }),
     isOverview ? renderClientPortalChanges({ studioId: studio.id, clientId: client.id, timeZone: studio.timezone }) : null,
+    needsConsultationNotes ? buildClinicalNoteSections(client.id, { historyLimit: 25 }) : null,
+    needsConsultationNotes ? getClientBudgetContext(client.id) : null,
+    // Constraint: later pages can require additional session IDs.
+    waitForTimeline ? null : Promise.all(historyReads([...new Set(recentSessions.map((s) => s.id))])),
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -389,15 +510,6 @@ export default async function ClientCheatSheetPage({
     consentUnavailable: consentTemplatesUnavailable,
   });
 
-  const clinicalNoteSections =
-    needsConsultationNotes
-      ? await buildClinicalNoteSections(client.id, { historyLimit: 25 })
-      : null;
-  const budgetContext =
-    needsConsultationNotes
-      ? await getClientBudgetContext(client.id)
-      : null;
-
   const lifetimeCents = sessions.reduce(
     (sum, s) => sum + (s.price_paid_cents ?? 0),
     0,
@@ -406,7 +518,6 @@ export default async function ClientCheatSheetPage({
     (s) => s.price_paid_cents != null,
   ).length;
 
-  const recentSessions = sessionsByRecency.slice(0, 25);
   const sessionTimeline = needsSessionsData ? planSessionTimeline(sessions, appointmentTimeline, visitNowMs, sp.sessions_page) : null;
   const visibleTimelineSessionIds = new Set(sessionTimeline?.rows.flatMap((row) => row.session?.id ?? []));
   const summarySessionIds = [...new Set([...recentSessions.map((session) => session.id), ...visibleTimelineSessionIds])];
@@ -428,117 +539,7 @@ export default async function ClientCheatSheetPage({
   let lastTreatmentBlocks: ClinicalSummaryBlock[] = [];
   let preClientWatchPlan: LastSessionSummary | null = null;
   let preClientWatchPlanAt: string | null = null;
-  const needsLastTreatment = true;
-  let clinicalHistoryUnavailable = false as boolean;
-  type SummaryBlockRow = ClinicalSummaryBlock & {
-    id: string;
-    session_id: string;
-    machine_profile_id?: string | null;
-    machine_mode_key?: string | null;
-    studio_machine_id?: string | null;
-    electrolysis_entries?:
-      | Array<{ observation_chips: unknown; deleted_at: string | null }>
-      | null;
-  };
-  let summaryBlockRows = null as SummaryBlockRow[] | null;
-
-  let intelligenceUnavailable = false as boolean;
-  type IntelBlockRow = Omit<
-    IntelligenceBlockInput,
-    "entry_hairs" | "observation_chips_list"
-  > & {
-    id: string;
-    machine_profile_id?: string | null;
-    machine_mode_key?: string | null;
-    studio_machine_id?: string | null;
-    electrolysis_entries:
-      | Array<{
-          hairs_treated: number | null;
-          observation_chips: unknown;
-          deleted_at: string | null;
-        }>
-      | null;
-  };
-  let intelBlockRows = null as IntelBlockRow[] | null;
-
-  let clinicalNotesSummary = null as Awaited<
-    ReturnType<typeof getClinicalNotesSummary>
-  > | null;
-  let notesSummaryRejected = false as boolean;
-  let notesSummaryThrown: unknown = undefined;
-
-  await Promise.all([
-    (async () => {
-      if (isOverview || activeTab === "health") {
-        clinicalNotesSummary = await getClinicalNotesSummary(client.id);
-      }
-    })().catch((err: unknown) => {
-      notesSummaryRejected = true;
-      notesSummaryThrown = err;
-    }),
-    (async () => {
-      if (needsLastTreatment && summarySessionIds.length > 0) {
-        const supabaseForSummary = await createClient();
-        const { data: recentBlocks, error: recentBlocksError } = await supabaseForSummary
-          .from("session_blocks")
-          .select(
-            "id, session_id, sort_order, block_name, primary_area, side, custom_area_detail, mode, apilus_modality, energy_level, minutes_performed, machine_profile_id, machine_mode_key, studio_machine_id, probe_label, probe_lot_number, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, electrolysis_entries(observation_chips, deleted_at)",
-          )
-          .eq("studio_id", studio.id)
-          .in("session_id", summarySessionIds)
-          .is("deleted_at", null)
-          .order("sort_order", { ascending: true });
-        if (recentBlocksError || (recentBlocks?.length ?? 0) >= 1000) {
-          logClinicalReadFailure(
-            "client_profile_recent_blocks_read_failed",
-            studio.id,
-            dbErrorCode(recentBlocksError),
-            summarySessionIds.length,
-          );
-          clinicalHistoryUnavailable = true;
-        } else {
-          summaryBlockRows = (recentBlocks ?? []) as SummaryBlockRow[];
-        }
-      }
-    })().catch((err: unknown) => {
-      logClinicalReadFailure(
-        "client_profile_recent_blocks_read_failed",
-        studio.id,
-        dbErrorCode(err),
-        summarySessionIds.length,
-      );
-      clinicalHistoryUnavailable = true;
-    }),
-    (async () => {
-      if (sessions.length > 0) {
-        const supabaseForIntel = await createClient();
-        const intelRead = await readProfileIntelligenceBlocks<IntelBlockRow>(
-          supabaseForIntel,
-          studio.id,
-          sessionsByRecency.slice(0, 200).map((sess) => sess.id),
-        );
-        if (!intelRead.ok) {
-          logClinicalReadFailure(
-            "client_profile_intelligence_blocks_read_failed",
-            studio.id,
-            intelRead.code,
-            Math.min(sessions.length, 200),
-          );
-          intelligenceUnavailable = true;
-        } else {
-          intelBlockRows = intelRead.rows;
-        }
-      }
-    })().catch((err: unknown) => {
-      logClinicalReadFailure(
-        "client_profile_intelligence_blocks_read_failed",
-        studio.id,
-        dbErrorCode(err),
-        Math.min(sessions.length, 200),
-      );
-      intelligenceUnavailable = true;
-    }),
-  ]);
+  if (waitForTimeline) await Promise.all(historyReads(summarySessionIds));
   if (notesSummaryRejected) {
     throw notesSummaryThrown;
   }

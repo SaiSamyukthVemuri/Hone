@@ -78,15 +78,14 @@ export default async function TeamSettingsPage() {
     return <OwnerOnlyNotice>Only studio owners can manage the team.</OwnerOnlyNotice>;
   }
 
-  const [practitioners, invitations, seats, receptionists, receptionistInvites] = await Promise.all([
+  const [practitioners, invitations, seats, receptionists, receptionistInvites, showReviewLink] = await Promise.all([
     getPractitionersForStudio(studio.id),
     getPendingInvitations(studio.id),
     getOwnerTeamSeats(studio.id),
     getReceptionists(studio.id),
     readReceptionistInvites(studio.id),
+    shouldShowReviewLink(studio.id),
   ]);
-
-  const showReviewLink = await shouldShowReviewLink(studio.id);
 
   return (
     <div className="flex flex-col gap-12">

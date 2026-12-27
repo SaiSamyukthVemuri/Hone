@@ -6,7 +6,7 @@ import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-s
 import { splitPaymentsEnabled } from "@/lib/billing/visit-payments";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { getAppointmentPaymentStates, type AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
-import { loadCardOnFileForStudio, resolveCardOnFileStatus, type CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
+import { loadCardOnFileForStudio, resolveCardOnFileStatus, studioOffersCardOnFile, type CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { ensureCheckoutChart, type CheckoutChartResult } from "@/lib/billing/checkout-chart";
@@ -126,16 +126,23 @@ export async function getDashboardCheckoutStateAction(appointmentId: string): Pr
   };
   const clientId = row.client_id;
   const svc = Array.isArray(row.service) ? row.service[0] : row.service;
-  const [states, cardLoad] = await Promise.all([
+  // Constraint: only a card-enabled studio may read the scoped active row for both status and label.
+  const readCardDisplay = async (): Promise<Pick<DashboardCheckoutState, "cardOnFile" | "savedCard">> => {
+    if (!clientId) return { cardOnFile: null, savedCard: null };
+    const capability = await studioOffersCardOnFile(studio.id);
+    if (!capability.ok) return { cardOnFile: "unavailable", savedCard: null };
+    if (!capability.enabled) return { cardOnFile: null, savedCard: null };
+    const card = await readActiveCardForStudioClient(studio.id, clientId).catch(() => undefined);
+    if (card === undefined) return { cardOnFile: "unavailable", savedCard: null };
+    return { cardOnFile: card ? "card_on_file" : "no_card", savedCard: savedCardLabel(card) };
+  };
+  const [states, display] = await Promise.all([
     getAppointmentPaymentStates(studio.id, [appointmentId], studio.timezone, viewerIsOwner),
-    clientId ? loadCardOnFileForStudio(studio.id, [clientId]) : Promise.resolve(null),
+    readCardDisplay(),
   ]);
-  const cardOnFile = clientId ? resolveCardOnFileStatus(cardLoad, clientId) : null;
-  const card = clientId && cardOnFile === "card_on_file" ? await readActiveCardForStudioClient(studio.id, clientId) : null;
   return {
     paymentState: states.get(appointmentId) ?? "unavailable",
-    cardOnFile,
-    savedCard: savedCardLabel(card),
+    ...display,
     chartOpenable: checkoutChartOpenable({ clientId, practitionerId: row.practitioner_id, modality: svc?.modality }, practitioner.id),
   };
 }

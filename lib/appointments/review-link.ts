@@ -23,18 +23,7 @@ export async function shouldShowReviewLink(studioId: string, client?: Db): Promi
   if (active.length > 1) return true;
   const soleId = active[0]?.id ?? null;
 
-  const none = await supabase
-    .from("appointments")
-    .select("id", { count: "exact", head: true })
-    .eq("studio_id", studioId)
-    .eq("status", "confirmed")
-    .is("practitioner_id", null);
-  if (none.error || (none.count ?? 0) > 0) return true;
-
-  const ids = new Set<string>();
-  let cursor: string | null = null;
-  for (let page = 0; ; page++) {
-    if (page >= MAX_SESSION_PAGES) return true;
+  const sessionsAfter = (cursor: string | null) => {
     let q = supabase
       .from("sessions")
       .select("appointment_id")
@@ -44,7 +33,36 @@ export async function shouldShowReviewLink(studioId: string, client?: Db): Promi
       .not("appointment_id", "is", null);
     if (soleId) q = q.neq("performed_by_practitioner_id", soleId);
     if (cursor) q = q.gt("appointment_id", cursor);
-    const sres = await q.order("appointment_id", { ascending: true }).limit(SESSION_PAGE);
+    return q.order("appointment_id", { ascending: true }).limit(SESSION_PAGE);
+  };
+  // Constraint: only the first bounded page is independent. Further reads require a confirmed candidate or cursor.
+  const [none, firstPage, soleMatches] = await Promise.all([
+    supabase
+      .from("appointments")
+      .select("id", { count: "exact", head: true })
+      .eq("studio_id", studioId)
+      .eq("status", "confirmed")
+      .is("practitioner_id", null),
+    sessionsAfter(null),
+    soleId ? supabase
+      .from("appointments")
+      .select("id, sessions!inner(performed_by_practitioner_id)")
+      .eq("studio_id", studioId)
+      .eq("status", "confirmed")
+      .not("practitioner_id", "is", null)
+      .is("sessions.deleted_at", null)
+      .not("sessions.performed_by_practitioner_id", "is", null)
+      .neq("practitioner_id", soleId)
+      .eq("sessions.performed_by_practitioner_id", soleId)
+      .limit(CANDIDATE_LIMIT) : null,
+  ]);
+  if (none.error || (none.count ?? 0) > 0 || soleMatches?.error) return true;
+  const soloRows = (soleMatches?.data ?? []) as unknown as { id: string }[];
+  if (soloRows.length >= CANDIDATE_LIMIT) return true;
+
+  const ids = new Set<string>();
+  let sres = firstPage;
+  for (let page = 0; ; page++) {
     if (sres.error) return true;
     const hit = [...new Set(((sres.data ?? []) as unknown as { appointment_id: string }[]).map((r) => r.appointment_id))];
     for (let i = 0; i < hit.length; i += CANDIDATE_LIMIT) {
@@ -61,27 +79,12 @@ export async function shouldShowReviewLink(studioId: string, client?: Db): Promi
       if (ids.size >= CANDIDATE_LIMIT) return true;
     }
     if ((sres.data ?? []).length < SESSION_PAGE) break;
-    cursor = hit.length ? hit[hit.length - 1]! : cursor;
-    if (!cursor) return true;
+    const cursor = hit.at(-1);
+    if (!cursor || page + 1 >= MAX_SESSION_PAGES) return true;
+    sres = await sessionsAfter(cursor);
   }
 
-  if (soleId) {
-    const r = await supabase
-      .from("appointments")
-      .select("id, sessions!inner(performed_by_practitioner_id)")
-      .eq("studio_id", studioId)
-      .eq("status", "confirmed")
-      .not("practitioner_id", "is", null)
-      .is("sessions.deleted_at", null)
-      .not("sessions.performed_by_practitioner_id", "is", null)
-      .neq("practitioner_id", soleId)
-      .eq("sessions.performed_by_practitioner_id", soleId)
-      .limit(CANDIDATE_LIMIT);
-    if (r.error) return true;
-    const rows = (r.data ?? []) as unknown as { id: string }[];
-    if (rows.length >= CANDIDATE_LIMIT) return true;
-    for (const row of rows) ids.add(row.id);
-  }
+  for (const row of soloRows) ids.add(row.id);
   if (ids.size === 0) return false;
 
   const res = await supabase.from("appointments").select(SELECT_FULL).eq("studio_id", studioId).eq("status", "confirmed").in("id", [...ids]);

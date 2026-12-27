@@ -15,7 +15,7 @@ import {
 } from "@/lib/search/global-search";
 import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete";
 
-const TYPING_PAUSE_MS = 60;
+const TYPING_PAUSE_MS = 45;
 
 type SearchResponse = Awaited<ReturnType<typeof globalSearchAction>>;
 

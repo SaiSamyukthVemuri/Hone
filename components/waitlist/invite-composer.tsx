@@ -179,6 +179,7 @@ export function InviteComposer(props: InviteComposerProps) {
 function StatefulInviteComposer(props: InviteComposerProps) {
   const [state, dispatch] = useReducer(composerReducer, props.draft, initialComposerState);
   const [capacity, setCapacity] = useState<CapacityView>({ status: "idle" });
+  const estimateInFlight = useRef<Promise<void> | null>(null);
   const [recheck, setRecheck] = useState(0);
   const onRecheck = useCallback(() => setRecheck((n) => n + 1), []);
   const { estimateCapacity } = props;
@@ -192,8 +193,11 @@ function StatefulInviteComposer(props: InviteComposerProps) {
     }
     let cancelled = false;
     setCapacity({ status: "loading" });
-    const timer = setTimeout(() => {
-      estimateCapacity({
+    // Constraint: queue only the latest draft behind a slow estimate and discard stale replies.
+    const timer = setTimeout(async () => {
+      if (estimateInFlight.current) await estimateInFlight.current;
+      if (cancelled) return;
+      const request = estimateCapacity({
         serviceId,
         windowDays,
         allowedWeekdays: allowedWeekdays === null ? null : [...allowedWeekdays],
@@ -209,7 +213,10 @@ function StatefulInviteComposer(props: InviteComposerProps) {
         .catch(() => {
           if (!cancelled) setCapacity({ status: "unavailable" });
         });
-    }, 400);
+      estimateInFlight.current = request;
+      await request;
+      if (estimateInFlight.current === request) estimateInFlight.current = null;
+    }, 40);
     return () => {
       cancelled = true;
       clearTimeout(timer);
