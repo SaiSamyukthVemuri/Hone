@@ -96,6 +96,8 @@ type ClientBriefing = Pick<
   | "skin_notes"
 >;
 
+type IntakeStatusRow = Pick<ClientIntakeForm, "status">;
+
 type Joined = Appointment & {
   client: ClientBriefing | null;
   service: Pick<
@@ -166,7 +168,7 @@ export default async function AppointmentDetailPage({
         const wave = Promise.all([
           getPinnedNotesForClient(studio.id, clientId),
           getClientTags(studio.id, clientId),
-          getLatestIntakeForClient(studio.id, clientId),
+          getLatestIntakeForClient(studio.id, clientId, "status"),
           getTreatmentPlansWithCountsForClient(studio.id, clientId),
           loadLastChartedTreatmentForClient({
             studioId: studio.id,
@@ -287,7 +289,7 @@ export default async function AppointmentDetailPage({
     : null;
   let pinnedNotes: Awaited<ReturnType<typeof getPinnedNotesForClient>> = [];
   let tags: ClientTag[] = [];
-  let intake: ClientIntakeForm | null = null;
+  let intake: IntakeStatusRow | null = null;
   let treatmentPlans: TreatmentPlanWithCount[] = [];
   let prepMemory: AppointmentPrepMemory | null = null;
   let prepUnavailable = false;
@@ -837,7 +839,7 @@ function ClientBriefingCard({
 }: {
   client: ClientBriefing | null;
   tags: ClientTag[];
-  intake: ClientIntakeForm | null;
+  intake: IntakeStatusRow | null;
   fitzpatrick: string | null;
   appointmentId: string;
 }) {
@@ -953,7 +955,7 @@ function IntakeStatusLine({
   intake,
   clientId,
 }: {
-  intake: ClientIntakeForm | null;
+  intake: IntakeStatusRow | null;
   clientId: string;
 }) {
   if (!intake) {
