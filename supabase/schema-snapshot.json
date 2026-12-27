@@ -3,7 +3,7 @@
   "migrations": {
     "count": 408,
     "last": "0723_limit_on_numbers_bought.sql",
-    "sha256": "f7d487ad1ee9f6024a03dbce7f04641b8d4cfc32088fc2729b62a59cd9b7acc5"
+    "sha256": "11d9bcbcea1bb7e8872f4d12a068d51584e992efbfc6ecfd2198354c707bd369"
   },
   "public": {
     "tables": [

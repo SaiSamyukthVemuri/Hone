@@ -25,7 +25,7 @@ set local lock_timeout = '5s';
 do $$
 declare
   v_terms_day constant text := '2026-12-27';
-  v_texting_day constant text := '2026-12-28';
+  v_texting_day constant text := '2026-12-30';
 begin
   if public.current_terms_version() is distinct from v_terms_day or public.current_privacy_version() is distinct from v_terms_day then
     raise exception '0664 expects 0596 with the policy version %', v_terms_day using errcode = 'check_violation';
@@ -45,7 +45,7 @@ set search_path = pg_catalog, pg_temp
 as $$
 declare
   v_terms_day constant text := '2026-12-27';
-  v_texting_day constant text := '2026-12-28';
+  v_texting_day constant text := '2026-12-30';
   v_shown text := nullif(current_setting('request.headers', true), '')::jsonb ->> 'x-hone-privacy-version';
 begin
   if v_shown is null or v_shown = v_terms_day then return v_terms_day; end if;

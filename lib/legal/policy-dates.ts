@@ -1,7 +1,7 @@
 // Constraint: saved with each acceptance; "draft-" is unpublished. scripts/set-policy-publish-day.mjs sets it.
 export const POLICY_PUBLISHED_ON: string = "2026-12-27";
 // Constraint: Privacy and the SMS Terms changed again with texting; 0664 saves this later day.
-export const PRIVACY_PUBLISHED_ON: string = "2026-12-28";
+export const PRIVACY_PUBLISHED_ON: string = "2026-12-30";
 export const EARLIER_PRIVACY_PATH = `/privacy/${POLICY_PUBLISHED_ON}`;
 
 // Constraint: counted from the day a person's own email was sent; 30 days are promised, one is spare.
