@@ -40,6 +40,8 @@ export async function loadDeclinedEntryFacts(db: SupabaseClient, studioId: strin
 }
 
 const PARALLEL = 10;
+const QUEUE_PREFIX_LIMIT = 1000;
+const QUEUE_PREFIX_TIMEOUT_MS = 1000;
 
 async function inBatches<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
@@ -57,9 +59,37 @@ export async function loadEntryQueuePages(
   studioId: string,
   entries: ReadonlyArray<{ id: string; status: string; joinedAt: string }>,
   pageSize: number,
+  sections?: ReadonlyMap<string, { total: number }>,
 ): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  const counted = await inBatches(entries, async (e) => {
+  const positions = new Map<string, number>();
+  const groups = Map.groupBy(entries, (e) => e.status);
+  await inBatches([...groups], async ([status, group]) => {
+    const total = sections?.get(status)?.total;
+    if (group.length <= PARALLEL || !total || total < group.length || total > QUEUE_PREFIX_LIMIT) return;
+    try {
+      const r = await db
+        .from("new_client_waitlist_entries")
+        .select("id")
+        .eq("studio_id", studioId)
+        .eq("status", status)
+        .order("joined_at")
+        .order("id")
+        .limit(QUEUE_PREFIX_LIMIT)
+        .abortSignal(AbortSignal.timeout(QUEUE_PREFIX_TIMEOUT_MS))
+        .retry(false);
+      if (r.error || !Array.isArray(r.data)) return;
+      const ranks = new Map(r.data.map(({ id }, index) => [id, index]));
+      for (const { id } of group) {
+        const rank = ranks.get(id);
+        if (rank !== undefined) positions.set(id, rank);
+      }
+    } catch {
+      return;
+    }
+  });
+
+  const missing = entries.filter((e) => !positions.has(e.id));
+  await inBatches(missing, async (e) => {
     try {
       const r = await db
         .from("new_client_waitlist_entries")
@@ -67,14 +97,15 @@ export async function loadEntryQueuePages(
         .eq("studio_id", studioId)
         .eq("status", e.status)
         .or(`joined_at.lt.${e.joinedAt},and(joined_at.eq.${e.joinedAt},id.lt.${e.id})`);
-      return r.error || typeof r.count !== "number" ? null : r.count;
+      if (!r.error && typeof r.count === "number") positions.set(e.id, r.count);
     } catch {
-      return null;
+      return;
     }
   });
-  entries.forEach((e, i) => {
-    const ahead = counted[i];
+  const out = new Map<string, number>();
+  for (const e of entries) {
+    const ahead = positions.get(e.id);
     if (typeof ahead === "number") out.set(e.id, Math.floor(ahead / pageSize) + 1);
-  });
+  }
   return out;
 }

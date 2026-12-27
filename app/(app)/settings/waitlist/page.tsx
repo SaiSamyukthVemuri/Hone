@@ -423,7 +423,7 @@ export default async function WaitlistSettingsPage({
     });
     const [scoped, entryPages] = await Promise.all([
       declineAnswersOn ? loadScopedFollowUps(studio.id, practitioner.user_id, need) : undefined,
-      facts !== null ? loadEntryQueuePages(supabase, studio.id, placed, SECTION_PAGE_SIZE) : null,
+      facts !== null ? loadEntryQueuePages(supabase, studio.id, placed, SECTION_PAGE_SIZE, bySection) : null,
     ]);
     return { list, factsUnreadable: facts === null, contacts, scoped, entryPages };
   }
