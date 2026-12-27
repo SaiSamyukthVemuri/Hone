@@ -2,14 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { ContentSwap } from "@/components/motion/content-swap";
 import { Button } from "@/components/ui/button";
 import { FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
 import { SEGMENT_TRACK, segmentClass } from "@/components/ui/segmented-control";
 import { SuccessCheck } from "@/components/ui/success-check";
-import { servedStudioClock } from "@/lib/booking/studio-clock";
-import { localDateString } from "@/lib/booking/tz";
 import { monthYearLabel } from "@/lib/booking/month-grid";
 import { practitionerInitials } from "@/lib/calendar/practitioner-identity";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
@@ -19,7 +17,8 @@ import { formatStudioTime } from "@/lib/desk/time";
 import { DeskBooking } from "./DeskBooking";
 import { DeskTimeGrid } from "./DeskTimeGrid";
 import { DeskVisitDetails } from "./DeskVisitDetails";
-import { deskDays, deskDateLabel, deskHref, deskRoster, shiftDeskDate, UNASSIGNED, type DeskView, type DeskPerson } from "./desk-period";
+import { useDeskPeriod } from "./use-desk-period";
+import { deskDateLabel, deskHref, shiftDeskDate, UNASSIGNED, type DeskView, type DeskPerson } from "./desk-period";
 
 const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const fullDate = (date: string) => deskDateLabel(date, { dateStyle: "full" });
@@ -32,25 +31,13 @@ function Swatch({ person }: { person: DeskPerson }) {
   return <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${resolvePractitionerColor(person.color).bg}`} />;
 }
 
-function monthCell(day: string, today: string, people: DeskPerson[], visits: DeskScheduleRow[]) {
-  const counts = people.map(person => ({
-    person, count: visits.filter(row => (row.practitionerId ?? UNASSIGNED) === person.id).length,
-  }));
-  const summary = counts.map(({ person, count }) => `${person.name} ${count}`).join(", ");
-  const label = `${fullDate(day)}, ${visitCount(visits.length)}, ${summary}`;
-  const content = <>
-    <span className="flex flex-wrap items-baseline justify-between gap-x-1">
-      <b className={cx("text-sm", day === today && "rounded-full bg-accent px-1.5 text-on-accent")}>{Number(day.slice(-2))}</b>
-      <small className="text-[10px] text-fg-muted">{visits.length}<span className="sr-only sm:not-sr-only"> visits</span></small>
-    </span>
-    {counts.map(({ person, count }) => <span key={person.id} className="mt-0.5 flex min-w-0 items-center gap-0.5 text-[10px] sm:gap-1 sm:text-xs">
-      <Swatch person={person} />
-      <span className="truncate sm:hidden" aria-hidden="true">{practitionerInitials(person.name)}</span><span className="hidden truncate sm:inline">{person.name}</span>
-      <b className="ml-auto">{count}</b>
-    </span>)}
-  </>;
-  return { day, label, content };
-}
+const MonthStaffCount = memo(function MonthStaffCount({ person, count }: { person: DeskPerson; count: number }) {
+  return <span className="mt-0.5 flex min-w-0 items-center gap-0.5 text-[10px] sm:gap-1 sm:text-xs">
+    <Swatch person={person} />
+    <span className="truncate sm:hidden" aria-hidden="true">{practitionerInitials(person.name)}</span><span className="hidden truncate sm:inline">{person.name}</span>
+    <b className="ml-auto">{count}</b>
+  </span>;
+});
 
 type CalendarProps = {
   studioId: string; today: string; date: string; view: DeskView; timezone: string;
@@ -86,29 +73,18 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
   const agenda = useRef<HTMLElement>(null);
   const selectedCell = useRef<HTMLButtonElement>(null);
   const finder = useRef<HTMLDivElement>(null);
-  const clock = servedStudioClock(timezone);
-  const { days, roster, people, visible, byDate, monthCells } = useMemo(() => {
-    const days = deskDays(date, view);
-    const roster = deskRoster(booking?.practitioners ?? [], rows);
-    const people = roster.filter(p => !hidden.includes(p.id));
-    const visible = rows.filter(r => r.status !== "cancelled" && !hidden.includes(r.practitionerId ?? UNASSIGNED));
-    const byDate = new Map<string, DeskScheduleRow[]>();
-    const zone = clock?.timeZone ?? timezone;
-    for (const row of visible) {
-      const from = localDateString(new Date(row.startsAt), zone);
-      const through = localDateString(new Date(Date.parse(row.endsAt) - 1), zone);
-      for (const d of days) if (d >= from && d <= through) {
-        const entries = byDate.get(d);
-        if (entries) entries.push(row); else byDate.set(d, [row]);
-      }
-    }
-    const monthCells = view === "month" && people.length
-      ? days.map(day => monthCell(day, today, people, byDate.get(day) ?? []))
-      : [];
-    return { days, roster, people, visible, byDate, monthCells };
-  }, [date, view, booking, rows, hidden, timezone, clock, today]);
+  const { days, roster, visitDays, monthDays } = useDeskPeriod(date, view, timezone, rows, booking?.practitioners);
+  const people = roster.filter(p => !hidden.includes(p.id));
   const personById = new Map(people.map(person => [person.id, person]));
   const bookableIds = (booking?.practitioners ?? []).filter(p => !hidden.includes(p.id)).map(p => p.id);
+  const visible = rows.filter(r => r.status !== "cancelled" && !hidden.includes(r.practitionerId ?? UNASSIGNED));
+  const byDate = new Map<string, DeskScheduleRow[]>();
+  for (const row of visible) {
+    for (const d of visitDays(row)) {
+      const entries = byDate.get(d);
+      if (entries) entries.push(row); else byDate.set(d, [row]);
+    }
+  }
   const picked = byDate.get(selectedDate) ?? [];
   const selectedVisit = visible.find(r => r.appointmentId === visitId);
   const label = view === "month" ? monthYearLabel(date) : view === "week" ? `${shortDate(days[0])} – ${shortDate(days[6])}, ${days[6].slice(0, 4)}` : fullDate(date);
@@ -186,12 +162,16 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
       {view === "month" && <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,27%)]">
         <div className="overflow-hidden rounded-xl border border-line bg-surface"><div className="grid grid-cols-7 bg-surface-sunken">
           {weekdayNames.map(day => <span key={day} className="py-2 text-center text-xs font-semibold">{day}</span>)}</div>
-          <div className="grid grid-cols-7">{monthCells.map(({ day, label, content }) =>
-            <button key={day} type="button" ref={day === selectedDate ? selectedCell : undefined} aria-pressed={day === selectedDate} aria-current={day === today ? "date" : undefined} aria-label={label}
-              onClick={() => chooseDate(day)} className={cx("min-w-0 border-r border-t border-line p-1 align-top aria-pressed:bg-surface-sunken aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-fg sm:p-2", rowStyle, day.slice(0, 7) !== date.slice(0, 7) && "text-fg-muted")}>
-              {content}
-            </button>
-          )}</div>
+          <div className="grid grid-cols-7">{monthDays.map(({ day: d, label }) => {
+            const list = byDate.get(d) ?? [];
+            const counts = people.map(p => ({ person:p, count:list.filter(r => (r.practitionerId ?? UNASSIGNED) === p.id).length }));
+            const summary = counts.map(({person,count}) => `${person.name} ${count}`).join(", ");
+            return <button key={d} type="button" ref={d === selectedDate ? selectedCell : undefined} aria-pressed={d === selectedDate} aria-current={d === today ? "date" : undefined} aria-label={`${label}, ${visitCount(list.length)}, ${summary}`}
+              onClick={() => chooseDate(d)} className={cx("min-w-0 border-r border-t border-line p-1 align-top aria-pressed:bg-surface-sunken aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-fg sm:p-2", rowStyle, d.slice(0,7)!==date.slice(0,7) && "text-fg-muted")}>
+              <span className="flex flex-wrap items-baseline justify-between gap-x-1"><b className={cx("text-sm", d === today && "rounded-full bg-accent px-1.5 text-on-accent")}>{Number(d.slice(-2))}</b><small className="text-[10px] text-fg-muted">{list.length}<span className="sr-only sm:not-sr-only"> visits</span></small></span>
+              {counts.map(({ person, count }) => <MonthStaffCount key={person.id} person={person} count={count} />)}
+            </button>;
+          })}</div>
         </div>{agendaList}
       </div>}
       {view === "day" && <DeskTimeGrid today={today} timezone={timezone} bookableIds={bookableIds}
