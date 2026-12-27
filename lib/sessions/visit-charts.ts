@@ -38,7 +38,7 @@ export function chartsForToday(
   charts: ReadonlyArray<TodayChartRow>,
   liveBlocks: ReadonlyArray<{ session_id: string }>,
 ): Map<string, { sessionId: string; hasChartedArea: boolean }> {
-  const blocks = groupBlocksBySession(liveBlocks);
+  const blocks = groupBlocksBySession(liveBlocks.map(({ session_id }) => ({ session_id, deleted_at: null })));
   const out = new Map<string, { sessionId: string; hasChartedArea: boolean }>();
   for (const chart of liveVisitCharts(charts)) {
     const hasChartedArea = hasChartedContent(chart, blocks);
