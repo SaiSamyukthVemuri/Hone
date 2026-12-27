@@ -406,7 +406,7 @@ async function SterileItemsSection({
   timezone: string;
 }) {
   const domain = startPerfSpan("records.domain");
-  const records = await getSterileItemRecords(studioId);
+  const records = await getSterileItemRecords(studioId, adding ? "copy-last" : "log");
   if (adding) {
     domain.end();
     return (
