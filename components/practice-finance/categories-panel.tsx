@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { fieldControlClass } from "@/components/ui/field";
 import { StatusPill } from "@/components/ui/status-pill";
-import { archiveCategory, createCategory, KIND_LABEL, mergeCategory, moveCategory, canCombine, renameCategory, setConsumable, type CategoryChange, type CategorySet, type ExpenseKind } from "@/lib/practice-finance/categories";
+import { archiveCategory, createCategory, KIND_LABEL, mergeCategory, moveCategory, canCombine, renameCategory, setConsumable, type CategoryChange, type CategorySet, type ExpenseCategory } from "@/lib/practice-finance/categories";
 
 import type { PracticeFinanceApi } from "./api";
 import { Notice } from "./bits";
@@ -14,8 +14,6 @@ import { Notice } from "./bits";
 export function CategoriesPanel({ api, categories, onSaved }: { api: PracticeFinanceApi; categories: CategorySet; onSaved: (s: CategorySet) => void }) {
   const [set, setSet] = useState<CategorySet>(categories);
   const [msg, setMsg] = useState<{ tone: "info" | "warning"; text: string } | null>(null);
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<ExpenseKind | "income">("operating");
   const [editing, setEditing] = useState<{ key: string; label: string } | null>(null);
   const [classifying, setClassifying] = useState<{ key: string; label: string; consumable: boolean } | null>(null);
   const [merging, setMerging] = useState<{ from: string; into: string } | null>(null);
@@ -45,15 +43,10 @@ export function CategoriesPanel({ api, categories, onSaved }: { api: PracticeFin
     <div className="flex max-w-[760px] flex-col gap-4">
       <h2 className="font-semibold">Manage categories</h2>
       <p className="text-sm text-fg-muted">Past transactions always keep their category. Archiving hides a category from new transactions. Merging moves it into another category in every report without changing past records.</p>
-      <form className="flex flex-wrap items-end gap-2 rounded-lg border border-line p-3" onSubmit={async (e) => { e.preventDefault(); if (await apply(createCategory(set, name, kind), `Added ${name.trim()}.`)) setName(""); }}>
-        <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-sm">New category<input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className={fieldControlClass()} /></label>
-        <label className="flex flex-col gap-1 text-sm">Reports as
-          <select value={kind} onChange={(e) => setKind(e.target.value as ExpenseKind | "income")} className={fieldControlClass()}>
-            {(["operating", "equipment", "deposit", "income"] as const).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-          </select>
-        </label>
-        <Button type="submit" variant="primary" pending={busy}>Add category</Button>
-      </form>
+      <NewCategoryForm
+        busy={busy}
+        onCreate={(name, kind) => apply(createCategory(set, name, kind), `Added ${name.trim()}.`)}
+      />
       {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="h-5 w-5" />Show archived categories</label>
       <ul className="flex flex-col rounded-lg border border-line">
@@ -116,5 +109,31 @@ export function CategoriesPanel({ api, categories, onSaved }: { api: PracticeFin
         ) : null}
       </ConfirmDialog>
     </div>
+  );
+}
+
+function NewCategoryForm({ busy, onCreate }: {
+  busy: boolean;
+  onCreate: (name: string, kind: ExpenseCategory["kind"]) => Promise<boolean>;
+}) {
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<ExpenseCategory["kind"]>("operating");
+
+  return (
+    <form
+      className="flex flex-wrap items-end gap-2 rounded-lg border border-line p-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (await onCreate(name, kind)) setName("");
+      }}
+    >
+      <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-sm">New category<input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className={fieldControlClass()} /></label>
+      <label className="flex flex-col gap-1 text-sm">Reports as
+        <select value={kind} onChange={(e) => setKind(e.target.value as ExpenseCategory["kind"])} className={fieldControlClass()}>
+          {(["operating", "equipment", "deposit", "income"] as const).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+        </select>
+      </label>
+      <Button type="submit" variant="primary" pending={busy}>Add category</Button>
+    </form>
   );
 }

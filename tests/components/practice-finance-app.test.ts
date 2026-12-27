@@ -239,6 +239,67 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     expect(text()).toMatch(/Moved \d expenses? to Administration/);
   });
 
+  it("leaves category rows alone while typing and includes intervening changes on save", async () => {
+    const readLabel = vi.fn(() => "Networking");
+    const { api } = mount(false, false, (data) => {
+      const categories = data.categories.map((c) => c.key === "networking" ? { ...c, get label() { return readLabel(); } } : c);
+      Object.assign(data, { categories });
+    });
+    const save = vi.spyOn(api, "saveCategories");
+    await tab("Expenses");
+    readLabel.mockClear();
+    await section("Categories");
+    expect(readLabel).toHaveBeenCalled();
+    readLabel.mockClear();
+    setValue(labelled("New category"), "Travel");
+    setValue(labelled("New category"), "  Travel costs  ");
+    setValue(labelled("Reports as"), "deposit");
+    expect(readLabel).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+
+    await click(buttons().find((b) => b.getAttribute("aria-label") === "Archive Networking")!);
+    expect(labelled("New category").value).toBe("  Travel costs  ");
+    await click(button("Add category"));
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1]![0]).toEqual([
+      ...save.mock.calls[0]![0],
+      { key: "custom_travel_costs", label: "Travel costs", kind: "deposit", consumable: false, builtIn: false, archived: false, mergedInto: null },
+    ]);
+    expect(text()).toContain("Added Travel costs.");
+    expect(labelled("New category").value).toBe("");
+    expect(labelled("Reports as").value).toBe("deposit");
+  });
+
+  it("keeps edits made during a failed category save and retries with the new draft", async () => {
+    const { api } = mount();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const save = vi.spyOn(api, "saveCategories").mockImplementationOnce(async () => {
+      await pending;
+      return { ok: false, message: "Categories couldn't be saved. Try again." };
+    });
+    await tab("Expenses");
+    await section("Categories");
+    setValue(labelled("New category"), "Travel");
+    await click(button("Add category"));
+    expect(button("Add category").disabled).toBe(true);
+    expect(button("Add category").getAttribute("aria-busy")).toBe("true");
+    setValue(labelled("New category"), "Teaching");
+    setValue(labelled("Reports as"), "income");
+    await act(async () => { finish(); });
+
+    expect(text()).toContain("Categories couldn't be saved. Try again.");
+    expect(labelled("New category").value).toBe("Teaching");
+    expect(labelled("Reports as").value).toBe("income");
+    expect(button("Add category").disabled).toBe(false);
+    await click(button("Add category"));
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[0]![0].at(-1)).toMatchObject({ label: "Travel", kind: "operating" });
+    expect(save.mock.calls[1]![0].at(-1)).toMatchObject({ label: "Teaching", kind: "income" });
+    expect(text()).toContain("Added Teaching.");
+    expect(labelled("New category").value).toBe("");
+  });
+
   it("manages categories: archive and a confirmed merge", async () => {
     mount();
     await tab("Expenses");
