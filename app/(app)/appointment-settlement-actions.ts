@@ -250,8 +250,9 @@ export async function recordAppointmentSettlementAction(
     const settled = await readSettledEntry(supabase, studioId, appointmentId, readId(data));
     // Constraint: no refresh here, it would close the open checkout before the person reads the answer.
     if (!settled) return failure(code);
+    const seenFee = adjusted && ("unchanged" in adjusted ? adjusted.unchanged : adjusted.p_final_fee_cents);
     const samePress = settled.recordedBy === practitionerId && settled.method === method && settled.amountCents === amountCents
-      && (!adjustment || settled.quotedAmountCents === adjustment.p_final_fee_cents);
+      && (seenFee === null || settled.quotedAmountCents === seenFee);
     if (!samePress) return { ok: false, code, message: notSavedMessage(settled, practitionerId) };
   }
   if (code === "recorded" || code === "already_settled") {

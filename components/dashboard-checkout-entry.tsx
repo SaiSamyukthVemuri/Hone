@@ -302,6 +302,7 @@ export function DashboardCheckoutEntry({
           initialFeeDraft={feeDraft}
           stayOnPage={stayOnPage}
           notice={settleFailure ?? undefined}
+          onAnswered={() => setSettleFailure(null)}
           onClose={() => setOpen(false)}
         />
       )}
