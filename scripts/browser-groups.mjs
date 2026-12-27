@@ -241,6 +241,7 @@ export const BROWSER_GROUPS = {
       "marketing-homepage-film.spec.ts",
       "public-lead-forms.spec.ts",
       "back-to-top.spec.ts",
+      "cookie-consent.spec.ts",
     ],
   },
   responsive: {

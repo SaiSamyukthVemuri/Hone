@@ -331,12 +331,12 @@ Server-side only, opaque-id, allowlisted properties (`lib/analytics/server.ts`):
 
 | Event | Actor | Properties | Site |
 |---|---|---|---|
-| `studio_created` | studio | `studio_id` | `createStudioWithOwnerInvite` |
-| `onboarding_wizard_started` | user | `studio_id` | `acknowledgeWelcomeAction` |
-| `onboarding_wizard_completed` | user | `studio_id` | `completeOnboardingAction` |
+| `onboarding_wizard_started` | none | none | `acknowledgeWelcomeAction` |
+| `onboarding_wizard_completed` | none | none | `completeOnboardingAction` |
 
-`stripe_account_connected` (existing) already serves as the "stripe connected"
-signal. Deferred (not yet emitted): `service_created`,
+These are sent only when the staff member said yes to analytics. `studio_created`
+and `stripe_account_connected` were removed in December 2026, because nobody
+who could say yes acts in them. Deferred (not yet emitted): `service_created`,
 `availability_configured`, `booking_page_opened`, `first_booking`,
 `first_payment`. Welcome-email open/delivered tracking is intentionally **not**
 implemented.

@@ -31,7 +31,7 @@ vi.mock("next/headers", () => ({
     set: () => undefined,
   }),
 }));
-vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: vi.fn(), captureServerEvent: vi.fn() }));
+vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: vi.fn() }));
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ scheduleOwnerSignupAlerts: vi.fn() }));
 vi.mock("@/lib/supabase/selected-studio", () => ({
   setSelectedStudioId: async (id: string) => {

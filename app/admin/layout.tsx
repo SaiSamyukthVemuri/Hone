@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/admin";
 import { EndIdentityForm } from "@/components/end-identity-form";
-import { SafeAnalytics } from "@/app/_components/SafeAnalytics";
 import { signOut } from "../(app)/dashboard/actions";
 import { CONTROL_MIN_TOUCH, NAV_ROW_FEEDBACK_ON_DARK, cx } from "@/components/ui/control-base";
 
@@ -70,7 +69,6 @@ export default async function AdminLayout({
       <main className="mx-auto max-w-6xl px-5 py-8 md:px-8 md:py-10">
         {children}
       </main>
-      <SafeAnalytics />
     </div>
   );
 }

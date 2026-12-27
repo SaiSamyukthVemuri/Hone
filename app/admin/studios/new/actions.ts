@@ -8,7 +8,6 @@ import { parseNewStudioInput } from "@/lib/studios/new-studio";
 import { hasLivePendingInvitation } from "@/lib/studios/owner-invite-conflict";
 import { SUPPORTED_JURISDICTIONS } from "@/lib/billing/jurisdiction-setup";
 import { logAdminAction } from "@/lib/audit/admin-actions";
-import { captureServerEvent } from "@/lib/analytics/server";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { welcomeNewAdminStudio } from "@/lib/email/send-welcome";
 
@@ -234,12 +233,6 @@ export async function createStudioWithOwnerInvite(
       payment_country: jurisdiction.country,
       second_studio: hasStudioOrPurchase,
     },
-  });
-
-  captureServerEvent({
-    actor: { kind: "studio", id: studio.id },
-    event: "studio_created",
-    properties: { studio_id: studio.id },
   });
 
   if (enableOnboardingV2) {

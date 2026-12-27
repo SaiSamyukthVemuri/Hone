@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { listActiveStudioMemberships } from "@/lib/supabase/queries";
 import { ExistingStudioChoice } from "./ExistingStudioChoice";
 import { SignupForm } from "./SignupForm";
+import { PrivacyNotice } from "@/app/_components/PrivacyNotice";
 
 export const dynamic = "force-dynamic";
 
@@ -43,11 +44,14 @@ export default async function SignupPage({
     return await ExistingStudioChoice({ plan, studios: owned, reason });
   }
   return (
-    <SignupForm
-      plan={returning ? null : plan}
-      mode={returning ? "signin" : "start"}
-      google={isSelfServeCheckoutEnabled(process.env)}
-    />
+    <>
+      <SignupForm
+        plan={returning ? null : plan}
+        mode={returning ? "signin" : "start"}
+        google={isSelfServeCheckoutEnabled(process.env)}
+      />
+      <PrivacyNotice />
+    </>
   );
 }
 

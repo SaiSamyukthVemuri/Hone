@@ -18,8 +18,19 @@ export default function TermsOfServicePage() {
     <PolicyLayout
       title="Hone Terms of Service"
       effectiveDate="May 22, 2026"
-      lastUpdated="November 22, 2026"
+      lastUpdated="December 27, 2026"
     >
+      <P>
+        We corrected facts in these Terms on December 27, 2026: the treatments that Hone
+        records, the services in section 7.4, the marketing integration in section 7.9,
+        and the list in section 14. Your obligations, and the limits in these Terms, are
+        the same. The version before is{" "}
+        <a className="underline" href="/terms/2026-11-22">
+          here
+        </a>
+        .
+      </P>
+
       <H2 id="acceptance">1. Acceptance of these terms</H2>
       <P>
         These Terms of Service (&ldquo;Terms&rdquo;) govern your use of Hone, a
@@ -40,7 +51,7 @@ export default function TermsOfServicePage() {
       <UL>
         <li>Manage client records and contact information</li>
         <li>Schedule appointments and accept online bookings</li>
-        <li>Record electrolysis and skincare treatment sessions</li>
+        <li>Record electrolysis and laser treatment sessions</li>
         <li>Send appointment confirmations and reminders</li>
         <li>Track treatment plans and progress</li>
         <li>Process payments (when integrated with a payment processor)</li>
@@ -210,11 +221,33 @@ export default function TermsOfServicePage() {
       <P>We use the following sub-processors to provide Hone:</P>
       <UL>
         <li>Supabase (database and authentication, AWS US-East-1)</li>
-        <li>Vercel (web hosting)</li>
+        <li>Vercel (web hosting and, if you accept analytics, statistics on visits to
+          our public website and its speed)</li>
         <li>Resend (transactional email)</li>
         <li>Twilio (SMS, when enabled)</li>
         <li>Stripe (payment processing, when enabled)</li>
-        <li>Anthropic (AI features, when enabled)</li>
+        <li>
+          Google (sign-in, for a person who chooses it, the calendar connection, when
+          a practitioner turns it on: the time of an appointment, without client details,
+          and the email that people send to our own hone.care addresses)
+        </li>
+        <li>
+          PostHog (statistics on how Hone is used, if you accept analytics, without client names, contact
+          details or records)
+        </li>
+        <li>
+          Sentry (error and performance reports, after automatic filters for
+          personal information)
+        </li>
+        <li>
+          Upstash (limits against abuse, and keeping background jobs such as reminders
+          in step, with a hashed IP or email address, internal reference numbers, the
+          start time of an appointment and the name in a studio&rsquo;s booking link)
+        </li>
+        <li>
+          Anthropic (AI tools that our own team uses to build and support Hone; they
+          are not part of the product and are not meant to receive client records)
+        </li>
       </UL>
       <P>
         We will notify account holders by email at least 30 days before adding
@@ -254,10 +287,10 @@ export default function TermsOfServicePage() {
         7.9 Studio-controlled marketing and analytics providers
       </H3>
       <P>
-        Hone may provide integration tools that let a studio enable optional
-        marketing or analytics providers (for example Meta, Google, TikTok,
-        Pinterest, LinkedIn, or Microsoft Ads). Enabling a provider is
-        studio-controlled. Where a studio enables one, and subject to applicable
+        Hone may provide integration tools that let a studio enable an optional
+        marketing or analytics provider. Today the only one a studio can connect is
+        Meta. Enabling a provider is studio-controlled. Where a studio enables one, and
+        subject to applicable
         consent and configuration:
       </P>
       <UL>
@@ -279,9 +312,13 @@ export default function TermsOfServicePage() {
           separate from studio-owned tracking.
         </li>
         <li>
-          Hone sends only minimal, non-clinical conversion data to these
-          providers, and does not send clinical, intake, treatment, photo,
-          body-area, or appointment-note information.
+          Hone sends only minimal conversion data to such a provider. Section 7.2 of the{" "}
+          <a href="/privacy#studio-marketing-integrations" className="underline">
+            Privacy Policy
+          </a>{" "}
+          lists it. Hone does not send clinical information, intake answers,
+          treatment or appointment notes, photos, body areas, or the type of treatment or
+          service.
         </li>
       </UL>
 
@@ -498,8 +535,7 @@ export default function TermsOfServicePage() {
         </li>
         <li>
           Failure or unavailability of third-party services (including but
-          not limited to Supabase, Vercel, AWS, Resend, Twilio, Stripe,
-          Anthropic)
+          not limited to Supabase, Vercel, AWS, Resend, Twilio, Stripe)
         </li>
         <li>
           Power outages, telecommunications failures, infrastructure failures
@@ -541,7 +577,9 @@ export default function TermsOfServicePage() {
         use. We do not currently guarantee a fixed timetable for permanent
         erasure or for the expiry of backup copies; we review permanent-deletion
         requests and respond based on what can be deleted, subject to applicable
-        legal and professional record-retention requirements. Export Your Data
+        legal and professional record-retention requirements. Section 5 of
+        our <a href="/privacy#where-we-store-data" className="underline">Privacy Policy</a>{" "}
+        says which backups we keep. Export Your Data
         before you terminate if you need your own copy.
       </P>
 

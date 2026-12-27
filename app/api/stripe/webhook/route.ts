@@ -5,7 +5,6 @@ import { PLATFORM_ENV } from "@/lib/stripe/platform-routing";
 import { accountToStatusSnapshot, recordAccountJurisdiction } from "@/lib/stripe/account";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { recordOpsAlert } from "@/lib/ops/alerts";
-import { captureServerEvent } from "@/lib/analytics/server";
 import {
   handlePaymentIntentSucceeded,
   handlePaymentIntentPaymentFailed,
@@ -291,15 +290,6 @@ async function handleStripeEvent(
         account: accountObject,
       });
 
-      if (snapshot.chargesEnabled) {
-        // Constraint: an analytics failure must never 500 this webhook, or Stripe retries it.
-        captureServerEvent({
-          actor: { kind: "studio", id: ctx.studioId },
-          event: "stripe_account_connected",
-          properties: { studio_id: ctx.studioId, livemode: ctx.livemode },
-        });
-      }
-
       return {
         eventType: event.type,
         status: snapshot.status,
@@ -537,12 +527,6 @@ async function handleSetupIntentSucceeded(
   }
   const inserted = { id: saved.card_id as string };
   const wasIdempotent = saved.outcome === "idempotent";
-
-  captureServerEvent({
-    actor: { kind: "studio", id: metaStudioId },
-    event: "card_on_file_saved",
-    properties: { studio_id: metaStudioId, livemode: ctx.livemode },
-  });
 
   const notif = await ensureCardChangeNotification(admin, {
     studioId: metaStudioId,
