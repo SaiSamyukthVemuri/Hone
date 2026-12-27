@@ -142,6 +142,7 @@ export type SplitCardPrepareResult =
   | { ok: true; attemptId: string; currency: "cad" | "usd"; amountCents: number }
   | { ok: false; code: string; note: CommandNote; state: SplitState | null };
 
+const BALANCE_CHANGED = "The payments for this visit changed after this screen was opened, so nothing was charged. Check the balance due and the payments below, then try again.";
 const CURRENCY_CHANGED = "The currency shown no longer matches the studio's verified currency. Reload the page, check the amount, and try again.";
 
 async function splitFail(studioId: string, appointmentId: string, code: string, message?: string): Promise<SplitCardPrepareResult> {
@@ -167,11 +168,16 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
   const admin = createAdminClient();
   const prior = await admin.from("payment_charge_attempts").select("id, amount_cents, currency, appointment_id, status")
     .eq("studio_id", who.studioId).eq("submission_id", submissionId).maybeSingle();
+  const shown = str(formData.get("shown_collectable_cents"));
+  const shownIsCurrent = shown !== "" && shown === String(visitBalance(load.ledger)?.cardCollectableCents);
   if (prior.data) {
+    // Constraint: a screen that already shows the finished payment is asking for another one.
+    if (prior.data.status === "succeeded" && shownIsCurrent) return splitFail(who.studioId, appointmentId, "submission_reused");
     const c = parsePaymentCurrency(prior.data.currency);
     if (c && prior.data.amount_cents === cents && prior.data.appointment_id === appointmentId && ["ready", "pending_stripe", "succeeded"].includes(String(prior.data.status))) return { ok: true, attemptId: prior.data.id as string, currency: c, amountCents: cents };
     return splitFail(who.studioId, appointmentId, "submission_reused");
   }
+  if (shown !== "" && !shownIsCurrent) return splitFail(who.studioId, appointmentId, "balance_changed", BALANCE_CHANGED);
 
   const sess = await admin.from("sessions").select("id").eq("studio_id", who.studioId).eq("appointment_id", appointmentId).is("deleted_at", null)
     .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
@@ -242,7 +248,12 @@ export async function runSplitCardPaymentAction(formData: FormData): Promise<Spl
   const result = await executeSessionPaymentChargeAction(f);
   revalidatePath("/dashboard");
   if (result.ok) return { outcome: "succeeded", state: await after() };
-  if (result.outcome === "failed") return { outcome: "failed", message: result.error, state: await after() };
+  if (result.outcome === "failed") {
+    // Constraint: "failed" lets the owner charge again, so the stored payment must say it too, not only a lost check.
+    const stored = await createAdminClient().from("payment_charge_attempts").select("status").eq("id", attemptId).eq("studio_id", who.studioId).maybeSingle();
+    if (stored.data?.status !== "failed" && stored.data?.status !== "cancelled") return { outcome: "unknown", state: await after() };
+    return { outcome: "failed", message: result.error, state: await after() };
+  }
   if (row.data.status !== "pending_stripe" && (result.outcome === "blocked" || result.outcome === "authorization_not_current" || result.outcome === "lineage_mismatch" || result.outcome === "live_mode_blocked")) {
     return { outcome: "failed", message: result.error, state: await after() };
   }

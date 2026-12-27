@@ -19,6 +19,7 @@ import {
   canStartCharge, cardReduce, CHECKING_PAYMENT_STATUS, historyLines, historyStatusText, methodLabel, parseDollarsToCents, showCheckingStatus,
   TEST_EXCLUDED_NOTE, unresolvedCardAttempt, chargeFingerprint, refundFingerprint, submissionFor, settleSubmission, idDisposition, awaitRefund, awaitFromAnswer, settleFromLedger, releaseRefund, bindAttempt, releaseCardAttempt, type Awaiting, type AttemptBindings, reconcileRefundSelection, refundSendable, type Submissions, type CardPhase, type ExternalMethod, type HistoryLine, type VisitCurrency,
 } from "@/lib/billing/visit-payments-core";
+import { keepUnsettled, readUnsettled, textMark } from "@/lib/billing/unsettled-submissions";
 import { formatPriceReduction, priceReductionBreakdown, type BillTax } from "@/lib/billing/tax/refund-breakdown";
 import {
   confirmTransferAction, sendSplitCardReceiptAction, prepareSplitCardPaymentAction, refundCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
@@ -63,17 +64,19 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState<{ tone: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const subsRef = useRef<Submissions>({});
-  const subFor = (fp: string) => { const r = submissionFor(subsRef.current, fp, () => crypto.randomUUID()); subsRef.current = r.next; return r.id; };
-  const settleSub = (fp: string) => { subsRef.current = settleSubmission(subsRef.current, fp); };
+  const subs = () => readUnsettled(appointmentId);
+  const keepSubs = (next: Submissions) => keepUnsettled(appointmentId, next);
+  const subFor = (fp: string) => { const r = submissionFor(subs(), fp, () => crypto.randomUUID()); keepSubs(r.next); return r.id; };
+  const settleSub = (fp: string) => keepSubs(settleSubmission(subs(), fp));
   const boundRef = useRef<AttemptBindings>({});
-  const releaseAttempt = (attemptId: string) => { const r = releaseCardAttempt(subsRef.current, boundRef.current, attemptId); subsRef.current = r.subs; boundRef.current = r.bound; };
+  const releaseAttempt = (attemptId: string) => { const r = releaseCardAttempt(subs(), boundRef.current, attemptId); keepSubs(r.subs); boundRef.current = r.bound; };
   const awaitingRef = useRef<Awaiting>([]);
   const pendingRefundIds = ledger.refunds.filter((r) => r.status === "pending_stripe").map((r) => r.id).sort().join(",");
   useEffect(() => {
-    const r = settleFromLedger(subsRef.current, awaitingRef.current, pendingRefundIds ? pendingRefundIds.split(",") : []);
-    subsRef.current = r.subs; awaitingRef.current = r.awaiting;
-  }, [pendingRefundIds]);
+    if (awaitingRef.current.length === 0) return;
+    const r = settleFromLedger(readUnsettled(appointmentId), awaitingRef.current, pendingRefundIds ? pendingRefundIds.split(",") : []);
+    keepUnsettled(appointmentId, r.subs); awaitingRef.current = r.awaiting;
+  }, [appointmentId, pendingRefundIds]);
   const [phase, dispatch] = useReducer(cardReduce, { phase: "idle" } as CardPhase);
   const pollRef = useRef(0);
   const fmt = (c: number) => formatMoney(c, currency);
@@ -104,10 +107,12 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
       if (gen !== pollRef.current) return;
       try {
         const out = await runSplitCardPaymentAction(form({ attempt_id: attemptId }));
+        // Constraint: a closed checkout still lets go of a finished payment's id, so the next one is a new payment.
+        if (out.outcome !== "unknown") releaseAttempt(attemptId);
         if (gen !== pollRef.current) return;
         if (out.state) onChanged(out.state);
-        if (out.outcome === "succeeded") { if (out.state?.balance?.owedCents === 0) emitCheckoutComplete(); dispatch({ type: "result", outcome: "succeeded", attemptId }); setNote({ tone: "ok", message: "Card payment received." }); releaseAttempt(attemptId); setAmount(""); return; }
-        if (out.outcome === "failed") { dispatch({ type: "result", outcome: "failed", text: out.message, attemptId }); setNote({ tone: "blocked", message: out.message }); releaseAttempt(attemptId); return; }
+        if (out.outcome === "succeeded") { if (out.state?.balance?.owedCents === 0) emitCheckoutComplete(); dispatch({ type: "result", outcome: "succeeded", attemptId }); setNote({ tone: "ok", message: "Card payment received." }); setAmount(""); return; }
+        if (out.outcome === "failed") { dispatch({ type: "result", outcome: "failed", text: out.message, attemptId }); setNote({ tone: "blocked", message: out.message }); return; }
         dispatch({ type: "result", outcome: "unknown", attemptId });
       } catch {
         if (gen === pollRef.current) dispatch({ type: "lost_response", attemptId });
@@ -146,7 +151,10 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
     setBusy(true);
     const fp = chargeFingerprint({ tender: "card", cents, currency });
     try {
-      const prep = await prepareSplitCardPaymentAction(form({ amount_dollars: amount, submission_id: subFor(fp), expected_currency: currency }));
+      const prepare = () => prepareSplitCardPaymentAction(form({ amount_dollars: amount, submission_id: subFor(fp), expected_currency: currency, shown_collectable_cents: String(cardCollectable) }));
+      let prep = await prepare();
+      // Constraint: "reused" means the kept payment has ended and the screen shows it, so a new one is safe.
+      if (!prep.ok && prep.code === "submission_reused") { settleSub(fp); prep = await prepare(); }
       if (!prep.ok) {
         if (idDisposition(prep) === "release") settleSub(fp);
         dispatch({ type: "prepare_refused", text: prep.note.message });
@@ -309,7 +317,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
               )}
               {l.status === "refund_in_progress" && (
                 <button type="button" className={quiet} disabled={busy} data-testid="split-recheck-refund"
-                  onClick={async () => { setBusy(true); try { const rid = l.key.slice(7); const rr = await recheckCardRefundAction(form({ refund_id: rid })); apply(rr); if (!rr.checking) { const x = releaseRefund(subsRef.current, awaitingRef.current, rid); subsRef.current = x.subs; awaitingRef.current = x.awaiting; } } finally { setBusy(false); } }}>
+                  onClick={async () => { setBusy(true); try { const rid = l.key.slice(7); const rr = await recheckCardRefundAction(form({ refund_id: rid })); apply(rr); if (idDisposition(rr) === "release") { const x = releaseRefund(subs(), awaitingRef.current, rid); keepSubs(x.subs); awaitingRef.current = x.awaiting; } } finally { setBusy(false); } }}>
                   Check refund status
                 </button>
               )}
@@ -350,7 +358,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
         <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.owedCents : null} billTax={ledger.bill?.tax ?? null}
           onSubmit={async (v) => {
             setBusy(true);
-            const fp = refundFingerprint({ paymentId: v.paymentId, cents: parseDollarsToCents(v.amount), kind: v.kind, reason: v.reason });
+            const fp = refundFingerprint({ paymentId: v.paymentId, cents: parseDollarsToCents(v.amount), kind: v.kind, reason: textMark(v.reason.trim()) });
             const sid = subFor(fp);
             let done = false;
             try {
