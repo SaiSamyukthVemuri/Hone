@@ -55,8 +55,9 @@ function followThroughFrom(past: ApptRead, future: ApptRead): FigureRead<FollowT
 
 async function readLifetimeHistory(supabase: SupabaseClient, studioId: string, history: FigureRead<HistoryData>, current: ApptRead): Promise<FigureRead<WindowData>> {
   if (!history.ok) return { ok: false, reason: history.reason };
-  const periodClients = current.ok ? new Set(current.rows.map((a) => a.clientId)) : null;
-  const appointments = periodClients ? history.value.appointments.filter((a) => periodClients.has(a.clientId)) : history.value.appointments;
+  if (!current.ok) return readFailure(current.reason);
+  const periodClients = new Set(current.rows.map((a) => a.clientId));
+  const appointments = history.value.appointments.filter((a) => periodClients.has(a.clientId));
   const money = await timed("analytics.money", () => readMoneyForAppointments(supabase, studioId, appointments.map((a) => a.id)));
   if (!money.ok) return readFailure("read_failed");
   return { ok: true, value: { appointments, money: { ok: true, value: { cardRows: money.cardRows, settlementRows: money.settlementRows, legacyFeeRows: money.legacyFeeRows } } } };
