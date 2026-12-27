@@ -22,9 +22,12 @@
     "supabase/migrations/0662_texting_kinds_at_approval.sql",
     "supabase/migrations/0663_shared_number_by_itself.sql",
     "supabase/migrations/0664_privacy_version_of_the_texting_release.sql",
-    "supabase/migrations/0720_texting_notices_for_the_owner.sql"
+    "supabase/migrations/0720_texting_notices_for_the_owner.sql",
+    "supabase/migrations/0721_sms_landline_blocks.sql",
+    "supabase/migrations/0722_own_number_needs_a_plan.sql",
+    "supabase/migrations/0723_limit_on_numbers_bought.sql"
   ],
   "release_receipt": "01-ops/2421-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The application uses schema that 0449, 0463, 0464, 0476, 0513, 0576, 0650, 0660 to 0664 and 0720 add or change. Before rolling the application back past this release, count the recorded email-only waitlist choices, pause each affected studio with set_studio_sms_pause and also turn every texting switch of that studio off, because the application before this release does not read the pause; check the switches while it is live, since the studio waitlist text setting is not enough because the owner can turn it back on."
+  "deploy_before_apply_reason": "The application uses schema that 0449, 0463, 0464, 0476, 0513, 0576, 0650, 0660 to 0664 and 0720 to 0723 add or change. Before rolling the application back past this release, count the recorded email-only waitlist choices, pause each affected studio with set_studio_sms_pause and also turn every texting switch of that studio off, because the application before this release does not read the pause; check the switches while it is live, since the studio waitlist text setting is not enough because the owner can turn it back on."
 }
