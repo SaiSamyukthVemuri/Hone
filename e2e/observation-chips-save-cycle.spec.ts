@@ -103,19 +103,19 @@ test("block-setup-form EDIT: legacy chips preload SELECTED; add + remove persist
     await expect(page.getByTestId("selected-observations")).toContainText(B);
   });
 
-  await test.step("save (migrates comments→observation_chips) → DB holds exactly A,B,C", async () => {
+  await test.step("save without a change → the stored note stays as it is, no finding is written", async () => {
     await save();
-    await pollStoredChips(sessionId, "first", [A, B, C]);
+    await pollStoredChips(sessionId, "first", []);
   });
 
-  await test.step("reload → reopen → all three still selected (now from the structured column)", async () => {
+  await test.step("reload → reopen → all three still selected (still read from the note)", async () => {
     await openEditor();
     for (const c of [A, B, C]) {
       await expect(chip(page, c)).toHaveAttribute("aria-pressed", "true", { timeout: T });
     }
   });
 
-  await test.step("add a 4th chip → save → DB holds all four", async () => {
+  await test.step("add a 4th chip → save (now stores the findings) → DB holds all four", async () => {
     await chip(page, D).click();
     await expect(chip(page, D)).toHaveAttribute("aria-pressed", "true");
     await save();

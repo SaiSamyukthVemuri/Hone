@@ -335,6 +335,16 @@ function initialDraft(
   };
 }
 
+// Constraint: findings read out of an older note are a view; only a change by the practitioner stores them.
+function findingsToSave(draft: Draft, opened: Draft, entry: ElectrolysisEntry | null | undefined) {
+  const same = draft.comments === opened.comments
+    && draft.observationChips.length === opened.observationChips.length
+    && opened.observationChips.every((c) => isChipSelected(draft.observationChips, c));
+  return entry && same
+    ? { comments: entry.comments ?? "", observationChips: entry.observation_chips ?? [] }
+    : { comments: draft.comments, observationChips: draft.observationChips };
+}
+
 export type NativeReadingsByBlock = Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
 
 const recordedOf = (blockId: string, native: NativeReadingsByBlock = {}) =>
@@ -1202,6 +1212,7 @@ export function BlockSetupForm({
       numbingNotes: draft.numbingNotes,
     };
 
+    const findings = findingsToSave(draft, initialDraft(block, firstEntry, null, null, initialAreas), firstEntry);
     const readings = {
       thermolysisIntensityPercent: tInt.value,
       thermolysisDurationSeconds: tDur.value,
@@ -1211,8 +1222,7 @@ export function BlockSetupForm({
       pulseCount,
       pulseDelaySeconds,
       hairsTreated: hairs.value,
-      comments: draft.comments,
-      observationChips: draft.observationChips,
+      ...findings,
     };
 
     const convertSave = Boolean(block && convertEligible && multiplexSelected && multiplexRoute && !labelOnlyIdle);
@@ -1236,7 +1246,7 @@ export function BlockSetupForm({
             probeLotConfirmed: draft.probeLotConfirmed,
             probeInventoryItemId: draft.probeInventoryItemId,
             areas: draft.areas,
-            readings: { hairsTreated: hairs.value, comments: draft.comments, observationChips: draft.observationChips },
+            readings: { hairsTreated: hairs.value, ...findings },
             ...clinicalResponse,
           },
           initialSetup: chosen && handoffGroups.length > 0 ? { machineId: chosen.identity.deviceId as string, modeKey: chosen.identity.modeKey as string, idempotencyKey: CONVERT_KEY_PLACEHOLDER, groups: handoffGroups } : null,
