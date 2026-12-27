@@ -79,3 +79,18 @@ describe("the browser-timezone suggestion", () => {
     expect(suggestion()).toBeUndefined();
   });
 });
+
+it("updates the same live region on a zone change and clears it on return", async () => {
+  const form = await mount(["America/Toronto", "America/Vancouver"], "America/Toronto");
+  const region = form.querySelector('[data-timezone-change-status][role="status"]');
+  expect(region?.textContent).toBe("");
+  const select = form.querySelector("select")!;
+  for (const zone of ["America/Vancouver", "America/Toronto"]) {
+    await act(async () => {
+      select.value = zone;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(form.querySelector("[data-timezone-change-status]")).toBe(region);
+    expect(Boolean(region?.textContent)).toBe(zone !== "America/Toronto");
+  }
+});

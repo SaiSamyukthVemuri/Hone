@@ -84,7 +84,7 @@ export function parseNewStudioInput(raw: {
       error:
         tz.reason === "required"
           ? "Choose the studio timezone."
-          : `"${str(raw.timezone)}" is not a valid IANA time zone.`,
+          : "Hone doesn’t offer that timezone. Choose a timezone from the list.",
     };
   }
   const timezone = tz.value;

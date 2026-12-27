@@ -95,8 +95,31 @@ export function matchListedTimezone(candidate: string, options: readonly string[
 }
 
 function firstListedAlias(target: string, options: readonly string[]): string | null {
-  return options.find((tz) => resolvedZone(tz) === target) ?? null;
+  const key = ZONE_LINKS.get(target) ?? target;
+  return options.find((tz) => {
+    const id = resolvedZone(tz);
+    return id !== null && (ZONE_LINKS.get(id) ?? id) === key;
+  }) ?? null;
 }
+
+// Constraint: Intl may preserve the input spelling. Compare linked identifiers, never shared offsets.
+const ZONE_LINKS = new Map([
+  ["America/Indianapolis", "America/Indiana/Indianapolis"],
+  ["America/Fort_Wayne", "America/Indiana/Indianapolis"],
+  ["America/Louisville", "America/Kentucky/Louisville"],
+  ["America/Coral_Harbour", "America/Atikokan"],
+  ["America/Godthab", "America/Nuuk"],
+  ["Asia/Calcutta", "Asia/Kolkata"],
+  ["Asia/Katmandu", "Asia/Kathmandu"],
+  ["Asia/Rangoon", "Asia/Yangon"],
+  ["Asia/Saigon", "Asia/Ho_Chi_Minh"],
+  ["Asia/Ulan_Bator", "Asia/Ulaanbaatar"],
+  ["Atlantic/Faeroe", "Atlantic/Faroe"],
+  ["Europe/Kiev", "Europe/Kyiv"],
+  ["Pacific/Enderbury", "Pacific/Kanton"],
+  ["Pacific/Ponape", "Pacific/Pohnpei"],
+  ["Pacific/Truk", "Pacific/Chuuk"],
+]);
 
 function resolvedZone(value: string): string | null {
   try {

@@ -23,10 +23,10 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
   const announce = useRef(false);
 
   useEffect(() => {
-    if (!suggestBrowserTimezone) return;
+    if (!suggestBrowserTimezone) { setSuggestion(null); return; }
     const browser = readBrowserTimezone();
     const listed = browser ? matchListedTimezone(browser, options.map((o) => o.value)) : null;
-    if (browser && listed) setSuggestion({ browser, listed });
+    setSuggestion(browser && listed ? { browser, listed } : null);
   }, [options, suggestBrowserTimezone]);
 
   useEffect(() => {
@@ -106,11 +106,10 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
           {suggestion.listed !== suggestion.browser ? ` (listed as ${suggestion.listed})` : null}
         </Button>
       ) : null}
-      {changeNotice ? (
-        <p role="status" className="text-xs text-amber-800 dark:text-amber-300">
-          {changeNotice}
-        </p>
-      ) : null}
+      <p role="status" aria-live="polite" aria-atomic="true" data-timezone-change-status
+        className="text-xs text-amber-800 dark:text-amber-300">
+        {changeNotice}
+      </p>
     </div>
   );
 }

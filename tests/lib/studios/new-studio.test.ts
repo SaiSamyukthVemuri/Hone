@@ -41,7 +41,7 @@ describe("parseNewStudioInput — happy path + normalization", () => {
   it("refuses a zone name outside the IANA picker list", () => {
     for (const timezone of ["america/toronto", "EST", "US/Eastern"]) {
       const r = parseNewStudioInput({ ...VALID, timezone });
-      expect(!r.ok && r.error).toMatch(/not a valid IANA/i);
+      expect(!r.ok && r.error).toMatch(/choose a timezone from the list/i);
     }
   });
   it("keeps optional booking description and address when provided", () => {
@@ -94,7 +94,7 @@ describe("parseNewStudioInput — format validation", () => {
   });
   it("rejects an invalid IANA timezone", () => {
     const r = parseNewStudioInput({ ...VALID, timezone: "Mars/Phobos" });
-    expect(!r.ok && r.error).toMatch(/not a valid IANA/i);
+    expect(!r.ok && r.error).toMatch(/choose a timezone from the list/i);
   });
   it("accepts a non-default valid IANA timezone", () => {
     const r = parseNewStudioInput({ ...VALID, timezone: "Europe/London" });

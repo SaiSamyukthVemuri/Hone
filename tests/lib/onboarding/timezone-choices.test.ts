@@ -62,6 +62,21 @@ describe("country choices across ICU versions", () => {
     return { studioTimezoneChoices, matchListedTimezone, formatted };
   }
 
+  it("matches only linked names when the browser preserves input spellings", async () => {
+    const pairs = [
+      ["Asia/Kolkata", "Asia/Calcutta"],
+      ["Europe/Kiev", "Europe/Kyiv"],
+      ["America/Atikokan", "America/Coral_Harbour"],
+      ["America/Indiana/Indianapolis", "America/Indianapolis"],
+    ] as const;
+    const { matchListedTimezone } = await withZones([...pairs.flat(), "America/Toronto", "America/New_York"], {});
+    for (const [name, listed] of pairs) {
+      expect(matchListedTimezone(name, [listed])).toBe(listed);
+      expect(matchListedTimezone(listed, [name])).toBe(name);
+    }
+    expect(matchListedTimezone("America/Toronto", ["America/New_York"])).toBeNull();
+  });
+
   it("uses listed legacy spellings in country order without resolving unrelated options", async () => {
     const { studioTimezoneChoices, formatted } = await withZones(
       ["Africa/Accra", "America/Chicago", "America/Indianapolis", "America/Louisville", "America/New_York"],
