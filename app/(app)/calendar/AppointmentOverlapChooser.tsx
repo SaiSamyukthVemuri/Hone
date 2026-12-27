@@ -96,7 +96,7 @@ export function AppointmentOverlapChooser({ appointments, timedBlocks = [], tz, 
             <OverlapAppointmentSummary appointment={a} tz={tz} timeFormat={timeFormat} />
           </button>
         ) : (
-          <Link key={a.id} href={`/calendar/${a.id}${returnTo}`} className={rowClasses} onClick={onClose}>
+          <Link key={a.id} href={`/calendar/${a.id}${returnTo}`} prefetch={false} className={rowClasses} onClick={onClose}>
             <OverlapAppointmentSummary appointment={a} tz={tz} timeFormat={timeFormat} />
           </Link>
         ))}
