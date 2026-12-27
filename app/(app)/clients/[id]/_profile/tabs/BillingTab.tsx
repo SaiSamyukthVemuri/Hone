@@ -6,14 +6,12 @@ import { PendingLink } from "@/components/pending-link";
 import { ProfilePanel } from "@/components/profile-panel";
 import { buttonClasses } from "@/components/ui/button";
 import { cx, FOCUS_RING, TEXT_LINK_FEEDBACK } from "@/components/ui/control-base";
-import type { checkConsentTemplatesForStudio, getLatestSignaturesForPractitionerView } from "@/lib/consent/queries";
+import type { ProfileConsentSignature, ProfileConsentTemplate } from "@/lib/consent/queries";
 import type { ActiveCardSummary } from "@/lib/payment-methods/queries";
 import type { ClientPricing } from "@/lib/types/database";
 import type { BillingView } from "./billing-data";
 import { EmptyState, SplitWide, TabContent, TabIcon, TabTop, Tag } from "./tab-layout";
 
-type ConsentTemplate = Extract<Awaited<ReturnType<typeof checkConsentTemplatesForStudio>>, { status: "ok" }>["templates"][number];
-type LatestSignature = Awaited<ReturnType<typeof getLatestSignaturesForPractitionerView>>[number];
 type PricingAction = (formData: FormData) => void | Promise<void>;
 type AddPricingAction = Parameters<typeof AddPricingForm>[0]["action"];
 
@@ -23,8 +21,8 @@ export type BillingTabProps = {
   billing: BillingView | null;
   receipts?: ReactNode;
   activeCard: ActiveCardSummary | null;
-  consentTemplates: ConsentTemplate[];
-  latestSignatures: LatestSignature[];
+  consentTemplates: ProfileConsentTemplate[];
+  latestSignatures: ProfileConsentSignature[];
   cardSetupKeyOk: boolean;
   pricing: ClientPricing[];
   canEditPricing: boolean;
@@ -36,7 +34,7 @@ function formatPrice(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-export function cardAuthorizationState(consentTemplates: ConsentTemplate[], latestSignatures: LatestSignature[]) {
+export function cardAuthorizationState(consentTemplates: ProfileConsentTemplate[], latestSignatures: ProfileConsentSignature[]) {
   const cardAuthTemplate = consentTemplates.find(
     (t) => t.is_live === true && t.status === "active" && t.form_type === "card_authorization",
   );
