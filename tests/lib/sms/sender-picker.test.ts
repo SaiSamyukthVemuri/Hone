@@ -64,6 +64,7 @@ function ctx(over: { role?: string; userId?: string; createdAt?: string; provide
     confirmedCountry: "CA" as const,
     holdsClaim: store.rows.some((r) => r.status !== "released"),
     rateLimit: async () => ({ allowed: true as const }),
+    planForPurchase: async () => "ok" as const,
   };
 }
 const totalCalls = () => Object.values(provider.calls).reduce((a, b) => a + b, 0);

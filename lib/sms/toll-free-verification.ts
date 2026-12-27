@@ -1,4 +1,5 @@
 import { TOLL_FREE_E164, type TollfreeBusinessType, type TollfreeInquiryStarter } from "@/lib/sms/provider/types";
+import { NEEDS_PAID_PLAN, PLAN_NOT_READ } from "@/lib/sms/sender-picker-copy";
 import { honeNotificationEmail, honePrimaryProfileSid } from "@/lib/sms/twilio-account";
 
 export type TollFreeVerificationRefusal =
@@ -11,11 +12,13 @@ export type TollFreeVerificationRefusal =
   | "in_review"
   | "approved"
   | "with_hone"
+  | "no_paid_plan"
+  | "plan_unreadable"
   | "unavailable";
 
 export type StartTollFreeVerificationResult =
   | { ok: true; sessionId: string; sessionToken: string }
-  | { ok: false; reason: Exclude<TollFreeVerificationRefusal, "rate_limited" | "in_review" | "approved" | "with_hone"> | "closed_by_twilio" };
+  | { ok: false; reason: Exclude<TollFreeVerificationRefusal, "rate_limited" | "in_review" | "approved" | "with_hone" | "no_paid_plan" | "plan_unreadable"> | "closed_by_twilio" };
 
 const BUSINESS_TYPES: readonly TollfreeBusinessType[] = ["sole_proprietor", "business"];
 const VERIFIABLE_STATUSES = new Set(["awaiting_verification", "active"]);
@@ -79,6 +82,10 @@ export function verificationStartMessage(reason: TollFreeVerificationRefusal): s
       return "Your number is already approved.";
     case "with_hone":
       return "This request can't be corrected here. Hone has been told and is looking into it.";
+    case "no_paid_plan":
+      return NEEDS_PAID_PLAN;
+    case "plan_unreadable":
+      return PLAN_NOT_READ;
     case "unavailable":
       return "The verification form could not be opened just now. Try again in a few minutes; email reminders still go out as usual.";
   }

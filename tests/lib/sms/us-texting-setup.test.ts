@@ -31,6 +31,7 @@ const ctx = (over: Over = {}) => ({
   env: ENV,
   provider,
   store,
+  planForPurchase: async () => "ok" as const,
   consents,
   testVerifications: new InMemoryTestVerificationStore([{ userId: OWNER, studioId: STUDIO }]),
   confirmedCountry: over.confirmedCountry === undefined ? ("US" as const) : over.confirmedCountry,

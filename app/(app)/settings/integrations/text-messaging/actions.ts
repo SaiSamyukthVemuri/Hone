@@ -17,6 +17,7 @@ import {
   pickerVerificationProvider,
   startOwnerTestVerification,
 } from "@/lib/sms/test-phone-verification";
+import { planForHeldNumber, planForNewNumber } from "@/lib/sms/number-plan";
 import { ownNumberPath } from "@/lib/sms/own-number-countries";
 import { accountForSetup, studioStatusReader, studioTwilioAccount } from "@/lib/sms/studio-twilio";
 import { statusReadsOpen, type TwilioAccount } from "@/lib/sms/twilio-account";
@@ -60,7 +61,7 @@ const CLAIM_BOUND: ReadonlySet<string> = new Set(["provisioning", "error", "awai
 
 type ActionContext = PickerContext & { admin: ReturnType<typeof createAdminClient> };
 
-const ACCOUNT_REFUSAL = { busy: "account_busy", stopped: "account_stopped", unavailable: "account_unavailable", country_not_confirmed: "country_not_confirmed" } as const;
+const ACCOUNT_REFUSAL = { busy: "account_busy", stopped: "account_stopped", unavailable: "account_unavailable", country_not_confirmed: "country_not_confirmed", no_paid_plan: "no_paid_plan", plan_unreadable: "plan_unreadable" } as const;
 
 async function context(): Promise<ActionContext | PickerActionState> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
@@ -96,6 +97,7 @@ async function context(): Promise<ActionContext | PickerActionState> {
     holdsClaim: !sender.ok || (sender.sender !== null && CLAIM_BOUND.has(sender.sender.status)),
     rateLimit: (action) =>
       limitTokenRoute({ routeClass: action === "refresh" ? "sms_number_refresh" : "sms_number_submit", token: studio.id, headers: requestHeaders }),
+    planForPurchase: () => planForNewNumber(admin, studio.id),
     actor,
     env: process.env,
     provider: kind === "live" ? twilioProvisioningProvider(account) : fakeSmsProvisioningProvider(),
@@ -397,6 +399,7 @@ export async function startCustomerProfileAction(): Promise<TollFreeVerification
     store: createCustomerProfileStore(admin),
     provider: form?.kind === "live" ? twilioCustomerProfileProvider(form.account) : null,
     env: process.env,
+    plan: (step) => (step === "first" ? planForNewNumber : planForHeldNumber)(admin, studio.id),
   });
   revalidatePath("/settings/integrations/text-messaging");
   if (!out.ok) return { ok: false, message: customerProfileMessage(out.reason) };

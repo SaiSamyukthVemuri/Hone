@@ -44,7 +44,7 @@ import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { sharedNumberStaysSilent } from "@/lib/sms/shared-number-hold";
 import { noteUncheckedInbound } from "@/lib/sms/inbound-recovery";
-import type { TwilioAccount } from "@/lib/sms/twilio-account";
+import { sendingOpen, type TwilioAccount } from "@/lib/sms/twilio-account";
 import { inboundWord, wordForAccount } from "@/lib/sms/inbound-word";
 import { webhookNumberOwner, webhookSigner } from "@/lib/sms/webhook-account";
 
@@ -153,6 +153,8 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json({ ok: false }, { status: signer.status });
   }
   const { account } = signer;
+  // Constraint: while a studio's own number may not send, it answers nobody; what came in is still recorded.
+  const say = (text: string) => (account.owner === "legacy" || sendingOpen(account) ? messageTwiml(text) : EMPTY_TWIML);
 
   const from = typeof formParams.From === "string" ? formParams.From : "";
   const to = typeof formParams.To === "string" ? formParams.To : "";
@@ -176,7 +178,7 @@ export async function POST(req: Request): Promise<Response> {
     } catch {
       studio = null;
     }
-    return twimlResponse(messageTwiml(studio ? appointmentSmsHelpReply(studio) : APPOINTMENT_SMS_HELP_REPLY));
+    return twimlResponse(say(studio ? appointmentSmsHelpReply(studio) : APPOINTMENT_SMS_HELP_REPLY));
   }
 
   if (word === "start") {
@@ -237,7 +239,7 @@ export async function POST(req: Request): Promise<Response> {
                 : reply === "still_blocked" && !sharedNumberStaysSilent(to)
                   ? START_STILL_BLOCKED_REPLY
                   : null;
-    return twimlResponse(text === null ? EMPTY_TWIML : messageTwiml(text));
+    return twimlResponse(text === null ? EMPTY_TWIML : say(text));
   }
 
   if (word === null) {
@@ -257,7 +259,7 @@ export async function POST(req: Request): Promise<Response> {
 
   const stopRecorded = await recordSmsKeyword(admin, { sender: to, phone: from, kind: "stop", messageSid });
   if (freeText && stopRecorded === "not_applied") {
-    stopDoneTwiml = messageTwiml(FREE_TEXT_STOP_EMAIL_REPLY);
+    stopDoneTwiml = say(FREE_TEXT_STOP_EMAIL_REPLY);
   } else if (freeText && stopRecorded !== "error") {
     const stopOnKnownSender =
       (stopRecorded === "recorded" || stopRecorded === "duplicate") && normalizePhoneForSms(to) !== null;
@@ -266,7 +268,7 @@ export async function POST(req: Request): Promise<Response> {
       stopOnKnownSender,
       unknownSenderStopStands: keywords.ok ? unknownSenderStopStands(keywords.facts.keywords) : null,
     });
-    stopDoneTwiml = messageTwiml(
+    stopDoneTwiml = say(
       choice === "start_can_lift" ? freeTextStopReply(formatSmsSenderNumber(normalizePhoneForSms(to) ?? "")) : FREE_TEXT_STOP_EMAIL_REPLY,
     );
   }

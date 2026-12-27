@@ -2,6 +2,7 @@ import "server-only";
 import { fenceProviderMutations } from "./provider/fenced";
 import { STUDIO_NOT_ALLOWLISTED, studioMaySetUpTexts } from "./studio-allowlist";
 import { STUDIO_SMS_PAUSED, studioSmsPaused } from "./studio-pause";
+import type { NumberPlan } from "./number-plan";
 import { tellNumberBought, tellNumberLimit } from "./number-purchase-alerts";
 import { normalizePhoneForSms } from "./twilio";
 import {
@@ -196,7 +197,7 @@ export type ProvisionOutcome =
   | {
       ok: false;
       result: "refused";
-      reason: ClaimResult | typeof STUDIO_NOT_ALLOWLISTED | typeof STUDIO_SMS_PAUSED | "no_paid_plan" | "number_limit";
+      reason: ClaimResult | typeof STUDIO_NOT_ALLOWLISTED | typeof STUDIO_SMS_PAUSED | "no_paid_plan" | "plan_unreadable" | "number_limit";
     }
   | {
       ok: false;
@@ -236,6 +237,7 @@ export type ProvisionInput = {
   testDestination: string;
   serviceLabel: string;
   testBody: string;
+  planForPurchase: () => Promise<NumberPlan>;
 };
 
 export async function provisionStudioSmsSender(
@@ -387,6 +389,21 @@ export async function provisionStudioSmsSender(
       return failWith(availability.code, availability.retryable, false);
     }
     if (!availability.available) return releaseTakenNumber();
+
+    // Constraint: a purchase that Twilio reported late sits here under an older key, so no second one is bought.
+    const held = await provider.accountHoldsNumber();
+    if (!held.ok) {
+      if (held.code === "lease_lost") return displaced();
+      return failWith(held.code, held.retryable, true);
+    }
+    if (held.holds) return failWith("provider_resource_mismatch", false, true);
+
+    // Constraint: asked before the purchase is counted, so a studio without a plan never reads about a limit.
+    const plan = await input.planForPurchase();
+    if (plan !== "ok") {
+      const stopped = await failWith("purchase_refused", true, false);
+      return stopped.result === "failed" ? { ok: false, result: "refused", reason: plan === "no_plan" ? "no_paid_plan" : "plan_unreadable" } : stopped;
+    }
 
     // Security: the last question before Hone spends money. The database answers it for one purchase at a time.
     const permission = await input.store.allowPurchase({ studioId: input.studioId, claimKey, leaseGeneration });

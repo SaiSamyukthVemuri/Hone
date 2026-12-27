@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { waitlistSmsEligibilitySkip } from "@/lib/waitlist/prospect-sms-consent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HONE_OPEN_ENV } from "@/tests/fixtures/twilio-accounts";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 import { withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 import {
@@ -237,6 +238,7 @@ const say = (Body: string, MessageSid = "SM1") =>
   );
 beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
+  for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
   h.newAccount = true;
   h.numberOwner = "same";
   h.notAllowlisted = new Set();

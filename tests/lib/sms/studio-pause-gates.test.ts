@@ -109,7 +109,7 @@ describe("the provisioning and adoption test text: a paused studio is refused be
   const provision = () =>
     provisionStudioSmsSender({
       store, provider, studioId: STUDIO, studioCreatedAt: "2026-12-23T00:00:00Z", actorUserId: OWNER, country: "CA", areaCode: "416", phoneNumber: "+14165550777",
-      inboundWebhookUrl: INBOUND, statusCallbackUrl: STATUS, testDestination: "+14165559999", serviceLabel: "Studio", testBody: "Hone provisioning test.",
+      inboundWebhookUrl: INBOUND, statusCallbackUrl: STATUS, testDestination: "+14165559999", serviceLabel: "Studio", testBody: "Hone provisioning test.", planForPurchase: async () => "ok" as const,
     });
   const untouched = () => {
     for (const [name, n] of Object.entries(provider.calls)) expect(n, name).toBe(0);

@@ -55,6 +55,7 @@ const provision = () =>
     testDestination: "+14165559999",
     serviceLabel: "Studio",
     testBody: "Hone provisioning test.",
+    planForPurchase: async () => "ok" as const,
   });
 function providerUntouched() {
   for (const [name, n] of Object.entries(provider.calls)) expect(n, name).toBe(0);

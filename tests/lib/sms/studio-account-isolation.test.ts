@@ -30,6 +30,7 @@ type Methods = Omit<SmsProvisioningProvider, "name"> & CampaignStatusReader & To
 
 // Every request Hone can make to Twilio for a studio's own number. A new provider method does not compile until it is listed here.
 const STEPS: { [K in keyof Methods]: (account: TwilioAccount) => Promise<{ ok: boolean }> } = {
+  accountHoldsNumber: (a) => twilioProvisioningProvider(a).accountHoldsNumber(),
   searchAvailableNumbers: (a) => twilioProvisioningProvider(a).searchAvailableNumbers({ country: "US", limit: 5, numberType: "toll_free" }),
   isNumberAvailable: (a) => twilioProvisioningProvider(a).isNumberAvailable({ country: "US", phoneNumber: TOLL_FREE }),
   lookupResourcesByClaim: (a) => twilioProvisioningProvider(a).lookupResourcesByClaim("k"),
@@ -150,6 +151,7 @@ describe("Twilio refused a US number and the owner corrects it", () => {
           Object.assign(recorded, { status: args.p_status, missing_information: args.p_missing, updated_at: "v2" });
           return { error: null, data: [{ result: "recorded" }] };
         }
+        if (fn === "studio_own_number_plan") return { data: "runs", error: null };
         return { data: null, error: { code: "XX000" } };
       },
     } as unknown as SupabaseClient;

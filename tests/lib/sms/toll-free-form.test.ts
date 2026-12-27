@@ -25,7 +25,8 @@ const reading = (over: Partial<TollfreeVerificationReading> = {}): TollfreeVerif
 });
 const IN_REVIEW = reading({ status: "IN_REVIEW", editAllowed: false, editExpiration: null, errorCodes: [] });
 
-function world(recorded: Recorded, twilio: TollfreeVerificationReading | null) {
+type Plans = { paid?: string | null; held?: string };
+function world(recorded: Recorded, twilio: TollfreeVerificationReading | null, plans: Plans = {}) {
   let row = recorded;
   let version = 1;
   const provider = new FakeSmsProvisioningProvider({ tollfreeVerifications: twilio ? { [PHONE]: twilio } : {} });
@@ -47,6 +48,8 @@ function world(recorded: Recorded, twilio: TollfreeVerificationReading | null) {
         version += 1;
         return Promise.resolve({ data: [{ result: "recorded" }], error: null });
       }
+      if (fn === "hone_admin_subscriptions") return Promise.resolve(plans.paid === null ? { data: null, error: { code: "57014" } } : { data: [{ studio_id: STUDIO, status: plans.paid ?? "active", cancel_at: null }], error: null });
+      if (fn === "studio_own_number_plan") return Promise.resolve({ data: plans.held ?? "runs", error: null });
       return Promise.resolve({ data: null, error: { code: "XX000" } });
     },
   } as unknown as SupabaseClient;
@@ -121,6 +124,31 @@ describe("Twilio's answer is read again first, so no second request is opened", 
     expect(await w.open(over)).toEqual({ ok: false, reason, changed: false });
     expect(w.provider.calls.tollfreeRead).toBe(0);
     expect(w.provider.calls.tollfreeInquiry).toBe(0);
+  });
+});
+
+describe("the form needs a plan, asked right before it opens", () => {
+  const first = { businessType: "sole_proprietor" };
+  it.each<[string, Plans, string]>([
+    ["an unpaid invoice", { paid: "past_due" }, "no_paid_plan"],
+    ["a canceled plan", { paid: "canceled" }, "no_paid_plan"],
+    ["a plan nobody can read", { paid: null }, "plan_unreadable"],
+  ])("the first request with %s: Twilio's form stays closed", async (_name, plans, reason) => {
+    const w = world(null, null, plans);
+    expect(await w.open(first)).toEqual({ ok: false, reason, changed: false });
+    expect(w.provider.calls.tollfreeInquiry).toBe(0);
+  });
+  it("a correction follows the rule of the number's texts, so days of grace count", async () => {
+    expect(await world(REFUSED, reading(), { paid: "past_due" }).open()).toMatchObject({ ok: true });
+    for (const [held, reason] of [["no_plan", "no_paid_plan"], ["no_number", "plan_unreadable"]] as const) {
+      const w = world(REFUSED, reading(), { held });
+      expect(await w.open()).toEqual({ ok: false, reason, changed: false });
+      expect(w.provider.calls.tollfreeInquiry).toBe(0);
+    }
+  });
+  it("Twilio's answer is still read and shown without a plan", async () => {
+    const w = world(REFUSED, IN_REVIEW, { paid: "canceled", held: "no_plan" });
+    expect(await w.open()).toEqual({ ok: false, reason: "in_review", changed: true });
   });
 });
 

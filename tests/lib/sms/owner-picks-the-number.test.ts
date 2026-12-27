@@ -17,9 +17,11 @@ const TOLL_FREE = /^\+1(800|833|844|855|866|877|888)\d{7}$/;
 let store: InMemoryProvisioningStore;
 let consents: InMemoryOwnerConsentRecorder;
 let provider: FakeSmsProvisioningProvider;
+let plan: "ok" | "no_plan";
 
 beforeEach(() => {
   alerts.mockClear();
+  plan = "ok";
   store = new InMemoryProvisioningStore([{ userId: OWNER, studioId: STUDIO, role: "owner" }]);
   consents = new InMemoryOwnerConsentRecorder();
   provider = new FakeSmsProvisioningProvider();
@@ -35,6 +37,7 @@ const ctx = (country: "US" | "CA" | null): PickerContext => ({
   confirmedCountry: country,
   holdsClaim: store.live(STUDIO) !== undefined,
   rateLimit: async () => ({ allowed: true as const }),
+  planForPurchase: async () => plan,
 });
 const FIRST = "+18445550100";
 const press = (country: "US" | "CA" | null, phoneNumber = FIRST) =>
@@ -129,6 +132,12 @@ describe("Hone's own limit on the numbers it buys", () => {
     store.purchaseAnswer = "allowed";
     expect(await press("US")).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: FIRST });
     expect(provider.calls.purchase).toBe(1);
+  });
+  it("a studio without a paid plan is not counted and reads about the plan, not about a limit", async () => {
+    plan = "no_plan";
+    store.purchaseAnswer = "day_limit";
+    expect(await press("US")).toEqual({ ok: false, result: "refused", reason: "no_paid_plan" });
+    expect([store.purchaseQuestions, provider.calls.purchase ?? 0, alerts.mock.calls.length]).toEqual([0, 0, 0]);
   });
   it("no plan in the last question: nothing is bought, and no alert", async () => {
     store.purchaseAnswer = "no_plan";

@@ -14,6 +14,7 @@ export const CLAIM_SCOPED_READS = [
   "isNumberAvailable",
   "lookupResourcesByClaim",
   "lookupOwnedNumber",
+  "accountHoldsNumber",
   "readMessagingServiceConfig",
 ] as const;
 
@@ -46,6 +47,7 @@ export function fenceProviderMutations(
     lookupResourcesByClaim: (claimKey) =>
       guarded(() => provider.lookupResourcesByClaim(claimKey)),
     lookupOwnedNumber: (input) => guarded(() => provider.lookupOwnedNumber(input)),
+    accountHoldsNumber: () => guarded(() => provider.accountHoldsNumber()),
     readMessagingServiceConfig: (input) =>
       guarded(() => provider.readMessagingServiceConfig(input)),
 

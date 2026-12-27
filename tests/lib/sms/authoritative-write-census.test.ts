@@ -273,6 +273,7 @@ function run(store: ProvisioningStore) {
     testDestination: "+14165559999",
     serviceLabel: "Studio A",
     testBody: "Hone provisioning test.",
+    planForPurchase: async () => "ok" as const,
   });
 }
 
@@ -502,6 +503,7 @@ describe("the selected number is canonicalized once", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
 
     expect(outcome).toMatchObject({ ok: true, result: "activated" });
@@ -530,6 +532,7 @@ describe("the selected number is canonicalized once", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
 
     expect(outcome).toMatchObject({ ok: false, result: "refused", reason: "invalid_input" });

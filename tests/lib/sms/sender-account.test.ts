@@ -177,7 +177,7 @@ describe("buying or connecting a number", () => {
   const input = async (provider: unknown) => ({
     store: (await import("@/lib/sms/provisioning-store")).createProvisioningStore(admin, US_STUDIO_ACCOUNT),
     provider, studioId: AMERICAN, studioCreatedAt: "2026-12-23T00:00:00Z", actorUserId: "owner", country: "US", phoneNumber: TOLL_FREE,
-    inboundWebhookUrl: "https://example.test/in", statusCallbackUrl: "https://example.test/status", testDestination: "", serviceLabel: "Maple", testBody: "",
+    inboundWebhookUrl: "https://example.test/in", statusCallbackUrl: "https://example.test/status", testDestination: "", serviceLabel: "Maple", testBody: "", planForPurchase: async () => "ok" as const,
   }) as never;
   it.each(["provisionStudioSmsSender", "adoptExistingStudioSmsSender"] as const)("%s: a claim not proved to be in this subaccount is given back before Twilio is asked", async (name) => {
     const { twilioProvisioningProvider } = await import("@/lib/sms/provider/twilio-provider");

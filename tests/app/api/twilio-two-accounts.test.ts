@@ -5,7 +5,7 @@ import { OLDER_ACCOUNT_HELP_REPLY } from "@/lib/sms/appointment-sms-copy";
 import { madeUpTwilio } from "@/tests/lib/sms/helpers/made-up-twilio";
 
 type Stored = "absent" | "broken" | "none" | "legacy" | "us" | "ca" | null;
-const h = vi.hoisted(() => ({ keywords: [] as Array<{ sender: string; kind: string }>, reports: [] as unknown[], alerts: [] as string[], told: [] as Array<{ event: string; severity: string; dedupeKey?: string }>, receipts: new Set<string>(), due: null as null | { from: string; marked: boolean }, noted: 0, finished: [] as string[], recordFails: false, help: 0, stored: "us" as Stored, known: { us: "active", ca: "active" } as Record<"us" | "ca", string>, reads: 0 }));
+const h = vi.hoisted(() => ({ keywords: [] as Array<{ sender: string; kind: string }>, reports: [] as unknown[], alerts: [] as string[], told: [] as Array<{ event: string; severity: string; dedupeKey?: string }>, receipts: new Set<string>(), due: null as null | { from: string; marked: boolean }, noted: 0, finished: [] as string[], recordFails: false, resumes: false, help: 0, stored: "us" as Stored, known: { us: "active", ca: "active" } as Record<"us" | "ca", string>, reads: 0 }));
 vi.unmock("@/lib/sms/sender-account-read");
 vi.unmock("@/lib/sms/subaccount-key");
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: { event: string; severity: string; dedupeKey?: string }) => void (h.alerts.push(a.event), h.told.push(a)) }));
@@ -15,10 +15,10 @@ vi.mock("@/lib/sms/consent-ledger-store", async (load) => ({
     if (h.recordFails) return "error";
     h.receipts.add(a.messageSid);
     h.keywords.push({ sender: a.sender, kind: a.kind });
-    return a.kind === "start" ? "noop" : "recorded";
+    return a.kind === "stop" ? "recorded" : h.resumes ? "restored" : "noop";
   },
   recordSmsStopHolds: async () => ({ ok: true, held: 0 }),
-  readTextingResumes: async () => ({ ok: true, resumes: false, stillBlocked: false }),
+  readTextingResumes: async () => ({ ok: true, resumes: h.resumes, stillBlocked: false }),
   readStopEventState: async () => ({ ok: true, state: null }),
 }));
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
@@ -75,6 +75,7 @@ const status = (await import("@/app/api/twilio/message-status/route")).POST;
 const recover = (await import("@/app/api/cron/sms-inbound-recovery/route")).GET;
 const { forgetAllSubaccountKeys, REREAD_GAP_MS } = await import("@/lib/sms/subaccount-key");
 
+const SILENT = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
 const SHARED = "+16045550100";
 const TOLL_FREE = "+18445550123";
 const CLIENT = "+16045550199";
@@ -107,6 +108,7 @@ beforeEach(() => {
   h.due = null;
   h.noted = 0;
   h.recordFails = false;
+  h.resumes = false;
   h.help = 0;
   h.reads = 0;
   h.stored = "us";
@@ -141,8 +143,14 @@ describe.each([["legacy", SHARED], ["us", TOLL_FREE]] as const)("the %s account,
     expect((await text(account, number, "START")).status).toBe(200);
     expect(h.keywords).toEqual([{ sender: number, kind: "stop" }, { sender: number, kind: "start" }]);
   });
-  it("HELP names the studio on its own account, and says today's words on the older one", async () => {
-    expect(await (await text(account, number, "HELP")).text()).toContain(account === "legacy" ? OLDER_ACCOUNT_HELP_REPLY.replace("&", "&amp;") : "Maple Studio");
+  it("HELP says today's words on the older account; a studio's own number stays silent until sending is on", async () => {
+    const help = async () => (await text(account, number, "HELP")).text();
+    if (account === "legacy") expect(await help()).toContain(OLDER_ACCOUNT_HELP_REPLY.replace("&", "&amp;"));
+    else {
+      expect(await help()).toBe(SILENT);
+      vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", "true");
+      expect(await help()).toContain("Maple Studio");
+    }
   });
   it("a delivery report is recorded", async () => {
     expect((await report(account, number)).status).toBe(200);
@@ -156,6 +164,29 @@ describe.each([["legacy", SHARED], ["us", TOLL_FREE]] as const)("the %s account,
       expect((await report(account, number, ACCOUNTS[other].token)).status, other).toBe(403);
     }
     expect([h.keywords, h.reports, h.alerts]).toEqual([[], [], []]);
+  });
+});
+
+describe("a studio's own number while its texts are switched off", () => {
+  const WORDS = ["STOP", "START", "HELP", "stop texting me", "thanks"];
+  it.each([undefined, "", "false", "TRUE", "1"])("switch %j: no answer to any word, and STOP and START still count", async (value) => {
+    vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", value);
+    h.resumes = true;
+    for (const body of WORDS) {
+      const answer = await text("us", TOLL_FREE, body);
+      expect([body, answer.status, await answer.text()]).toEqual([body, 200, SILENT]);
+    }
+    expect(h.keywords.map((k) => k.kind)).toEqual(["stop", "start", "stop"]);
+  });
+  it("switched on, it answers START, HELP and a STOP in free words as before", async () => {
+    vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", "true");
+    h.resumes = true;
+    for (const body of WORDS.slice(1, 4)) expect(await (await text("us", TOLL_FREE, body)).text(), body).toContain("<Message>");
+  });
+  it("the older account answers with the switch off", async () => {
+    h.resumes = true;
+    vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", "");
+    for (const body of ["START", "HELP"]) expect(await (await text("legacy", SHARED, body)).text(), body).toContain("<Message>");
   });
 });
 

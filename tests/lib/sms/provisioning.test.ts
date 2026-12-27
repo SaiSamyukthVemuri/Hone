@@ -425,6 +425,7 @@ function attempt(overrides: Partial<Parameters<typeof provisionStudioSmsSender>[
     testDestination: "+14165559999",
     serviceLabel: "Studio A",
     testBody: "Hone provisioning test.",
+    planForPurchase: async () => "ok" as const,
     ...overrides,
   });
 }
@@ -699,6 +700,7 @@ describe("at most one purchase per studio attempt", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
 
     expect(displaced).toMatchObject({ ok: false, result: "lease_lost" });
@@ -759,6 +761,7 @@ describe("at most one purchase per studio attempt", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
 
     expect(outcome).toMatchObject({ ok: false, result: "lease_lost" });
@@ -817,6 +820,7 @@ describe("at most one purchase per studio attempt", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
 
     // lease_lost, NOT number_no_longer_available.
@@ -869,6 +873,7 @@ describe("at most one purchase per studio attempt", () => {
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     });
 
     // It spent money it had no right to spend.
@@ -1534,6 +1539,7 @@ async function runTakeoverAt(
     testDestination: "+14165559999",
     serviceLabel: "Studio A",
     testBody: "Hone provisioning test.",
+    planForPurchase: async () => "ok" as const,
   };
 
   hook = async (p: string) => {
@@ -1593,6 +1599,7 @@ describe("a displaced worker has ZERO authority, at every point in the sequence"
   const WINDOWS: ReadonlyArray<[string, string]> = [
     ["lookupResourcesByClaim:after", "reconciled, before availability and before purchase"],
     ["isNumberAvailable:after", "availability checked, before the purchase fence"],
+    ["accountHoldsNumber:after", "the account holds no number, before the plan is asked and before the purchase fence"],
     ["purchaseNumber:after", "after purchase, before service creation"],
     ["createMessagingService:after", "after service creation, before attach"],
     ["attachNumberToService:after", "after attach, before the inbound webhook"],
@@ -1699,6 +1706,7 @@ describe("a displaced worker has ZERO authority, at every point in the sequence"
       testDestination: "+14165559999",
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
+      planForPurchase: async () => "ok" as const,
     };
 
     hook = async (p: string) => {

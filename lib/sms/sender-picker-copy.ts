@@ -33,6 +33,10 @@ const WAITING_FOR_APPROVAL = {
   paused: "Hone has paused this studio's texts, so none are sent, even after the carrier approves this number, until Hone resumes them.",
 } as const;
 
+// Constraint: true with and without a number, so a studio that has one reads no claim about it.
+export const NEEDS_PAID_PLAN = "This needs a paid plan that is up to date. Go to Settings, Subscription. Nothing was changed. Your emails still go out.";
+export const PLAN_NOT_READ = "Hone could not check your plan just now. Try again in a few minutes. Nothing was set up.";
+
 type AnyOutcome = { ok: boolean; result?: string; reason?: string };
 
 const HONE_FINISHES: ReadonlySet<string> = new Set(["number_not_owned_by_account", "number_not_in_named_service", "number_in_other_service", "provider_configuration_required"]);
@@ -63,6 +67,10 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
     case "no_number_free":
     case "search_failed":
       return "Hone could not get a number for your studio just now. Try again in a few minutes. Nothing was set up.";
+    case "no_paid_plan":
+      return NEEDS_PAID_PLAN;
+    case "plan_unreadable":
+      return PLAN_NOT_READ;
     case "number_limit":
       return "Hone can't add a new texting number right now. Hone has been told. Your details are saved and nothing was bought. Try again tomorrow. Your emails still go out.";
     case "account_busy":

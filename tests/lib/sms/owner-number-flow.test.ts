@@ -46,6 +46,7 @@ const ctx = (provider: FakeSmsProvisioningProvider): PickerContext => ({
   confirmedCountry: "CA" as const,
   holdsClaim: store.rows.some((r) => r.status !== "released"),
   rateLimit: async () => ({ allowed: true as const }),
+  planForPurchase: async () => "ok" as const,
 });
 async function verified(): Promise<string> {
   verifications.advance(3601);
