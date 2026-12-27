@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 381,
+    "count": 382,
     "last": "0669_platform_fee_notice.sql",
-    "sha256": "302663b25551f07d413eb8b6a775a3e80e9d9e8c1e4d1a19bcf0ada6558c8e53"
+    "sha256": "9cb382ee04e347e44a16d753f5d3eef9023e50428d7b7840fa3ff030b09bf1ae"
   },
   "public": {
     "tables": [
