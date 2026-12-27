@@ -804,6 +804,106 @@ describe("Copy last visit", () => {
   const refreshed = { neck: success("neck", "unit-1", 45), right: success("right", "unit-2", 56) };
   const energies = () => choices().map((c) => c.textContent?.match(/EL (\d+)/)?.[1]);
 
+  const third = { ...native, id: "third" };
+  const three = { ...current, lastVisit: lastVisit([native, right, third]) };
+  const five = { ...current, lastVisit: lastVisit([native, right, third, { ...right, id: "fourth" }, { ...native, id: "fifth" }]) };
+
+  it.each(["source", "client", "practitioner", "studio", "unmount"])(
+    "stops scheduling pairs and the odd single when Copy loses its %s", async (change) => {
+      const first = Promise.withResolvers<unknown>();
+      actions.pair.mockReturnValueOnce(first.promise);
+      await show([], five);
+      await type(byId("additional-notes")!, "Still editing.");
+      await press(button("copy-last-visit"));
+      expect(actions.pair).toHaveBeenCalledTimes(1);
+      if (change === "unmount") await act(async () => root.render(null));
+      if (change === "source") await show([], current);
+      if (change === "client") await show([], { ...five, clientId: "c2" });
+      if (change === "practitioner") await show([], { ...five, draftScope: "p2:studio1" });
+      if (change === "studio") await show([], { ...five, draftScope: "p1:studio2" });
+      await act(async () => first.resolve({ neck: leftRead, right: rightRead }));
+      expect(actions.pair).toHaveBeenCalledTimes(1);
+      expect(actions.readings).not.toHaveBeenCalled();
+      expect(byId("confirm-dialog")).toBeNull();
+      if (change !== "unmount") expect(byId<HTMLTextAreaElement>("additional-notes")!.value).toBe("Still editing.");
+      nothingSaved();
+    },
+  );
+
+  it.each([new Error("reply lost"), actions.missing])("does not start a retired fallback after %s", async (failure) => {
+    const first = Promise.withResolvers<unknown>();
+    actions.pair.mockReturnValueOnce(first.promise);
+    await show([], five);
+    await press(button("copy-last-visit"));
+    expect(actions.pair).toHaveBeenCalledTimes(1);
+    await show([], { ...five, draftScope: "p2:studio2" });
+    await act(async () => first.reject(failure));
+    expect(actions.readings).not.toHaveBeenCalled();
+    expect(actions.history).not.toHaveBeenCalled();
+    expect(byId("confirm-dialog")).toBeNull();
+    nothingSaved();
+  });
+
+  it.each(["switch", "dismiss", "reopen", "active"])("checks for a reader between fallback singles (%s)", async (change) => {
+    const sibling = Promise.withResolvers<unknown>();
+    actions.pair.mockRejectedValueOnce(new Error("reply lost")).mockResolvedValueOnce(refreshed);
+    const fresh = success("third", "unit-1", 67);
+    actions.readings.mockReturnValueOnce(sibling.promise).mockResolvedValue(fresh);
+    await show([chin], three);
+    await press(button("copy-last-visit"));
+    expect(actions.readings).toHaveBeenCalledExactlyOnceWith({ blockId: "right", clientId: "c1", sessionId: "s0" });
+    if (change === "switch") await show([chin], { ...three, sessionId: "s2" });
+    if (change === "dismiss" || change === "reopen") await press(button("cancel-treatment-area"));
+    if (change === "reopen") {
+      await press(button("add-settings-block-cta"));
+      await press(button("copy-last-visit"));
+      expect(energies()).toEqual(["45", "56", "67"]);
+    }
+    await act(async () => sibling.resolve(rightRead));
+    const keepReading = change === "active" || change === "reopen";
+    expect(actions.readings.mock.calls.map(([args]) => args.blockId)).toEqual(keepReading ? ["right", "third"] : ["right"]);
+    if (change === "active") expect(energies()).toEqual([undefined, "23", "67"]);
+    else if (change === "reopen") expect(energies()).toEqual(["45", "56", "67"]);
+    else expect(byId("confirm-dialog")).toBeNull();
+    expect(actions.history).not.toHaveBeenCalled();
+    nothingSaved();
+  });
+
+  it.each(["complete", "refused"])("a dismissed Copy cannot replace a newer %s result on reopen", async (state) => {
+    const first = Promise.withResolvers<unknown>();
+    actions.pair.mockReturnValueOnce(first.promise).mockResolvedValueOnce(state === "complete" ? refreshed : null)
+      .mockResolvedValueOnce(refreshed);
+    await show([chin], current);
+    await press(button("copy-last-visit"));
+    await press(button("cancel-treatment-area"));
+    await press(button("add-settings-block-cta"));
+    await press(button("copy-last-visit"));
+    expect(energies()).toEqual(state === "complete" ? ["45", "56"] : [undefined, undefined]);
+    await act(async () => first.resolve({ neck: leftRead, right: rightRead }));
+    await answer("Cancel");
+    await press(button("copy-last-visit"));
+    expect(energies()).toEqual(["45", "56"]);
+    expect(actions.pair).toHaveBeenCalledTimes(state === "complete" ? 2 : 3);
+    nothingSaved();
+  });
+
+  it("keeps a complete late result reusable after closing and reopening the same editor", async () => {
+    const first = Promise.withResolvers<unknown>();
+    actions.pair.mockReturnValueOnce(first.promise);
+    actions.readings.mockResolvedValueOnce(success("third", "unit-1", 34));
+    await show([chin], three);
+    await press(button("copy-last-visit"));
+    await press(button("cancel-treatment-area"));
+    await act(async () => first.resolve({ neck: leftRead, right: rightRead }));
+    expect(byId("confirm-dialog")).toBeNull();
+    await press(button("add-settings-block-cta"));
+    await press(button("copy-last-visit"));
+    expect(energies()).toEqual(["12", "23", "34"]);
+    expect(actions.pair).toHaveBeenCalledTimes(1);
+    expect(actions.readings).toHaveBeenCalledTimes(1);
+    nothingSaved();
+  });
+
   it.each(changed)("drops a complete cache when the $change changes", async ({ change, props }) => {
     actions.pair.mockResolvedValueOnce({ neck: leftRead, right: rightRead }).mockResolvedValueOnce(refreshed);
     await show([], current);
