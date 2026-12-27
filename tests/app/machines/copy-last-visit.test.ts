@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { lastVisitReadings } from "@/app/(app)/clients/[id]/sessions/[sessionId]/last-visit-readings";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
@@ -118,6 +119,50 @@ describe("Copy checks live eligibility even for a single historical reading", ()
     if (removed) expect(choices[1].machine).toMatchObject({ readings: [], unitName: null });
     expect(liveBlocks).toHaveBeenCalledTimes(2);
   });
+
+  it.each(["late recovery", "continued loss", "denial after loss", "removed during loss"])(
+    "isolates the sibling's final eligibility GET after a lost pair reply (%s)", async (outcome) => {
+      vi.useFakeTimers();
+      onTestFinished(() => { vi.useRealTimers(); });
+      const c = id(9);
+      let completed;
+      const pair = vi.spyOn(actions, "readingsForBlockPairAction").mockImplementationOnce(async (args) => {
+        completed = await readingsForBlockPairAction(args);
+        throw new Error("reply lost");
+      });
+      onTestFinished(() => pair.mockRestore());
+      db.rpc.mockImplementation(async (_name, args) => rows(args.p_block_id, args.p_block_id === b ? machineB : machineA));
+
+      const recoveryAt = Date.now() + 6_000;
+      let attempts = 0;
+      const live = createClient("https://copy.example.test", "synthetic-key", {
+        auth: { autoRefreshToken: false, persistSession: false },
+        global: { fetch: async (url) => {
+          const ids = new URL(String(url)).searchParams.get("id");
+          if (ids === `in.(${a},${b})`) return Response.json([{ id: a }, { id: b }]);
+          if (ids === `in.(${c})`) return Response.json([{ id: c }]);
+          if (ids !== `in.(${b})`) return Response.json([], { status: 400 });
+          attempts++;
+          if (outcome === "denial after loss" && attempts === 2) return Response.json({ code: "42501" }, { status: 403 });
+          if (outcome === "continued loss" || Date.now() < recoveryAt) throw new TypeError("fetch failed");
+          return Response.json(outcome === "removed during loss" ? [] : [{ id: b }]);
+        } },
+      });
+      const from = db.from.getMockImplementation()!;
+      db.from.mockImplementation((table) => table === "session_blocks" ? live.from(table) : from(table));
+
+      const pending = lastVisitReadings(clientId, sessionId, [a, b, c]);
+      await vi.runAllTimersAsync();
+      const { read, names } = await pending;
+      const recovered = outcome === "late recovery";
+      expect(completed).toMatchObject({ [a]: { ok: true }, [b]: { ok: true } });
+      expect(Object.keys(read)).toEqual(recovered ? [b, c] : [c]);
+      expect(names).toEqual(recovered ? { [machineB]: "Room 2", [machineA]: "Room 1" } : { [machineA]: "Room 1" });
+      expect(attempts).toBe(outcome === "denial after loss" ? 2 : 4);
+      expect(db.identity).toHaveBeenCalledTimes(3);
+      expect(db.rpc.mock.calls.map(([, args]) => args.p_block_id)).toEqual([a, b, b, c]);
+    },
+  );
 
   it.each([[b], [a, id(9), b]].map((blocks) => ({ blocks })))(
     "withholds a removed last area and its label among $blocks without changing history", async ({ blocks }) => {
