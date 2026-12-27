@@ -6,7 +6,6 @@ export const STUDIO_ACTIVITY_SOURCES = [
   { table: "appointments", column: "updated_at" },
   { table: "sessions", column: "created_at" },
   { table: "session_blocks", column: "updated_at" },
-  { table: "appointment_settlements", column: "recorded_at" },
 ] as const;
 
 export type StudioActivity =
@@ -40,10 +39,11 @@ export async function loadStudioActivity(
           .eq("studio_id", studioId)
           .order(column, { ascending: false })
           .limit(1);
-        if (error) return { ok: false as const };
-        const row = (data as unknown as Array<Record<string, unknown>> | null)?.[0];
-        const v = row?.[column];
-        return { ok: true as const, at: typeof v === "string" && Number.isFinite(Date.parse(v)) ? v : null };
+        if (error || !Array.isArray(data)) return { ok: false as const };
+        if (data.length === 0) return { ok: true as const, at: null };
+        const v = (data[0] as Record<string, unknown> | null)?.[column];
+        if (typeof v !== "string" || !Number.isFinite(Date.parse(v))) return { ok: false as const };
+        return { ok: true as const, at: v };
       } catch {
         return { ok: false as const };
       }
