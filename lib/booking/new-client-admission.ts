@@ -60,20 +60,24 @@ export function resolveAdmission(input: {
   return { ok: true, mode: input.storedMode, source: "legacy_bridge" };
 }
 
-export async function getNewClientAdmissionMode(studio: {
-  id: string;
-  slug: string | null;
-}): Promise<NewClientAdmission> {
+export async function getNewClientAdmissionMode(
+  studio: { id: string; slug: string | null },
+  stopRetries?: AbortSignal,
+): Promise<NewClientAdmission> {
   let storedMode: string | null = null;
   let storedSetAt: string | null = null;
   let readFailed = false;
   try {
     const admin = createAdminClient();
-    const { data, error } = await admin
+    const query = admin
       .from("studios")
       .select("new_client_admission_mode, new_client_admission_mode_set_at")
-      .eq("id", studio.id)
-      .maybeSingle();
+      .eq("id", studio.id);
+    // Constraint: A live signal disables Next's GET deduplication. PostgREST checks it again on retry.
+    stopRetries?.addEventListener("abort", () => {
+      query.abortSignal(stopRetries);
+    }, { once: true });
+    const { data, error } = await query.maybeSingle();
     if (error) {
       if (isMissingColumn(error)) {
         storedMode = null;

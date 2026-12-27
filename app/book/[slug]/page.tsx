@@ -47,40 +47,49 @@ export default async function PublicBookingPage({
   const studio = forPublicBookingPage(studioRow);
 
   const admin = createAdminClient();
-  const admissionRead = Promise.try(getNewClientAdmissionMode, studio);
+  const admissionRetries = new AbortController();
+  const admissionRead = Promise.try(getNewClientAdmissionMode, studio, admissionRetries.signal);
   // Constraint: Handle early rejection without masking it if both readiness reads succeed.
   admissionRead.catch(() => undefined);
-  const [servicesRes, availabilityRes] =
-    await Promise.all([
-      admin
-        .from("services")
-        .select("id,name,modality,sort_order,default_duration_minutes,price_cents")
-        .eq("studio_id", studio.id)
-        .eq("active", true)
-        .order("sort_order", { ascending: true })
-        .order("name")
-        .order("id"),
-      admin
-        .from("studio_availability_default")
-        .select("day_of_week,is_open,open_time,close_time")
-        .eq("studio_id", studio.id)
-        .eq("is_open", true),
-    ]);
-  if (servicesRes.error) {
-    throw new Error(`Failed to load services: ${dbErrorCode(servicesRes.error)}`);
+
+  let services: ServiceMenuItem[];
+  let openAvailabilityDaysCount: number;
+  try {
+    const [servicesRes, availabilityRes] =
+      await Promise.all([
+        admin
+          .from("services")
+          .select("id,name,modality,sort_order,default_duration_minutes,price_cents")
+          .eq("studio_id", studio.id)
+          .eq("active", true)
+          .order("sort_order", { ascending: true })
+          .order("name")
+          .order("id"),
+        admin
+          .from("studio_availability_default")
+          .select("day_of_week,is_open,open_time,close_time")
+          .eq("studio_id", studio.id)
+          .eq("is_open", true),
+      ]);
+    if (servicesRes.error) {
+      throw new Error(`Failed to load services: ${dbErrorCode(servicesRes.error)}`);
+    }
+    if (availabilityRes.error) {
+      throw new Error(
+        `Failed to load availability: ${dbErrorCode(availabilityRes.error)}`,
+      );
+    }
+    services = servicesRes.data ?? [];
+    openAvailabilityDaysCount = (availabilityRes.data ?? []).filter(
+      (d) =>
+        d.is_open === true &&
+        typeof d.open_time === "string" &&
+        typeof d.close_time === "string",
+    ).length;
+  } catch (error) {
+    admissionRetries.abort();
+    throw error;
   }
-  if (availabilityRes.error) {
-    throw new Error(
-      `Failed to load availability: ${dbErrorCode(availabilityRes.error)}`,
-    );
-  }
-  const services: ServiceMenuItem[] = servicesRes.data ?? [];
-  const openAvailabilityDaysCount = (availabilityRes.data ?? []).filter(
-    (d) =>
-      d.is_open === true &&
-      typeof d.open_time === "string" &&
-      typeof d.close_time === "string",
-  ).length;
 
   const publicAdmission = await admissionRead;
 

@@ -61,7 +61,7 @@ vi.mock("@/app/book/[slug]/PublicBookForm", async () => {
   };
 });
 
-type Answer = { rows: unknown[] } | { fail: true };
+type Answer = { rows: unknown[] } | { fail: true } | { dropOnce: true };
 type Table = "studio" | "admission" | "services" | "availability";
 
 const OK = (rows: unknown[]): Answer => ({ rows });
@@ -130,6 +130,11 @@ beforeAll(async () => {
     }
     reads.push(table);
     const answer = await answers[table];
+    if ("dropOnce" in answer) {
+      answers[table] = healthy()[table];
+      res.destroy();
+      return;
+    }
     if ("fail" in answer) {
       res.writeHead(500, { "content-type": "application/json" });
       res.end(
@@ -233,6 +238,27 @@ describe("reads that COMPLETED may answer negatively", () => {
 });
 
 describe("admission and booking readiness", () => {
+  it.each(["services", "availability"] as const)("stops admission retries after %s fails", async (table) => {
+    const read = vi.spyOn(admission, "getNewClientAdmissionMode");
+    answers.admission = { dropOnce: true };
+    answers[table] = FAIL;
+    expect(threwMessage(await visit())).toBe(`Failed to load ${table}: XX000`);
+    await read.mock.results[0].value;
+    expect(reads.filter((name) => name === "admission")).toHaveLength(1);
+  });
+
+  it("keeps admission retries eligible for Next request deduplication on a healthy page", async () => {
+    const requests = vi.spyOn(globalThis, "fetch");
+    answers.admission = { dropOnce: true };
+    const outcome = await visit();
+    expect(outcome.kind).toBe("rendered");
+    if (outcome.kind !== "rendered") return;
+    expect(outcome.html).toContain('data-admission="open"');
+    const attempts = requests.mock.calls.filter(([url]) => tableFor(new URL(String(url))) === "admission");
+    expect(attempts).toHaveLength(2);
+    for (const [, init] of attempts) expect(init?.signal).toBeUndefined();
+  });
+
   it("requests admission while services and availability are still pending", async () => {
     const services = Promise.withResolvers<Answer>();
     const availability = Promise.withResolvers<Answer>();
