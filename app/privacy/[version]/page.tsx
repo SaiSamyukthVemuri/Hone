@@ -226,8 +226,7 @@ export default function PrivacyPolicyPage() {
         </li>
         <li>
           Inside Hone, access controls keep this information visible only to
-          authorized members of the client&rsquo;s own studio. Section 4 says when
-          our own staff may open it
+          authorized members of the client&rsquo;s own studio
         </li>
         <li>
           Practitioners are responsible for handling this information in
