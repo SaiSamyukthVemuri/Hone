@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { ReactNode } from "react";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // SENTRY-BOOKING-ERR-01 (B). What the public booking PAGE does with each read
 // outcome. The real page function runs against a loopback server that plays
@@ -53,13 +53,11 @@ vi.mock("next/link", async () => {
   };
 });
 
-// The form is a client component whose module graph is the whole set of public
-// booking Server Actions. What matters here is only WHETHER the page chose it.
 vi.mock("@/app/book/[slug]/PublicBookForm", async () => {
   const react = await import("react");
   return {
-    PublicBookForm: () =>
-      react.createElement("div", { "data-testid": "public-book-form" }),
+    PublicBookForm: ({ newClientAdmission }: { newClientAdmission: string }) =>
+      react.createElement("div", { "data-testid": "public-book-form", "data-admission": newClientAdmission }),
   };
 });
 
@@ -96,7 +94,7 @@ const OPEN_DAY = {
   close_time: "17:00",
 };
 
-let answers: Record<Table, Answer>;
+let answers: Record<Table, Answer | Promise<Answer>>;
 let reads: Table[] = [];
 let unexpected: string[] = [];
 let server: http.Server;
@@ -113,7 +111,7 @@ function healthy(): Record<Table, Answer> {
 function tableFor(url: URL): Table | null {
   if (url.pathname === "/rest/v1/studios") {
     if (url.searchParams.has("slug")) return "studio";
-    if (url.searchParams.has("id")) return "admission";
+    if (url.searchParams.get("id") === `eq.${STUDIO.id}`) return "admission";
   }
   if (url.pathname === "/rest/v1/services") return "services";
   if (url.pathname === "/rest/v1/studio_availability_default") return "availability";
@@ -121,7 +119,7 @@ function tableFor(url: URL): Table | null {
 }
 
 beforeAll(async () => {
-  server = http.createServer((req, res) => {
+  server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://stub");
     const table = tableFor(url);
     if (!table) {
@@ -131,7 +129,7 @@ beforeAll(async () => {
       return;
     }
     reads.push(table);
-    const answer = answers[table];
+    const answer = await answers[table];
     if ("fail" in answer) {
       res.writeHead(500, { "content-type": "application/json" });
       res.end(
@@ -164,6 +162,11 @@ beforeEach(() => {
   unexpected = [];
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const admission = await import("@/lib/booking/new-client-admission");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const PublicBookingPage = (await import("@/app/book/[slug]/page")).default;
 const { UNAVAILABLE_PUBLIC_BOOKING_MESSAGE } = await import("@/lib/booking/readiness");
@@ -198,6 +201,7 @@ describe("reads that COMPLETED may answer negatively", () => {
     expect(outcome.kind).toBe("rendered");
     if (outcome.kind !== "rendered") return;
     expect(outcome.html).toContain('data-testid="public-book-form"');
+    expect(outcome.html).toContain('data-admission="open"');
     expect(outcome.html).toContain("Willow Studio");
     expect(outcome.html).not.toContain(UNAVAILABLE_PUBLIC_BOOKING_MESSAGE);
     expect(new Set(reads)).toEqual(new Set(["studio", "admission", "services", "availability"]));
@@ -228,12 +232,60 @@ describe("reads that COMPLETED may answer negatively", () => {
   });
 });
 
+describe("admission and booking readiness", () => {
+  it("requests admission while services and availability are still pending", async () => {
+    const services = Promise.withResolvers<Answer>();
+    const availability = Promise.withResolvers<Answer>();
+    answers.services = services.promise;
+    answers.availability = availability.promise;
+    const page = visit();
+    try {
+      await expect.poll(() => reads.slice().sort(), { timeout: 2000 }).toEqual([
+        "admission", "availability", "services", "studio",
+      ]);
+    } finally {
+      services.resolve(OK([SERVICE]));
+      availability.resolve(OK([OPEN_DAY]));
+      await page;
+    }
+    expect((await page).kind).toBe("rendered");
+  });
+
+  it("reports failed services without waiting for admission, even if admission later rejects", async () => {
+    const pending = Promise.withResolvers<never>();
+    const read = vi.spyOn(admission, "getNewClientAdmissionMode").mockReturnValueOnce(pending.promise);
+    answers.services = FAIL;
+    answers.availability = FAIL;
+    const result = await visit();
+    expect(read).toHaveBeenCalledOnce();
+    pending.reject(new Error("late admission failure"));
+    expect(threwMessage(result)).toBe("Failed to load services: XX000");
+  }, 3000);
+
+  it.each(["throw", "reject"])("prioritizes failed availability over an early admission %s", async (failure) => {
+    vi.spyOn(admission, "getNewClientAdmissionMode").mockImplementationOnce(() => {
+      const error = new Error("unexpected admission failure");
+      if (failure === "throw") throw error;
+      return Promise.reject(error);
+    });
+    answers.availability = FAIL;
+    expect(threwMessage(await visit())).toBe("Failed to load availability: XX000");
+  });
+
+  it("propagates unexpected admission errors when both readiness reads succeed", async () => {
+    const error = new Error("unexpected admission failure");
+    vi.spyOn(admission, "getNewClientAdmissionMode").mockRejectedValueOnce(error);
+    expect(await visit()).toEqual({ kind: "threw", error });
+  });
+});
+
 describe("a read that FAILED answers nothing", () => {
   it("an unreadable studio throws to the boundary and is NOT reported as absent", async () => {
     answers.studio = FAIL;
     const outcome = await visit();
     expect(outcome.kind, "UNKNOWN must never become notFound()").not.toBe("not-found");
     expect(threwMessage(outcome)).toBe("Failed to load studio: XX000");
+    expect(reads).toEqual(["studio"]);
   });
 
   it("a failed services read throws instead of claiming the studio has no services", async () => {
@@ -253,14 +305,12 @@ describe("a read that FAILED answers nothing", () => {
   });
 
   it("an unreadable ADMISSION mode keeps its own truthful surface (unchanged by this repair)", async () => {
-    // getNewClientAdmissionMode already turns a failed read into `unknown`,
-    // which has a surface of its own. The page must keep rendering it rather
-    // than escalating to the error boundary.
     answers.admission = FAIL;
     const outcome = await visit();
     expect(outcome.kind).toBe("rendered");
     if (outcome.kind !== "rendered") return;
     expect(outcome.html).toContain('data-testid="public-book-form"');
+    expect(outcome.html).toContain('data-admission="unknown"');
     expect(outcome.html).not.toContain(UNAVAILABLE_PUBLIC_BOOKING_MESSAGE);
   });
 });

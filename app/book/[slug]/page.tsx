@@ -47,6 +47,9 @@ export default async function PublicBookingPage({
   const studio = forPublicBookingPage(studioRow);
 
   const admin = createAdminClient();
+  const admissionRead = Promise.try(getNewClientAdmissionMode, studio);
+  // Constraint: Handle early rejection without masking it if both readiness reads succeed.
+  admissionRead.catch(() => undefined);
   const [servicesRes, availabilityRes] =
     await Promise.all([
       admin
@@ -79,7 +82,7 @@ export default async function PublicBookingPage({
       typeof d.close_time === "string",
   ).length;
 
-  const publicAdmission = await getNewClientAdmissionMode(studio);
+  const publicAdmission = await admissionRead;
 
   const bookable = isPubliclyBookable({
     activeServicesCount: services.length,
