@@ -73,9 +73,9 @@ describe("disinfectant log reads", () => {
     expect(html).toContain('value="other" selected="">other@example.test');
   });
 
-  it("loads only staff on Add and selects the current practitioner", async () => {
+  it("loads staff and the open batches on Add and selects the current practitioner", async () => {
     const html = await render({ view: "add", record: olderId });
-    expect(requests).toEqual(["practitioners", "staff reply"]);
+    expect(requests).toEqual(["practitioners", "staff reply", batches]);
     expect(html).toContain('value="me" selected="">Alex (you)');
   });
 
