@@ -86,7 +86,7 @@ describe("appointment and booking pages", () => {
     const { readFileSync, readdirSync } = await import("node:fs");
     const path = await import("node:path");
     const roots = ["app/manage/[token]", "app/cancel/[token]", "app/reschedule/[token]", "app/book/[slug]/visit", "components/booking"];
-    const files = roots.flatMap(dir => readdirSync(path.resolve(__dirname, "../../..", dir), { recursive: true })
+    const files = roots.flatMap(dir => readdirSync(path.resolve(__dirname, "../../..", dir), { recursive: true, encoding: "utf8" })
       .filter(file => /[.]tsx?$/.test(file))
       .map(file => dir + "/" + file.replaceAll("\\", "/")));
     expect(files).toContain("app/manage/[token]/portal/page.tsx");
