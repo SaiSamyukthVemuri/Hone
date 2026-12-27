@@ -39,7 +39,7 @@ vi.mock("@/lib/supabase/queries", (orig) => swap(orig, {
     practitioner: { id: "p1", role: state.role, display_name: "Test Practitioner", default_machine_frequency: null },
     studio: { id: "st1", name: "Test Studio", timezone: "America/Toronto", owner_email: null, postcare_delivery_mode: "manual" },
   }),
-  getClientById: async () => ({ client: state.client, pricing: [], sessions: state.sessions, practitioners: [], attributionRoster: [] }),
+  getClientById: vi.fn(async () => ({ client: state.client, pricing: [], sessions: state.sessions, practitioners: [], attributionRoster: [] })),
   getSessionForClient: async () => state.session,
   getSessionWithBlocks: async () => state.missingBlocks ? null : { blocks: [], orphan_entries: [] },
   getPriorLaserSessionCount: async () => 0,
@@ -206,6 +206,13 @@ it("reads the saved view and pinned notes while audit is pending, but waits for 
   expect(state.ledger).not.toHaveBeenCalled();
   expect(state.paymentStates).not.toHaveBeenCalled();
   expect(state.linkable).not.toHaveBeenCalled();
+});
+
+it("keeps an owner's unused price history out of the chart read", async () => {
+  const { getClientById } = await import("@/lib/supabase/queries");
+  state.role = "owner";
+  await readChart();
+  expect(getClientById).toHaveBeenLastCalledWith("st1", "c1", { includePrices: false });
 });
 
 it.each([true, false])("checks the owner's bill before requesting any ledger (billed %s)", async (billed) => {

@@ -1,7 +1,7 @@
 import { isValidElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ role: "owner", overview: undefined as string | undefined, reads: [] as string[], loaders: [] as string[] }));
+const state = vi.hoisted(() => ({ role: "owner", onboardingV2: false, rosterStarted: false, overview: undefined as string | undefined, reads: [] as string[], loaders: [] as string[] }));
 const counted = vi.hoisted(() => (name: string, value: unknown) => async () => {
   state.loaders.push(name);
   return value;
@@ -19,6 +19,12 @@ function countingClient() {
   const builder = (key: string) => {
     const proxy: unknown = new Proxy({}, {
       get(_t, prop) {
+        if (prop === "select") {
+          return (fields: string) => {
+            if (key === "appointments" && fields?.includes("practitioner:practitioners!")) state.rosterStarted = true;
+            return proxy;
+          };
+        }
         if (prop === "then") {
           return (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
             state.reads.push(key);
@@ -51,7 +57,7 @@ vi.mock("@/lib/supabase/queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/supabase/queries")>()),
   requirePractitionerWithStudio: async () => ({
     practitioner: { id: "prac-1", role: state.role, display_name: "Person", email: "person@example.test" },
-    studio: { id: "studio-1", name: "Studio", slug: "studio", timezone: "UTC", practitioner_capacity_enabled: false },
+    studio: { id: "studio-1", name: "Studio", slug: "studio", timezone: "UTC", practitioner_capacity_enabled: false, onboarding_v2_enabled: state.onboardingV2 },
   }),
 }));
 vi.mock("@/lib/dashboard/tile-figures", async (orig) => ({ ...(await orig<object>()), loadDaysAhead: counted("days ahead", null) }));
@@ -138,4 +144,47 @@ it("checks for multiple active practitioners while the appointment roster is pen
     blocked.mockRestore();
   }
   expect(state.reads.filter(table => table === "practitioners")).toHaveLength(1);
+});
+
+it("starts the roster before the long follow-up scan", async () => {
+  const scans = await import("@/lib/dashboard/missing-records-assistant");
+  const scan = scans.getMissingRecordsAssistant;
+  state.rosterStarted = false;
+  const atScan: boolean[] = [];
+  const spy = vi.spyOn(scans, "getMissingRecordsAssistant").mockImplementation((...args) => {
+    atScan.push(state.rosterStarted);
+    return scan(...args);
+  });
+  try {
+    await open("owner", undefined);
+    expect(atScan).toEqual([true]);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it.each([
+  ["owner", false, 1],
+  ["owner", true, 0],
+  ["practitioner", false, 0],
+  ["practitioner", true, 0],
+] as const)("loads legacy setup only when shown to %s, v2=%s", async (role, flag, calls) => {
+  const gettingStarted = await import("@/lib/onboarding/getting-started");
+  const signals = vi.spyOn(gettingStarted, "getGettingStartedSignals");
+  const onboarding = await import("@/lib/onboarding/signals");
+  const next = vi.spyOn(onboarding, "getOnboardingSignals").mockResolvedValue({
+    studioName: "Studio", hasSlug: true, hasService: true, hasAvailability: true, isPubliclyBookable: true,
+    bookingReadiness: { state: "ready" }, paymentsReady: false, publicBookingUrl: "https://example.test",
+    studioTimezone: "UTC", timezoneChoices: ["UTC"],
+  });
+  state.onboardingV2 = flag;
+  try {
+    await open(role, undefined);
+    expect(signals).toHaveBeenCalledTimes(calls);
+    expect(next).toHaveBeenCalledTimes(role === "owner" && flag ? 1 : 0);
+  } finally {
+    state.onboardingV2 = false;
+    signals.mockRestore();
+    next.mockRestore();
+  }
 });

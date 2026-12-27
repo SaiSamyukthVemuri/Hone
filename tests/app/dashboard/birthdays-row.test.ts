@@ -36,7 +36,8 @@ describe("a slow birthday read never holds the day back", () => {
   });
   it("gives up waiting, keeps the place of the row, and fills it when the answer comes", async () => {
     const never = new Promise<never>(() => {});
-    expect(await birthdaysInTime(never)).toBe("late");
+    const deadline = new Promise((resolve) => setImmediate(() => resolve("blocked")));
+    expect(await Promise.race([birthdaysInTime(never), deadline])).toBe("late");
     expect(renderToStaticMarkup(createElement(BirthdaysPlace, { ...props, birthdays: [], later: never }))).toBe("");
     const first = renderToString(createElement(BirthdaysPlace, { ...props, birthdays: "late", later: never }));
     expect(first).toContain('data-testid="dashboard-birthdays-pending"');

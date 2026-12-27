@@ -18,20 +18,28 @@ export async function readClientNames(supabase: SupabaseClient, studioId: string
   if (ids.length === 0) return { ok: true, names };
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += NAME_CHUNK) chunks.push(ids.slice(i, i + NAME_CHUNK));
-  for (let i = 0; i < chunks.length; i += PARALLEL) {
-    const results = await Promise.all(
-      chunks.slice(i, i + PARALLEL).map((chunk) =>
-        readWithPreferredName((includePreferred) =>
-          supabase.from("clients").select(`${preferredNameColumn(includePreferred)}id, name`).eq("studio_id", studioId).is("archived_at", null).in("id", chunk),
-        ),
-      ),
-    );
-    for (const r of results) {
-      if (r.error || !r.data) return { ok: false };
-      for (const row of r.data as unknown as NameRow[]) {
-        const shown = clientDisplayName({ name: row.name, preferred_name: row.preferred_name });
-        if (shown !== "") names.set(row.id, shown);
+  const results: NameRow[][] = [];
+  let next = 0;
+  let failed = false;
+  async function readChunks() {
+    while (!failed && next < chunks.length) {
+      const i = next++;
+      const r = await readWithPreferredName((includePreferred) =>
+        supabase.from("clients").select(`${preferredNameColumn(includePreferred)}id, name`).eq("studio_id", studioId).is("archived_at", null).in("id", chunks[i]),
+      );
+      if (r.error || !r.data) {
+        failed = true;
+        return;
       }
+      results[i] = r.data as unknown as NameRow[];
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(chunks.length, PARALLEL) }, readChunks));
+  if (failed) return { ok: false };
+  for (const rows of results) {
+    for (const row of rows) {
+      const shown = clientDisplayName({ name: row.name, preferred_name: row.preferred_name });
+      if (shown !== "") names.set(row.id, shown);
     }
   }
   return { ok: true, names };

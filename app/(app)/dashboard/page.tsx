@@ -229,13 +229,41 @@ export default async function DashboardPage({
       isOwner ? loadPaymentStatus(supabase, studio.id) : Promise.resolve(null),
     ] as const)),
   );
+  const upcomingVisitClientsPromise = settleLater(
+    timed("dashboard.upcoming-clients", () => getClientIdsWithUpcomingVisits(supabase, studio.id, renderNow.toISOString())).catch(
+      () => CHECK_UNAVAILABLE,
+    ),
+  );
+
+  const startUtc = utcInstantFromLocal(selectedDayLocal, "00:00", studio.timezone);
+  const endUtc = utcInstantFromLocal(selectedDayEndLocal, "00:00", studio.timezone);
+
+  const teamPromise = settleLater(hasMultipleActivePractitioners(studio.id));
+  const boundaryRowsPromise = viewingToday || !overviewOpen
+    ? null
+    : timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(() => null);
+
+  const rosterPromise = settleLater(timed("dashboard.roster", () => readWithPreferredName((includePreferred) =>
+    supabase
+      .from("appointments")
+      .select(
+        `id, starts_at, ends_at, duration_minutes, status, client_id, client:clients(id, name, ${preferredNameColumn(includePreferred)}allergies, pronouns, email), service:services(id, name, modality), practitioner:practitioners!appointments_practitioner_same_studio_fk(id, display_name, color)`,
+      )
+      .eq("studio_id", studio.id)
+      .gte("starts_at", startUtc.toISOString())
+      .lt("starts_at", endUtc.toISOString())
+      .order("starts_at", { ascending: true }),
+  )));
+
   const bookingReadinessPromise = settleLater(
     isOwner
       ? timed("dashboard.readiness", () => getNewClientReadiness(studio))
       : Promise.resolve(null as NewClientReadiness | null),
   );
   const staffManagedReadPromise = settleLater(
-    timed("dashboard.staff-managed", () => loadStaffManagedClinicChecked(supabase, studio.id)),
+    isOwner
+      ? timed("dashboard.staff-managed", () => loadStaffManagedClinicChecked(supabase, studio.id))
+      : Promise.resolve<typeof STAFF_MANAGED_UNKNOWN>(STAFF_MANAGED_UNKNOWN),
   );
   const staffManagedPromise = settleLater(
     staffManagedReadPromise.then((v) => (v === STAFF_MANAGED_UNKNOWN ? false : v)),
@@ -252,11 +280,6 @@ export default async function DashboardPage({
       ? practiceMetricsPromise.then((m) => m!.actions)
       : getProcedureActionMetrics(studio.id)
     ).then((actions) => withDisplayNamesOnDetailGaps(supabase, studio.id, actions)),
-  );
-  const upcomingVisitClientsPromise = settleLater(
-    timed("dashboard.upcoming-clients", () => getClientIdsWithUpcomingVisits(supabase, studio.id, renderNow.toISOString())).catch(
-      () => CHECK_UNAVAILABLE,
-    ),
   );
   const personalChartingPromise = isOwner || !overviewOpen
     ? null
@@ -278,13 +301,13 @@ export default async function DashboardPage({
   const expiringSuppliesPromise = settleLater(
     timed("dashboard.supplies", () => getExpiringSterileItems(studio.id, todayLocal)),
   );
-  const gettingStartedSignalsPromise = settleLater(
-    timed("dashboard.getting-started", () => getGettingStartedSignals(
-      { id: studio.id, name: studio.name, slug: studio.slug },
-      practitioner.display_name?.trim() || practitioner.email,
-      { viewerIsOwner: isOwner },
-    )),
-  );
+  const gettingStartedSignalsPromise = isOwner && !onboardingV2On
+    ? settleLater(timed("dashboard.getting-started", () => getGettingStartedSignals(
+        { id: studio.id, name: studio.name, slug: studio.slug },
+        practitioner.display_name?.trim() || practitioner.email,
+        { viewerIsOwner: isOwner },
+      )))
+    : null;
 
   const unpaidHrefs = (() => {
     const base = new URLSearchParams();
@@ -318,25 +341,7 @@ export default async function DashboardPage({
     calendarHref: `/calendar?view=day&day=${todayLocal}${tilePeople}`,
   };
 
-  const startUtc = utcInstantFromLocal(selectedDayLocal, "00:00", studio.timezone);
-  const endUtc = utcInstantFromLocal(selectedDayEndLocal, "00:00", studio.timezone);
-
-  const teamPromise = settleLater(hasMultipleActivePractitioners(studio.id));
-  const boundaryRowsPromise = viewingToday || !overviewOpen
-    ? null
-    : timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(() => null);
-
-  const { data: apptRows, error: apptErr } = await timed("dashboard.roster", () => readWithPreferredName((includePreferred) =>
-    supabase
-      .from("appointments")
-      .select(
-        `id, starts_at, ends_at, duration_minutes, status, client_id, client:clients(id, name, ${preferredNameColumn(includePreferred)}allergies, pronouns, email), service:services(id, name, modality), practitioner:practitioners!appointments_practitioner_same_studio_fk(id, display_name, color)`,
-      )
-      .eq("studio_id", studio.id)
-      .gte("starts_at", startUtc.toISOString())
-      .lt("starts_at", endUtc.toISOString())
-      .order("starts_at", { ascending: true }),
-  ));
+  const { data: apptRows, error: apptErr } = await rosterPromise;
   if (apptErr) {
     throw new Error("Failed to load today's appointments");
   }

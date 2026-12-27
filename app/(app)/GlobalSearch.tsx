@@ -15,7 +15,7 @@ import {
 } from "@/lib/search/global-search";
 import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete";
 
-const TYPING_PAUSE_MS = 150;
+const TYPING_PAUSE_MS = 60;
 
 type SearchResponse = Awaited<ReturnType<typeof globalSearchAction>>;
 
@@ -183,10 +183,13 @@ export function GlobalSearch({
     </span>
   );
 
-  const current: SearchResponse | null = term
-    ? answers[term] ?? null
-    : { ok: true, results: setupComplete ? shortcuts.filter((r) => r.href !== "/getting-started") : shortcuts };
-  const { results = [], clientsTruncated, referenceTruncated } = current?.ok ? current : {};
+  const pages = setupComplete ? shortcuts.filter((r) => r.href !== "/getting-started") : shortcuts;
+  const current: SearchResponse | undefined = term ? answers[term] : { ok: true, results: pages };
+  const pending = !current;
+  // Security: Only the shared, role-safe navigation links can be matched before the server replies.
+  const { results, clientsTruncated, referenceTruncated } = current?.ok
+    ? current
+    : { results: pending ? pages.filter((r) => r.type === "page" && r.title.toLowerCase().includes(term.toLowerCase())) : [] };
   const groups = groupResults(results);
   const panel = (
     <Presence returnFocus={variant === "mobile"}>
@@ -221,14 +224,15 @@ export function GlobalSearch({
               </button>
             </div>
           )}
-          {!current ? (
+          {pending && (
             <p role="status" className="px-3 py-3 text-neutral-500">Searching…</p>
-          ) : !current.ok ? (
+          )}
+          {current && !current.ok ? (
             <div role="alert" className="px-3 py-3 text-neutral-500">
               <p>Search could not be loaded.</p>
               <p className="mt-1 text-xs">Try again in a moment.</p>
             </div>
-          ) : groups.length === 0 && !clientsTruncated && !referenceTruncated ? (
+          ) : !pending && groups.length === 0 && !clientsTruncated && !referenceTruncated ? (
             <div className="px-3 py-3 text-neutral-500">
               <p>No results found.</p>
               <p className="mt-1 text-xs">

@@ -9,17 +9,10 @@ import type { BirthdayReminderColor } from "@/lib/types/database";
 export type Birthdays = Awaited<ReturnType<typeof getClientBirthdaysForMonth>>;
 
 const PLACE = "min-w-0 overflow-hidden rounded-xl border border-line bg-surface lg:order-first lg:col-span-2";
-const WAIT_MS = 250;
 
 // Constraint: a slow birthday read never holds the day back.
 export async function birthdaysInTime(read: Promise<Birthdays>): Promise<Birthdays | null | "late"> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), WAIT_MS); });
-  try {
-    return await Promise.race([read.catch(() => null), late]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return Promise.race([read, Promise.resolve("late" as const)]).catch(() => null);
 }
 
 type RowProps = { today: string; accentColor: BirthdayReminderColor };

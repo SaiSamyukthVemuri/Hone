@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { isCalendarAnchor, isCalendarView } from "@/lib/calendar/calendar-load-range";
@@ -21,12 +20,7 @@ export async function GET(request: NextRequest) {
     return json(400, { error: "bad_request" });
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return json(401, { error: "unauthenticated" });
-
+  // Security: The shared resolver verifies the token and active studio on every request.
   let studio: { id: string; timezone: string };
   try {
     ({ studio } = await getCurrentPractitionerWithStudio());

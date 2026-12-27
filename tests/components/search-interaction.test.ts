@@ -75,11 +75,23 @@ it("waits for a short pause in typing after the first text", async () => {
   expect(asked()).toEqual(["ca"]);
   for (const text of ["cal", "cale", "calen"]) {
     await type(text);
-    await advance(100);
+    await advance(40);
   }
   expect(asked()).toEqual(["ca"]);
-  await advance(50);
+  await advance(20);
   expect(asked()).toEqual(["ca", "calen"]);
+});
+
+it("offers matching shared shortcuts while a remote search is still pending", async () => {
+  await startAfter(createElement(GlobalSearch, { variant: "desktop", role: "practitioner", shortcuts }));
+  act(() => input().focus());
+  let finish!: (value: Answer) => void;
+  search.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  await type("SETT");
+  expect(page().querySelector("a")?.getAttribute("href")).toBe("/settings");
+  expect(page().textContent).toContain("Searching");
+  await act(async () => finish(answer("Settings")));
+  expect(page().querySelectorAll("a")).toHaveLength(1);
 });
 
 it("shows an answer it already has at once, until the search is closed", async () => {

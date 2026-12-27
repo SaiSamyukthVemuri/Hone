@@ -146,7 +146,8 @@ export default async function SessionDetailPage({
 
   const [clientData, session] = await timed("session-chart.core", () =>
     Promise.all([
-      getClientById(studio.id, id, { includePrices: practitioner.role === "owner" }),
+      // Constraint: History supplies clinical context only. The current visit reads its own payment state below.
+      getClientById(studio.id, id, { includePrices: false }),
       getSessionForClient(studio.id, id, sessionId),
     ]),
   );

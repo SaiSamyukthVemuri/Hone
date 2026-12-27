@@ -306,21 +306,11 @@ export default async function WaitlistSettingsPage({
     return { admissionForInvites, invitesBlockedKind: await invitedBookingRefusalKind(admissionForInvites) };
   }
 
-  const [
-    sectionReads,
-    { bookableServices, allowanceService, allowance },
-    attention,
-    declined,
-    declineEmail,
-    { followUps, followUpContacts, linkable, outbox },
-    { admissionForInvites, invitesBlockedKind },
-    replies,
-    openInvitations,
-    summaryCommand,
-    summaryOutcomes,
-    declineRecords,
-  ] = await timed("waitlist.domain", () => Promise.all([
-    Promise.all(SECTIONS.map(async ({ status }) => {
+  const viewDeclined = firstParam(params.view) === DECLINED_VIEW;
+  const showQueueSections = !viewDeclined && visibleSections.length > 0;
+
+  async function readQueue() {
+    const sectionReads = await Promise.all(SECTIONS.map(async ({ status }) => {
       const listed = visibleSections.some((section) => section.status === status) || (!focusedStatus && currentView === "responses");
       const from = focusedStatus === status ? rangeFrom : 0;
       const query = supabase
@@ -337,7 +327,62 @@ export default async function WaitlistSettingsPage({
         ? query.range(from, from + SECTION_PAGE_SIZE - 1)
         : query);
       return { status, res, from };
-    })),
+    }));
+    const queueRows = showQueueSections && sectionReads.every(({ res }) => !res.error && res.count !== null)
+      ? sectionReads.flatMap(({ res }) => (res.data ?? []) as WaitlistRow[])
+      : [];
+    const cycleIds = queueRows
+      .filter((r) => r.status === "invited" || r.status === "released")
+      .map((r) => r.id);
+    const [preferenceRead, cycleReads] = await Promise.all([
+      queueRows.length === 0
+        ? null
+        : supabase
+            .from("new_client_waitlist_entry_preferences")
+            .select("entry_id,preference,confirmed_at")
+            .eq("studio_id", studio.id)
+            .in(
+              "entry_id",
+              queueRows.map((r) => r.id),
+            ),
+      cycleIds.length === 0
+        ? null
+        : Promise.all([
+            supabase
+              .from("new_client_waitlist_invitations")
+              .select("entry_id,expires_at,delivery_disposition")
+              .eq("studio_id", studio.id)
+              .in("entry_id", cycleIds)
+              .is("redeemed_at", null)
+              .is("expired_at", null)
+              .is("released_at", null)
+              .is("declined_at", null),
+            supabase
+              .from("new_client_waitlist_invitations")
+              .select("entry_id")
+              .eq("studio_id", studio.id)
+              .in("entry_id", cycleIds)
+              .not("redeemed_at", "is", null),
+          ]),
+    ]);
+    return { sectionReads, preferenceRead, cycleReads, cycleIds };
+  }
+
+  const [
+    { sectionReads, preferenceRead, cycleReads, cycleIds },
+    { bookableServices, allowanceService, allowance },
+    attention,
+    declined,
+    declineEmail,
+    { followUps, followUpContacts, linkable, outbox },
+    { admissionForInvites, invitesBlockedKind },
+    replies,
+    openInvitations,
+    summaryCommand,
+    summaryOutcomes,
+    declineRecords,
+  ] = await timed("waitlist.domain", () => Promise.all([
+    readQueue(),
     readAllowance(),
     loadNeedsAttention(supabase, studio.id),
     loadDeclinedAttention(supabase, studio.id),
@@ -393,13 +438,6 @@ export default async function WaitlistSettingsPage({
   }
   const rows = SECTIONS.flatMap(({ status }) => bySection.get(status)?.rows ?? []);
   const active = SECTIONS.reduce((n, { status }) => n + (bySection.get(status)?.total ?? 0), 0);
-  const viewDeclined = firstParam(params.view) === DECLINED_VIEW;
-  const showQueueSections = !viewDeclined && visibleSections.length > 0;
-  const queueRows = showQueueSections ? rows : [];
-  const cycleIds = queueRows
-    .filter((r) => r.status === "invited" || r.status === "released")
-    .map((r) => r.id);
-
   const declinedTotal = declinedCount(declineRecords);
   const allDeclined = declineRecords.kind === "ok" ? latestDeclinePerPerson(declineRecords.rows) : [];
   const declinedWindow = declinedPageWindow(allDeclined.length, firstParam((params as Record<string, string | string[] | undefined>)[DECLINED_PAGE_PARAM]));
@@ -428,38 +466,7 @@ export default async function WaitlistSettingsPage({
     return { list, factsUnreadable: facts === null, contacts, scoped, entryPages };
   }
 
-  const [preferenceRead, cycleReads, declinedView] = await Promise.all([
-    queueRows.length === 0
-      ? null
-      : supabase
-          .from("new_client_waitlist_entry_preferences")
-          .select("entry_id,preference,confirmed_at")
-          .eq("studio_id", studio.id)
-          .in(
-            "entry_id",
-            queueRows.map((r) => r.id),
-          ),
-    cycleIds.length === 0
-      ? null
-      : Promise.all([
-          supabase
-            .from("new_client_waitlist_invitations")
-            .select("entry_id,expires_at,delivery_disposition")
-            .eq("studio_id", studio.id)
-            .in("entry_id", cycleIds)
-            .is("redeemed_at", null)
-            .is("expired_at", null)
-            .is("released_at", null)
-            .is("declined_at", null),
-          supabase
-            .from("new_client_waitlist_invitations")
-            .select("entry_id")
-            .eq("studio_id", studio.id)
-            .in("entry_id", cycleIds)
-            .not("redeemed_at", "is", null),
-        ]),
-    readDeclinedView(),
-  ]);
+  const declinedView = await readDeclinedView();
   const declinedList = declinedView?.list ?? [];
   const declinedFactsUnreadable = declinedView?.factsUnreadable ?? false;
   const declinedContacts = declinedView?.contacts ?? null;

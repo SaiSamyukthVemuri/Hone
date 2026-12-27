@@ -1483,6 +1483,27 @@ describe("WAIT-04A — what the queue may claim about a row", () => {
 });
 
 describe("WAIT-04A — stated availability", () => {
+  it("starts scoped preferences as soon as sections resolve, even while attention is pending", async () => {
+    scenario.rows = [entry()];
+    scenario.count = 1;
+    const { loadNeedsAttention } = await import("@/lib/waitlist/needs-attention");
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const original = vi.mocked(loadNeedsAttention).getMockImplementation()!;
+    vi.mocked(loadNeedsAttention).mockImplementationOnce(async (...args) => {
+      await held;
+      return original(...args);
+    });
+    const page = render();
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(queries.some((q) => q.table === "new_client_waitlist_entry_preferences")).toBe(true);
+    } finally {
+      release();
+      await page;
+    }
+  });
+
   it("reads preferences with the page's OWN client, scoped to the studio AND the listed rows", async () => {
     // THE READ'S SHAPE IS THE GUARD, exactly as it is for the capacity read. A
     // read that quietly lost its `in` would ship every preference the studio

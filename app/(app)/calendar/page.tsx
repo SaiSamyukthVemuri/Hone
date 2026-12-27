@@ -258,14 +258,13 @@ export default async function CalendarPage({
     practitioners: sidebar.practitioners,
   });
 
-  const availabilityForDate = (date: string, dayOfWeek: number) => resolveCalendarDayAvailability({
+  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  const activePractitionerIds = studio.practitioner_capacity_enabled === true ? activePractitioners.map(p => p.id) : [];
+  const dayHours = days.map((date, dayOfWeek) => resolveCalendarDayAvailability({
     date, dayOfWeek, defaults: availabilityDefaults, overrides: availabilityOverrides,
     capacityEnabled: studio.practitioner_capacity_enabled === true,
-    activePractitionerIds: (studio.practitioner_capacity_enabled === true ? activePractitioners : []).map((p) => p.id),
-  });
-  function isClosedDate(date: string, dow: number): boolean {
-    return availabilityForDate(date, dow).closedDay;
-  }
+    activePractitionerIds,
+  }));
 
   const drawerServices = services.map(quickBookService);
   const drawerClients = clients.map((c) => ({
@@ -284,8 +283,6 @@ export default async function CalendarPage({
 
   const returnTo = buildCalendarReturnParams({ view: "week", week: weekStart });
 
-  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-
   const byDate = new Map<string, AppointmentWithPractitionerColor[]>();
   for (const a of visibleAppointments) {
     if (a.status === "cancelled") continue;
@@ -297,8 +294,11 @@ export default async function CalendarPage({
 
   const blockoutReasonByDate = new Map<string, string | null>();
   for (const b of blockouts) {
-    for (let d = b.starts_on; d <= b.ends_on; d = addDays(d, 1)) {
-      if (!blockoutReasonByDate.has(d)) blockoutReasonByDate.set(d, b.reason);
+    if (b.ends_on < weekStart || b.starts_on > weekEnd) continue;
+    for (const date of days) {
+      if (b.starts_on <= date && date <= b.ends_on && !blockoutReasonByDate.has(date)) {
+        blockoutReasonByDate.set(date, b.reason);
+      }
     }
   }
 
@@ -325,8 +325,8 @@ export default async function CalendarPage({
     appts: byDate.get(date) ?? [],
     timedBlocks: timedBlocksByDate.get(date) ?? [],
     recurringBreaks: recurringByDate.get(date) ?? [],
-    availability: availabilityForDate(date, i).availability,
-    closedDay: isClosedDate(date, i),
+    availability: dayHours[i].availability,
+    closedDay: dayHours[i].closedDay,
     blocked: blockoutReasonByDate.has(date),
     blockedReason: blockoutReasonByDate.get(date) ?? null,
     isToday: date === today,
@@ -400,7 +400,7 @@ export default async function CalendarPage({
           return { key, label, href: withSelection(`/calendar?${query}`, sidebar.param) };
         })}
       />}
-      {days.some((date, dow) => availabilityForDate(date, dow).hoursVary) && (
+      {dayHours.some(day => day.hoursVary) && (
         <p className="text-sm text-neutral-600">
           Hours vary by practitioner. Check availability for the practitioner you select when booking.
         </p>
@@ -514,8 +514,8 @@ export default async function CalendarPage({
                 clients={drawerClients}
                 services={drawerServices}
                 isToday={date === today}
-                availability={availabilityForDate(date, i).availability}
-                closedDay={isClosedDate(date, i)}
+                availability={dayHours[i].availability}
+                closedDay={dayHours[i].closedDay}
                 returnTo={returnTo}
                 blockScopeNames={blockScopeNames}
               />
@@ -617,14 +617,20 @@ async function renderMonthView(opts: {
     practitioners: sidebar.practitioners,
   });
 
+  const activePractitionerIds = studio.practitioner_capacity_enabled === true ? activePractitioners.map(p => p.id) : [];
+  const dayHours = new Map<string, ReturnType<typeof resolveCalendarDayAvailability>>();
   const availabilityForDate = (dateStr: string) => {
+    const existing = dayHours.get(dateStr);
+    if (existing) return existing;
     const [y, m, d] = dateStr.split("-").map(Number);
     const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-    return resolveCalendarDayAvailability({
+    const hours = resolveCalendarDayAvailability({
       date: dateStr, dayOfWeek: dow, defaults: availabilityDefaults, overrides: availabilityOverrides,
       capacityEnabled: studio.practitioner_capacity_enabled === true,
-      activePractitionerIds: (studio.practitioner_capacity_enabled === true ? activePractitioners : []).map((p) => p.id),
+      activePractitionerIds,
     });
+    dayHours.set(dateStr, hours);
+    return hours;
   };
   function isClosedDate(dateStr: string): boolean {
     return availabilityForDate(dateStr).closedDay;
@@ -643,6 +649,7 @@ async function renderMonthView(opts: {
     studio.timezone,
     isClosedDate,
     blockScopeNamesFor(studio.practitioner_capacity_enabled === true, activePractitioners),
+    { start: monthAnchor, endExclusive: monthEnd },
   );
 
   const lastWeekHref = opts.dayParam ? `/calendar?view=week&day=${selectedDate}` : `/calendar?view=week${

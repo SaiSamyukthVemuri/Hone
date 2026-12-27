@@ -25,6 +25,7 @@ export function groupMonthBlockedByDate(
   tz: string,
   isClosedDate: ClosedDayLookup,
   scopeNames?: BlockScopeNames,
+  visible?: { start: string; endExclusive: string },
 ): Map<string, MonthDayBlocked> {
   const byDate = new Map<string, MonthDayBlocked>();
   const ensure = (date: string): MonthDayBlocked => {
@@ -41,7 +42,8 @@ export function groupMonthBlockedByDate(
   };
 
   for (const b of blockouts) {
-    for (let d = b.starts_on; d <= b.ends_on; d = addDays(d, 1)) {
+    const start = visible && b.starts_on < visible.start ? visible.start : b.starts_on;
+    for (let d = start; d <= b.ends_on && (!visible || d < visible.endExclusive); d = addDays(d, 1)) {
       const row = ensure(d);
       row.fullDay = true;
       if (row.fullDayReason == null) row.fullDayReason = b.reason;

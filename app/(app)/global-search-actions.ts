@@ -240,7 +240,9 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
   const like = containsPattern(query);
   const supabase = await createClient();
 
+  const reference = normalizeAppointmentReference(query);
   const [
+    byReference,
     clientSearch,
     blockRows,
     childAreaRows,
@@ -249,6 +251,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
     disinfectantRows,
     serviceRows,
   ] = await Promise.all([
+    reference ? appointmentReferenceResults(supabase, studioId, reference) : { results: [], truncated: false },
     searchClientRows(supabase, studioId, query, like),
     supabase
       .from("session_blocks")
@@ -480,10 +483,6 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
 
   results.push(...navResults(query, navContext));
 
-  const reference = normalizeAppointmentReference(query);
-  const byReference = reference
-    ? await appointmentReferenceResults(supabase, studioId, reference)
-    : { results: [], truncated: false };
   const referenceIds = new Set(byReference.results.map((r) => r.id));
 
   return {

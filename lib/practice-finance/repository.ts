@@ -4,7 +4,7 @@ import { fetchAllRows, type PageFactory } from "@/lib/export/paginate";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { addDays, localDateString } from "@/lib/booking/tz";
-import { loadStatementView } from "@/lib/finance/statement-read";
+import { prepareStatementMonths } from "@/lib/finance/statement-read";
 import { shiftYearMonth, yearMonthOf } from "@/lib/finance/statement-period";
 import { createClient } from "@/lib/supabase/server";
 import type { Studio } from "@/lib/types/database";
@@ -183,8 +183,9 @@ export async function readTaxEvidence(supabase: SupabaseClient, studioId: string
 }
 
 export async function readRevenueBook(who: Who, currency: string, months: readonly string[], supabase: SupabaseClient): Promise<RevenueBook> {
+  const statementFor = await prepareStatementMonths(who.practitioner, who.studio, months, currency, supabase);
   const one = async (month: string) => {
-    const view = await loadStatementView(who.practitioner, who.studio, month, currency, supabase);
+    const view = await statementFor(month);
     if (view.access !== "granted" || !view.ok) return { month: unavailableMonth(month), entries: [] as RevenueEntry[] };
     const tax = await readTaxEvidence(supabase, who.studio.id, view.statement.visits.map((v) => v.appointmentId));
     const visitMinutes: Record<string, number | null> = {};
@@ -259,8 +260,10 @@ export async function readActivity(supabase: SupabaseClient, studioId: string, t
   const sessions = await readInChunks<{ id: string; appointment_id: string | null }>(ids, (chunk) => supabase.from("sessions").select("id, appointment_id").eq("studio_id", studioId).is("deleted_at", null).in("appointment_id", chunk));
   if (!sessions.ok) return unavailable;
   const sToA = new Map(sessions.rows.flatMap((r) => (r.appointment_id ? [[r.id, r.appointment_id] as const] : [])));
-  const entries = await readInChunks<{ session_id: string; mode: string | null; apilus_modality: string | null }>([...sToA.keys()], (chunk) => supabase.from("electrolysis_entries").select("session_id, mode, apilus_modality").is("deleted_at", null).in("session_id", chunk));
-  const fees = await readInChunks<{ appointment_id: string | null; amount_cents: number | null; status: string | null; stripe_livemode: boolean | null; charge_reason: string }>(ids, (chunk) => supabase.from("payment_charge_attempts").select("appointment_id, amount_cents, status, stripe_livemode, charge_reason").eq("studio_id", studioId).in("charge_reason", ["late_cancellation_fee", "no_show_fee"]).in("appointment_id", chunk));
+  const [entries, fees] = await Promise.all([
+    readInChunks<{ session_id: string; mode: string | null; apilus_modality: string | null }>([...sToA.keys()], (chunk) => supabase.from("electrolysis_entries").select("session_id, mode, apilus_modality").is("deleted_at", null).in("session_id", chunk)),
+    readInChunks<{ appointment_id: string | null; amount_cents: number | null; status: string | null; stripe_livemode: boolean | null; charge_reason: string }>(ids, (chunk) => supabase.from("payment_charge_attempts").select("appointment_id, amount_cents, status, stripe_livemode, charge_reason").eq("studio_id", studioId).in("charge_reason", ["late_cancellation_fee", "no_show_fee"]).in("appointment_id", chunk)),
+  ]);
   if (!entries.ok || !fees.ok) return unavailable;
   const treatments = new Map<string, Array<{ mode: EntryMode; modality: string | null }>>();
   for (const e of entries.rows) {

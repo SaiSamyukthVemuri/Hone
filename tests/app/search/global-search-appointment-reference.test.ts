@@ -272,6 +272,20 @@ describe("service appointment search", () => {
   });
 });
 describe("appointment reference search", () => {
+  it("starts the scoped reference read without waiting on note search", async () => {
+    tables.appointments = [appt("a-1", STUDIO_A)];
+    let release!: () => void;
+    const notes = new Promise<void>((done) => { release = done; });
+    onRead.mockImplementation((q) => q.table === "sessions" ? notes : undefined);
+    const search = globalSearchAction(emailBookingReference("a-1"));
+    try {
+      await vi.waitFor(() => expect(onRead.mock.calls.some(([q]) => q.table === "sessions")).toBe(true));
+      expect(queries.some((q) => q.table === "appointments" && q.select === "id")).toBe(true);
+    } finally {
+      release();
+    }
+    expect(idsOf(await search)).toEqual(["appointment:a-1"]);
+  });
   it("finds the appointment from the reference as pasted (case, spaces, label), cancelled included, and lists it first", async () => {
     tables.appointments = [appt("a-1", STUDIO_A), appt("a-2", STUDIO_A, { status: "cancelled" }), appt("a-3", STUDIO_A)];
     const ref = emailBookingReference("a-2");

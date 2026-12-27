@@ -11,13 +11,10 @@ export function privateJson(status: number, body: Record<string, unknown>) {
 }
 
 export async function requestViewer() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { refused: privateJson(401, { error: "unauthenticated" }) };
+  // Security: The shared resolver verifies the token and active studio on every request.
   try {
-    return { supabase, identity: await getCurrentPractitionerWithStudio() };
+    const identity = await getCurrentPractitionerWithStudio();
+    return { supabase: await createClient(), identity };
   } catch (error) {
     if (error instanceof IdentityRefusalError) return { refused: privateJson(403, { error: "forbidden" }) };
     if (typeof (error as { digest?: unknown })?.digest === "string" && (error as { digest: string }).digest.startsWith("NEXT_REDIRECT")) {
