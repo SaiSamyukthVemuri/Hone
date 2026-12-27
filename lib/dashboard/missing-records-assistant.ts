@@ -260,9 +260,6 @@ type SessionScanRow = {
 
 type BlockScanRow = {
   session_id: string;
-  primary_area: string | null;
-  block_name: string | null;
-  custom_area_detail: string | null;
   probe_lot_number: string | null;
 };
 
@@ -305,23 +302,19 @@ export async function getMissingRecordsAssistant(
     const sessions = ((sessRows ?? []) as unknown as SessionScanRow[])
       .map((r) => ({ row: r, client: joinedClient(r.client) }))
       .filter((s) => s.client && !s.client.archived_at);
-    const sessionIds = sessions.map((s) => s.row.id);
     const scanClientIds = [...new Set(sessions.map((s) => s.row.client_id))];
 
     const loadBlocks = async () => {
-      const { data: blockRows, error: blocksError } =
-        sessionIds.length > 0
-          ? await supabase
-              .from("session_blocks")
-              .select(
-                "session_id, primary_area, block_name, custom_area_detail, probe_lot_number",
-              )
-              .eq("studio_id", studioId)
-              .in("session_id", sessionIds)
-              .is("deleted_at", null)
-          : { data: [] as BlockScanRow[], error: null };
-      if (blocksError) throw new Error("Failed to load missing records");
       const blocksBySession = new Map<string, BlockScanRow[]>();
+      if (sessions.every((s) => s.row.modality === "laser")) return blocksBySession;
+
+      const { data: blockRows, error: blocksError } = await supabase
+        .from("session_blocks")
+        .select("session_id, probe_lot_number")
+        .eq("studio_id", studioId)
+        .in("session_id", sessions.map((s) => s.row.id))
+        .is("deleted_at", null);
+      if (blocksError) throw new Error("Failed to load missing records");
       for (const b of (blockRows ?? []) as BlockScanRow[]) {
         const list = blocksBySession.get(b.session_id) ?? [];
         list.push(b);

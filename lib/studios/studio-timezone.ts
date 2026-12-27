@@ -35,9 +35,24 @@ const COUNTRY_ZONES: Readonly<Record<PaymentCountry, readonly string[]>> = {
 };
 
 export function studioTimezoneChoices(country: PaymentCountry | null): string[] {
-  const listed = studioTimezoneOptions();
-  if (!country) return listed;
-  const zones = COUNTRY_ZONES[country].map((tz) => matchListedTimezone(tz, listed));
+  if (!country) return studioTimezoneOptions();
+  const listed = canonicalZones();
+  let sorted: string[] | undefined;
+  const zones = COUNTRY_ZONES[country].map((tz) => {
+    if (listed.has(tz)) return tz;
+    const target = resolvedZone(tz);
+    if (!target) return null;
+
+    // Constraint: older ICU lists can include Fort_Wayne, which sorts before its equivalent Indianapolis.
+    const unambiguous =
+      target === "America/Louisville" ||
+      target === "America/Coral_Harbour" ||
+      (target === "America/Indianapolis" && !listed.has("America/Fort_Wayne"));
+    if (unambiguous && listed.has(target)) return target;
+
+    sorted ??= studioTimezoneOptions();
+    return firstListedAlias(target, sorted);
+  });
   return [...new Set(zones.filter((tz): tz is string => tz !== null))];
 }
 
@@ -76,7 +91,10 @@ export function parseStudioTimezone(raw: unknown, current?: string | null): Stud
 export function matchListedTimezone(candidate: string, options: readonly string[]): string | null {
   if (options.includes(candidate)) return candidate;
   const target = resolvedZone(candidate);
-  if (!target) return null;
+  return target ? firstListedAlias(target, options) : null;
+}
+
+function firstListedAlias(target: string, options: readonly string[]): string | null {
   return options.find((tz) => resolvedZone(tz) === target) ?? null;
 }
 

@@ -43,7 +43,7 @@ export function BooksClient({ data, studioId }: { data: PracticeFinanceData; stu
       const fd = new FormData();
       fd.set("file", file);
       const r = await uploadReceiptAction(fd);
-      return r.ok ? { ...r, previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null } : r;
+      return r.ok ? { ...r, previewFile: file.type.startsWith("image/") ? file : null } : r;
     },
     exportForAccountant: async ({ from, to }) => {
       const q = new URLSearchParams({ from, to, [PAGE_STUDIO_PARAM]: studioId });

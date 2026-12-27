@@ -110,7 +110,7 @@ export async function saveRecurringAction(input: SaveRecurringInput): Promise<{ 
   }
 }
 
-export async function uploadReceiptAction(fd: FormData): Promise<Exclude<UploadReceiptResult, { previewUrl: unknown }> | (Omit<Extract<UploadReceiptResult, { ok: true }>, "previewUrl">)> {
+export async function uploadReceiptAction(fd: FormData): Promise<UploadReceiptResult> {
   const signedIn = await getCurrentPractitionerWithStudio();
   if (signedIn.practitioner.role !== "owner") return REFUSED;
   const who = await studioBooks(signedIn);

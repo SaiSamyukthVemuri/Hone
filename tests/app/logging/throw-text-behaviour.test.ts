@@ -37,6 +37,7 @@ describe("a thrown database error keeps its context and its SQLSTATE, not its te
     const m = await messageOf(() => getLatestIntakeForClient("s", "c"));
     expectClean(m);
     expect(m).toBe("Failed to load intake: 22P02");
+    expect(await messageOf(() => getLatestIntakeForClient("s", "c", "status"))).toBe(m);
   });
   it("getTreatmentGoal", async () => {
     reply.error = { code: "42501", message: HOSTILE };

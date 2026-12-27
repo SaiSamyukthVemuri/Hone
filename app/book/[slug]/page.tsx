@@ -16,7 +16,7 @@ import {
   getNewClientAdmissionMode,
   publicNewClientSurface,
 } from "@/lib/booking/new-client-admission";
-import type { Service } from "@/lib/types/database";
+import type { ServiceMenuItem } from "@/lib/booking/format";
 import { forPublicBookingPage } from "@/lib/booking/studio-location";
 import {
   isPubliclyBookable,
@@ -51,7 +51,7 @@ export default async function PublicBookingPage({
     await Promise.all([
       admin
         .from("services")
-        .select("*")
+        .select("id,name,modality,sort_order,default_duration_minutes,price_cents")
         .eq("studio_id", studio.id)
         .eq("active", true)
         .order("sort_order", { ascending: true })
@@ -71,7 +71,7 @@ export default async function PublicBookingPage({
       `Failed to load availability: ${dbErrorCode(availabilityRes.error)}`,
     );
   }
-  const services = (servicesRes.data ?? []) as Service[];
+  const services: ServiceMenuItem[] = servicesRes.data ?? [];
   const openAvailabilityDaysCount = (availabilityRes.data ?? []).filter(
     (d) =>
       d.is_open === true &&

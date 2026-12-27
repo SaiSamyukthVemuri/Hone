@@ -929,7 +929,11 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   );
 
   const profile = <Suspense fallback={<p>Loading your profile…</p>}><PortalProfile session={session} /></Suspense>;
-  const openHold = <Suspense fallback={null}><PortalOpenHoldNotice studioId={session.studioId} clientId={session.clientId} /></Suspense>;
+  const openHold = bookingWindow?.visitBookingHref === null ? null : (
+    <Suspense fallback={null}>
+      <PortalOpenHoldNotice studioId={session.studioId} clientId={session.clientId} />
+    </Suspense>
+  );
   const notifications = <Suspense fallback={<p>Loading your reminders…</p>}><PortalNotifications studioId={session.studioId} clientId={session.clientId} /></Suspense>;
   const documents = (kind: "forms" | "receipts") => (
     <Suspense fallback={<p>Loading {kind}…</p>}>

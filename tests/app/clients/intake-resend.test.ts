@@ -68,7 +68,6 @@ describe("Health & Forms tab renders the resend CTA for in-progress intakes (PR 
   });
 });
 describe("overview Health & Forms card renders the resend CTA for in-progress intake (PR #293 follow-up)", () => {
-  // The Health & Forms block moved from page.tsx into the HealthTab component; page.tsx mounts it.
   const HEALTH = read("app/(app)/clients/[id]/_profile/tabs/HealthTab.tsx");
   it("the Health tab imports IntakeResendCard + INTAKE_LINK_TTL_DAYS", () => {
     expect(HEALTH).toMatch(
@@ -88,7 +87,9 @@ describe("overview Health & Forms card renders the resend CTA for in-progress in
   it("wires the card to the same intake (intake.id) and the client's email", () => {
     expect(HEALTH).toMatch(/intakeId=\{intake\.id\}/);
     expect(HEALTH).toMatch(/clientHasEmail=\{clientHasEmail\}/);
-    expect(OVERVIEW).toMatch(/<HealthTab[\s\S]*?clientHasEmail=\{!!client\.email\}[\s\S]*?intake=\{intake\}/);
+    const healthTab = OVERVIEW.match(/<HealthTab\b[\s\S]*?\/>/)?.[0];
+    expect(healthTab).toMatch(/\sclientHasEmail=\{!!client\.email\}/);
+    expect(healthTab).toMatch(/\sintake=\{healthIntake\}/);
   });
   it("computes linkMaybeExpired from INTAKE_LINK_TTL_DAYS + intake.started_at", () => {
     expect(HEALTH).toMatch(/linkMaybeExpired=\{nowMs - new Date\(intake\.started_at\)\.getTime\(\) > INTAKE_LINK_TTL_DAYS \* 24/);
