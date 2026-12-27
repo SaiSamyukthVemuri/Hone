@@ -117,6 +117,48 @@ it("sends the client to the first unanswered intake question on an earlier step,
   }
 });
 
+it("after a lost answer: says the visit may be booked, keeps the form, and the next press shows that it is booked", async () => {
+  calls.finish.mockReset().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue({ ok: false, alreadyBooked: true, error: "Your visit is already booked." });
+  const { host, root, findButton, hasButton, click } = harness();
+  try {
+    await act(async () => root.render(createElement(FinishSign, {
+      holdId: "synthetic-hold", intake: intakeAt(INTAKE_STEPS.length, completeResponses()),
+      consents: [], policy: null, clientName: "Test client", reminders: null, dueLine: "Nothing is charged today.",
+    })));
+    await click(findButton("Continue to review"));
+    await click(findButton("Confirm booking"));
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/may already be booked/);
+    expect(hasButton("Edit intake answers")).toBe(false);
+    await click(findButton("Confirm booking"));
+    expect(host.textContent).toContain("Your visit is booked");
+    expect(hasButton("Confirm booking")).toBe(false);
+    expect(calls.finish).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("when the booking is refused after the intake was sent, the sent answers can no longer be edited here", async () => {
+  calls.finish.mockReset().mockResolvedValue({ ok: false, error: "That time is no longer available.", intakeSaved: true });
+  const { host, root, findButton, hasButton, click } = harness();
+  try {
+    await act(async () => root.render(createElement(FinishSign, {
+      holdId: "synthetic-hold", intake: intakeAt(INTAKE_STEPS.length, completeResponses()),
+      consents: [], policy: null, clientName: "Test client", reminders: null, dueLine: "Nothing is charged today.",
+    })));
+    await click(findButton("Continue to review"));
+    expect(hasButton("Edit intake answers")).toBe(true);
+    await click(findButton("Confirm booking"));
+    expect(hasButton("Edit intake answers")).toBe(false);
+    expect(host.textContent).toContain("Your intake answers may already be sent.");
+    expect(hasButton("Confirm booking")).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it("does not ask again for contact details already given on the booking page", async () => {
   const { host, root } = harness();
   try {
