@@ -62,6 +62,7 @@ export const BROWSER_GROUPS = {
       "dashboard-visit-card-actions.spec.ts",
       "dashboard-phone-overflow.spec.ts",
       "dashboard-attention-dismissal.spec.ts",
+      "kept-checkout-press.spec.ts",
       "before-today-imported.spec.ts",
       "point-of-care-memory.spec.ts",
       "repeat-client-fast-charting.spec.ts",

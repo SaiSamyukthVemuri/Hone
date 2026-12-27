@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
+import { useKeptPress } from "@/components/kept-press";
 import { buttonClasses } from "@/components/ui/button";
 
 export function CheckoutButton({
@@ -18,6 +19,7 @@ export function CheckoutButton({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const press = useKeptPress(status === "completed" ? appointmentId : null, () => setOpen(true));
   if (status !== "completed") return null;
 
   const cls =
@@ -29,7 +31,7 @@ export function CheckoutButton({
       <button
         type="button"
         data-testid="checkout-button"
-        onClick={() => setOpen(true)}
+        {...press}
         className={cls}
       >
         {label}
