@@ -3,12 +3,13 @@
 import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
 import { emitCheckoutComplete } from "@/lib/sounds/checkout";
 import { CorrectSettledPayment } from "@/components/correct-payment-form";
-import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { CHOOSE_METHOD_FIRST, CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import {
   CheckoutFeeFields, WaiverFeeFields, checkoutDraftAmount, checkoutReceivedCents, isReceivedMethod,
   settlementFormData, useCheckoutFeeDraft, waivedVisitData, type CheckoutFeeDraft,
 } from "@/components/checkout-fee-fields";
+import { PressStatus } from "@/components/press-status";
 import { usePressGuard } from "@/components/use-press-guard";
 import { useRouter } from "next/navigation";
 import {
@@ -119,6 +120,18 @@ export function AppointmentSettlementControls({
     : receivedCents === null ? "Confirm payment" : `Confirm payment · ${formatMoney(receivedCents, currency)}`;
   const press = usePressGuard(confirmLabel, open === null || pending);
   const chooseId = useId();
+  // Constraint: a refresh can take this checkout off the page, so it waits until the answer was read.
+  const refreshOnClose = useRef(false);
+  useEffect(() => () => { if (refreshOnClose.current) router.refresh(); }, [router]);
+  const errorAlert = error && (
+    <p
+      role="alert"
+      data-testid="settlement-error"
+      className="mt-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-200"
+    >
+      {error}
+    </p>
+  );
   const chooseFirst = open === null && !pending && !stripeForm && !finishVisit;
 
   if (settledMethod) {
@@ -170,6 +183,7 @@ export function AppointmentSettlementControls({
             onRecorded={onRecorded}
           />
         )}
+        {errorAlert}
       </div>
     );
   }
@@ -227,6 +241,10 @@ export function AppointmentSettlementControls({
         return;
       }
       setError(r.message);
+      if (r.code === "already_settled") {
+        refreshOnClose.current = true;
+        try { await onRecorded?.(); } catch { }
+      }
     });
   };
 
@@ -314,20 +332,12 @@ export function AppointmentSettlementControls({
             >
               {pending ? "Recording..." : confirmLabel}
             </button>
-            <span role="status" className="sr-only">{press.announcement}</span>
+            <PressStatus press={press} />
           </div>
         </div>
       )}
 
-      {error && (
-        <p
-          role="alert"
-          data-testid="settlement-error"
-          className="mt-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-200"
-        >
-          {error}
-        </p>
-      )}
+      {errorAlert}
     </div>
   );
 }

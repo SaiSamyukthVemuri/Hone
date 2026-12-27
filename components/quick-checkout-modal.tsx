@@ -42,7 +42,9 @@ export function QuickCheckoutModal({
   initialFeeDraft,
   stayOnPage = false,
   receiptHrefFor,
+  notice,
 }: {
+  notice?: string;
   receiptHrefFor?: ReceiptHrefFor;
   appointmentId: string;
   open: boolean;
@@ -239,6 +241,8 @@ export function QuickCheckoutModal({
           Take payment for this appointment. Charting is not affected; you can
           close this and finish charting later.
         </p>
+
+        {notice && <p className="mt-4 text-sm text-red-700 dark:text-red-400">{notice}</p>}
 
         {(loading || chartPending) && (
           <p

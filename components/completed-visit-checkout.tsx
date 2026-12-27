@@ -15,6 +15,7 @@ import { getQuickCheckoutContextAction, type QuickCheckoutContextResult } from "
 import { getSplitStateAction } from "@/app/(app)/visit-payment-actions";
 import {
   recordAppointmentSettlementAction, supersedeAppointmentSettlementAction, waiveAppointmentFeeAction,
+  type SettlementActionResult,
 } from "@/app/(app)/appointment-settlement-actions";
 import { parseCadAmountToCents, centsToAmountInputValue } from "@/lib/billing/cad-amount";
 import { currencyLabel, formatMoney } from "@/lib/billing/payment-jurisdiction";
@@ -65,6 +66,7 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
   const [received, setReceived] = useState("");
   const [reason, setReason] = useState(COLLECTED_REASON);
   const [error, setError] = useState<string | null>(null);
+  const [recordedBefore, setRecordedBefore] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const submitted = useRef(false);
 
@@ -115,7 +117,15 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
     );
   }
 
-  function build(): { action: (fd: FormData) => Promise<{ ok: boolean; message: string }>; fd: FormData } | string {
+  if (recordedBefore) {
+    // Constraint: a refresh can take this dialog off the page, so it waits until the answer was read.
+    return (
+      <ConfirmDialog key="recorded-before" open title="Checkout" description="This visit already has a payment record." error={recordedBefore}
+        cancelLabel="Close" onCancel={() => { router.refresh(); onClose(); }} />
+    );
+  }
+
+  function build(): { action: (fd: FormData) => Promise<SettlementActionResult>; fd: FormData } | string {
     if (!route || route.kind === "full" || !method || method === "stripe") return "Choose how the visit was paid.";
     if (owed) {
       if (!isReceivedMethod(method)) return "Choose how the money was received.";
@@ -152,7 +162,12 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
     startTransition(async () => {
       try {
         const result = await plan.action(plan.fd);
-        if (!result.ok) { submitted.current = false; setError(result.message); return; }
+        if (!result.ok) {
+          submitted.current = false;
+          if (result.code === "already_settled") setRecordedBefore(result.message);
+          else setError(result.message);
+          return;
+        }
         if (isReceivedMethod(method)) emitCheckoutComplete();
         router.refresh();
         onClose();
@@ -174,6 +189,7 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
       busyLabel="Recording…"
       pending={pending}
       error={error}
+      confirmNote={press.refusal}
       confirmProps={{ ...press.buttonProps, "aria-describedby": route && !method ? chooseId : undefined }}
       onConfirm={confirm}
       onCancel={() => { if (!pending) onClose(); }}

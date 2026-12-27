@@ -176,6 +176,7 @@ export function MarkAppointmentCompleteControl({
         busyLabel={checkout?.finishAndSettle ? "Recording…" : checkout ? "Completing…" : "Marking completed…"}
         pending={pending}
         error={confirming ? error : null}
+        confirmNote={checkout?.press?.refusal}
         confirmProps={checkout?.press?.buttonProps}
         onConfirm={handleConfirm}
         onCancel={handleCancel}

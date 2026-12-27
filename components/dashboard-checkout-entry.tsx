@@ -301,6 +301,7 @@ export function DashboardCheckoutEntry({
           initialMethod={picked ? method ?? undefined : method && !stripeUnavailable ? "stripe" : undefined}
           initialFeeDraft={feeDraft}
           stayOnPage={stayOnPage}
+          notice={settleFailure ?? undefined}
           onClose={() => setOpen(false)}
         />
       )}

@@ -54,6 +54,7 @@ import { AppointmentSettlementControls } from "@/components/appointment-settleme
 import { CheckoutTaxRows } from "@/components/checkout-tax-rows";
 import type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { GuardedButton } from "@/components/guarded-button";
+import { PressStatus } from "@/components/press-status";
 import { usePressGuard } from "@/components/use-press-guard";
 import { savedCardLabel } from "@/lib/payment-methods/card-label";
 import { saleTaxBreakdown, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
@@ -1798,7 +1799,7 @@ function PrepareForm({
       >
         {pending ? (confirmWaiver ? "Recording..." : "Preparing...") : submitWords}
       </button>
-      {confirmWaiver && <span role="status" className="sr-only">{press.announcement}</span>}
+      {confirmWaiver && <PressStatus press={press} />}
     </form>
   );
 }

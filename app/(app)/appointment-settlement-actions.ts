@@ -8,6 +8,7 @@ import { visitCopay } from "@/lib/insurance/visit-copay";
 import { createClient } from "@/lib/supabase/server";
 import { getAppointmentSettlements, resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
 import { freezeReceiptOnceRecorded } from "@/lib/billing/freeze-receipt";
+import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { safeLog } from "@/lib/logging/safe-log";
 import {
@@ -100,6 +101,55 @@ function freezeCollected(studioId: string, method: SettlementMethod, amountCents
   if (settlementId && amountCents > 0 && isExternallyCollected(method)) freezeReceiptOnceRecorded(studioId, { source: "settlement", id: settlementId });
 }
 
+type SettledEntry = {
+  method: SettlementMethod;
+  amountCents: number;
+  quotedAmountCents: number | null;
+  currency: PaymentCurrency | null;
+  recordedBy: string | null;
+};
+
+async function readSettledEntry(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  studioId: string,
+  appointmentId: string,
+  settlementId: string | null,
+): Promise<SettledEntry | null> {
+  if (!settlementId) return null;
+  try {
+    const { data, error } = await supabase
+      .from("appointment_settlements")
+      .select("method, amount_cents, quoted_amount_cents, currency, recorded_by_practitioner_id")
+      .eq("studio_id", studioId)
+      .eq("appointment_id", appointmentId)
+      .eq("id", settlementId)
+      .is("superseded_at", null)
+      .maybeSingle();
+    if (error || !data || !isSettlementMethod(data.method)) return null;
+    return {
+      method: data.method,
+      amountCents: data.amount_cents,
+      quotedAmountCents: data.quoted_amount_cents,
+      currency: data.currency === "cad" || data.currency === "usd" ? data.currency : null,
+      recordedBy: data.recorded_by_practitioner_id,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function notSavedMessage(settled: SettledEntry, practitionerId: string): string {
+  const money = formatMoney(settled.amountCents, settled.currency);
+  if (settled.method === "still_owes") {
+    return `This visit is already recorded as still owing ${money}. Your entry was not saved. When the money arrives, record it from Checkout.`;
+  }
+  if (settled.method === "waived") return `The fee for this visit is already waived (${money}). Your entry was not saved.`;
+  const who = settled.recordedBy && settled.recordedBy !== practitionerId
+    ? "Someone else already recorded a payment for this visit"
+    : "A payment is already recorded for this visit";
+  return `${who}: ${SETTLEMENT_ACTION_LABEL[settled.method]}, ${money}. Your entry was not saved.`;
+}
+
 function parseAmountCents(raw: FormDataEntryValue | null): number | null {
   const text = typeof raw === "string" ? raw.trim() : "";
   if (!/^\d{1,8}$/.test(text)) return null;
@@ -150,11 +200,13 @@ export async function recordAppointmentSettlementAction(
   let studioId: string;
   let studioTimezone: string;
   let isOwner: boolean;
+  let practitionerId: string;
   try {
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     studioId = studio.id;
     studioTimezone = studio.timezone;
     isOwner = practitioner.role === "owner";
+    practitionerId = practitioner.id;
   } catch {
     return { ok: false, code: "unavailable", message: NOT_AUTHORIZED };
   }
@@ -194,6 +246,14 @@ export async function recordAppointmentSettlementAction(
 
   const code = readCode(data);
   if (!code) return { ok: false, code: "unavailable", message: NOT_AUTHORIZED };
+  if (code === "already_settled") {
+    const settled = await readSettledEntry(supabase, studioId, appointmentId, readId(data));
+    // Constraint: no refresh here, it would close the open checkout before the person reads the answer.
+    if (!settled) return failure(code);
+    const samePress = settled.recordedBy === practitionerId && settled.method === method && settled.amountCents === amountCents
+      && (!adjustment || settled.quotedAmountCents === adjustment.p_final_fee_cents);
+    if (!samePress) return { ok: false, code, message: notSavedMessage(settled, practitionerId) };
+  }
   if (code === "recorded" || code === "already_settled") {
     if (code === "recorded") freezeCollected(studioId, method, amountCents, readId(data));
     await refresh();
