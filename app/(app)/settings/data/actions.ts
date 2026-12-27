@@ -811,7 +811,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
     writeCsv("client_budget_context", budgetContextRows);
   }
 
-  const [clientsCount, sessionsCount, appointmentsCount, notesCount, readingsCount] =
+  const [clientsCount, sessionsCount, appointmentsCount, notesCount, readingsCount, intakeCount] =
     await Promise.all([
       supabase
         .from("clients")
@@ -834,7 +834,27 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
         .from("treatment_setup_readings")
         .select("id", { count: "exact", head: true })
         .eq("studio_id", studio.id),
+      (async () => {
+        try {
+          const result = await supabase.from("client_intake_forms")
+            .select("id", { count: "exact", head: true })
+            .eq("studio_id", studio.id)
+            .is("deleted_at", null);
+          return result.error ? null : result.count;
+        } catch {
+          return null;
+        }
+      })(),
     ]);
+
+  const intakeWritten = manifestCounts[exportSpec("client_intake_forms").file];
+  if (intakeCount == null || intakeCount !== intakeWritten || intakeSources.length !== intakeWritten ||
+      new Set(intakeSources.map(row => row.id)).size !== intakeWritten) {
+    return {
+      ok: false,
+      error: "We couldn’t verify the intake form count. No export was created. Try again when intake changes have finished.",
+    };
+  }
 
   const countChecks: Array<{
     table: string;
@@ -842,6 +862,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
     expected: number | null;
     error?: string;
   }> = [
+    { table: "client_intake_forms", fetched: intakeWritten, expected: intakeCount },
     {
       table: "clients",
       fetched: (clientsRes.data ?? []).length,
@@ -1011,6 +1032,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
       "`files` records the number of rows actually exported to each CSV.",
       "`source_count_checks` covers EVERY file above and states, per file, whether its row count was compared against the database (`matched`), could not be (`unavailable`), follows its parent table's check (`follows_parent`), or is simply not checked today (`not_checked`).",
       "`not_exported` lists the studio-owned resources this export does NOT contain. It is generated from the same registry that decides what the export writes, so this archive can be read on its own without trusting a web page to be current.",
+      "The intake check compares non-deleted forms for this studio with an exact count after reading the rows. Any difference stops the export. Changes that leave the count unchanged can still occur between reads.",
       "This export is NOT point-in-time transactionally consistent: each table is read independently, so rows written during the export may appear in some files and not others.",
       "It is therefore not a transactional database backup and does not replace Hone's or our infrastructure provider's disaster-recovery backups.",
     ],

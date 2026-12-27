@@ -1177,7 +1177,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     derivedHeaders: {
       practitioner_assisted: "true when responses carries the practitioner_assisted_entry provenance record (a practitioner entered the answers with the client). That record is REMOVED from the exported responses: it holds practitioner ids and display names, actor attribution held with reviewed_by and requested_by.",
     },
-    sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database." },
+    sourceCountCheck: { kind: "studio_scoped" },
     rowScope: "Every intake this studio holds that has not been deleted, in every status (in progress, submitted, reviewed). Soft-deleted intakes are not exported.",
     description:
       "Client intake forms: each client's answers (responses, as JSON keyed by question), the practitioner's review notes, status and timestamps. questionnaire_version names the exact questionnaire the client answered; read the answers against the matching entry under intake_questionnaires in manifest.json. Contains clinical history the client disclosed.",

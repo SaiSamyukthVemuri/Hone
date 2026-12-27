@@ -44,6 +44,8 @@ let ownerChecks = 0;
 let declineCalls: Array<{ args: Record<string, unknown>; ownerChecksBefore: number }> = [];
 let declineHandler: (args: Record<string, unknown>) => { data: unknown; error: unknown } = () => ({ data: [], error: null });
 let completedExportReads = 0;
+let intakeFixture: { rows: number; count: number | null; failure?: "query" | "transport" } | null = null;
+const countFilters: unknown[][] = [];
 let failingTables = new Set<string>();
 let mutateSelect: ((table: string, columns: string) => string) | null = null;
 function builder(
@@ -104,6 +106,30 @@ function makeClient() {
             if (auditFailure === "error") return Promise.resolve({ error: { code: "42501", message: "PRIVATE AUDIT FAILURE" } });
             auditInsert = row;
             return Promise.resolve({ error: null });
+          },
+        };
+      }
+      if (table === "client_intake_forms" && intakeFixture) {
+        const fixture = intakeFixture;
+        const rows = Array.from({ length: fixture.rows }, (_, i) => ({
+          id: "form-" + i, client_id: "client-" + i, responses: {}, questionnaire_snapshot: null,
+        }));
+        return {
+          select(columns: string, options?: unknown) {
+            if (!options) {
+              const url = new URL("http://stub/client_intake_forms");
+              url.searchParams.set("select", columns.replace(/\s+/g, ""));
+              return builder({ data: rows, error: null }, table, url);
+            }
+            countFilters.push([columns, options]);
+            return {
+              eq(column: string, value: unknown) { countFilters.push([column, value]); return this; },
+              async is(column: string, value: unknown) {
+                countFilters.push([column, value]);
+                if (fixture.failure === "transport") throw new Error("private count error");
+                return { count: fixture.count, error: fixture.failure ? { message: "private count error" } : null };
+              },
+            };
           },
         };
       }
@@ -606,5 +632,42 @@ describe("the decline answers export", () => {
     expect(r.ok).toBe(false);
     expect(r).not.toHaveProperty("base64");
     expect(JSON.stringify(r)).not.toContain("SYNTHETIC-PRIVATE-ERROR");
+  });
+});
+
+describe("intake source count", () => {
+  beforeEach(() => {
+    actorRole = "owner";
+    freshOwnerActive = true;
+    revokeAtAtomicCommand = false;
+    auditFailure = null;
+    auditInsert = null;
+    failingTables = new Set();
+    mutateSelect = null;
+    declineHandler = () => ({ data: [], error: null });
+    countFilters.length = 0;
+  });
+  it.each([0, 2])("compares %i non-deleted intake forms for just this studio", async rows => {
+    intakeFixture = { rows, count: rows };
+    try {
+      const zip = await buildArchive();
+      const manifest = JSON.parse(await zip.files["manifest.json"].async("string"));
+      expect(countFilters).toEqual([["id", { count: "exact", head: true }], ["studio_id", "studio-1"], ["deleted_at", null]]);
+      expect(manifest.files["client_intake_forms.csv"]).toBe(rows);
+      expect(manifest.source_count_checks).toContainEqual({
+        table: "client_intake_forms", file: "client_intake_forms.csv", exported_rows: rows, studio_row_count: rows, status: "matched",
+      });
+      expect(manifest.source_count_not_available.tables).not.toContain("client_intake_forms");
+    } finally { intakeFixture = null; }
+  });
+  it.each([
+    { rows: 1, count: 2 }, { rows: 2, count: 1 }, { rows: 0, count: null },
+    { rows: 1, count: 1, failure: "query" as const }, { rows: 1, count: 1, failure: "transport" as const },
+  ])("refuses missing, extra or unverified intake without an export audit %#", async fixture => {
+    intakeFixture = fixture;
+    try {
+      await expect(buildArchive()).rejects.toThrow(/verify the intake form count/);
+      expect(auditInsert).toBeNull();
+    } finally { intakeFixture = null; }
   });
 });

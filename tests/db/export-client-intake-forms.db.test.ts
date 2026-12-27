@@ -162,9 +162,13 @@ describe("the studio export carries this studio's intake forms, pinned to the qu
     const manifest = JSON.parse(await archive.files["manifest.json"].async("string")) as {
       files: Record<string, number>;
       not_exported: Array<{ resource: string }>;
+      source_count_checks: Array<{ table: string; file: string; studio_row_count: number | null; exported_rows: number; status: string }>;
       intake_questionnaires: { questionnaires: Array<{ questionnaire_version: string; pinned: boolean; content_digest: unknown; steps: unknown }> };
     };
     expect(manifest.files[spec.file]).toBe(2);
+    expect(manifest.source_count_checks).toContainEqual({
+      table: "client_intake_forms", file: spec.file, studio_row_count: 2, exported_rows: 2, status: "matched",
+    });
     expect(manifest.not_exported.map((n) => n.resource)).not.toContain("client_intake_forms");
     const versions = manifest.intake_questionnaires.questionnaires;
     expect(versions.map((v) => [v.questionnaire_version, v.pinned])).toEqual([
