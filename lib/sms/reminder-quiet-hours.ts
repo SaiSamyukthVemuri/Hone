@@ -63,13 +63,19 @@ function minuteOfDay(ms: number, f: Intl.DateTimeFormat): number {
   return w.hour * 60 + w.minute;
 }
 
-function atLocal(dayOf: number, f: Intl.DateTimeFormat, timeZone: string, dayShift: number, minute: number): number {
-  const w = wallAt(dayOf, f);
-  const day = new Date(Date.UTC(w.year, w.month - 1, w.day + dayShift));
-  return wallClockToInstant(
-    { year: day.getUTCFullYear(), month: day.getUTCMonth() + 1, day: day.getUTCDate(), hour: Math.floor(minute / 60), minute: minute % 60 },
+type ScanBoundaries = Map<number, { day: number; instant: number }>;
+
+function atLocal(w: WallClock, timeZone: string, dayShift: number, minute: number, boundaries?: ScanBoundaries): number {
+  const day = Date.UTC(w.year, w.month - 1, w.day + dayShift);
+  const cached = boundaries?.get(minute);
+  if (cached?.day === day) return cached.instant;
+  const date = new Date(day);
+  const instant = wallClockToInstant(
+    { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate(), hour: Math.floor(minute / 60), minute: minute % 60 },
     timeZone,
   )!.ms;
+  boundaries?.set(minute, { day, instant });
+  return instant;
 }
 
 function localDay(ms: number, f: Intl.DateTimeFormat): string {
@@ -90,6 +96,10 @@ export type ReminderPlan = {
 };
 
 export function planReminderSend(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: string): ReminderPlan | null {
+  return buildPlan(kind, startsAtMs, timeZone);
+}
+
+function buildPlan(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: string, boundaries?: ScanBoundaries): ReminderPlan | null {
   const f = formatter(timeZone);
   if (!f || !Number.isFinite(startsAtMs)) return null;
   let nominalMs = startsAtMs - 2 * HOUR;
@@ -102,10 +112,11 @@ export function planReminderSend(kind: QuietHoursReminderKind, startsAtMs: numbe
     dst = resolved.resolution;
   }
   const base = { kind, timezone: timeZone, startsAtMs, nominalMs, dst };
-  const m = minuteOfDay(nominalMs, f);
+  const nominal = wallAt(nominalMs, f);
+  const m = nominal.hour * 60 + nominal.minute;
   if (m >= ALLOWED_FROM_MINUTE && m < ALLOWED_UNTIL_MINUTE) {
-    const dayFrom = atLocal(nominalMs, f, timeZone, 0, ALLOWED_FROM_MINUTE);
-    const dayUntil = atLocal(nominalMs, f, timeZone, 0, ALLOWED_UNTIL_MINUTE);
+    const dayFrom = atLocal(nominal, timeZone, 0, ALLOWED_FROM_MINUTE, boundaries);
+    const dayUntil = atLocal(nominal, timeZone, 0, ALLOWED_UNTIL_MINUTE, boundaries);
     const slack = IN_HOURS_SLACK[kind];
     let dueFromMs = Math.max(nominalMs - slack, dayFrom);
     let dueUntilMs = Math.min(nominalMs + slack + 1, dayUntil, startsAtMs);
@@ -116,8 +127,8 @@ export function planReminderSend(kind: QuietHoursReminderKind, startsAtMs: numbe
     }
     return { ...base, plannedMs: nominalMs, dueFromMs, dueUntilMs, reason: "in_hours" };
   }
-  const later = atLocal(nominalMs, f, timeZone, m >= ALLOWED_UNTIL_MINUTE ? 1 : 0, ALLOWED_FROM_MINUTE);
-  const earlier = atLocal(nominalMs, f, timeZone, m < ALLOWED_FROM_MINUTE ? -1 : 0, ALLOWED_UNTIL_MINUTE);
+  const later = atLocal(nominal, timeZone, m >= ALLOWED_UNTIL_MINUTE ? 1 : 0, ALLOWED_FROM_MINUTE, boundaries);
+  const earlier = atLocal(nominal, timeZone, m < ALLOWED_FROM_MINUTE ? -1 : 0, ALLOWED_UNTIL_MINUTE, boundaries);
   if (later < startsAtMs && later - nominalMs < nominalMs - earlier) {
     return { ...base, plannedMs: later, dueFromMs: later, dueUntilMs: Math.min(later + SHIFTED_BAND[kind], startsAtMs), reason: "moved_later" };
   }
@@ -135,19 +146,22 @@ export type ReminderSendDecision =
   | { action: "skip"; reason: "invalid_timezone"; log: false; plan: null };
 
 const planCache = new Map<string, ReminderPlan | null>();
-function cachedPlan(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: string): ReminderPlan | null {
+function cachedPlan(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: string, boundaries?: ScanBoundaries): ReminderPlan | null {
   const key = `${kind}|${startsAtMs}|${timeZone}`;
   let plan = planCache.get(key);
   if (plan === undefined) {
     if (planCache.size >= 50_000) planCache.clear();
-    plan = planReminderSend(kind, startsAtMs, timeZone);
+    plan = buildPlan(kind, startsAtMs, timeZone, boundaries);
     planCache.set(key, plan);
   }
   return plan;
 }
 
 export function decideReminderSend(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: string, nowMs: number): ReminderSendDecision {
-  const plan = cachedPlan(kind, startsAtMs, timeZone);
+  return decideForPlan(cachedPlan(kind, startsAtMs, timeZone), startsAtMs, nowMs);
+}
+
+function decideForPlan(plan: ReminderPlan | null, startsAtMs: number, nowMs: number): ReminderSendDecision {
   if (!plan) return { action: "skip", reason: "invalid_timezone", log: false, plan: null };
   if (nowMs >= startsAtMs) {
     if (plan.reason === "moved_later" && plan.dueUntilMs === startsAtMs && nowMs < startsAtMs + SCAN_TICK) return { action: "skip", reason: "no_allowed_time_left", log: true, plan };
@@ -175,9 +189,10 @@ export type DueStartRange = { fromMs: number; untilMs: number };
 
 export function dueStartRanges(kind: QuietHoursReminderKind, timeZone: string, nowMs: number, fromMs: number, toMs: number): DueStartRange[] | null {
   if (!formatter(timeZone)) return null;
+  const boundaries: ScanBoundaries = new Map();
   const out: DueStartRange[] = [];
   const isDue = (start: number) => {
-    const d = decideReminderSend(kind, start, timeZone, nowMs);
+    const d = decideForPlan(cachedPlan(kind, start, timeZone, boundaries), start, nowMs);
     return d.action === "send" || (d.action === "skip" && d.log);
   };
   for (let step = Math.floor(fromMs / RANGE_STEP) * RANGE_STEP; step <= toMs; step += RANGE_STEP) {

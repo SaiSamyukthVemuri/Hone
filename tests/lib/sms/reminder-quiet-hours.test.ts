@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
@@ -201,6 +201,38 @@ describe("every due band survives one late cron tick", () => {
 });
 
 describe("the due-start filter used to read candidates", () => {
+  it("resolves each boundary once per cold scan, even when two scans cover the same local day", () => {
+    const day = Date.parse("2029-01-15T00:00:00Z");
+    const parts = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    try {
+      for (const start of [day + 14 * HOUR, day + 14 * HOUR + 30 * MIN]) {
+        parts.mockClear();
+        const ranges = dueStartRanges("2h", "UTC", start - 2 * HOUR, start, start + 10 * MIN);
+        expect(ranges).toEqual([{ fromMs: start - 5 * MIN, untilMs: start + 20 * MIN }]);
+        for (const boundary of [day + 8 * HOUR, day + 21 * HOUR]) {
+          expect(parts.mock.calls.filter(([date]) => Number(date) === boundary)).toHaveLength(1);
+        }
+      }
+    } finally {
+      parts.mockRestore();
+    }
+  });
+
+  it("keeps the previous evening and the new day's opening distinct across the Newfoundland spring change", () => {
+    const zone = "America/St_Johns";
+    const opening = Date.parse("2027-03-14T10:30:00Z");
+    const { startIso, endIso } = smsReminderScanWindowIso("24h", opening);
+    const ranges = dueStartRanges("24h", zone, opening, Date.parse(startIso), Date.parse(endIso));
+    expect(ranges).toEqual([{ fromMs: Date.parse("2027-03-15T04:25:00Z"), untilMs: Date.parse("2027-03-15T11:40:00Z") }]);
+
+    const evening = decideReminderSend("24h", Date.parse(startIso), zone, opening);
+    expect(evening).toMatchObject({ action: "skip", plan: { reason: "moved_earlier", dueUntilMs: Date.parse("2027-03-14T00:30:00Z") } });
+    const morning = Date.parse("2027-03-15T10:25:00Z");
+    expect(decideReminderSend("24h", morning, zone, opening)).toMatchObject({ action: "send", plan: { reason: "moved_later", dueFromMs: opening } });
+    expect(reminderDispatchAllowed("24h", morning, zone, opening - 1)).toBe(false);
+    expect(reminderDispatchAllowed("24h", morning, zone, opening)).toBe(true);
+  });
+
   it.each(ZONES)("%s: at every scan, every start whose reminder is due or whose skip is logged lies in the due ranges, and every range is anchored on one within ten minutes of its edge (15-minute grid)", (tz) => {
     const bad: string[] = [];
     const days = TRANSITIONS.get(tz)!.map((t) => t.at - 24 * HOUR);
