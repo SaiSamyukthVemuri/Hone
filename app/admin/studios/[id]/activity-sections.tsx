@@ -45,8 +45,8 @@ export function StudioActivitySection({ activity }: { activity: StudioActivity }
           </p>
         )}
         <p className="mt-2 text-xs text-neutral-500">
-          Recent means recorded work in the last {HOURS} hours (appointments, sessions, treatment blocks, settlements). Only a time is shown, no
-          client or clinical content. This is separate from billing and subscription status.
+          Recent means recorded work in the last {HOURS} hours (appointments, sessions and treatment blocks). Only a time is shown, no
+          client or clinical content. Payments, subscriptions and sign-ins do not count as activity here.
         </p>
       </div>
     </section>

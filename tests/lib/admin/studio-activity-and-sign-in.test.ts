@@ -63,6 +63,15 @@ describe("loadStudioActivity", () => {
       expect(c.select).toMatch(/_at$/);
     }
   });
+  it("reports quiet studios without reading restricted settlement rows", async () => {
+    const { client, calls } = activityClient({ appointments: hoursAgo(60), session_blocks: hoursAgo(48) }, ["appointment_settlements"]);
+    expect(await loadStudioActivity(client, "s", NOW)).toEqual({ state: "inactive", at: hoursAgo(48) });
+    expect(calls.map(c => c.table).sort()).toEqual(["appointments", "session_blocks", "sessions"]);
+  });
+  it("distinguishes a malformed timestamp from an empty studio", async () => {
+    const { client } = activityClient({ appointments: "bad-date" });
+    expect(await loadStudioActivity(client, "s", NOW)).toEqual({ state: "unknown", at: null });
+  });
   it("one failing or throwing source never claims inactive", async () => {
     expect((await loadStudioActivity(activityClient({}, ["sessions"]).client, "s", NOW)).state).toBe("unknown");
     expect((await loadStudioActivity(activityClient({}, [], ["appointments"]).client, "s", NOW)).state).toBe("unknown");
