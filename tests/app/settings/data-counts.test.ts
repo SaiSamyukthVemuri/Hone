@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { PostgrestClient } from "@supabase/postgrest-js";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -7,9 +8,9 @@ import DataSettingsPage from "@/app/(app)/settings/data/page";
 const { client, identity } = vi.hoisted(() => ({ client: vi.fn(), identity: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: client }));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: identity }));
-vi.mock("@/app/(app)/settings/data/ExportButton", () => ({ ExportButton: () => null }));
+vi.mock("@/app/(app)/settings/data/actions", () => ({ exportStudioDataAction: vi.fn() }));
 
-function fixture(studio: string, failure?: { table: string; response: Response }) {
+function fixture(studio: string, failure?: { table: string; response: Response | Error }) {
   identity.mockResolvedValue({ practitioner: { role: "owner" }, studio: { id: studio, name: "Example" } });
   const reads: Request[] = [];
   const counts: Record<string, Record<string, number>> = {
@@ -19,12 +20,16 @@ function fixture(studio: string, failure?: { table: string; response: Response }
     laser_entries: { a: 4, b: 1 },
   };
   client.mockResolvedValue(new PostgrestClient("https://fixture.test/rest/v1", {
+    retry: false,
     fetch: async (input, init) => {
       const request = new Request(input, init);
       reads.push(request);
       const url = new URL(request.url);
       const table = url.pathname.split("/").at(-1)!;
-      if (failure?.table === table) return failure.response;
+      if (failure?.table === table) {
+        if (failure.response instanceof Error) throw failure.response;
+        return failure.response;
+      }
       const query = url.searchParams;
       const entry = table.endsWith("_entries");
       const filter = query.get(entry ? "sessions.studio_id" : "studio_id");
@@ -43,13 +48,25 @@ function fixture(studio: string, failure?: { table: string; response: Response }
   return reads;
 }
 
+async function renderOwnerPage() {
+  const page = document.createElement("div");
+  page.innerHTML = renderToStaticMarkup(await DataSettingsPage());
+  const buttons = Array.from(page.querySelectorAll("button:enabled"));
+  expect(buttons.some(button => button.textContent === "Export data")).toBe(true);
+  expect(page.querySelector('a[href="/settings/import"]')?.textContent).toBe("How importing works");
+  return page;
+}
+
 describe("Your data counts", () => {
   it.each([
     ["a", `2 clients, 3 sessions, and ${(1204).toLocaleString()} entries`],
     ["b", "1 client, 1 session, and 1 entry"],
   ])("counts only studio %s for an owner with two memberships", async (studio, totals) => {
     const reads = fixture(studio);
-    expect(renderToStaticMarkup(await DataSettingsPage())).toContain(`Example has ${totals} in Hone.`);
+    const page = await renderOwnerPage();
+    expect(page.textContent).toContain(`Example has ${totals} in Hone.`);
+    expect(page.querySelector('[role="alert"]')).toBeNull();
+    expect(page.textContent).not.toContain("Retry counts");
     expect(reads).toHaveLength(4);
     for (const request of reads) {
       expect(request.method).toBe("HEAD");
@@ -59,13 +76,35 @@ describe("Your data counts", () => {
   });
 
   it.each([
-    ["electrolysis_entries", new Response(null, { status: 400 })],
+    ["electrolysis_entries", new Response("PGRST200 private detail", { status: 400 })],
     ["laser_entries", new Response(null, { status: 300 })],
     ["laser_entries", new Response(null, { status: 404 })],
+    ["laser_entries", new TypeError("private detail")],
     ["sessions", new Response(null)],
     ["clients", new Response(null, { headers: { "Content-Range": "*/*" } })],
-  ] as const)("refuses an incomplete total when %s cannot be counted", async (table, response) => {
+    ["clients", new Response(null, { headers: { "Content-Range": "*/-1" } })],
+  ] as const)("keeps owner controls and offers a retry when %s cannot be counted", async (table, response) => {
     fixture("a", { table, response });
-    await expect(DataSettingsPage()).rejects.toThrow("Failed to load studio counts");
+    const page = await renderOwnerPage();
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain("record counts for Example");
+    expect(page.textContent).not.toMatch(/Example has|NaN|PGRST200|private detail/);
+    const retry = page.querySelector('form[method="get"][action="/settings/data"] button[type="submit"]:enabled');
+    expect(retry?.textContent).toBe("Retry counts");
+  });
+
+  it("checks ownership again before loading counts or rendering any owner control", async () => {
+    const reads = fixture("a");
+    identity.mockResolvedValueOnce({ practitioner: { role: "practitioner" }, studio: { id: "a" } });
+    const html = renderToStaticMarkup(await DataSettingsPage());
+    expect(html).toContain("Only studio owners");
+    expect(html).not.toMatch(/Export data|How importing works|Retry counts/);
+    expect(reads).toHaveLength(0);
+  });
+
+  it("propagates an identity refusal before counting", async () => {
+    const reads = fixture("a");
+    identity.mockRejectedValueOnce(new Error("Studio switched"));
+    await expect(DataSettingsPage()).rejects.toThrow("Studio switched");
+    expect(reads).toHaveLength(0);
   });
 });
