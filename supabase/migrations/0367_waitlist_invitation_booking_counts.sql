@@ -50,8 +50,20 @@ begin
       on e.id = i.entry_id and e.studio_id = i.studio_id
     left join public.waitlist_invitation_bookings b
       on b.invitation_id = i.id and b.studio_id = i.studio_id
-    left join public.appointments a
-      on a.id = b.appointment_id
+    -- A visit the client moved is a new row, linked from the old one, which reads cancelled. The last row says whether the visit still stands.
+    left join lateral (
+      with recursive moved as (
+        select v.id, v.status, v.rescheduled_to_appointment_id as next_id, 1 as step
+          from public.appointments v
+         where v.id = b.appointment_id and v.studio_id = b.studio_id
+        union all
+        select v.id, v.status, v.rescheduled_to_appointment_id, m.step + 1
+          from moved m
+          join public.appointments v on v.id = m.next_id and v.studio_id = b.studio_id
+         where m.step < 100
+      )
+      select m.status from moved m order by m.step desc limit 1
+    ) a on true
    where i.studio_id = p_studio_id
      and (p_from is null or i.issued_at >= p_from)
      and (p_to   is null or i.issued_at <  p_to);

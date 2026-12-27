@@ -143,6 +143,22 @@ describe("the owner gets counts, and each figure counts only what it says", () =
     expect(r.booked_then_cancelled).toBe(0);
   });
 
+  it("a visit the client moved counts by its last date: still booked while that one stands, cancelled only when that one is", async () => {
+    const s = await seedStudio("cnt-moved");
+    const move = (from: string, to: string) => adminQuery(`update public.appointments set rescheduled_to_appointment_id = $2 where id = $1`, [from, to]);
+    const booked = async (...statuses: Array<"confirmed" | "cancelled">) => {
+      const visits: string[] = [];
+      for (const status of statuses) visits.push(await appointment(s, status));
+      for (let n = 1; n < visits.length; n += 1) await move(visits[n - 1], visits[n]);
+      await link(s, await invitation(s, await entry(s.studioId, "converted"), at(0), "redeemed"), visits[0]);
+    };
+    await booked("cancelled", "confirmed");
+    await booked("cancelled", "cancelled", "confirmed");
+    await booked("cancelled", "cancelled");
+    const r = await countsAs(s.userId, s.studioId);
+    expect(r).toEqual({ invitations_total: 3, people_invited: 3, booked_linked_live: 2, booked_then_cancelled: 1, converted_unlinked: 0 });
+  });
+
   it("a booking with NO link is never counted as booked: it is only the unlinked figure, and only when the entry is converted", async () => {
     const s = await seedStudio("cnt-unlinked");
     const conv = await entry(s.studioId, "converted");
