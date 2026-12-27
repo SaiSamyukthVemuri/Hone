@@ -29,13 +29,14 @@ export default async function UnfinishedVisitsPage({
   const scope = resolveRosterScope(sp.who, { isOwner });
   const who = rosterScopeParam(scope, { isOwner });
   const mine = scope === "mine";
+  const teamPromise = hasMultipleActivePractitioners(studio.id).catch(() => false);
   let result: Awaited<ReturnType<typeof loadUnfinishedPage>> | null = null;
   try {
     result = await loadUnfinishedPage(studio.id, new Date().toISOString(), page, practitionerFilterForScope(scope, practitioner.id));
   } catch {
     result = null;
   }
-  const team = await hasMultipleActivePractitioners(studio.id).catch(() => false);
+  const team = await teamPromise;
   const query = (p: number | null, w: string | null) => {
     const params = new URLSearchParams();
     if (p !== null && p > 1) params.set("page", String(p));
