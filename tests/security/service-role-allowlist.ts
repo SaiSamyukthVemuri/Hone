@@ -545,6 +545,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAuthorizedCronRequest",
   },
   {
+    path: "app/api/cron/monthly-benchmarks/route.ts",
+    purpose: "Seal the previous month’s opt-in appointment outcome medians.",
+    why: "Only the scheduler can run the fixed-window publisher. No caller controls the cohort or receives studio data.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
     path: "app/api/cron/materialize-recurring-breaks/route.ts",
     purpose: "Scheduled, session-less cron / heartbeat.",
     why: "Runs with no user session; authorized by the CRON_SECRET bearer. Service-role is required; each row is studio-scoped in-query.",

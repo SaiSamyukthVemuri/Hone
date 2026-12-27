@@ -26,6 +26,12 @@
 // command must be added here, with the gate it really has.
 
 export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "app/(app)/financials/analytics/benchmarks/actions.ts": {
+    changeBenchmarkParticipation: "owner(self)",
+  },
+  "app/api/cron/monthly-benchmarks/route.ts": {
+    GET: "not_staff(cron)+admin",
+  },
   "app/(app)/appointment-settlement-actions.ts": {
     recordAppointmentSettlementAction: "staff",
     waiveAppointmentFeeAction: "staff",
@@ -793,6 +799,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "read_studio_benchmarks",
+  "set_benchmark_participation",
+  "publish_monthly_benchmarks",
   "claim_first_visit_stripe_customer",
   "reserve_first_visit_card",
   "booking_card_requirement_met",
@@ -1093,6 +1102,9 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  read_studio_benchmarks: "-u-D",
+  set_benchmark_participation: "-u-D",
+  publish_monthly_benchmarks: "--sD",
   claim_first_visit_stripe_customer: "--sD",
   reserve_first_visit_card: "--sD",
   booking_card_requirement_met: "--sD",

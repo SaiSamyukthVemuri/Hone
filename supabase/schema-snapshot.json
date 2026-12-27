@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 363,
-    "last": "0595_cancel_schedule_binding_lock.sql",
-    "sha256": "4a13cfc162ec7f371403295956e7359235ebbf9191409db4ffe8072b67b0cda8"
+    "count": 364,
+    "last": "0673_monthly_benchmarks.sql",
+    "sha256": "976064e0b468b0a5738e7ca24070c34ac2f1de90782e29db2b88ffbbb2b9374c"
   },
   "public": {
     "tables": [
@@ -633,10 +633,12 @@
       "public_booking_tz_offset_minutes",
       "public_cancel_appointment_with_token",
       "public_reschedule_slot_candidates",
+      "publish_monthly_benchmarks",
       "purge_abandoned_hone_signups",
       "read_hone_billing_provider_ids",
       "read_hone_paid_signup_content",
       "read_hone_renewal_invoices_to_reconcile",
+      "read_studio_benchmarks",
       "read_waitlist_admission_round_consumed",
       "read_waitlist_followup_status",
       "read_waitlist_followups",
@@ -791,6 +793,7 @@
       "session_is_visible",
       "set_appointment_capacity_enabled",
       "set_appointment_notes",
+      "set_benchmark_participation",
       "set_cancellation_fee_rules_enabled",
       "set_client_id_photo",
       "set_client_id_photo_enabled",

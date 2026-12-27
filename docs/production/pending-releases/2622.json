@@ -1,0 +1,10 @@
+{
+  "pr": 2622,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0673_monthly_benchmarks.sql"
+  ],
+  "release_receipt": "01-ops/2622-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Apply the private participation and release tables and the three restricted benchmark functions before deploying the owner page and publisher."
+}
