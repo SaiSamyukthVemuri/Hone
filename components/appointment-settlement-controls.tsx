@@ -3,7 +3,7 @@
 import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
 import { emitCheckoutComplete } from "@/lib/sounds/checkout";
 import { CorrectSettledPayment } from "@/components/correct-payment-form";
-import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
 import { CHOOSE_METHOD_FIRST, CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import {
   CheckoutFeeFields, WaiverFeeFields, checkoutDraftAmount, checkoutReceivedCents, isReceivedMethod,
@@ -11,6 +11,7 @@ import {
 } from "@/components/checkout-fee-fields";
 import { PressStatus } from "@/components/press-status";
 import { usePressGuard } from "@/components/use-press-guard";
+import { useRefreshOnClose } from "@/components/use-refresh-on-close";
 import { useRouter } from "next/navigation";
 import {
   recordAppointmentSettlementAction,
@@ -120,9 +121,7 @@ export function AppointmentSettlementControls({
     : receivedCents === null ? "Confirm payment" : `Confirm payment · ${formatMoney(receivedCents, currency)}`;
   const press = usePressGuard(confirmLabel, open === null || pending);
   const chooseId = useId();
-  // Constraint: a refresh can take this checkout off the page, so it waits until the answer was read.
-  const refreshOnClose = useRef(false);
-  useEffect(() => () => { if (refreshOnClose.current) router.refresh(); }, [router]);
+  const refreshOnClose = useRefreshOnClose();
   const errorAlert = error && (
     <p
       role="alert"
@@ -188,6 +187,11 @@ export function AppointmentSettlementControls({
     );
   }
 
+  const keepAnswer = async () => {
+    refreshOnClose();
+    try { await onRecorded?.(); } catch { }
+  };
+
   const submit = (method: SettlementMethod) => {
     setError(null);
     if (method === "waived" || zeroWaiver) {
@@ -207,6 +211,7 @@ export function AppointmentSettlementControls({
           if (!result.ok) {
             setError("error" in result ? result.error : result.message);
             if ("completed" in result && result.completed) router.refresh();
+            if ("code" in result && result.code === "already_settled") await keepAnswer();
             return;
           }
           setOpen(null);
@@ -241,10 +246,7 @@ export function AppointmentSettlementControls({
         return;
       }
       setError(r.message);
-      if (r.code === "already_settled") {
-        refreshOnClose.current = true;
-        try { await onRecorded?.(); } catch { }
-      }
+      if (r.code === "already_settled") await keepAnswer();
     });
   };
 

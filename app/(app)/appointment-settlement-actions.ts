@@ -317,7 +317,7 @@ export async function waiveAppointmentFeeAction(
       const existing = load.ok ? load.byAppointmentId.get(appointmentId) : undefined;
       if (!existing || existing.id !== readId(data) || existing.method !== "waived" || existing.amountCents !== amountCents ||
           (adjustment && existing.quotedAmountCents !== adjustment.p_final_fee_cents)) {
-        await refresh();
+        // Constraint: no refresh here either, for the same reason as a second payment entry.
         return failure("already_settled");
       }
     }
