@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 382,
+    "count": 383,
     "last": "0669_platform_fee_notice.sql",
-    "sha256": "9cb382ee04e347e44a16d753f5d3eef9023e50428d7b7840fa3ff030b09bf1ae"
+    "sha256": "79168f162752ffb2b51b1d0f105100b1f19f19d3bc89e55c6186e938b635615b"
   },
   "public": {
     "tables": [
@@ -1032,6 +1032,7 @@
       "waitlist_answer_erase_by",
       "waitlist_closed_invited_booking_enabled",
       "waitlist_decline_answers_record_cascade_erase",
+      "waitlist_invitation_booking_counts",
       "waitlist_invitation_booking_state",
       "waitlist_prospect_suppression_candidates",
       "waitlist_retention_health",
