@@ -53,9 +53,14 @@ describe("the public policy names what Hone does", () => {
     for (const page of [PRIVACY, TERMS, words(CorrectedPrivacy), words(CorrectedTerms)]) expect(page).toContain("and the email that people send to our own hone.care addresses)");
   });
 
-  it("states when our staff may open client records as our rule", () => {
-    expect(PRIVACY).toContain("Our rule is that our staff open these only when the studio has given permission for a support request, or when the law requires it.");
-    expect(PRIVACY).toMatch(/We do not: .*Open client or clinical records, except as our rule in “Access by our own staff” below allows/);
+  it.each([["the new version", PRIVACY, "Our support tool cannot open them. "], ["the corrected version", words(CorrectedPrivacy), ""]])("%s promises no rule for when our staff open client records, and says who can reach them", (_name, policy, tool) => {
+    expect(policy).toContain("Client and clinical records. " + tool + "The people who run Hone's database can technically reach the records in it, and the product does not keep a record of that access yet.");
+    expect(policy).not.toMatch(/our rule|open these only|permission for a support request|Open client or clinical records/i);
+  });
+
+  it.each([["the new version", TERMS], ["the corrected version", words(CorrectedTerms)]])("%s promises no confidentiality agreement with our team, and says who gets access", (_name, terms) => {
+    expect(terms).toContain("7.2 Confidentiality We treat Client Data as confidential. We give access to it only to people who need it to operate, secure or support Hone. 7.3 Security");
+    expect(terms).not.toMatch(/bound by confidentiality|confidentiality (obligations|agreement)/i);
   });
 
   it("names Anthropic only as a tool of our own team, on both pages", () => {

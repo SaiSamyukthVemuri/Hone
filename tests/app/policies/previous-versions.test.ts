@@ -26,8 +26,8 @@ describe("the earlier versions stay readable, word for word", () => {
   it.each([
     ["terms of November 22", PreviousTermsPage, "02879f1723033df60177a405407a25c33c77c6cfede84a19c9c314d87441f147"],
     ["privacy of November 22", PreviousPrivacyPage, "9ac355c1473bf19c20c8bc77c342977bbc7b2bfcf76fc34b34cee132b1b94bac"],
-    ["corrected terms", CorrectedTermsPage, "e2d0972a8c02b1f2008516cd36c0c892147a8f777e6cbcbb3d205fc503b13ee8"],
-    ["corrected privacy", CorrectedPrivacyPage, "f2cc7d097bd37267e610ecbd4c2befffd27f8296c7c624d1819a80e030571960"],
+    ["corrected terms", CorrectedTermsPage, "bf9482052d5ec3b87b811880254998a8584740375219f7c33f222c4bdd5bee05"],
+    ["corrected privacy", CorrectedPrivacyPage, "0260e0d1d5859fc1541794f4f885bdcf2744d5cf3c5fccab9b63fc3a1224634d"],
   ] as const)("%s", (_name, page, published) => {
     expect(createHash("sha256").update(wording(page)).digest("hex")).toBe(published);
     expect(render(page)).toContain("This is an earlier version, kept for reference.");
@@ -42,9 +42,9 @@ describe("the earlier versions stay readable, word for word", () => {
 describe("who sees what", () => {
   const plain = (page: () => React.ReactNode) => parsed(page).body.textContent!.replace(/\s+/g, " ");
 
-  it("our staff open client and clinical records only with the studio's permission or when the law requires it", () => {
+  it("the policy promises no rule for when our staff open client and clinical records, and says what is ordinary administration", () => {
     const policy = plain(PrivacyPolicyPage);
-    expect(policy).toContain("Our rule is that our staff open these only when the studio has given permission for a support request, or when the law requires it.");
+    expect(policy).not.toMatch(/our rule|given permission for a support request|when the law requires it/i);
     expect(policy).toContain("This is ordinary administration.");
   });
 
