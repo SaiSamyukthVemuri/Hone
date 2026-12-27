@@ -1,6 +1,3 @@
-/** One row per active client from a single studio's completed-visit history.
- * Both dates use that studio's calendar. A missing booking read is unknown.
- */
 export type RetentionSnapshot = {
   studioId: string;
   clientId: string;
@@ -21,7 +18,6 @@ function emptyCohort() {
   return { booked: 0, unbooked: 0, unknown: 0 };
 }
 
-/** Aggregate counts only. A booking gap is never permission to send a reminder. */
 export function retentionReport(
   studioId: string,
   todayLocal: string,
