@@ -1,3 +1,4 @@
+import { thrownErrorClass } from "@/lib/logging/error-class";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { readingsForBlock, type MachineDb } from "@/lib/machines/machine-queries";
@@ -12,6 +13,14 @@ export type MachineSetupBlock = {
   studio_machine_id?: string | null;
 };
 
+function reportReadFailure(stage: "connect" | "read", error: unknown) {
+  try {
+    console.error(JSON.stringify({ event: "profile_machine_read_failed", stage, errorClass: thrownErrorClass(error) }));
+  } catch {
+    // Diagnostics must not prevent the rest of the profile from loading.
+  }
+}
+
 export async function readMachineSetups(
   blocks: readonly MachineSetupBlock[],
   connect: () => Promise<MachineDb>,
@@ -19,10 +28,24 @@ export async function readMachineSetups(
   const out = new Map<string, MachineSetupRead>();
   const native = [...new Map(blocks.filter((b) => isNativeMachineBlock(b)).map((b) => [b.id, b])).values()];
   if (native.length === 0) return out;
-  const db = await connect();
+  let db: MachineDb;
+  try {
+    db = await connect();
+  } catch (error) {
+    reportReadFailure("connect", error);
+    for (const b of native) out.set(b.id, "unavailable");
+    return out;
+  }
+  let reported = false;
   await Promise.all(
     native.map(async (b) => {
-      const got = await readingsForBlock(db, b.id, b.session_id).catch(() => null);
+      const got = await readingsForBlock(db, b.id, b.session_id).catch((error: unknown) => {
+        if (!reported) {
+          reported = true;
+          reportReadFailure("read", error);
+        }
+        return null;
+      });
       if (!got || !got.ok) {
         out.set(b.id, "unavailable");
         return;
