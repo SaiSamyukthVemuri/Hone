@@ -16,7 +16,6 @@ import {
   TREATMENT_IMAGE_THUMB_CACHE_CONTROL,
   TREATMENT_IMAGE_THUMB_CONTENT_TYPE,
 } from "@/lib/images/treatment-images";
-import { sanitizeTreatmentImage } from "@/lib/images/treatment-image-sanitize";
 import type { UploadCallResult } from "@/lib/images/upload-batch";
 import { TREATMENT_NOTE_MAX_LENGTH } from "./note-constants";
 import { photoDetailsArgs, photoDetailsExpected, photoDetailsSentBefore, photoEditStart, photoPresentationDetails, type PhotoDetails, type PhotoDetailsRow } from "./photo-details";
@@ -186,6 +185,7 @@ export async function uploadTreatmentImageAction(
     });
     if (!bufferValid.ok) return { ok: false, error: bufferValid.error };
 
+    const { sanitizeTreatmentImage } = await import("@/lib/images/treatment-image-sanitize");
     const sanitized = await sanitizeTreatmentImage({
       bytes: inputBytes,
       declaredContentType: valid.contentType,
