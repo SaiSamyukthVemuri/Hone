@@ -17,7 +17,7 @@ const { LOST_REQUEST_FAILURE } = await import("@/lib/actions/action-result");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const LEAKY = "Stripe said: acct_1XYZ secret_detail 42501";
 const mounts: HTMLElement[] = [];
-function mount() {
+function mount(view: "setup" | "card-on-file" = "setup", paidServiceCount: number | null = 0) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   mounts.push(host);
@@ -29,10 +29,10 @@ function mount() {
         banner: { tone: "info", headline: "h", detail: "d" },
         portalCardMessage: "p",
         bookingCardMessage: "b",
-        paidServiceCount: 0,
+        paidServiceCount,
         hasCancellationPolicy: false,
         hasNoShowPolicy: false,
-        view: "setup",
+        view,
       }),
     ),
   );
@@ -90,4 +90,9 @@ describe("PaymentsSettings shows a fixed sentence for a thrown action error", ()
     expect(host.textContent).not.toContain(ONBOARDING_FAILURE);
     expect(seen).toContain(redirect);
   });
+});
+
+it("distinguishes a failed service count from a confirmed empty list", () => {
+  expect(mount("card-on-file", null).textContent).toContain("Could not check paid services");
+  expect(mount("card-on-file", 0).textContent).toContain("No paid services configured yet");
 });

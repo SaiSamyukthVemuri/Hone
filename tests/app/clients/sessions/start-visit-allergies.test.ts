@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 const h = vi.hoisted(() => ({
   client: {} as Record<string, unknown>,
   sessions: [] as Array<Record<string, unknown>>,
+  linked: [] as Array<Record<string, unknown>>,
   blocks: [] as Array<Record<string, unknown>>,
   blocksError: null as { code: string } | null,
   appointment: null as Record<string, unknown> | null,
@@ -32,7 +33,9 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({ practitioner: { id: "practitioner" }, studio: { id: "studio", timezone: "UTC" } }),
-  getClientById: async () => ({ client: h.client, sessions: h.sessions }),
+}));
+vi.mock("@/lib/sessions/new-session-context", () => ({
+  getNewSessionContext: async () => ({ linked: h.linked, client: h.client, sessions: h.sessions }),
 }));
 vi.mock("@/lib/client-pinned-notes/queries", () => ({ getPinnedNotesForClient: async () => [] }));
 vi.mock("@/app/(app)/clients/[id]/sessions/new/ModalityPicker", () => ({ ModalityPicker: () => null }));
@@ -70,6 +73,7 @@ const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b)
 beforeEach(() => {
   h.client = { id: "client", name: "Jorah Underbough", allergies: LONG };
   h.sessions = [last];
+  h.linked = [];
   h.blocks = CAUTIONED;
   h.blocksError = null;
   h.appointment = mine;
@@ -110,6 +114,15 @@ describe.each(CASES)("the page where a visit starts, $name", ({ visit, refused, 
 });
 
 describe("the page where a visit starts", () => {
+  it("keeps a colleague’s linked chart behind the assignment check and still shows the client’s cautions", async () => {
+    h.linked = [{ id: "older-paid-chart", appointment_id: VISIT, deleted_at: null }];
+    h.appointment = { ...mine, practitioner_id: "other" };
+    await open(VISIT);
+    expect(byId("session-start-refusal")?.getAttribute("data-refusal")).toBe("assigned_elsewhere");
+    expect(document.body.innerHTML).not.toContain("older-paid-chart");
+    expect(text(WATCH)).toBe(CAUTIONS);
+  });
+
   it("uses the words and the order of the chart for the cautions", async () => {
     await open();
     const chart = buildPointOfCareMemory({ session: last, blocks: CAUTIONED as unknown as PointOfCareBlock[] }).watchLines;

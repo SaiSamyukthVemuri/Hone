@@ -125,7 +125,7 @@ describe("who is listed, and the cap", () => {
     expect(Object.keys(spenders(v)[0]).sort()).toEqual(["averageGapDays", "name", "periodPaidCents", "periodVisits", "rowKey"]);
   });
 });
-function fakeSupabase(rowsFor: (ids: string[], select: string) => Array<{ id: string; name: string | null; preferred_name?: string | null }>, fail = false, missingPreferred = false) {
+function fakeSupabase(rowsFor: (ids: string[], select: string) => Array<{ id: string; name: string | null; preferred_name?: string | null }>, fail = false, missingPreferred = false, wait?: (ids: string[]) => Promise<void>) {
   const calls: Array<{ table: string; select: string; eq: Array<[string, unknown]>; is: Array<[string, unknown]>; inIds: string[] }> = [];
   const client = {
     from(table: string) {
@@ -135,7 +135,7 @@ function fakeSupabase(rowsFor: (ids: string[], select: string) => Array<{ id: st
         select(s: string) { call.select = s; return q; },
         eq(c: string, v: unknown) { call.eq.push([c, v]); return q; },
         is(c: string, v: unknown) { call.is.push([c, v]); return q; },
-        in(_c: string, ids: string[]) { call.inIds = ids; if (missingPreferred && call.select.includes("preferred_name")) return Promise.resolve({ data: null, error: { code: "42703", message: 'column clients.preferred_name does not exist' } });
+        async in(_c: string, ids: string[]) { call.inIds = ids; if (wait) await wait(ids); if (missingPreferred && call.select.includes("preferred_name")) return Promise.resolve({ data: null, error: { code: "42703", message: 'column clients.preferred_name does not exist' } });
           return Promise.resolve(fail ? { data: null, error: { message: "x" } } : { data: rowsFor(ids, call.select), error: null }); },
       };
       return q;
@@ -167,6 +167,28 @@ describe("the names-only read", () => {
     const r = await readClientNames(f.client, "studio-1", ids);
     expect(f.calls.map((c) => c.inIds.length).sort((a, b) => b - a)).toEqual([NAME_CHUNK, NAME_CHUNK, 1]);
     expect(r.ok && r.names.size).toBe(ids.length);
+  });
+  it("keeps four reads in flight and returns ordered names even when the first chunk lags", async () => {
+    vi.useFakeTimers();
+    try {
+      const ids = Array.from({ length: NAME_CHUNK * 8 }, (_, i) => `c${i}`);
+      let active = 0, peak = 0;
+      const f = fakeSupabase(chunk => chunk.map(id => ({ id, name: id })), false, false, async chunk => {
+        peak = Math.max(peak, ++active);
+        await new Promise(resolve => setTimeout(resolve, chunk[0] === "c0" ? 90 : 20));
+        active--;
+      });
+      const start = Date.now();
+      const pending = readClientNames(f.client, "studio-1", ids);
+      await vi.runAllTimersAsync();
+      const result = await pending;
+      expect(result.ok && [...result.names.keys()]).toEqual(ids);
+      expect(peak).toBe(4);
+      expect(f.calls).toHaveLength(8);
+      expect(Date.now() - start).toBe(90);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("an error in any request is a failed lookup, never a partial one", async () => {
     expect(await readClientNames(fakeSupabase(() => [], true).client, "studio-1", ["a"])).toEqual({ ok: false });

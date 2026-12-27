@@ -57,9 +57,10 @@ describe("the window estimate action", () => {
     expect(FIT).not.toMatch(/86_400_000/);
     expect(CAPACITY).toMatch(/computeConsultationFit/);
   });
-  it("refuses a non-owner before it builds the admin client", () => {
+  it("refuses non-owners before capacity reads and needs no privileged studio lookup", () => {
     expect(CAPACITY.indexOf('practitioner.role !== "owner"')).toBeGreaterThan(0);
-    expect(CAPACITY.indexOf('practitioner.role !== "owner"')).toBeLessThan(CAPACITY.indexOf("createAdminClient()"));
+    expect(CAPACITY).not.toMatch(/createAdminClient|admin-server/);
+    expect(CAPACITY.indexOf('practitioner.role !== "owner"')).toBeLessThan(CAPACITY.indexOf("consultationWindow(studio)"));
   });
   it("takes the studio from the session, never from its input", () => {
     expect(CAPACITY).toMatch(/getCurrentPractitionerWithStudio\(\)/);

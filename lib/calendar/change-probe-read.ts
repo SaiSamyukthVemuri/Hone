@@ -24,12 +24,12 @@ export async function readCalendarFingerprint(input: {
     for (;;) {
       let query = supabase
         .from("appointments")
-        .select("id, updated_at")
+        .select("id, updated_at", afterId === null ? { count: "exact" } : undefined)
         .eq("studio_id", studioId)
         .gte("starts_at", startIso)
         .lt("starts_at", endIso);
       if (afterId !== null) query = query.gt("id", afterId);
-      const { data, error } = await query.order("id").range(0, PAGE_SIZE - 1);
+      const { data, error, count } = await query.order("id").range(0, PAGE_SIZE - 1);
       if (error) throw new Error(`Failed to read appointments: ${dbErrorCode(error)}`);
       const got = (data ?? []) as Array<{ id: string; updated_at: string | null }>;
       if (got.length === 0) return rows;
@@ -38,6 +38,8 @@ export async function readCalendarFingerprint(input: {
         seen.add(row.id);
         rows.push(row);
       }
+      // Constraint: only page one can prove completeness with its own exact count. Short pages can be capped.
+      if (afterId === null && count === got.length) return rows;
       afterId = got[got.length - 1].id;
     }
   };

@@ -236,3 +236,39 @@ describe("the gate runs WITH the shell's other reads, not ahead of them, and is 
     expect(readFileSync("lib/observability/perf-timing.ts", "utf8")).toMatch(/"shell\.support-reads",\s*"shell\.waitlist-nav",/);
   });
 });
+
+describe("navigation can reuse the signed-in studio snapshot", () => {
+  async function shown(mode: string, at: string | null | undefined, role: "owner" | "practitioner" = "owner") {
+    const { showWaitlistInPrimaryNav } = await import("@/lib/settings/nav-registry");
+    return showWaitlistInPrimaryNav({ role, studio: {
+      id: idOf(), slug: slugOf(), name: "Synthetic Studio",
+      new_client_admission_mode: mode, new_client_admission_mode_set_at: at,
+    } as never });
+  }
+
+  it("a durable waitlist requires no further reads for the navigation link", async () => {
+    const { getNewClientAdmissionMode } = await import("@/lib/booking/new-client-admission");
+    vi.mocked(getNewClientAdmissionMode).mockClear();
+    expect(await shown("waitlist", "2026-12-01")).toBe(true);
+    expect(await shown("waitlist", "2026-12-01", "practitioner")).toBe(false);
+    expect(scenario.countCalls).toBe(0);
+    expect(getNewClientAdmissionMode).not.toHaveBeenCalled();
+  });
+  it("uses the current studio's queue when admission is closed", async () => {
+    const { getNewClientAdmissionMode } = await import("@/lib/booking/new-client-admission");
+    vi.mocked(getNewClientAdmissionMode).mockClear();
+    scenario.rows = [{ studio_id: "studio-id-a", status: "waiting" }];
+    expect(await shown("closed", "2026-12-01")).toBe(true);
+    scenario.studio = "B";
+    expect(await shown("closed", "2026-12-01")).toBe(false);
+    expect(scenario.countCalls).toBe(2);
+    expect(getNewClientAdmissionMode).not.toHaveBeenCalled();
+  });
+  it("preserves legacy flag rules and rereads partial snapshots", async () => {
+    setFlags(true);
+    expect(await shown("open", null)).toBe(true);
+    expect(await shown("open", "2026-12-01")).toBe(false);
+    admission.value = { ok: true, mode: "waitlist", source: "persisted" };
+    expect(await shown("open", undefined)).toBe(true);
+  });
+});

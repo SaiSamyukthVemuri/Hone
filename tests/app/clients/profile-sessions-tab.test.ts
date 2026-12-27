@@ -11,7 +11,7 @@ vi.mock("@/components/pending-link", () => ({
 }));
 
 const { SessionsTab } = await import("@/app/(app)/clients/[id]/_profile/tabs/SessionsTab");
-const { planSessionTimeline } = await import("@/app/(app)/clients/[id]/_profile/tabs/session-timeline-data");
+const { planSessionTimeline, timelineCoveredByRecent } = await import("@/app/(app)/clients/[id]/_profile/tabs/session-timeline-data");
 type Props = Parameters<typeof SessionsTab>[0];
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -151,6 +151,15 @@ describe("client treatment timeline", () => {
     expect(additional).toContain("Photo count unavailable");
     expect(additional).not.toContain("No photos");
     expect(additional).toContain("Some payment details are unavailable.");
+  });
+
+  it("waits for visible IDs only when an older chart can land on the page", () => {
+    expect(timelineCoveredByRecent(undefined, 25, 31)).toBe(true);
+    expect(timelineCoveredByRecent("1", 25, 31)).toBe(true);
+    expect(timelineCoveredByRecent("2", 16, 16)).toBe(true);
+    expect(timelineCoveredByRecent("2", 25, 31)).toBe(false);
+    expect(timelineCoveredByRecent("99", 25, 31)).toBe(false);
+    expect(timelineCoveredByRecent("1", 10, 31)).toBe(false);
   });
 
   it("paginates without losing historical charts or duplicating visit-level financial records", () => {

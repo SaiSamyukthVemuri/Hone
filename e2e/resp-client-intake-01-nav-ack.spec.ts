@@ -544,21 +544,25 @@ test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const { seed, clientId } = await seedFixture();
     await loginAsOwner(page, seed);
-    await page.goto(`/clients/${clientId}`);
-
-    const control = page.getByRole("link", { name: "+ Log session" });
-    await expect(control).toBeVisible();
-
+    // Install before the profile can prefetch the destination during hydration.
     const gate = await holdNavigation(
       page,
       (url) => url.pathname === `/clients/${clientId}/sessions/new`,
       { holdPrefetch: true },
     );
+    await page.goto(`/clients/${clientId}`);
+
+    const control = page.getByRole("link", { name: "+ Log session" });
+    await expect(control).toBeVisible();
+
     await control.click();
 
     const mark = ack(control);
     await expect(mark).toBeVisible({ timeout: 10_000 });
-    expect(gate.held(), "the gate never held a request").toBeGreaterThan(0);
+    await expect.poll(gate.held, { message: "the gate never held a request" }).toBeGreaterThan(0);
+    await expect(mark).toBeVisible();
+    const destination = page.getByRole("heading", { name: "Walk-in session", exact: true });
+    await expect(destination).toHaveCount(0);
 
     // The ring itself is still drawn...
     const cls = (await mark.getAttribute("class")) ?? "";
@@ -573,9 +577,8 @@ test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
     ).toBe(true);
 
     gate.release();
-    await expect(
-      page.getByRole("heading", { name: "Walk-in session", exact: true }),
-    ).toBeVisible({ timeout: 20_000 });
+    await expect(destination).toBeVisible({ timeout: 20_000 });
+    await expect(mark).toHaveCount(0);
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 });

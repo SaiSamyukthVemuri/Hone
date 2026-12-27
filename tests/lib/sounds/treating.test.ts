@@ -14,7 +14,12 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ studio: { id: "studio" }, practitioner: { id: "me", role: "practitioner" } }) }));
+vi.mock("@/lib/supabase/queries", () => ({
+  getCurrentPractitionerWithStudio: async () => {
+    if (!h.user) throw Object.assign(new Error("redirect"), { digest: "NEXT_REDIRECT;replace;/login;307;" });
+    return ({ studio: { id: "studio" }, practitioner: { id: "me", role: "practitioner" } });
+  },
+}));
 import { GET } from "@/app/api/sounds/treating/route";
 import { isTreating, type OpenChart } from "@/lib/sounds/treating";
 

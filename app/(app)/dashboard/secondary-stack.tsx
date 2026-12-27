@@ -91,15 +91,15 @@ export async function SetupReminders({
   studio: Studio;
   staffManaged: Promise<boolean>;
   bookingReadiness: Promise<NewClientReadiness | null>;
-  gettingStartedSignals: Promise<Awaited<ReturnType<typeof getGettingStartedSignals>>>;
+  gettingStartedSignals: Promise<Awaited<ReturnType<typeof getGettingStartedSignals>>> | null;
   onboardingV2On: boolean;
 }) {
   const readiness = await bookingReadiness;
   const setupCard = buildSetupCardState({ isOwner: true, readiness, studio });
   const signals = await gettingStartedSignals;
   const staffManaged = await staffManagedPromise;
-  const steps = buildGettingStarted(signals);
-  const stepsLeft = !onboardingV2On && signals.nextStepSignalsAvailable && !isGettingStartedComplete(steps);
+  const steps = signals && buildGettingStarted(signals);
+  const stepsLeft = !onboardingV2On && signals?.nextStepSignalsAvailable && steps && !isGettingStartedComplete(steps);
   // Constraint: booking that is off or could not be checked is never told only inside the closed overview.
   const bookingNeedsWords = setupCard.kind !== "hidden";
   if (!bookingNeedsWords && !stepsLeft) return null;

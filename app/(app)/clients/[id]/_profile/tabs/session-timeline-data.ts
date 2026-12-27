@@ -26,6 +26,12 @@ export type TimelinePage = {
   pages: number;
 };
 
+// Constraint: inserting appointments can only push sessions later in the same recency order.
+export function timelineCoveredByRecent(requestedPage: unknown, recentCount: number, totalCount: number): boolean {
+  return totalCount <= recentCount ||
+    ((requestedPage === undefined || requestedPage === "1") && PAGE_SIZE <= recentCount);
+}
+
 export function planSessionTimeline(
   sessions: readonly SessionWithEntries[],
   appointments: readonly ClientAppointmentTimelineRow[],

@@ -43,7 +43,7 @@ describe("dashboard onboarding-v2 — default-OFF gating", () => {
   });
 
   it("gates the legacy getting-started card behind !onboardingV2On", () => {
-    expect(CODE).toMatch(/const stepsLeft = !onboardingV2On && signals\.nextStepSignalsAvailable && !isGettingStartedComplete\(steps\);/);
+    expect(CODE).toMatch(/const stepsLeft = !onboardingV2On && signals\?\.nextStepSignalsAvailable && steps && !isGettingStartedComplete\(steps\);/);
     expect(CODE).toMatch(/\{stepsLeft && \(\s*<Link\s+href="\/getting-started"/);
   });
 

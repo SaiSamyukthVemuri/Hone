@@ -21,7 +21,12 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user } }) }, from: (t: string) => (calls.push(["from", t]), query()) }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ((usedAdmin = true), {}) }));
-vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: () => identity() }));
+vi.mock("@/lib/supabase/queries", () => ({
+  getCurrentPractitionerWithStudio: async () => {
+    if (!user) throw Object.assign(new Error("redirect"), { digest: "NEXT_REDIRECT;replace;/login;307;" });
+    return identity();
+  },
+}));
 import { GET } from "@/app/api/notifications/summary/route";
 const ident = (id: string, role: string) => async () => ({ studio: { id: STUDIO }, practitioner: { id, role } });
 beforeEach(() => {

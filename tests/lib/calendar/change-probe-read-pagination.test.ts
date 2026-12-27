@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 type Row = { id: string; updated_at: string };
-const state = vi.hoisted(() => ({ rows: [] as Array<{ id: string; updated_at: string }>, cap: 2, repeat: false }));
+const state = vi.hoisted(() => ({ rows: [] as Array<{ id: string; updated_at: string }>, cap: 2, repeat: false, counts: [] as boolean[], omitCount: false }));
 vi.mock("@/lib/supabase/server", () => {
   function builder(table: string) {
     let after: string | null = null;
+    let exact = false;
     const proxy: unknown = new Proxy(
       {},
       {
@@ -11,12 +12,14 @@ vi.mock("@/lib/supabase/server", () => {
           if (prop === "then") {
             return (resolve: (v: unknown) => void) => {
               if (table !== "appointments") return resolve({ data: [], error: null });
+              state.counts.push(exact);
               let page = state.rows.filter((r) => after === null || r.id > after).slice(0, state.cap);
               if (state.repeat && after !== null) page = state.rows.slice(0, 1);
-              resolve({ data: page, error: null });
+              resolve({ data: page, error: null, count: exact && !state.omitCount ? state.rows.length : null });
             };
           }
           return (...args: unknown[]) => {
+            if (prop === "select") exact = (args[1] as { count?: string } | undefined)?.count === "exact";
             if (prop === "gt" && args[0] === "id") after = String(args[1]);
             return proxy;
           };
@@ -36,11 +39,27 @@ beforeEach(() => {
   state.rows = mk(5);
   state.cap = 2;
   state.repeat = false;
+  state.counts = [];
+  state.omitCount = false;
 });
 describe("the probe pages appointments like the page loader", () => {
+  it("skips the extra empty read when page one holds the exact count", async () => {
+    state.cap = 1000;
+    expect(await readCalendarFingerprint(input)).toBe(calendarFingerprint({
+      appointments: state.rows, timedBlocks: [], blockouts: [], occurrences: [],
+    }));
+    expect(state.counts).toEqual([true]);
+  });
+  it("still pages to empty when the exact count is missing", async () => {
+    state.omitCount = true;
+    const got = await readCalendarFingerprint(input);
+    expect(got).toBe(calendarFingerprint({ appointments: mk(5), timedBlocks: [], blockouts: [], occurrences: [] }));
+    expect(state.counts).toEqual([true, false, false, false]);
+  });
   it("reads every row when the server returns short pages (cap 2 of a requested 1000)", async () => {
     const got = await readCalendarFingerprint(input);
     expect(got).toBe(calendarFingerprint({ appointments: mk(5), timedBlocks: [], blockouts: [], occurrences: [] }));
+    expect(state.counts).toEqual([true, false, false, false]);
   });
   it("a change to a row on a later page moves the fingerprint (a stop at the first short page would miss it)", async () => {
     const before = await readCalendarFingerprint(input);

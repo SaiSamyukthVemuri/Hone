@@ -1,4 +1,5 @@
-import { getClientDisplayNames } from "./client-display-names";
+import { clientDisplayName } from "@/lib/clients/identity";
+import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import type { createClient } from "@/lib/supabase/server";
 import {
   selectCurrentIntakeByClient,
@@ -50,27 +51,35 @@ export async function getIntakesAwaitingReview(
   supabase: Supabase,
   studioId: string,
 ): Promise<IntakeAwaitingReview[]> {
-  const candidates = new Set<string>();
+  type Name = { id: string; name: string; preferred_name?: string | null };
+  const nameById = new Map<string, string>();
   for (let page = 0; ; page++) {
     if (page >= MAX_PAGES) throw new Error(REFUSAL);
-    const { data, error } = await supabase
-      .from("client_intake_forms")
-      .select("client_id")
-      .eq("studio_id", studioId)
-      .eq("status", "submitted")
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
+    const { data, error } = await readWithPreferredName((withPreferred) =>
+      supabase
+        .from("client_intake_forms")
+        .select(`client_id, client:clients(id, ${preferredNameColumn(withPreferred)}name)`)
+        .eq("studio_id", studioId)
+        .eq("client.studio_id", studioId)
+        .eq("status", "submitted")
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1),
+    );
     if (error) throw new Error(REFUSAL);
-    const batch = (data ?? []) as Array<{ client_id: string }>;
-    for (const r of batch) candidates.add(r.client_id);
+    const batch = (data ?? []) as unknown as Array<{ client_id: string; client: Name | Name[] | null }>;
+    for (const r of batch) {
+      const client = Array.isArray(r.client) ? r.client[0] : r.client;
+      if (client && client.id !== r.client_id) throw new Error(REFUSAL);
+      nameById.set(r.client_id, client ? clientDisplayName(client) : "Client");
+    }
     if (batch.length < PAGE_SIZE) break;
   }
-  if (candidates.size === 0) return [];
+  if (nameById.size === 0) return [];
 
   const rows: TodayIntakeRow[] = [];
-  const ids = [...candidates];
+  const ids = [...nameById.keys()];
   for (let i = 0; i < ids.length; i += CLIENT_CHUNK) {
     const chunk = ids.slice(i, i + CLIENT_CHUNK);
     for (let page = 0; ; page++) {
@@ -94,12 +103,6 @@ export async function getIntakesAwaitingReview(
   const awaiting = selectClientsAwaitingIntakeReview(rows);
   if (awaiting.length === 0) return [];
 
-  let nameById: Map<string, string>;
-  try {
-    nameById = await getClientDisplayNames(supabase, studioId, awaiting.map((a) => a.clientId));
-  } catch {
-    throw new Error(REFUSAL);
-  }
   return awaiting.map((a) => ({
     clientId: a.clientId,
     clientName: nameById.get(a.clientId) ?? "Client",

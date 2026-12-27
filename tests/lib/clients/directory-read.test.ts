@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { readLastVisits, formatStudioDate, LAST_VISIT_DEFINITION, RECENT_WINDOW_DAYS } from "@/lib/clients/last-visit";
 import { readCurrentIntake, readDirectoryClients, readNextAppointments, DIRECTORY_CLIENT_COLUMNS } from "@/lib/clients/directory-read";
-type Call = { table: string; cols: string; ops: Array<[string, unknown[]]> };
+type Call = { count?: string; table: string; cols: string; ops: Array<[string, unknown[]]> };
 type Script = (call: Call, block: number) => { data: unknown; error: unknown };
 function fake(script: Script) {
   const calls: Call[] = [];
   const supabase = {
     from(table: string) {
       return {
-        select(cols: string) {
-          const call: Call = { table, cols, ops: [] };
+        select(cols: string, options?: { count: string }) {
+          const call: Call = { table, cols, ops: [], count: options?.count };
           calls.push(call);
           const q: Record<string, unknown> = {};
           for (const m of ["eq", "neq", "lte", "gte", "lt", "gt", "is", "not", "in", "order"])
@@ -56,6 +56,20 @@ describe("last visit (R2): the later of a live non-void past session and a compl
   });
 });
 describe("directory reads", () => {
+  it.each([true, false])("stops after a complete first page with an exact count (archived=%s)", async (archived) => {
+    const { supabase, calls } = fake((c) => ({
+      data: c.count === "exact" ? [{ id: "a" }] : [],
+      count: c.count === "exact" ? 1 : null, error: null,
+    }));
+    expect(await readDirectoryClients(supabase, "s", archived)).toEqual([{ id: "a" }]);
+    expect(calls).toHaveLength(1);
+  });
+  it.each([null, 2])("continues past a short first page if count is %s", async (count) => {
+    const pages = [[{ id: "a" }], [{ id: "b" }], []];
+    const { supabase, calls } = fake((c) => ({ data: pages.shift() ?? [], error: null, count: c.count ? count : null }));
+    expect(await readDirectoryClients(supabase, "s", false)).toEqual([{ id: "a" }, { id: "b" }]);
+    expect(calls.map((c) => c.count)).toEqual(["exact", undefined, undefined]);
+  });
   it.each([49_000, 49_001, 50_000, 50_001])("clients: all %i are read, each once", async (total) => {
     const id = (n: number) => String(n).padStart(6, "0");
     const { supabase } = fake((c) => {

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
+import * as hours from "@/lib/calendar/day-availability";
+import { calendarFingerprint } from "@/lib/calendar/change-fingerprint";
 import type { Service } from "@/lib/types/database";
 
 // SCH-005 at the PAGE level. The loader (getAppointmentsForRange) is proved in
@@ -14,6 +16,7 @@ import type { Service } from "@/lib/types/database";
 
 const state = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
+  blockouts: [] as Array<{ id: string; starts_on: string; ends_on: string; reason: string }>,
   getActiveServices: vi.fn<() => Promise<Service[]>>().mockResolvedValue([]),
   fail: false,
   team: false,
@@ -41,7 +44,7 @@ vi.mock("@/lib/booking/queries", () => ({
     return state.rows.filter((r) => (r.starts_at as string) >= start && (r.starts_at as string) < end);
   },
   getAvailabilityDefaults: async () => [],
-  getBlockouts: async () => [],
+  getBlockouts: async () => state.blockouts,
   getOverridesForRange: async () => [],
   getRecurringBreakOccurrencesForRange: async () => [],
   getTimedBlocksForRange: async () => [],
@@ -83,7 +86,42 @@ function appt(i: number, startsAt: string, status = "confirmed") {
 const at = (day: number) => `2026-10-${String(day).padStart(2, "0")}T16:00:00Z`;
 
 beforeEach(() => {
+  state.blockouts = [];
   state.rows = []; state.fail = false; state.calls = []; state.team = false; state.role = "owner";
+});
+
+describe("calendar visible work", () => {
+  it.each([["week", 7], ["month", 31]] as const)("resolves hours once per %s date and fingerprints all closures", async (view, dates) => {
+    state.blockouts = [
+      { id: "older", starts_on: "2018-01-01", ends_on: "2019-12-31", reason: "Old" },
+      { id: "current", starts_on: "2026-09-30", ends_on: "2026-11-03", reason: "Current" },
+    ];
+    const resolve = vi.spyOn(hours, "resolveCalendarDayAvailability");
+    try {
+      const tree = elements(await CalendarPage({ searchParams: Promise.resolve({
+        view, month: "2026-10-01", week: "2026-10-18",
+      }) }));
+      const toolbar = tree.find(el => "changeProbe" in el.props);
+      expect(toolbar?.props.changeProbe).toMatchObject({
+        fingerprint: calendarFingerprint({ appointments: [], timedBlocks: [], blockouts: state.blockouts, occurrences: [] }),
+      });
+      if (view === "month") {
+        const month = tree.find(el => el.type === MonthView)!;
+        const closed = month.props.isClosedDate as (date: string) => boolean;
+        const blocked = month.props.blockedByDate as Map<string, { fullDayReason: string }>;
+        for (let day = 1; day <= dates; day++) closed(`2026-10-${String(day).padStart(2, "0")}`);
+        expect(resolve).toHaveBeenCalledTimes(dates);
+        expect(blocked.size).toBe(dates);
+        expect(blocked.get("2026-10-31")?.fullDayReason).toBe("Current");
+      } else {
+        const columns = tree.filter(el => el.type === DayColumn);
+        expect(columns.map(el => el.props.blockedReason)).toEqual(Array(dates).fill("Current"));
+        expect(resolve).toHaveBeenCalledTimes(dates);
+      }
+    } finally {
+      resolve.mockRestore();
+    }
+  });
 });
 
 describe("calendar service menus", () => {

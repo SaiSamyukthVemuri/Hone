@@ -55,9 +55,6 @@
   "app/(app)/settings/payments/fee-amounts-actions.ts": [
     "updateStudioFeeAmountsAction { data: current } from(\"studios\")"
   ],
-  "app/(app)/settings/payments/PaymentsView.tsx": [
-    "PaymentsView { count: paidServiceCountRaw } from(\"services\")"
-  ],
   "app/(app)/settings/payments/return/page.tsx": [
     "StripeOnboardingReturnPage { data: settings } from(\"studio_payment_settings\")"
   ],

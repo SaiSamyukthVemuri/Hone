@@ -178,7 +178,8 @@ describe("5. dashboard: worklist first", () => {
     // the completed state now renders nothing at all. The derivation itself is
     // unchanged; only what a completed studio SEES changed.
     // Owner, 22 Dec 2026: the reminder stays only while setup is unfinished, and stands outside the overview.
-    expect(DASH).toMatch(/const stepsLeft = !onboardingV2On && signals\.nextStepSignalsAvailable && !isGettingStartedComplete\(steps\);/);
+    expect(DASH).toContain("const gettingStartedSignalsPromise = isOwner && !onboardingV2On");
+    expect(DASH).toMatch(/const stepsLeft = !onboardingV2On && signals\?\.nextStepSignalsAvailable && steps && !isGettingStartedComplete\(steps\);/);
     expect(DASH).toMatch(/if \(!bookingNeedsWords && !stepsLeft\) return null;/);
     expect(readFileSync(join(process.cwd(), "lib/onboarding/getting-started.ts"), "utf8")).toMatch(
       /return checklist\.autoTotal > 0 && checklist\.autoDone === checklist\.autoTotal;/,

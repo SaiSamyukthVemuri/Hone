@@ -123,14 +123,6 @@
     "outlineNone": 1,
     "bareFocus": 0
   },
-  "app/(app)/settings/services/ServiceFormControls.tsx": {
-    "outlineNone": 1,
-    "bareFocus": 2
-  },
-  "app/(app)/settings/services/page.tsx": {
-    "outlineNone": 1,
-    "bareFocus": 0
-  },
   "app/(app)/settings/studio/PostcareEditingHelpers.tsx": {
     "outlineNone": 1,
     "bareFocus": 0

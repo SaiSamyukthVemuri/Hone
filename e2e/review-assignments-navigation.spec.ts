@@ -42,9 +42,10 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       const page: Page = await ctx.newPage();
       await loginByMagicLink(page, s.ownerEmail);
       await page.goto("/calendar?view=week");
-      const link = page.getByTestId("calendar-review-assignments");
+      const link = page.getByTestId("app-main").getByTestId("calendar-review-assignments");
       await expect(link).toBeVisible({ timeout: 30_000 });
       await expect(link).toHaveText(/Review practitioner assignments/);
+      await expect(page.getByRole("link", { name: "Review practitioner assignments", exact: true })).toHaveCount(1);
       await link.click();
       await expect(page).toHaveURL(/\/calendar\/check-practitioner/, { timeout: 30_000 });
       await expect(page.getByRole("heading", { name: "Review practitioner assignments" })).toBeVisible();

@@ -14,7 +14,12 @@ function query() {
   return q;
 }
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user } }) }, from: () => query() }) }));
-vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ studio: { id: STUDIO, timezone: "UTC" }, practitioner: { id: STAFF, role } }) }));
+vi.mock("@/lib/supabase/queries", () => ({
+  getCurrentPractitionerWithStudio: async () => {
+    if (!user) throw Object.assign(new Error("redirect"), { digest: "NEXT_REDIRECT;replace;/login;307;" });
+    return ({ studio: { id: STUDIO, timezone: "UTC" }, practitioner: { id: STAFF, role } });
+  },
+}));
 vi.mock("@/lib/notifications/disinfectant-alerts", () => ({ checkOverdueDisinfectantAlerts: async () => overdue }));
 import { GET } from "@/app/api/notifications/recent/route";
 

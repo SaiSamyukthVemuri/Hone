@@ -25,7 +25,7 @@ export type OrderRow = {
 
 type MenuGroup = { label: string; ids: string[] };
 const CREATE = "new";
-const SavedServiceContext = createContext<{ onSaved: (id: string, name: string) => void; setSaving: (id: string, saving: boolean) => void }>({ onSaved: () => {}, setSaving: () => {} });
+const SavedServiceContext = createContext<{ onSaved: (id: string, name: string) => void; onDiscard: (id: string) => void }>({ onSaved: () => {}, onDiscard: () => {} });
 
 export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, children }: {
   serviceId?: string;
@@ -33,7 +33,7 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
   saveAction: (data: FormData) => Promise<ActionResult>;
   children: React.ReactNode;
 }) {
-  const { onSaved, setSaving } = useContext(SavedServiceContext);
+  const { onSaved, onDiscard } = useContext(SavedServiceContext);
   const submitting = useRef(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -42,7 +42,7 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
     <form
       aria-label={creating ? "New service" : `Edit ${title}`}
       action={saveAction as unknown as (data: FormData) => Promise<void>}
-      className="@container/editor"
+      className="@container/editor [&_:focus]:scroll-mb-36"
       aria-busy={pending}
       onSubmitCapture={async (event) => {
         event.preventDefault();
@@ -51,7 +51,6 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
         const data = new FormData(event.currentTarget);
         submitting.current = true;
         setPending(true);
-        setSaving(serviceId, true);
         setFailed(null);
         try {
           const result = await saveAction(data);
@@ -62,22 +61,25 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
         } finally {
           submitting.current = false;
           setPending(false);
-          setSaving(serviceId, false);
         }
       }}
     >
       <fieldset disabled={pending} className="min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
-          <div className="min-w-0 flex-1 basis-32">
-            <p className="text-xs text-fg-muted">{creating ? "Booking menu" : "Edit service"}</p>
-            <h3 tabIndex={-1} data-service-title className="scroll-mt-24 text-lg font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">{title}</h3>
-          </div>
-          <Button type="submit" variant="primary" pending={pending} busyLabel={creating ? "Adding…" : "Saving…"}>
-            {creating ? "Add service" : "Save changes"}
-          </Button>
-        </div>
-        {failed && <p role="alert" className="px-4 pt-3 text-sm text-danger-solid">{failed}</p>}
+        <h3 tabIndex={-1} data-service-title className="scroll-mt-24 px-4 py-3 text-lg font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">{title}</h3>
         {children}
+        <div className="[@media(min-height:25rem)]:sticky bottom-0 z-10 rounded-b-lg border-t border-line bg-surface px-3 py-2">
+          {failed && <p role="alert" className="mb-2 text-sm text-danger-solid">{failed}</p>}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {creating && <p className="min-w-0 flex-auto basis-40 text-xs text-fg-muted">This service will appear in your booking menu.</p>}
+            <Button size="sm" variant="quiet" type="button" disabled={pending} aria-disabled={pending}
+              data-testid={`discard-edits-${serviceId}`} onClick={() => { if (!submitting.current) onDiscard(serviceId); }}>
+              Discard edits
+            </Button>
+            <Button type="submit" variant="primary" pending={pending} busyLabel={creating ? "Adding…" : "Saving…"}>
+              {creating ? "Add service" : "Save changes"}
+            </Button>
+          </div>
+        </div>
       </fieldset>
     </form>
   );
@@ -101,7 +103,6 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
   const [reordering, setReordering] = useState(false);
   const [visited, setVisited] = useState(() => new Set([first]));
   const [formKeys, setFormKeys] = useState<Record<string, number>>({});
-  const [savingIds, setSavingIds] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState("");
   useEffect(() => {
     function followOrderLink() {
@@ -142,8 +143,7 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
       direction,
     ).map((v) => v.id);
     if (nextVisible.join(",") === visibleIds.join(",")) return;
-    const hidden = order.filter((v) => !visibleIds.includes(v));
-    const next = [...nextVisible, ...hidden];
+    const next = [...nextVisible, ...hiddenIds];
 
     setError(null);
     startTransition(async () => {
@@ -155,7 +155,8 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
       });
       if (result.ok) {
         const authoritative = result.order.filter((v) => byId.has(v));
-        const hiddenTail = previous.filter((v) => !authoritative.includes(v));
+        const inOrder = new Set(authoritative);
+        const hiddenTail = previous.filter((v) => !inOrder.has(v));
         setOrder(authoritative.length > 0 ? [...authoritative, ...hiddenTail] : next);
       } else {
         setOrder(previous);
@@ -187,9 +188,8 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
     requestAnimationFrame(() => document.getElementById(`service-select-${id}`)?.focus());
   }
 
-  function rowView(row: OrderRow) {
-    const position = visibleIds.indexOf(row.id);
-    const moves = availableMoves(position, visibleIds.length);
+  function rowView(row: OrderRow, position: number) {
+    const moves = reordering && row.active && visibleIds.length > 1 ? availableMoves(position, visibleIds.length) : null;
     return (
       <li key={row.id} data-testid={`service-row-${row.id}`} className="flex list-none flex-col gap-1.5">
         <button
@@ -199,7 +199,7 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
           aria-label={`Edit ${row.name}`}
           aria-pressed={current === row.id}
           aria-controls={`service-editor-${row.id}`}
-          className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 border-l-[3px] border-transparent px-3 py-3 text-left hover:bg-surface-sunken focus-visible:outline-offset-[-3px] aria-pressed:border-l-fg aria-pressed:bg-surface-sunken"
+          className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 border-l-[3px] border-transparent px-3 py-2 text-left hover:bg-surface-sunken focus-visible:outline-offset-[-3px] aria-pressed:border-l-fg aria-pressed:bg-surface-sunken"
         >
           <span className="min-w-0">
             <span data-service-name className="block text-sm font-semibold [overflow-wrap:anywhere]">{row.name}</span>
@@ -209,7 +209,7 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
             <ServiceColorDot colorKey={row.colorKey} />{row.colorKey}
           </span>}
         </button>
-        {reordering && row.active && visibleIds.length > 1 && (
+        {moves && (
           <div className="flex flex-wrap items-center gap-1 px-3 pb-2">
             <span className="basis-full text-xs tabular-nums text-fg-muted">Visible in booking · Position {position + 1} of {visibleIds.length}</span>
             {(Object.keys(MOVE_LABELS) as ServiceMove[]).map((direction) => (
@@ -261,14 +261,19 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
           {displayGroups.map((group, groupIndex) => (
             <div key={groupIndex}>
               <h4 className="border-y border-line bg-surface-sunken px-4 py-1.5 text-xs font-semibold text-fg-muted">{group.label}</h4>
-              <ul className="divide-y divide-line">{group.ids.map((id) => {
+              <ul className="divide-y divide-line">{group.ids.map((id, index) => {
                 const row = byId.get(id);
-                return row ? rowView(row) : null;
+                return row ? rowView(row, index) : null;
               })}</ul>
             </div>
           ))}
         </section>
-        <SavedServiceContext.Provider value={{ setSaving: (id, on) => setSavingIds((ids) => (ids[id] === on || (!on && !ids[id]) ? ids : { ...ids, [id]: on })), onSaved: (id, name) => {
+        <SavedServiceContext.Provider value={{ onDiscard: (id) => {
+          setFormKeys((keys) => ({ ...keys, [id]: (keys[id] ?? 0) + 1 }));
+          setMobileEditor(null);
+          setNotice("Edits discarded.");
+          focusMenu(id);
+        }, onSaved: (id, name) => {
           const panel = document.getElementById(`service-editor-${id}`);
           const listHidden = !document.getElementById("service-order")?.getClientRects().length;
           const returnFocus = panel && !panel.hidden && listHidden;
@@ -292,19 +297,12 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
                 {(isCurrent || visited.has(id)) && (
                   <div key={formKeys[id] ?? 0}>
                     {row ? row.editor : createEditor}
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
-                      {row && <div className="flex flex-wrap items-center gap-2">
+                    {row && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
                         <span className="text-xs text-fg-muted">{row.active ? "Visible in booking" : "Hidden from booking"}</span>
                         {row.visibility}
-                      </div>}
-                      <Button size="sm" variant="quiet" type="button" disabled={savingIds[id] === true} aria-disabled={savingIds[id] === true} data-testid={`discard-edits-${id}`} title={savingIds[id] ? "Saving… wait for the save to finish" : undefined} onClick={() => {
-                        if (savingIds[id]) return;
-                        setFormKeys((keys) => ({ ...keys, [id]: (keys[id] ?? 0) + 1 }));
-                        setMobileEditor(null);
-                        setNotice("Edits discarded.");
-                        focusMenu(id);
-                      }}>Discard edits</Button>
-                    </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

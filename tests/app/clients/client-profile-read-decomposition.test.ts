@@ -75,6 +75,8 @@ function pageComponent(): ts.FunctionDeclaration {
 function containsAwait(node: ts.Node): boolean {
   let has = false;
   const visit = (n: ts.Node) => {
+    // Defining a deferred reader does no I/O. Its invocations still count in the enclosing waves.
+    if (ts.isArrowFunction(n) && ts.isVariableDeclaration(n.parent) && n.parent.initializer === n) return;
     if (ts.isAwaitExpression(n)) has = true;
     ts.forEachChild(n, visit);
   };
@@ -115,18 +117,16 @@ describe("independent reads run in one parallel wave", () => {
     // Keep this ceiling equal to the measured count, never slack: a ceiling
     // with headroom stops catching the drift it exists to catch.
     const waves = serialWaves();
-    // HON-69 raised 9 to 10 for exactly one stage: the machine readings for
-    // the last-treatment and intelligence cards, which need the blocks and the
-    // structured areas the earlier stages return. The tenth slot is reserved
-    // for it below; any other new serial read still fails here.
-    expect(waves.length).toBeLessThanOrEqual(10);
+    // HON-109 joins clinical notes and budget to the main wave. Reserve
+    // one of the remaining stages for dependent machine readings.
+    expect(waves.length).toBeLessThanOrEqual(8);
     const machine = waves.filter((w) => w.getText(SF).includes("readMachineSetups"));
     expect(machine).toHaveLength(1);
     expect(machine[0]!.getText(SF)).toContain("isOverview || needsSessionsData");
     expect(SF.getText()).toContain('const needsSessionsData = activeTab === "sessions"');
     expect(machine[0]!.getText(SF)).toContain("visibleTimelineSessionIds.has(b.session_id)");
     expect(machine[0]!.getText(SF)).toContain("timelineAttachmentsTask");
-    expect(waves.length - machine.length).toBeLessThanOrEqual(9);
+    expect(waves.length - machine.length).toBeLessThanOrEqual(7);
   });
 
   // PERF-02A. The invariant the ceiling above cannot express, and the one this
@@ -180,6 +180,9 @@ describe("independent reads run in one parallel wave", () => {
     visit(wave as ts.Statement);
 
     for (const helper of [
+      "buildClinicalNoteSections",
+      "getClientBudgetContext",
+      "historyReads",
       "getAppointmentsForClientProfile",
       "getActiveServices",
       "getLatestIntakeForClient",
@@ -207,8 +210,6 @@ describe("independent reads run in one parallel wave", () => {
       "client-profile.identity",
       "getClientById",
       "Promise.all",
-      "buildClinicalNoteSections",
-      "getClientBudgetContext",
       // PERF-02C removed "getClinicalNotesSummary", "recentSessions.length"
       // and "sessions.length" from this list. They named three statements that
       // no longer stand alone: the notes summary and the two session_blocks

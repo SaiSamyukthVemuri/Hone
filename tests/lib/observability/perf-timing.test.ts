@@ -100,6 +100,7 @@ describe("records duration without PII", () => {
         "domain_total_ms",
         "dropped_spans",
         "event",
+        "identity_elapsed_ms",
         "identity_resolutions",
         "identity_total_ms",
         "membership_resolutions",
@@ -361,10 +362,36 @@ describe("buildPerfSummary", () => {
     expect(summary.identity_total_ms).toBe(78);
     expect(summary.membership_total_ms).toBe(35);
   });
+  it("counts concurrent identity checks only once and excludes gaps, regardless of completion order", () => {
+    const spans = [
+      { span: "dashboard.identity", seq: 2, duration_ms: 436, startedAt: 19, outcome: "ok" },
+      { span: "shell.identity", seq: 1, duration_ms: 454, startedAt: 0, outcome: "ok" },
+    ] as const;
+    const at = "2026-12-26T00:00:00Z";
+    expect(buildPerfSummary(spans, 0, at)).toMatchObject({ identity_total_ms: 890, identity_elapsed_ms: 455 });
+    const additional = [
+      ...spans,
+      { span: "shell.identity", seq: 3, duration_ms: 60, startedAt: 90, outcome: "ok" },
+      { span: "shell.identity", seq: 4, duration_ms: 25, startedAt: 500, outcome: "threw" },
+    ] as const;
+    expect(buildPerfSummary(additional, 0, at).identity_elapsed_ms).toBe(480);
+    expect(buildPerfSummary([], 0, at).identity_elapsed_ms).toBe(0);
+  });
   it("attributes time to shell versus page domain", () => {
     const summary = buildPerfSummary([...request], 0, "2026-08-20T00:00:00Z");
     expect(summary.shell_total_ms).toBe(97);
     expect(summary.domain_total_ms).toBe(210);
+  });
+  it("splits identity timing without double counting concurrent verification and membership reads", () => {
+    const summary = buildPerfSummary([
+      { span: "shell.identity", seq: 1, duration_ms: 98, startedAt: 1000, outcome: "ok" },
+      { span: "shell.session-read", seq: 2, duration_ms: 8, startedAt: 1000, outcome: "ok" },
+      { span: "shell.active-rows", seq: 3, duration_ms: 90, startedAt: 1008, outcome: "ok" },
+      { span: "shell.verified-user", seq: 4, duration_ms: 80, startedAt: 1008, outcome: "ok" },
+    ], 0, "2026-12-26T00:00:00Z");
+    expect(summary.shell_total_ms).toBe(98);
+    expect(summary.identity_total_ms).toBe(98);
+    expect(summary.span_count).toBe(4);
   });
   it("does not count a nested span twice: a 100 ms window holding an 80 ms nested span totals 100", () => {
     const summary = buildPerfSummary(

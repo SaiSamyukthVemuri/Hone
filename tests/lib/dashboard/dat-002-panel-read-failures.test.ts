@@ -8,11 +8,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ fail: null as string | null, calls: new Map<string, number>() }));
 
-const client = { id: "client-1", name: "Client A", archived_at: null };
+const client = { latest: [{ status: "in_progress", created_at: "2026-10-01T00:00:00.000Z" }], id: "client-1", name: "Client A", archived_at: null };
 const ROWS: Record<string, unknown[]> = {
   sessions: [
     {
-      id: "sess-1", client_id: "client-1", appointment_id: "appt-1",
+      session_blocks: [{ probe_lot_number: null }], id: "sess-1", client_id: "client-1", appointment_id: "appt-1",
       started_at: "2026-10-20T15:00:00.000Z", next_session_note: "Recheck the area",
       aftercare_and_risks_explained_at: null, client,
     },
@@ -24,7 +24,7 @@ const ROWS: Record<string, unknown[]> = {
       reaction_type: null, tolerance_rating: null, electrolysis_entries: [],
     },
   ],
-  appointments: [{ id: "appt-1", client_id: "client-1", starts_at: "2026-10-20T15:00:00.000Z", client }],
+  appointments: [{ charted: [], id: "appt-1", client_id: "client-1", starts_at: "2026-10-20T15:00:00.000Z", client }],
   client_intake_forms: [{ client_id: "client-1", status: "in_progress", created_at: "2026-10-01T00:00:00.000Z" }],
   record_keeping_sterile_items: [
     { id: "lot-1", item_description: "Probe", manufacturer_name: null, expiry_date: "2026-10-30" },
@@ -83,7 +83,7 @@ const LOADERS = [
     name: "missing-records assistant",
     load: () => getMissingRecordsAssistant("studio-1", "2026-10-24T12:00:00.000Z"),
     message: /^Failed to load missing records$/,
-    reads: ["sessions#1", "sessions#2", "session_blocks#1", "appointments#1", "appointments#2", "client_intake_forms#1"],
+    reads: ["sessions#1", "appointments#1", "appointments#2"],
   },
   {
     name: "expiring sterile items",

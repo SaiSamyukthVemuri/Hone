@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement } from "react";
 
 // A failed read must never present an already charted visit as "needs charting" or "started".
-const chartQueries = ["sessions(id,appointment_id)", "session_blocks(session_id)"];
+const chartQueries = ["sessions(id,appointment_id,session_blocks(session_id))"];
 const paymentSessions = "sessions(id,appointment_id,deleted_at)";
 
 const state = vi.hoisted(() => ({
   failTable: null as string | null,
   appt: null as Record<string, unknown> | null,
   reads: [] as string[],
+  blocks: [] as unknown,
 }));
 
 vi.mock("next/headers", () => ({
@@ -20,15 +21,14 @@ vi.mock("next/headers", () => ({
 function fakeClient() {
   const rowsFor = (table: string): unknown[] => {
     if (table === "appointments") return state.appt ? [state.appt] : [];
-    if (table === "sessions") return [{ id: "sess-1", appointment_id: "appt-1" }];
-    if (table === "session_blocks") return [{ session_id: "sess-1" }];
+    if (table === "sessions") return [{ id: "sess-1", appointment_id: "appt-1", session_blocks: state.blocks }];
     return [];
   };
   const builder = (table: string) => {
     let columns = "";
     const settle = () => {
       state.reads.push(`${table}(${columns})`);
-      return state.failTable === table
+      return state.failTable === table || (state.failTable === "session_blocks" && columns.includes("session_blocks("))
         ? { data: null, error: { code: "57014", message: "synthetic read failure" }, count: null }
         : { data: rowsFor(table), error: null, count: 0 };
     };
@@ -101,6 +101,7 @@ async function chartingFor(who?: "mine" | "everyone") {
 beforeEach(() => {
   state.failTable = null;
   state.reads = [];
+  state.blocks = [{ session_id: "sess-1" }];
   const now = new Date();
   state.appt = {
     id: "appt-1", studio_id: "studio-1", client_id: "client-1", practitioner_id: "prac-1",
@@ -129,6 +130,16 @@ describe("DAT-002 today's charting status", () => {
     expect(r.linked).toEqual([]);
     expect(state.reads).toContain(paymentSessions);
     expect(r.chartReads).toEqual([]);
+  });
+
+  it("keeps the session when no live blocks remain", async () => {
+    state.blocks = [];
+    expect((await chartingFor()).linked).toContainEqual({ sessionId: "sess-1", hasChartedArea: false });
+  });
+
+  it.each([null, undefined, [{ session_id: "another" }]])("refuses incomplete or inconsistent embedded blocks %j", async (blocks) => {
+    state.blocks = blocks;
+    await expect(chartingFor()).rejects.toThrow(/^Failed to load charting status$/);
   });
 
   it.each(["sessions", "session_blocks"])(

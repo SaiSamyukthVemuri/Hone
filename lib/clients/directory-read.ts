@@ -4,7 +4,7 @@ import type { IntakeStatusValue } from "@/lib/clients/directory-query";
 
 export const DIRECTORY_CLIENT_COLUMNS = "id, name, pronouns, email, phone, archived_at";
 
-type Result = { data: unknown; error: { code?: string | null; message?: string | null } | null };
+type Result = { count?: number | null; data: unknown; error: { code?: string | null; message?: string | null } | null };
 type Q = {
   eq: (c: string, v: string | boolean) => Q;
   gt: (c: string, v: string) => Q;
@@ -14,7 +14,7 @@ type Q = {
   order: (c: string, o: { ascending: boolean }) => Q;
   range: (a: number, b: number) => PromiseLike<Result>;
 };
-export type DirectorySupabase = { from: (t: string) => { select: (cols: string) => Q } };
+export type DirectorySupabase = { from: (t: string) => { select: (cols: string, options?: { count: "exact" }) => Q } };
 
 const BLOCK = 1000;
 const MAX_BLOCKS = 50;
@@ -34,7 +34,7 @@ export async function readDirectoryClients(
     const res: Result = await readWithPreferredName((includePreferred) => {
       let q = supabase
         .from("clients")
-        .select(`${preferredNameColumn(includePreferred)}${DIRECTORY_CLIENT_COLUMNS}`)
+        .select(`${preferredNameColumn(includePreferred)}${DIRECTORY_CLIENT_COLUMNS}`, block === 0 ? { count: "exact" } : undefined)
         .eq("studio_id", studioId)
         .eq("awaiting_first_booking", false);
       q = archived ? q.not("archived_at", "is", null) : q.is("archived_at", null);
@@ -49,6 +49,8 @@ export async function readDirectoryClients(
       seen.add(row.id);
       out.push(row);
     }
+    // Constraint: a truncated page can be short. Only a matching exact count proves completion.
+    if (block === 0 && res.count === rows.length) return out;
     afterId = rows[rows.length - 1].id;
   }
   throw new Error(failure);

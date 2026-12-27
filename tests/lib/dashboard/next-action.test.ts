@@ -89,12 +89,12 @@ describe("dashboard wiring (source pins)", () => {
     expect(PAGE).toMatch(/const chip = nextAction\.chip \?\? /);
     expect(PAGE).toMatch(/\{chip\}/);
   });
-  it("linked-session facts come from two batched studio-scoped reads", () => {
+  it("linked-session facts come from one batched studio-scoped read", () => {
     expect(PAGE).toMatch(
-      /\.from\("sessions"\)[\s\S]*?\.eq\("studio_id", studio\.id\)[\s\S]*?\.in\("appointment_id", apptIds\)[\s\S]*?\.is\("deleted_at", null\)/,
+      /\.from\("sessions"\)[\s\S]*?\.eq\("studio_id", studio\.id\)[\s\S]*?\.in\("appointment_id", visibleAppointments\.map\(\(a\) => a\.id\)\)[\s\S]*?\.is\("deleted_at", null\)/,
     );
     expect(PAGE).toMatch(
-      /\.from\("session_blocks"\)[\s\S]*?\.eq\("studio_id", studio\.id\)[\s\S]*?\.is\("deleted_at", null\)/,
+      /session_blocks\(session_id\)[\s\S]*?\.eq\("session_blocks\.studio_id", studio\.id\)[\s\S]*?\.is\("session_blocks\.deleted_at", null\)[\s\S]*?\.limit\(1, \{ referencedTable: "session_blocks" \}\)/,
     );
   });
   it("no nested anchors: the row body link and action link are siblings", () => {

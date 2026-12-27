@@ -30,26 +30,37 @@ export async function readAppointmentsKeyset(
   supabase: SupabaseClient,
   studioId: string,
   scope: AppointmentScope,
+  options?: { countFirstPage?: true; pageSize?: 1000 },
 ): Promise<{ ok: true; rows: AssembleAppointment[] } | { ok: false; reason: "read_failed" | "too_many_appointments" }> {
   const rows: ApptDb[] = [];
   let cursor: { startsAt: string; id: string } | null = null;
   for (let page = 0; ; page++) {
     if (page >= MAX_PAGES) return { ok: false, reason: "too_many_appointments" };
+    const countFirstPage = options?.countFirstPage && page === 0;
+    const limit = Math.min(options?.pageSize ?? PAGE, APPOINTMENT_READ_CAP - rows.length);
     let q = supabase
       .from("appointments")
-      .select("id, client_id, starts_at, status, practitioner_id, service_id, duration_minutes")
+      .select(
+        "id, client_id, starts_at, status, practitioner_id, service_id, duration_minutes",
+        countFirstPage ? { count: "exact" } : undefined,
+      )
       .eq("studio_id", studioId);
     if (scope.clientId) q = q.eq("client_id", scope.clientId);
     if (scope.startUtc) q = q.gte("starts_at", scope.startUtc);
     if (scope.endUtc) q = q.lt("starts_at", scope.endUtc);
-    q = q.order("starts_at", { ascending: true }).order("id", { ascending: true }).limit(PAGE);
+    q = q.order("starts_at", { ascending: true }).order("id", { ascending: true }).limit(limit);
     if (cursor) q = q.or(`starts_at.gt."${cursor.startsAt}",and(starts_at.eq."${cursor.startsAt}",id.gt."${cursor.id}")`);
-    const { data, error } = await q;
+    const { data, error, count } = await q;
     if (error) return { ok: false, reason: "read_failed" };
+    if (countFirstPage && typeof count === "number" && count >= APPOINTMENT_READ_CAP) {
+      return { ok: false, reason: "too_many_appointments" };
+    }
     const got = (data ?? []) as unknown as ApptDb[];
-    if (got.length > PAGE) return { ok: false, reason: "read_failed" };
+    if (got.length > limit) return { ok: false, reason: "read_failed" };
     rows.push(...got);
-    if (got.length < PAGE) break;
+    if (rows.length >= APPOINTMENT_READ_CAP) return { ok: false, reason: "too_many_appointments" };
+    // Constraint: a server can cap wide requests below 1000. Preserve the original 500-row exhaustion threshold.
+    if (got.length < PAGE || (countFirstPage && got.length === count)) break;
     const last = got[got.length - 1];
     cursor = { startsAt: last.starts_at, id: last.id };
   }

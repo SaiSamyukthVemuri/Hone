@@ -1,4 +1,3 @@
-import { type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { formatExact } from "@/lib/business-analytics/money-format";
 import { loadOverview } from "@/lib/business-analytics/server/overview-read";
@@ -19,11 +18,8 @@ export default async function AnalyticsSourcesPage({ searchParams }: { searchPar
     return <section className="rounded-lg border border-line bg-surface-sunken p-6 text-sm text-fg">{STATEMENTS_OWNER_ONLY}</section>;
   }
 
-  const jurisdiction = await getStudioPaymentJurisdiction(studio.id);
-  const currency: PaymentCurrency | null = jurisdiction.ok ? jurisdiction.jurisdiction.currency : null;
-
   const raw = await searchParams;
-  const read = await timed("analytics.domain", () => loadOverview(practitioner, studio, currency, raw, { strict: false, names: false, sources: true }, new Date()));
+  const read = await timed("analytics.domain", () => loadOverview(practitioner, studio, getStudioPaymentJurisdiction, raw, { strict: false, names: false, sources: true }, new Date()));
   if (read.access !== "granted") return null;
   if (!read.ok && read.reason === "period_invalid") return <OverviewInvalidPeriod params={read.params} notices={read.notices} practitionerOptions={read.practitionerOptions} />;
   if (!read.ok) {

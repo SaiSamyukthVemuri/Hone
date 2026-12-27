@@ -2,8 +2,9 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { localDateString, utcInstantFromLocal } from "@/lib/booking/tz";
-import { APPOINTMENT_READ_CAP, readAppointmentsKeyset, readMoneyForAppointments } from "@/lib/finance/statement-money-read";
+import type { JurisdictionRead } from "@/lib/billing/payment-jurisdiction-server";
+import { localDateString } from "@/lib/booking/tz";
+import { readAppointmentsKeyset, readMoneyForAppointments } from "@/lib/finance/statement-money-read";
 import { timed } from "@/lib/observability/perf-timing";
 import { createClient } from "@/lib/supabase/server";
 import type { Studio } from "@/lib/types/database";
@@ -16,7 +17,7 @@ import type { ClientChip, ClientSort } from "../clients-table";
 import type { NameLookup } from "../named-clients";
 import { buildOverview, candidateClientIds, type FollowThroughData, type HistoryData, type OverviewView, type PractitionerInfo, type WindowData } from "../overview-model";
 import { parseOverviewParams, type OverviewParams, type RawParams } from "../overview-params";
-import { resolvePeriod, windowInstants, type PeriodWindow, type ResolvedPeriod } from "../period";
+import { resolvePeriod, windowInstants, type ResolvedPeriod } from "../period";
 import type { PriceEvidenceClass } from "../service-value";
 
 export const CLASSES_READ: readonly PriceEvidenceClass[] = ["recorded_at_visit"];
@@ -29,10 +30,12 @@ export type OverviewRead =
 
 export type PractitionerOption = { id: string; label: string };
 
+const ANALYTICS_PAGE = { pageSize: 1000 } as const;
 type ApptRead = Awaited<ReturnType<typeof readAppointmentsKeyset>>;
 
-async function windowFrom(supabase: SupabaseClient, studioId: string, appts: ApptRead): Promise<FigureRead<WindowData>> {
+async function windowFrom(supabase: SupabaseClient, studioId: string, appts: ApptRead, currency: string | null): Promise<FigureRead<WindowData>> {
   if (!appts.ok) return { ok: false, reason: appts.reason === "too_many_appointments" ? "too_many_appointments" : "read_failed" };
+  if (currency === null) return { ok: true, value: { appointments: appts.rows, money: { ok: false, reason: "currency_unknown" } } };
   const money = await timed("analytics.money", () => readMoneyForAppointments(supabase, studioId, appts.rows.map((a) => a.id)));
   return {
     ok: true,
@@ -53,8 +56,9 @@ function followThroughFrom(past: ApptRead, future: ApptRead): FigureRead<FollowT
   return { ok: true, value: { past: past.rows, future: future.rows } };
 }
 
-async function readLifetimeHistory(supabase: SupabaseClient, studioId: string, history: FigureRead<HistoryData>, current: ApptRead): Promise<FigureRead<WindowData>> {
+async function readLifetimeHistory(supabase: SupabaseClient, studioId: string, history: FigureRead<HistoryData>, current: ApptRead, currency: string | null): Promise<FigureRead<WindowData>> {
   if (!history.ok) return { ok: false, reason: history.reason };
+  if (currency === null) return { ok: false, reason: "currency_unknown" };
   const periodClients = current.ok ? new Set(current.rows.map((a) => a.clientId)) : null;
   const appointments = periodClients ? history.value.appointments.filter((a) => periodClients.has(a.clientId)) : history.value.appointments;
   const money = await timed("analytics.money", () => readMoneyForAppointments(supabase, studioId, appointments.map((a) => a.id)));
@@ -77,11 +81,11 @@ export async function readSetsSeparately(supabase: SupabaseClient, studioId: str
   const pw = windowInstants(period.comparison, timezone);
   const nowIso = now.toISOString();
   const [current, comparison, history, past, future] = await Promise.all([
-    readAppointmentsKeyset(supabase, studioId, { startUtc: cw.startUtc, endUtc: cw.endUtc }),
-    readAppointmentsKeyset(supabase, studioId, { startUtc: pw.startUtc, endUtc: pw.endUtc }),
-    readAppointmentsKeyset(supabase, studioId, { endUtc: cw.startUtc }),
-    readAppointmentsKeyset(supabase, studioId, { endUtc: nowIso }),
-    readAppointmentsKeyset(supabase, studioId, { startUtc: nowIso }),
+    readAppointmentsKeyset(supabase, studioId, { startUtc: cw.startUtc, endUtc: cw.endUtc }, ANALYTICS_PAGE),
+    readAppointmentsKeyset(supabase, studioId, { startUtc: pw.startUtc, endUtc: pw.endUtc }, ANALYTICS_PAGE),
+    readAppointmentsKeyset(supabase, studioId, { endUtc: cw.startUtc }, ANALYTICS_PAGE),
+    readAppointmentsKeyset(supabase, studioId, { endUtc: nowIso }, ANALYTICS_PAGE),
+    readAppointmentsKeyset(supabase, studioId, { startUtc: nowIso }, ANALYTICS_PAGE),
   ]);
   return { current, comparison, history, past, future };
 }
@@ -89,7 +93,11 @@ export async function readSetsSeparately(supabase: SupabaseClient, studioId: str
 const SUB_MILLISECOND = /\.\d{3}\d*[1-9]/;
 
 export async function readSetsShared(supabase: SupabaseClient, studioId: string, timezone: string, period: ResolvedPeriod, now: Date): Promise<ApptSets | null> {
-  const all = await readAppointmentsKeyset(supabase, studioId, {});
+  const all = await readAppointmentsKeyset(supabase, studioId, {}, { ...ANALYTICS_PAGE, countFirstPage: true });
+  return partitionShared(all, timezone, period, now);
+}
+
+function partitionShared(all: ApptRead, timezone: string, period: ResolvedPeriod, now: Date): ApptSets | null {
   if (!all.ok) return null;
   const at = new Map<string, number>();
   for (const a of all.rows) {
@@ -122,7 +130,7 @@ function optionsFor(rows: ReadonlyArray<{ id: string; displayName: string | null
 export async function loadOverview(
   practitioner: { readonly role: string },
   studio: Pick<Studio, "id" | "timezone">,
-  studioCurrency: string | null,
+  studioCurrency: string | null | ((studioId: string) => Promise<JurisdictionRead>),
   raw: RawParams,
   opts: { strict: boolean; names?: boolean; clients?: { sort: ClientSort; chip: ClientChip; page: number }; sources?: boolean; appointmentReads?: AppointmentReadStrategy },
   now: Date,
@@ -131,9 +139,17 @@ export async function loadOverview(
   if (practitioner.role !== "owner") return { access: "refused" };
   const supabase = supabaseClient ?? (await createClient());
 
-  const [people, appointmentCount] = await Promise.all([
+  const shared = opts.appointmentReads !== "separate";
+  const preset = raw.period === undefined || (typeof raw.period === "string" && raw.period !== "custom");
+  const canStartEarly = shared && !opts.strict && preset;
+  const [people, earlyAppointments, currency] = await Promise.all([
     timed("analytics.people", () => readStudioPractitioners(supabase, studio.id)),
-    opts.appointmentReads === "separate" ? Promise.resolve(null) : countAppointments(supabase, studio.id),
+    canStartEarly
+      ? timed("analytics.appointments", () => readAppointmentsKeyset(supabase, studio.id, {}, { ...ANALYTICS_PAGE, countFirstPage: true }))
+      : null,
+    typeof studioCurrency === "function"
+      ? studioCurrency(studio.id).then(result => result.ok ? result.jurisdiction.currency : null)
+      : studioCurrency,
   ]);
   if (!people.ok) return { access: "granted", ok: false, reason: "read_failed", notices: [] };
 
@@ -153,14 +169,18 @@ export async function loadOverview(
   }
   const period: ResolvedPeriod = resolved.period;
 
-  const strategy = (opts.appointmentReads ?? "shared") === "shared" && !(appointmentCount !== null && appointmentCount >= APPOINTMENT_READ_CAP) ? "shared" : "separate";
-  const sets = await timed("analytics.appointments", async () => (strategy === "shared" ? await readSetsShared(supabase, studio.id, studio.timezone, period, now) : null) ?? (await readSetsSeparately(supabase, studio.id, studio.timezone, period, now)));
+  const sharedSets = earlyAppointments
+    ? partitionShared(earlyAppointments, studio.timezone, period, now)
+    : shared
+      ? await timed("analytics.appointments", () => readSetsShared(supabase, studio.id, studio.timezone, period, now))
+      : null;
+  const sets = sharedSets ?? await timed("analytics.appointments", () => readSetsSeparately(supabase, studio.id, studio.timezone, period, now));
   const history = historyFrom(sets.history);
   const followThrough = followThroughFrom(sets.past, sets.future);
   const [current, comparison, lifetimeHistory, sources, names] = await Promise.all([
-    windowFrom(supabase, studio.id, sets.current),
-    windowFrom(supabase, studio.id, sets.comparison),
-    opts.clients ? readLifetimeHistory(supabase, studio.id, history, sets.current) : Promise.resolve(undefined),
+    windowFrom(supabase, studio.id, sets.current, currency),
+    windowFrom(supabase, studio.id, sets.comparison, currency),
+    opts.clients ? readLifetimeHistory(supabase, studio.id, history, sets.current, currency) : Promise.resolve(undefined),
     opts.sources ? sourcesFor(supabase, studio.id, sets.current) : Promise.resolve(undefined),
     opts.names === false
       ? Promise.resolve<NameLookup>({ ok: false })
@@ -173,7 +193,7 @@ export async function loadOverview(
   ]);
   const input = {
     timezone: studio.timezone,
-    currency: studioCurrency,
+    currency,
     nowIso: now.toISOString(),
     period,
     filter: parsed.params.practitioner,
@@ -182,7 +202,7 @@ export async function loadOverview(
     history,
     followThrough,
     practitioners: people.rows,
-    classesRead: CLASSES_READ,
+    classesRead: currency === null ? [] : CLASSES_READ,
   };
   const clients = opts.clients && lifetimeHistory ? { ...opts.clients, lifetimeHistory } : undefined;
   const view = await timed("analytics.build", async () => buildOverview({ ...input, names, clients, ...(sources ? { sources } : {}) }));
@@ -191,11 +211,6 @@ export async function loadOverview(
 }
 
 export const PRACTITIONER_PAGE_CAP = 1000;
-
-async function countAppointments(supabase: SupabaseClient, studioId: string): Promise<number | null> {
-  const { count, error } = await supabase.from("appointments").select("id", { count: "exact", head: true }).eq("studio_id", studioId);
-  return error || typeof count !== "number" ? null : count;
-}
 
 async function readStudioPractitioners(supabase: SupabaseClient, studioId: string): Promise<{ ok: true; rows: PractitionerInfo[] } | { ok: false }> {
   const { data, error } = await supabase.from("practitioners").select("id, display_name, active").eq("studio_id", studioId).limit(PRACTITIONER_PAGE_CAP);

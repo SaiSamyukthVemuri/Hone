@@ -28,7 +28,7 @@ export type PaymentsSettingsProps = {
   portalCardMessage: string;
   bookingCollection?: boolean;
   bookingCardMessage: string;
-  paidServiceCount: number;
+  paidServiceCount: number | null;
   hasCancellationPolicy: boolean;
   hasNoShowPolicy: boolean;
   view: "setup" | "card-on-file";
@@ -390,12 +390,12 @@ function CardOnFileReadiness({
 }: {
   bookingCollection: boolean;
   connectComplete: boolean;
-  paidServiceCount: number;
+  paidServiceCount: number | null;
   runtimeMode: "test" | "live";
   hasCancellationPolicy: boolean;
   hasNoShowPolicy: boolean;
 }) {
-  const hasPaidService = paidServiceCount > 0;
+  const hasPaidService = paidServiceCount !== null && paidServiceCount > 0;
   const hasBothPolicies = hasCancellationPolicy && hasNoShowPolicy;
   const isTestMode = runtimeMode !== "live";
 
@@ -429,7 +429,7 @@ function CardOnFileReadiness({
               ? "1 paid service exists"
               : `${paidServiceCount} paid services exist`
           }
-          notYetLabel="No paid services configured yet"
+          notYetLabel={paidServiceCount === null ? "Could not check paid services" : "No paid services configured yet"}
         />
         <ReadinessItem
           ok={true}

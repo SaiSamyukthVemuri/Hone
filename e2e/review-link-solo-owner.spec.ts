@@ -24,8 +24,20 @@ async function openWithOwner(browser: import("@playwright/test").Browser, email:
 async function expectLinks(page: Page, shown: boolean) {
   for (const id of LINKS) {
     await page.goto(PAGES[id]);
-    if (shown) await expect(page.getByTestId(id)).toBeVisible({ timeout: 30_000 });
-    else {
+    if (shown) {
+      // React can stage a second copy outside main in a hidden stream container.
+      // Require exactly one in the toolbar's page and exactly one accessible link globally.
+      if (id === "calendar-review-assignments") {
+        await expect(page.getByTestId("app-main").getByTestId(id)).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByRole("link", { name: "Review practitioner assignments", exact: true })).toHaveCount(1);
+      } else {
+        await expect(page.getByTestId(id)).toBeVisible({ timeout: 30_000 });
+      }
+    } else {
+      if (id === "calendar-review-assignments") {
+        await expect(page.getByTestId("app-main").getByTestId("calendar-review-unavailable")).toHaveCount(1, { timeout: 30_000 });
+        await expect(page.getByRole("link", { name: "Review practitioner assignments", exact: true })).toHaveCount(0);
+      }
       await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId(id)).toHaveCount(0);
     }
@@ -73,7 +85,7 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       try {
         await expectLinks(page, true);
         await page.goto("/calendar?view=week");
-        await page.getByTestId("calendar-review-assignments").click();
+        await page.getByTestId("app-main").getByTestId("calendar-review-assignments").click();
         await expect(page).toHaveURL(/\/calendar\/check-practitioner/, { timeout: 30_000 });
         await expect(page.getByTestId("check-practitioner-item")).toHaveCount(1);
       } finally {
