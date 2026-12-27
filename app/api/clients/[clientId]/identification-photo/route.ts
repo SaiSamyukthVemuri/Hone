@@ -22,7 +22,7 @@ export async function GET(_request: Request, context: { params: Promise<{ client
   if (row.error || !path || !validPhotoPath(path, studio.id, clientId)) return absent();
   const { data, error } = await createAdminClient().storage.from(PHOTO_BUCKET).download(path);
   if (error || !data) return absent();
-  // Consent may have been withdrawn while Storage was reading the object.
+  // Constraint: Consent may have been withdrawn while Storage was reading the object.
   const latest = await current();
   if (latest.error || latest.data?.storage_path !== path) return absent();
   return new Response(data, { headers: { ...headers, "Content-Type": "image/webp" } });

@@ -174,11 +174,9 @@ export default async function AppLayout({
       </header>
       </SearchProvider>
       {practitioner.role === "owner" && <OwnerBillingNotice studioId={studio.id} timeZone={studio.timezone} />}
-      <AppMain>
-        <StaffPhotoScope key={studio.id + practitioner.id} enabled={process.env.HONE_STAFF_ID_PHOTOS_ENABLED === "true" && ["owner", "practitioner"].includes(practitioner.role)}>
-          {children}
-        </StaffPhotoScope>
-      </AppMain>
+      <StaffPhotoScope key={studio.id + practitioner.id} enabled={process.env.HONE_STAFF_ID_PHOTOS_ENABLED === "true" && ["owner", "practitioner"].includes(practitioner.role)}>
+        <AppMain>{children}</AppMain>
+      </StaffPhotoScope>
       </NotificationsProvider>
       </SignOutFlightProvider>
       </SoundsProvider>

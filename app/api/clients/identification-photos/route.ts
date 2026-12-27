@@ -3,7 +3,7 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 
 const headers = { "Cache-Control": "private, no-store" };
 
-// Read the visible page in one batch. Client identifiers stay out of the query string.
+// Constraint: Read the visible page in one batch. Client identifiers stay out of the query string.
 export async function POST(request: Request) {
   const { studio, practitioner } = await getCurrentPractitionerWithStudio();
   const unavailable = () => Response.json(null, { headers });

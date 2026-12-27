@@ -81,7 +81,7 @@ describe("signed-in result lists leave record details for activation", () => {
       closedDay: false, isToday: false, tz: "UTC", timeFormat: "12h",
       returnTo: "?view=week&week=2030-02-04", onBookAt: vi.fn(), onEditBlock: vi.fn(),
     }));
-    expect(prefetchFor("/calendar/v1?view=week&week=2030-02-04")).toEqual([false]);
+    expect(prefetchFor("/calendar/v1?view=week&week=2030-02-04#appointment-details")).toEqual([false]);
   });
 
   it("skips both links to the same monthly statement but keeps month navigation eligible", () => {

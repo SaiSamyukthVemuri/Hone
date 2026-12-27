@@ -815,6 +815,7 @@ function ClientBriefingCard({
       </section>
     );
   }
+  const displayName = client.name;
   return (
     <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
       <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -822,13 +823,13 @@ function ClientBriefingCard({
       </h2>
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
         <PhotoGroup ids={[client.id]}>
-          <ClientAvatar id={client.id} name={client.name} small />
+          <ClientAvatar id={client.id} name={displayName} small />
         </PhotoGroup>
         <Link
           href={`/clients/${client.id}`}
           className={cx("text-base font-medium", TEXT_LINK_FEEDBACK)}
         >
-          {client.name}
+          {displayName}
         </Link>
         {client.pronouns && (
           <span className="text-sm text-neutral-500">{client.pronouns}</span>
