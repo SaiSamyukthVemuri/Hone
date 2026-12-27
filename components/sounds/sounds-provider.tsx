@@ -1,5 +1,6 @@
 "use client";
 
+import { broadcastSaved, closeTabChannel, openTabChannel } from "@/lib/notifications/tab-channel";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { askTreating } from "@/lib/sounds/ask-treating";
 import { onCheckoutComplete } from "@/lib/sounds/checkout";
@@ -32,7 +33,7 @@ export function SoundsProvider({ viewer, initial, saveAction, children }: { view
   }, []);
 
   useEffect(() => {
-    const tabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(`hone:sounds:${viewer}`);
+    const tabs = openTabChannel(`hone:sounds:${viewer}`);
     channel.current = tabs;
     if (tabs) tabs.onmessage = (event: MessageEvent<unknown>) => { const next = parseSoundPreferences(event.data); if (next) show(next); };
     let open = true;
@@ -56,7 +57,7 @@ export function SoundsProvider({ viewer, initial, saveAction, children }: { view
       open = false;
       off();
       offCheckout();
-      tabs?.close();
+      closeTabChannel(tabs);
       channel.current = null;
       stopSound();
     };
@@ -79,7 +80,7 @@ export function SoundsProvider({ viewer, initial, saveAction, children }: { view
     const saved = queue.current.then(async () => {
       try {
         const { ok } = await saveAction(viewer, next);
-        if (ok) channel.current?.postMessage(next);
+        if (ok) broadcastSaved(channel.current, next);
         return ok === true;
       } catch {
         return false;

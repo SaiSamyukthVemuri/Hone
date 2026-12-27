@@ -43,11 +43,20 @@ const button = (name: string, at = host) => [...at.querySelectorAll("button")].f
 const row = (title: string, at = host) => [...panel(at)!.querySelectorAll<HTMLAnchorElement>('a[href^="/notifications/"]')].find((a) => a.textContent!.includes(title));
 const titles = (at = host) => [...panel(at)!.querySelectorAll('a[href^="/notifications/"]')].map((a) => a.textContent!.match(/Newest|Older|Later/)![0]);
 const history = { id: id(1), title: "Newest", body: null, created_at: "2026-12-24T02:00:00Z", read_at: null };
-const tab = (withHistory = false) =>
-  createElement(NotificationsProvider, {
+const tab = (withHistory = false) => {
+  const sounds = {
+    viewer: "v", initial: chosen, saveAction: h.save,
+    children: [
+      createElement(NotificationsBell, { key: "b", unread: 2 }),
+      withHistory ? createElement("ul", { key: "h" }, createElement(HistoryRow, { notification: history })) : null,
+    ],
+  };
+  const notifications = {
     viewer: VIEWER, initialPersistedUnread: 2, computedUnread: overdue, renderRevision: 1,
-    children: createElement(SoundsProvider, { viewer: "v", initial: chosen, saveAction: h.save, children: [createElement(NotificationsBell, { key: "b", unread: 2 }), withHistory ? createElement("ul", { key: "h" }, createElement(HistoryRow, { notification: history })) : null] }),
-  });
+    children: createElement(SoundsProvider, sounds),
+  };
+  return createElement(NotificationsProvider, notifications);
+};
 const render = (withHistory = false) => act(() => root.render(tab(withHistory)));
 async function open(at = host) {
   await act(async () => bell(at).click());
@@ -377,4 +386,30 @@ it("a failed load says so and can be tried again; it is never shown as caught up
   await act(async () => button("Try again")!.click());
   await flush();
   expect(panel()!.textContent).toContain("Newest");
+});
+
+it.each(["open", "post", "close"])("keeps a confirmed read if the browser cannot %s the tab channel", async fault => {
+  act(() => root.unmount());
+  vi.stubGlobal("BroadcastChannel", class {
+    constructor() { if (fault === "open") throw new Error("unavailable"); }
+    postMessage() { if (fault === "post") throw new Error("closed"); }
+    close() { if (fault === "close") throw new Error("already closed"); }
+  });
+  root = createRoot(host);
+  render(true);
+  await flush();
+  await press(button("Mark as read: Newest")!);
+  await flush();
+  expect(h.markOne).toHaveBeenCalledExactlyOnceWith(id(1));
+  expect(count()).toBe("Notifications, 1 unread");
+  expect(host.querySelector("ul li")?.textContent).not.toContain("Unread. ");
+  expect(host.querySelector('ul li [role="alert"]')).toBeNull();
+  await open();
+  await act(async () => button("Mute sounds")!.click());
+  expect(h.save).toHaveBeenLastCalledWith("v", { ...chosen, on: false });
+  expect(button("Enable sounds")).toBeTruthy();
+  expect(panel()!.textContent).not.toContain("Sound choice not saved");
+  h.save.mockResolvedValueOnce({ ok: false });
+  await act(async () => button("Enable sounds")!.click());
+  expect(panel()!.textContent).toContain("Sound choice not saved");
 });

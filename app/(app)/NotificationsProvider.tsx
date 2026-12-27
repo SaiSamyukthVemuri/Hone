@@ -1,5 +1,6 @@
 "use client";
 
+import { broadcastSaved, closeTabChannel, openTabChannel } from "@/lib/notifications/tab-channel";
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   SUMMARY_TIMEOUT_MS,
@@ -199,8 +200,8 @@ export function NotificationsProvider({
   useEffect(() => store.set({ computed: computedUnread }), [store, computedUnread]);
 
   useEffect(() => {
-    if (typeof BroadcastChannel === "undefined") return;
-    const channel = new BroadcastChannel(`hone:notifications-read:${viewer}`);
+    const channel = openTabChannel(`hone:notifications-read:${viewer}`);
+    if (!channel) return;
     tabs.current = channel;
     channel.onmessage = (event: MessageEvent<unknown>) => {
       const ids = Array.isArray(event.data) ? event.data.filter((id): id is string => typeof id === "string") : [];
@@ -209,7 +210,7 @@ export function NotificationsProvider({
     };
     return () => {
       tabs.current = null;
-      channel.close();
+      closeTabChannel(channel);
     };
   }, [store, viewer]);
 
@@ -228,7 +229,7 @@ export function NotificationsProvider({
         const result = await inTime(save());
         if (result.ok) {
           settle(0);
-          tabs.current?.postMessage(ids);
+          broadcastSaved(tabs.current, ids);
         } else undo();
         return result;
       } catch (error) {
