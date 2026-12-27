@@ -101,14 +101,39 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
     setSheet({ kind: "drill", incomplete, title, rows, total });
   }, [data.revenue, data.activity, expenses, income, categories, currency, pnl]);
 
-  const upsertExpenses = (saved: PracticeExpense[]) => setExpenses((prev) => {
+  const upsertExpenses = useCallback((saved: PracticeExpense[]) => setExpenses((prev) => {
     const next = prev.slice();
     for (const u of saved) { const i = next.findIndex((e) => e.id === u.id); if (i >= 0) next[i] = u; else next.push(u); }
     return next;
-  });
+  }), []);
   const firstDay = monthStart(data.months[0] ?? data.todayLocal.slice(0, 7));
   const lastDay = monthEnd(data.todayLocal.slice(0, 7));
   const closeSheet = useCallback(() => setSheet({ kind: "none" }), []);
+
+  const expenseList = useMemo(() => (
+    <ExpensesPanel
+      api={api}
+      currency={currency}
+      expenses={expenses}
+      recurring={recurring}
+      categories={categories}
+      start={period.start}
+      end={period.end}
+      inbox={inbox}
+      onChange={({ upsert, voided }) => {
+        if (upsert) upsertExpenses(upsert);
+        if (voided) setExpenses((prev) => prev.map((e) => (e.id === voided ? { ...e, voidedAt: new Date().toISOString() } : e)));
+      }}
+      onEdit={(e) => setSheet({ kind: "expense", editing: e, receipt: null, startWithReceipt: false })}
+      onUseReceipt={(r) => setSheet({
+        kind: "expense",
+        editing: null,
+        receipt: { id: r.id, label: `the ${r.contentType === "application/pdf" ? "PDF" : "photo"} saved ${r.uploadedAt.slice(0, 10)}` },
+        startWithReceipt: false,
+      })}
+      onDiscarded={(id) => setInbox((x) => x.filter((r) => r.id !== id))}
+    />
+  ), [api, currency, expenses, recurring, categories, period.start, period.end, inbox, upsertExpenses]);
 
   return (
     <div className="flex w-full max-w-[1080px] flex-col gap-5">
@@ -159,14 +184,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
           <div className="flex flex-wrap gap-1" role="group" aria-label="Expenses sections">
             {SECTIONS.map((s) => <button key={s.key} type="button" aria-pressed={section === s.key} onClick={() => setSection(s.key)} className={cx("rounded-full border px-3 py-1.5 text-sm", FOCUS_RING, section === s.key ? "border-accent bg-accent text-on-accent" : "border-line-strong")}>{s.label}</button>)}
           </div>
-          {section === "list" ? (
-            <ExpensesPanel api={api} currency={currency} expenses={expenses} recurring={recurring} categories={categories} start={period.start} end={period.end}
-              onChange={({ upsert, voided }) => { if (upsert) upsertExpenses(upsert); if (voided) setExpenses((prev) => prev.map((e) => (e.id === voided ? { ...e, voidedAt: new Date().toISOString() } : e))); }}
-              onEdit={(e) => setSheet({ kind: "expense", editing: e, receipt: null, startWithReceipt: false })}
-              inbox={inbox}
-              onUseReceipt={(r) => setSheet({ kind: "expense", editing: null, receipt: { id: r.id, label: `the ${r.contentType === "application/pdf" ? "PDF" : "photo"} saved ${r.uploadedAt.slice(0, 10)}` }, startWithReceipt: false })}
-              onDiscarded={(id) => setInbox((x) => x.filter((r) => r.id !== id))} />
-          ) : null}
+          {section === "list" ? expenseList : null}
           {section === "income" ? <IncomePanel api={api} categories={categories} onCategories={setCategories} income={income} currency={currency} taxLabel={taxLabel} todayLocal={data.todayLocal} honeRevenueFrom={data.honeRevenueFrom} onChange={({ upsert, voided }) => setIncome((prev) => (upsert ? [...prev.filter((x) => x.id !== upsert.id), upsert] : prev.map((x) => (x.id === voided ? { ...x, voidedAt: new Date().toISOString() } : x))))} /> : null}
           {section === "categories" ? <CategoriesPanel api={api} categories={categories} onSaved={setCategories} /> : null}
           {section === "import" ? (

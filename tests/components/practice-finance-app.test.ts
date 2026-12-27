@@ -181,6 +181,7 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     setValue(dialog().querySelector('select[aria-label="Reports as"]') as HTMLSelectElement, "equipment");
     await click(button("Add and choose"));
     expect(labelled("Category", dialog()).value).toBe("custom_magnifier_lamps");
+    expect(host!.querySelector("#pf-cat")!.textContent).toContain("Magnifier lamps");
     setValue(labelled("Paid to", dialog()), "Medline Canada");
     setValue(labelled("Total paid", dialog()), "113.00");
     setValue(labelled("HST on the receipt", dialog()), "13.00");
@@ -224,6 +225,43 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     await click(buttons().find((b) => b.textContent === "Add details")!);
     expect(dialog().textContent).toContain("from your receipt inbox");
     expect(logs.some((l) => l.includes("expense saved"))).toBe(false);
+  });
+
+  it("does not reread unchanged rows when opening and closing expense sheets", async () => {
+    const readCurrency = vi.fn(() => "CAD");
+    mount(false, false, (data) => {
+      const month = data.todayLocal.slice(0, 7);
+      const rent = data.expenses.find((e) => e.incurredOn.startsWith(month) && e.categoryKey === "rent")!;
+      Object.defineProperty(rent, "currency", { get: readCurrency });
+    });
+    readCurrency.mockClear();
+    await tab("Expenses");
+    expect(readCurrency).toHaveBeenCalled();
+    readCurrency.mockClear();
+    const edit = buttons().find((b) => b.textContent?.includes("Toronto Hydro"))!;
+    for (const opener of [edit, button("Add expense")]) {
+      opener.focus();
+      await click(opener);
+      expect(document.activeElement).toBe(button("Close"));
+      await click(button("Close"));
+      expect(document.activeElement).toBe(opener);
+    }
+    expect(readCurrency).not.toHaveBeenCalled();
+  });
+
+  it("keeps the selection on refresh and edits the row returned by the latest API", async () => {
+    const { data, api } = mount();
+    await tab("Expenses");
+    setValue(host!.querySelector<HTMLInputElement>("#pf-search")!, "Toronto Hydro");
+    await click(host!.querySelector('li input[type="checkbox"]')!);
+    setValue(host!.querySelector<HTMLSelectElement>("#pf-bulk")!, "admin");
+    const bulkCategorize = vi.fn(api.bulkCategorize);
+    act(() => root!.render(createElement(PracticeFinanceApp, { data, api: { ...api, bulkCategorize } })));
+    await click(button("Apply"));
+    expect(bulkCategorize).toHaveBeenCalledTimes(1);
+    expect(count()).toBe(1);
+    await click(buttons().find((b) => b.textContent?.includes("Toronto Hydro"))!);
+    expect(labelled("Category", dialog()).value).toBe("admin");
   });
 
   it("filters missing receipts and moves several expenses to a category at once", async () => {
