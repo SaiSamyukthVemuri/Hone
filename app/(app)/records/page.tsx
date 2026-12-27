@@ -608,7 +608,11 @@ async function DisinfectantsSection({
   timezone: string;
 }) {
   const domain = startPerfSpan("records.domain");
-  const staff = (await getPractitionersForStudio(studioId)).map((p) => ({
+  const staffRead = getPractitionersForStudio(studioId);
+  const batchesRead = adding ? Promise.resolve([]) : getDisinfectantRecords(studioId);
+  // Constraint: handle early batch rejections without masking a staff failure.
+  batchesRead.catch(() => undefined);
+  const staff = (await staffRead).map((p) => ({
     id: p.id,
     name: p.display_name?.trim() || p.email,
   }));
@@ -631,7 +635,7 @@ async function DisinfectantsSection({
       </section>
     );
   }
-  const newest = await getDisinfectantRecords(studioId);
+  const newest = await batchesRead;
   const records =
     focusRecordId && !newest.some((r) => r.id === focusRecordId)
       ? placeFocusedRecord(
