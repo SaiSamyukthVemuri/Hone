@@ -127,6 +127,24 @@ describe("one chart for one visit, two overlapping starts", () => {
     expect(await charts(b)).toEqual([two.session_id]);
   });
 
+  it("the older start command without a studio follows the same rule, in both choices", async () => {
+    const old = (c: Client, modality: string, id: string) =>
+      c.query<Start>("select * from public.start_session($1, $2, $3, 90)", [studio.clientId, modality, id]).then((r) => r.rows[0]!);
+    const one = await visit(studio.practitionerId);
+    const [first, second] = await overlap([studio.userId, studio.userId], (c) => start(c, "electrolysis", one), (c) => old(c, "laser", one));
+    expect(second).toEqual({ session_id: first.session_id, reused: true });
+    expect(await charts(one)).toHaveLength(1);
+    await perTreatment(true);
+    try {
+      const two = await visit(studio.practitionerId);
+      const [e, l] = await overlap([studio.userId, studio.userId], (c) => old(c, "electrolysis", two), (c) => old(c, "laser", two));
+      expect((await charts(two)).sort()).toEqual([e.session_id, l.session_id].sort());
+      expect(await asMember(studio.userId, (c) => old(c, "laser", two))).toEqual({ session_id: l.session_id, reused: true });
+    } finally {
+      await perTreatment(false);
+    }
+  });
+
   it("another studio's choice has no effect here", async () => {
     const other = await seedStudio("one-chart-other");
     await perTreatment(true, other.studioId);

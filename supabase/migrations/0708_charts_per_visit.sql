@@ -1,7 +1,8 @@
 -- ORDER: apply this BEFORE the application change ships
 -- 0708: a studio chooses one chart for each appointment (the default) or one for each treatment, electrolysis and laser.
 -- One column, read by the two commands that give an appointment a chart: start_session (0241) and link_chart_to_appointment (0516).
--- It stops when either command is missing or is not the text of 0241 and 0516.
+-- It stops when either command is missing or is not the text of 0241 and 0516. The older start_session with four
+-- parameters (0181) only finds the studio and calls the one with five, so the rule holds there too; its text is checked as well.
 -- Both read the choice and look for a chart under the visit's own lock, so two starts at the same moment follow one rule.
 -- The choice counts only when a chart is started or linked. No chart, price or payment changes. The present application works with it.
 -- Only an owner changes the column: the rule "studios: owners update" of 0001. Signatures and grants of both commands stay.
@@ -15,6 +16,7 @@ declare
 begin
   for f in select * from (values
     ('public.start_session(uuid, text, uuid, integer, uuid)', '44e7cf6ef5dc84a8da7c60c95b193249'),
+    ('public.start_session(uuid, text, uuid, integer)', '07d2341ee2ac48fc8a1a6ab9e94c2c60'),
     ('public.link_chart_to_appointment(uuid, uuid, uuid)', '812e52701d351c3e47d79fb444ae36c5')) v(name, body) loop
     if (select md5(prosrc) from pg_catalog.pg_proc where oid = to_regprocedure(f.name)) is distinct from f.body then
       raise exception '0708: % is not the text this file expects to find', f.name using errcode = '23514';

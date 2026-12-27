@@ -42,6 +42,13 @@ describe("0708 one chart for each visit, or one for each treatment", () => {
       expect(DOWN_RAW).toContain(`'${md5(body(UP_RAW, name))}'`);
     }
   });
+  it("the older start_session with four parameters only calls the one with five, and its text is checked", () => {
+    const old = raw(`supabase/migrations/${fileForVersion("0181")}`);
+    const wrapper = fn(old, "start_session").split("as $$")[1]! + "\n";
+    expect(code(wrapper)).toContain("from public.start_session(");
+    expect(code(wrapper)).not.toMatch(/insert into|update public/);
+    expect(UP_RAW).toContain(`('public.start_session(uuid, text, uuid, integer)', '${createHash("md5").update(wrapper).digest("hex")}')`);
+  });
   it("the way back is the text of 0241 and 0516, letter by letter, and drops the column", () => {
     expect(fn(DOWN_RAW, "start_session")).toBe(fn(raw(`supabase/migrations/${fileForVersion("0241")}`), "start_session"));
     expect(fn(DOWN_RAW, "link_chart_to_appointment")).toBe(fn(raw(`supabase/migrations/${fileForVersion("0516")}`), "link_chart_to_appointment"));
