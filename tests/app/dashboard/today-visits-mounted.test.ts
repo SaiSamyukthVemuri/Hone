@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
-import { act, createElement, type ReactElement } from "react";
+import { act, createElement, useEffect, type ComponentProps, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppointmentRowProps } from "@/app/(app)/dashboard/appointment-row";
+import { todayRowOf, type AppointmentRowProps } from "@/app/(app)/dashboard/appointment-row";
+import { useTodayRow } from "@/app/(app)/dashboard/today-context";
+import { TodayList } from "@/app/(app)/dashboard/today-list";
+import { RowToggle, TodayRow } from "@/app/(app)/dashboard/today-row";
 import { buildTodayWorkflow } from "@/lib/dashboard/today-workflow";
 
 const jar = vi.hoisted(() => ({ view: undefined as string | undefined }));
@@ -228,6 +231,26 @@ describe("opening and closing", () => {
     expect([opener("later").getAttribute("aria-expanded"), details("later").open]).toEqual(["true", true]);
     act(() => opener("later").click());
     expect([opener("later").getAttribute("aria-expanded"), details("later").open]).toEqual(["false", false]);
+  });
+  it("only updates row subscribers for the visit whose Details changed", () => {
+    const updated = new Map<string, boolean>();
+    function Visit({ id, time }: { id: string; time: string }) {
+      const { open } = useTodayRow();
+      useEffect(() => { updated.set(id, open); });
+      return createElement(RowToggle, { client: id, time });
+    }
+    const rows: ComponentProps<typeof TodayList>["rows"] = DAY.map((visit) => todayRowOf(visit, NOW.getTime()));
+    const visits = rows.map(({ id, startsAt }) =>
+      createElement(TodayRow, { key: id, id } as ComponentProps<typeof TodayRow> & { key: string }, createElement(Visit, { id, time: startsAt })));
+    act(() => root.render(createElement(TodayList, {
+      rows, savedView: "compact", isToday: true, serverNow: NOW.getTime(), placeKey: "today",
+    } as ComponentProps<typeof TodayList>, visits)));
+    for (const [id, open] of [["later", true], ["done", true], ["later", false]] as const) {
+      updated.clear();
+      act(() => opener(id).click());
+      expect([...updated]).toEqual([[id, open]]);
+    }
+    expect(rows.map(({ id }) => opener(id).getAttribute("aria-expanded"))).toEqual(["true", "true", "false"]);
   });
   it("Note for this visit opens the visit, gives focus to the opener and is not said twice", async () => {
     await show();
