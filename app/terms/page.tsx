@@ -22,7 +22,7 @@ export default function TermsOfServicePage() {
     >
       <P>
         We corrected facts in these Terms on December 27, 2026: the treatments that Hone
-        records, the confidentiality wording in section 7.2, the services in section 7.4, the marketing integration in section 7.9,
+        records, the services in section 7.4, the marketing integration in section 7.9,
         and the list in section 14. Your obligations, and the limits in these Terms, are
         the same. The version before is{" "}
         <a className="underline" href="/terms/2026-11-22">
@@ -201,8 +201,8 @@ export default function TermsOfServicePage() {
 
       <H3 id="dpa-confidentiality">7.2 Confidentiality</H3>
       <P>
-        We treat Client Data as confidential. We give access to it only to people who
-        need it to operate, secure or support Hone.
+        Our personnel who access Client Data are bound by confidentiality
+        obligations.
       </P>
 
       <H3 id="dpa-security">7.3 Security</H3>
