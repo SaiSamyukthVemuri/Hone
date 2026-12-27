@@ -485,6 +485,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "platform_rollout_enabled_for",
   },
   {
+    path: "app/admin/treatment-metrics/page.tsx",
+    purpose: "Founder-only weekly chart completion counts for an explicit cohort.",
+    why: "The report spans studios. It checks platform admin and founder membership before reading configured studio IDs and completion times for two complete weeks. Only totals leave the server.",
+    scopeGuard: "if (!isMetricsFounder(user.id)) notFound()",
+  },
+  {
     path: "app/admin/ops-alerts/page.tsx",
     purpose: "Operator-only admin console surface.",
     why: "No practitioner session; gated by the requirePlatformAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
