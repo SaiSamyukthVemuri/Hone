@@ -286,6 +286,8 @@ async function besideAUsStudio(expected: number) {
   expect(fromUs.every((t) => t.account === US_SUBACCOUNT && t.from === US_NUMBER)).toBe(true);
   // Taken off the day, so that no later stage sends it.
   await adminQuery("update public.appointments set status = 'cancelled' where id = $1", [reminder.id]);
+  // Constraint: the plan of the US studio has three seats, so each stage gives its seat back.
+  await adminQuery("update public.practitioners p set active = false from public.appointments a where a.id = $1 and p.id = a.practitioner_id", [reminder.id]);
 }
 const withUsAccount = async () => {
   const stage = STAGE as "8-us-account-on";
