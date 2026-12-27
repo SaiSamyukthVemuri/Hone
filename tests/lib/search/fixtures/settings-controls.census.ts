@@ -303,7 +303,7 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
   },
   {
     page: "/settings/services",
-    label: "Duration",
+    label: "Duration (minutes)",
     role: "owner",
     decision: "excluded",
     reason:
