@@ -57,6 +57,7 @@ export function GlobalSearch({
     return () => window.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
+  const searchSession = useRef(0);
   const wantedRef = useRef("");
   const lastTermRef = useRef("");
   const askFromRef = useRef(0);
@@ -72,9 +73,10 @@ export function GlobalSearch({
         await new Promise((resolve) => setTimeout(resolve, wait));
         continue;
       }
+      const session = searchSession.current;
       const asked = wantedRef.current;
       const response = await globalSearchAction(asked).catch(() => ({ ok: false } as const));
-      if (wantedRef.current === asked) {
+      if (searchSession.current === session && wantedRef.current === asked) {
         wantedRef.current = "";
         setAnswers((known) => ({ ...known, [asked]: response }));
       }
@@ -82,9 +84,13 @@ export function GlobalSearch({
     askingRef.current = false;
   }
 
+  // Constraint: Clearing or closing invalidates pending reads even when the user retypes the same query.
+  const searchReset = !open || term === "";
   useEffect(() => {
-    if (!open) setAnswers({});
-  }, [open]);
+    if (!searchReset) return;
+    searchSession.current += 1;
+    setAnswers({});
+  }, [searchReset]);
 
   const answered = answers[term]?.ok === true;
   useEffect(() => {
