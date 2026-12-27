@@ -71,15 +71,37 @@ describe("opening a named portal view through the token link", () => {
 });
 
 describe("appointment and booking pages", () => {
-  it("never link to a bare /portal from a token or booking page, which opens whatever session the browser holds", async () => {
+  const directPortal = (text: string) => /["'`][/]portal(?:["'`?#]|[/](?=["'`?#]))/.test(text);
+
+  it.each(['"/portal"', "'/portal?studio=s'", "`/portal?view=appointments`", '"/portal#cards"', '"/portal/"'])(
+    "detects direct entry %s even with a studio query", (value) => expect(directPortal(value)).toBe(true),
+  );
+
+  it("keeps sign-in and the appointment-bound link available", () => {
+    expect(directPortal('"/portal/login?studio=s"')).toBe(false);
+    expect(directPortal('"/manage/token/portal"')).toBe(false);
+  });
+
+  it("scans nested pages, allowing only the three existing signed-in booking links", async () => {
     const { readFileSync, readdirSync } = await import("node:fs");
     const path = await import("node:path");
-    const offenders = ["app/manage/[token]", "app/cancel/[token]", "app/reschedule/[token]", "app/book/[slug]/visit", "app/book/[slug]/visit/finish", "components/booking"].flatMap((dir) =>
-      readdirSync(path.resolve(__dirname, "../../..", dir))
-        .filter((file) => file.endsWith(".tsx") || file.endsWith(".ts"))
-        .filter((file) => /["'`]\/portal(["'`]|\?(?!studio=))/.test(readFileSync(path.resolve(__dirname, "../../..", dir, file), "utf8")))
-        .map((file) => `${dir}/${file}`),
-    );
+    const roots = ["app/manage/[token]", "app/cancel/[token]", "app/reschedule/[token]", "app/book/[slug]/visit", "components/booking"];
+    const files = roots.flatMap(dir => readdirSync(path.resolve(__dirname, "../../..", dir), { recursive: true })
+      .filter(file => /[.]tsx?$/.test(file))
+      .map(file => dir + "/" + file.replaceAll("\\", "/")));
+    expect(files).toContain("app/manage/[token]/portal/page.tsx");
+
+    // Only existing session navigation can open a studio directly. Appointment links always require a token.
+    const sessionLinks = new Map([
+      ["app/book/[slug]/visit/VisitShell.tsx", 'href={`/portal?studio=${encodeURIComponent(studioSlug)}`}'],
+      ["app/book/[slug]/visit/finish/page.tsx", 'href={`/portal?studio=${encodeURIComponent(slug)}&view=payments#portal-payment`}'],
+      ["components/booking/BookingConfirmed.tsx", 'href={`/portal?studio=${encodeURIComponent(portal.studioSlug)}`}'],
+    ]);
+    const offenders = files.filter(file => {
+      const text = readFileSync(path.resolve(__dirname, "../../..", file), "utf8");
+      const sessionLink = sessionLinks.get(file);
+      return directPortal(sessionLink ? text.replace(sessionLink, "") : text);
+    });
     expect(offenders).toEqual([]);
   });
 });
