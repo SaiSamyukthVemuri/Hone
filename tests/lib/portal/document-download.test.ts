@@ -1,5 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { PDFDocument } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
+import { PDFDocument, PDFFont, PDFPage } from "pdf-lib";
+import { loadReceiptFontBytes } from "@/lib/billing/receipt-fonts";
+import { wrapReceiptText } from "@/lib/billing/receipt-pdf";
 import { formPdf, intakeLines } from "@/lib/portal/form-pdf";
 import { GET } from "@/app/portal/documents/[kind]/[id]/route";
 const mocks = vi.hoisted(() => ({
@@ -73,6 +76,64 @@ it("downloads a signed consent only from the session's own studio and client",as
   expect(result.headers.get("Content-Disposition")).toMatch(/^attachment;/);
   expect(mocks.from).toHaveBeenCalledWith("client_consent_signatures");
   expect(mocks.eq.mock.calls).toEqual(expect.arrayContaining([["studio_id","studio"],["client_id","client"],["id",id]]));
+});
+it("keeps the signed text and full-font line breaks down to one font unit", async () => {
+  const pdf = await PDFDocument.create();
+  pdf.registerFontkit(fontkit);
+  const regular = await pdf.embedFont(loadReceiptFontBytes("sans"), { subset: true });
+  const bold = await pdf.embedFont(loadReceiptFontBytes("sansBold"), { subset: true });
+  const prefix = "AV To office efficient fi fl ff ffi ffl ";
+  const fits = prefix + "n".repeat(5) + "@".repeat(20) + "A".repeat(9);
+  const spills = prefix + "W".repeat(20) + "@".repeat(6) + "x".repeat(6);
+  expect(regular.widthOfTextAtSize(fits, 11)).toBeCloseTo(499.995117, 5);
+  expect(regular.widthOfTextAtSize(spills, 11)).toBeCloseTo(500.000488, 5);
+  const paragraphs = [
+    fits, spills, "", "  a  b    c   ", "office  ".repeat(20),
+    "e\u0301cole\u00a0Zoë Ναι Согласие ".repeat(6), "ffi".repeat(55) + " end",
+  ];
+  mocks.query.mockResolvedValue({ data: {
+    template_title_snapshot: fits, template_body_snapshot: paragraphs.join("\r\n").replace("b    c", "b\tc"),
+    template_version: 2, response: "agree", response_label_snapshot: "I agree",
+    signature_name: "Lee Example", signed_at: "2026-12-01T12:00:00Z",
+  } });
+  const draw = vi.spyOn(PDFPage.prototype, "drawText");
+  try {
+    const result = await get("consent");
+    expect(result.status).toBe(200);
+    expect(draw.mock.calls.map(([text]) => text)).toEqual([
+      "Studio", ...wrapReceiptText(fits, bold, 11, 500), "Version 2",
+      ...paragraphs.flatMap(text => wrapReceiptText(text, regular, 11, 500)),
+      "I agree", "Lee Example", "Tue, 01 Dec 2026 12:00:00 GMT",
+    ]);
+  } finally {
+    draw.mockRestore();
+  }
+});
+it("refuses the whole consent when a later paragraph has an unsupported glyph", async () => {
+  mocks.query.mockResolvedValue({ data: {
+    template_title_snapshot: "Consent", template_version: 1,
+    template_body_snapshot: "office ".repeat(100) + "\n漢",
+    response: "agree", signature_name: "Lee Example", signed_at: "2026-12-01T12:00:00Z",
+  } });
+  const result = await get("consent");
+  expect(result.status).toBe(503);
+  expect(result.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(await result.text()).toBe("Download unavailable. Please contact your studio.");
+});
+it("reuses measured words within a form and measures them again for the next document", async () => {
+  const text = Array.from({ length: 10 }, (_, i) => `${i}. I can ask about my care before I sign.`).join("\n");
+  const measure = vi.spyOn(PDFFont.prototype, "widthOfTextAtSize");
+  try {
+    for (let i = 0; i < 2; i++) {
+      measure.mockClear();
+      await formPdf([{ text }]);
+      const characters = measure.mock.calls.reduce((sum, [run]) => sum + run.length, 0);
+      expect(characters).toBeGreaterThan(0);
+      expect(characters).toBeLessThan(text.length);
+    }
+  } finally {
+    measure.mockRestore();
+  }
 });
 it("only offers a submitted, undeleted intake",async()=>{
   const filters = { in: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis() };

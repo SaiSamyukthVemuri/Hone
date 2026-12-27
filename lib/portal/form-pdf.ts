@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { readIntakeConsentResponses } from "@/lib/intake/consent-forms";
 import { readElectrolysisAcknowledgement } from "@/lib/intake/acknowledgements";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, type PDFFont } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { assertReceiptTextSupported, loadReceiptFontBytes } from "@/lib/billing/receipt-fonts";
 import { wrapReceiptText } from "@/lib/billing/receipt-pdf";
@@ -42,10 +43,37 @@ export function intakeLines(row: Pick<ClientIntakeForm, "responses" | "questionn
   return lines;
 }
 
+const FORM_WIDTH = 500;
+const SANS_SHA256 = "ae7b7855e115a5966d8b1b3f80f254ccc117ec86f9965e202ee2940453837280";
+
+function formWidths(font: PDFFont, bytes: Uint8Array) {
+  // Constraint: This 2048-unit face has exact size-1000 advances and no ASCII substitutions across spaces.
+  if (createHash("sha256").update(bytes).digest("hex") !== SANS_SHA256) return font;
+  const widths = new Map<string, number>();
+  return {
+    widthOfTextAtSize(text: string, size: number) {
+      let total = 0;
+      for (const run of text.match(/ +|[^ ]+/g) ?? []) {
+        let width = widths.get(run);
+        if (width === undefined) {
+          if (run.length > 64 || widths.size >= 2048) return font.widthOfTextAtSize(text, size);
+          width = font.widthOfTextAtSize(run, 1000);
+          widths.set(run, width);
+        }
+        total += width;
+      }
+      const points = total * (size / 1000);
+      return points >= FORM_WIDTH - size ? font.widthOfTextAtSize(text, size) : points;
+    },
+  };
+}
+
 export async function formPdf(lines: Line[]) {
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
-  const regular = await pdf.embedFont(loadReceiptFontBytes("sans"), { subset: true });
+  const bytes = loadReceiptFontBytes("sans");
+  const regular = await pdf.embedFont(bytes, { subset: true });
+  const widths = formWidths(regular, bytes);
   const bold = await pdf.embedFont(loadReceiptFontBytes("sansBold"), { subset: true });
   let page = pdf.addPage([612,792]);
   let y = 736;
@@ -53,7 +81,8 @@ export async function formPdf(lines: Line[]) {
     const font = item.bold ? bold : regular;
     for (const text of item.text.replaceAll("\t", "    ").split(/\r\n?|\n/)) {
       assertReceiptTextSupported([{ text, role: item.bold ? "sansBold" : "sans" }]);
-      for (const line of wrapReceiptText(text, font, 11, 500)) {
+      const metrics = !item.bold && /^[ -~]+$/.test(text) ? widths : font;
+      for (const line of wrapReceiptText(text, metrics, 11, FORM_WIDTH)) {
         if (y < 56) {
           page = pdf.addPage([612,792]);
           y = 736;
