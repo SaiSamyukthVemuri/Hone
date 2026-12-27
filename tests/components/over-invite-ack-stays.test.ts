@@ -70,3 +70,15 @@ describe("the no-times acknowledgement stays while the estimate stays at zero", 
     expect(posted[2]!.get("shownFit")).toBe("0");
   });
 });
+
+it("distinguishes the confirmation snapshot from live progress and never promises later delivery", async () => {
+  const { h, posted } = await mount([
+    { state: "progress", quantity: 7, extraRequested: 7, pending: 2, sent: 3, skipped: 1, failed: 1 },
+  ]);
+  await submit(h);
+  const message = h.querySelector('[data-testid="over-invite-result"]')?.textContent;
+  expect(message).toContain("At confirmation: 7 confirmed · 3 sent · 2 waiting to send · 1 skipped · 1 not confirmed");
+  expect(message).toContain("Check your confirmed batches");
+  expect(message).not.toMatch(/sent in the background/);
+  expect(posted).toHaveLength(1);
+});

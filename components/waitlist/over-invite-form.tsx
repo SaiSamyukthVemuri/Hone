@@ -59,9 +59,11 @@ export function OverInviteForm({
       {done ? (
         <section aria-live="polite" data-testid="over-invite-result" className="flex flex-col gap-2 text-sm">
           <p>
-            {done.quantity} confirmed · {done.sent} sent so far · {done.pending} waiting to send
+            At confirmation: {done.quantity} confirmed · {done.sent} sent · {done.pending} waiting to send
+            {done.skipped > 0 ? ` · ${done.skipped} skipped` : ""}
+            {done.failed > 0 ? ` · ${done.failed} not confirmed` : ""}
           </p>
-          {done.pending > 0 ? <p>The rest are sent in the background. You can leave this page; reopening it shows where the batch is.</p> : null}
+          {done.pending > 0 ? <p>Check your confirmed batches for updates before sending more invitations.</p> : null}
         </section>
       ) : null}
     </div>

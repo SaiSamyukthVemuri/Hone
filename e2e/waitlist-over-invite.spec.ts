@@ -34,7 +34,7 @@ test.describe("invite beyond the estimate", () => {
     const link = page.locator('[data-testid="over-invite-link"] a');
     await expect(link).toBeVisible({ timeout: T });
     await expect(link).toHaveText("Invite beyond the estimate");
-    await expect(page.locator('[data-testid="over-invite-link"]')).toContainText("You confirm once; sending continues in the background.");
+    await expect(page.locator('[data-testid="over-invite-link"]')).toContainText("Check each batch to see which invitations were sent.");
     await link.click();
     await expect(page).toHaveURL((url) => url.pathname === "/waitlist/over-invite", { timeout: T });
     await page.getByLabel("Service").selectOption({ label: seed.serviceName });
@@ -60,7 +60,7 @@ test.describe("invite beyond the estimate", () => {
       expect(JSON.stringify(summary)).not.toMatch(/@|harness\.local/);
     }
     expect(await waitingNow()).toBe(0);
-    await page.goto("/settings/waitlist/over-invite");
+    await page.getByRole("button", { name: "Refresh status" }).click();
     await expect(page.locator('[data-testid="batch-progress"]').first()).toContainText(`${RECIPIENTS} sent · 0 waiting to send`, { timeout: T });
     const states = await sql<{ state: string; n: number }>(`select state, count(*)::int n from public.waitlist_invitation_batch_items where studio_id=$1 group by 1`, [seed.studioId]);
     expect(states).toEqual([{ state: "sent", n: RECIPIENTS }]);

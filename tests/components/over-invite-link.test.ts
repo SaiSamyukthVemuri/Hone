@@ -11,7 +11,7 @@ describe("the over-invite link on the Waitlist page", () => {
     expect(html).toContain(OVER_INVITE_LINK_LABEL);
     expect(html).toContain(OVER_INVITE_LINK_HELP);
     expect(OVER_INVITE_LINK_LABEL).toBe("Invite beyond the estimate");
-    expect(OVER_INVITE_LINK_HELP).toBe("Choose waiting clients to invite even when the week looks full. You confirm once; sending continues in the background.");
+    expect(OVER_INVITE_LINK_HELP).toBe("Choose waiting clients to invite even when the week looks full. Check each batch to see which invitations were sent.");
   });
   it("anyone else gets no markup at all, not a hidden element", () => {
     for (const v of [false, undefined, null, "owner", 1] as unknown[]) {

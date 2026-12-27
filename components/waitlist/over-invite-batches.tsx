@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { useFormStatus } from "react-dom";
 import { RETRY_CLICK_MAX, ageLabel, type BatchProgress } from "@/lib/waitlist/over-invite-progress";
 import type { OverInviteResult } from "@/lib/waitlist/over-invite-result";
@@ -10,6 +11,22 @@ function SubmitOnce({ children }: { children: string }) {
   return (
     <button type="submit" disabled={pending} className="min-h-11 self-start rounded-md border px-3">
       {pending ? "Working…" : children}
+    </button>
+  );
+}
+
+export function RefreshBatchStatus() {
+  const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
+  return (
+    <button
+      type="button"
+      className="min-h-11 self-start rounded-md border px-3 text-sm"
+      disabled={refreshing}
+      aria-busy={refreshing}
+      onClick={() => startRefresh(() => router.refresh())}
+    >
+      {refreshing ? "Checking…" : "Refresh status"}
     </button>
   );
 }
@@ -42,7 +59,10 @@ export function OverInviteBatches({
   const note = result.state === "notice" ? result.notice : result.state === "progress" ? `${result.sent} resent, ${result.failed} still not delivered.` : null;
   return (
     <section data-testid="over-invite-progress" className="flex flex-col gap-2 text-sm" aria-label="Invitation batches">
-      <h2 className="font-medium">Your confirmed batches</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-medium">Your confirmed batches</h2>
+        <RefreshBatchStatus />
+      </div>
       <ul className="flex flex-col gap-2">
         {batches.map((b) => (
           <li key={b.id} data-testid="batch-progress">
@@ -63,7 +83,10 @@ export function OverInviteBatches({
           </li>
         ))}
       </ul>
-      <p>Waiting invitations are sent in the background; you do not need to keep this page open. An outcome we do not know is never resent automatically.</p>
+      {batches.some(b => b.progress.waiting > 0) ? (
+        <p role="status">Waiting invitations have not been sent. Refreshing checks progress without sending anything.</p>
+      ) : null}
+      <p>Invitations with an unknown outcome are never resent automatically.</p>
       {refused > 0 ? (
         <form action={formAction as unknown as (formData: FormData) => void} className="flex flex-col gap-2">
           <label className="flex min-h-11 items-start gap-2">
