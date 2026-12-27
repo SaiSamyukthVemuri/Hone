@@ -21,6 +21,9 @@ async function pressBeforeScripts(page: Page, on: Place, kind: keyof typeof VISI
   let path = "/dashboard";
   if (on !== "dashboard") {
     await enrollStudioInChartingRollout(studio.studioId);
+    // With the machine switches on, the electrolysis chart reads its machines by itself. Where they are on for everybody, this changes nothing.
+    await sql("update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'machine_switches' and mode = 'off'");
+    await sql("insert into public.platform_rollout_studios (rollout_key, studio_id) values ('machine_switches', $1) on conflict do nothing", [studio.studioId]);
     if (on === "one of two charts") await sql("update public.studios set separate_chart_per_treatment = true where id = $1", [studio.studioId]);
     const charts = await sql<{ id: string; modality: string }>(
       "insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, appointment_id) select gen_random_uuid(), a.studio_id, a.client_id, a.practitioner_id, m, a.id from public.appointments a, unnest($2::text[]) m where a.id = $1 returning id, modality",
