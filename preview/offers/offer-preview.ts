@@ -1,7 +1,7 @@
 import { PLANS, type PlanKey } from "@/lib/subscriptions/plans";
 import { addDays } from "@/lib/booking/tz";
 
-type Terms =
+export type Terms =
   | { kind: "standard" }
   | { kind: "free" }
   | { kind: "trial"; days: number; card: boolean }

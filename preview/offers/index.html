@@ -3,6 +3,7 @@
 <title>Hone · Offer preview</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f7f7f3;color:#1c302b;font:16px/1.5 system-ui}main{max-width:920px;margin:auto;padding:32px 18px}header{display:flex;justify-content:space-between;border-bottom:1px solid #b9c6be;padding-bottom:16px}h1{font:500 clamp(34px,6vw,54px)/1.1 Georgia;margin-bottom:10px}form,section{display:grid;grid-template-columns:2fr 1fr 1.1fr;gap:14px;margin:26px 0}label{font-size:14px;font-weight:600;min-width:0}select,input{width:100%;min-height:46px;padding:9px;border:1px solid #a2b1a9;border-radius:8px;background:white;color:inherit;font:16px system-ui;margin-top:6px}section{background:#163d34;color:white;padding:20px;border-radius:14px;grid-template-columns:repeat(3,1fr)}strong{display:block;font-size:26px;font-weight:500}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px 4px;border-bottom:1px solid #d8dfd9}td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}small{color:#46615a}p{max-width:70ch}#note{font-weight:500}section[hidden],table[hidden]{display:none}@media(max-width:680px){form,section{grid-template-columns:1fr}section div{display:flex;align-items:center;justify-content:space-between}strong{font-size:21px}td,th{font-size:14px}}
+[hidden]{display:none!important}fieldset{grid-column:1/-1;border:1px solid #c7d2ca;border-radius:14px;padding:18px;margin:0;min-width:0;background:#fff}legend{font-weight:600}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:14px}.buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}button{border:1px solid #163d34;color:#163d34;border-radius:8px;padding:11px 16px;min-height:44px;cursor:pointer;background:white;font:600 14px system-ui}#save{background:#163d34;color:white}button:disabled{opacity:.5;cursor:default}#saved{font-size:14px;margin:10px 0 0}#comparison{padding:13px;background:#e4eee6;border-radius:9px}input{min-width:0}
 </style></head>
 <body><main>
 <header><b>Hone</b><small>ADMIN · LOCAL PREVIEW</small></header>
@@ -12,6 +13,19 @@
 <label>Offer<select id="offer"></select></label>
 <label>Plan<select id="plan"><option value="solo">Solo</option><option value="studio">Studio</option></select></label>
 <label>Studio start date<input type="date" id="start" required min="2000-01-01" max="2099-12-31" value="2027-01-01"></label>
+<fieldset id="custom" hidden>
+<legend>Custom terms</legend>
+<div class="fields">
+<label>Offer label<input id="label" maxlength="60" placeholder="No customer details"></label>
+<label>Pricing<select id="kind"><option value="percent">Percentage off</option><option value="fixed">Fixed discount</option><option value="intro">One-time introduction</option><option value="founding">Permanent rate</option><option value="trial">Free trial</option><option value="free">Complimentary</option><option value="standard">Standard</option></select></label>
+<label id="amountBox"><span id="unit">Percentage off</span><input id="amount" inputmode="decimal" value="50"></label>
+<label id="lengthBox"><span id="duration">Months</span><input id="length" inputmode="numeric" value="6"></label>
+<label id="cardBox" hidden>Card at signup<select id="requireCard"><option value="yes">Required</option><option value="no">No automatic conversion</option></select></label>
+</div>
+<div class="buttons"><button type="button" id="save">Save locally</button><button type="button" id="copy">Duplicate</button><button type="button" id="retire">Retire</button></div>
+<p id="saved" role="status"></p>
+<small>Stored only in this browser. Use synthetic offer names. A new revision leaves previous terms unchanged.</small>
+</fieldset>
 </form>
 <section id="summary">
 <div>Due at start<strong id="now"></strong></div>
@@ -19,6 +33,7 @@
 <div>Card required<strong id="card"></strong></div>
 </section>
 <p role="status" id="note"></p>
+<p id="comparison" hidden></p>
 <table><thead><tr><th>Studio date</th><th>Payment</th><th>USD</th></tr></thead><tbody></tbody></table>
-<p><small>Dates use the studio calendar. This example shows up to twelve monthly payments plus any one-time introduction. Discounts and introductory pricing never stack.</small></p>
+<p><small>Dates use the studio calendar. The schedule includes twelve monthly payments or enough to show the end of a longer discount. Discounts and introductory pricing never stack.</small></p>
 </main><script type="module" src="./main.ts"></script></body></html>
