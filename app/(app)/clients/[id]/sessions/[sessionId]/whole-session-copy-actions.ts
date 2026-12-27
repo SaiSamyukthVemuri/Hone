@@ -17,6 +17,7 @@ import {
 
 const GENERIC_ERROR = "Couldn't copy right now. Please try again.";
 const LINEAGE_ERROR = "That session couldn't be found.";
+const API_ROW_LIMIT = 1000;
 
 export type WholeSessionCopySourceResult =
   | {
@@ -93,7 +94,7 @@ export async function getWholeSessionCopySourceAction(input: {
   }
 
   const blockIds = copyable.map((b) => b.id as string);
-  const [{ data: areas }, { data: entries }] = await Promise.all([
+  const [{ data: areas, error: areasErr }, { data: entries, error: entriesErr }] = await Promise.all([
     supabase
       .from("session_block_areas")
       .select("session_block_id, area, laterality, display_order")
@@ -109,6 +110,11 @@ export async function getWholeSessionCopySourceAction(input: {
       .order("created_at", { ascending: true })
       .order("id", { ascending: true }),
   ]);
+  // Constraint: a copy is saved as the new chart, so a failed or cut-off read never becomes a shorter one.
+  if (areasErr || entriesErr) return { ok: false, error: GENERIC_ERROR };
+  if ((areas ?? []).length >= API_ROW_LIMIT || (entries ?? []).length >= API_ROW_LIMIT) {
+    return { ok: false, error: GENERIC_ERROR };
+  }
 
   const areasByBlock = new Map<string, { area: string; laterality: string }[]>();
   for (const a of areas ?? []) {

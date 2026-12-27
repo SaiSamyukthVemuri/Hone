@@ -858,23 +858,7 @@ export async function getSessionWithBlocks(
   const blocks = (blocksRes.data ?? []) as SessionBlock[];
   const entries = (entriesRes.data ?? []) as ElectrolysisEntry[];
 
-  const blockIds = blocks.map((b) => b.id);
-  const areasByBlock = new Map<string, SessionBlockArea[]>();
-  if (blockIds.length > 0) {
-    const areasRes = await supabase
-      .from("session_block_areas")
-      .select("*")
-      .in("session_block_id", blockIds)
-      .order("display_order", { ascending: true })
-      .order("created_at", { ascending: true });
-    if (areasRes.error)
-      throw new Error(`Failed to load block areas: ${dbErrorCode(areasRes.error)}`);
-    for (const a of (areasRes.data ?? []) as SessionBlockArea[]) {
-      const bucket = areasByBlock.get(a.session_block_id) ?? [];
-      bucket.push(a);
-      areasByBlock.set(a.session_block_id, bucket);
-    }
-  }
+  const areasByBlock = await getSessionBlockAreasByBlockIds(blocks.map((b) => b.id));
 
   const byBlock = new Map<string, ElectrolysisEntry[]>();
   const orphan: ElectrolysisEntry[] = [];
