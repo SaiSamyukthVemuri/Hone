@@ -25,12 +25,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       S.asked.push({ fn, args });
       return S.answers[fn] ?? { data: null, error: { code: "42883" } };
     },
-    from: () => ({ select: () => ({ in: async (_column: string, ids: string[]) => ({ data: ids.map((id) => ({ id, name: "Synthetic studio" })), error: null }) }) }),
+    from: () => ({ select: () => ({ in: async (_column: string, ids: (string | null)[]) => (ids.includes(null) ? { data: null, error: { code: "22P02" } } : { data: ids.map((id) => ({ id, name: "Synthetic studio" })), error: null }) }) }),
   }),
 }));
 import { pauseStudioTextsAction, switchCanadaAction } from "@/app/admin/texting/actions";
 import { TextingView } from "@/app/admin/texting/texting-view";
-import { loadSharedTexting, loadTextingRows } from "@/lib/admin/texting-reads";
+import { loadPaidNumbers, loadSharedTexting, loadTextingRows } from "@/lib/admin/texting-reads";
 
 const OPERATOR = { id: "11111111-1111-4111-8111-111111111111", email: "op@example.invalid" };
 const STUDIO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -108,6 +108,7 @@ it.each([["a studio member", { id: "22222222-2222-4222-8222-222222222222", email
   await expect(turn("no", "0")).rejects.toThrow("Not authorized.");
   await expect(pause({})).rejects.toThrow("Not authorized.");
   await expect(loadSharedTexting()).rejects.toThrow("NOT_FOUND");
+  await expect(loadPaidNumbers()).rejects.toThrow("NOT_FOUND");
   expect(S.asked).toEqual([]);
   expect(S.audit.map((a) => a.outcome)).toEqual(["blocked", "blocked"]);
 });
@@ -128,9 +129,38 @@ describe("a studio with a number of its own", () => {
     const canada = await loadSharedTexting();
     const rows = await loadTextingRows(canada);
     expect(rows).toEqual([expect.objectContaining({ studioId: STUDIO, ownNumber: true, paused, state: said })]);
-    const body = new DOMParser().parseFromString(renderToStaticMarkup(TextingView({ canada, rows })), "text/html").body;
+    const body = new DOMParser().parseFromString(renderToStaticMarkup(TextingView({ canada, rows, numbers: [] })), "text/html").body;
     expect(body.querySelector("tbody td")!.textContent).toBe(said);
     expect([...body.querySelectorAll("tbody button")].map((b) => b.textContent).join()).not.toMatch(/give back|release/i);
+  });
+});
+
+describe("the numbers Hone pays for", () => {
+  const show = async () => new DOMParser().parseFromString(renderToStaticMarkup(TextingView({ canada: null, rows: [], numbers: await loadPaidNumbers() })), "text/html").querySelector('[data-testid="paid-numbers"]')!;
+  const owned = (plan: string) => {
+    S.answers.texting_cost_overview = { data: [{ studio_id: STUDIO, reference: "3f2a", account_state: "active", numbers_usd: null }, { studio_id: null, reference: "9b1c", account_state: "active", numbers_usd: 2.15 }], error: null };
+    S.answers.get_live_studio_sms_sender_registration_state = { data: { senders: [{ id: "s", status: "awaiting_verification", phone_number: "+18445550123", provisioned_at: "2026-12-28T15:00:00Z" }], registrations: [{ sender_id: "s", phone_number: "+18445550123", kind: "toll_free_verification", status: "pending", missing_information: null, provider_reference: "HH1", updated_at: "v1" }], campaign_bindings: [] }, error: null };
+    S.answers.studio_own_number_plan = { data: plan, error: null };
+    S.answers.studio_sms_pause_state = { data: { paused: false }, error: null };
+  };
+  it("day, price, state and one total; a deleted studio's account does not break the page", async () => {
+    owned("runs");
+    const text = (await show()).textContent!;
+    expect(text).toContain("2 studio numbers, about $2.15 USD a month.");
+    expect(text).toContain("The price of 1 of them is not known and not in this sum.");
+    expect(text).toMatch(/Synthetic studio.*844.*Waiting for approval.*about \$2\.15 USD/);
+    expect(text).toContain("Deleted studio, account 9b1c");
+    S.answers.shared_texting_overview = { data: { is_open: false, changed_at: null, studios_if_open: 0, studios: [], failed_this_month: {} }, error: null };
+    expect(await loadTextingRows(await loadSharedTexting())).toHaveLength(1);
+  });
+  it("without a plan it says so, and no button gives a number back", async () => {
+    owned("no_plan");
+    const section = await show();
+    expect(section.textContent).toContain("No plan, still costs money. Waiting for approval");
+    expect(section.querySelector("button, form")).toBeNull();
+  });
+  it("a failed read says that the numbers go on costing money, never that there are none", async () => {
+    expect((await show()).textContent).toContain("could not be read. They go on costing money.");
   });
 });
 
@@ -138,7 +168,7 @@ describe("what the page says before anyone presses", () => {
   const overview = (is_open: boolean, studios_if_open: number): Rpc => ({ data: { is_open, changed_at: null, studios_if_open, studios: [], failed_this_month: {} }, error: null });
   const page = async (answer: Rpc) => {
     S.answers.shared_texting_overview = answer;
-    return new DOMParser().parseFromString(renderToStaticMarkup(TextingView({ canada: await loadSharedTexting(), rows: [] })), "text/html").body;
+    return new DOMParser().parseFromString(renderToStaticMarkup(TextingView({ canada: await loadSharedTexting(), rows: [], numbers: [] })), "text/html").body;
   };
   const sent = (body: HTMLElement) => Object.fromEntries([...body.querySelectorAll<HTMLInputElement>("input[type=hidden]")].map((i) => [i.name, i.value]));
   it("closed: opening starts no studio, and that number goes with the button", async () => {

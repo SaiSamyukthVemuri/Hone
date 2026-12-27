@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { alertNumbersWithoutPlan } from "@/lib/sms/number-without-plan-alert";
 import { readTextingCosts } from "@/lib/sms/texting-costs";
 import { campaignStatusReaderFor } from "@/lib/sms/provider";
 import { syncCampaignBindings } from "@/lib/sms/campaign-binding-sync";
@@ -20,6 +21,7 @@ export async function GET(req: Request) {
   const admin = createAdminClient();
   const summary = await syncCampaignBindings({ admin, readerFor: campaignStatusReaderFor });
   const costs = honeParentCredentials() ? await readTextingCosts(admin, COST_BUDGET_MS) : null;
-  const healthy = !summary.read_failed && summary.failed === 0 && costs?.ok !== false;
-  return NextResponse.json({ ok: healthy, ...summary, ...(costs ? { costs } : {}) }, { status: healthy ? 200 : 500 });
+  const numbers = honeParentCredentials() ? await alertNumbersWithoutPlan(admin) : null;
+  const healthy = !summary.read_failed && summary.failed === 0 && costs?.ok !== false && numbers?.ok !== false;
+  return NextResponse.json({ ok: healthy, ...summary, ...(costs ? { costs } : {}), ...(numbers ? { numbers } : {}) }, { status: healthy ? 200 : 500 });
 }
