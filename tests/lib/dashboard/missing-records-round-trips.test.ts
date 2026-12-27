@@ -137,7 +137,7 @@ it("reminds only for active unfinished laser entries without requiring a probe o
   const scan = getMissingRecordsAssistant("studio-1", "2026-10-24T12:00:00.000Z");
   expect(await countWaves(scan)).toBe(2);
   expect(state.tables.sort()).toEqual(["appointments", "appointments", "client_intake_forms", "sessions", "sessions"]);
-  expect(state.sessionReads.some(fields => fields.includes("session_blocks!inner(session_id)"))).toBe(true);
+  expect(state.sessionReads.some(fields => fields.includes("session_blocks(deleted_at)"))).toBe(true);
   const items = (await scan).items;
   expect(items.some(i => i.id === "intake:client-1")).toBe(true);
   expect(items.filter(i => i.type === "chart_open").map(i => i.sessionId)).toEqual(["live"]);
