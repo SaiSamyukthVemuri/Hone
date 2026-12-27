@@ -98,15 +98,14 @@ export default async function AppLayout({
       <KeepPressScript />
       <SkipLink />
       <BlockDraftScope scope={draftScope(practitioner.id, studio.id)} />
-      {canSwitchStudio && (
-        <PageStudioGuard
-          key={studio.id}
-          studioId={studio.id}
-          studioName={studio.name}
-          checkAction={pageStudioStatusAction}
-          switchBackAction={switchStudioAction}
-        />
-      )}
+      <PageStudioGuard
+        key={studio.id}
+        studioId={studio.id}
+        studioName={studio.name}
+        checkOnReturn={canSwitchStudio}
+        checkAction={pageStudioStatusAction}
+        switchBackAction={switchStudioAction}
+      />
       <Suspense fallback={null}>
         <NavigationProgress />
       </Suspense>

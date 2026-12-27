@@ -9,6 +9,7 @@ export type PageStudioStatus = { switched: boolean; studioName: string | null };
 type Props = {
   studioId: string;
   studioName: string | null;
+  checkOnReturn?: boolean;
   checkAction: (pageStudioId: string) => Promise<PageStudioStatus>;
   switchBackAction: (formData: FormData) => void | Promise<void>;
 };
@@ -37,7 +38,7 @@ function installActionStamp(): void {
   };
 }
 
-export function PageStudioGuard({ studioId, studioName, checkAction, switchBackAction }: Props) {
+export function PageStudioGuard({ studioId, studioName, checkOnReturn = true, checkAction, switchBackAction }: Props) {
   const [switchedTo, setSwitchedTo] = useState<{ name: string | null } | null>(null);
 
   const lastCheck = useRef(0);
@@ -68,7 +69,7 @@ export function PageStudioGuard({ studioId, studioName, checkAction, switchBackA
       };
     }
     const onVisible = () => {
-      if (document.visibilityState === "visible") void recheck(false);
+      if (checkOnReturn && document.visibilityState === "visible") void recheck(false);
     };
     const onRecheck = () => void recheck(true);
     // Security: a download is a plain navigation, so export links carry the page studio as a parameter.
@@ -91,7 +92,7 @@ export function PageStudioGuard({ studioId, studioName, checkAction, switchBackA
       document.removeEventListener("click", onClick, true);
       window.removeEventListener(RECHECK_EVENT, onRecheck);
     };
-  }, [studioId, studioName, recheck]);
+  }, [studioId, studioName, checkOnReturn, recheck]);
 
   const other = switchedTo?.name ?? null;
   return (
