@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { addDays } from "@/lib/booking/tz";
@@ -69,6 +69,15 @@ export function VisitBooking({
     };
   }, [serviceId, weekStart, reload]);
 
+  const hasServices = services.length > 0;
+  const weekDays = useMemo(() => {
+    if (!hasServices) return [];
+    return Array.from({ length: 7 }, (_, i) => {
+      const date = addDays(weekStart, i);
+      return { date, ...dayParts(date) };
+    });
+  }, [hasServices, weekStart]);
+
   const service = services.find((s) => s.id === serviceId) ?? null;
   const result = availability?.serviceId === serviceId && availability.weekStart === weekStart
     ? availability.result
@@ -103,7 +112,7 @@ export function VisitBooking({
     });
   }
 
-  if (services.length === 0) {
+  if (!hasServices) {
     return (
       <StepCard title={firstVisit ? "First-visit bookings aren't available online" : "No services are available online"}>
         <p className="text-sm text-fg-muted">Please contact the studio to arrange your visit.</p>
@@ -111,6 +120,7 @@ export function VisitBooking({
     );
   }
 
+  const selectedLabel = weekDays.find((day) => day.date === date)?.long ?? dayParts(date).long;
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
       <StepCard eyebrow="01 · Treatment" title="Service">
@@ -149,7 +159,7 @@ export function VisitBooking({
               ‹
             </Button>
             <strong className="text-sm">
-              {dayParts(weekStart).long.split(",")[1]?.trim()} to {dayParts(addDays(weekStart, 6)).long.split(",")[1]?.trim()}
+              {weekDays[0]!.long.split(",")[1]?.trim()} to {weekDays[6]!.long.split(",")[1]?.trim()}
             </strong>
             <Button size="sm" aria-label="Next week" disabled={addDays(weekStart, 7) > maxDate || loading} onClick={() => changeWeek(addDays(weekStart, 7))}>
               ›
@@ -158,30 +168,29 @@ export function VisitBooking({
           <span className="text-xs text-fg-muted">{timeZoneLabel}</span>
         </div>
         <div className="grid grid-cols-7 gap-1.5" aria-busy={loading || undefined}>
-          {Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)).map((d) => {
-            const has = (days?.find((x) => x.date === d)?.slots.length ?? 0) > 0;
-            const p = dayParts(d);
-            const selected = d === date;
+          {weekDays.map((day) => {
+            const has = (days?.find((x) => x.date === day.date)?.slots.length ?? 0) > 0;
+            const selected = day.date === date;
             return (
               <button
-                key={d}
+                key={day.date}
                 type="button"
                 aria-pressed={selected}
-                aria-label={`${p.long}${has ? "" : ", no times"}`}
+                aria-label={`${day.long}${has ? "" : ", no times"}`}
                 disabled={!has}
                 onClick={() => {
-                  setDate(d);
+                  setDate(day.date);
                   setPicked(null);
                 }}
                 className={buttonClasses({ variant: selected ? "primary" : "secondary", className: "flex-col !px-1 py-2" })}
               >
-                <span className="text-[11px]">{p.weekday}</span>
-                <span className="text-lg font-bold">{p.day}</span>
+                <span className="text-[11px]">{day.weekday}</span>
+                <span className="text-lg font-bold">{day.day}</span>
               </button>
             );
           })}
         </div>
-        <h3 className="text-[15px] font-semibold">{dayParts(date).long}</h3>
+        <h3 className="text-[15px] font-semibold">{selectedLabel}</h3>
         {days == null || loading ? (
           <p className="text-sm text-fg-muted" role="status">Loading times…</p>
         ) : slots.length === 0 ? (
@@ -204,7 +213,7 @@ export function VisitBooking({
         <div className="flex flex-col gap-3 border-t border-line pt-4">
           <p className="text-sm text-fg-muted">
             {service ? `${service.durationMinutes} min · ` : ""}
-            {picked ? `${dayParts(date).long} · ${picked.startLabel}` : "Choose a time to continue."}
+            {picked ? `${selectedLabel} · ${picked.startLabel}` : "Choose a time to continue."}
           </p>
           <p className="text-sm font-semibold" aria-live="polite">
             {result?.ok ? result.dueLine : dueTodayLine(null)}
