@@ -101,7 +101,10 @@ export function CalendarFindTime({
       const windows = mode === "next" ? NEXT_AVAILABLE_WEEKS : 1;
       for (let i = 0; i < windows; i++) {
         const last = mode === "next" ? addDays(first, FIND_TIME_MAX_DAYS - 1) : toDate;
-        const result = await findCalendarOpeningsAction({ serviceId, fromDate: first, toDate: last, practitionerId: person || null });
+        const result = await findCalendarOpeningsAction({
+          serviceId, fromDate: first, toDate: last, practitionerId: person || null,
+          ...(mode === "next" && { firstOnly: true }),
+        });
         if (request.current !== current) return;
         if (!result.ok) {
           setError(result.error);
