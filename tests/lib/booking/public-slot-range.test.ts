@@ -106,7 +106,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 const { createAdminClient } = await import("@/lib/supabase/admin-server");
-const { anyAvailableUnionServiceId, fetchPublicSlotsForDates, loadPublicSlotsByDate } = await import("@/lib/booking/public-slot-range");
+const { anyAvailableUnionServiceId, fetchPublicSlotsForDates, fetchStudioSlotsForDates, loadPublicSlotsByDate } = await import("@/lib/booking/public-slot-range");
 function openDay(dow: number) {
   return { day_of_week: dow, is_open: true, open_time: "09:00", close_time: "17:00" };
 }
@@ -152,6 +152,20 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-01T12:00:00.000Z"));
 });
 describe("the window costs a FIXED number of queries, whatever its length", () => {
+  it("reuses the resolved studio without a slug lookup and preserves service scope and availability", async () => {
+    const params = { serviceId: "svc", dates: range("2026-10-05", "2026-10-07") };
+    const expected = await fetchPublicSlotsForDates({ ...params, slug: "studio-a" });
+    expect(expected.ok).toBe(true);
+    scenario.studio = null;
+    scopedFilters.length = 0;
+    const studio = { id: "studio-1", timezone: "America/Toronto", buffer_minutes: 0, public_booking_horizon_months: 3 } as const;
+    expect(await fetchStudioSlotsForDates(studio, params)).toEqual(expected);
+    const services = scopedFilters.filter((f) => f.table === "services");
+    expect(services).toHaveLength(2);
+    for (const { filters } of services) expect(filters).toContainEqual(["studio_id", "studio-1"]);
+    scenario.availabilityError = { code: "42501" };
+    expect(await fetchStudioSlotsForDates(studio, params)).toMatchObject({ ok: false });
+  });
   it("does not scale reads with the number of dates", async () => {
     const short = range("2026-10-05", "2026-10-07");
     await fetchPublicSlotsForDates({ slug: "studio-a", serviceId: "svc", dates: short });

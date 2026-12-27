@@ -505,7 +505,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     setWaitlistTextsAction: "owner(self)",
   },
   "app/(app)/settings/waitlist/window-capacity-actions.ts": {
-    estimateWindowCapacityAction: "owner(self)+admin",
+    estimateWindowCapacityAction: "owner(self)",
   },
   "app/(auth)/accept-invitation/actions.ts": {
     acceptInvitationAction: "not_staff(auth)+admin",

@@ -1,5 +1,6 @@
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import "server-only";
+import { cache } from "react";
 import type { Service, Studio, StudioAvailabilityDefault } from "@/lib/types/database";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
 import { createClient } from "@/lib/supabase/server";
@@ -256,22 +257,30 @@ export function computeNewClientReadiness(
   return { status: "ready" };
 }
 
+// Constraint: share only within a server render. Booking and mutations still read fresh state.
+export const setupServices = cache((studioId: string) => getActiveServices(studioId));
+export const setupAvailability = cache(async (studioId: string) =>
+  getStudioWideDefaultsSafe(await createClient(), studioId),
+);
+export const setupConsent = cache((studioId: string) => getTreatmentConsentReadiness(studioId));
+export const setupAdmission = cache((id: string, slug: string | null) =>
+  getNewClientAdmissionMode({ id, slug }),
+);
+
 export async function getNewClientReadiness(
   studio: NewClientReadinessEvidence["studio"] & { id: string },
 ): Promise<NewClientReadiness> {
   const [services, availability, treatmentConsent, admission] = await Promise.all([
-    getActiveServices(studio.id).then(
+    setupServices(studio.id).then(
       (s) => ({ ok: true, services: s }) as const,
       () => ({ ok: false }) as const,
     ),
-    createClient()
-      .then((supabase) => getStudioWideDefaultsSafe(supabase, studio.id))
-      .then(
+    setupAvailability(studio.id).then(
       (days) => ({ ok: true, days }) as const,
       () => ({ ok: false }) as const,
     ),
-    getTreatmentConsentReadiness(studio.id),
-    getNewClientAdmissionMode(studio),
+    setupConsent(studio.id),
+    setupAdmission(studio.id, studio.slug),
   ]);
 
   return computeNewClientReadiness({

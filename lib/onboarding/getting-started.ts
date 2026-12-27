@@ -1,13 +1,14 @@
 import { createClient } from "@/lib/supabase/server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
-import { getActiveServices } from "@/lib/booking/queries";
-import { getNewClientAdmissionMode } from "@/lib/booking/new-client-admission";
-import { bookingPageSignal, type BookingPageSignal } from "@/lib/booking/new-client-readiness";
-import { getStudioWideDefaultsSafe } from "@/lib/booking/studio-wide-availability";
 import {
-  CONSENT_SETTINGS_HREF,
-  getTreatmentConsentReadiness,
-} from "@/lib/consent/launch-readiness";
+  bookingPageSignal,
+  setupAdmission,
+  setupAvailability,
+  setupConsent,
+  setupServices,
+  type BookingPageSignal,
+} from "@/lib/booking/new-client-readiness";
+import { CONSENT_SETTINGS_HREF } from "@/lib/consent/launch-readiness";
 import { hasAnyReaction } from "@/lib/sessions/reaction-unified";
 
 export type ChecklistStatus = "done" | "todo" | "review";
@@ -441,7 +442,7 @@ export async function getGettingStartedSignals(
     notesRes,
     availability,
   ] = await Promise.all([
-    getActiveServices(studio.id),
+    setupServices(studio.id),
     firstRow("appointments"),
     firstRow("clients"),
     firstRow("record_keeping_sterile_items"),
@@ -454,7 +455,7 @@ export async function getGettingStartedSignals(
           .eq("stripe_livemode", inferStripeLivemode())
           .limit(1)
       : Promise.resolve(null),
-    getTreatmentConsentReadiness(studio.id),
+    setupConsent(studio.id),
     supabase
       .from("session_blocks")
       .select(
@@ -470,7 +471,7 @@ export async function getGettingStartedSignals(
       .is("deleted_at", null)
       .order("started_at", { ascending: false })
       .limit(NOTE_SIGNAL_CAP + 1),
-    getStudioWideDefaultsSafe(supabase, studio.id).then(
+    setupAvailability(studio.id).then(
       (days) => ({ ok: true, days }) as const,
       () => ({ ok: false }) as const,
     ),
@@ -514,7 +515,7 @@ export async function getGettingStartedSignals(
   );
 
   const setup = bookingPageSignal({ slug: studio.slug, services: { ok: true, services }, availability });
-  const admission = setup.state === "blocked" && studio.slug?.trim() ? await getNewClientAdmissionMode(studio) : null;
+  const admission = setup.state === "blocked" && studio.slug?.trim() ? await setupAdmission(studio.id, studio.slug) : null;
   const bookingPage: BookingPageSignal = admission?.ok && admission.mode === "closed" ? { state: "closed" } : setup;
 
   const nextStepSignalsAvailable =

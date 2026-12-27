@@ -1,11 +1,10 @@
 "use server";
 
-import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { addDays } from "@/lib/booking/tz";
 import { estimateCapacity } from "@/lib/waitlist/consultation-capacity";
-import { computeConsultationFitForWindow, loadConsultationWindow } from "@/lib/waitlist/send-time-fit";
+import { computeConsultationFitForWindow, consultationWindow } from "@/lib/waitlist/send-time-fit";
 
 export type WindowCapacityResult =
   | { ok: true; fit: number; outstanding: number; open: number; outstandingScope: OutstandingScope }
@@ -38,12 +37,13 @@ export async function estimateWindowCapacityAction(input: {
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     if (practitioner.role !== "owner") return { ok: false };
 
-    const window = await loadConsultationWindow({ admin: createAdminClient(), studioId: studio.id });
-    if (!window) return { ok: false };
+    if (!studio.slug || !studio.timezone || !studio.public_booking_horizon_months ||
+        !Number.isFinite(studio.buffer_minutes)) return { ok: false };
+    const window = consultationWindow(studio);
 
     const session = await createClient();
     const [computed, rpc] = await Promise.all([
-      computeConsultationFitForWindow(input, window),
+      computeConsultationFitForWindow(input, window, studio),
       session.rpc("count_competing_waitlist_invitations", {
         p_studio_id: studio.id,
         p_from: window.firstDate,

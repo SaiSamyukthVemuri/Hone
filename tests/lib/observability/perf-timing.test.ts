@@ -100,6 +100,7 @@ describe("records duration without PII", () => {
         "domain_total_ms",
         "dropped_spans",
         "event",
+        "identity_elapsed_ms",
         "identity_resolutions",
         "identity_total_ms",
         "membership_resolutions",
@@ -360,6 +361,21 @@ describe("buildPerfSummary", () => {
     expect(summary.membership_resolutions).toBe(1);
     expect(summary.identity_total_ms).toBe(78);
     expect(summary.membership_total_ms).toBe(35);
+  });
+  it("counts concurrent identity checks only once and excludes gaps, regardless of completion order", () => {
+    const spans = [
+      { span: "dashboard.identity", seq: 2, duration_ms: 436, startedAt: 19, outcome: "ok" },
+      { span: "shell.identity", seq: 1, duration_ms: 454, startedAt: 0, outcome: "ok" },
+    ] as const;
+    const at = "2026-12-26T00:00:00Z";
+    expect(buildPerfSummary(spans, 0, at)).toMatchObject({ identity_total_ms: 890, identity_elapsed_ms: 455 });
+    const additional = [
+      ...spans,
+      { span: "shell.identity", seq: 3, duration_ms: 60, startedAt: 90, outcome: "ok" },
+      { span: "shell.identity", seq: 4, duration_ms: 25, startedAt: 500, outcome: "threw" },
+    ] as const;
+    expect(buildPerfSummary(additional, 0, at).identity_elapsed_ms).toBe(480);
+    expect(buildPerfSummary([], 0, at).identity_elapsed_ms).toBe(0);
   });
   it("attributes time to shell versus page domain", () => {
     const summary = buildPerfSummary([...request], 0, "2026-08-20T00:00:00Z");

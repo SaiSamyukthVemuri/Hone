@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchPublicSlotsForDates } from "@/lib/booking/public-slot-range";
+import { fetchPublicSlotsForDates, fetchStudioSlotsForDates, type SlotStudio } from "@/lib/booking/public-slot-range";
 import { addDays, localDateString } from "@/lib/booking/tz";
 import { consultationsThatFit } from "@/lib/waitlist/consultation-capacity";
 
@@ -15,17 +15,25 @@ export type FitResult = { ok: true; fit: number; firstDate: string } | { ok: fal
 
 type ConsultationWindow = { slug: string; firstDate: string; buffer: number };
 
-export async function loadConsultationWindow(input: Pick<FitInput, "admin" | "studioId">): Promise<ConsultationWindow | null> {
+async function loadConsultationWindow(input: Pick<FitInput, "admin" | "studioId">): Promise<ConsultationWindow | null> {
   const { data: row, error } = await input.admin
     .from("studios")
     .select("slug, timezone, buffer_minutes")
     .eq("id", input.studioId)
     .maybeSingle();
   if (error || !row) return null;
+  return consultationWindow(row);
+}
+
+export function consultationWindow(studio: {
+  slug: string;
+  timezone: string;
+  buffer_minutes: number | null;
+}): ConsultationWindow {
   return {
-    slug: row.slug as string,
-    firstDate: localDateString(new Date(), row.timezone as string),
-    buffer: Number(row.buffer_minutes ?? 0),
+    slug: studio.slug,
+    firstDate: localDateString(new Date(), studio.timezone),
+    buffer: Number(studio.buffer_minutes ?? 0),
   };
 }
 
@@ -42,6 +50,7 @@ export async function computeConsultationFit(input: FitInput): Promise<FitResult
 export async function computeConsultationFitForWindow(
   input: Pick<FitInput, "allowedWeekdays" | "windowDays" | "serviceId">,
   window: ConsultationWindow,
+  ownerStudio?: SlotStudio,
 ): Promise<FitResult> {
   const weekdays = input.allowedWeekdays;
   const first = window.firstDate;
@@ -53,11 +62,10 @@ export async function computeConsultationFitForWindow(
   }
   if (dates.length === 0) return { ok: true, fit: 0, firstDate: first };
 
-  const range = await fetchPublicSlotsForDates({
-    slug: window.slug,
-    serviceId: input.serviceId,
-    dates,
-  });
+  const params = { serviceId: input.serviceId, dates };
+  const range = ownerStudio
+    ? await fetchStudioSlotsForDates(ownerStudio, params)
+    : await fetchPublicSlotsForDates({ slug: window.slug, ...params });
   if (!range.ok) return range.reason === "no_open_days" ? { ok: true, fit: 0, firstDate: first } : { ok: false };
   return { ok: true, fit: consultationsThatFit(range.slots, window.buffer), firstDate: first };
 }

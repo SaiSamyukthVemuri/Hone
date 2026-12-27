@@ -1,3 +1,4 @@
+import type { Studio } from "@/lib/types/database";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
@@ -42,7 +43,16 @@ export async function fetchPublicSlotsForDates(params: {
 }): Promise<PublicSlotRangeResult> {
   const studio = await getStudioBySlug(params.slug);
   if (!studio) return { ok: false, error: "Studio not found." };
+  return fetchStudioSlotsForDates(studio, params);
+}
 
+export type SlotStudio = Pick<Studio, "id" | "timezone" | "public_booking_horizon_months" | "buffer_minutes">;
+
+// Security: only pass a studio resolved by the server. The service and schedule stay scoped to it.
+export async function fetchStudioSlotsForDates(
+  studio: SlotStudio,
+  params: { serviceId: string; dates: readonly string[] },
+): Promise<PublicSlotRangeResult> {
   const admin = createAdminClient();
   const tz = studio.timezone;
 

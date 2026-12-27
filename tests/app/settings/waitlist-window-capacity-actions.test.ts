@@ -8,21 +8,14 @@ const h = vi.hoisted(() => ({
   slots: [] as { start: string; end: string }[],
 }));
 vi.mock("@/lib/supabase/queries", () => ({
-  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: h.role }, studio: { id: "s-1" } }),
+  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: h.role }, studio: { id: "s-1", slug: "trusted", timezone: "UTC", buffer_minutes: 0, public_booking_horizon_months: 3 } }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => ({ data: { slug: "x", timezone: "UTC", buffer_minutes: 0 }, error: null }),
-        }),
-      }),
-    }),
-  }),
+  createAdminClient: () => { throw new Error("Unexpected privileged lookup"); },
 }));
 vi.mock("@/lib/booking/public-slot-range", () => ({
-  fetchPublicSlotsForDates: async () => {
+  fetchStudioSlotsForDates: async (studio: { id: string }) => {
+    expect(studio.id).toBe("s-1");
     await h.slotsReady();
     return { ok: true, slots: h.slots };
   },
@@ -125,9 +118,16 @@ describe("capacity estimate — outstanding invitations", () => {
       expect(await estimateWindowCapacityAction({ serviceId: SERVICE, windowDays: 14, allowedWeekdays: null })).toEqual({ ok: false });
     }
   });
+  it("ignores an injected studio when loading slots and outstanding invitations", async () => {
+    h.rpc.mockResolvedValue({ data: 0, error: null });
+    const input = { serviceId: SERVICE, windowDays: 7, allowedWeekdays: null, studio: { id: "foreign" } };
+    expect(await estimateWindowCapacityAction(input)).toMatchObject({ ok: true, fit: 5 });
+    expect(h.rpc.mock.calls[0][1].p_studio_id).toBe("s-1");
+  });
   it("never asks a non-owner", async () => {
     h.role = "assistant";
     expect(await estimateWindowCapacityAction({ serviceId: SERVICE, windowDays: 14, allowedWeekdays: null })).toEqual({ ok: false });
     expect(h.rpc).not.toHaveBeenCalled();
+    expect(h.slotsReady).not.toHaveBeenCalled();
   });
 });

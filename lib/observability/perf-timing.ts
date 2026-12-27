@@ -164,13 +164,24 @@ function phaseOf(span: PerfSpanId): string {
   return span.slice(span.indexOf(".") + 1);
 }
 
+function elapsedMs(records: PerfSpanRecord[]): number {
+  let end = Number.NEGATIVE_INFINITY;
+  let elapsed = 0;
+  for (const record of records.sort((a, b) => a.startedAt - b.startedAt)) {
+    const next = record.startedAt + record.duration_ms;
+    elapsed += Math.max(0, next - Math.max(record.startedAt, end));
+    end = Math.max(end, next);
+  }
+  return Math.round(elapsed);
+}
+
 export function buildPerfSummary(
   spans: readonly PerfSpanRecord[],
   dropped: number,
   timestamp: string,
 ): Record<string, unknown> {
   const earliestStart = spans.reduce((min, record) => Math.min(min, record.startedAt), Number.POSITIVE_INFINITY);
-  let identityResolutions = 0;
+  const identitySpans: PerfSpanRecord[] = [];
   let membershipResolutions = 0;
   let identityTotalMs = 0;
   let membershipTotalMs = 0;
@@ -190,7 +201,7 @@ export function buildPerfSummary(
     }
 
     if (phase === "identity") {
-      identityResolutions += 1;
+      identitySpans.push(record);
       identityTotalMs += record.duration_ms;
     } else if (phase === "memberships") {
       membershipResolutions += 1;
@@ -204,7 +215,8 @@ export function buildPerfSummary(
     event: LOG_EVENT,
     perf_timing: true,
     surface: pageSurface ?? "shell",
-    identity_resolutions: identityResolutions,
+    identity_resolutions: identitySpans.length,
+    identity_elapsed_ms: elapsedMs(identitySpans),
     membership_resolutions: membershipResolutions,
     identity_total_ms: Math.round(identityTotalMs),
     membership_total_ms: Math.round(membershipTotalMs),
