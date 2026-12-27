@@ -105,6 +105,7 @@ describe("calendar service menus", () => {
     const tree = elements(await CalendarPage({
       searchParams: Promise.resolve({ view, day: "2026-10-19", layout: "grid" }),
     }));
+    expect(state.getActiveServices).toHaveBeenLastCalledWith("studio-1", "calendar");
     const sidebar = tree.find(el => el.type === CalendarSidebar);
     expect(sidebar?.props.findTime).toHaveProperty("services",
       menu.map(({ id, name, default_duration_minutes }) => ({ id, name, default_duration_minutes })),

@@ -24,7 +24,7 @@ import type {
   AppointmentWithPractitionerColor,
   RecurringBreakOccurrenceWithRule,
 } from "@/lib/booking/queries";
-import type { Service, StudioTimedBlock } from "@/lib/types/database";
+import type { StudioTimedBlock } from "@/lib/types/database";
 import { PendingLink } from "@/components/pending-link";
 import { ContentSwap } from "@/components/motion/content-swap";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -102,11 +102,11 @@ type Search = Promise<{
   rebook?: string;
 }>;
 
-function findTimeServices(services: Service[]) {
+function findTimeServices(services: ServiceMenuItem[]) {
   return services.map(({ id, name, default_duration_minutes }) => ({ id, name, default_duration_minutes }));
 }
 
-function quickBookService(service: Service): ServiceMenuItem {
+function quickBookService(service: ServiceMenuItem): ServiceMenuItem {
   return {
     id: service.id,
     name: service.name,
@@ -129,7 +129,7 @@ function startGridReads(studioId: string) {
   const grid = Promise.all([
     practitioners,
     getBlockouts(studioId),
-    getActiveServices(studioId),
+    getActiveServices(studioId, "calendar"),
     getClientsForStudio(studioId, "calendar"),
     getAvailabilityDefaults(studioId),
   ]);
@@ -591,7 +591,7 @@ async function renderMonthView(opts: {
       endUtc.toISOString(),
     ),
     getPractitionersForStudio(studio.id),
-    getActiveServices(studio.id),
+    getActiveServices(studio.id, "calendar"),
     getBoundaryCrossingAppointments(studio.id, startUtc),
     getCalendarRebookSource(studio.id, opts.rebookId),
   ]);

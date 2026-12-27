@@ -32,7 +32,7 @@ export async function getOnboardingSignals(
   const supabase = await createClient();
 
   const [services, availabilityDefaults, payment, readiness, jurisdiction] = await Promise.all([
-    getActiveServices(studio.id),
+    getActiveServices(studio.id, "readiness"),
     getAvailabilityDefaults(studio.id),
     supabase.rpc("get_studio_payment_settings_display", {
       p_studio_id: studio.id,

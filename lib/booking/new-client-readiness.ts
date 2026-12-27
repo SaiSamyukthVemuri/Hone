@@ -1,6 +1,6 @@
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import "server-only";
-import type { Service, Studio, StudioAvailabilityDefault } from "@/lib/types/database";
+import type { Studio, StudioAvailabilityDefault } from "@/lib/types/database";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
 import { createClient } from "@/lib/supabase/server";
 import { getStudioWideDefaultsSafe } from "@/lib/booking/studio-wide-availability";
@@ -14,7 +14,7 @@ import {
   getTreatmentConsentReadiness,
   type TreatmentConsentReadiness,
 } from "@/lib/consent/launch-readiness";
-import { getActiveServices } from "@/lib/booking/queries";
+import { getActiveServices, type ReadinessService } from "@/lib/booking/queries";
 
 export type ReadinessAuthority =
   | "services"
@@ -138,7 +138,7 @@ export type NewClientReadinessEvidence = {
     | "buffer_minutes"
     | "public_booking_horizon_months"
   >;
-  services: { ok: true; services: Service[] } | { ok: false };
+  services: { ok: true; services: ReadinessService[] } | { ok: false };
   availability:
     | { ok: true; days: Pick<StudioAvailabilityDefault, "is_open" | "open_time" | "close_time">[] }
     | { ok: false };
@@ -260,7 +260,7 @@ export async function getNewClientReadiness(
   studio: NewClientReadinessEvidence["studio"] & { id: string },
 ): Promise<NewClientReadiness> {
   const [services, availability, treatmentConsent, admission] = await Promise.all([
-    getActiveServices(studio.id).then(
+    getActiveServices(studio.id, "readiness").then(
       (s) => ({ ok: true, services: s }) as const,
       () => ({ ok: false }) as const,
     ),

@@ -855,7 +855,7 @@ async function loadIntakeStatusByClient(
 }
 
 async function countActiveServices(studioId: string): Promise<number> {
-  const services = await getActiveServices(studioId);
+  const services = await getActiveServices(studioId, "readiness");
   return services.length;
 }
 
