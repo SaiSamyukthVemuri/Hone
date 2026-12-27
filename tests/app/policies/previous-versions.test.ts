@@ -26,7 +26,7 @@ describe("the earlier versions stay readable, word for word", () => {
   it.each([
     ["terms of November 22", PreviousTermsPage, "02879f1723033df60177a405407a25c33c77c6cfede84a19c9c314d87441f147"],
     ["privacy of November 22", PreviousPrivacyPage, "9ac355c1473bf19c20c8bc77c342977bbc7b2bfcf76fc34b34cee132b1b94bac"],
-    ["corrected terms", CorrectedTermsPage, "7984f9b60fbc96881aee57d876db5d0a6e91ffd2e66727714beb08fa65dc5ffd"],
+    ["corrected terms", CorrectedTermsPage, "e2d0972a8c02b1f2008516cd36c0c892147a8f777e6cbcbb3d205fc503b13ee8"],
     ["corrected privacy", CorrectedPrivacyPage, "287929f628490588758e2b902ee4e23e17625242305d6d29e2e0a4eba9409e59"],
   ] as const)("%s", (_name, page, published) => {
     expect(createHash("sha256").update(wording(page)).digest("hex")).toBe(published);

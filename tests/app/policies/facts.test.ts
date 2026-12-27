@@ -58,9 +58,11 @@ describe("the public policy names what Hone does", () => {
     expect(policy).not.toMatch(/our rule|open these only|permission for a support request|Open client or clinical records|Section 4 says when/i);
   });
 
-  it.each([["the new version", TERMS], ["the corrected version", words(CorrectedTerms)]])("%s promises no confidentiality agreement with our team, and says who gets access", (_name, terms) => {
-    expect(terms).toContain("7.2 Confidentiality We treat Client Data as confidential. We give access to it only to people who need it to operate, secure or support Hone. 7.3 Security");
-    expect(terms).not.toMatch(/bound by confidentiality|confidentiality (obligations|agreement)/i);
+  it("the corrected Terms keep the promise of section 7.2; only the new Terms have the other wording", () => {
+    expect(words(CorrectedTerms)).toContain("7.2 Confidentiality Our personnel who access Client Data are bound by confidentiality obligations. 7.3 Security");
+    expect(words(CorrectedTerms)).not.toContain("We treat Client Data as confidential");
+    expect(TERMS).toContain("7.2 Confidentiality We treat Client Data as confidential. We give access to it only to people who need it to operate, secure or support Hone. 7.3 Security");
+    expect(TERMS).not.toMatch(/bound by confidentiality|confidentiality (obligations|agreement)/i);
   });
 
   it("names Anthropic only as a tool of our own team, on both pages", () => {
@@ -82,6 +84,6 @@ describe("the public policy names what Hone does", () => {
     for (const old of [words(OldPrivacy), words(OldTerms)]) expect(old).toMatch(/Last updated:? November 22, 2026/);
     for (const old of [words(CorrectedPrivacy), words(CorrectedTerms)]) expect(old).toContain(POLICY_CORRECTED_ON);
     expect(words(CorrectedPrivacy)).toContain("We corrected this policy on");
-    expect(words(CorrectedTerms)).toMatch(/We corrected facts in these Terms on [^:]+: the treatments that Hone records, the confidentiality wording in section 7\.2, the services in section 7\.4,/);
+    expect(words(CorrectedTerms)).toMatch(/We corrected facts in these Terms on [^:]+: the treatments that Hone records, the services in section 7\.4,/);
   });
 });
