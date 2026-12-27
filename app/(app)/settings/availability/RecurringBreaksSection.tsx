@@ -1,7 +1,7 @@
 "use client";
 
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
-import { useState, useTransition } from "react";
+import { memo, useCallback, useState, useTransition } from "react";
 import type { StudioRecurringBreakRule } from "@/lib/types/database";
 import { formatClockLabel, type TimeFormat } from "@/lib/booking/tz";
 import {
@@ -71,6 +71,7 @@ function trimSeconds(time: string): string {
   return time.slice(0, 5);
 }
 
+const EMPTY_DIRECTORY: ScopeDirectory = {};
 const DEFAULT_LABEL = "Lunch";
 const DEFAULT_DAYS = [1, 2, 3, 4, 5];
 const DEFAULT_START = "12:00";
@@ -82,7 +83,7 @@ export function RecurringBreaksSection({
   capacityOn = false,
   viewScope = { kind: "studio" },
   selectable = [],
-  directory = {},
+  directory = EMPTY_DIRECTORY,
 }: Props) {
   const defaultScope =
     viewScope.kind === "practitioner" ? viewScope.practitionerId : "";
@@ -109,7 +110,7 @@ export function RecurringBreaksSection({
           scope !== defaultScope,
   );
 
-  function resetForm() {
+  const resetForm = useCallback(() => {
     setEditingId(null);
     setOpenedKey(null);
     setLabel(DEFAULT_LABEL);
@@ -119,7 +120,7 @@ export function RecurringBreaksSection({
     setActive(true);
     setScope(defaultScope);
     setError(null);
-  }
+  }, [defaultScope]);
 
   function toggleDay(d: number) {
     setDays((prev) =>
@@ -127,7 +128,7 @@ export function RecurringBreaksSection({
     );
   }
 
-  function onEdit(r: StudioRecurringBreakRule) {
+  const onEdit = useCallback((r: StudioRecurringBreakRule) => {
     setEditingId(r.id);
     setOpenedKey(
       [r.label, [...r.days_of_week].join(","), trimSeconds(r.start_local_time), trimSeconds(r.end_local_time), String(r.active), r.practitioner_id ?? ""].join("\u0000"),
@@ -139,7 +140,7 @@ export function RecurringBreaksSection({
     setActive(r.active);
     setScope(r.practitioner_id ?? "");
     setError(null);
-  }
+  }, []);
 
   function onSubmit() {
     setError(null);
@@ -175,7 +176,7 @@ export function RecurringBreaksSection({
     });
   }
 
-  function onToggleActive(r: StudioRecurringBreakRule) {
+  const onToggleActive = useCallback((r: StudioRecurringBreakRule) => {
     const fd = new FormData();
     fd.set("id", r.id);
     fd.set("active", r.active ? "false" : "true");
@@ -189,9 +190,9 @@ export function RecurringBreaksSection({
         setError(actionFailureMessage(e, "Could not change this recurring break. Check your connection and try again."));
       }
     });
-  }
+  }, [startTransition]);
 
-  function onDelete(id: string) {
+  const onDelete = useCallback((id: string) => {
     const fd = new FormData();
     fd.set("id", id);
     startTransition(async () => {
@@ -206,7 +207,7 @@ export function RecurringBreaksSection({
         setError(actionFailureMessage(e, "Could not remove this recurring break. Check your connection and try again."));
       }
     });
-  }
+  }, [editingId, resetForm, startTransition]);
 
   const submitLabel = editingId
     ? pending
@@ -379,76 +380,133 @@ export function RecurringBreaksSection({
       </div>
 
       {rules.length > 0 && (
-        <ul className="flex flex-col divide-y divide-neutral-200 overflow-hidden rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-          {rules.map((r) => {
-            const isEditing = editingId === r.id;
-            return (
-              <li
-                key={r.id}
-                className={
-                  "flex flex-wrap items-baseline justify-between gap-2 px-4 py-2.5 text-sm " +
-                  (isEditing
-                    ? "bg-neutral-50 dark:bg-neutral-900"
-                    : "")
-                }
-              >
-                <span className="flex items-baseline gap-3">
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-[11px] ${
-                      r.active
-                        ? "bg-neutral-100 text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400"
-                        : "bg-neutral-200 text-neutral-500 line-through dark:bg-neutral-800 dark:text-neutral-500"
-                    }`}
-                  >
-                    {formatLabel(r.label)}
-                  </span>
-                  <span className="font-medium">
-                    {formatDays(r.days_of_week)}
-                  </span>
-                  <span className="text-neutral-500">
-                    {formatClockLabel(trimSeconds(r.start_local_time), timeFormat)} to{" "}
-                    {formatClockLabel(trimSeconds(r.end_local_time), timeFormat)}
-                  </span>
-                  {capacityOn && (
-                    <span className="text-[11px] text-neutral-400">
-                      {scopeRowLabel(r.practitioner_id, directory)}
-                    </span>
-                  )}
-                  {!r.active && (
-                    <span className="text-neutral-400 italic">disabled</span>
-                  )}
-                </span>
-                <span className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => onToggleActive(r)}
-                    disabled={pending}
-                    className="text-xs text-neutral-500 hover:text-neutral-900 disabled:opacity-50 dark:hover:text-neutral-100"
-                  >
-                    {r.active ? "Disable" : "Enable"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onEdit(r)}
-                    disabled={pending}
-                    className="text-xs text-neutral-500 hover:text-neutral-900 disabled:opacity-50 dark:hover:text-neutral-100"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDelete(r.id)}
-                    disabled={pending}
-                    className="text-xs text-neutral-500 hover:text-red-600 disabled:opacity-50"
-                  >
-                    Delete
-                  </button>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+        <RecurringBreakList
+          rules={rules}
+          timeFormat={timeFormat}
+          capacityOn={capacityOn}
+          directory={directory}
+          pending={pending}
+          editingId={editingId}
+          onEdit={onEdit}
+          onToggleActive={onToggleActive}
+          onDelete={onDelete}
+        />
       )}
     </section>
   );
 }
+
+type RuleDisplayProps = {
+  timeFormat: TimeFormat;
+  capacityOn: boolean;
+  directory: ScopeDirectory;
+};
+
+type RecurringBreakListProps = RuleDisplayProps & {
+  rules: ReadonlyArray<StudioRecurringBreakRule>;
+  pending: boolean;
+  editingId: string | null;
+  onEdit: (rule: StudioRecurringBreakRule) => void;
+  onToggleActive: (rule: StudioRecurringBreakRule) => void;
+  onDelete: (id: string) => void;
+};
+
+const RecurringBreakList = memo(function RecurringBreakList({
+  rules,
+  timeFormat,
+  capacityOn,
+  directory,
+  pending,
+  editingId,
+  onEdit,
+  onToggleActive,
+  onDelete,
+}: RecurringBreakListProps) {
+  return (
+    <ul className="flex flex-col divide-y divide-neutral-200 overflow-hidden rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+      {rules.map((r) => {
+        const isEditing = editingId === r.id;
+        return (
+          <li
+            key={r.id}
+            className={
+              "flex flex-wrap items-baseline justify-between gap-2 px-4 py-2.5 text-sm " +
+              (isEditing
+                ? "bg-neutral-50 dark:bg-neutral-900"
+                : "")
+            }
+          >
+            <RuleDetails
+              rule={r}
+              timeFormat={timeFormat}
+              capacityOn={capacityOn}
+              directory={directory}
+            />
+            <span className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onToggleActive(r)}
+                disabled={pending}
+                className="text-xs text-neutral-500 hover:text-neutral-900 disabled:opacity-50 dark:hover:text-neutral-100"
+              >
+                {r.active ? "Disable" : "Enable"}
+              </button>
+              <button
+                type="button"
+                onClick={() => onEdit(r)}
+                disabled={pending}
+                className="text-xs text-neutral-500 hover:text-neutral-900 disabled:opacity-50 dark:hover:text-neutral-100"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => onDelete(r.id)}
+                disabled={pending}
+                className="text-xs text-neutral-500 hover:text-red-600 disabled:opacity-50"
+              >
+                Delete
+              </button>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+});
+
+const RuleDetails = memo(function RuleDetails({
+  rule: r,
+  timeFormat,
+  capacityOn,
+  directory,
+}: RuleDisplayProps & { rule: StudioRecurringBreakRule }) {
+  return (
+    <span className="flex items-baseline gap-3">
+      <span
+        className={`rounded px-1.5 py-0.5 text-[11px] ${
+          r.active
+            ? "bg-neutral-100 text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400"
+            : "bg-neutral-200 text-neutral-500 line-through dark:bg-neutral-800 dark:text-neutral-500"
+        }`}
+      >
+        {formatLabel(r.label)}
+      </span>
+      <span className="font-medium">
+        {formatDays(r.days_of_week)}
+      </span>
+      <span className="text-neutral-500">
+        {formatClockLabel(trimSeconds(r.start_local_time), timeFormat)} to{" "}
+        {formatClockLabel(trimSeconds(r.end_local_time), timeFormat)}
+      </span>
+      {capacityOn && (
+        <span className="text-[11px] text-neutral-400">
+          {scopeRowLabel(r.practitioner_id, directory)}
+        </span>
+      )}
+      {!r.active && (
+        <span className="text-neutral-400 italic">disabled</span>
+      )}
+    </span>
+  );
+});
