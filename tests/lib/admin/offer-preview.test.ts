@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { OFFERS, previewOffer, type OfferId } from "@/lib/admin/offer-preview";
+import { OFFERS, previewOffer, type OfferId } from "@/preview/offers/offer-preview";
 import { PLANS } from "@/lib/subscriptions/plans";
 
 const start = "2028-01-31";

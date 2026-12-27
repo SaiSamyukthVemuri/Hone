@@ -1,4 +1,4 @@
-import { OFFERS, previewOffer, type OfferId } from "../../lib/admin/offer-preview";
+import { OFFERS, previewOffer, type OfferId } from "./offer-preview";
 
 const offer = document.querySelector<HTMLSelectElement>("#offer")!;
 const plan = document.querySelector<HTMLSelectElement>("#plan")!;
