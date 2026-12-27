@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
-import { getE2eServiceId, seedE2eActiveCardOnFile, seedE2eDashboardClient, seedE2eStudio, seedE2eTodayAppointment, sql } from "./helpers/seed";
+import { enrollStudioInChartingRollout, getE2eServiceId, seedE2eActiveCardOnFile, seedE2eDashboardClient, seedE2eStudio, seedE2eTodayAppointment, sql } from "./helpers/seed";
 
 // One press on Checkout while the page's scripts are held back. Once they have come, the window of that visit opens, once.
 // Made-up studios only. Nothing is recorded: the window is only opened.
@@ -9,7 +9,9 @@ const VISITS = {
   confirmed: { status: "confirmed", startsMinutesFromNow: -20, endsMinutesFromNow: 40 },
 } as const;
 
-async function pressBeforeScripts(page: Page, on: "dashboard" | "chart", kind: keyof typeof VISITS, how: "pointer" | "Enter", phone: boolean, meanwhile?: (page: Page) => Promise<void>) {
+type Place = "dashboard" | "chart" | "one of two charts";
+
+async function pressBeforeScripts(page: Page, on: Place, kind: keyof typeof VISITS, how: "pointer" | "Enter", phone: boolean, meanwhile?: (page: Page) => Promise<void>) {
   const studio = await seedE2eStudio();
   // The seeded consultation is free, and a free visit has no payment to check out.
   await sql("update public.services set price_cents = 9000 where id = $1 and studio_id = $2", [await getE2eServiceId(studio.studioId), studio.studioId]);
@@ -17,12 +19,14 @@ async function pressBeforeScripts(page: Page, on: "dashboard" | "chart", kind: k
   await seedE2eActiveCardOnFile(studio, clientId);
   const { appointmentId } = await seedE2eTodayAppointment(studio, { clientId, withService: true, ...VISITS[kind] });
   let path = "/dashboard";
-  if (on === "chart") {
-    const [chart] = await sql<{ id: string }>(
-      "insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, appointment_id) select gen_random_uuid(), studio_id, client_id, practitioner_id, 'electrolysis', id from public.appointments where id = $1 returning id",
-      [appointmentId],
+  if (on !== "dashboard") {
+    await enrollStudioInChartingRollout(studio.studioId);
+    if (on === "one of two charts") await sql("update public.studios set separate_chart_per_treatment = true where id = $1", [studio.studioId]);
+    const charts = await sql<{ id: string; modality: string }>(
+      "insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, appointment_id) select gen_random_uuid(), a.studio_id, a.client_id, a.practitioner_id, m, a.id from public.appointments a, unnest($2::text[]) m where a.id = $1 returning id, modality",
+      [appointmentId, on === "chart" ? ["electrolysis"] : ["electrolysis", "laser"]],
     );
-    path = `/clients/${clientId}/sessions/${chart!.id}`;
+    path = `/clients/${clientId}/sessions/${charts.find((c) => on === "chart" || c.modality === "laser")!.id}`;
   }
   await loginAsOwner(page, studio);
   await page.waitForLoadState("load");
@@ -54,9 +58,10 @@ for (const [device, use] of [
   test.describe(`a Checkout press before the page's scripts, ${device}`, () => {
     test.use(use);
     for (const kind of ["completed", "confirmed"] as const) {
-      for (const [on, how] of [["dashboard", "pointer"], ["dashboard", "Enter"], ["chart", "pointer"]] as const) {
+      for (const [on, how] of [["dashboard", "pointer"], ["dashboard", "Enter"], ["chart", "pointer"], ["one of two charts", "pointer"]] as const) {
         test(`opens the window of a ${kind} visit once (${on}, ${how})`, async ({ page }) => {
           const { asked, appointmentId } = await pressBeforeScripts(page, on, kind, how, device === "phone");
+          if (on === "one of two charts") await expect(page.getByTestId("other-visit-charts")).toContainText("This visit also has an electrolysis chart");
           const window = page.locator('[aria-modal="true"]');
           await expect(window).toBeVisible({ timeout: 20_000 });
           await expect(window).toHaveCount(1);
@@ -64,10 +69,10 @@ for (const [device, use] of [
           expect(asked.length, "each read is asked once").toBe(new Set(asked.map((a) => a.action)).size);
           if (kind === "confirmed") {
             expect(asked.filter((a) => a.body.includes(appointmentId)), "one state read and one price read").toHaveLength(2);
-            // The chart itself reads the machines for its open form, with the chart's id and not the visit's.
+            // The electrolysis chart itself reads the machines for its open form, with the chart's id and not the visit's.
             const others = () => asked.filter((a) => !a.body.includes(appointmentId)).map((a) => a.body.includes('"sessionId"'));
             if (on === "chart") await expect.poll(() => others().length, { timeout: 20_000 }).toBeGreaterThan(0);
-            expect(others(), "nothing else is asked").toEqual(on === "chart" ? [true] : []);
+            if (on !== "one of two charts") expect(others(), "nothing else is asked").toEqual(on === "chart" ? [true] : []);
           }
           expect(await sql("select status from public.appointments where id = $1", [appointmentId])).toEqual([{ status: VISITS[kind].status }]);
         });

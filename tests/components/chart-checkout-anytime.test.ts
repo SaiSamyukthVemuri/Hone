@@ -28,7 +28,7 @@ vi.mock("@/components/quick-checkout-modal", () => ({
 
 import { ChartingViewContext } from "@/components/charting-view-context";
 import { KEEP_PRESS_SCRIPT } from "@/components/kept-press";
-import { ChartActionBar, ChartCheckout, ChartCheckoutButton, ChartFinishCheckout } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
+import { ChartActionBar, ChartCheckout, ChartCheckoutButton, ChartFinishCheckout, ChartInsuranceNote } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
 import { chartCheckoutEntry, type ChartCheckoutEntry } from "@/app/(app)/clients/[id]/sessions/[sessionId]/chart-checkout-entry";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -196,6 +196,14 @@ describe("chart checkout for a finished visit", () => {
     expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBeNull();
     await renderChart(null, "appt");
     expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBeNull();
+  });
+
+  it("opens the same checkout from the insurance note", async () => {
+    const note = h(ChartInsuranceNote, { insurance: { copayCents: 3000 }, currency: "cad" });
+    await act(async () => root.render(h(ChartCheckout, { entry: { kind: "checkout", appointmentId: "appt" }, children: note })));
+    await click(buttons("Take the client's part")[0]);
+    await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+    expect(host.querySelectorAll('[data-testid="quick-checkout-modal"]')).toHaveLength(1);
   });
 
   it("renders no Checkout when there is nothing to check out", async () => {

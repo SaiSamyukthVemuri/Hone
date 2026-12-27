@@ -97,11 +97,11 @@ export function ChartCheckoutButton() {
 }
 
 export function ChartInsuranceNote({ insurance, currency }: { insurance: VisitInsurance; currency: PaymentCurrency | null }) {
-  const open = useContext(OpenCheckout);
+  const checkout = useContext(OpenCheckout);
   return (
     <InsuredVisitNote insurance={insurance} currency={currency}>
-      {open && insurance !== "unreadable" && (
-        <button type="button" onClick={open} className={cx("mt-2 inline-flex min-h-11 items-center justify-center rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800", FOCUS_RING)}>
+      {checkout && insurance !== "unreadable" && (
+        <button type="button" onClick={checkout.open} className={cx("mt-2 inline-flex min-h-11 items-center justify-center rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800", FOCUS_RING)}>
           Take the client&apos;s part
         </button>
       )}

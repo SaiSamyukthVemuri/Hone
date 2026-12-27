@@ -7,6 +7,8 @@ vi.mock("next/cache", () => ({ revalidatePath: revalidate }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: whoami }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: client }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
+vi.mock("@/lib/insurance/visit-copay", () => ({ visitCopay: async () => null }));
+vi.mock("@/lib/billing/freeze-receipt", () => ({ freezeReceiptOnceRecorded: () => undefined }));
 vi.mock("@/lib/billing/appointment-settlement", () => ({ resolveAppointmentQuotedAmountCents: async () => 9000, getAppointmentSettlements: vi.fn() }));
 
 import { recordAppointmentSettlementAction } from "@/app/(app)/appointment-settlement-actions";
