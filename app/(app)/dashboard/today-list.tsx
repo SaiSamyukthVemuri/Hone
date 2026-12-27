@@ -33,11 +33,10 @@ function timeSince(serverNow: number): number {
   return Date.now() - ahead;
 }
 
-function useClock(serverNow: number, given: readonly TodayRow[], isToday: boolean, mountedByClient: boolean): number {
+function useClock(serverNow: number, changes: readonly number[], isToday: boolean, mountedByClient: boolean): number {
   const [now, setNow] = useState(() => (mountedByClient ? timeSince(serverNow) : serverNow));
   useEffect(() => {
     if (!isToday) return;
-    const changes = given.flatMap((row) => [Date.parse(row.startsAt), Date.parse(row.endsAt)]);
     let timer = 0;
     const tick = () => {
       window.clearTimeout(timer);
@@ -51,7 +50,7 @@ function useClock(serverNow: number, given: readonly TodayRow[], isToday: boolea
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [serverNow, given, isToday]);
+  }, [serverNow, changes, isToday]);
   return Math.max(serverNow, now);
 }
 
@@ -70,8 +69,15 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
 }) {
   const mountedByClient = useMountedByClient();
   const [openedByClient] = useState(mountedByClient);
-  const now = useClock(serverNow, given, isToday, openedByClient);
-  const rows = useMemo(() => rowsAt(given, now, isToday), [given, now, isToday]);
+  const changes = useMemo(
+    () => isToday ? given.flatMap((row) => [Date.parse(row.startsAt), Date.parse(row.endsAt)]) : [],
+    [given, isToday],
+  );
+  const now = useClock(serverNow, changes, isToday, openedByClient);
+  const rowTime = isToday
+    ? changes.reduce((latest, change) => change > latest && change <= now ? change : latest, serverNow)
+    : now;
+  const rows = useMemo(() => rowsAt(given, rowTime, isToday), [given, rowTime, isToday]);
   const around = useMemo(() => aroundNow(rows, isToday), [rows, isToday]);
   const [aroundAtOpening] = useState(around);
 
