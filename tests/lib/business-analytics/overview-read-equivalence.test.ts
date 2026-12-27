@@ -116,7 +116,7 @@ describe("the Overview read: the shared appointment read returns exactly what th
     const b = studioClient(data);
     await load(a.client, "separate", { period: "year_to_date" });
     await load(b.client, "shared", { period: "year_to_date" });
-    expect(b.log.appointmentPages).toBe(3);
+    expect(b.log.appointmentPages).toBe(2);
     expect(a.log.appointmentPages).toBeGreaterThan(b.log.appointmentPages * 2);
   });
 });
@@ -156,7 +156,32 @@ describe("the Overview read: failure and cap semantics are unchanged", () => {
     const small = synthetic(1100);
     const a = studioClient(small);
     await load(a.client, "shared");
-    expect(a.log.appointmentPages).toBe(3);
+    expect(a.log.appointmentPages).toBe(2);
+  });
+  it("keeps identical rows with ties across page boundaries even at a lower server limit", async () => {
+    const { readAppointmentsKeyset } = await import("@/lib/finance/statement-money-read");
+    const rows = synthetic(2101);
+    rows.appointments.shift();
+    const baseline = studioClient(rows);
+    const expected = await readAppointmentsKeyset(baseline.client, STUDIO, {});
+    expect(expected.ok && expected.rows.length).toBe(2100);
+    expect(baseline.log.appointmentPages).toBe(5);
+    for (const serverLimit of [500, 750, 1000]) {
+      const log = { appointmentReads: 0, appointmentPages: 0 };
+      const client = {
+        from: (t: string) => table(t, rows.appointments, log, undefined, serverLimit),
+      } as unknown as SupabaseClient;
+      expect(await readAppointmentsKeyset(client, STUDIO, {}, { pageSize: 1000 })).toEqual(expected);
+      expect(log.appointmentPages).toBe(serverLimit === 500 ? 5 : serverLimit === 750 ? 4 : 3);
+    }
+  });
+  it.each([9999, 10000, 10001])("honours the original read cap with wide pages at %i rows", async (size) => {
+    const { readAppointmentsKeyset } = await import("@/lib/finance/statement-money-read");
+    const db = studioClient(synthetic(size));
+    const result = await readAppointmentsKeyset(db.client, STUDIO, {}, { pageSize: 1000 });
+    if (size < 10000) expect(result.ok && result.rows.length).toBe(size);
+    else expect(result).toEqual({ ok: false, reason: "too_many_appointments" });
+    expect(db.log.appointmentPages).toBeLessThanOrEqual(11);
   });
   it("a start time with sub-millisecond digits is not cut in memory: it falls back and still equals the separate reads", async () => {
     const odd = synthetic(40);

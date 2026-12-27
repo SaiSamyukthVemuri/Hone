@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type Row = Record<string, unknown>;
 type Filter = { op: string; col: string; val: unknown };
 const SERVER_MAX_ROWS = 1000;
-export function table(name: string, rows: Row[], log: { appointmentReads: number; appointmentPages: number }, failAppointmentsAt?: number) {
+export function table(name: string, rows: Row[], log: { appointmentReads: number; appointmentPages: number }, failAppointmentsAt?: number, serverLimit = SERVER_MAX_ROWS) {
   const filters: Filter[] = [];
   const order: string[] = [];
   let limit = SERVER_MAX_ROWS;
@@ -36,7 +36,7 @@ export function table(name: string, rows: Row[], log: { appointmentReads: number
             }),
           );
           if (order.length && name !== "appointments") out = [...out].sort((a, b) => order.reduce((acc, c) => acc || (String(a[c]) < String(b[c]) ? -1 : String(a[c]) > String(b[c]) ? 1 : 0), 0));
-          res({ data: out.slice(0, Math.min(limit, SERVER_MAX_ROWS)), count: exactCount ? out.length : null, error: null });
+          res({ data: out.slice(0, Math.min(limit, serverLimit)), count: exactCount ? out.length : null, error: null });
         };
       return (...args: unknown[]) => {
         if (prop === "eq" || prop === "gte" || prop === "lt" || prop === "is") filters.push({ op: prop, col: args[0] as string, val: args[1] });

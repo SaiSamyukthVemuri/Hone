@@ -30,6 +30,7 @@ export type OverviewRead =
 
 export type PractitionerOption = { id: string; label: string };
 
+const ANALYTICS_PAGE = { pageSize: 1000 } as const;
 type ApptRead = Awaited<ReturnType<typeof readAppointmentsKeyset>>;
 
 async function windowFrom(supabase: SupabaseClient, studioId: string, appts: ApptRead, currency: string | null): Promise<FigureRead<WindowData>> {
@@ -80,11 +81,11 @@ export async function readSetsSeparately(supabase: SupabaseClient, studioId: str
   const pw = windowInstants(period.comparison, timezone);
   const nowIso = now.toISOString();
   const [current, comparison, history, past, future] = await Promise.all([
-    readAppointmentsKeyset(supabase, studioId, { startUtc: cw.startUtc, endUtc: cw.endUtc }),
-    readAppointmentsKeyset(supabase, studioId, { startUtc: pw.startUtc, endUtc: pw.endUtc }),
-    readAppointmentsKeyset(supabase, studioId, { endUtc: cw.startUtc }),
-    readAppointmentsKeyset(supabase, studioId, { endUtc: nowIso }),
-    readAppointmentsKeyset(supabase, studioId, { startUtc: nowIso }),
+    readAppointmentsKeyset(supabase, studioId, { startUtc: cw.startUtc, endUtc: cw.endUtc }, ANALYTICS_PAGE),
+    readAppointmentsKeyset(supabase, studioId, { startUtc: pw.startUtc, endUtc: pw.endUtc }, ANALYTICS_PAGE),
+    readAppointmentsKeyset(supabase, studioId, { endUtc: cw.startUtc }, ANALYTICS_PAGE),
+    readAppointmentsKeyset(supabase, studioId, { endUtc: nowIso }, ANALYTICS_PAGE),
+    readAppointmentsKeyset(supabase, studioId, { startUtc: nowIso }, ANALYTICS_PAGE),
   ]);
   return { current, comparison, history, past, future };
 }
@@ -92,7 +93,7 @@ export async function readSetsSeparately(supabase: SupabaseClient, studioId: str
 const SUB_MILLISECOND = /\.\d{3}\d*[1-9]/;
 
 export async function readSetsShared(supabase: SupabaseClient, studioId: string, timezone: string, period: ResolvedPeriod, now: Date): Promise<ApptSets | null> {
-  const all = await readAppointmentsKeyset(supabase, studioId, {}, { countFirstPage: true });
+  const all = await readAppointmentsKeyset(supabase, studioId, {}, { ...ANALYTICS_PAGE, countFirstPage: true });
   return partitionShared(all, timezone, period, now);
 }
 
@@ -144,7 +145,7 @@ export async function loadOverview(
   const [people, earlyAppointments, currency] = await Promise.all([
     timed("analytics.people", () => readStudioPractitioners(supabase, studio.id)),
     canStartEarly
-      ? timed("analytics.appointments", () => readAppointmentsKeyset(supabase, studio.id, {}, { countFirstPage: true }))
+      ? timed("analytics.appointments", () => readAppointmentsKeyset(supabase, studio.id, {}, { ...ANALYTICS_PAGE, countFirstPage: true }))
       : null,
     typeof studioCurrency === "function"
       ? studioCurrency(studio.id).then(result => result.ok ? result.jurisdiction.currency : null)
