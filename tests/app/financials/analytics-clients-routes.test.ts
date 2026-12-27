@@ -79,7 +79,7 @@ describe("the Clients CSV route", () => {
   });
   it("asks the loader in strict mode with the parsed table options", async () => {
     await get("?sort=name&chip=beyond_usual&page=2");
-    expect(state.loads[0].opts).toEqual({ strict: true, clients: { sort: "name", chip: "beyond_usual", page: 2 } });
+    expect(state.loads[0].opts).toEqual({ strict: true, csv: "clients", clients: { sort: "name", chip: "beyond_usual", page: 2 } });
   });
   it("a failed read is 503; the file is counts and totals only, with a period-only name and no name, id or team member", async () => {
     state.result = { access: "granted", ok: false, reason: "read_failed", notices: [] };

@@ -2,7 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { localDateString, utcInstantFromLocal } from "@/lib/booking/tz";
+import { localDateString } from "@/lib/booking/tz";
 import { APPOINTMENT_READ_CAP, readAppointmentsKeyset, readMoneyForAppointments } from "@/lib/finance/statement-money-read";
 import { timed } from "@/lib/observability/perf-timing";
 import { createClient } from "@/lib/supabase/server";
@@ -12,11 +12,11 @@ import { FORMER_TEAM_MEMBER_LABEL, UNNAMED_TEAM_MEMBER_LABEL } from "../copy";
 import type { FigureRead } from "../figure";
 import { readClientNames } from "./client-names-read";
 import { readReferralSources } from "./referral-sources-read";
-import type { ClientChip, ClientSort } from "../clients-table";
+import type { ClientsParams } from "../clients-params";
 import type { NameLookup } from "../named-clients";
-import { buildOverview, candidateClientIds, type FollowThroughData, type HistoryData, type OverviewView, type PractitionerInfo, type WindowData } from "../overview-model";
+import { buildAnalyticsCsvView, type AnalyticsCsvView, buildOverview, candidateClientIds, type FollowThroughData, type HistoryData, type OverviewView, type PractitionerInfo, type WindowData } from "../overview-model";
 import { parseOverviewParams, type OverviewParams, type RawParams } from "../overview-params";
-import { resolvePeriod, windowInstants, type PeriodWindow, type ResolvedPeriod } from "../period";
+import { resolvePeriod, windowInstants, type ResolvedPeriod } from "../period";
 import type { PriceEvidenceClass } from "../service-value";
 
 export const CLASSES_READ: readonly PriceEvidenceClass[] = ["recorded_at_visit"];
@@ -119,15 +119,26 @@ function optionsFor(rows: ReadonlyArray<{ id: string; displayName: string | null
   return options;
 }
 
-export async function loadOverview(
+type CsvRead = Exclude<OverviewRead, { ok: true }> | { access: "granted"; ok: true; view: AnalyticsCsvView };
+type OverviewOptions = { csv?: never; strict: boolean; names?: boolean; clients?: ClientsParams; sources?: boolean; appointmentReads?: AppointmentReadStrategy };
+type CsvOptions = { strict: true; appointmentReads?: AppointmentReadStrategy } & (
+  | { csv: "clients"; clients: ClientsParams }
+  | { csv: "sources" }
+);
+type OverviewArgs<Options> = [
   practitioner: { readonly role: string },
   studio: Pick<Studio, "id" | "timezone">,
   studioCurrency: string | null,
   raw: RawParams,
-  opts: { strict: boolean; names?: boolean; clients?: { sort: ClientSort; chip: ClientChip; page: number }; sources?: boolean; appointmentReads?: AppointmentReadStrategy },
+  opts: Options,
   now: Date,
-  supabaseClient: SupabaseClient | undefined = undefined,
-): Promise<OverviewRead> {
+  supabaseClient?: SupabaseClient,
+];
+
+export function loadOverview(...args: OverviewArgs<OverviewOptions>): Promise<OverviewRead>;
+export function loadOverview(...args: OverviewArgs<CsvOptions>): Promise<CsvRead>;
+export async function loadOverview(...args: OverviewArgs<OverviewOptions | CsvOptions>): Promise<OverviewRead | CsvRead> {
+  const [practitioner, studio, studioCurrency, raw, opts, now, supabaseClient] = args;
   if (practitioner.role !== "owner") return { access: "refused" };
   const supabase = supabaseClient ?? (await createClient());
 
@@ -157,35 +168,39 @@ export async function loadOverview(
   const sets = await timed("analytics.appointments", async () => (strategy === "shared" ? await readSetsShared(supabase, studio.id, studio.timezone, period, now) : null) ?? (await readSetsSeparately(supabase, studio.id, studio.timezone, period, now)));
   const history = historyFrom(sets.history);
   const followThrough = followThroughFrom(sets.past, sets.future);
-  const [current, comparison, lifetimeHistory, sources, names] = await Promise.all([
-    windowFrom(supabase, studio.id, sets.current),
-    windowFrom(supabase, studio.id, sets.comparison),
-    opts.clients ? readLifetimeHistory(supabase, studio.id, history, sets.current) : Promise.resolve(undefined),
-    opts.sources ? sourcesFor(supabase, studio.id, sets.current) : Promise.resolve(undefined),
-    opts.names === false
-      ? Promise.resolve<NameLookup>({ ok: false })
-      : timed("analytics.names", () => readClientNames(supabase, studio.id, candidateClientIds({
-          timezone: studio.timezone,
-          period,
-          filter: parsed.params.practitioner,
-          current: historyFrom(sets.current),
-        }))),
-  ]);
   const input = {
     timezone: studio.timezone,
     currency: studioCurrency,
     nowIso: now.toISOString(),
     period,
     filter: parsed.params.practitioner,
-    current,
-    comparison,
     history,
     followThrough,
     practitioners: people.rows,
     classesRead: CLASSES_READ,
   };
+  const readNames = () => timed("analytics.names", () => readClientNames(supabase, studio.id, candidateClientIds({
+    ...input, current: historyFrom(sets.current),
+  })));
+  const currentWindow = windowFrom(supabase, studio.id, sets.current);
+  if (opts.csv) {
+    const details = opts.csv === "clients"
+      ? readNames().then((names) => ({ names, chip: opts.clients.chip }))
+      : sourcesFor(supabase, studio.id, sets.current).then((sources) => ({ sources }));
+    const [current, extra] = await Promise.all([currentWindow, details]);
+    const view = await timed("analytics.build", async () => buildAnalyticsCsvView({ ...input, current, ...extra }));
+    return { access: "granted", ok: true, view };
+  }
+
+  const [current, comparison, lifetimeHistory, sources, names] = await Promise.all([
+    currentWindow,
+    windowFrom(supabase, studio.id, sets.comparison),
+    opts.clients ? readLifetimeHistory(supabase, studio.id, history, sets.current) : Promise.resolve(undefined),
+    opts.sources ? sourcesFor(supabase, studio.id, sets.current) : Promise.resolve(undefined),
+    opts.names === false ? Promise.resolve<NameLookup>({ ok: false }) : readNames(),
+  ]);
   const clients = opts.clients && lifetimeHistory ? { ...opts.clients, lifetimeHistory } : undefined;
-  const view = await timed("analytics.build", async () => buildOverview({ ...input, names, clients, ...(sources ? { sources } : {}) }));
+  const view = await timed("analytics.build", async () => buildOverview({ ...input, current, comparison, names, clients, ...(sources ? { sources } : {}) }));
   const practitionerOptions = optionsFor(people.rows, parsed.params);
   return { access: "granted", ok: true, view, params: parsed.params, notices: parsed.notices, practitionerOptions };
 }

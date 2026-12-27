@@ -72,7 +72,7 @@ describe("HON-222: the Sources CSV route", () => {
   });
   it("asks the loader for the signed-in studio, in strict mode, with sources and without names", async () => {
     await get();
-    expect(state.loads[0].opts).toEqual({ strict: true, names: false, sources: true });
+    expect(state.loads[0].opts).toEqual({ strict: true, csv: "sources" });
     expect(state.loads[0].studio).toEqual({ id: "studio-1", timezone: "America/Toronto" });
   });
   it("is the table as a file: counts and totals only, named for the period, never cached", async () => {
