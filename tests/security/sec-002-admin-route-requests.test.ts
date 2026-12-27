@@ -78,7 +78,9 @@ function privilegedRow(table: string): Record<string, unknown> {
 function privilegedClient() {
   const from = (table: string) => {
     h.tables.push(table);
-    const result = { data: [privilegedRow(table)], error: null, count: 1 };
+    const result = table === "sessions"
+      ? { data: [], error: null, count: 0 }
+      : { data: [privilegedRow(table)], error: null, count: 1 };
     const query: Record<string, unknown> = new Proxy(
       {},
       {
@@ -122,6 +124,8 @@ function rlsClient() {
 }
 
 const ORIGIN = "https://hone.test";
+const FOUNDER_ID = "de123456-0000-0000-0000-000000000001";
+const COHORT_ID = "de123456-0000-0000-0000-000000000002";
 const OPERATOR = "operator@platform.test";
 
 type Identity = {
@@ -188,6 +192,12 @@ const PAGES: PageCase[] = [
     load: () => import("@/app/admin/audit/page") as never,
     props: () => ({}),
     refusal: "redirect:/no-access",
+  },
+  {
+    path: "/admin/treatment-metrics",
+    load: () => import("@/app/admin/treatment-metrics/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
   },
   {
     path: "/admin/ops-alerts",
@@ -332,13 +342,16 @@ async function pageGate(page: PageCase): Promise<{ status: number; location: str
 }
 
 function signIn(identity: Identity) {
-  h.user = { id: `user-${identity.label.replace(/\W+/g, "-")}`, email: identity.email };
+  h.user = { id: identity === ADMIN ? FOUNDER_ID : `user-${identity.label.replace(/\W+/g, "-")}`, email: identity.email };
   h.memberships = identity.memberships;
 }
 
 let consoleError: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_HONE_TREATMENT_REVIEW", "1");
+  vi.stubEnv("HONE_METRICS_FOUNDER_IDS", FOUNDER_ID);
+  vi.stubEnv("HONE_METRICS_COHORT", JSON.stringify([{ id: COHORT_ID, plan: "free" }]));
   h.user = null;
   h.memberships = [];
   h.adminConstructions = 0;
@@ -447,10 +460,24 @@ function expectAdminResponse(page: PageCase, out: Outcome) {
     expect(h.tables).toEqual([]);
     return;
   }
+  if (page.path === "/admin/treatment-metrics") {
+    expect(h.tables).toEqual(["studios", "sessions"]);
+    expect(out.body).not.toContain(COHORT_ID);
+    expect(out.body).not.toContain(PRIVILEGED);
+    expect(out.body).toContain("Completed charts");
+  }
   expect(out.status).toBe(200);
   expect(h.adminConstructions).toBeGreaterThan(0);
   expect(h.tables.length).toBeGreaterThan(0);
 }
+
+it.each(KINDS)("refuses metrics to a platform admin outside the founder list for %s", async kind => {
+  signIn(ADMIN);
+  vi.stubEnv("HONE_METRICS_FOUNDER_IDS", COHORT_ID);
+  const page = PAGES.find(item => item.path === "/admin/treatment-metrics")!;
+  expect((await serve(kind, page)).status).toBe(404);
+  expect(h.adminConstructions).toBe(0);
+});
 
 describe("SEC-002 request level: the current platform admin (positive control)", () => {
   for (const page of PAGES) {
@@ -481,7 +508,7 @@ describe("SEC-002 request level: the current platform admin (positive control)",
 // ADMIN_EMAILS (lib/admin.ts reads it on every call), or ADMIN_EMAILS becoming
 // empty in production, which fails closed. Nothing about the session changes.
 describe("SEC-002 request level: a session minted while operator is refused after revocation", () => {
-  const SAME_SESSION_USER = { id: "user-revoked-operator-session", email: OPERATOR };
+  const SAME_SESSION_USER = { id: FOUNDER_ID, email: OPERATOR };
 
   function mintOperatorSession(memberships: { studio_id: string }[]) {
     h.user = SAME_SESSION_USER;

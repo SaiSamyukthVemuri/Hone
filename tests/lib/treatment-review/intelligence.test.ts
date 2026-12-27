@@ -28,8 +28,9 @@ describe("treatment comparisons", () => {
     expect(JSON.stringify(row)).not.toContain("Private sample");
   });
 
-  it("does not use draft or void charts", () => {
-    expect(read({ ...first, record_status: "draft" }, { ...latest, record_status: "void" })).toEqual([]);
+  it("uses editable charts and excludes empty, deleted or void charts", () => {
+    expect(read({ ...first, record_status: "draft" })).toHaveLength(1);
+    expect(read({ ...first, deleted_at: latest.started_at }, { ...second, blocks: [] }, { ...latest, record_status: "void" })).toEqual([]);
   });
 
   it("keeps opposite sides separate and prioritizes structured areas", () => {

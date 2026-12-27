@@ -1,6 +1,8 @@
 "use client";
 
 import { useId } from "react";
+import { ScreenTranscription } from "./screen-transcription";
+import { blankDraft, canTranscribe } from "@/lib/treatment-review/capture-readings";
 
 import { Button } from "@/components/ui/button";
 import { SectionLabel } from "@/components/ui/section-label";
@@ -63,6 +65,10 @@ export function SettingDraftFields({
 
   return (
     <>
+      {process.env.NEXT_PUBLIC_HONE_TREATMENT_REVIEW === "1" && !frozen && blankDraft(groups) && canTranscribe(profile, mode) && (
+        <ScreenTranscription key={JSON.stringify([profile.profileId, profile.version, mode.key, groups[0].id])}
+          profile={profile} mode={mode} groups={groups} editDraft={editDraft}/>
+      )}
       {mode.captureHold && (
         <p role="status" className="text-sm text-neutral-600" data-testid="native-control-pending">
           {mode.captureHold}

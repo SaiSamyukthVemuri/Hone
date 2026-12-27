@@ -15,6 +15,7 @@ import {
   type ClinicalSummaryBlock,
   type LastSessionSummary,
 } from "@/lib/sessions/clinical-summary";
+import { IntelligenceComparison } from "@/components/intelligence-comparison";
 import { TreatmentIntelligenceCard } from "@/components/treatment-intelligence-card";
 import { LastVisitCard } from "@/components/last-visit-card";
 import { ClinicalCautionBox } from "@/components/clinical-caution-box";
@@ -953,6 +954,19 @@ export default async function ClientCheatSheetPage({
               unavailable={intelligenceUnavailable}
               timeZone={studio.timezone}
             />
+
+            {process.env.NEXT_PUBLIC_HONE_TREATMENT_REVIEW === "1" &&
+              (practitioner.role === "owner" || practitioner.role === "practitioner") &&
+              !clinicalHistoryUnavailable && !intelligenceUnavailable && intelBlockRows && (
+                <IntelligenceComparison
+                  studioId={studio.id}
+                  clientId={client.id}
+                  sessions={sessionsByRecency.slice(0, 200)}
+                  blocks={intelBlockRows}
+                  now={visitNowMs}
+                  zone={studio.timezone}
+                />
+              )}
 
             <ImportedTreatmentMemoryPanel importedMemory={importedMemory} />
           </div>

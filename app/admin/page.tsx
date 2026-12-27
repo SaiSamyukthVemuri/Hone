@@ -1,3 +1,4 @@
+import { isMetricsFounder } from "@/lib/treatment-review/founder-access";
 import Link from "next/link";
 import { Suspense } from "react";
 import { loadStudioListSignIns, type StudioListSignIn } from "@/lib/admin/studio-list-sign-in";
@@ -216,7 +217,7 @@ export default async function AdminIndexPage({
 }: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requirePlatformAdmin();
+  const operator = await requirePlatformAdmin();
   const params = (await searchParams) ?? {};
   const { studios, overview, practitioners, waitlist, waitlistTotal, demoRequests } =
     await loadConsole();
@@ -242,6 +243,9 @@ export default async function AdminIndexPage({
         <p className="mt-1 text-sm text-neutral-500">
           Internal operator tools for invite-only studio setup.
         </p>
+        {operator && isMetricsFounder(operator.id) && (
+          <Link href="/admin/treatment-metrics" prefetch={false} className="inline-flex min-h-11 items-center underline">Treatment metrics</Link>
+        )}
       </header>
 
       <PaymentsBanner summary={paymentSummary} />

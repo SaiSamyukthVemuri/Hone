@@ -1,3 +1,4 @@
+import { isChartedSessionCandidate } from "@/lib/sessions/charted-session";
 import { formatAreaLabel, resolveBlockAreas } from "@/lib/sessions/block-areas";
 import { unifiedReactionLabels } from "@/lib/sessions/reaction-unified";
 import type { IntelligenceBlockInput, IntelligenceSessionInput } from "@/lib/sessions/treatment-intelligence";
@@ -10,6 +11,7 @@ type Block = Pick<IntelligenceBlockInput,
 type Visit = Pick<IntelligenceSessionInput, "id" | "started_at" | "record_status"> & {
   studio_id: string;
   client_id: string;
+  deleted_at?: string | null;
   blocks: readonly Block[];
 };
 
@@ -60,7 +62,7 @@ function compareArea(area: string, entries: Map<string, Entry>) {
   }
 }
 
-// Security: Only pass previously authorized, completed chart history. No client record reads here.
+// Security: Only pass previously authorized chart history. No client record reads here.
 export function compareTreatments({ studioId, clientId, visits }: TreatmentHistory) {
   if (!studioId.trim() || !clientId.trim()) throw new Error("Missing chart scope");
   const seen = new Set<string>();
@@ -70,7 +72,7 @@ export function compareTreatments({ studioId, clientId, visits }: TreatmentHisto
       throw new Error("Chart scope or identity mismatch");
     }
     seen.add(visit.id);
-    if (visit.record_status !== "finalized") continue;
+    if (!isChartedSessionCandidate(visit) || !visit.blocks.length) continue;
     const time = Date.parse(visit.started_at);
     if (!Number.isFinite(time)) throw new Error("Missing chart date");
     const source = {
@@ -98,7 +100,7 @@ const chin: Block = {
   studio_machine_id: "example-unit", machine_mode_key: "example-mode",
   energy_level: 4, reaction_type: "mild_redness", caution_for_next_session: false, caution_note: null,
 };
-const example = { studio_id: "example", client_id: "example-client", record_status: "finalized" };
+const example = { studio_id: "example", client_id: "example-client", record_status: "draft" };
 export const demoHistory: TreatmentHistory = {
   studioId: example.studio_id,
   clientId: example.client_id,
