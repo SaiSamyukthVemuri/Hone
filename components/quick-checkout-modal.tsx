@@ -127,12 +127,12 @@ export function QuickCheckoutModal({
     [fetchContext],
   );
 
-  const refetchAfterSettlement = () => {
-    onAnswered?.();
-    return fetchContext({ silent: true });
-  };
-  const executeAndAnswer: typeof executeSessionPaymentChargeAction = async (fd) => {
-    const result = await executeSessionPaymentChargeAction(fd);
+  const refetchAfterSettlement = useCallback(
+    () => fetchContext({ silent: true }).then(onAnswered),
+    [fetchContext, onAnswered],
+  );
+  const withAnswer = <T extends { ok: boolean }>(action: (fd: FormData) => Promise<T>) => async (fd: FormData) => {
+    const result = await action(fd);
     if (result.ok) onAnswered?.();
     return result;
   };
@@ -368,7 +368,7 @@ export function QuickCheckoutModal({
               amountResult={ctx.amountResult}
               isOwner={ctx.isOwner}
               prepareAction={withRefresh(prepareSessionPaymentChargeAction)}
-              executeAction={withRefresh(executeAndAnswer)}
+              executeAction={withAnswer(withRefresh(executeSessionPaymentChargeAction))}
               sendReceiptAction={withRefresh(sendPaymentChargeReceiptAction)}
               refundAction={withRefresh(refundPaymentChargeAttemptAction)}
               cancelReadyAction={withRefresh(cancelReadySessionPaymentAction)}
