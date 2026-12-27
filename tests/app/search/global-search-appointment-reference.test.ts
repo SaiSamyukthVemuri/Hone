@@ -6,6 +6,7 @@ type QueryRecord = {
   table: string;
   select: string;
   eq: Array<[string, unknown]>;
+  gt: Array<[string, string]>;
   is: Array<[string, unknown]>;
   neq: Array<[string, unknown]>;
   ilike: Array<[string, string]>;
@@ -16,7 +17,7 @@ type QueryRecord = {
 };
 const tables: Record<string, Row[]> = {};
 const queries: QueryRecord[] = [];
-const onRead = vi.fn<(q: QueryRecord) => Promise<void> | undefined>();
+const onRead = vi.fn<(q: QueryRecord, rows: Row[]) => Promise<void> | void>();
 const fault: { when: ((q: QueryRecord) => boolean) | null; failed: number } = {
   when: null,
   failed: 0,
@@ -57,6 +58,7 @@ function builder(table: string, select: string) {
     table,
     select,
     eq: [],
+    gt: [],
     is: [],
     neq: [],
     ilike: [],
@@ -72,6 +74,11 @@ function builder(table: string, select: string) {
     eq(col: string, val: unknown) {
       record.eq.push([col, val]);
       predicates.push((r) => r[col] === val);
+      return chain;
+    },
+    gt(col: string, val: string) {
+      record.gt.push([col, val]);
+      predicates.push((r) => String(r[col]) > val);
       return chain;
     },
     is(col: string, val: unknown) {
@@ -149,7 +156,7 @@ function builder(table: string, select: string) {
       }
       if (rangeWindow) rows = rows.slice(rangeWindow[0], rangeWindow[1] + 1);
       if (record.limit != null) rows = rows.slice(0, record.limit);
-      return Promise.resolve(onRead(record)).then(() => resolve({ data: rows, error: null }));
+      return Promise.resolve(onRead(record, rows)).then(() => resolve({ data: rows, error: null }));
     },
   };
   return chain;
@@ -329,6 +336,58 @@ describe("appointment reference search", () => {
   });
 });
 describe("appointment reference search: pinned defences", () => {
+  it("continues after short pages and probes past the last scanned id without matching the probe", async () => {
+    tables.appointments = [
+      appt("a", STUDIO_A),
+      appt("dup-1", STUDIO_A),
+      appt("c", STUDIO_A),
+      appt("dup-2", STUDIO_A, { starts_at: "2026-11-26T18:00:00Z" }),
+      appt("dup-3", STUDIO_A),
+    ];
+    onRead.mockImplementation((q, rows) => {
+      if (q.table === "appointments" && q.select === "id") rows.splice(1);
+    });
+    const r = await globalSearchAction("DUPDUP");
+    expect(idsOf(r)).toEqual(["appointment:dup-2", "appointment:dup-1"]);
+    expect(r.ok && r.referenceTruncated).toBe(true);
+    const scans = queries.filter((q) => q.table === "appointments" && q.select === "id");
+    expect(scans.map((q) => q.gt)).toEqual([
+      [], [["id", "a"]], [["id", "c"]], [["id", "dup-1"]], [["id", "dup-2"]],
+    ]);
+    expect(scans.map((q) => q.limit)).toEqual([2, 2, 2, 2, 1]);
+    for (const q of scans) {
+      expect(q.order).toEqual([["id", true]]);
+      expect(q.eq).toContainEqual(["studio_id", STUDIO_A]);
+    }
+  });
+  it.each(["insert", "delete"])("keeps the next match after an earlier %s between pages", async (edit) => {
+    tables.appointments = ["b", "c", "dup-1", "dup-2"].map((id) => appt(id, STUDIO_A));
+    let edited = false;
+    onRead.mockImplementation((q) => {
+      if (edited || q.table !== "appointments" || q.select !== "id") return;
+      edited = true;
+      if (edit === "insert") tables.appointments.push(appt("a", STUDIO_A));
+      else tables.appointments.shift();
+    });
+    const r = await globalSearchAction("DUPDUP");
+    expect(idsOf(r).sort()).toEqual(["appointment:dup-1", "appointment:dup-2"]);
+    expect(r.ok && r.referenceTruncated).toBeUndefined();
+  });
+  it("fails if a page repeats the cursor instead of advancing", async () => {
+    tables.appointments = ["a", "b", "c"].map((id) => appt(id, STUDIO_A));
+    let reads = 0;
+    onRead.mockImplementation((q, rows) => {
+      if (q.table === "appointments" && q.select === "id" && ++reads === 2) rows[0] = appt("b", STUDIO_A);
+    });
+    expect(await globalSearchAction(emailBookingReference("a"))).toEqual({ ok: false });
+    expect(reads).toBe(2);
+  });
+  it.each(["later page", "detail"])("discards a match if the %s read fails", async (step) => {
+    tables.appointments = ["a", "b", "c"].map((id) => appt(id, STUDIO_A));
+    fault.when = (q) => q.table === "appointments" && (step === "later page" ? q.gt.length > 0 : q.select !== "id");
+    expect(await globalSearchAction(emailBookingReference("a"))).toEqual({ ok: false });
+    expect(fault.failed).toBe(1);
+  });
   it("the detail read is scoped to the caller's studio too, not only the id scan", async () => {
     tables.appointments = [appt("a-1", STUDIO_A)];
     await globalSearchAction(emailBookingReference("a-1"));
