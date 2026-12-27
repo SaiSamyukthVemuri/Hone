@@ -48,6 +48,12 @@ describe("every number Hone pays for", () => {
     expect(await readPaidNumbers(admin({ accounts: [account({ account_state: "suspended" }), account({ reference: "c1", account_state: "closed" })] }))).toHaveLength(1);
     expect(await readPaidNumbers(admin({ sender: null }))).toEqual([]);
   });
+  it("Twilio bills a number that Hone has no record of: listed, and no claim that the plan ended", async () => {
+    const world: World = { sender: null, plan: "no_number", accounts: [account({ numbers_usd: "2.15" })] };
+    expect(await only(world)).toMatchObject({ standing: "no_record", phone: null, monthUsd: null, billedThisMonthUsd: 2.15 });
+    expect(await alertNumbersWithoutPlan(admin(world), NOW)).toEqual({ ok: true, without_plan: 0, unread: 0 });
+    expect(await readPaidNumbers(admin({ ...world, accounts: [account({ numbers_usd: "0" })] }))).toEqual([]);
+  });
   it("what cannot be read stays in the list and says so; a failed list is not an empty one", async () => {
     expect(await only({ stateFails: true })).toMatchObject({ standing: "unreadable", monthUsd: null });
     expect(await readPaidNumbers(admin({ accounts: null }))).toBeNull();

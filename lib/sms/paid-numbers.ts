@@ -15,6 +15,7 @@ export type NumberStanding =
   | "suspended"
   | "being_given_back"
   | "setup_unfinished"
+  | "no_record"
   | "studio_deleted"
   | "unreadable";
 
@@ -59,7 +60,8 @@ async function numberOf(admin: SupabaseClient, account: Account): Promise<PaidNu
   if (read.error || !Array.isArray(senders) || senders.length > 1) return { ...known, standing: "unreadable", plan };
   const [sender] = senders as Sender[];
   const phone = typeof sender?.phone_number === "string" ? sender.phone_number : null;
-  if (!sender || (!phone && !UNFINISHED.has(sender.status))) return null;
+  // Constraint: a purchase Twilio reported late may have no record at Hone; its bill still shows it.
+  if (!sender || (!phone && !UNFINISHED.has(sender.status))) return (billed ?? 0) > 0 ? { ...known, standing: "no_record", plan } : null;
   return {
     ...known,
     phone,

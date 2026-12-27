@@ -14,6 +14,7 @@ const Unread = ({ children }: { children: ReactNode }) => <p role="alert" classN
 const STANDING: Record<NumberStanding, string> = {
   approved: "Approved", waiting: "Waiting for approval", request_not_sent: "Approval form not sent yet", changes_needed: "Changes needed", refused: "Refused",
   suspended: "Suspended", being_given_back: "Being given back", setup_unfinished: "Setup not finished, a number may be bought already",
+  no_record: "Billed by Twilio this month, Hone has no number on record. Look in Twilio's Console",
   studio_deleted: "Studio deleted, look in Twilio's Console", unreadable: "Could not be read",
 };
 const dollars = (usd: number) => `$${usd.toFixed(2)} USD`;
