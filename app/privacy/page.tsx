@@ -261,10 +261,6 @@ export default function PrivacyPolicyPage() {
         <li>Sell personal information to third parties</li>
         <li>Use client health information for advertising</li>
         <li>Train machine learning models on practitioner or client data</li>
-        <li>
-          Open client or clinical records, except as our rule in &ldquo;Access by
-          our own staff&rdquo; below allows
-        </li>
       </UL>
 
       <H3 id="access-by-our-staff">Access by our own staff</H3>
@@ -276,9 +272,8 @@ export default function PrivacyPolicyPage() {
           reference number for a client. This is ordinary administration.
         </li>
         <li>
-          <strong>Client and clinical records.</strong> Our rule is that our staff
-          open these only when the studio has given permission for a support request, or when the
-          law requires it. The people who run Hone&rsquo;s database can technically
+          <strong>Client and clinical records.</strong> The people
+          who run Hone&rsquo;s database can technically
           reach the records in it, and the product does not keep a record of that
           access yet.
         </li>
