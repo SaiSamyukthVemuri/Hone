@@ -11,6 +11,32 @@ import { archiveCategory, createCategory, KIND_LABEL, mergeCategory, moveCategor
 import type { PracticeFinanceApi } from "./api";
 import { Notice } from "./bits";
 
+const categoryRowClass = "flex flex-col gap-2 border-t border-line px-3 py-2.5 first:border-t-0 sm:flex-row sm:items-center";
+
+function RenameCategoryRow({ initialLabel, currentLabel, visible, onRename, onClose }: {
+  initialLabel: string;
+  currentLabel: string;
+  visible: boolean;
+  onRename: (label: string) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const [label, setLabel] = useState(initialLabel);
+  if (!visible) return null;
+
+  return (
+    <li className={categoryRowClass}>
+      <form className="flex flex-1 gap-2" onSubmit={async (e) => {
+        e.preventDefault();
+        if (await onRename(label)) onClose();
+      }}>
+        <input aria-label={`New name for ${currentLabel}`} value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} className={fieldControlClass()} autoFocus />
+        <Button type="submit" size="sm" variant="primary">Save</Button>
+        <Button size="sm" onClick={onClose}>Cancel</Button>
+      </form>
+    </li>
+  );
+}
+
 export function CategoriesPanel({ api, categories, onSaved }: { api: PracticeFinanceApi; categories: CategorySet; onSaved: (s: CategorySet) => void }) {
   const [set, setSet] = useState<CategorySet>(categories);
   const [msg, setMsg] = useState<{ tone: "info" | "warning"; text: string } | null>(null);
@@ -34,7 +60,8 @@ export function CategoriesPanel({ api, categories, onSaved }: { api: PracticeFin
     return true;
   }
 
-  const live = set.filter((c) => c.mergedInto === null && (showArchived || !c.archived));
+  const isVisible = (c: CategorySet[number]) => c.mergedInto === null && (showArchived || !c.archived);
+  const live = set.filter(isVisible);
   const targets = (from: string) => {
     const source = set.find((x) => x.key === from);
     if (!source || set.some((x) => x.mergedInto === from)) return [];
@@ -57,15 +84,22 @@ export function CategoriesPanel({ api, categories, onSaved }: { api: PracticeFin
       {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="h-5 w-5" />Show archived categories</label>
       <ul className="flex flex-col rounded-lg border border-line">
-        {live.map((c, i) => (
-          <li key={c.key} className="flex flex-col gap-2 border-t border-line px-3 py-2.5 first:border-t-0 sm:flex-row sm:items-center">
-            {editing?.key === c.key ? (
-              <form className="flex flex-1 gap-2" onSubmit={async (e) => { e.preventDefault(); if (await apply(renameCategory(set, c.key, editing.label), "Renamed.")) setEditing(null); }}>
-                <input aria-label={`New name for ${c.label}`} value={editing.label} maxLength={60} onChange={(e) => setEditing({ key: c.key, label: e.target.value })} className={fieldControlClass()} autoFocus />
-                <Button type="submit" size="sm" variant="primary">Save</Button>
-                <Button size="sm" onClick={() => setEditing(null)}>Cancel</Button>
-              </form>
-            ) : (
+        {set.map((c) => {
+          if (editing?.key === c.key) {
+            return (
+              <RenameCategoryRow
+                key={c.key}
+                initialLabel={editing.label}
+                currentLabel={c.label}
+                visible={isVisible(c)}
+                onRename={(label) => apply(renameCategory(set, c.key, label), "Renamed.")}
+                onClose={() => setEditing(null)}
+              />
+            );
+          }
+          if (!isVisible(c)) return null;
+          return (
+            <li key={c.key} className={categoryRowClass}>
               <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm">
                 <b className="font-medium">{c.label}</b>
                 {c.kind !== "operating" ? <StatusPill tone="info">{KIND_LABEL[c.kind]}</StatusPill> : null}
@@ -74,18 +108,16 @@ export function CategoriesPanel({ api, categories, onSaved }: { api: PracticeFin
                   <label className="flex items-center gap-1 text-xs text-fg-muted"><input type="checkbox" checked={c.consumable} onChange={(e) => setClassifying({ key: c.key, label: c.label, consumable: e.target.checked })} className="h-4 w-4" />Consumable</label>
                 ) : null}
               </span>
-            )}
-            {editing?.key === c.key ? null : (
               <span className="flex flex-wrap gap-1">
-                <Button size="sm" variant="quiet" aria-label={`Move ${c.label} up`} disabled={i === 0} onClick={() => void apply(moveCategory(set, c.key, -1), "Order saved.")}>Up</Button>
-                <Button size="sm" variant="quiet" aria-label={`Move ${c.label} down`} disabled={i === live.length - 1} onClick={() => void apply(moveCategory(set, c.key, 1), "Order saved.")}>Down</Button>
+                <Button size="sm" variant="quiet" aria-label={`Move ${c.label} up`} disabled={c === live[0]} onClick={() => void apply(moveCategory(set, c.key, -1), "Order saved.")}>Up</Button>
+                <Button size="sm" variant="quiet" aria-label={`Move ${c.label} down`} disabled={c === live.at(-1)} onClick={() => void apply(moveCategory(set, c.key, 1), "Order saved.")}>Down</Button>
                 <Button size="sm" variant="quiet" aria-label={`Rename ${c.label}`} onClick={() => setEditing({ key: c.key, label: c.label })}>Rename</Button>
                 {c.key !== "processing_fees" ? <Button size="sm" variant="quiet" aria-label={`Merge ${c.label}`} disabled={c.archived || targets(c.key).length === 0} onClick={() => setMerging({ from: c.key, into: targets(c.key)[0]!.key })}>Merge</Button> : null}
                 {c.key !== "processing_fees" ? <Button size="sm" variant="quiet" aria-label={`${c.archived ? "Restore" : "Archive"} ${c.label}`} onClick={() => void apply(archiveCategory(set, c.key, !c.archived), c.archived ? "Restored." : "Archived. Past expenses keep it.")}>{c.archived ? "Restore" : "Archive"}</Button> : null}
               </span>
-            )}
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
       <ConfirmDialog
         open={classifying !== null}
