@@ -6,6 +6,7 @@ import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction
 import { QuickbooksReconciliationError } from "@/lib/finance/quickbooks-export";
 import { loadQuickbooksExport } from "@/lib/finance/quickbooks-read";
 import { buildAccountantExport } from "@/lib/practice-finance/accountant-export";
+import type { PracticeExpense } from "@/lib/practice-finance/expense";
 import { monthSegments } from "@/lib/practice-finance/period";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { checkCurrency, mismatchSummary } from "@/lib/practice-finance/currency";
@@ -21,6 +22,28 @@ const NO_STORE = { "Cache-Control": "no-store, private" } as const;
 const refuse = (status: number, error: string, problems: string[] = []) => NextResponse.json({ error, problems }, { status, headers: NO_STORE });
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DAYS = 366;
+const MAX_RECEIPTS_PER_BATCH = 4;
+const MAX_BATCH_BYTES = 512 * 1024;
+
+type ReceiptRow = { id: string; storage_path: string; byte_size: number };
+
+function* receiptBatches(expenses: readonly PracticeExpense[], rows: readonly ReceiptRow[]) {
+  let batch: { expense: PracticeExpense; path: string }[] = [];
+  let bytes = 0;
+  for (const expense of expenses) {
+    const row = rows.find((r) => r.id === expense.receiptId);
+    if (!row) continue;
+    const size = Number.isSafeInteger(row.byte_size) && row.byte_size > 0 ? row.byte_size : Infinity;
+    if (batch.length > 0 && (batch.length === MAX_RECEIPTS_PER_BATCH || bytes + size > MAX_BATCH_BYTES)) {
+      yield batch;
+      batch = [];
+      bytes = 0;
+    }
+    batch.push({ expense, path: row.storage_path });
+    bytes += size;
+  }
+  if (batch.length) yield batch;
+}
 
 export async function GET(request: NextRequest) {
   let who: Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>;
@@ -74,16 +97,21 @@ export async function GET(request: NextRequest) {
   const receiptFiles = new Map<string, string>();
   const withReceipts = expenses.filter((e) => e.receiptId && e.voidedAt === null);
   if (withReceipts.length > 0) {
-    const { data: rows, error: receiptsError } = await supabase.from("practice_expense_receipts").select("id, storage_path").eq("studio_id", who.studio.id).in("id", withReceipts.map((e) => e.receiptId as string));
+    const { data: rows, error: receiptsError } = await supabase.from("practice_expense_receipts").select("id, storage_path, byte_size").eq("studio_id", who.studio.id).in("id", withReceipts.map((e) => e.receiptId as string));
     if (receiptsError) return refuse(503, "incomplete", ["Receipt records couldn't be read."]);
-    for (const e of withReceipts) {
-      const row = (rows ?? []).find((r) => r.id === e.receiptId);
-      if (!row) continue;
-      const file = await supabase.storage.from("practice-receipts").download(row.storage_path as string);
-      if (file.error || !file.data) continue;
-      const name = `receipts/${e.incurredOn}-${(e.vendor ?? "receipt").replace(/[^A-Za-z0-9]+/g, "-").slice(0, 40)}-${e.id.slice(0, 8)}.${String(row.storage_path).split(".").pop()}`;
-      zip.file(name, new Uint8Array(await file.data.arrayBuffer()));
-      receiptFiles.set(e.id, name);
+    for (const batch of receiptBatches(withReceipts, rows ?? [])) {
+      const downloads = await Promise.allSettled(batch.map(async ({ path }) =>
+        supabase.storage.from("practice-receipts").download(path)
+      ));
+      for (const { expense: e, path } of batch) {
+        const result = downloads.shift()!;
+        if (result.status === "rejected") throw result.reason;
+        const file = result.value;
+        if (file.error || !file.data) continue;
+        const name = `receipts/${e.incurredOn}-${(e.vendor ?? "receipt").replace(/[^A-Za-z0-9]+/g, "-").slice(0, 40)}-${e.id.slice(0, 8)}.${String(path).split(".").pop()}`;
+        zip.file(name, new Uint8Array(await file.data.arrayBuffer()));
+        receiptFiles.set(e.id, name);
+      }
     }
   }
   const built = buildAccountantExport({
