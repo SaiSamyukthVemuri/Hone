@@ -809,7 +809,7 @@ describe("Copy last visit", () => {
   const five = { ...current, lastVisit: lastVisit([native, right, third, { ...right, id: "fourth" }, { ...native, id: "fifth" }]) };
 
   it.each(["source", "client", "practitioner", "studio", "unmount"])(
-    "stops scheduling pairs and the odd single when Copy loses its %s", async (change) => {
+    "stops scheduling pairs and the odd single after a Copy scope change (%s)", async (change) => {
       const first = Promise.withResolvers<unknown>();
       actions.pair.mockReturnValueOnce(first.promise);
       await show([], five);

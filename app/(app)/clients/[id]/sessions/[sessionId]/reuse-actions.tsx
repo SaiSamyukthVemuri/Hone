@@ -11,7 +11,7 @@ export type LastVisitOffer = {
   scope: { clientId: string; sessionId: string; draftScope: string | null };
   startedAt: string | null;
   sources: ReuseSource[];
-  load: (() => Promise<ReuseSource[]>) | null;
+  load: ((isOpen: () => boolean) => Promise<ReuseSource[]>) | null;
   none: string | null;
   bringAll: (() => void) | "unavailable" | null;
 };
@@ -59,13 +59,10 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
 }) {
   const [pendingChoice, setChoice] = useState<{ from: ReuseOrigin; sources: ReuseSource[] } | null>(null);
   const [loading, setLoading] = useState(false);
-  const active = useRef<LastVisitOffer["scope"] | null>(null);
-  useLayoutEffect(() => {
-    active.current = last.scope;
-    return () => {
-      active.current = null;
-      setLoading(false);
-    };
+  const active = useRef<symbol | null>(null);
+  useLayoutEffect(() => () => {
+    active.current = null;
+    setLoading(false);
   }, [last.scope]);
   useLayoutEffect(() => () => {
     setChoice(null);
@@ -104,14 +101,18 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
   const openLast = async () => {
     let sources = last.sources;
     if (last.load) {
+      const request = Symbol();
+      active.current = request;
+      const isOpen = () => active.current === request;
       setLoading(true);
       try {
-        sources = await last.load();
+        sources = await last.load(isOpen);
       } finally {
-        if (active.current === last.scope) setLoading(false);
+        if (isOpen()) setLoading(false);
       }
+      if (!isOpen()) return;
     }
-    if (active.current !== last.scope || latest.current.held) return;
+    if (latest.current.held) return;
     if (sources.length === 1 && !sources[0].unavailable) latest.current.take(sources[0], last.scope);
     else setChoice({ from: last.scope, sources });
   };
