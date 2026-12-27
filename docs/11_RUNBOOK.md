@@ -371,8 +371,7 @@ Moving the publish day: `node scripts/set-policy-publish-day.mjs YYYY-MM-DD` set
 
 ## Support access to client or clinical records
 
-The Privacy Policy (section 4) says that Hone's staff open client or clinical records only when the studio has given permission for a support request,
-or when the law requires it. Every access follows these steps.
+Every access follows these steps.
 It covers every way in: a screen, a database query, a file in storage, an export, or a copy that a studio sends.
 
 **Not covered: ordinary administration.** A studio's name, team, email addresses, setup, billing, payment status and error reports, with internal
