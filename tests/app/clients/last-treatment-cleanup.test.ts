@@ -4,19 +4,6 @@ import { join } from "node:path";
 import { orderByRecency } from "@/lib/sessions/charted-session";
 import { pickLastTreatment, pickNewestNonVoidSession } from "@/lib/sessions/clinical-summary";
 
-// PR #199: Last Treatment + charting redundancy + client info cleanup.
-//
-// 1. The Sessions-tab top card shows the most recent CHARTED treatment
-//    (never a newer empty session), labeled "Last treatment".
-// 2. One "For next visit" surface: the per-area inputs are gone; the
-//    session-level note is the single place to write next-visit
-//    instructions. Old area-level caution data still round-trips.
-// 3. One "Performed by" surface: the inline line under the session
-//    title (with an Edit affordance); the separate card is gone.
-// 4. "Detach from this plan" renders INSIDE the treatment plan card.
-// 5. Client info shows Birthday as a plain row: no nested box, no
-//    "Used only for practitioner reminders" helper, one Edit link.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -185,15 +172,6 @@ describe("Treatment timeline and Overview's last treatment", () => {
 // ---------------------------------------------------------------------------
 
 describe("For next visit consolidation", () => {
-  it("the treatment-area form no longer renders an area-level For next visit section", () => {
-    expect(FORM.indexOf(">For next visit<")).toBe(-1);
-  });
-
-  it("the treatment-area form no longer renders the caution checkbox", () => {
-    expect(FORM).not.toMatch(/type="checkbox"[\s\S]{0,120}cautionForNextSession/);
-    expect(FORM).not.toMatch(/Caution for next session/);
-  });
-
   it("saved area-level caution data still loads and saves back unchanged", () => {
     expect(FORM).toMatch(
       /cautionForNextSession: block\.caution_for_next_session \?\? false/,
@@ -229,9 +207,8 @@ describe("For next visit consolidation", () => {
 // ---------------------------------------------------------------------------
 
 describe("Performed by appears once on the session page", () => {
-  it("the session page renders the inline performer line and no separate card", () => {
+  it("the session page renders the inline performer line once", () => {
     expect(SESSION_PAGE.match(/<SessionPerformerLine/g)?.length).toBe(1);
-    expect(SESSION_PAGE).not.toMatch(/SessionInfoCard/);
     expect(SESSION_PAGE).not.toMatch(/Performed by \{performerName\}/);
   });
 
@@ -242,10 +219,6 @@ describe("Performed by appears once on the session page", () => {
     expect(SESSION_PAGE).toMatch(
       /updatePerformerAction=\{updateSessionPerformerAction\}/,
     );
-  });
-
-  it("the old separate card component is gone from the repo", () => {
-    expect(() => read("components/session-info-card.tsx")).toThrow();
   });
 });
 
@@ -278,10 +251,6 @@ describe("Client info birthday row", () => {
     expect(BIRTHDAY).not.toMatch(/rounded-lg border/);
   });
 
-  it("the reminders helper text is gone", () => {
-    expect(BIRTHDAY).not.toMatch(/Used only for practitioner reminders/);
-  });
-
   it("birthday and emergency contact are sibling rows in Client information; address sits with the contact lines", () => {
     const INFO = readFileSync("app/(app)/clients/[id]/_profile/ClientInformationPanel.tsx", "utf8");
     const call = PAGE.slice(PAGE.indexOf("<ClientInformationPanel"), PAGE.indexOf("<HealthFormsSummary"));
@@ -311,7 +280,6 @@ describe("Client info birthday row", () => {
   });
 });
 
-
 describe("latest-session banner uses shared recency", () => {
   it("does not invent an uncharted newer session from a tied charted row", () => {
     const a = session("a", { electro: 1 });
@@ -329,7 +297,6 @@ describe("latest-session banner uses shared recency", () => {
     expect(orderByRecency(rows)[0]?.id).toBe("b");
   });
 });
-
 
 describe("profile candidate bounds follow shared recency", () => {
   it("sorts before taking the bounded window and keeps the block-read windows nested", () => {

@@ -1,16 +1,18 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
-const SCRIPT = path.resolve(__dirname, "../../scripts/verify-changed.mjs");
-const scratch: string[] = [];
-afterEach(() => {
-  for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+
+// The CLI scans from its own location, even when the child runs in a temporary directory.
+const repo = makeTmpDir("hone-verify-payment-repo-");
+cpSync(path.resolve(__dirname, "../../scripts"), path.join(repo, "scripts"), { recursive: true });
+const refund = "lib/billing/payment-refund.ts";
+cpSync(path.resolve(__dirname, "../..", refund), path.join(repo, refund));
+const SCRIPT = path.join(repo, "scripts/verify-changed.mjs");
+
 function run(units: number, gates: number, plan = false, titleUnits = units) {
   const dir = makeTmpDir("hone-verify-payment-");
-  scratch.push(dir);
   const trace = path.join(dir, "trace");
   const executable = (name: string, body: string) => {
     const file = path.join(dir, name);
@@ -19,7 +21,7 @@ function run(units: number, gates: number, plan = false, titleUnits = units) {
   };
   executable("npx", `case "$*" in *vitest*"-t payment"*) echo 'synthetic payment-title result'; exit ${titleUnits};; *vitest*) echo 'synthetic payment unit result'; exit ${units};; *) exit 0;; esac`);
   executable("npm", `echo 'synthetic safety gate result'; exit ${gates}`);
-  const result = spawnSync(process.execPath, [SCRIPT, "--files", "lib/billing/payment-refund.ts", ...(plan ? ["--plan"] : [])], {
+  const result = spawnSync(process.execPath, [SCRIPT, "--files", refund, ...(plan ? ["--plan"] : [])], {
     cwd: dir,
     encoding: "utf8",
     timeout: 10_000,

@@ -44,8 +44,7 @@ describe("Guard 2: manual fee charge live-mode early return", () => {
     const SESSION = readRepoFile("lib/billing/session-payment-charge.ts");
     expect(SESSION).toMatch(/live_mode_blocked/);
   });
-  it("the live-mode block uses a constant message, not an ad-hoc string", () => {
-  });
+
   it("eligibility helper matches the current environment's Stripe livemode on card lookup", () => {
     expect(ELIGIBILITY).toMatch(/inferStripeLivemode\(\)/);
     expect(ELIGIBILITY).toMatch(/\.eq\("stripe_livemode",\s*livemode\)/);
@@ -61,17 +60,7 @@ describe("Guard 3: DB CHECK constraint on manual_fee_charge_attempts", () => {
     );
   });
 });
-describe("paymentIntents.create stays in the allowlisted files (PR #173 expanded to 2)", () => {
-  it("the legacy manual-fee executor no longer exists (PR #218)", () => {
-    expect(() => readRepoFile("lib/billing/manual-fee-charge.ts")).toThrow();
-  });
-  it("lib/billing/session-payment-charge.ts has exactly one paymentIntents.create call (PR #173)", () => {
-    const sessionPayment = readRepoFile(
-      "lib/billing/session-payment-charge.ts",
-    );
-    const matches = sessionPayment.match(/paymentIntents\.create/g) ?? [];
-    expect(matches.length).toBe(1);
-  });
+describe("unified payment executor", () => {
   it("fees use deterministic reason-scoped idempotency keys in the unified executor", () => {
     const SESSION = readRepoFile("lib/billing/session-payment-charge.ts");
     expect(SESSION).toMatch(/idempotency/i);

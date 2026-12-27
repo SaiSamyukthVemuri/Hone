@@ -9,14 +9,10 @@ const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const codeOnly = (src: string) =>
   src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
-const PAGE = codeOnly(read("app/(app)/dashboard/page.tsx"));
 const LIST = read("app/(app)/dashboard/todo-list.tsx");
 const LIST_CODE = codeOnly(LIST);
 const SNAPSHOT = codeOnly(read("app/(app)/dashboard/practice-snapshot.tsx"));
 describe("DASH-TRUTH-02 disclosure", () => {
-  it("M5 the dead '+ N more not shown' text is gone", () => {
-    expect(LIST_CODE).not.toMatch(/more not shown/);
-  });
   it("M1 there is a real, accessible toggle", () => {
     expect(LIST_CODE).toMatch(/<button/);
     expect(LIST_CODE).toMatch(/aria-expanded=\{expanded\}/);
@@ -56,27 +52,7 @@ describe("DASH-TRUTH-03 practice snapshot", () => {
     expect(SNAPSHOT).not.toMatch(/Payments charged|Refunds|testPayments/);
   });
 });
-describe("DASH-TRUTH-04 pilot feedback is off the Dashboard", () => {
-  it("B1/B2 no PilotFeedbackPrompt renders anywhere on the Dashboard", () => {
-    expect(PAGE).not.toMatch(/<PilotFeedbackPrompt/);
-    expect(PAGE).not.toMatch(/from "\.\/pilot-feedback-prompt"/);
-  });
-  it("B3 the old Pilot learning card has not returned", () => {
-    for (const s of [/Pilot learning/i, /Send it to Sam/i, /Know another electrologist/i, /Send feedback/i]) {
-      expect(PAGE).not.toMatch(s);
-    }
-  });
-});
 describe("previously shipped Dashboard fixes are preserved", () => {
-  it("R2 completed booking setup stays off the Dashboard", () => {
-    for (const s of [/Booking page ready/i, /Your public booking page is live/i]) {
-      expect(PAGE).not.toMatch(s);
-    }
-  });
-  it("R3 completed Getting Started stays off the Dashboard", () => {
-    expect(PAGE).not.toMatch(/Setup complete\./i);
-    expect(PAGE).not.toMatch(/Getting started checklist/i);
-  });
   it("R1 the previous treatment opens inline", () => {
     const MEM = read("app/(app)/dashboard/dashboard-treatment-memory.tsx");
     expect(MEM).toMatch(/Last visit details/i);

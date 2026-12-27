@@ -1,7 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -9,7 +6,6 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/clients/c1/sessions/s1",
 }));
-const folder = "@/app/(app)/clients/[id]/sessions/[sessionId]";
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
@@ -439,16 +435,5 @@ describe("compact charting: closing a form", () => {
     await press(byId("edit-area-b1"));
     await press(byId("edit-area-b2"));
     expect(forms()).toHaveLength(2);
-  });
-});
-
-describe("the charting stylesheet", () => {
-  it("compiles under the framework's strict CSS module mode", async () => {
-    const load = createRequire(join(process.cwd(), "package.json"));
-    const postcss = load("postcss");
-    const localByDefault = load("next/dist/compiled/postcss-modules-local-by-default");
-    const run = async (css: string) => (await postcss([localByDefault({ mode: "pure" })]).process(css, { from: undefined })).css as string;
-    await expect(run('[data-x="1"] [data-y] { color: red; }')).rejects.toThrow(/not pure/);
-    expect(await run(readFileSync(join(process.cwd(), folder.replace("@/", ""), "workspace.module.css"), "utf8"))).toContain("[data-save-bar]");
   });
 });

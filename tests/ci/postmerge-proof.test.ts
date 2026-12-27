@@ -483,8 +483,6 @@ describe("HON-73 post-merge proof: candidates are every shard ci.yml can schedul
   }
 
   it("the candidates include the widest targeted shard a selection can be given", () => {
-    // The #1563 4th targeted shard is gone with saturate-then-shard: targeted
-    // never runs more shards than extended, and extended is now 3 at 2 workers.
     expect(TARGETED_MAX).toBe(EXTENDED_SHARDS);
     expect(TARGETED).toContain(`browser shard ${TARGETED_MAX} (targeted)`);
   });

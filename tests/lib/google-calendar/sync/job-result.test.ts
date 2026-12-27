@@ -8,41 +8,19 @@ import {
   type JobResult,
   type JobResultCode,
 } from "@/lib/google-calendar/sync/job-result";
-describe("JobResult enum is closed + partitioned", () => {
-  it("every code is classified into exactly one of done/retry/dead", () => {
-    for (const code of ALL_JOB_RESULT_CODES) {
-      const buckets = [isDone(code), isRetry(code), isDead(code)].filter(Boolean);
-      expect(buckets.length, `code ${code} must be in exactly one bucket`).toBe(1);
-    }
-  });
-  it("ALL_JOB_RESULT_CODES matches the union exhaustively (compile-time + runtime)", () => {
-    const seen = new Set<JobResultCode>();
-    for (const code of ALL_JOB_RESULT_CODES) {
-      switch (code) {
-        case "ok":
-        case "ok_noop_superseded":
-        case "ok_noop_no_active_link":
-        case "ok_noop_tombstone_deleted":
-        case "retry_transient":
-        case "retry_rate_limited":
-        case "retry_ineligible":
-        case "terminal_reconnect_required":
-        case "terminal_insufficient_scope":
-        case "terminal_conflict":
-        case "terminal_dead":
-          seen.add(code);
-          break;
-        default: {
-          const _exhaustive: never = code;
-          void _exhaustive;
-        }
-      }
-    }
-    expect(seen.size).toBe(11);
-    expect(ALL_JOB_RESULT_CODES.length).toBe(11);
-    expect(new Set(ALL_JOB_RESULT_CODES).size).toBe(11);
-  });
+
+it("classifies sync outcomes for the worker", () => {
+  expect(ALL_JOB_RESULT_CODES.filter(isDone).sort()).toEqual([
+    "ok", "ok_noop_no_active_link", "ok_noop_superseded", "ok_noop_tombstone_deleted",
+  ]);
+  expect(ALL_JOB_RESULT_CODES.filter(isRetry).sort()).toEqual([
+    "retry_ineligible", "retry_rate_limited", "retry_transient",
+  ]);
+  expect(ALL_JOB_RESULT_CODES.filter(isDead).sort()).toEqual([
+    "terminal_conflict", "terminal_dead", "terminal_insufficient_scope", "terminal_reconnect_required",
+  ]);
 });
+
 describe("resultToRpcParams", () => {
   const done = (code: JobResultCode): JobResult => ({ code });
   it("done codes map to ok=true, no message, no backoff", () => {

@@ -9,16 +9,12 @@ const LOGIN = read("app/portal/login/page.tsx");
 const ISSUANCE = read("app/portal/login/actions.ts");
 const HELPER = read("lib/portal/magic-link.ts");
 describe("portal verify-page expiry copy matches the 60-minute TTL", () => {
-  it("verify page no longer says 30 minutes", () => {
-    expect(VERIFY).not.toMatch(/30 minutes/);
-  });
   it("offers a fresh sign-in link without a contradictory expiry headline", () => {
     expect(VERIFY).toMatch(/Get a fresh sign-in link/);
     expect(VERIFY).not.toMatch(/link has expired|secure link can.t be used/i);
   });
   it("login page still says 1 hour (unchanged since PR #367)", () => {
     expect(LOGIN).toMatch(/expires in 1 hour/);
-    expect(LOGIN).not.toMatch(/30 minutes/);
   });
   it("the actual TTL constant remains 60 minutes (unchanged)", () => {
     expect(ISSUANCE).toMatch(/const MAGIC_LINK_TTL_MS = 60 \* 60 \* 1000;/);

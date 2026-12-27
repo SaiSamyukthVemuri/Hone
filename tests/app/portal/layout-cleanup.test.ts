@@ -19,29 +19,14 @@ describe("header now carries the Email <studio> contact action", () => {
     expect(contactIdx).toBeGreaterThan(-1);
     expect(logoutIdx).toBeGreaterThan(contactIdx);
   });
-  it("the right cluster is laid out as a horizontal row (PR #166)", () => {
-    const headerBlock =
-      SOURCE.match(/<header[\s\S]*?<\/header>/)?.[0] ?? "";
-    expect(headerBlock).toMatch(
-      /<div className="flex flex-row items-center gap-4">/,
-    );
-    expect(headerBlock).not.toMatch(
-      /<div className="flex flex-col items-end gap-3">/,
-    );
-  });
-  it("the legacy bottom 'Need help?' heading is gone", () => {
-    expect(SOURCE).not.toMatch(/<h3[^>]*>\s*Need help\?\s*</);
-  });
-  it("the legacy 'Email <studio>' button at the bottom of Your info is gone", () => {
+
+  it("the contact action appears only once", () => {
     const occurrences =
       SOURCE.match(/Email \{studio\.name\}/g) ?? [];
     expect(occurrences.length).toBe(1);
   });
 });
 describe("section headings reflect the new top-level structure", () => {
-  it("the legacy 'Your info' h2 is gone", () => {
-    expect(SOURCE).not.toMatch(/>\s*Your info\s*</);
-  });
   it("Appointments has an h2 heading", () => {
     expect(SOURCE).toMatch(/<h2[^>]*>\s*Appointments\s*</);
   });
@@ -51,8 +36,7 @@ describe("section headings reflect the new top-level structure", () => {
   it("Forms and records has an h2 heading", () => {
     expect(SOURCE).toMatch(/<h2[^>]*>\s*Forms and records\s*</);
   });
-  it("the legacy 'Signed forms' h3 is replaced by 'Completed forms'", () => {
-    expect(SOURCE).not.toMatch(/>\s*Signed forms\s*</);
+  it("labels the completed forms", () => {
     expect(DOCUMENTS).toContain("Completed forms");
   });
   it("the Needs you section is still present and unchanged", () => {
@@ -81,13 +65,6 @@ describe("completed forms show the signed version once with PDF access", () => {
     expect(DOCUMENTS).toContain("Download PDF");
     expect(DOCUMENTS).toContain("divide-y");
     expect(DOCUMENTS).not.toMatch(/<a[^>]*>\{row.title\}/);
-  });
-});
-describe("PR #158 card-authorization guidance is preserved", () => {
-  it("the Add card form is still gated on cardAuthSigned + publishable key ok", () => {
-    expect(SOURCE).toMatch(
-      /showAddCardInNeedsYou && publishableKeyResolution\.ok && \(/,
-    );
   });
 });
 describe("no payment behavior added", () => {

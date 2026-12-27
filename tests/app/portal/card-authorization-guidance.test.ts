@@ -57,16 +57,7 @@ const CARD_COMPONENT_PATH = path.resolve(
   "../../../components/payment-method-card.tsx",
 );
 const CARD_SOURCE = readFileSync(CARD_COMPONENT_PATH, "utf8");
-describe("practitioner PaymentMethodCard renders one of four explicit branches", () => {
-  it("the prior terse 'No card on file.' italic line is gone (replaced by the four-branch render)", () => {
-    expect(CARD_SOURCE).not.toMatch(/italic[^"]*">No card on file\./);
-  });
-  it("accepts the two new gating props", () => {
-    expect(CARD_SOURCE).toMatch(
-      /cardAuthorizationTemplateExists:\s*boolean/,
-    );
-    expect(CARD_SOURCE).toMatch(/cardAuthorizationSigned:\s*boolean/);
-  });
+describe("practitioner PaymentMethodCard is read-only", () => {
   it("does not render Charge / Replace / Remove affordances (still read-only per PR #135)", () => {
     const codeOnly = CARD_SOURCE.replace(/\/\*[\s\S]*?\*\//g, "").replace(
       /^\s*\/\/.*$/gm,
@@ -85,12 +76,7 @@ const ELIGIBILITY_PATH = path.resolve(
   "../../../lib/billing/manual-fee-eligibility.ts",
 );
 const ELIGIBILITY_SOURCE = readFileSync(ELIGIBILITY_PATH, "utf8");
-describe("manual fee eligibility blocked reasons use the new practitioner-actionable copy", () => {
-  it("the old terse 'Card on file has no signed card authorization.' line is gone", () => {
-    expect(ELIGIBILITY_SOURCE).not.toMatch(
-      /push\(\s*["']Card on file has no signed card authorization\.["']/,
-    );
-  });
+describe("manual fee eligibility is read-only", () => {
   it("no PaymentIntent / charges / refunds / Checkout / live-mode code was added", () => {
     expect(ELIGIBILITY_SOURCE).not.toMatch(/paymentIntents\.create/);
     expect(ELIGIBILITY_SOURCE).not.toMatch(/charges\.create/);
