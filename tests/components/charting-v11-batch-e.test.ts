@@ -8,9 +8,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/whole-session-copy-actions", () => ({ getWholeSessionCopySourceAction: vi.fn(async () => ({ ok: true, eligible: false })), commitWholeSessionCopyAction: vi.fn() }));
 import { createElement as h } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { readFileSync } from "node:fs";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
 import { ChartingViewContext } from "@/components/charting-view-context";
@@ -21,6 +20,7 @@ Element.prototype.scrollIntoView = vi.fn();
 import { SessionBlocksView } from "@/app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view";
 import { ChartRailProvider, useChartRailSend } from "@/app/(app)/clients/[id]/sessions/[sessionId]/chart-rail";
 import { CopyPreviousAreasPanel } from "@/app/(app)/clients/[id]/sessions/[sessionId]/CopyPreviousAreasPanel";
+import * as copyActions from "@/app/(app)/clients/[id]/sessions/[sessionId]/whole-session-copy-actions";
 import * as blockActions from "@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -41,52 +41,37 @@ const saved = {
 
 function Trigger() {
   const send = useChartRailSend();
-  return h("div", null,
-    h("button", { type: "button", onClick: () => send?.("new") }, "+ New settings block"),
-    h("button", { type: "button", onClick: () => send?.("reuse", "blk-chin") }, "Reuse for another area"));
+  return h("button", { type: "button", onClick: () => send?.("new") }, "+ New settings block");
 }
 
 describe("Charting V11: new-block and reuse plumbing", () => {
-  it("labels the last-session copy like the reference in New view and leaves Current view as it was", () => {
-    const render = (view: "current" | "new") => {
-      const el = document.createElement("div");
-      el.innerHTML = renderToStaticMarkup(inView(view, h(CopyPreviousAreasPanel, { clientId: "c1", sessionId: "s1" })));
-      return el;
-    };
-    const fresh = render("new");
-    expect(fresh.querySelector('[data-testid="copy-previous-fast-start"]')?.textContent).toBe("Copy last session");
-    expect(fresh.querySelector('[data-testid="copy-previous-preview"]')?.textContent).toBe("Preview the copy first");
-    expect(render("current").querySelector('[data-testid="copy-previous-fast-start"]')?.textContent).toBe("Start from last session");
+  it("previews the whole last visit in New and saves nothing until it is confirmed", async () => {
+    const el = document.createElement("div");
+    const root = createRoot(el);
+    const onClose = vi.fn();
+    await act(async () => root.render(inView("new", h(CopyPreviousAreasPanel, { clientId: "c1", sessionId: "s1", previewOnly: true, onClose }))));
+    expect(copyActions.getWholeSessionCopySourceAction).toHaveBeenCalledTimes(1);
+    expect(copyActions.commitWholeSessionCopyAction).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-testid="copy-previous-fast-start"]')).toBeNull();
+    expect(el.textContent).toContain("There's nothing from a previous visit to copy here.");
+    await act(async () => Array.from(el.querySelectorAll("button")).find((b) => b.textContent === "Close")!.click());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
   });
 
-  it("opens a new draft seeded from the latest saved block for Reuse, and a blank one for + New, without touching saved blocks", async () => {
+  it("opens a blank draft for + New, without touching saved blocks", async () => {
     const el = document.createElement("div");
     document.body.append(el);
     const root = createRoot(el);
-    const tree = inView("new", h(ChartRailProvider, null,
+    await act(async () => root.render(inView("new", h(ChartRailProvider, null,
       h(Trigger),
-      h(SessionBlocksView as never, { sessionId: "s1", clientId: "c1", blocks: [saved], orphanEntries: [] } as never)));
-    await act(async () => root.render(tree));
+      h(SessionBlocksView as never, { sessionId: "s1", clientId: "c1", blocks: [saved], orphanEntries: [], chartFinished: true } as never)))));
     expect(el.querySelector("[data-regions]")).toBeNull();
-    const button = (t: string) => Array.from(el.querySelectorAll("button")).find((b) => b.textContent === t)!;
-    await act(async () => button("Reuse for another area").click());
-    expect(el.textContent).toContain("Reusing settings from Chin. Choose the new area, then save.");
+    await act(async () => Array.from(el.querySelectorAll("button")).find((b) => b.textContent === "+ New settings block")!.click());
     expect(el.querySelector("[data-regions]")).not.toBeNull();
-    expect(el.querySelector('[data-testid="add-settings-block-cta"]')).toBeNull();
-    const form = el.querySelector("#new-settings-block")!.nextElementSibling!;
-    expect(Array.from(form.querySelectorAll("button[aria-pressed='true']"), (b) => b.textContent)).toContain("Blend");
-    expect(Array.from(form.querySelectorAll("[data-regions] button[aria-pressed='true']"))).toHaveLength(0);
+    expect(el.querySelector("[data-copy-note]")).toBeNull();
+    expect(Array.from(el.querySelector("[data-focus-editor]")!.querySelectorAll("button[aria-pressed='true']"), (b) => b.textContent)).not.toContain("Blend");
     for (const fn of Object.values(blockActions)) if (typeof fn === "function" && "mock" in fn) expect(fn).not.toHaveBeenCalled();
     await act(async () => root.unmount());
-
-    const el2 = document.createElement("div");
-    const root2 = createRoot(el2);
-    await act(async () => root2.render(tree));
-    await act(async () => Array.from(el2.querySelectorAll("button")).find((b) => b.textContent === "+ New settings block")!.click());
-    expect(el2.querySelector("[data-regions]")).not.toBeNull();
-    expect(el2.textContent).not.toContain("Reusing settings from");
-    expect(Array.from(el2.querySelector("#new-settings-block")!.nextElementSibling!.querySelectorAll("button[aria-pressed='true']"), (b) => b.textContent)).not.toContain("Blend");
-    await act(async () => root2.unmount());
   });
-
 });

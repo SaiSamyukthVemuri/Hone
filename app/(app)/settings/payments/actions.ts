@@ -14,6 +14,7 @@ import {
 } from "@/lib/stripe/account";
 import { getAppOrigin, inferStripeLivemode } from "@/lib/stripe/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { platformFeeHoldsStripeSetup } from "@/lib/billing/platform-fee-acceptance";
 import { dbErrorCode, thrownErrorClass, stripeErrorFields } from "@/lib/logging/error-class";
 
 const GENERIC_STRIPE_ERROR =
@@ -85,6 +86,9 @@ export async function startStripeConnectOnboardingAction(): Promise<StripeRedire
   if (practitioner.role !== "owner") {
     return actionFailed("Only the studio owner can connect Stripe.");
   }
+
+  const feeHold = await platformFeeHoldsStripeSetup(studio.id);
+  if (feeHold) return actionFailed(feeHold);
 
   let stripeAccountId: string;
   try {

@@ -8,6 +8,7 @@ import {
   getFirstBlockRow,
   getFirstEntryRow,
   bumpSourceBlockEnergy,
+  sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
@@ -82,7 +83,7 @@ test("preview creates zero blocks; commit copies areas+settings with BLANK minut
 test("removing a draft card before commit copies only what remains @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId } = await seedE2eClientWithPreviousAreas(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);
@@ -98,7 +99,7 @@ test("removing a draft card before commit copies only what remains @390px", asyn
 test("editing cards writes nothing until commit; only the EDITED values persist; minutes blank @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId } = await seedE2eClientWithPreviousAreas(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);
@@ -151,7 +152,7 @@ test("editing cards writes nothing until commit; only the EDITED values persist;
 test("a STALE preview fails closed with a safe message and zero writes @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId, previousSessionId } =
     await seedE2eClientWithPreviousAreas(seed);
   await loginAsOwner(page, seed);
@@ -173,4 +174,30 @@ test("a STALE preview fails closed with a safe message and zero writes @390px", 
   expect(alertText).not.toMatch(/HN0\d\d|SQLSTATE|constraint|relation|session_copy_operations|null value/i);
   // Nothing was written.
   expect(await getSessionBlockCount(todaySessionId)).toBe(0);
+});
+
+test("New view: the whole last visit is previewed from Copy last visit and commits every area @390px", async ({ page }) => {
+  const seed = await seedE2eStudio();
+  const { clientId, todaySessionId, previousSessionId } = await seedE2eClientWithPreviousAreas(seed);
+  // With a second area there is a choice to make, so the button opens its dialog instead of filling the form.
+  await sql(
+    `with b as (
+       insert into public.session_blocks (studio_id, session_id, sort_order, primary_area, side, mode, energy_level)
+       values ($1, $2, 2, 'Neck', 'right', 'blend', 8) returning id
+     ) insert into public.session_block_areas (studio_id, session_block_id, area, laterality, display_order)
+       select $1, id, 'Neck', 'right', 0 from b`,
+    [seed.studioId, previousSessionId],
+  );
+  await loginAsOwner(page, seed);
+  await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);
+  await page.getByTestId("copy-last-visit").click({ timeout: T });
+  await page.getByTestId("bring-last-visit").click({ timeout: T });
+  const panel = page.getByTestId("copy-previous-preview-panel");
+  await expect(panel).toBeVisible({ timeout: T });
+  await expect(page.getByTestId(/^copy-draft-[0-9a-f-]+$/)).toHaveCount(2);
+  expect(await getSessionBlockCount(todaySessionId), "a preview stores nothing").toBe(0);
+  await noOverflow(page);
+  await page.getByTestId("copy-previous-commit").click();
+  await expect.poll(() => getSessionBlockCount(todaySessionId), { timeout: T }).toBe(2);
+  expect((await getSessionBlockAreas(todaySessionId)).sort()).toEqual(["Chin|left", "Neck|right"]);
 });

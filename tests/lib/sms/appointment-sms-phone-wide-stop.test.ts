@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { permissionRpc, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
+import { withNoProviderStop } from "@/tests/lib/sms/helpers/twilio-stop-read";
 import {
   send24hReminderSmsToClient,
   send2hReminderSmsToClient,
@@ -20,7 +21,7 @@ type Candidate = {
   sms_opt_out_source?: "twilio_stop" | "practitioner" | null;
 };
 type Keyword = { sender: string | null; last_stop_at: string | null; last_start_at: string | null };
-const SENDER_A = "+15550001111";
+const SENDER_A = "+16475550111";
 const SENDER_B = "+15550002222";
 function admin(opts: { clients: Candidate[]; clientsReadFails?: boolean; prospects?: Candidate[]; keywords?: Keyword[] }) {
   const rpcs: string[] = [];
@@ -54,7 +55,7 @@ function admin(opts: { clients: Candidate[]; clientsReadFails?: boolean; prospec
       if (facts && fn === "sms_send_permission_facts") {
         return Promise.resolve({ data: { ...(facts.data as object), keywords: withRowStampFacts(opts.keywords ?? [], args?.p_row_stop_at) }, error: null });
       }
-      return Promise.resolve(facts ?? { data: true, error: null });
+      return Promise.resolve(facts ?? { data: fn !== "sms_destination_blocked", error: null });
     },
   } as unknown as SupabaseClient;
   return { client, rpcs };
@@ -106,7 +107,7 @@ beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
   process.env.TWILIO_FROM_NUMBER = SENDER_A;
   fetchMock = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ sid: SID }), { status: 201 })));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", withNoProviderStop(fetchMock as never));
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });

@@ -1,10 +1,11 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { FakeSmsProvisioningProvider } from "./fake-provider";
-import { twilioProvisioningProvider } from "./twilio-provider";
-import type { SmsProvisioningProvider } from "./types";
+import { statusReadsOpen, type TwilioAccount } from "../twilio-account";
+import { twilioCampaignStatusReader } from "./twilio-provider";
+import type { SubaccountProvider } from "./twilio-subaccounts";
+import type { CampaignStatusReader } from "./types";
 
-
-const REAL_PROVIDER_FLAG = "HONE_SMS_PROVISIONING_LIVE";
 
 const fake = new FakeSmsProvisioningProvider();
 
@@ -12,16 +13,14 @@ export function fakeSmsProvisioningProvider(): FakeSmsProvisioningProvider {
   return fake;
 }
 
-export function liveProvisioningArmed(): boolean {
-  return (
-    process.env[REAL_PROVIDER_FLAG] === "true" &&
-    Boolean(process.env.TWILIO_ACCOUNT_SID) &&
-    Boolean(process.env.TWILIO_AUTH_TOKEN)
-  );
-}
+// Constraint: a made-up subaccount follows from its reference, so a second press finds the same one.
+export const fakeSubaccountProvider: SubaccountProvider = {
+  findByReference: async () => ({ ok: true, accountSids: [] }),
+  create: async (reference) => ({ ok: true, accountSid: `AC${createHash("sha256").update(reference).digest("hex").slice(0, 32)}` }),
+};
 
-export function resolveProvisioningProvider(): SmsProvisioningProvider {
-  return liveProvisioningArmed() ? twilioProvisioningProvider : fake;
+export function campaignStatusReaderFor(account: TwilioAccount): CampaignStatusReader | null {
+  return statusReadsOpen(account) ? twilioCampaignStatusReader(account) : null;
 }
 
 export { FakeSmsProvisioningProvider } from "./fake-provider";

@@ -1,7 +1,9 @@
 import { getCurrentPortalSessionState } from "@/lib/portal/session";
 import { PortalLoginForm } from "@/app/portal/login/LoginForm";
 import { notFound, redirect } from "next/navigation";
+import type { Metadata } from "next";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
+import { smsWordingShown } from "@/lib/sms/shared-number-hold";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { clientSelfServicePolicyFromStudio, studioManagesAppointments, clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
@@ -16,7 +18,7 @@ import {
   getNewClientAdmissionMode,
   publicNewClientSurface,
 } from "@/lib/booking/new-client-admission";
-import type { Service } from "@/lib/types/database";
+import type { ServiceMenuItem } from "@/lib/booking/format";
 import { forPublicBookingPage } from "@/lib/booking/studio-location";
 import {
   isPubliclyBookable,
@@ -25,6 +27,16 @@ import {
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { loadFirstVisitCardConfig } from "@/lib/booking/first-visit-card";
 import { loadFirstVisitSetup } from "@/lib/booking/first-visit-setup";
+import { AWAITING_REVIEW_ROBOTS, bookingPageAwaitingReview } from "@/lib/booking/page-review";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  return (await bookingPageAwaitingReview(slug)) ? { robots: AWAITING_REVIEW_ROBOTS } : {};
+}
 
 
 export default async function PublicBookingPage({
@@ -42,7 +54,7 @@ export default async function PublicBookingPage({
     await Promise.all([
       admin
         .from("services")
-        .select("*")
+        .select("id,name,modality,sort_order,default_duration_minutes,price_cents")
         .eq("studio_id", studio.id)
         .eq("active", true)
         .order("sort_order", { ascending: true })
@@ -62,7 +74,7 @@ export default async function PublicBookingPage({
       `Failed to load availability: ${dbErrorCode(availabilityRes.error)}`,
     );
   }
-  const services = (servicesRes.data ?? []) as Service[];
+  const services: ServiceMenuItem[] = servicesRes.data ?? [];
   const openAvailabilityDaysCount = (availabilityRes.data ?? []).filter(
     (d) =>
       d.is_open === true &&
@@ -71,7 +83,7 @@ export default async function PublicBookingPage({
   ).length;
 
   const publicAdmission = await getNewClientAdmissionMode(studio);
-  const smsStudioName = await resolveStudioSmsName(admin, studio);
+  const smsWording = await smsWordingShown(admin, studio.id, resolveStudioSmsName(admin, studio));
 
   const bookable = isPubliclyBookable({
     activeServicesCount: services.length,
@@ -148,7 +160,8 @@ export default async function PublicBookingPage({
             <PublicBookForm
               slug={studio.slug}
               studioName={studio.name}
-              smsStudioName={smsStudioName}
+              smsConsentText={smsWording.offered ? smsWording.consent : null}
+              waitlistSmsLines={smsWording.offered ? smsWording.waitlistLines : null}
               structurallyBookable={bookable}
               newClientAdmission={admissionMode}
               clientPortalEnabled={portalEnabled}

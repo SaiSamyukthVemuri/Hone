@@ -4,6 +4,7 @@ import {
   posthogUpstreamUrl,
   readCappedBody,
 } from "@/lib/observability/egress-proxy";
+import { requestMayRun } from "@/lib/tracking-consent/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +13,8 @@ type Context = { params: Promise<{ path?: string[] }> };
 
 async function handle(req: Request, { params }: Context): Promise<Response> {
   if (!POSTHOG_ALLOWED_METHODS.includes(req.method)) return new Response(null, { status: 405 });
+  // Security: the choice is read from the request's own cookie, never from what the page sends in the body.
+  if (!requestMayRun("analytics", req.headers)) return new Response(null, { status: 204 });
   const { path = [] } = await params;
   const url = new URL(req.url);
   const upstream = posthogUpstreamUrl(path, url.search, url.pathname.endsWith("/"));

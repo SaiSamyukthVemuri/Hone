@@ -15,6 +15,7 @@ let A: SeededStudio;
 let B: SeededStudio;
 let memA: { userId: string; practitionerId: string };
 let recept: string;
+let shippedModes: { key: string; mode: string }[] = [];
 const createdContracts: Array<readonly [string, number, string]> = [];
 const setRollout = async (mode: "off" | "pilot" | "all") => {
   await adminQuery(`update public.platform_rollouts set mode = $1, updated_at = now() where key = $2`, [mode, KEY]);
@@ -68,6 +69,7 @@ beforeAll(async () => {
   memA = await seedMember(A, "sw-ma");
   recept = randomUUID();
   await adminQuery(`insert into auth.users (id, email) values ($1,$2)`, [recept, `sw-r-${recept.slice(0, 8)}@harness.local`]);
+  shippedModes = (await adminQuery(`select key, mode from public.platform_rollouts where key in ($1,$2)`, [KEY, SWITCHES])).rows;
   await setRollout("all");
 });
 afterAll(async () => {
@@ -77,11 +79,11 @@ afterAll(async () => {
     } catch {
     }
   }
-  await setRollout("off");
+  for (const { key, mode } of shippedModes) await adminQuery(`update public.platform_rollouts set mode = $1, updated_at = now() where key = $2`, [mode, key]);
   await closePool();
 });
 describe("the seed: once, by a trigger on studios, never re-run", () => {
-  it("a studio created by ANY path is seeded with xCell Pur ON and the default, and XCell Pro, Senior and Junior off (no unit yet)", async () => {
+  it("a studio created by ANY path is seeded with xCell Pur ON and the default, and xCell Pro, Senior and Junior off (no unit yet)", async () => {
     const R = await seedStudio("sw-rawseed");
     expect(await models(R.studioId)).toEqual({ [PUR]: true, [PRO]: false, [SEN]: false, [JUN]: false });
     expect(await dflt(R.studioId)).toBe(PUR);
@@ -110,7 +112,7 @@ describe("the seed: once, by a trigger on studios, never re-run", () => {
     expect(await dflt(S.studioId)).toBe(JUN);
     expect(await models(S.studioId)).toEqual({ [PUR]: false, [PRO]: false, [SEN]: true, [JUN]: true });
   });
-  it("Senior and Junior are seeded ON exactly where the studio already has a live unit of that model; XCell Pro is seeded OFF everywhere", async () => {
+  it("Senior and Junior are seeded ON exactly where the studio already has a live unit of that model; xCell Pro is seeded OFF everywhere", async () => {
     const S = await seedOn("sw-seedunits");
     await unitOf(S.studioId, SEN, 3);
     const retired = await unitOf(S.studioId, JUN, 3);
@@ -294,7 +296,7 @@ describe("owner commands", () => {
     }).catch((e) => { if (e !== ROLLBACK) throw e; });
     expect(seen).toEqual({ answer: "unpublished", on: false, units: 0, events: 0 });
   });
-  it("XCell Pro cannot be switched on while it has no published contract (nothing could chart it); switching it off, or xCell Pur on, creates no unit", async () => {
+  it("xCell Pro cannot be switched on while it has no published contract (nothing could chart it); switching it off, or xCell Pur on, creates no unit", async () => {
     const S = await seedOn("sw-pro");
     expect(await setModel(S.userId, S.studioId, PRO, true)).toBe("unpublished");
     expect((await models(S.studioId))[PRO]).toBe(false);

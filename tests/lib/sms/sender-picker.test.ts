@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.unmock("@/lib/sms/studio-allowlist");
+// Constraint: the Canadian local way is closed in the app; this file opens it to keep its rules proved until it is offered.
+vi.mock("@/lib/sms/own-number-countries", () => ({ ownNumberPath: () => null }));
 import {
   pickerConnect,
   pickerProviderKind,
@@ -7,12 +10,14 @@ import {
   pickerWebhookUrls,
   type PickerContext,
 } from "@/lib/sms/sender-picker";
+import { HONE_ENV } from "@/tests/fixtures/twilio-accounts";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import { InMemoryProvisioningStore, type Membership } from "./helpers/in-memory-provisioning-store";
 import { InMemoryTestVerificationStore } from "./helpers/in-memory-test-verification-store";
 import { checkOwnerTestVerification, startOwnerTestVerification } from "@/lib/sms/test-phone-verification";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
 import { pickerConsentFor } from "@/lib/sms/sender-picker-copy";
+import { SMS_TERMS_UPDATED } from "@/lib/sms/setup-consent";
 const APPROVING_VERIFY = { start: async () => "started" as const, check: async () => "approved" as const };
 const STUDIO_A = "studio-a";
 const OWNER_A = "user-owner-a";
@@ -48,9 +53,9 @@ async function verified(phone = OWNER_PHONE): Promise<string> {
   if (!checked.ok) throw new Error(`verification did not check: ${checked.reason}`);
   return started.verificationId;
 }
-function ctx(over: { role?: string; userId?: string; provider?: FakeSmsProvisioningProvider | null; env?: Record<string, string | undefined> } = {}): PickerContext {
+function ctx(over: { role?: string; userId?: string; createdAt?: string; provider?: FakeSmsProvisioningProvider | null; env?: Record<string, string | undefined> } = {}): PickerContext {
   return {
-    actor: { role: over.role ?? "owner", userId: over.userId ?? OWNER_A, studioId: STUDIO_A, studioName: "Maple" },
+    actor: { role: over.role ?? "owner", userId: over.userId ?? OWNER_A, studioId: STUDIO_A, studioCreatedAt: over.createdAt ?? "2026-12-23T00:00:00Z", studioName: "Maple" },
     env: over.env ?? ENV,
     provider: over.provider === undefined ? provider : over.provider,
     store,
@@ -73,9 +78,11 @@ beforeEach(() => {
 });
 describe("which provider answers: fail closed", () => {
   it("live Twilio only when armed AND credentialed", () => {
-    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_LIVE: "true", TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t" })).toBe("live");
-    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_LIVE: "true", TWILIO_ACCOUNT_SID: "AC1" })).toBeNull();
-    expect(pickerProviderKind({ TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t" })).toBeNull();
+    const hone = HONE_ENV;
+    expect(pickerProviderKind({ ...hone, TWILIO_HONE_REGISTRATION_ENABLED: "true" })).toBe("live");
+    expect(pickerProviderKind({ TWILIO_HONE_ACCOUNT_SID: hone.TWILIO_HONE_ACCOUNT_SID, TWILIO_HONE_REGISTRATION_ENABLED: "true" })).toBeNull();
+    expect(pickerProviderKind(hone)).toBeNull();
+    expect(pickerProviderKind({ TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t", TWILIO_HONE_REGISTRATION_ENABLED: "true" }), "the older account never opens it").toBeNull();
   });
   it("the fake only when explicitly allowed, and never on a production deployment", () => {
     expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow" })).toBe("fake");
@@ -126,6 +133,16 @@ describe("only the owner, and only when number setup is switched on", () => {
     expect(await pickerSelect(off, { country: "CA", areaCode: null, phoneNumber: "+14165550123", testDestination: OWNER_PHONE, testVerificationId: await verified(), identity: IDENTITY, consent: CONSENT }))
       .toEqual({ ok: false, result: "refused", reason: "not_available" });
     expect(store.live(STUDIO_A)).toBeUndefined();
+  });
+  it("a studio that may not set up texts: refused before the agreement, the texting name and any question to Twilio", async () => {
+    const earlier = ctx({ createdAt: "2026-12-22T23:59:59Z" });
+    const input = { country: "CA", testDestination: OWNER_PHONE, testVerificationId: "", consent: CONSENT, identity: IDENTITY };
+    const refused = { ok: false, reason: "studio_not_allowlisted" };
+    expect(await pickerSearch(earlier, { country: "CA", areaCode: null })).toMatchObject(refused);
+    expect(await pickerSelect(earlier, { ...input, areaCode: null, phoneNumber: EXISTING_NUMBER })).toMatchObject(refused);
+    expect(await pickerConnect(earlier, { ...input, phoneNumber: EXISTING_NUMBER, messagingServiceSid: EXISTING_MG })).toMatchObject(refused);
+    expect(consents.records).toEqual([]);
+    expect(totalCalls()).toBe(0);
   });
   it("no webhook base: refused before any claim or provider call", async () => {
     const noBase = ctx({ env: { HONE_SMS_PROVISIONING_FAKE: "allow" } });
@@ -292,12 +309,12 @@ describe("the owner's test number persists nowhere", () => {
 describe("the consent wording says what the owner agrees to", () => {
   it("statement 1 says the number is the owner's own and rates may apply; statement 2 names the studio as the sender", () => {
     const { version, wording } = pickerConsentFor(false);
-    expect(version).toBe("sms_sender_owner_consent_v7");
+    expect(version).toBe("sms_sender_owner_consent_v10");
     expect(wording.testText).toBe(
       "Send one test text to my mobile. Message and data rates may apply. Shown under the boxes: Client texts start once the phone carrier approves the number. Shown under Learn more: The test text comes from your new number and goes only to the mobile you verify, which must be your own.",
     );
     expect(wording.clientsOptIn).toBe(
-      "These details are right. I only text clients who agreed, and never for marketing. Shown under Learn more: Your studio is the sender, and each text names it. Texts are only about appointments and your waitlist. Clients agree on your booking form, on your waitlist form, or in a record you make of consent given outside Hone. When a client replies STOP, Hone stops texting them. Anyone who texts HELP to your number is shown your support contact.",
+      `These details are right. I accept the SMS Terms. I only text clients who agreed, and never for marketing. (SMS Terms last updated ${SMS_TERMS_UPDATED}.) Shown under Learn more: Your studio is the sender, and each text names it. Texts are only about appointments and your waitlist. Clients agree on your booking form, your waitlist form, or a consent page you email them. When a client replies STOP, Hone stops texting them. Anyone who texts HELP to your number is shown your support contact.`,
     );
   });
 });

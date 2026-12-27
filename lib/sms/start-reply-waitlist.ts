@@ -47,7 +47,7 @@ export async function readWaitlistStartOutcome(admin: SupabaseClient, phone: str
       .map((row) => ({ id: row.entry_id }));
     if (entries.length === 0) return NOTHING;
 
-    const stop = await lookupPhoneWideSuppression(admin, e164, { scope: "waitlist_send", sender: to });
+    const stop = await lookupPhoneWideSuppression(admin, e164, { scope: "waitlist_send", sender: to, account: sender.account });
     if (!stop.ok) return { ok: false };
     if (stop.suppressed) return NOTHING;
     const settings = await readStudioSettings(admin, studioId, ["send_waitlist_invitation_sms"]);

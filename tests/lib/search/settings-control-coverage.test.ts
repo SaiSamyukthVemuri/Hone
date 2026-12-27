@@ -130,6 +130,7 @@ describe("census integrity — every audited control is still real", () => {
       "/settings/import",
       "/settings/data",
       "/settings/launch",
+      "/settings/support-access",
     ]) {
       expect(pages.has(required), `${required} has no audited control`).toBe(
         true,

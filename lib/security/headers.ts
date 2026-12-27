@@ -5,6 +5,7 @@ export type SecurityHeaderEnv = "production" | "development";
 export type BuildSecurityHeadersArgs = {
   env: SecurityHeaderEnv;
   supabaseUrl: string | null;
+  botCheck?: boolean;
 };
 
 const STRIPE_SCRIPT_SOURCES = ["https://js.stripe.com"];
@@ -20,6 +21,8 @@ const STRIPE_CONNECT_SOURCES = [
   "https://q.stripe.com",
   "https://m.stripe.network",
 ];
+
+const BOT_CHECK_SOURCES = ["https://challenges.cloudflare.com"];
 
 const VERCEL_SCRIPT_SOURCES = ["https://va.vercel-scripts.com"];
 const VERCEL_CONNECT_SOURCES = [
@@ -73,6 +76,7 @@ export function buildContentSecurityPolicy(
     ...(isDev ? ["'unsafe-eval'"] : []),
     ...STRIPE_SCRIPT_SOURCES,
     ...VERCEL_SCRIPT_SOURCES,
+    ...(args.botCheck ? BOT_CHECK_SOURCES : []),
   ];
 
   const styleSrc = ["'self'", "'unsafe-inline'"];
@@ -88,7 +92,7 @@ export function buildContentSecurityPolicy(
     ...VERCEL_CONNECT_SOURCES,
   ];
 
-  const frameSrc = [...STRIPE_FRAME_SOURCES, ...TWILIO_COMPLIANCE_FRAME_SOURCES];
+  const frameSrc = [...STRIPE_FRAME_SOURCES, ...TWILIO_COMPLIANCE_FRAME_SOURCES, ...(args.botCheck ? BOT_CHECK_SOURCES : [])];
 
   const workerSrc = ["'self'", "blob:"];
 

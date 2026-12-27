@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
+import { usePresenceClosing } from "@/components/motion/presence";
 
 export function useDialogKeyboard<
   P extends HTMLElement = HTMLElement,
@@ -10,7 +11,9 @@ export function useDialogKeyboard<
   busy?: boolean;
   onClose: () => void;
 }): { panelRef: RefObject<P | null>; initialFocusRef: RefObject<F | null> } {
-  const { open, busy = false, onClose } = opts;
+  const { busy = false, onClose } = opts;
+  const closing = usePresenceClosing();
+  const open = opts.open && !closing;
   const panelRef = useRef<P | null>(null);
   const initialFocusRef = useRef<F | null>(null);
   const openerRef = useRef<Element | null>(null);

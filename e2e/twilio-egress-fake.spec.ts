@@ -6,29 +6,10 @@ import { markTwilioEgress, readTwilioEgress, type TwilioEgressRecord } from "./h
 import { TWILIO_FAKE_ACCEPT_LAST4, TWILIO_FAKE_AMBIGUOUS_503_LAST4 } from "./helpers/twilio-egress-config";
 import { E2E_APP_ORIGIN, E2E_SMS_STUDIO_IDS, E2E_WEB_SERVER_ENV } from "./helpers/local-env";
 import { randomNanpTestNumber } from "./helpers/nanp-test-number";
-async function bookWithSmsConsent(page: Page, s: E2eSeed, phone: string): Promise<void> {
-  await page.goto(`/book/${s.slug}`);
-  await expect(page.getByText(s.studioName).first()).toBeVisible();
-  await page.getByRole("button", { name: /new client/i }).click();
-  const slotButton = page.getByRole("button", { name: /^\d{1,2}:\d{2} (AM|PM)$/ });
-  const nextDay = page.getByRole("button", { name: /^next available( day)?$/i });
-  await expect(async () => {
-    expect((await slotButton.count()) + (await nextDay.count())).toBeGreaterThan(0);
-  }).toPass({ timeout: 20_000 });
-  if ((await slotButton.count()) === 0) {
-    await nextDay.click();
-    await expect(slotButton.first()).toBeVisible({ timeout: 20_000 });
-  }
-  await slotButton.first().click();
-  await page.getByLabel(/your name/i).fill(s.clientName);
-  await page.getByLabel(/^email/i).fill(s.clientEmail);
-  await page.getByLabel(/phone/i).fill(phone);
-  await page.getByRole("checkbox", { name: /text me appointment confirmations/i }).check();
-  await page.getByRole("button", { name: /book appointment/i }).click();
-  await expect(page.getByRole("heading", { name: /your appointment is booked/i })).toBeVisible({
-    timeout: 20_000,
-  });
-}
+import { bookWithTexts, OLDER_WORDS } from "./helpers/texting";
+// A studio on the older account shows its clients the words they have always read; a studio that can't text shows no box (words: null).
+const bookWithSmsConsent = (page: Page, s: E2eSeed, phone: string, words: RegExp | null = OLDER_WORDS): Promise<void> =>
+  bookWithTexts(page, s, { name: s.clientName, email: s.clientEmail, phone }, words);
 async function seedApprovedSender(studioId: string): Promise<void> {
   const live = await sql<{ n: number }>(
     `select count(*)::int as n from public.studio_sms_senders where studio_id = $1 and status = 'active'`,
@@ -42,15 +23,20 @@ async function seedApprovedSender(studioId: string): Promise<void> {
     `select id::text as id from public.practitioners where studio_id = $1 and role = 'owner' and active limit 1`,
     [studioId],
   );
-  const [{ id: senderId }] = await sql<{ id: string }>(
-    `insert into public.studio_sms_senders
+  // A number from before 0650: that migration wrote its owner, and only the database may, so this row goes in past the guard.
+  // Supabase allows this setting only as a SET command, so the values, all made here, are written into the text.
+  await sql(
+    `begin;
+     set local session_replication_role = replica;
+     insert into public.studio_sms_senders
        (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
         messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
-        provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at)
-     values ($1,'twilio','active','CA',$2,$2,$3,$4,$5,now(),$6,1, now(), now())
-     returning id::text as id`,
-    [studioId, number, `PN${hex(32)}`, messagingServiceSid, `hone-sms-${hex(32)}`, practitionerId],
+        provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at, account_owner, account_country)
+     values ('${studioId}','twilio','active','CA','${number}','${number}','PN${hex(32)}','${messagingServiceSid}','hone-sms-${hex(32)}',now(),
+       '${practitionerId}',1,now(),now(),'legacy','CA');
+     commit;`,
   );
+  const [{ id: senderId }] = await sql<{ id: string }>(`select id::text as id from public.studio_sms_senders where phone_number = $1`, [number]);
   await sql(
     `insert into public.studio_sms_sender_campaign_bindings
        (studio_id, sender_id, phone_number, messaging_service_sid, campaign_sid, campaign_status, context, checked_at, verified_at)
@@ -75,10 +61,20 @@ async function seedSmsStudio(studioId: string): Promise<E2eSeed> {
           clientName: `E2E SMS Client ${Math.random().toString(36).slice(2, 8)}`,
           clientEmail: `e2e-sms-${Math.random().toString(36).slice(2, 8)}@harness.local`,
         } as E2eSeed)
-      : await seedE2eStudio(studioId);
+      : await seedE2eStudio(studioId, { booking: "legacy" });
   await sql(`update public.studios set send_confirmation_sms = true where id = $1`, [seed.studioId]);
+  await verifyCountry(seed.studioId, "CA");
   await seedApprovedSender(seed.studioId);
   return seed;
+}
+async function verifyCountry(studioId: string, country: "CA" | "US"): Promise<void> {
+  const jurisdiction = await sql<{ n: number }>(`select count(*)::int as n from public.studio_payment_jurisdictions where studio_id = $1`, [studioId]);
+  if (jurisdiction[0]!.n > 0) return;
+  await sql(`select * from public.set_studio_payment_jurisdiction($1, $2, $3, 'fixture:e2e', 'Synthetic verified onboarding pair', false, 'fixture:e2e-shared-number')`, [
+    studioId,
+    country,
+    country === "CA" ? "cad" : "usd",
+  ]);
 }
 async function seedSharedNumberStudio(studioId: string, country: "CA" | "US", textingOn = true): Promise<E2eSeed> {
   const existing = await sql<{ slug: string; name: string; owner_email: string }>(
@@ -97,16 +93,10 @@ async function seedSharedNumberStudio(studioId: string, country: "CA" | "US", te
           clientName: `E2E SMS Client ${Math.random().toString(36).slice(2, 8)}`,
           clientEmail: `e2e-sms-${Math.random().toString(36).slice(2, 8)}@harness.local`,
         } as E2eSeed)
-      : await seedE2eStudio(studioId);
+      : await seedE2eStudio(studioId, { booking: "legacy" });
+  await verifyCountry(seed.studioId, country);
+  // After the country: once Canada was opened by another file, recording it turns a new studio's texts on.
   await sql(`update public.studios set send_confirmation_sms = $2, send_24h_sms_reminders = $2, send_2h_sms_reminders = $2 where id = $1`, [seed.studioId, textingOn]);
-  const jurisdiction = await sql<{ n: number }>(`select count(*)::int as n from public.studio_payment_jurisdictions where studio_id = $1`, [seed.studioId]);
-  if (jurisdiction[0]!.n === 0) {
-    await sql(`select * from public.set_studio_payment_jurisdiction($1, $2, $3, 'fixture:e2e', 'Synthetic verified onboarding pair', false, 'fixture:e2e-shared-number')`, [
-      seed.studioId,
-      country,
-      country === "CA" ? "cad" : "usd",
-    ]);
-  }
   return seed;
 }
 async function confirmationLedger(studioId: string): Promise<{ status: string; skip_reason: string | null } | null> {
@@ -172,7 +162,7 @@ test.describe("TWILIO-EGRESS-FAKE: the lane's server never reaches Twilio", () =
       path: "/2010-04-01/Accounts/{sid}/Messages.json",
       mode: "refuse",
     });
-    expect(readTwilioEgress(mark).every((r) => r.mode === "refuse")).toBe(true);
+    expect(readTwilioEgress(mark).filter((r) => r.kind !== "stop_read").every((r) => r.mode === "refuse")).toBe(true);
     await expect.poll(() => confirmationLedgerStatus(seed.studioId), { timeout: 30_000 }).toBe("refused");
   });
   test(`...${TWILIO_FAKE_AMBIGUOUS_503_LAST4}: a 503 is read as ambiguous (unknown), never as a refusal`, async ({
@@ -232,17 +222,17 @@ test.describe.serial("HON-93 shared notification number: listed Canadian studios
       expect(message).toMatchObject({ mode: "accept", fromLast4: SHARED_LAST4, viaService: false });
     }
   });
-  test("an unlisted Canadian studio gets no text: skipped before any claim, no provider call", async ({ page }) => {
+  test("an unlisted Canadian studio offers no texts and sends none: no box on its booking page, no claim, no provider call", async ({ page }) => {
     const seed = await seedSharedNumberStudio(randomUUID(), "CA");
     const mark = markTwilioEgress();
-    await bookWithSmsConsent(page, seed, PHONE);
+    await bookWithSmsConsent(page, seed, PHONE, null);
     expect(await confirmationLedger(seed.studioId)).toBeNull();
     expect(toPhone(mark)).toEqual([]);
   });
   test("HELP to the shared number names Hone, never a studio (STOP and START across studios are proved on the database: tests/db/sms-shared-number-reminders)", async ({ request }) => {
     const help = await inboundSms(request, "HELP");
     expect(help.status()).toBe(200);
-    expect(await help.text()).toContain("Hone, booking software");
+    expect(await help.text()).toContain("Hone appointment and waitlist texts: sent by Hone on behalf of your studio.");
   });
   test("the same studio never sends to a US phone from the shared number: skipped before any claim, no provider call", async ({ page }) => {
     const seed = await seedSharedNumberStudio(E2E_SMS_STUDIO_IDS[2], "CA");

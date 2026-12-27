@@ -8,6 +8,7 @@ const BEFORE_TODAY_CARD = read("components/before-today-card.tsx");
 const SESSION_BLOCKS_VIEW = read(
   "app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view.tsx",
 );
+const AREA_TITLE = read("lib/sessions/area-title.ts");
 const BEFORE_TODAY_BUILDER = read("lib/sessions/before-today.ts");
 describe("treatment-memory card names the area (chart parts)", () => {
   it("labels the last treatment's area with an 'Area not recorded' fallback", () => {
@@ -29,9 +30,10 @@ describe("saved charted entries name the recorded area", () => {
     expect(SESSION_BLOCKS_VIEW).toMatch(/Area not recorded/);
   });
   it("still resolves the area from the existing structured fields (no new schema)", () => {
-    expect(SESSION_BLOCKS_VIEW).toMatch(/primary_area/);
-    expect(SESSION_BLOCKS_VIEW).toMatch(/custom_area_detail/);
-    expect(SESSION_BLOCKS_VIEW).toMatch(/sessionBlockSideLabel/);
+    expect(SESSION_BLOCKS_VIEW).toMatch(/blockAreaTitle\(block\)/);
+    expect(AREA_TITLE).toMatch(/primary_area/);
+    expect(AREA_TITLE).toMatch(/custom_area_detail/);
+    expect(AREA_TITLE).toMatch(/sessionBlockSideLabel/);
   });
 });
 describe("no copied Jane assets (inspiration only)", () => {

@@ -117,8 +117,10 @@ describe("the dashboard is wired to it, and nothing else was swept up", () => {
 
   it("uses PendingLink for each dashboard navigation control and the upcoming appointment", () => {
     expect(dash).toContain('href={`/calendar/${nextVisit.id}`} pendingLabel="Opening appointment…"');
+    // One more: "Finish visit" stands on the closed row, every other next step among the links of the opened row.
+    expect(dashboard.match(/data-testid="today-next-action"/g) ?? []).toHaveLength(2);
     expect(dash.match(/<PendingLink\b/g) ?? []).toHaveLength(
-      QUERY_NAV.length + SEGMENT_NAV.length + 1,
+      QUERY_NAV.length + SEGMENT_NAV.length + 2,
     );
     for (const testid of [...QUERY_NAV, ...SEGMENT_NAV]) {
       expect(dashboard).toMatch(
@@ -283,9 +285,14 @@ describe("UI-01C: the row body and the calendar toolbar are wired to it", () => 
   it("every calendar toolbar control that navigates is a PendingLink", () => {
     // Real client navigations: Week and Month (the toggle), then Today,
     // Previous, Next and Upcoming, plus the owner-only "Review practitioner
-    // assignments" link (HON-44). The toggle renders one element per tab.
+    // assignments" link (HON-44). The toggle is the kit's link control, which
+    // renders one PendingLink per tab and nothing else.
     expect(toolbar.match(/<PendingLink\b/g) ?? []).toHaveLength(5);
-    expect(toggle.match(/<PendingLink\b/g) ?? []).toHaveLength(1);
+    expect(toggle.match(/<SegmentedControl\s+kind="links"/g) ?? []).toHaveLength(1);
+    const control = codeOnly(read("components/ui/segmented-control.tsx"));
+    const links = control.slice(control.indexOf('props.kind === "links"'), control.indexOf('props.kind === "buttons"'));
+    expect(links).toMatch(/items\.map\([\s\S]{0,80}<PendingLink key=\{key\} \{\.\.\.link\} pendingLabel=\{pendingLabel\}/);
+    expect(links).not.toMatch(/<a\b|<Link\b/);
     for (const testid of [
       "calendar-today",
       "calendar-prev",
@@ -297,7 +304,9 @@ describe("UI-01C: the row body and the calendar toolbar are wired to it", () => 
         new RegExp(`<PendingLink[\\s\\S]{0,400}${testid}`),
       );
     }
-    expect(toggle).toMatch(/data-testid=\{`calendar-view-\$\{tab\.value\}`\}/);
+    for (const tab of ["day", "week", "month"]) {
+      expect(toggle).toMatch(new RegExp(`key: "${tab}" as const[^}]*href: ${tab}Href[^}]*"data-testid": "calendar-view-${tab}"`));
+    }
   });
 
   it("no plain next/link navigation is left behind in either file", () => {

@@ -12,17 +12,17 @@ describe("preselectOnlyChoice", () => {
   it("two units preselect nothing", () => {
     expect(preselectOnlyChoice([u("a"), u("b")], false)).toBeNull();
   });
-  it("the existing xCell offered alone is the one entry", () => {
-    expect(preselectOnlyChoice([], true)).toEqual({ kind: "legacy" });
+  it("the existing xCell offered alone is not chosen here: the offer does not show the studio has one", () => {
+    expect(preselectOnlyChoice([], true)).toBeNull();
   });
   it("the existing xCell plus one other unit is two entries: nothing preselected", () => {
     expect(preselectOnlyChoice([u("a")], true)).toBeNull();
   });
-  it("a registered xCell Pur unit beside the existing xCell offer counts ONCE (one xCell choice): preselects the existing entry", () => {
-    expect(preselectOnlyChoice([u("x", XCELL_PUR_PROFILE_ID)], true)).toEqual({ kind: "legacy" });
+  it("a registered xCell Pur unit beside the existing xCell offer is the existing entry, which the server chooses", () => {
+    expect(preselectOnlyChoice([u("x", XCELL_PUR_PROFILE_ID)], true)).toBeNull();
   });
-  it("two xCell Pur units beside the offer still count once", () => {
-    expect(preselectOnlyChoice([u("x", XCELL_PUR_PROFILE_ID), u("y", XCELL_PUR_PROFILE_ID)], true)).toEqual({ kind: "legacy" });
+  it("two xCell Pur units beside the offer are the same", () => {
+    expect(preselectOnlyChoice([u("x", XCELL_PUR_PROFILE_ID), u("y", XCELL_PUR_PROFILE_ID)], true)).toBeNull();
   });
   it("the xCell Pur unit with no existing-xCell offer is the one entry, as a unit", () => {
     expect(preselectOnlyChoice([u("x", XCELL_PUR_PROFILE_ID)], false)).toEqual({ kind: "native", deviceId: "x" });

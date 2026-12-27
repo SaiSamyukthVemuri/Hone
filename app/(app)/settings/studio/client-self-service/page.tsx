@@ -25,6 +25,7 @@ export default async function StudioClientSelfServicePage() {
         title="Client self-service"
         scope={STUDIO_WIDE_SCOPE}
       />
+      <div className="flex flex-col gap-4">
       <StudioManagedAppointmentsControl initial={mode === true} available={typeof mode === "boolean"} />
       <ClientSelfServiceForm
         initial={{
@@ -34,6 +35,7 @@ export default async function StudioClientSelfServicePage() {
         portalEnabled={policy.portal}
         studioManaged={mode === true}
       />
+      </div>
     </section>
   );
 }

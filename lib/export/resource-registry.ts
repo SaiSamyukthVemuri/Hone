@@ -542,6 +542,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "outside_availability_authorized_at", reason: "pending_review", note: "Override authorization (migration 0174)." },
       { column: "created_by_receptionist_id", reason: "pending_review", note: "Front-desk booking attribution (migration 0220)." },
       { column: "cancelled_by_receptionist_id", reason: "pending_review", note: "Front-desk cancellation attribution (migration 0220)." },
+      { column: "postcare_override_text", reason: "pending_review", note: "Aftercare wording written for this one visit (migration 0511); the export does not yet carry it, so the studio does not get a visit's custom aftercare text." },
+      { column: "postcare_skipped_at", reason: "pending_review", note: "When the practitioner chose to send no aftercare for this visit (migration 0511); the export does not yet carry it, so the studio does not get which visits skipped aftercare." },
     ],
     sourceCountCheck: { kind: "studio_scoped" },
     derivedHeaders: {
@@ -967,6 +969,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Hone operator pilot list (which studios a platform feature is piloted for). Hone's own release configuration, keyed by studio id only; it holds no studio-authored content.",
   },
+  studio_front_desk_seats: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone operator grants of Front Desk receptionist seats (capacity, a short operator reason, expiry, revocation). Hone's own release and entitlement configuration, keyed by studio id; it holds no studio-authored content and no client data.",
+  },
   admin_action_events: {
     kind: "excluded",
     category: "platform",
@@ -1109,6 +1117,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     ],
     excludedColumns: [
       { column: "studio_id", reason: "tenant_key" },
+      { column: "postcare_aftercare_text", reason: "pending_review", note: "Aftercare wording written for this service (migration 0511); the export does not yet carry it, so the studio does not get its per-service aftercare text." },
+      { column: "postcare_auto_send", reason: "pending_review", note: "Whether aftercare sends automatically for this service (migration 0511); the export does not yet carry it, so the studio does not get that per-service choice." },
     ],
     sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database - the same posture as the other unverified files. Declaring the gap is what stops the manifest reading as though every file were checked." },
     rowScope: "Every service this studio has defined, active or not.",
@@ -1219,6 +1229,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     reason:
       "Treatment photo METADATA (client, session, block, note, capture time). Deferred with the photo files it describes, so metadata and files ship together rather than as a catalogue of things the studio did not receive.",
+  },
+  treatment_photo_gallery_details: {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 1,
+    reason: "Internal gallery annotations of archived treatment photos. They travel with the original photo files and photo metadata.",
   },
   photos: {
     kind: "pending",
@@ -1357,6 +1373,20 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason: "Owner financial targets and budget currency. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_stripe_records: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Stripe's own fee and payout records of the studio's account. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_stripe_reads: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "How far Stripe's records were read for Books. Excluded from the general CSV pending owner-only field review.",
   },
   practice_finance_audit: {
     kind: "pending",
@@ -2086,6 +2116,18 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Owner-reported \"client says they did not receive it\" records, live since migration 0221 (DELIVERY-VISIBILITY-04). Studio-scoped operational history the owner created themselves: which message, which appointment, when, and what the delivery ledger said at that moment. It holds no free text, no client address and no provider payload, so it needs no field review. It is PENDING rather than EXCLUDED because the studio authored it, and it is decided with email_outbound_messages, whose attempts it refers to. No export surface ships in DELIVERY-VISIBILITY-04.",
   },
+  sms_destination_blocks: {
+    kind: "excluded",
+    category: "derived",
+    reason:
+      "Derived from SMS delivery-ledger failures (0449): a sender and a one-way digest of a destination that a US carrier refused (Twilio 30034), so Hone stops paying for texts that cannot arrive. Holds counts, timestamps and no phone number, nothing a studio authored; the attempt history is decided with sms_outbound_messages.",
+  },
+  sms_send_destinations: {
+    kind: "excluded",
+    category: "derived",
+    reason:
+      "Derived from the SMS delivery ledger (0449): the sender and a one-way digest of the destination each ledger row was sent with, kept so a US carrier block applies to the number actually texted. No phone number and nothing a studio authored; it cascades with its ledger row, whose attempt history is decided with sms_outbound_messages.",
+  },
   delivery_incidents: {
     kind: "excluded",
     category: "derived",
@@ -2097,6 +2139,90 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     category: "platform",
     reason:
       "One row recording Hone's last email delivery-event recovery sweep, live since migration 0215 (DELIVERY-VISIBILITY-01). Platform scheduler health, holding no studio data.",
+  },
+  hone_billing_events: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Migration 0387 (paid studio signup). One text id per Stripe billing event Hone has already handled, kept only so a replayed webhook is applied once. It holds no studio, client or owner data and no provider payload, and no API role can read it.",
+  },
+  hone_renewal_invoices: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Migrations 0387 and 0389 (paid studio signup). Hone's own record of each subscription renewal invoice for a studio's paid plan: the provider invoice id, the failure and settlement instants, whether it was paid, and the former subscription id after a plan change. It holds no client data. Whether the owner receives their own Hone invoice history in the export (rather than through the billing portal), and in what form, is decided with the other operational records. It is not exported yet, and the provider ids must not be dumped raw.",
+  },
+  hone_checkout_consents: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Migration 0602 (subscription tax and consent). What the owner agreed to before each Checkout that starts a monthly charge with Hone: the versions of the Terms, the privacy policy and the charge authorization, and for the charge the plan, the amount, the currency, the words and the time. The record stays when the purchase or the account is deleted; only its link becomes empty, and the provider's own checkout and subscription ids stay, so the record can still be matched to the payment it allowed. It holds no client data, no name and no address, and the provider ids must not be dumped raw. Whether and how the owner gets this record in the export is decided with their signup and subscription record; it is not exported yet.",
+  },
+  hone_signup_attempts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Migrations 0387 to 0389 (paid studio signup). The owner's own signup and subscription record with Hone: the chosen plan, the owner and studio names and the owner's email, the provider customer, subscription and checkout ids, the paid, canceled and pending-change state and the seat revision. It holds no client data. Whether and how the owner gets this record in the export is decided with the other operational records; it is not exported yet, and the provider ids must not be dumped raw.",
+  },
+  hone_access_endings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Migration 0599. The last day of a studio's complimentary access, the notice it was sent with, and who started or withdrew it. It holds no client data. Whether the owner gets it in the export is decided with the studio's agreement; it is not exported yet, and the operator's reason and address must not be dumped raw.",
+  },
+  hone_terms_notice_choices: {
+    kind: "excluded",
+    category: "platform",
+    reason: "Migration 0607. Hone's own note of which owner an operator leaves out of the email about new Terms, and who decided it. It holds no client data, and no API role except the server can read it.",
+  },
+  hone_studio_accounts: {
+    kind: "excluded",
+    category: "platform",
+    reason: "Migration 0599. Hone's own sales record of a new studio: the owner's name and phone, business region, expected start, referral source and Hone's internal notes. It holds no client data, and no API role except the server can read it.",
+  },
+  hone_studio_agreements: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Migration 0599. What Hone and the studio agreed: plan, seats, free access, the exact text and who accepted it when. It holds no client data. Whether the owner gets it in the export is decided with the other subscription records; it is not exported yet, and the operator's reason must not be dumped raw.",
+  },
+  hone_studio_drafts: {
+    kind: "excluded",
+    category: "platform",
+    reason: "Migration 0599. The operator's unfinished Create Studio forms, before a studio exists. No API role except the server can read it.",
+  },
+  hone_studio_messages: {
+    kind: "excluded",
+    category: "platform",
+    reason: "Migrations 0599 and 0607. Hone's outbox of emails to a studio's owner (invitation, end of free access, new Terms), with the delivery state. It holds no client data, and no API role except the server can read it.",
+  },
+  hone_support_sessions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Migration 0606. Each time Hone asked to look at the studio: who, why, which parts, how long, the owner's answer and how it ended. It holds no client data. The owner reads all of it in Settings, Support access; it is not in the export yet.",
+  },
+  hone_support_views: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Migration 0606. Each part of the studio that Hone support opened, and when. It holds no client data. The owner reads all of it in Settings, Support access; it is not in the export yet.",
+  },
+  hone_subscription_notices: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Migrations 0387 and 0389 (paid studio signup). Hone's own queue state for the subscription receipt, warning and pause emails: the invoice id, the kind, retry and lease instants, the send time and a payload hash. It holds no message body, no client data and no address, and no API role can read it.",
   },
   machine_profile_field_contract: {
     kind: "pending",
@@ -2117,6 +2243,24 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     category: "platform",
     reason:
       "Hone's own operator-alert state for its sales leads, live since migration 0213 (LEAD-ALERT-01): one row per demo_requests or waitlist lead, holding only the alert's status, attempt count, lease and provider message id. The leads it points at are platform records excluded above, and the table carries no studio_id, so it is no studio's content.",
+  },
+  studio_signup_alerts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's own operator-alert state for new studios (migration 0413): one row per studio saying whether Hone's internal signup email was sent, with its attempt count, timestamps and a random provider idempotency key. It is about the studio, not by or for it: it holds no client, clinical or studio-authored data, and no API role can read it, so it is no studio's content.",
+  },
+  studio_welcome_emails: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's own delivery state for the one \"Welcome to Hone\" email it sends a new studio's owner (migration 0430): one row per studio with the plan, whether the studio was paid for or made by Hone's operator, the send status, attempt count, timestamps and a random provider idempotency key. No message, address or client content, and no API role can read it. It is Hone's record of its own email, not data the studio created.",
+  },
+  studio_booking_page_reviews: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's own operator review state for a self-serve studio's public booking page (migration 0437): one row per paid self-serve studio, with when Hone's operator reviewed the page and which operator did. While it is unreviewed the page is marked noindex. It holds no client, clinical or studio-authored data, only the service role can read it, and the reviewer is Hone staff, so it is Hone's record about the studio, not data the studio created.",
   },
   studio_machines: {
     kind: "pending",
@@ -2149,6 +2293,46 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 2,
     reason:
       "The studio's own record of changes to its manual late-cancellation and no-show fee settings (0351): which setting, the old and new value, who changed it and when. Studio-owned settings history, so PENDING rather than EXCLUDED; the same class as studio_payment_jurisdiction_changes. It holds no client data and no free text (the field is a fixed list), only a staff user id, so it needs no field review, but whether an owner's export includes it is decided with the other settings histories.",
+  },
+  studio_platform_fee_acceptances: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: false,
+    reason:
+      "0597: the studio owner's own acceptance of Hone's platform fee: rate, wording version, who and when. No client data and no free text. Decided together with the studio's other settings histories.",
+  },
+  studio_platform_fee_audit: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0597: operator record of switching a studio's platform fee on or off, with free-text actor and reason. Operator records; review before any export.",
+  },
+  studio_platform_fee_stops: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0666: operator record of stopping a studio's platform fee, with free-text actor and reason. Operator records; review before any export.",
+  },
+  studio_platform_fee_exemptions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0597: operator record of a studio's exemption from Hone's platform fee, with free-text actor and reason. Operator records; review before any export.",
+  },
+  studio_platform_fee_settings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0597: whether a studio pays Hone's platform fee and at which rate, with an operator reference. The fee on each payment is what the studio's payment export shows.",
   },
   studio_payment_jurisdiction_changes: {
     kind: "pending",
@@ -2218,7 +2402,71 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 2,
     fieldReviewRequired: true,
     reason:
-      "A studio owner's request to text from Hone's shared Canadian number and Hone's decision, live once migration 0576 is applied: who asked and when, the answer, when and by whom, and the decline reason. Studio-owned, so PENDING rather than EXCLUDED; field-review-required because requested_by is the Supabase auth user identifier and decided_by names Hone staff. Holds no client data. Revoked from every client role and the service role; written only by request_studio_sms_shared_number and decide_studio_sms_shared_number. No export surface ships yet.",
+      "A studio owner's earlier request to text from Hone's shared Canadian number and Hone's decision, live once migration 0576 is applied and written by nothing since 0663: who asked and when, the answer, when and by whom, and the decline reason. Studio-owned, so PENDING rather than EXCLUDED; field-review-required because requested_by is the Supabase auth user identifier and decided_by names Hone staff. Holds no client data. Revoked from every client role and the service role. No export surface ships yet.",
+  },
+  studio_shared_texting_agreements: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "The studio owner's agreement when they turned texts on from Hone's shared Canadian number, live once migration 0663 is applied: who, when, the version and the exact words. Studio-owned evidence, so PENDING rather than EXCLUDED; field-review-required because agreed_by is the Supabase auth user identifier. Holds no client data. Revoked from every client role and the service role; written only by turn_on_shared_texting. No export surface ships yet.",
+  },
+  studio_shared_texting_days: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "How many message parts a studio sent from Hone's shared number on a day, live once migration 0663 is applied. Counters that hold Hone's spending limits, never a record of a message or a client. Written only by reserve_shared_texts.",
+  },
+  shared_texting_switch: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's one row that opens the shared number for Canadian studios, live once migration 0663 is applied. It belongs to no studio. Written only by set_shared_texting_open.",
+  },
+  studio_twilio_accounts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Which Twilio subaccount Hone made for a studio, its state and the marks of the check for missed texts, live once migration 0650 is applied. Hone's own provider bookkeeping: a provider identifier and lease times, no client data and nothing the studio wrote. The number itself is in studio_sms_senders. Revoked from every client role and the service role; read and written only by the 0650 commands.",
+  },
+  studio_texting_days: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "How many message parts one Twilio subaccount sent on a day, live once migration 0660 is applied. Counters that hold Hone's spending limits, never a record of a message or a client. Written only by the 0660 commands.",
+  },
+  studio_texting_costs: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "What a studio's texting cost Hone at Twilio per month, live once migration 0660 is applied. Hone's own cost, never charged to a client or shown to a studio. No message and no client data. Written only by the 0660 commands.",
+  },
+  studio_text_choices: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Which texts a studio's owner chose while setting up texts, live once migration 0662 is applied. The choice waits here until the studio's number is approved and then becomes the studio's own switches. Studio-owned configuration, so PENDING rather than EXCLUDED. Holds no client data. Written only by the 0662 commands. No export surface ships yet.",
+  },
+  studio_texting_emails: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Which emails about setting up texts Hone sent a studio's owner, and the owner's stop of the reminders, live once migration 0661 is applied. Delivery bookkeeping: it holds the owner's email address each one went to, but no text of an email and no client data. Written only by the 0661 commands.",
+  },
+  studios_made_before: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Which studios existed when 0661 was applied and when texting from Hone's shared number was first opened, so that neither starts anything for them. Studio ids only. Written once for each moment.",
+  },
+  texting_limit_settings: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's one row of texting limits and message prices, live once migration 0660 is applied. It belongs to no studio. Changed only by an operator in the database.",
   },
   studio_sms_campaign_sweep_attempts: {
     kind: "excluded",

@@ -63,8 +63,8 @@ describe("admin pages render status, not a Stripe data dump", () => {
     expect(page).toMatch(/row\.attempts\.succeeded/);
     expect(page).toMatch(/No \{label\.toLowerCase\(\)\}-mode row/);
   });
-  it("homepage banner is counts-only (no per-studio identifiers)", () => {
-    const page = read("app/admin/page.tsx");
+  it("the banner on Operations is counts-only (no per-studio identifiers)", () => {
+    const page = read("app/admin/system-cards.tsx");
     expect(page).toMatch(/summary\.ready/);
     expect(page).toMatch(/summary\.payoutsPending/);
     expect(page).not.toMatch(/acct_|stripe_account_id/);

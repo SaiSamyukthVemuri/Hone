@@ -18,8 +18,7 @@ describe("the studio name a client sees", () => {
   });
   it("no code selects a studios.sms_display_name column (it does not exist); the confirmed name is read only from studio_sms_identities", () => {
     const hits = execSync("git grep -l -e sms_display_name -- 'lib/**' 'app/**' 'components/**' || true", { encoding: "utf8" }).trim().split("\n").filter(Boolean).sort();
-    expect(hits, "only the 0429 and 0576 writers and the reader name sms_display_name").toEqual(["lib/sms/owner-consent.ts", "lib/sms/shared-number-setup.ts", "lib/sms/sms-identity.ts"]);
-    expect(readFileSync("lib/sms/shared-number-setup.ts", "utf8")).not.toMatch(/\.from\(|\.select\(/);
+    expect(hits, "only the 0429 writer and the reader name sms_display_name").toEqual(["lib/sms/owner-consent.ts", "lib/sms/sms-identity.ts"]);
     expect(readFileSync("lib/sms/sms-identity.ts", "utf8")).toMatch(/\.from\("studio_sms_identities"\)\s*\.select\("sms_display_name, sms_help_contact"\)/);
     const mod = readFileSync("lib/sms/studio-display-name.ts", "utf8");
     expect(mod).not.toMatch(/\.from\(|\.select\(|\.rpc\(/);
@@ -33,7 +32,7 @@ describe("the header on a page a text links to", () => {
     expect(t).toContain("Your appointment with Northside Electro");
     expect(t).toContain(studioLinkStopLine("Northside Electro"));
     expect(studioLinkStopLine("Northside Electro")).toBe(
-      "To stop texts from Northside Electro, reply STOP to any text from Northside Electro. A STOP stops texts from that number only, waitlist texts included; a START to the same number turns them back on.",
+      "To stop texts from Northside Electro, reply STOP to any text from Northside Electro.",
     );
     expect(t).not.toContain("Northside Electrolysis");
     expect(header({ name: "Northside Electrolysis" }, "intake")).toContain("Your intake form for Northside Electrolysis");
@@ -46,52 +45,40 @@ describe("the header on a page a text links to", () => {
     expect(text(html)).not.toMatch(/from Hone|by Hone|Hone sends/);
   });
 });
-describe("each page renders it only where the token resolved to a studio", () => {
-  const read = (p: string) => readFileSync(p, "utf8");
-  it("/manage: in the manageable and the studio-managed states, from the summary's display name; never in the generic unavailable state", () => {
-    const src = read("app/manage/[token]/page.tsx");
-    expect((src.match(/<StudioLinkHeader studioName=\{result\.summary\.studioDisplayName\} purpose="appointment" \/>/g) ?? []).length).toBe(1);
-    expect(src).toMatch(/<StudioLinkHeader studioName=\{result\.studioDisplayName\} purpose="appointment" \/>/);
-    const generic = src.slice(src.indexOf("Generic collapsed surface"));
-    expect(generic).not.toContain("StudioLinkHeader");
-    const action = read("app/manage/[token]/actions.ts");
-    expect(action).toContain(
-      "const studioDisplayName = studio ? await resolveStudioSmsName(admin, { id: studio.id, name: studio.name }) : studioSmsDisplayName(null);",
-    );
-    expect((action.match(/^\s+studioDisplayName,$/gm) ?? []).length).toBe(2);
-  });
-  it("/intake: only when the intake loaded", () => {
-    const src = read("app/intake/[token]/page.tsx");
-    expect(src).toMatch(/\{result\.ok && <StudioLinkHeader studioName=\{result\.studioDisplayName\} purpose="intake" \/>\}/);
-    expect(src).toContain("const result = await loadIntakeForToken(token);");
-    expect(src).toContain('import { loadIntakeForToken } from "@/lib/intake/load-for-token";');
-    expect(read("lib/intake/load-for-token.ts")).toContain(
-      "studioDisplayName: await resolveStudioSmsName(admin, { id: headerRow.studio_id, name: studio?.name ?? null }),",
-    );
-  });
-  it("/invitation: only when the offer carries the studio's display name (never the rate-limit placeholder)", () => {
-    const src = read("app/invitation/[token]/page.tsx");
-    expect(src).toMatch(/studioDisplayNameOf\(initial\)/);
-    expect(read("app/invitation/[token]/actions.ts")).toContain("studioDisplayName: await resolveStudioSmsName(admin, { id: studioId, name: studio.name as string }),");
+describe("the pages take the name from studioTextingName", () => {
+  // What each page shows with a name and without one: tests/app/older-account-pages.test.ts.
+  it.each([
+    ["app/manage/[token]/actions.ts", "const textingName = await studioTextingName(admin, studio);"],
+    ["lib/intake/load-for-token.ts", "textingName: await studioTextingName(admin, { id: headerRow.studio_id, name: studio?.name ?? null }),"],
+    ["app/invitation/[token]/actions.ts", "textingName: await studioTextingName(admin, { id: studioId, name: studio.name as string }),"],
+  ])("%s", (path, line) => {
+    expect(readFileSync(path, "utf8")).toContain(line);
   });
 });
 describe("one name everywhere: the texts, the opt-in box and the stored wording use the display name", () => {
   const read = (p: string) => readFileSync(p, "utf8");
-  it("every text body is built with resolveStudioSmsName, never the raw studio name", () => {
+  it("every text body is built with nameInText, never the raw studio name", () => {
     const send = read("lib/sms/send-appointment.ts");
     expect(send).toContain("buildBookingConfirmationSms({\n        studioName: smsStudioName,");
-    expect(send).toContain("studioName: await resolveStudioSmsName(args.admin, args.studio),");
-    expect(send).toContain("args.buildBody(gate.normalizedPhone, await resolveStudioSmsName(args.admin, args.studio))");
-    expect(read("lib/waitlist/delivery/sms.ts")).toContain("studioName: await resolveStudioSmsName(args.admin, args.studio)");
-    expect(read("lib/waitlist/delivery/join-ack-sms.ts")).toContain("buildWaitlistJoinAckSms({ studioName: await resolveStudioSmsName(args.admin, args.studio) })");
+    expect(send).toContain("studioName: textName,");
+    expect(send).toContain("args.buildBody(gate.normalizedPhone, textName)");
+    expect(read("lib/waitlist/delivery/sms.ts")).toContain("studioName: textName,");
+    expect(read("lib/waitlist/delivery/join-ack-sms.ts")).toContain("buildWaitlistJoinAckSms({ studioName: textName })");
+    for (const f of ["lib/sms/send-appointment.ts", "lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
+      const names = read(f).match(/const textName = .*/g) ?? [];
+      expect(names.length, f).toBeGreaterThan(0);
+      for (const line of names) expect(line, f).toContain("await nameInText(args.admin, sender.account, args.studio)");
+    }
     for (const f of ["lib/sms/send-appointment.ts", "lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
       expect(read(f), f).not.toMatch(/studioName: (input|args)\.studio\.name/);
     }
   });
   it("the booking page passes the display name to the box, and the action stores the wording with the same name", () => {
-    expect(read("app/book/[slug]/page.tsx")).toContain("smsStudioName={smsStudioName}");
-    expect(read("app/book/[slug]/PublicBookForm.tsx")).toContain("studioName={smsStudioName ?? studioName}");
-    expect(read("app/book/[slug]/actions.ts")).toContain("wordingText: appointmentSmsConsentWording(await resolveStudioSmsName(admin, studio)),");
+    expect(read("app/book/[slug]/page.tsx")).toContain("smsWordingShown(admin, studio.id, resolveStudioSmsName(admin, studio))");
+    expect(read("app/book/[slug]/page.tsx")).toContain("smsConsentText={smsWording.offered ? smsWording.consent : null}");
+    const action = read("app/book/[slug]/actions.ts");
+    expect(action).toContain("smsConsentTextSeen(formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio))");
+    expect(action).toContain("wordingText: smsConsentWording(smsTextSeen),");
   });
 });
 describe("resolveStudioSmsName (#2012: the owner-confirmed name from studio_sms_identities)", () => {

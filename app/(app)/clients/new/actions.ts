@@ -189,11 +189,7 @@ export async function createClientAction(
     return { ok: false, error: GENERIC_SAVE_ERROR };
   }
 
-  captureServerEvent({
-    actor: { kind: "user", id: practitioner.id },
-    event: "client_created",
-    properties: { studio_id: studio.id },
-  });
+  captureServerEvent("client_created");
 
   revalidatePath("/clients");
   revalidatePath("/dashboard");

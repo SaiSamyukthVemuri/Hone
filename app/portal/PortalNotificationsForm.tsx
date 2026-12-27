@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { SuccessCheck } from "@/components/ui/success-check";
+import { SwitchRow } from "@/components/ui/switch";
 import { actionFailureMessage } from "@/lib/actions/action-result";
 import type { Choices, Reminder } from "@/lib/portal/reminder-preferences";
 import { saveReminderChoice } from "./notification-actions";
@@ -29,19 +31,15 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice 
     if (!offered[key]) return null;
     const own = status?.key === key ? status : null;
     return (
-      <div data-reminder={key} className="border-t border-[#e8e5de] py-4">
-        <label className="flex min-h-12 cursor-pointer items-start gap-3">
-          <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[#141410]"
-            checked={own && own.phase !== "failed" ? own.checked : choices[key]} disabled={saving}
-            onChange={(event) => void change(key, event.currentTarget.checked)} />
-          <span><strong className="font-medium">{label}</strong>
-            <span className="mt-1 block text-sm text-[#605e57]">{note}</span></span>
-        </label>
-        <p role="status" className="ml-8 min-h-5 text-sm text-[#605e57]">
-          {own?.phase === "saving" ? "Saving…" : own?.phase === "saved" ? "✓ Saved" : ""}
+      <div data-reminder={key} className="border-t border-[#e8e5de] py-3">
+        <SwitchRow label={label} description={note} pending={own?.phase === "saving"} disabled={saving && !own}
+          checked={own && own.phase !== "failed" ? own.checked : choices[key]}
+          onChange={(event) => void change(key, event.currentTarget.checked)} />
+        <p role="status" className="flex min-h-5 items-center gap-1.5 text-sm text-[#605e57]">
+          {own?.phase === "saving" ? "Saving…" : own?.phase === "saved" ? <><SuccessCheck size="sm" className="text-success-fg" />Saved</> : null}
         </p>
         {own?.phase === "failed" && (
-          <div role="alert" className="ml-8 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#883925]">
+          <div role="alert" className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#883925]">
             <span>{own.problem}</span>
             <button type="button" className="min-h-11 font-medium underline underline-offset-4"
               onClick={() => void change(key, own.checked)}>Try again</button>

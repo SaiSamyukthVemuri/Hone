@@ -4,7 +4,7 @@ const STRIPE_SETUP = "Card payments are not set up. Finish Stripe setup in Setti
 const AUTH_OUT_OF_DATE = "The client's card authorization is out of date. Ask them to sign the new one in their portal.";
 
 const PLAIN: ReadonlyArray<[RegExp, (status: string) => string]> = [
-  [/^Session is not linked to a confirmed appointment/, () => "This chart is not linked to an appointment. Check out from the appointment on the Dashboard or Calendar."],
+  [/^Session is not linked to a confirmed appointment/, () => "This chart is not linked to a visit. Link it to a visit above, or book one for today from the client's page."],
   [/^Appointment is not completed \(current status: ([^)]*)\)/, (status) =>
     status === "confirmed" ? "The visit is not finished yet. Finish the visit to take payment."
       : status === "cancelled" ? "This appointment was cancelled, so there is nothing to check out."

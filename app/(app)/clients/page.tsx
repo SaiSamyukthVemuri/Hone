@@ -1,6 +1,8 @@
 import { directoryHref } from "@/lib/clients/directory-query";
 import { notFound, redirect } from "next/navigation";
 import { PendingLink } from "@/components/pending-link";
+import { buttonClasses } from "@/components/ui/button";
+import { NAV_ROW_FOCUS, cx, tabIndicatorClass } from "@/components/ui/control-base";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
@@ -13,6 +15,7 @@ import {
 import { isStaffRole, projectStaffRow } from "@/lib/clients/directory-rules";
 import {
   buildDirectoryRows,
+  directoryPageDetails,
   parseDirectoryParams,
   queryDirectory,
   type DirectoryAggregates,
@@ -76,41 +79,27 @@ export default async function ClientsPage({
   ]);
   const wholeLastVisitMap = wholeLastVisits === null ? undefined : wholeLastVisits.ok ? wholeLastVisits.value : null;
   const identityRows = source.map(projectStaffRow);
-  let aggregates: DirectoryAggregates = {
+  const aggregates: DirectoryAggregates = {
     nextAppointments: wholeNext,
     intake: wholeIntake,
     lastVisits: wholeLastVisitMap,
   };
-  let data = queryDirectory(identityRows, aggregates, query, clock);
-
-  const clientParamEarly = Array.isArray(params.client) ? params.client[0] : params.client;
-  const selectedInSet = clientParamEarly ? identityRows.some((r) => r.id === clientParamEarly) : false;
-  const pageIds = data.rows.map((r) => r.id);
-  if (selectedInSet && clientParamEarly && !pageIds.includes(clientParamEarly)) pageIds.push(clientParamEarly);
-
-  const lastVisitsPromise = archived
-    ? Promise.resolve(null)
-    : wholeLastVisits !== null
-      ? Promise.resolve(wholeLastVisits)
-      : readLastVisits(supabase as unknown as LastVisitSupabase, studio.id, pageIds, nowIso);
-  lastVisitsPromise.catch(() => undefined);
-  if (!archived && (!needAllNext || !needAllIntake)) {
-    const [pageNext, pageIntake] = await Promise.all([
-      needAllNext ? Promise.resolve(wholeNext) : readNextAppointments(db, studio.id, nowIso, pageIds),
-      needAllIntake ? Promise.resolve(wholeIntake) : readCurrentIntake(db, studio.id, pageIds),
-    ]);
-    aggregates = { nextAppointments: pageNext, intake: pageIntake, lastVisits: wholeLastVisitMap };
-    data = queryDirectory(identityRows, aggregates, query, clock);
-  }
-
-  data = { ...data, directoryEmpty: identityRows.length === 0 };
-
+  const page = queryDirectory(identityRows, aggregates, query, clock);
   const clientParam = Array.isArray(params.client) ? params.client[0] : params.client;
-  const selected = clientParam
-    ? buildDirectoryRows(identityRows, aggregates).find((r) => r.id === clientParam) ?? null
-    : null;
+  const selectedIdentity = clientParam ? identityRows.find((r) => r.id === clientParam) : undefined;
+  const pageIds = page.rows.map((r) => r.id);
+  if (selectedIdentity && !pageIds.includes(selectedIdentity.id)) pageIds.push(selectedIdentity.id);
 
-  const lastVisits = await lastVisitsPromise;
+  const [lastVisits, nextAppointments, intake] = await Promise.all([
+    archived || needAllLastVisit
+      ? wholeLastVisits
+      : readLastVisits(supabase as unknown as LastVisitSupabase, studio.id, pageIds, nowIso),
+    archived || needAllNext ? wholeNext : readNextAppointments(db, studio.id, nowIso, pageIds),
+    archived || needAllIntake ? wholeIntake : readCurrentIntake(db, studio.id, pageIds),
+  ]);
+  const details = { nextAppointments, intake };
+  const data = { ...page, ...directoryPageDetails(page.rows, details) };
+  const selected = selectedIdentity ? buildDirectoryRows([selectedIdentity], details)[0] : null;
   const lastVisitMap = lastVisits && lastVisits.ok ? lastVisits.value : null;
   domain.end();
 
@@ -139,7 +128,7 @@ export default async function ClientsPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Clients</h1>
-          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="mt-1 text-sm text-fg-muted">
             {archived
               ? "Archived clients are hidden from active lists and booking pickers. Historical records are preserved."
               : "Find a client and get back to their treatment history."}
@@ -147,7 +136,7 @@ export default async function ClientsPage({
         </div>
         <PendingLink
           href="/clients/new"
-          className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+          className={buttonClasses({ variant: "primary" })}
         >
           + Add client
         </PendingLink>
@@ -158,7 +147,7 @@ export default async function ClientsPage({
       <DirectoryControls state={state} />
 
       {clientParam && !selected && (
-        <p role="status" className="text-sm text-neutral-500">
+        <p role="status" className="text-sm text-fg-muted">
           That client isn&apos;t in this list.
         </p>
       )}
@@ -184,7 +173,7 @@ function ViewTabs({ current, counts }: { current: View; counts: Partial<Record<V
   return (
     <nav
       aria-label="Client list view"
-      className="flex gap-5 border-b border-neutral-200 text-sm dark:border-neutral-800"
+      className="flex gap-5 border-b border-line text-sm"
     >
       {tabs.map((tab) => {
         const active = tab.value === current;
@@ -194,15 +183,12 @@ function ViewTabs({ current, counts }: { current: View; counts: Partial<Record<V
             href={tab.href}
             pendingLabel="Loading clients…"
             aria-current={active ? "page" : undefined}
-            className={
-              active
-                ? "inline-flex min-h-11 items-center border-b-2 border-current font-semibold text-neutral-900 dark:text-neutral-100"
-                : "inline-flex min-h-11 items-center border-b-2 border-transparent text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
-            }
+            className={cx("inline-flex min-h-11 items-center font-medium", NAV_ROW_FOCUS, active ? "text-fg" : "text-fg-muted hover:text-fg")}
           >
+            <span aria-hidden="true" className={cx("absolute inset-x-0 bottom-0 h-0.5", tabIndicatorClass(active))} />
             {tab.label}
             {typeof counts[tab.value] === "number" && (
-              <span data-testid={`directory-count-${tab.value}`} className="ml-2 rounded-full bg-neutral-100 px-1.5 py-px text-[11px] font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
+              <span data-testid={`directory-count-${tab.value}`} className="ml-2 rounded-full bg-status-neutral-surface px-1.5 py-px text-[11px] font-medium tabular-nums text-status-neutral-fg">
                 {counts[tab.value]}
               </span>
             )}

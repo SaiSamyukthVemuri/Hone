@@ -88,7 +88,7 @@ export function IntakeConsentForms({
             data-form-type={form.formType}
           >
             <div>
-              <h3 className="text-[17px] font-semibold leading-snug">
+              <h3 className="text-[17px] font-semibold leading-snug [font-synthesis-weight:auto]">
                 {form.title}
               </h3>
               {form.description && (

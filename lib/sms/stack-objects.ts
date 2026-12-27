@@ -14,6 +14,19 @@ export const SMS_STACK_FUNCTIONS = [
   "waitlist_sms_reconsent_state",
   "waitlist_sms_texts_agreement_sender",
   "record_sms_stop_holds",
+  "studio_sms_sender_account",
+  "studio_twilio_account",
+  "note_unchecked_twilio_inbound",
+  "claim_twilio_inbound_check",
+  "shared_texting_state",
+  "shared_texting_limit_state",
+  "reserve_shared_texts",
+  "texting_limit_state",
+  "reserve_studio_texts",
+  "texting_cost_reads_due",
+  "save_studio_texting_costs",
+  "finish_twilio_inbound_check",
+  "unrecorded_twilio_messages",
 ] as const;
 
 export const SMS_STACK_TABLES = ["sms_keyword_events", "sms_inbound_receipts", "sms_consent_events", "sms_stop_holds"] as const;

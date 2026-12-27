@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HONE_OPEN_ENV, LEGACY, US_STUDIO_ACCOUNT, US_SUB_SID } from "@/tests/fixtures/twilio-accounts";
 type Recorded = { url: string; method: string; body: string | null };
+const alerts = vi.hoisted(() => vi.fn(async (_alert: Record<string, unknown>) => {}));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: alerts }));
 let calls: Recorded[] = [];
 function stubFetch(responses: Array<{ status: number; json: unknown }>) {
   let i = 0;
@@ -23,16 +26,18 @@ function stubFetch(responses: Array<{ status: number; json: unknown }>) {
 }
 beforeEach(async () => {
   calls = [];
+  alerts.mockClear();
   vi.stubEnv("TWILIO_ACCOUNT_SID", "ACtest");
   vi.stubEnv("TWILIO_AUTH_TOKEN", "sekrit");
+  for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
-async function adapter() {
+async function adapter(account = LEGACY) {
   const mod = await import("@/lib/sms/provider/twilio-provider");
-  return mod.twilioProvisioningProvider;
+  return mod.twilioProvisioningProvider(account);
 }
 const MG = (c: string) => `MG${c.repeat(32)}`;
 describe("isNumberAvailable", () => {
@@ -69,7 +74,7 @@ describe("purchaseNumber", () => {
     "maps Twilio code %i to number_no_longer_available",
     async (code) => {
       stubFetch([{ status: 400, json: { code } }]);
-      const provider = await adapter();
+      const provider = await adapter(US_STUDIO_ACCOUNT);
       const res = await provider.purchaseNumber({
         claimKey: `hone-sms-${"a".repeat(32)}`,
         phoneNumber: "+14165550100",
@@ -79,18 +84,49 @@ describe("purchaseNumber", () => {
   );
   it("does NOT tell the owner to pick another number for an unrelated 400", async () => {
     stubFetch([{ status: 400, json: { code: 21649 } }]);
-    const provider = await adapter();
+    const provider = await adapter(US_STUDIO_ACCOUNT);
     const res = await provider.purchaseNumber({
       claimKey: `hone-sms-${"a".repeat(32)}`,
       phoneNumber: "+14165550100",
     });
-    expect(res).toMatchObject({ ok: false, code: "provider_rejected" });
+    expect(res).toEqual({ ok: false, code: "purchase_refused", retryable: true });
+  });
+  it.each([400, 402, 403, 404])("a purchase Twilio refuses (%i) can be tried again, and Hone's operators are told once a day for each account", async (status) => {
+    stubFetch([{ status, json: { code: 20099, message: "Account balance is too low" } }]);
+    const order = { claimKey: `hone-sms-${"a".repeat(32)}`, phoneNumber: "+18445550100" };
+    expect(await (await adapter(US_STUDIO_ACCOUNT)).purchaseNumber(order)).toEqual({ ok: false, code: "purchase_refused", retryable: true });
+    expect(alerts).toHaveBeenCalledTimes(1);
+    expect(alerts.mock.calls[0]![0]).toMatchObject({ severity: "critical", event: "sms_number_not_bought", safeDetails: { status, twilio_code: 20099 }, dedupeKey: expect.stringMatching(/^AC[0-9a-f]{32}:\d{4}-\d{2}-\d{2}$/i) });
+    expect(JSON.stringify(alerts.mock.calls)).not.toMatch(/8445550100|balance is too low/);
+  });
+  it.each([403, 404, 500, 200])("a form that Twilio does not open (%i) tells Hone's operators once a day for each account", async (status) => {
+    const { twilioTollfreeInquiryStarter, twilioCustomerProfileProvider } = await import("@/lib/sms/provider/twilio-provider");
+    stubFetch([{ status, json: {} }, { status, json: {} }]);
+    expect((await twilioTollfreeInquiryStarter(US_STUDIO_ACCOUNT).startTollfreeInquiry({ phoneNumber: "+18445550100", notificationEmail: "n@hone.test", businessType: "business" })).ok).toBe(false);
+    expect((await twilioCustomerProfileProvider(US_STUDIO_ACCOUNT).startCustomerProfileInquiry({ primaryProfileSid: `BU${"1".repeat(32)}`, notificationEmail: "n@hone.test", resumeCustomerId: null })).ok).toBe(false);
+    expect(alerts.mock.calls.map(([alert]) => alert)).toEqual(["toll_free", "business_profile"].map((form) => expect.objectContaining({
+      severity: "critical", event: "sms_form_not_opened", safeDetails: { form, status }, dedupeKey: expect.stringMatching(new RegExp(`^${form}:AC[0-9a-f]{32}:\\d{4}-\\d{2}-\\d{2}$`, "i")),
+    })));
+    expect(JSON.stringify(alerts.mock.calls)).not.toMatch(/8445550100|n@hone\.test/);
+  });
+  it("a request that Twilio has closed (409) has its own way and alerts nobody", async () => {
+    const { twilioTollfreeInquiryStarter } = await import("@/lib/sms/provider/twilio-provider");
+    stubFetch([{ status: 409, json: {} }]);
+    expect(await twilioTollfreeInquiryStarter(US_STUDIO_ACCOUNT).startTollfreeInquiry({ phoneNumber: "+18445550100", notificationEmail: "n@hone.test", businessType: "business" })).toMatchObject({ ok: false, code: "tollfree_request_closed" });
+    expect(alerts).not.toHaveBeenCalled();
+  });
+  it("a number taken meanwhile, and a Twilio that does not answer, alert nobody", async () => {
+    for (const answer of [{ status: 400, json: { code: 21422 } }, { status: 503, json: {} }]) {
+      stubFetch([answer]);
+      await (await adapter(US_STUDIO_ACCOUNT)).purchaseNumber({ claimKey: `hone-sms-${"a".repeat(32)}`, phoneNumber: "+18445550100" });
+    }
+    expect(alerts).not.toHaveBeenCalled();
   });
   it("asks for the EXACT number and never an area code", async () => {
     stubFetch([
       { status: 201, json: { sid: `PN${"a".repeat(32)}`, phone_number: "+14165550100" } },
     ]);
-    const provider = await adapter();
+    const provider = await adapter(US_STUDIO_ACCOUNT);
     await provider.purchaseNumber({
       claimKey: `hone-sms-${"b".repeat(32)}`,
       phoneNumber: "+14165550100",
@@ -99,6 +135,14 @@ describe("purchaseNumber", () => {
     expect(body.get("PhoneNumber")).toBe("+14165550100");
     expect(body.get("AreaCode")).toBeNull();
     expect(body.get("FriendlyName")).toContain("hone-sms-");
+  });
+  it("buys on the studio's own account, and never on the older one", async () => {
+    stubFetch([{ status: 201, json: { sid: `PN${"a".repeat(32)}`, phone_number: "+18445550100" } }]);
+    const order = { claimKey: `hone-sms-${"b".repeat(32)}`, phoneNumber: "+18445550100" };
+    expect(await (await adapter(LEGACY)).purchaseNumber(order)).toMatchObject({ ok: false });
+    expect(calls).toEqual([]);
+    expect(await (await adapter(US_STUDIO_ACCOUNT)).purchaseNumber(order)).toMatchObject({ ok: true });
+    expect(new URL(calls[0].url).pathname).toContain(US_SUB_SID);
   });
 });
 describe("lookupResourcesByClaim", () => {

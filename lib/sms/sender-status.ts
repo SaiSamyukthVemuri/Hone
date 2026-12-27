@@ -69,10 +69,12 @@ export const RECOVERY_ROUTE_BY_ERROR_CODE: Record<string, RecoveryRoute> = {
   provider_resource_mismatch: "operator_decision",
   provider_response_unparseable: "support",
   provider_rejected: "support",
+  purchase_refused: "retry",
   provider_error_unspecified: "support",
   finalize_failed: "retry",
   finalize_conflict: "support",
   lease_lost: "retry",
+  sender_account_mismatch: "support",
 };
 
 export type SenderRead =

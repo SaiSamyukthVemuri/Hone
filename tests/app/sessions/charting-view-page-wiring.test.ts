@@ -7,7 +7,7 @@ const code = page
   .join("\n");
 describe("the charting page's Current / New switch wiring", () => {
   it("puts the switch beside the session title, in the same row", () => {
-    expect(code).toMatch(/<\/h1>\s*<ChartingViewToggle \/>/);
+    expect(code).toMatch(/<\/h1>\s*<p className=\{styles\.service\}>.*<\/p>\s*<ChartingViewToggle \/>/);
   });
   it("uses the single shared charting shell for every authorized chart, regardless of the machine rollout", () => {
     expect(code).not.toMatch(/chartingToggleVisible|chartingRolloutFor|rolloutOn/);

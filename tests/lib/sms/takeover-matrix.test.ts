@@ -82,6 +82,7 @@ function run(store: ProvisioningStore) {
     store,
     provider,
     studioId: STUDIO,
+    studioCreatedAt: "2026-12-23T00:00:00Z",
     actorUserId: OWNER,
     country: "CA",
     areaCode: "416",

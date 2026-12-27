@@ -2,29 +2,35 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readOwnSenderReading } from "./sender-approval-read";
 import { readOwnStudioSmsSender } from "./sender-status";
-import { readSharedNumberSetup, type SharedNumberState } from "./shared-number-setup";
+import { readSharedTexting, type SharedTextingState } from "./shared-texting";
 import { studioMaySendSms } from "./studio-allowlist";
 import { readStudioSmsCountry } from "./studio-country";
 import { readStudioSmsPauseState } from "./studio-pause";
-import { resolveStudioSmsSender, type StudioSenderResolution } from "./studio-sender";
+import { resolveSenderWithinLimits, type SenderNow } from "./texting-limits";
 import type { TextingDelivery, TextingFacts, TextingRoute } from "./texting-overview";
 import { outboundSmsDeliveryAuthorized, outboundSmsFence } from "./twilio";
+import { LEGACY_ACCOUNT, type TwilioAccount } from "./twilio-account";
 
-function routeOf(resolution: StudioSenderResolution): TextingRoute {
+function routeOf(resolution: SenderNow): TextingRoute {
   if (!resolution.ok) return { kind: resolution.reason === "no_active_sender" ? "none" : "unreadable" };
   return { kind: resolution.source === "studio" ? "own" : "shared", phone: resolution.senderE164 };
 }
 
-function currentDelivery(): TextingDelivery {
-  if (outboundSmsDeliveryAuthorized()) return "live";
+function currentDelivery(account: TwilioAccount): TextingDelivery {
+  if (outboundSmsDeliveryAuthorized(process.env, account)) return "live";
   return outboundSmsFence().allowed ? "not_connected" : "held_on_this_site";
 }
 
 // Constraint: the text sender's rule: Canada only; Hone's list approves on its own.
-async function sharedNumberState(admin: SupabaseClient, studioId: string, country: TextingFacts["country"]): Promise<SharedNumberState> {
-  if (country === "read_failed") return { kind: "unreadable" };
-  if (country !== "CA") return { kind: "not_requested" };
-  return studioMaySendSms(studioId) ? { kind: "approved" } : readSharedNumberSetup(admin, studioId);
+async function sharedNumberState(admin: SupabaseClient, studioId: string, country: TextingFacts["country"]): Promise<SharedTextingState> {
+  if (country === "read_failed") return "unreadable";
+  if (country !== "CA") return "not_canadian";
+  return studioMaySendSms(studioId) ? "on" : (await readSharedTexting(admin, studioId)).state;
+}
+
+// Constraint: off is an existing Canadian studio whose owner decides; the listed studio never sees it.
+export async function ownerCanTurnOnTexts(admin: SupabaseClient, studioId: string): Promise<boolean> {
+  return (await sharedNumberState(admin, studioId, await readStudioSmsCountry(admin, studioId))) === "off";
 }
 
 const UNREADABLE: Omit<TextingFacts, "switches"> = {
@@ -32,9 +38,10 @@ const UNREADABLE: Omit<TextingFacts, "switches"> = {
   sender: "unreadable",
   approval: "unknown",
   carrierReason: null,
-  shared: { kind: "unreadable" },
+  shared: "unreadable",
   route: { kind: "unreadable" },
   pause: "unknown",
+  limit: null,
   delivery: "not_connected",
 };
 
@@ -49,7 +56,7 @@ export async function readTextingFacts(input: {
     const [shared, read, resolution, pause] = await Promise.all([
       sharedNumberState(admin, studio.id, country),
       readOwnStudioSmsSender(session, studio.id),
-      resolveStudioSmsSender(admin, studio.id),
+      resolveSenderWithinLimits(admin, studio.id),
       readStudioSmsPauseState(admin, studio.id),
     ]);
     const row = read.ok ? read.sender : null;
@@ -63,7 +70,8 @@ export async function readTextingFacts(input: {
       shared,
       route: routeOf(resolution),
       pause,
-      delivery: currentDelivery(),
+      limit: "limit" in resolution ? resolution.limit : null,
+      delivery: currentDelivery(resolution.ok ? resolution.account : LEGACY_ACCOUNT),
       switches: studio,
     };
   } catch {

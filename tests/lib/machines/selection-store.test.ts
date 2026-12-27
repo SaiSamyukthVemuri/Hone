@@ -171,17 +171,16 @@ describe("the device inventory distinguishes empty from unreadable", () => {
     expect(inv.devices).toEqual([]);
     expect(inv.source).toBe("empty-for-studio");
     expect(inventoryUnavailable(inv)).toBe(false);
-    expect(inv.reason).toMatch(/no machine registered yet/i);
+    expect(inv.reason).toMatch(/no machine ready for charting yet/i);
   });
 
-  it("a FAILED read warns against adding a duplicate", async () => {
-    // The distinction that matters: an empty picker after a failed read would
-    // invite a second registration of a machine that already exists.
+  it("a FAILED read asks for a reload, never for a machine", async () => {
+    // The distinction that matters: a failed read says nothing about which machines the studio has.
     const inv = await listStudioDevices(brokenDb, "studio-A");
     expect(inv.devices).toEqual([]);
     expect(inv.source).toBe("unreadable");
     expect(inventoryUnavailable(inv)).toBe(true);
-    expect(inv.reason).toMatch(/do not add a\s+duplicate/i);
+    expect(inv.reason).toMatch(/reload the page to try again/i);
   });
 
   it("writes down what has to exist, without encoding a migration number", () => {

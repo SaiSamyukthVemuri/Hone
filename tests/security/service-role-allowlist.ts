@@ -8,6 +8,12 @@ export type ServiceRoleAllowlistEntry = {
 };
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
+    path: "lib/sms/owner-delivery-notice.ts",
+    purpose: "Tell the owner when a client's US number cannot be texted from the number this studio's texts actually leave from.",
+    why: "resolve_approved_studio_sms_sender is service_role only. The read runs only for the studio's owner and only for that studio, and returns the sending number and service, never another studio's.",
+    scopeGuard: "if (!isOwner) return null;",
+  },
+  {
     path: "lib/sms/client-consent-state.ts",
     purpose: "HON-93 chart: show whether a client's texts are paused for want of a current agreement, with a Request text consent button.",
     why: "0426's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadClientTextConsentState creates the admin client only for a client with a textable number and passes it only to resolveStudioSmsSender and readSmsPermissionFacts for the server-resolved studio and the phone of a client the member already read through their own RLS-scoped client. Returns one of two state names and, while the legacy-consent grace keeps the client's reminders going, the grace end date; never a phone. No table DML.",
@@ -44,10 +50,98 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "limitTokenRoute({ routeClass: \"cancel_submit\", token, headers: h })",
   },
   {
+    path: "lib/waitlist/mobile-verification/twilio-verify-provider.ts",
+    purpose: "Refuse a phone code for any studio that the older Twilio account does not serve, because codes leave that account only.",
+    why: "Which account owns a studio's sender (0650) is readable by service_role alone, and the waitlist page has no session. servedByLegacyAccount passes only the studio id its caller already resolved and reads one yes or no. No DML; an unreadable answer sends no code.",
+    scopeGuard: "legacyAccountServes(createAdminClient(), studioId)",
+  },
+  {
+    path: "lib/sms/subaccount-key.ts",
+    purpose: "Ask whether an account id is a studio's own Twilio subaccount and still in use, before its key is used to text, read or check a Twilio signature.",
+    why: "0650's studio_twilio_account is EXECUTE-granted to service_role alone, and a Twilio webhook has no session. subaccountKey reads one row by the exact account id, after its shape is checked, and only the studio id and the state. No DML; an unknown account gets no key and Twilio is not asked; a suspended or closed one gives its key only to check an incoming text.",
+    scopeGuard: "\"studio_twilio_account\", [{ p_studio_id: null, p_account_sid: accountSid }]",
+  },
+  {
+    path: "lib/sms/texting-limits.ts",
+    purpose: "Count the parts of one text against the limits of the studio before it is sent, or refuse it.",
+    why: "0660's reserve_studio_texts and 0663's reserve_shared_texts are EXECUTE-granted to service_role alone, and texts leave from cron jobs and public pages without a session. reserveText takes the account sendSmsSafely was given from the stored sender and the number of parts; the answer is one of a few words. No table DML; an unreadable answer sends nothing, and the studio on Hone's list is never asked about.",
+    scopeGuard: "\"reserve_studio_texts\", [{ p_account_sid: account.accountSid, p_parts: parts }]",
+  },
+  {
     path: "lib/sms/studio-pause.ts",
     purpose: "HON-93 / 0427: read whether an operator paused one studio's SMS, before a waitlist Verify code or a provisioning or adoption test text; and whether the studio has its own approved, unpaused sender, before a waitlist Verify code.",
     why: "0427's studio_sms_pause_state is EXECUTE-granted to service_role alone. studioSmsPaused passes only the studio id its caller already resolved (the verification context's studio, or the provisioning input's studio) and reads one boolean; readStudioSmsPauseState reads the same boolean for the shared-sender fallback with its caller's service-role client; on a chain without 0427 (deploy before apply) the reads answer not paused and no legacy sender, the state production has today. studioHasApprovedOwnSender calls 0427's resolve_approved_studio_sms_sender (service_role only) for that one studio and reads only whether exactly one sender row came back. readLegacyStopSender calls 0427's sms_legacy_stop_sender (service_role only) with its caller's service-role client and reads one number, the shared number pre-stack STOPs were attributed to. No table DML; a failed read counts as paused for sending and is never shown as a pause.",
     scopeGuard: "rpcAcrossStackSignatures(admin, \"studio_sms_pause_state\", [{ p_studio_id: studioId }])",
+  },
+  {
+    path: "lib/supabase/invitation-destination.ts",
+    purpose: "Preserve an explicit studio purchase when the buyer has only team invitations.",
+    why: "Invitees cannot read team rows through RLS before acceptance. The check uses the verified signed-in address, returns only a routing decision for that account, and reads only one existing operator-origin invitation ID.",
+    scopeGuard: "user.id !== userId",
+  },
+  {
+    path: "app/api/cron/subscription-emails/route.ts",
+    purpose: "Send the due sandbox billing notice to the configured test inbox.",
+    why: "The authenticated scheduler claims one notice, rechecks its invoice and recipient, and records provider acceptance under the same lease.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "lib/subscriptions/send-notices.ts",
+    purpose: "Send the due subscription emails, from the scheduler or right after the signed webhook saved them.",
+    why: "The database leases each email to one caller. The webhook names one purchase, taken from its verified Stripe event; the invoice and the recipient are checked again before the send.",
+    scopeGuard: "claim_hone_purchase_notice",
+  },
+  {
+    path: "app/api/cron/subscription-compare/route.ts",
+    purpose: "Compare every Hone subscription with Stripe once a day.",
+    why: "Only the authenticated scheduler runs it. It reads all paid studios through one read-only command and changes no studio, subscription or price.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "lib/subscriptions/compare-alert.ts",
+    purpose: "See whether a difference between Hone and Stripe already has an open operator alert.",
+    why: "Operator alerts can be read by the server only. It reads one id and is called only by the daily comparison.",
+    scopeGuard: "server-only",
+  },
+  {
+    path: "app/api/cron/subscription-retention/route.ts",
+    purpose: "Delete signup attempts that never became a paid studio, 30 days after their last activity.",
+    why: "Only the authenticated scheduler runs it. The database command keeps paid studios, Stripe-linked rows and any invoice or notice, and touches no sign-in account.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "lib/subscriptions/owner-billing.ts",
+    purpose: "Read the owner's Stripe customer and subscription ids for the server-side portal and invoice calls.",
+    why: "The signed-in status call no longer returns provider ids. The command returns them only for a user id the server has just verified, and only for that studio's active owner.",
+    scopeGuard: "read_hone_billing_provider_ids",
+  },
+  {
+    path: "lib/subscriptions/subscription-change.ts",
+    purpose: "Finish an owner’s persisted tier change or cancellation.",
+    why: "Only the service worker can claim a pending decision. It uses the customer, studio purchase and subscription from that decision and checks the Stripe result before applying it.",
+    scopeGuard: "claim_hone_subscription_change",
+  },
+  {
+    path: "app/(app)/settings/subscription/actions.ts",
+    purpose: "Reserve a replacement subscription for a canceled studio.",
+    why: "The server verifies the selected studio and active owner. The service-only claim checks the original billing owner again and rotates an expired intent only after checking its session at Stripe.",
+    scopeGuard: "requireOwnerBilling",
+  },
+  {
+    path: "app/api/billing/webhook/route.ts", purpose: "Apply a verified platform subscription invoice atomically.",
+    why: "Only the signed test-mode invoice handler can invoke the single transaction for its existing attempt.",
+    scopeGuard: "acceptBillingInvoice",
+  },
+  {
+    path: "app/(auth)/no-access/checkout-action.ts", purpose: "Reserve or resume one paid signup for the verified owner.",
+    why: "The service-only claim checks the authenticated user and membership. Browser input cannot select a user or price ID.",
+    scopeGuard: "auth.auth.getUser",
+  },
+  {
+    path: "lib/subscriptions/paid-awaiting-acceptance.ts",
+    purpose: "Tell /no-access that an owner's payment was bound (0424) to the studio the operator made first, so it stops waiting and sends them to accept the owner invitation.",
+    why: "hone_owner_signup_state is service_role only (0424). The page asks it only about the signed-in user's own verified email, and only when that user's one pending invitation (my_pending_invitation, row-scoped) is an owner's; it returns booleans and counts, never another account's data.",
+    scopeGuard: "hone_owner_signup_state",
   },
   {
     path: "lib/billing/appointment-card-guard.ts",
@@ -75,9 +169,9 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
-    path: "app/(app)/settings/integrations/text-messaging/shared-number-actions.ts",
-    purpose: "HON-93: the owner's request to use Hone's shared Canadian number, through 0576's request_studio_sms_shared_number.",
-    why: "0576 grants its commands to service_role only. The action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The studio and owner come from the session, never the form. The command re-derives the active owner and the studio's country. This file makes no decision on a request and performs no table DML.",
+    path: "app/(app)/settings/integrations/text-messaging/turn-on-actions.ts",
+    purpose: "HON-93: the owner of an existing Canadian studio turns its texts on, through 0663's turn_on_shared_texting.",
+    why: "0663 grants its commands to service_role only. The action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The studio and owner come from the session, never the form. The command re-derives the active owner and asks the rule of 0663 again. This file performs no table DML.",
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
@@ -209,15 +303,48 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAuthorizedCronRequest",
   },
   {
+    path: "app/api/cron/sms-inbound-recovery/route.ts",
+    purpose: "HON-93 0650: reads from Twilio the STOP and START texts to a studio's own number that could not be checked when they arrived.",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client. recoverInboundTexts claims one account at a time " +
+      "through claim_twilio_inbound_check, reads that account's own message list with that account's key, asks unrecorded_twilio_messages which have no receipt, " +
+      "and posts those to the inbound route signed like any other text, so that route's rules and receipt stay the only writer. It answers counts only.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "lib/sms/inbound-recovery.ts",
+    purpose: "HON-93 0650: marks a subaccount whose incoming text could not be checked, so its texts are read from Twilio.",
+    why:
+      "A Twilio webhook has no session. noteUncheckedInbound calls note_unchecked_twilio_inbound (service_role only) with the posted account id; it sets one time stamp " +
+      "on a subaccount Hone made and nothing on any other. The text itself is neither stored nor obeyed.",
+    scopeGuard: "\"note_unchecked_twilio_inbound\", [{ p_account_sid: accountSid.trim() }]",
+  },
+  {
     path: "app/api/cron/sms-campaign-binding-sync/route.ts",
     purpose: "HON-93 slice 3: records each active studio sender's carrier-campaign status through 0229, so 0423 can tell an approved sender from a waiting one.",
     why:
       "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client, and builds none unless live provisioning " +
-      "is armed (HONE_SMS_PROVISIONING_LIVE plus credentials). syncCampaignBindings lists studio ids with an active sender through studio_sms_campaign_sweep_batch (0429, service_role only), reads each studio's live sender " +
+      "is armed (TWILIO_HONE_REGISTRATION_ENABLED plus credentials). syncCampaignBindings lists studio ids with an active sender through studio_sms_campaign_sweep_batch (0429, service_role only), reads each studio's live sender " +
       "through get_live_studio_sms_sender_registration_state, and writes only through record_studio_sms_campaign_binding (service_role only, checked_at " +
       "guarded) or, for a toll-free number (HON-219), record_studio_sms_sender_registration (0217/0458, service_role only, compare-and-set on the " +
       "sender, the number and the record's updated_at). A failed read writes nothing. It returns counts only.",
     scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "app/api/cron/texting-setup/route.ts",
+    purpose: "HON-93 0661: every ten minutes, asks Twilio about numbers that wait for its answer, then sends the owner's emails about setting up texts.",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client. It runs the same syncCampaignBindings as the daily look, " +
+      "with the list from studio_sms_waiting_sweep_batch (0661, service_role only), so an answer is recorded and a number activated by the same commands. It returns counts only.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "lib/email/send-texting-email.ts",
+    purpose: "HON-93 0661: sends a studio's owner the news about its texting number and up to three reminders to finish setting up.",
+    why:
+      "Runs from the cron route and after an owner's own check, never with a browser value. claim_studio_texting_email (0661, service_role only) picks the studio, the kind and the " +
+      "owner's address; finish_studio_texting_email records the result under the lease it handed out. It reads no client.",
+    scopeGuard: "claim_studio_texting_email",
   },
   {
     path: "app/api/cron/stuck-fee-sweep/route.ts",
@@ -252,7 +379,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     why:
       "Runs only from the appointment SMS send path after the allowlist refused that studio, and only in production. Every read is scoped to " +
       "that one studio id: one check over the last 30 days that an appointment of its has a text-sent time, and one ops_alerts read of its own event for " +
-      "that studio since UTC midnight to dedupe. The alert carries the studio id and the refusal reason only, never a phone number or client. " +
+      "that studio since UTC midnight to dedupe. The alert carries the studio id, the refusal reason and, when a read was refused, the database's error code, never a phone number or client. " +
       "It never throws and never changes the refusal.",
     scopeGuard: "input.studioId",
   },
@@ -398,6 +525,24 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "p_studio: studioId",
   },
   {
+    path: "lib/billing/platform-fee-settlement.ts",
+    purpose: "Compares the platform fee of a payment in Canada or the US with Stripe and returns the part that belongs to a refund (HON-90).",
+    why: "Runs from the signed Stripe webhook, the daily cron and an owner's refund, where no session can read or write the fee columns. The payment is found by studio, connected account, charge and mode together; only record_platform_fee_state (service_role only) writes what Stripe returned. The daily check for lost disputes reads the accounts that have a payment with the fee (platform_fee_accounts) and asks only those.",
+    scopeGuard: '.eq("studio_id"',
+  },
+  {
+    path: "lib/billing/platform-fee-acceptance.ts",
+    purpose: "Whether a studio owner in Canada or the US accepted the platform fee, and whether it is on (HON-90).",
+    why: "The acceptance and setting tables grant SELECT to service_role only. Three single-row reads (acceptance, setting, exemption) and one yes or no (studio_took_card_payment), all for the studio the server resolved for an owner; it writes nothing.",
+    scopeGuard: '.eq("studio_id", studioId)',
+  },
+  {
+    path: "app/(app)/settings/payments/platform-fee-actions.ts",
+    purpose: "Saves the studio owner's acceptance of the platform fee (HON-90).",
+    why: "open_studio_platform_fee and accept_studio_platform_fee are service_role only. The studio and person come from the signed-in owner, never from the form, and the database checks again that this person is an active owner. The first one switches the fee on, only for a studio that never took a live card payment; the second switches nothing on.",
+    scopeGuard: "p_studio_id: studio.id",
+  },
+  {
     path: "lib/billing/payment-partial-refund.ts",
     purpose: "Partial card refund runner (HON-122).",
     why: "Service-role reads the refunded attempt and records Stripe's outcome through finish_payment_refund (service_role only); the refund row is read by the owner action under RLS first and every query is scoped to that row's studio_id.",
@@ -470,22 +615,34 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAdmin",
   },
   {
+    path: "app/admin/revenue/page.tsx",
+    purpose: "Admin: the Hone platform fee taken and returned, by currency, studio and month.",
+    why: "No practitioner session; gated by the requirePlatformAdmin operator check before any read. Cross-studio access is the point, so service-role is required. It selects the fee, never the treatment amount, and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
     path: "app/admin/rollouts/page.tsx",
     purpose: "Operator-only rollout control page: reads the platform rollout mode and pilot studio NAMES, and operator display labels.",
     why: "No practitioner session; the platform tables have no client grant at all, and pilot studios are cross-studio by nature. Gated by the platform-admin check on the page (and the layout); it shows names only, never an id, owner email or clinical data.",
     scopeGuard: "requirePlatformAdmin",
   },
   {
-    path: "app/admin/texting-requests/page.tsx",
-    purpose: "Operator-only list of shared-number requests waiting for Hone: studio name, the name used in texts, the studio's public support contact, and when it asked.",
-    why: "No practitioner session; the requests are cross-studio by nature and their tables grant clients nothing. Gated by the platform-admin check on the page (and the layout); it reads no client data and never the owner's own contact.",
+    path: "lib/subscriptions/tax-admin.ts",
+    purpose: "Operator-only Admin page Taxes: studio NAMES for Hone's own subscriptions, the history of tax changes, and the owner email owed before a first charge with tax.",
+    why: "No practitioner session, and the billing tables have no client grant: the names and the owed email go through service-role-only database functions. The only callers are the three Taxes pages, behind requirePlatformAdmin, and their actions, which re-check isAdmin and pass the actor from the session.",
+    scopeGuard: "p_attempts",
+  },
+  {
+    path: "app/admin/terms-notice/page.tsx",
+    purpose: "Admin Terms notice: who gets the email about new Terms, who does not and why, and what happened to each email.",
+    why: "Owners of every studio and Hone's outbox are read across studios, and no studio login may read them; the page refuses anybody who is not a platform admin first.",
     scopeGuard: "requirePlatformAdmin",
   },
   {
-    path: "app/admin/texting-requests/actions.ts",
-    purpose: "Operator-only approve or decline of one studio's shared-number request.",
-    why: "decide_studio_sms_shared_number is a service_role-only command. The action re-checks isAdmin, reads the request back to bind it to its own studio, audits every answer, and passes the actor taken from the authenticated session.",
-    scopeGuard: "isAdmin",
+    path: "app/(app)/settings/integrations/text-messaging/TextsToTurnOn.tsx",
+    purpose: "Show an existing Canadian studio's owner the button that turns its texts on, on the settings and getting-started pages.",
+    why: "0663's shared_texting_state is service_role-only. Both pages render it for the owner of the session's studio only; it reads one word for that studio, no client data, and writes nothing.",
+    scopeGuard: "ownerCanTurnOnTexts(createAdminClient(), studioId)",
   },
   {
     path: "lib/rollouts/admin-commands.ts",
@@ -524,9 +681,45 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
-    path: "app/admin/page.tsx",
-    purpose: "Operator-only admin console surface.",
-    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
+    path: "app/admin/leads/page.tsx",
+    purpose: "Operator-only list of demo requests, early-access signups and the state of their alert emails.",
+    why: "No practitioner session; gated by the platform admin check before any read. The two lead tables belong to no studio and have no browser read.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/studios/page.tsx",
+    purpose: "Operator-only studio directory: the last sign-in of the studios on the shown page. Sorted by money, it also shows what each studio paid Hone.",
+    why: "No practitioner session; gated by the platform admin check. It reads sign-in times of staff accounts only, never a client. The money comes through the Admin book read, which holds only amounts paid to Hone.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/subscriptions/page.tsx",
+    purpose: "Operator-only list of Hone's own subscriptions, with studio names, and of payments on hold.",
+    why: "No practitioner session, and the billing tables have no client grant: the rows come from service-role-only read commands. Gated by the platform admin check before any read; it writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/studios/[id]/subscription-section.tsx",
+    purpose: "Operator-only section with one studio's Hone subscription.",
+    why: "No practitioner session; it calls the platform admin check itself before the read, passes the studio of the page to a service-role-only read command and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/studios.ts",
+    purpose: "Operator-only facts of every studio for the directory and the Overview: name, owner, invitation, plan, state and last work.",
+    why: "Cross-studio by design. It calls the platform admin check before the service client exists, reads counts and times only, never a client or a visit, and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/texting-reads.ts",
+    purpose: "Operator-only texting state, use and failures of each studio that texts, and whether Hone paused it.",
+    why: "Cross-studio by design. The platform admin check runs before the service client exists. It reads counts, states and studio names only: no client, consent or message is selected, and nothing is written.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/attention-reads.ts",
+    purpose: "Operator-only Overview: how many alerts, stuck payments, failed emails and demo requests wait.",
+    why: "Cross-studio by design. It calls the platform admin check before the service client exists, reads counts without rows, and writes nothing.",
     scopeGuard: "requirePlatformAdmin",
   },
   {
@@ -542,21 +735,39 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
-    path: "app/admin/studios/new/actions.ts",
-    purpose: "Operator-only admin console surface.",
-    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
+    path: "lib/commercial/server.ts",
+    purpose: "Operator-only studio agreements: drafts, offers, invitations and the lists that show them.",
+    why: "The four hone_studio tables have no browser access at all and every command is service-role only. Each action calls commercialOperator, which refuses anybody who is not a platform admin before a service client exists; each loader calls requirePlatformAdmin first.",
     scopeGuard: "isAdmin",
   },
   {
-    path: "app/admin/studios/new/page.tsx",
-    purpose: "Operator-only admin console surface.",
-    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
+    path: "app/admin/studios/[id]/offer/page.tsx",
+    purpose: "Operator-only page that changes an offer the owner has not accepted.",
+    why: "No practitioner session; gated by the platform admin check. It reads one studio's name, address, timezone and owner email to fill the form.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/studios/[id]/support/page.tsx",
+    purpose: "Operator-only page that asks a studio's owner for support access and shows its history.",
+    why: "No practitioner session; gated by the platform admin check. It reads one studio's name and timezone; the history comes from a service-role-only command.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/support-access/operator.ts",
+    purpose: "Operator-only reads of support access: its history, and a part the owner allowed.",
+    why: "No practitioner session; both functions call the platform admin check before a service client exists. open_support_part itself checks the studio, the operator, the part, the owner's yes, Stop and the end time, and records the view (0606).",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/studios/[id]/end-access/page.tsx",
+    purpose: "Operator-only page that ends one studio's complimentary access after a notice of 90 days.",
+    why: "No practitioner session; gated by the platform admin check. It reads one studio's name, timezone and the sign-in address of its owner to show the notice.",
     scopeGuard: "requirePlatformAdmin",
   },
   {
     path: "app/admin/studios/[id]/actions.ts",
-    purpose: "Operator-only admin console surface (resend onboarding welcome email).",
-    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Reads the target studio + stamps studio_onboarding via service role for any studio, so service-role is required.",
+    purpose: "Operator-only admin console surface (resend onboarding welcome email, send a new owner invitation).",
+    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Reads the target studio and its owner invitations + stamps studio_onboarding via service role for any studio, so service-role is required. A new owner invitation goes through the service-role-only expire_pending_invitations and hone_admin_invite_studio_owner commands, for that studio and its owner address only.",
     scopeGuard: "isAdmin",
   },
   {
@@ -640,6 +851,13 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "record_platform_early_access_signup",
   },
   {
+    path: "lib/platform-alerts/signup-alert-server.ts",
+    purpose:
+      "HON-84 one-per-studio signup email: claims and settles the studio's 0413 signup alert record through the service_role-only commands, after the acceptance/sign-in response (activation path) or from #1878's paid provisioning (by studio).",
+    why: "studio_signup_alerts grants nothing to any API role; the three 0413 definer commands are granted to service_role alone. The activation path passes only the signed-in account id the session already proved, and the claim returns rows only for studios that account is an active owner of. It writes no membership, takes recipients only from server env (SIGNUP_ALERT_RECIPIENTS) and logs fixed codes only.",
+    scopeGuard: "claim_owner_signup_alerts",
+  },
+  {
     path: "lib/platform-leads/alert-delivery.ts",
     purpose:
       "LEAD-ALERT-01 (#826) operator lead-alert worker: claims, settles, expires, records configuration blockers on and requeues platform_lead_alerts through the 0213 service_role-only commands, after the saving action's response and from the CRON_SECRET-gated sweep.",
@@ -652,6 +870,30 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "WAIT-02 public new-client waitlist join — the sole caller of join_new_client_waitlist (migration 0185), reached since 0210 through join_new_client_waitlist_with_phone_and_sms_answer (the successor of 0208's join_new_client_waitlist_with_sms_answer), which wraps 0204's guarded join, requires a sendable phone and records the visitor's explicit SMS answer on the entry it creates; and, with the same server-built client after the commit, the sole caller of claim_waitlist_join_ack_sms (0210) through lib/waitlist/delivery/join-ack-sms.ts.",
     why: "Unauthenticated public surface: there is no session to satisfy RLS, and `authenticated` holds SELECT only on new_client_waitlist_entries while `anon` and `service_role` hold NOTHING on the table (0185), so no client role can write it at all. The action resolves the studio server-side from the public slug (getStudioBySlug), re-derives the waitlist gate from the SERVER-RESOLVED slug, and passes that studio.id as the command's tenant argument; the browser supplies only a lookup slug and bounded contact fields. join_new_client_waitlist is service_role-only (EXECUTE revoked from public/anon/authenticated), validates and normalizes its own input, owns the studio-scoped duplicate rule atomically, and writes exactly one table. 0208's wrapper is service_role-only by the same revoke-by-name pattern; it refuses an unanswered SMS question, adds nothing to the guarded join's authority, and stamps consent (public_form, v1, its own clock) only on an entry that join has just created, never on an existing one.",
     scopeGuard: "join_new_client_waitlist_with_phone_and_sms_answer",
+  },
+  {
+    path: "lib/booking/page-review.ts",
+    purpose: "Public booking page robots: is this self-serve studio's page still awaiting an operator review (0437, AUD1878-07)?",
+    why: "Session-less public page with no RLS identity; studio_booking_page_reviews is service-role only (0437). It reads one boolean-like column for the studio named by the page's own slug and returns only noindex or nothing.",
+    scopeGuard: ".eq(\"studios.slug\", slug)",
+  },
+  {
+    path: "app/admin/studios/[id]/platform-fee-section.tsx",
+    purpose: "Operator-only admin console surface (exemption from the platform fee and its totals, 0597).",
+    why: "No practitioner session; gated by requirePlatformAdmin in the component itself and on the page. The fee tables and platform_fee_totals are service-role only (0597); amounts are totals of the studio, never a client's payment.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/studios/[id]/platform-fee-exemption-actions.ts",
+    purpose: "Operator-only admin console surface (record or end an exemption from the platform fee, 0597).",
+    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. set_studio_platform_fee_exemption is service_role only; the actor is the signed-in operator, never form input, and ending an exemption starts no fee.",
+    scopeGuard: "isAdmin",
+  },
+  {
+    path: "app/admin/studios/[id]/booking-page-review.tsx",
+    purpose: "Operator-only admin console surface (booking page review state, 0437).",
+    why: "No practitioner session; gated by requirePlatformAdmin in the component itself and on the page. studio_booking_page_reviews is service-role only (0437).",
+    scopeGuard: "requirePlatformAdmin",
   },
   {
     path: "app/book/[slug]/page.tsx",
@@ -968,6 +1210,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
+    path: "lib/subscriptions/notice-stall-alert.ts",
+    purpose: "HON-70: raise one critical operator alert when the subscription-emails cron stops on a notice that needs reconciliation, or when one email may already have arrived.",
+    why: "Runs only inside the CRON_SECRET-authorized subscription-emails cron, with no user session. Reads ops_alerts for an alert of its own two events and records one operator-only alert with no address or studio id. Writes nothing else.",
+    scopeGuard: "NOTICE_STALL_EVENT",
+  },
+  {
     path: "lib/cron/reminder-heartbeat.ts",
     purpose: "Scheduled, session-less cron / heartbeat.",
     why: "Runs with no user session; authorized by the CRON_SECRET bearer. Service-role is required; each row is studio-scoped in-query.",
@@ -1257,5 +1505,17 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Portal reads the client's own recent visits.",
     why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. Callers pass the session's studio and client; every read filters on both.",
     scopeGuard: ".eq(\"client_id\", clientId)",
+  },
+  {
+    path: "lib/practice-finance/stripe-records.ts",
+    purpose: "Books: stores Stripe's own balance records of one studio's connected account, and how far they were read.",
+    why: "record_practice_stripe_records is service-role only, so a browser can never write a fee. The studio id comes from the signed-in owner's own studio or from the daily check, never from browser input. The account and mode are read from that studio's payment settings, and the command refuses an account that is not this studio's. It only reads from Stripe.",
+    scopeGuard: ".eq(\"studio_id\", studio.id)",
+  },
+  {
+    path: "lib/practice-finance/stripe-fee-check.ts",
+    purpose: "Books: the daily check that reads Stripe's fee records for the studios whose owner chose to use them.",
+    why: "Runs only from the bearer-authenticated cron, behind HONE_BOOKS_STRIPE_FEES. It lists studios with a start date, then reads and stores one studio at a time. It writes Stripe's records and ops alerts only, and returns counts only.",
+    scopeGuard: "stripe_fees_from",
   },
 ];

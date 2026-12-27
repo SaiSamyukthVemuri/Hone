@@ -105,7 +105,7 @@ export function PortalAppointments({ upcoming, studioName, timezone, title, desc
     <section className={styles.appointments} aria-label={title}>
       <div className={styles.cardHead}>
         <h2>{title}</h2>
-        {next && <span className={styles.badge}>Booked</span>}
+        {next && <span className={styles.badge} data-tone="booked">Booked</span>}
       </div>
       {description && <p className={styles.cardNote}>{description}</p>}
       {upcoming === null ? (

@@ -128,8 +128,8 @@ describe("payment status copy comes from the shared presenter layer", () => {
     expect(apptState).toMatch(
       /from "@\/lib\/stripe\/server"/,
     );
-    const adminHome = readFileSync(path.join(ROOT, "app/admin/page.tsx"), "utf8");
-    expect(adminHome).toMatch(/loadPlatformPaymentSummary/);
+    const operations = readFileSync(path.join(ROOT, "app/admin/ops-alerts/page.tsx"), "utf8");
+    expect(operations).toMatch(/loadPlatformPaymentSummary/);
     const detail = readFileSync(path.join(ROOT, "app/admin/studios/[id]/page.tsx"), "utf8");
     expect(detail).toMatch(/loadStudioPaymentStatus/);
   });

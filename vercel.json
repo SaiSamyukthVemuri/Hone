@@ -21,6 +21,10 @@
       "schedule": "0 11 * * *"
     },
     {
+      "path": "/api/cron/books-stripe-fees",
+      "schedule": "30 11 * * *"
+    },
+    {
       "path": "/api/cron/sweep-note-drafts",
       "schedule": "0 4 * * *"
     },
@@ -37,8 +41,40 @@
       "schedule": "30 11 * * *"
     },
     {
+      "path": "/api/cron/sms-campaign-binding-sync",
+      "schedule": "30 17 * * *"
+    },
+    {
+      "path": "/api/cron/sms-campaign-binding-sync",
+      "schedule": "30 23 * * *"
+    },
+    {
+      "path": "/api/cron/sms-inbound-recovery",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/texting-setup",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/api/cron/sms-test-verification-purge",
       "schedule": "45 11 * * *"
+    },
+    {
+      "path": "/api/cron/subscription-changes",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/subscription-compare",
+      "schedule": "15 12 * * *"
+    },
+    {
+      "path": "/api/cron/subscription-emails",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/subscription-retention",
+      "schedule": "30 3 * * *"
     }
   ]
 }

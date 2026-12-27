@@ -24,7 +24,7 @@ export const TEXT_NOTICES = {
 export async function textReminderNotice(admin: SupabaseClient, client: TextClient): Promise<string> {
   const phone = normalizePhoneForSms(client.phone);
   if (!phone || !isTextablePhone(phone) || !clientMayReceiveSmsReminder(client)) return TEXT_NOTICES.unverified;
-  const answer = await lookupPhoneWideSuppression(admin, phone).catch(() => null);
+  const answer = await lookupPhoneWideSuppression(admin, phone, { recordedOnly: true }).catch(() => null);
   if (!answer?.ok) return TEXT_NOTICES.unknown;
   return answer.suppressed ? TEXT_NOTICES.stopped : "";
 }

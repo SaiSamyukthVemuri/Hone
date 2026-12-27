@@ -158,12 +158,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from
   let id: unknown;
   const q = {
     select: () => q, eq: (key: string, value: unknown) => { if (key === "id") id = value; return q; },
-    is: () => q, order: () => q, limit: () => q,
+    is: () => q, order: () => q, limit: () => q, abortSignal: () => q,
     insert: (value: Record<string, unknown>) => { inserted = { id: `issued-${issue.inserts.length}`, revision: 0, ...value }; issue.inserts.push(inserted); issue.rows.push(inserted); return q; },
     update: (value: Record<string, unknown>) => { patch = value; return q; },
     single: async () => ({ data: inserted, error: null }),
     maybeSingle: async () => ({ data: issue.rows.find(r => id === undefined || r.id === id) ?? null, error: null }),
-    then: (resolve: (value: unknown) => unknown) => { const row = issue.rows.find(r => r.id === id); if (row && patch) { const priorRevision = Number(row.revision); Object.assign(row, patch); row.revision = priorRevision + 1; } return Promise.resolve(resolve({ data: null, error: null })); },
+    then: (resolve: (value: unknown) => unknown) => { const row = issue.rows.find(r => r.id === id); if (row && patch) { const priorRevision = Number(row.revision); Object.assign(row, patch); row.revision = priorRevision + 1; } return Promise.resolve(resolve({ data: patch ? null : issue.rows, error: null })); },
   }; return q;
 } }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));

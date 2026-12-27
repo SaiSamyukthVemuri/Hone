@@ -1,5 +1,10 @@
 import crypto from "node:crypto";
 import { isSmsDestinationInScope, isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms, type SmsDestinationScope } from "./phone";
+import { sendingCredentials } from "./account-credentials";
+import { forgetSubaccountKey } from "./subaccount-key";
+import { TEXTING_LIMIT_REACHED, TEXTING_NOT_ON } from "./texting-limit";
+import { reserveText } from "./texting-limits";
+import { LEGACY_ACCOUNT, sendingOpen, type TwilioAccount, type TwilioCredentials } from "./twilio-account";
 import {
   FREE_TEXT_CLAUSE_BREAKS,
   FREE_TEXT_STOP_PHRASES,
@@ -27,6 +32,7 @@ export type SendSmsResult =
     };
 
 type SendSmsParams = {
+  account: TwilioAccount;
   to: string;
   body: string;
   messagingServiceSid: string | null;
@@ -64,8 +70,8 @@ export function outboundSmsFence(
   return { allowed: true };
 }
 
-export function outboundSmsDeliveryAuthorized(env: NodeJS.ProcessEnv = process.env): boolean {
-  return outboundSmsFence(env).allowed && Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN);
+export function outboundSmsDeliveryAuthorized(env: NodeJS.ProcessEnv = process.env, account: TwilioAccount = LEGACY_ACCOUNT): boolean {
+  return outboundSmsFence(env).allowed && sendingOpen(account, env);
 }
 
 function providerErrorCodeOf(parsed: unknown): number | undefined {
@@ -74,6 +80,20 @@ function providerErrorCodeOf(parsed: unknown): number | undefined {
   return typeof code === "number" && Number.isInteger(code) && code > 0 && code < 100_000_000
     ? code
     : undefined;
+}
+
+async function heldByLimit({ account, body }: Pick<SendSmsParams, "account" | "body">): Promise<SendSmsResult | null> {
+  const reserved = await reserveText(account, body);
+  switch (reserved.state) {
+    case "open":
+      return null;
+    case "stopped":
+      return { ok: false, error: TEXTING_LIMIT_REACHED, retryable: false, attempt: "none" };
+    case "closed":
+      return { ok: false, error: TEXTING_NOT_ON, retryable: false, attempt: "none" };
+    case "unreadable":
+      return { ok: false, error: "texting_limit_not_read", retryable: true, attempt: "refused" };
+  }
 }
 
 export async function sendSmsSafely(
@@ -112,16 +132,15 @@ export async function sendSmsSafely(
   }
 
 
-  const accountSid = process.env.TWILIO_ACCOUNT_SID;
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
-  if (!accountSid || !authToken) {
-    return {
-      ok: false,
-      error: "twilio_not_configured",
-      retryable: false,
-      attempt: "none",
-    };
+  const credentials = await sendingCredentials(params.account);
+  if (!credentials.ok) {
+    // Constraint: a key that cannot be read now means nothing was sent, so the text may be tried again.
+    return credentials.reason === "key_not_read"
+      ? { ok: false, error: "twilio_key_not_read", retryable: true, attempt: "refused" }
+      : { ok: false, error: "twilio_not_configured", retryable: false, attempt: "none" };
   }
+
+  const { accountSid, authToken } = credentials;
 
   const messagingServiceSid = params.messagingServiceSid;
   if (messagingServiceSid !== null && (typeof messagingServiceSid !== "string" || messagingServiceSid.trim() === "")) {
@@ -143,6 +162,9 @@ export async function sendSmsSafely(
       attempt: "none",
     };
   }
+
+  const held = await heldByLimit(params);
+  if (held) return held;
 
   const formBody = new URLSearchParams();
   formBody.set("To", params.to);
@@ -204,7 +226,10 @@ export async function sendSmsSafely(
       };
     }
 
-    const retryable = res.status === 429 || res.status >= 500;
+    // Constraint: a studio's key can be replaced at Twilio; a refused text was not sent, so it may be tried again.
+    const keyReplaced = res.status === 401 && params.account.owner === "hone";
+    if (keyReplaced) forgetSubaccountKey(accountSid);
+    const retryable = keyReplaced || res.status === 429 || res.status >= 500;
     const errorTag = `twilio_http_${res.status}`;
     return {
       ok: false,
@@ -235,11 +260,7 @@ type ValidateTwilioParams = {
   formParams: Record<string, string>;
 };
 
-export function validateTwilioFormRequest(
-  params: ValidateTwilioParams,
-): boolean {
-  if (!params.authToken || !params.signature) return false;
-
+export function twilioFormSignature(params: Omit<ValidateTwilioParams, "signature">): string {
   const sortedKeys = Object.keys(params.formParams).sort();
   let payload = params.url;
   for (const key of sortedKeys) {
@@ -249,7 +270,15 @@ export function validateTwilioFormRequest(
 
   const hmac = crypto.createHmac("sha1", params.authToken);
   hmac.update(payload);
-  const expected = hmac.digest("base64");
+  return hmac.digest("base64");
+}
+
+export function validateTwilioFormRequest(
+  params: ValidateTwilioParams,
+): boolean {
+  if (!params.authToken || !params.signature) return false;
+
+  const expected = twilioFormSignature(params);
 
   const expectedBuf = Buffer.from(expected, "utf8");
   const actualBuf = Buffer.from(params.signature, "utf8");
@@ -310,6 +339,32 @@ export function isStartKeyword(body: string | null | undefined): boolean {
   const k = keywordOf(body);
   return k !== null && START_KEYWORDS.has(k);
 }
+
+export const PROVIDER_STOP_READ_TIMEOUT_MS = 5_000;
+export type ProviderStops = { ok: true; stopSids: string[]; complete: boolean } | { ok: false };
+
+// Constraint: a record that cannot be read in full is never "no STOP"; "complete" is false then.
+export async function readProviderStops(credentials: TwilioCredentials, e164: string): Promise<ProviderStops> {
+  try {
+    const query = new URLSearchParams({ From: e164, PageSize: "1000" });
+    const res = await fetch(`${TWILIO_API_BASE}/Accounts/${encodeURIComponent(credentials.accountSid)}/Messages.json?${query}`, {
+      headers: { Authorization: `Basic ${Buffer.from(`${credentials.accountSid}:${credentials.authToken}`).toString("base64")}`, Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(PROVIDER_STOP_READ_TIMEOUT_MS),
+    });
+    if (!res.ok) return { ok: false };
+    const page = (await res.json()) as { messages?: unknown; next_page_uri?: unknown } | null;
+    if (!Array.isArray(page?.messages)) return { ok: false };
+    const inbound = (page.messages as Array<{ sid?: unknown; direction?: unknown; body?: unknown; num_media?: unknown }>).filter((m) => m.direction === "inbound");
+    const stops = inbound.filter((m) => typeof m.body === "string" && isStopKeyword(m.body));
+    const stopSids = stops.map((m) => m.sid).filter((sid): sid is string => typeof sid === "string" && sid !== "");
+    const textIsMissing = (m: (typeof inbound)[number]) => typeof m.body !== "string" || (m.body === "" && !(Number(m.num_media) > 0));
+    return { ok: true, stopSids, complete: !page.next_page_uri && stopSids.length === stops.length && !inbound.some(textIsMissing) };
+  } catch {
+    return { ok: false };
+  }
+}
+
 
 export function isHelpKeyword(body: string | null | undefined): boolean {
   const k = keywordOf(body);

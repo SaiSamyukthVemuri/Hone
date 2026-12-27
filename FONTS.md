@@ -234,8 +234,10 @@ not subsetted — see below.
 union across two loaders.** It read 400/500/600/700 while the marketing surface
 also loaded Inter at heading weights. Since MKT-02A the marketing surface loads
 Instrument Sans instead, so **nothing declares Inter 600 or 700 anywhere**: the
-root layout never did, and an authenticated element asking for bold still gets a
-browser-synthesised one from the 500 face. Reading 600/700 beside the Inter rows
+root layout never did. An authenticated element asking for 600 or 700 renders as
+the true 500 face: `font-synthesis-weight: none` in `app/globals.css` stops the
+browser faking a bold from it, except on clinical cautions and the other warning
+tones, which keep the faked bold until a real one ships. Reading 600/700 beside the Inter rows
 would now imply a face this application does not ship.
 
 | File | Family | Style | Subset | Weights | Bytes | Preloaded | sha256 |

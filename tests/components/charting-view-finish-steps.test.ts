@@ -25,13 +25,13 @@ describe("the session page's New view steps 4 and 5", () => {
   it("step 4 heads the finish checklist and step 5 heads the session payment card, in page order; the next-visit section stays unnumbered", () => {
     const photos = at("<SessionPhotos clientId");
     const next = at("<NextVisitNoteForm");
-    const s4 = at('<NewViewOnlyStep n={4} title={finishState.completion.kind === "completed" ? "Visit documentation" : "Visit documentation & completion"} />');
     const finish = at('data-testid="finish-appointment"');
+    const s4 = at('<NewViewOnlyStep n={4} title="Aftercare" />');
     const complete = at("<MarkAppointmentCompleteControl");
     const postcare = at("<PostcareSection");
     const s5 = at('<NewViewOnlyStep n={5} title="Session payment" />');
     const pay = at("<SessionPaymentPrepareCard");
-    expect([photos, next, s4, finish, complete, postcare, s5, pay]).toEqual([photos, next, s4, finish, complete, postcare, s5, pay].sort((a, b) => a - b));
+    expect([photos, next, finish, s4, complete, postcare, s5, pay]).toEqual([photos, next, finish, s4, complete, postcare, s5, pay].sort((a, b) => a - b));
     expect(page).not.toContain('title="Next visit"');
   });
   it("each step is used once, and nothing renders a step in Current view from the page itself", () => {

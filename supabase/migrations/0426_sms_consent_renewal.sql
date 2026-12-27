@@ -7,7 +7,8 @@
 -- today it decides none: lib/sms/consent-ledger.ts RENEWAL_REQUIRED_VERSIONS is empty, and v2 consent stays valid (owner, 12 Dec). For that:
 --
 --   1. sms_send_permission_facts reports, per consent purpose, `last_version`: the wording version of that purpose's LATEST row. 0423's body
---      is otherwise unchanged (tests/migrations/sms-consent-renewal-0426.test.ts pins "unchanged" against 0423's text).
+--      is otherwise unchanged (tests/migrations/sms-consent-renewal-0426.test.ts pins "unchanged" against 0423's text), except that the
+--      studio's clients are compared by clients.sms_phone, the canonical number the database stores with each of them (0199).
 --   2. sms_consent_events.source accepts 'practitioner_requested' beside 'public_booking' and 0409's 'legacy_client_row' (option A, kept):
 --      the client's own submit on a signed, expiring link their practitioner sent. A practitioner never records consent for a client; the row is written only by the client's submit.
 --   3. record_sms_consent takes the source as an explicit argument. The 6-argument form stays, as a wrapper that writes public_booking
@@ -202,7 +203,7 @@ begin
     'unworded_consent', exists (
       select 1 from public.clients c
        where v.phone is not null and c.studio_id = p_studio_id and c.sms_consent_at is not null
-         and public.sms_normalized_phone(c.phone) = v.phone
+         and c.sms_phone = v.phone
     ),
     'keywords', coalesce((
       select jsonb_agg(jsonb_build_object(

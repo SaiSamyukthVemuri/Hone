@@ -7,7 +7,10 @@ import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { InMemoryProvisioningStore } from "./helpers/in-memory-provisioning-store";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
+import { withNoProviderStop } from "@/tests/lib/sms/helpers/twilio-stop-read";
 const APPROVING_VERIFY = { start: async () => "started" as const, check: async () => "approved" as const };
+// Constraint: the Canadian local way is closed in the app; this file opens it to keep its rules proved until it is offered.
+vi.mock("@/lib/sms/own-number-countries", () => ({ ownNumberPath: () => null }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 const STUDIO = "66666666-6666-4666-8666-666666666666";
 const OWNER = "user-owner-a";
@@ -21,7 +24,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 const saved: Record<string, string | undefined> = {};
 const ENV_KEYS = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID", "HONE_SMS_STUDIO_ALLOWLIST"];
 const ctx = (): PickerContext => ({
-  actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioName: "Maple" },
+  actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioCreatedAt: "2026-12-23T00:00:00Z", studioName: "Maple" },
   env: PICKER_ENV,
   provider,
   store,
@@ -71,8 +74,9 @@ function admin(senderRows: unknown[], keywords: Array<Record<string, string | nu
       }
       if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
       if (fn === "sms_legacy_stop_sender") return Promise.resolve({ data: { sender: null }, error: null });
+      if (fn === "shared_texting_state") return Promise.resolve({ data: [{ state: "off", by_itself: true }], error: null });
       if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve({ data: false, error: null });
-      return Promise.resolve({ data: true, error: null });
+      return Promise.resolve({ data: fn !== "sms_destination_blocked", error: null });
     },
   } as unknown as SupabaseClient;
 }
@@ -99,7 +103,7 @@ beforeEach(async () => {
   delete process.env.TWILIO_MESSAGING_SERVICE_SID;
   delete process.env.HONE_SMS_STUDIO_ALLOWLIST;
   fetchMock = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ sid: SID }), { status: 201 })));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", withNoProviderStop(fetchMock as never));
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   provider = new FakeSmsProvisioningProvider();

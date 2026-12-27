@@ -56,8 +56,9 @@ describe("B2.1 worker core is not activated", () => {
     const byPath = new Map(crons.map((c) => [c.path, c.schedule]));
     expect(byPath.get("/api/cron/calendar-reconcile")).toBe("0 9 * * *");
     expect(byPath.get("/api/cron/calendar-sync")).toBe("30 9 * * *");
-    const paths = crons.map((c) => c.path);
-    expect(paths.length).toBe(new Set(paths).size);
+    const entries = crons.map((c) => `${c.path} ${c.schedule}`);
+    expect(entries.length).toBe(new Set(entries).size);
+    expect(crons.filter((c) => c.path.startsWith("/api/cron/calendar-"))).toHaveLength(2);
   });
   it("every sync module is server-only", () => {
     const mods = walk(join("lib", "google-calendar", "sync"));

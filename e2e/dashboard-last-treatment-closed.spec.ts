@@ -7,41 +7,54 @@ import {
   seedE2eStudio,
 } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
-import { ensureLastVisitDetailsOpen, closeLastVisitDetails } from "./helpers/last-visit-details";
+import { closeVisit, openVisit, visitRows } from "./helpers/today-row";
 const T = 15_000;
-async function expectLineOnClosedRow(page: Page, shot: string) {
-  const toggles = page.getByRole("button", { name: /^Last visit details for / });
-  await expect(toggles.first()).toBeVisible({ timeout: T });
-  for (let i = 0; i < (await toggles.count()); i++) await closeLastVisitDetails(toggles.nth(i), T);
-  const toggle = toggles.first();
-  const line = page.getByTestId("dashboard-memory-compact").first();
-  await expect(line).toBeVisible({ timeout: T });
-  await expect(line).toContainText("Last treatment:");
-  await expect(line).toContainText(/upper lip/i);
-  const row = line.locator("xpath=ancestor::li[1]");
-  const body = row.getByTestId("today-row-body");
-  const action = row.getByRole("link", { name: "Rebook", exact: true });
-  const bodyBox = await body.boundingBox();
-  const actionBox = await action.boundingBox();
-  expect(bodyBox).not.toBeNull();
-  expect(actionBox).not.toBeNull();
-  expect(actionBox!.y).toBeGreaterThanOrEqual(bodyBox!.y + bodyBox!.height - 1);
-  await expect(page.getByTestId("dashboard-memory-full")).toHaveCount(0);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-  if (process.env.LT_SHOTS_DIR) await page.screenshot({ path: `${process.env.LT_SHOTS_DIR}/${shot}.png`, fullPage: true });
+// The owner asked for closed visits that show several at once (22 Dec 2026), so in Compact the last treatment is one press away. In
+// Detailed it can be read without a press, as before, and that choice is remembered.
+async function expectLastTreatment(page: Page, shot: string) {
+  const row = visitRows(page).filter({ has: page.getByTestId("dashboard-memory-compact") }).first();
+  const line = row.getByTestId("dashboard-memory-compact");
+  const readable = async () => {
+    await expect(line).toBeVisible({ timeout: T });
+    await expect(line).toContainText("Last treatment:");
+    await expect(line).toContainText(/upper lip/i);
+    const bodyBox = await row.getByTestId("today-row-body").boundingBox();
+    const actionBox = await row.getByRole("link", { name: "Rebook", exact: true }).boundingBox();
+    expect(bodyBox).not.toBeNull();
+    expect(actionBox).not.toBeNull();
+    expect(actionBox!.y).toBeGreaterThanOrEqual(bodyBox!.y + bodyBox!.height - 1);
+    await expect(page.getByTestId("dashboard-memory-full")).toHaveCount(0);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    if (process.env.LT_SHOTS_DIR) await page.screenshot({ path: `${process.env.LT_SHOTS_DIR}/${shot}.png`, fullPage: true });
+  };
+  await test.step("Compact: one press opens it", async () => {
+    await closeVisit(row, T);
+    await expect(line).toBeHidden();
+    await openVisit(row, T);
+    await readable();
+  });
+  await test.step("Detailed: there without a press, also on the next page load", async () => {
+    await closeVisit(row, T);
+    await page.getByTestId("today-view").getByRole("button", { name: "Detailed", exact: true }).click();
+    await expect(line).toBeVisible();
+    await page.goto("/calendar");
+    await page.goto("/dashboard");
+    await expect(row.getByTestId("today-row-toggle")).toHaveAttribute("aria-expanded", "true", { timeout: T });
+    await readable();
+  });
 }
 for (const width of [1280, 390]) {
-  test.describe(`at ${width}px, details CLOSED`, () => {
+  test.describe(`the last treatment at ${width}px`, () => {
     test.use({ viewport: { width, height: width === 390 ? 844 : 900 } });
-    test(`owner sees Last treatment on the closed row`, async ({ page }) => {
+    test(`owner reads it with one press, or always in Detailed`, async ({ page }) => {
       const seed = await seedE2eStudio();
       await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
       await loginByMagicLink(page, seed.ownerEmail);
       await page.goto("/dashboard");
-      await expectLineOnClosedRow(page, `owner-${width}`);
+      await expectLastTreatment(page, `owner-${width}`);
     });
-    test(`practitioner sees Last treatment on the closed row`, async ({ page }) => {
+    test(`practitioner reads it with one press, or always in Detailed`, async ({ page }) => {
       const seed = await seedE2eStudio();
       const { clientId } = await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
       const member = await seedE2eMember(seed);
@@ -49,7 +62,7 @@ for (const width of [1280, 390]) {
       await seedFutureAppointmentAt(seed.studioId, member.practitionerId, clientId, tz, "18:00");
       await loginByMagicLink(page, member.email);
       await page.goto("/dashboard");
-      await expectLineOnClosedRow(page, `practitioner-${width}`);
+      await expectLastTreatment(page, `practitioner-${width}`);
     });
   });
 }

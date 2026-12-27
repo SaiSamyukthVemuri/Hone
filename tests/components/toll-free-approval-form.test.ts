@@ -40,7 +40,7 @@ describe("opening the carrier's approval form", () => {
         actor: { role: "owner", studioId: "studio" },
         sender: { status: "awaiting_verification", phone_number: "+18445550123" },
         starter: provider,
-        env: { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "verification@example.test" },
+        env: { TWILIO_HONE_NOTIFICATION_EMAIL: "verification@example.test" },
         businessType,
       }),
     );

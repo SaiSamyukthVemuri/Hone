@@ -1,3 +1,4 @@
+import type { PaymentCountry } from "@/lib/billing/payment-jurisdiction";
 import { localDateString, localTimeString12h, tzOffsetMinutes, utcInstantFromLocal } from "@/lib/booking/tz";
 
 let canonical: ReadonlySet<string> | null = null;
@@ -11,6 +12,48 @@ export function studioTimezoneOptions(current?: string | null): string[] {
   const options = [...canonicalZones()].sort();
   if (current && !canonicalZones().has(current)) options.unshift(current);
   return options;
+}
+
+// Constraint: tzdb zone.tab names; ICU lists some under an older alias, so each is mapped to the listed spelling.
+const COUNTRY_ZONES: Readonly<Record<PaymentCountry, readonly string[]>> = {
+  CA: [
+    "America/St_Johns", "America/Halifax", "America/Glace_Bay", "America/Moncton", "America/Goose_Bay",
+    "America/Blanc-Sablon", "America/Toronto", "America/Iqaluit", "America/Atikokan", "America/Winnipeg",
+    "America/Resolute", "America/Rankin_Inlet", "America/Regina", "America/Swift_Current", "America/Edmonton",
+    "America/Cambridge_Bay", "America/Inuvik", "America/Creston", "America/Dawson_Creek", "America/Fort_Nelson",
+    "America/Whitehorse", "America/Dawson", "America/Vancouver",
+  ],
+  US: [
+    "America/New_York", "America/Detroit", "America/Kentucky/Louisville", "America/Kentucky/Monticello",
+    "America/Indiana/Indianapolis", "America/Indiana/Vincennes", "America/Indiana/Winamac", "America/Indiana/Marengo",
+    "America/Indiana/Petersburg", "America/Indiana/Vevay", "America/Chicago", "America/Indiana/Tell_City",
+    "America/Indiana/Knox", "America/Menominee", "America/North_Dakota/Center", "America/North_Dakota/New_Salem",
+    "America/North_Dakota/Beulah", "America/Denver", "America/Boise", "America/Phoenix", "America/Los_Angeles",
+    "America/Anchorage", "America/Juneau", "America/Sitka", "America/Metlakatla", "America/Yakutat", "America/Nome",
+    "America/Adak", "Pacific/Honolulu",
+  ],
+};
+
+export function studioTimezoneChoices(country: PaymentCountry | null): string[] {
+  if (!country) return studioTimezoneOptions();
+  const listed = canonicalZones();
+  let sorted: string[] | undefined;
+  const zones = COUNTRY_ZONES[country].map((tz) => {
+    if (listed.has(tz)) return tz;
+    const target = resolvedZone(tz);
+    if (!target) return null;
+
+    // Constraint: older ICU lists can include Fort_Wayne, which sorts before its equivalent Indianapolis.
+    const unambiguous =
+      target === "America/Louisville" ||
+      target === "America/Coral_Harbour" ||
+      (target === "America/Indianapolis" && !listed.has("America/Fort_Wayne"));
+    if (unambiguous && listed.has(target)) return target;
+
+    sorted ??= studioTimezoneOptions();
+    return firstListedAlias(target, sorted);
+  });
+  return [...new Set(zones.filter((tz): tz is string => tz !== null))];
 }
 
 export type StudioTimezoneParse =
@@ -48,7 +91,10 @@ export function parseStudioTimezone(raw: unknown, current?: string | null): Stud
 export function matchListedTimezone(candidate: string, options: readonly string[]): string | null {
   if (options.includes(candidate)) return candidate;
   const target = resolvedZone(candidate);
-  if (!target) return null;
+  return target ? firstListedAlias(target, options) : null;
+}
+
+function firstListedAlias(target: string, options: readonly string[]): string | null {
   return options.find((tz) => resolvedZone(tz) === target) ?? null;
 }
 

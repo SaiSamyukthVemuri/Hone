@@ -8,11 +8,11 @@ import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "../../../../e2e/helpers/
 // @ts-expect-error -- a plain .mjs operator script with no type declarations
 import { compareContinuity } from "../../../../scripts/sms-continuity-check.mjs";
 import { adminQuery, closePool, resolveLocalDbUrl } from "../../helpers/harness";
-import { EXPECTED, EXPECTED_ALERTS, EXPECTED_WAITLIST, RELEASE, type Person, type Stage, type WaitlistPerson } from "./expected";
+import { EXPECTED, EXPECTED_ALERTS, EXPECTED_WAITLIST, REFUSED_US_TEXTS, RELEASE, TWO_HOUR_TEXTS, US_STUDIO_TEXTS, type Person, type Stage, type WaitlistPerson } from "./expected";
 import { RECOVERY, runbookSql } from "./runbook-sql";
 import {
-  addClient, AUTH_TOKEN, book, changePhone, fakeProviders, inviteAgain, kindOf, loadWorld, newSid, ORIGIN, reservePhones, saveResult, saveWorld,
-  seedWorld, setAdmission, SHARED_NUMBER, twilioRequest, wordingOf, zoneAtNight, type Kind, type Provider, type World,
+  addClient, AUTH_TOKEN, book, CA_ACCOUNT, changePhone, fakeProviders, inviteAgain, kindOf, loadWorld, newSid, openUsStudio, ORIGIN, reservePhones, saveResult, saveWorld,
+  seedWorld, setAdmission, SHARED_NUMBER, twilioRequest, US_ACCOUNT, US_ACCOUNT_KEY, US_NUMBER, US_SUBACCOUNT, wordingOf, zoneAtNight, type Kind, type Provider, type World,
 } from "./world";
 
 const STAGE = process.env.REHEARSAL_STAGE as Stage;
@@ -52,24 +52,34 @@ let w: World;
 let provider: Provider;
 const found: Record<string, unknown> = {};
 
+const US_ACCOUNT_SET = { TWILIO_HONE_ACCOUNT_SID: US_ACCOUNT, TWILIO_HONE_AUTH_TOKEN: US_ACCOUNT_KEY };
+const US_ACCOUNT_ON = { ...US_ACCOUNT_SET, TWILIO_HONE_REGISTRATION_ENABLED: "true", TWILIO_HONE_SENDING_ENABLED: "true" };
+const US_SETTINGS: Partial<Record<Stage, Record<string, string>>> = {
+  "7-us-account-present": US_ACCOUNT_SET, "8-us-account-on": US_ACCOUNT_ON, "9-us-account-failing": US_ACCOUNT_ON, "10-back-to-previous": US_ACCOUNT_ON,
+};
+
 const productionEnv = () => {
-  for (const name of ["VERCEL", "VERCEL_ENV", "TWILIO_MESSAGING_SERVICE_SID", "TWILIO_VERIFY_SERVICE_SID", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "HONE_SMS_STUDIO_ALLOWLIST", "HONE_SMS_SHARED_SENDER_COUNTRIES", "OPS_ALERT_EMAILS", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"]) delete process.env[name];
+  for (const name of Object.keys(process.env)) if (/^TWILIO_(HONE|US)_/.test(name)) delete process.env[name];
+  for (const name of ["VERCEL", "VERCEL_ENV", "TWILIO_MESSAGING_SERVICE_SID", "TWILIO_VERIFY_SERVICE_SID", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "HONE_SMS_STUDIO_ALLOWLIST", "HONE_SMS_SHARED_SENDER_COUNTRIES", "HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", "OPS_ALERT_EMAILS", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"]) delete process.env[name];
   Object.assign(process.env, {
     NEXT_PUBLIC_SUPABASE_URL: E2E_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY: E2E_SERVICE_ROLE_KEY, NEXT_PUBLIC_APP_ORIGIN: ORIGIN,
-    TWILIO_ACCOUNT_SID: `AC${"0".repeat(32)}`, TWILIO_AUTH_TOKEN: AUTH_TOKEN, TWILIO_FROM_NUMBER: SHARED_NUMBER, TWILIO_WEBHOOK_BASE_URL: ORIGIN,
+    TWILIO_ACCOUNT_SID: CA_ACCOUNT, TWILIO_AUTH_TOKEN: AUTH_TOKEN, TWILIO_FROM_NUMBER: SHARED_NUMBER, TWILIO_WEBHOOK_BASE_URL: ORIGIN,
     RESEND_API_KEY: "re_rehearsal", CRON_SECRET: "rehearsal-cron", APPOINTMENT_SIGNING_SECRET: "rehearsal-appointment", INTAKE_SIGNING_SECRET: "rehearsal-intake", PORTAL_FINGERPRINT_SALT: "rehearsal-salt",
-  });
+  }, US_SETTINGS[STAGE]);
 };
 
 beforeAll(async () => {
   productionEnv();
   provider = fakeProviders(E2E_SUPABASE_URL);
+  provider.usAccountDown = STAGE === "9-us-account-failing";
   w = loadWorld() ?? (await seedWorld());
+  provider.received = w.received ??= [];
   reservePhones(w);
   session.userId = w.studio.userId;
   session.studioId = w.studio.studioId;
   w.times[`${STAGE} start`] = new Date().toISOString();
-  if (RELEASE_NOW === "new") process.env.HONE_SMS_STUDIO_ALLOWLIST = w.studio.studioId;
+  if (RELEASE_NOW !== "today") process.env.HONE_SMS_STUDIO_ALLOWLIST = w.studio.studioId;
+  if (RELEASE_NOW !== "today" && process.env.REHEARSAL_HOLD_UNTIL) process.env.HONE_SMS_SHARED_NUMBER_HOLD_UNTIL = process.env.REHEARSAL_HOLD_UNTIL;
   for (const level of ["log", "warn", "error", "info"] as const) vi.spyOn(console, level).mockImplementation(() => undefined);
 });
 afterAll(async () => {
@@ -106,6 +116,7 @@ async function confirm(clientId: string, appointment: { id: string; startsAt: Da
 }
 async function inbound(from: string, body: string, sid = newSid()) {
   const { POST } = await import("@/app/api/twilio/inbound-sms/route");
+  if (!provider.received.some((m) => m.sid === sid)) provider.received.push({ account: CA_ACCOUNT, sid, from, body });
   const res = await POST(twilioRequest("/api/twilio/inbound-sms", { From: from, To: SHARED_NUMBER, Body: body, MessageSid: sid }));
   expect(res.status).toBe(200);
   return /<Message>([\s\S]*)<\/Message>/.exec(await res.text())?.[1] ?? "";
@@ -130,9 +141,9 @@ async function agreeOnTheBookingForm(name: Person) {
   if (!day.ok || !day.slots[0]) throw new Error(`no open time: ${JSON.stringify(day)}`);
   const form = new FormData();
   const fields: Record<string, string> = { slug, service_id: w.serviceId, starts_at: new Date(day.slots[0].start).toISOString(), client_type: "new", name: "Rehearsal Booker", email, phone: spare.phone, sms_consent: "true" };
-  if (RELEASE_NOW === "new") {
+  if (RELEASE_NOW !== "today") {
     const copy = (await import("@/lib/sms/appointment-sms-copy")) as unknown as Record<string, string>;
-    fields[copy.APPOINTMENT_SMS_CONSENT_VERSION_FIELD!] = copy.APPOINTMENT_SMS_CONSENT_VERSION!;
+    fields[copy.APPOINTMENT_SMS_CONSENT_VERSION_FIELD!] = `${copy.APPOINTMENT_SMS_CONSENT_VERSION_V2} Text me appointment confirmations and reminders from Hone on behalf of Cedar Lane Studio.`;
   }
   for (const [k, v] of Object.entries(fields)) form.set(k, v);
   await setAdmission(w, "open");
@@ -162,9 +173,9 @@ async function everyone(expected: Partial<Record<Person, number>>) {
   Object.assign(found, { ...got, reminder_emails_to: emailed.sort(), numbers_used: [...new Set(texts.map((t) => t.from ?? t.service))], sent_by_a_second_run: again.texts.length });
 
   const want = sentOnly(expected as Record<string, number>);
-  expect(got).toEqual({ confirmations: want, reminders_24h: want, reminders_2h: want });
+  expect(got).toEqual({ confirmations: want, reminders_24h: want, reminders_2h: TWO_HOUR_TEXTS ? want : {} });
   expect(again.texts, "a second run sends nothing").toEqual([]);
-  expect(new Set(texts.map((t) => `${t.from}|${t.service}`))).toEqual(new Set([`${SHARED_NUMBER}|null`]));
+  expect(new Set(texts.map((t) => `${t.account}|${t.from}|${t.service}`))).toEqual(new Set([`${CA_ACCOUNT}|${SHARED_NUMBER}|null`]));
   // The reminder email goes to everyone with an address, texted or not.
   expect(emailed.sort()).toEqual(people.filter((name) => person(name).email !== null).sort());
 
@@ -213,7 +224,7 @@ async function acrossTheSwitch(expectedToSend: Record<string, number>, twoHourRe
   expect((await adminQuery("select result from public.claim_reminder_sms_send($1, $2, $3, $4)", window)).rows[0]!.result).toBe("claimed");
   const { texts } = await runReminders();
   found.sent_first_after_the_switch = { reminders_24h: tally("24h", texts), reminders_2h: tally("2h", texts) };
-  expect(found.sent_first_after_the_switch, "nothing the other release sent goes again").toEqual({ reminders_24h: expectedToSend, reminders_2h: twoHourRemindersToo });
+  expect(found.sent_first_after_the_switch, "nothing the other release sent goes again").toEqual({ reminders_24h: expectedToSend, reminders_2h: TWO_HOUR_TEXTS ? twoHourRemindersToo : {} });
   await adminQuery("select public.record_sms_result($1, 'reminder_24h', true)", [claimed.id]);
 }
 const leaveOneReminderUnsent = async (...names: Person[]) => {
@@ -233,7 +244,7 @@ async function recoverWhatTheOlderReleaseTook(from: string, to: string, person_:
   const steps: unknown[] = [];
   for (const sid of ids) {
     const held = (await adminQuery(runbookSql(RECOVERY.hold, { MessageSid: sid }))).rows[0]!.rows_held;
-    const recorded = (await adminQuery(runbookSql(RECOVERY.record, { To: SHARED_NUMBER, From: person(person_).phone, MessageSid: sid }))).rows[0]!;
+    const recorded = (await adminQuery(runbookSql(RECOVERY.record, { From: person(person_).phone, MessageSid: sid }))).rows[0]!;
     steps.push({ held: Number(held), recorded: Object.values(recorded)[0] });
   }
   const args = ["--studio", w.studio.studioId, "--from", from, "--to", to];
@@ -254,6 +265,37 @@ async function continuityCheck(phase: "before" | "after", at: string) {
   return (await adminQuery(sql.out)).rows[0]!.result as Record<string, unknown>;
 }
 
+// One run of the reminder job for both studios: the US one, whatever happens on its account, changes nothing for the Canadian one.
+async function besideAUsStudio(expected: number) {
+  w.us ??= await openUsStudio(w);
+  const theirs = await addClient(w, { consented: true, studio: w.us, area: "646" });
+  const { recordSmsConsent } = await import("@/lib/sms/consent-ledger-store");
+  const agreed = await recordSmsConsent(admin as never, {
+    studioId: w.us.studioId, clientId: theirs.id, agreedPhone: theirs.phone, purposes: ["appointment_confirmations", "appointment_reminders"],
+    wordingText: "Text me appointment reminders from the studio.", wordingVersion: "appointment_sms_consent_v3", source: "public_booking",
+  });
+  expect(agreed).toMatchObject({ ok: true });
+  const reminder = await book(w, theirs.id, "24h", w.us);
+  await book(w, person("agreed").id, "24h");
+  provider.requestsTo.length = 0;
+  const { texts } = await runReminders();
+  const asked = [...provider.requestsTo];
+  const fromUs = texts.filter((t) => t.to === theirs.phone);
+  found.beside_a_us_studio = { ours: tally("24h", texts.filter((t) => t.to !== theirs.phone)), theirs: fromUs.length, asked: { canadian: asked.filter((a) => a === CA_ACCOUNT).length, us: asked.filter((a) => a === US_ACCOUNT || a === US_SUBACCOUNT).length } };
+  expect(found.beside_a_us_studio).toMatchObject({ ours: { agreed: 1 }, theirs: expected, ...(STAGE === "7-us-account-present" ? { asked: { us: 0 } } : {}) });
+  expect(fromUs.every((t) => t.account === US_SUBACCOUNT && t.from === US_NUMBER)).toBe(true);
+  // Taken off the day, so that no later stage sends it.
+  await adminQuery("update public.appointments set status = 'cancelled' where id = $1", [reminder.id]);
+}
+const withUsAccount = async () => {
+  const stage = STAGE as "8-us-account-on";
+  await acrossTheSwitch(STAGE === "7-us-account-present" ? {} : { agreed: 1 });
+  await everyone(EXPECTED[stage]);
+  await waitlist(EXPECTED_WAITLIST[stage]);
+  await besideAUsStudio(US_STUDIO_TEXTS[STAGE]!);
+  await leaveOneReminderUnsent("agreed");
+};
+
 const stages: Record<Stage, () => Promise<void>> = {
   "1-today": async () => {
     for (const name of ["stopped", "stopped_then_started", "started_on_new"] as const) await inbound(person(name).phone, "STOP");
@@ -267,12 +309,14 @@ const stages: Record<Stage, () => Promise<void>> = {
     found.continuity = w.before;
     expect(w.before).toMatchObject({
       country: "CA",
-      switches: { confirmations: true, reminder_24h: true, reminder_2h: true, waitlist: true },
+      switches: { confirmations: true, reminder_24h: true, reminder_2h: TWO_HOUR_TEXTS, waitlist: true },
       textable: { confirmations: 7, reminders: 7, united_states: 1, without_email: 1 },
       waitlist: { sendable: 2, recorded_by_studio: 1 },
       // The two-hour reminders are the two in 36 hours and the seven people whose 24-hour reminder just went.
-      due_48h: { reminder_24h: 2, reminder_2h: 9, united_states: 2, without_email: 2 },
-      last_7_days: { failed: 3 },
+      due_48h: TWO_HOUR_TEXTS
+        ? { reminder_24h: 2, reminder_2h: 9, united_states: 2, without_email: 2 }
+        : { reminder_24h: 2, reminder_2h: 0, united_states: 1, without_email: 1 },
+      last_7_days: { failed: REFUSED_US_TEXTS },
     });
     // A booking and a cancellation between the two readings must not look like a change in texting.
     await leaveOneReminderUnsent("agreed");
@@ -305,11 +349,13 @@ const stages: Record<Stage, () => Promise<void>> = {
     const registered = script("sms-platform-number.mjs", ["--actor", "rehearsal", "--phone", SHARED_NUMBER]);
     const attributed = script("sms-platform-number.mjs", ["--actor", "rehearsal", "--phone", SHARED_NUMBER, "--attribute-legacy-stops"]);
     found.number_on_record = [registered.out, attributed.out].map((line) => JSON.parse(line));
-    expect(found.number_on_record).toMatchObject([{ result: "registered" }, { result: "attributed" }]);
+    const legacyStops = (found.number_on_record as Array<{ rows?: number }>)[1]!.rows;
+    expect(legacyStops).toBeGreaterThan(0);
+    expect(found.number_on_record).toMatchObject([{ result: "registered" }, { result: "attributed", kept: legacyStops }]);
 
     found.replies = { STOP: await inbound(person("stopped_on_new").phone, "STOP"), START: await inbound(person("started_on_new").phone, "START"), HELP: await inbound(person("agreed").phone, "HELP") };
     const form = await agreeOnTheBookingForm("agreed_on_new");
-    expect(found.replies).toMatchObject({ STOP: "", START: expect.stringMatching(/^We can't turn texts back on from here yet\./) });
+    expect(found.replies).toMatchObject({ STOP: "", START: "" });
     expect(form.booked).toMatchObject({ smsConsentNotSaved: false });
     expect(form.confirmations).toEqual({ agreed_on_new: 1 });
     await everyone(EXPECTED[STAGE as "3-new"]);
@@ -334,13 +380,17 @@ const stages: Record<Stage, () => Promise<void>> = {
     expect(tally("24h", caughtUp.texts)).toEqual({ agreed_in_the_rollback: 1 });
     await everyone(EXPECTED[STAGE as "5-forward-again"]);
     await waitlist(EXPECTED_WAITLIST[STAGE as "5-forward-again"]);
-    // The recorded STOP is the shared number's own, so the client can undo it.
+    // A STOP to the shared number before its set day blocks every number, and no START undoes it.
     found.reply_to_start = await inbound(person("stopped_in_the_rollback").phone, "START");
+    expect(found.reply_to_start).toBe("");
     await book(w, person("stopped_in_the_rollback").id, "24h");
-    // This one, and the two held since the STOP that are still due.
-    expect(tally("24h", (await runReminders()).texts)).toEqual({ stopped_in_the_rollback: 3 });
+    expect(tally("24h", (await runReminders()).texts)).toEqual({});
   },
   "6-failures": failures,
+  "7-us-account-present": withUsAccount,
+  "8-us-account-on": withUsAccount,
+  "9-us-account-failing": withUsAccount,
+  "10-back-to-previous": withUsAccount,
 };
 
 async function settingsPage() {
@@ -354,6 +404,7 @@ async function settingsPage() {
       number: html.includes("(604) 555-0100"),
       switches: [...html.matchAll(/aria-pressed="(true|false)" aria-label="([^"]+)"/g)].map((m) => `${m[2]}: ${m[1] === "true" ? "on" : "off"}`),
       asks: /<form|type="checkbox"|Request|approval/i.test(html),
+      emails_go_on: html.includes("Email reminders still go out."),
     };
   };
   const listed = await look();
@@ -365,11 +416,12 @@ async function settingsPage() {
   session.studioId = w.studio.studioId;
   found.settings_page = { listed_studio: listed, requests_on_file: requests, brand_new_canadian_studio: brandNew };
   expect(listed).toEqual({
-    view: "ready", heading: "Texting enabled", number: true, asks: false,
-    switches: ["Booking confirmations: on", "24-hour reminders: on", "2-hour reminders: on", "Waitlist notifications: on"],
+    view: "ready", heading: "Texting enabled", number: true, asks: false, emails_go_on: false,
+    switches: ["Booking confirmations: on", "24-hour reminders: on", `2-hour reminders: ${TWO_HOUR_TEXTS ? "on" : "off"}`, "Waitlist notifications: on"],
   });
   expect(requests).toBe(0);
-  expect(brandNew.view).toBe("setup");
+  // Canada is closed on release day: nothing to request, nothing to press, and no word that texts work (owner, 25 Dec 2026).
+  expect(brandNew).toEqual({ view: "closed", heading: undefined, number: false, switches: [], asks: false, emails_go_on: true });
 }
 
 async function failures() {
@@ -388,7 +440,8 @@ async function failures() {
   expect(found.build_check).toEqual({ listed: 0, missing: 1, empty: 1, malformed: 1, number_not_literal: 1 });
 
   // Each fault stops the text without spending it, and the next run sends it once.
-  const recovers = async (name: string, broken: () => void, mended: () => void) => {
+  // A confirmation has no later run, so a failed read there raises one alert with its reason; the reminder is sent later and raises none.
+  const recovers = async (name: string, broken: () => void, mended: () => void, confirmationAlert: string | null = null) => {
     const reminder = await book(w, person("agreed").id, "24h");
     const booking = await book(w, person("agreed").id, "confirmation");
     broken();
@@ -397,10 +450,12 @@ async function failures() {
     mended();
     const after = await runReminders();
     const attempts = (await adminQuery("select sms_reminder_24h_send_attempts as n from public.appointments where id = $1", [reminder.id])).rows[0]!.n;
-    const out = { texts_during: during.texts.length, reminder_email_during: during.emails.includes(person("agreed").email!), reminder_after: tally("24h", after.texts), confirmation_after: tally("confirmation", after.texts), attempts };
+    const told = await adminQuery("select appointment_id, safe_details->>'reason' as reason from public.ops_alerts where event = 'sms_send_failed' and appointment_id = any($1::uuid[])", [[reminder.id, booking.id]]);
+    const alerts = told.rows.map((r) => [r.appointment_id === booking.id ? "confirmation" : "reminder", r.reason]);
+    const out = { alerts, texts_during: during.texts.length, reminder_email_during: during.emails.includes(person("agreed").email!), reminder_after: tally("24h", after.texts), confirmation_after: tally("confirmation", after.texts), attempts };
     (found.recovers ??= {} as Record<string, unknown>);
     (found.recovers as Record<string, unknown>)[name] = out;
-    expect(out, name).toEqual({ texts_during: 0, reminder_email_during: true, reminder_after: { agreed: 1 }, confirmation_after: {}, attempts: 1 });
+    expect(out, name).toEqual({ alerts: confirmationAlert ? [["confirmation", confirmationAlert]] : [], texts_during: 0, reminder_email_during: true, reminder_after: { agreed: 1 }, confirmation_after: {}, attempts: 1 });
   };
   const listed = w.studio.studioId;
   // As production runs it: these two alerts are raised there only.
@@ -412,19 +467,20 @@ async function failures() {
   };
   await recovers("allowlist_missing_at_run_time", allowlist(undefined), allowlist(listed));
   await recovers("allowlist_names_another_studio", allowlist(w.other.studioId), allowlist(listed));
-  await recovers("permission_read_fails", () => provider.failDatabase.add("sms_send_permission_facts"), () => provider.failDatabase.clear());
-  await recovers("sender_read_fails", () => provider.failDatabase.add("resolve_approved_studio_sms_sender"), () => provider.failDatabase.clear());
-  await recovers("country_read_fails", () => provider.failDatabase.add("studio_payment_jurisdictions"), () => provider.failDatabase.clear());
+  await recovers("permission_read_fails", () => provider.failDatabase.add("sms_send_permission_facts"), () => provider.failDatabase.clear(), "permission_read_failed");
+  await recovers("sender_read_fails", () => provider.failDatabase.add("resolve_approved_studio_sms_sender"), () => provider.failDatabase.clear(), "sender_read_failed");
+  await recovers("country_read_fails", () => provider.failDatabase.add("studio_payment_jurisdictions"), () => provider.failDatabase.clear(), "sender_read_failed");
 
   // Twilio refuses one person's text; everyone else's goes.
   const refused = person("agreed_then_changed_phone").phone;
   provider.answer.set(refused, () => new Response(JSON.stringify({ code: 20429, message: "Too many requests" }), { status: 429 }));
-  await book(w, person("agreed_then_changed_phone").id, "2h");
-  await book(w, person("agreed").id, "2h");
+  const kind = TWO_HOUR_TEXTS ? "2h" : "24h";
+  await book(w, person("agreed_then_changed_phone").id, kind);
+  await book(w, person("agreed").id, kind);
   const busy = await runReminders();
   provider.answer.clear();
   const next = await runReminders();
-  found.twilio_busy = { during: tally("2h", busy.texts), next_run: tally("2h", next.texts) };
+  found.twilio_busy = { during: tally(kind, busy.texts), next_run: tally(kind, next.texts) };
   expect(found.twilio_busy).toEqual({ during: { agreed: 1 }, next_run: { agreed_then_changed_phone: 1 } });
 
   // A delivery report that arrives out of order never undoes a later one.
@@ -452,7 +508,7 @@ function spawnPause(on: boolean) {
   expect(r.code, r.err).toBe(0);
 }
 
-describe(`texting continuity, stage ${STAGE} (${RELEASE_NOW === "today" ? "today's application" : "the new application"})`, () => {
+describe(`texting continuity, stage ${STAGE} (${{ today: "today's application", new: "the new application", previous: "the release before it" }[RELEASE_NOW]})`, () => {
   it("texts exactly the people it should, once each", async () => {
     await stages[STAGE]();
     const twice = await adminQuery(

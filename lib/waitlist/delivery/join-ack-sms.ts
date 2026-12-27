@@ -1,10 +1,12 @@
 import "server-only";
-import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
+import { nameInText } from "@/lib/sms/name-in-text";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { normalizePhoneForSms, sendSmsSafely } from "@/lib/sms/twilio";
+import { isSmsDestinationBlocked, noteSmsSendDestination } from "@/lib/sms/destination-block";
 import { noteProviderOptOut } from "@/lib/sms/consent-ledger-store";
-import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope } from "@/lib/sms/studio-sender";
+import { skipReasonForSenderRefusal, smsDestinationScope } from "@/lib/sms/studio-sender";
+import { resolveSenderWithinLimits } from "@/lib/sms/texting-limits";
 import {
   claimWaitlistJoinAckSms,
   settleOutcomeForSend,
@@ -76,9 +78,10 @@ export async function sendWaitlistJoinAckSms(args: {
     return { state: "skipped", reason: skip };
   }
 
-  const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
-  if (!sender.ok) {
-    const noSender = skipReasonForSenderRefusal(sender.reason);
+  const sender = await resolveSenderWithinLimits(args.admin, args.studio.id);
+  const textName = sender.ok ? await nameInText(args.admin, sender.account, args.studio) : null;
+  if (!sender.ok || textName === null) {
+    const noSender = sender.ok ? "no_approved_sender" : skipReasonForSenderRefusal(sender.reason);
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: noSender });
     log({ outcome: "skipped", reason: noSender });
     return { state: "skipped", reason: noSender };
@@ -91,12 +94,21 @@ export async function sendWaitlistJoinAckSms(args: {
   }
 
   const phone = claim.target.phone as string;
+  const to = normalizePhoneForSms(phone) as string;
+  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to, senderE164: sender.senderE164 })) {
+    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: "destination_blocked" });
+    log({ outcome: "skipped", reason: "destination_blocked" });
+    return { state: "skipped", reason: "destination_blocked" };
+  }
+  await noteSmsSendDestination(args.admin, { messageId: claim.messageId, to, senderE164: sender.senderE164 });
+
   const readSuppressionSkip = async (): Promise<SmsSkipReason | null> => {
     const suppression = await (args.phoneSuppression ??
       ((p: string) =>
         lookupPhoneWideSuppression(args.admin, p, {
           scope: "waitlist_send",
           sender: sender.senderE164,
+          account: sender.account,
           entryStamp: claim.target.smsOptedOutAt,
         })))(phone);
     if (!suppression.ok) return "suppression_check_failed";
@@ -112,8 +124,7 @@ export async function sendWaitlistJoinAckSms(args: {
     return { state: "skipped", reason: suppressionSkip };
   }
 
-  const to = normalizePhoneForSms(phone) as string;
-  const body = buildWaitlistJoinAckSms({ studioName: await resolveStudioSmsName(args.admin, args.studio) });
+  const body = buildWaitlistJoinAckSms({ studioName: textName });
   const statusCallbackUrl = smsStatusCallbackUrl(claim.messageId);
 
   const attempt = await sendWithOneRetry({
@@ -121,7 +132,7 @@ export async function sendWaitlistJoinAckSms(args: {
     studioId: args.studio.id,
     sender,
     sleep: args.sleep,
-    send: () => sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164, destinations: smsDestinationScope(sender) }),
+    send: () => sendSmsSafely({ account: sender.account, to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164, destinations: smsDestinationScope(sender) }),
     recipientSkip: async () =>
       (await textChoiceSkip(choice.read)) ?? choice.senderSkip(sender.senderE164) ?? (await readSuppressionSkip()),
   });

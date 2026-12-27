@@ -10,7 +10,7 @@ vi.mock("next/link", () => ({
   default: (p: { href: string; children?: unknown }) => createElement("a", { href: p.href }, p.children as never),
   useLinkStatus: () => ({ pending: false }),
 }));
-const { NeedsAttentionPanel, hiddenCardsLabel, NEEDS_ATTENTION_COMPACT_COUNT } = await import(
+const { NeedsAttentionPanel, moreCardsLabel, NEEDS_ATTENTION_COMPACT_COUNT } = await import(
   "@/app/(app)/dashboard/needs-attention-panel"
 );
 const todoItem = (over: Partial<DashboardTodoItem>): DashboardTodoItem => ({
@@ -74,28 +74,31 @@ describe("reaction/watch cards sort ahead of documentation-tier cards", () => {
     expect(out.clients[2].clientId).toBe("r1");
   });
 });
-describe("the compact cut: studio card exempt, button names what it hides", () => {
-  it("with 7+ cards the reaction-only client is inside the visible six", () => {
-    const html = renderToStaticMarkup(createElement(NeedsAttentionPanel, { needs: build({ docClients: 7 }) }));
-    expect(html).toContain('data-attention-client="r1"');
-    expect(html).toContain("Show 2 more clients");
-    expect(html).not.toContain("including");
-    expect((html.match(/data-attention-client=/g) ?? []).length).toBe(NEEDS_ATTENTION_COMPACT_COUNT);
+const cards = (html: string) => [...html.matchAll(/data-attention-client="([^"]*)"/g)].map((m) => m[1]);
+const panel = (opts: Parameters<typeof build>[0]) => renderToStaticMarkup(createElement(NeedsAttentionPanel, { needs: build(opts) }));
+
+describe("the few that matter most, and one press for the rest", () => {
+  it("shows four clients, the reaction first, and says how many wait", () => {
+    const html = panel({ docClients: 7 });
+    expect(cards(html)).toEqual(["r1", "d6", "d5", "d4"]);
+    expect(html).toContain("Show 4 more clients<");
   });
-  it("the studio card is always rendered, even when six client cards are shown", () => {
-    const html = renderToStaticMarkup(createElement(NeedsAttentionPanel, { needs: build({ docClients: 9, studio: true }) }));
+  it("a reaction or watch item never waits behind the press, however many clients come before it", () => {
+    const html = panel({ docClients: 1, prepClients: 7 });
+    expect(cards(html)).toHaveLength(NEEDS_ATTENTION_COMPACT_COUNT + 1);
+    expect(cards(html).at(-1)).toBe("r1");
+    expect(html).toContain("Show 4 more clients, 3 before a visit");
+  });
+  it("what the studio has to do is always shown", () => {
+    const html = panel({ docClients: 9, studio: true });
     expect(html).toContain("data-attention-studio");
-    expect((html.match(/data-attention-client=/g) ?? []).length).toBe(NEEDS_ATTENTION_COMPACT_COUNT);
-    expect(html).toContain("Show 4 more clients");
-    expect(html).not.toContain("studio items");
+    expect(html).toContain("Show 6 more clients");
   });
-  it("a reaction/watch card pushed behind the cut by before-visit cards is named on the button", () => {
-    const html = renderToStaticMarkup(createElement(NeedsAttentionPanel, { needs: build({ docClients: 1, prepClients: 7 }) }));
-    expect(html).not.toContain('data-attention-client="r1"');
-    expect(html).toContain("Show 3 more clients, including 1 reaction/watch");
+  it("offers no press when nothing waits", () => {
+    expect(panel({ docClients: 3 })).not.toContain("needs-attention-toggle");
   });
   it("label wording", () => {
-    expect(hiddenCardsLabel(1, 0)).toBe("Show 1 more client");
-    expect(hiddenCardsLabel(5, 2)).toBe("Show 5 more clients, including 2 reaction/watch");
+    expect(moreCardsLabel(1, 0)).toBe("Show 1 more client");
+    expect(moreCardsLabel(5, 2)).toBe("Show 5 more clients, 2 before a visit");
   });
 });

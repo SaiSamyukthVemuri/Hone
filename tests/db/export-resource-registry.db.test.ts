@@ -642,8 +642,8 @@ describe("what is excluded, and on what grounds", () => {
     }
     expect(counts).toEqual({
       security: 8,
-      platform: 20,
-      derived: 11,
+      platform: 38,
+      derived: 13,
       deliberate_privacy: 3,
     });
     const securityResources = Object.entries(EXPORT_RESOURCE_REGISTRY)

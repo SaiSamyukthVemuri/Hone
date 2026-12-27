@@ -5,6 +5,7 @@ import { checkAppointmentSmsPermission, readSmsPermissionFacts, recordSmsConsent
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { send24hReminderSmsToClient, sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { pagedSource, type FakeRow } from "@/tests/lib/sms/helpers/postgrest-pages";
+import { withNoProviderStop } from "@/tests/lib/sms/helpers/twilio-stop-read";
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 
 // (deploy before apply). absentFn is the shape PostgREST 12 returned for each stack function on an owned stack at main's chain
@@ -65,7 +66,7 @@ function admin(facts: "absent" | "signature" | "other" | "timeout" | "throws", r
       if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }], error: null });
       if (fn === "begin_appointment_sms_message") return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
       if (fn === "settle_sms_message") return Promise.resolve({ data: "settled", error: null });
-      return Promise.resolve({ data: true, error: null });
+      return Promise.resolve({ data: fn !== "sms_destination_blocked", error: null });
     },
   } as unknown as SupabaseClient;
   return { client, rpcs };
@@ -126,7 +127,7 @@ describe("confirmation and reminder texts on a chain without 0409/0410", () => {
     delete process.env.SMS_PHONE_HASH_ACTIVE_KEY;
     process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO_ID;
     fetchMock = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ sid: `SM${"0f".repeat(16)}` }), { status: 201 })));
-    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("fetch", withNoProviderStop(fetchMock as never));
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
   });

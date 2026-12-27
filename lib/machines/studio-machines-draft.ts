@@ -1,13 +1,13 @@
 export type MachinesDraft = { enabled: readonly string[]; defaultModel: string };
 
-export const PICK_ANOTHER_DEFAULT = "Pick another default first.";
+export const NO_DEFAULT = "";
 
-export function toggleMachine(draft: MachinesDraft, modelId: string, on: boolean): { draft: MachinesDraft; refused: string | null } {
-  if (!on && modelId === draft.defaultModel) return { draft, refused: PICK_ANOTHER_DEFAULT };
-  const enabled = on
-    ? draft.enabled.includes(modelId) ? draft.enabled : [...draft.enabled, modelId]
-    : draft.enabled.filter((id) => id !== modelId);
-  return { draft: { enabled, defaultModel: draft.defaultModel }, refused: null };
+export function toggleMachine(draft: MachinesDraft, modelId: string, on: boolean, savedDefault: string): MachinesDraft {
+  if (!on) {
+    return { enabled: draft.enabled.filter((id) => id !== modelId), defaultModel: modelId === draft.defaultModel ? NO_DEFAULT : draft.defaultModel };
+  }
+  const enabled = draft.enabled.includes(modelId) ? draft.enabled : [...draft.enabled, modelId];
+  return { enabled, defaultModel: draft.defaultModel === NO_DEFAULT && modelId === savedDefault ? modelId : draft.defaultModel };
 }
 
 export function chooseDefault(draft: MachinesDraft, modelId: string): MachinesDraft {

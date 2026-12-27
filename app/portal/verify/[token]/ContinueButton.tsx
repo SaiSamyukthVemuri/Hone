@@ -11,11 +11,10 @@ export function ContinueButton({ label = "Continue to portal" }: { label?: strin
     <button
       type="submit"
       disabled={!hydrated}
-      className="self-start px-8 py-4 text-[14px] font-medium uppercase disabled:opacity-60"
+      className="self-start inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-[15px] font-medium disabled:opacity-60"
       style={{
         backgroundColor: "#0A0A0A",
         color: "#FAFAF7",
-        letterSpacing: "0.1em",
       }}
     >
       {label}

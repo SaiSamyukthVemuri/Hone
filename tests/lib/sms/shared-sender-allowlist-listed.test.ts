@@ -5,6 +5,7 @@ import { sendWaitlistInvitationSms } from "@/lib/waitlist/delivery/sms";
 import { sendWaitlistJoinAckSms } from "@/lib/waitlist/delivery/join-ack-sms";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
+import { withNoProviderStop } from "@/tests/lib/sms/helpers/twilio-stop-read";
 vi.unmock("@/lib/sms/studio-allowlist");
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 
@@ -56,7 +57,7 @@ beforeEach(() => {
   delete process.env.SMS_PHONE_HASH_KEYS;
   delete process.env.SMS_PHONE_HASH_ACTIVE_KEY;
   fetchMock = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ sid: `SM${"0f".repeat(16)}` }), { status: 201 })));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", withNoProviderStop(fetchMock as never));
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });

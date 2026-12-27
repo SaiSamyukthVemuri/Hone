@@ -4,6 +4,7 @@ import {
   requirePractitionerWithStudio,
 } from "@/lib/supabase/queries";
 import { clientDisplayName } from "@/lib/clients/identity";
+import type { ServiceMenuItem } from "@/lib/booking/format";
 import {
   getActiveServices,
   getAppointmentsForRange,
@@ -25,6 +26,9 @@ import type {
 } from "@/lib/booking/queries";
 import type { Service, StudioTimedBlock } from "@/lib/types/database";
 import { PendingLink } from "@/components/pending-link";
+import { ContentSwap } from "@/components/motion/content-swap";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { NowTime } from "./NowLine";
 import { PractitionerWeek } from "./PractitionerWeek";
 import { DayColumn } from "./DayColumn";
 import { resolveCalendarDayAvailability, resolvePractitionerDayAvailability } from "@/lib/calendar/day-availability";
@@ -102,11 +106,37 @@ function findTimeServices(services: Service[]) {
   return services.map(({ id, name, default_duration_minutes }) => ({ id, name, default_duration_minutes }));
 }
 
+function quickBookService(service: Service): ServiceMenuItem {
+  return {
+    id: service.id,
+    name: service.name,
+    modality: service.modality,
+    sort_order: service.sort_order,
+    default_duration_minutes: service.default_duration_minutes,
+    price_cents: service.price_cents,
+  };
+}
+
 function parseView(raw: string | undefined): "day" | "week" | "month" {
   return raw === "month" ? "month" : raw === "day" ? "day" : "week";
 }
 
 const DATE_PARAM_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function startGridReads(studioId: string) {
+  const domain = startPerfSpan("calendar.domain");
+  const practitioners = getPractitionersForStudio(studioId);
+  const grid = Promise.all([
+    practitioners,
+    getBlockouts(studioId),
+    getActiveServices(studioId),
+    getClientsForStudio(studioId, "calendar"),
+    getAvailabilityDefaults(studioId),
+  ]);
+  // Constraint: a read may reject while we await the roster. Both views await the original promise.
+  grid.catch(() => undefined);
+  return { domain, practitioners, grid };
+}
 
 export default async function CalendarPage({
   searchParams,
@@ -137,13 +167,14 @@ export default async function CalendarPage({
   }
   let view = parseView(params.view);
 
-  if (isInitialCalendarEntry(params) && studio.practitioner_capacity_enabled === true) {
-    const active = await getPractitionersForStudio(studio.id);
-    if (isTeamCalendar(true, active)) view = "day";
-  }
+  const initialReads = isInitialCalendarEntry(params) && studio.practitioner_capacity_enabled === true
+    ? startGridReads(studio.id)
+    : undefined;
+  if (initialReads && isTeamCalendar(true, await initialReads.practitioners)) view = "day";
 
   if (view === "day") {
     return renderTeamDayView({
+      initialReads,
       rebook,
       studio,
       timeFormat,
@@ -182,36 +213,30 @@ export default async function CalendarPage({
     params.day ?? (today >= weekStart && today <= weekEnd ? today : weekStart);
 
   const { startUtc, endUtc } = calendarLoadRange("week", weekStart, studio.timezone);
+  const reads = initialReads ?? startGridReads(studio.id);
 
-  const domain = startPerfSpan("calendar.domain");
   const [
     appointments,
-    blockouts,
+    [activePractitioners, blockouts, services, clients, availabilityDefaults],
     timedBlocks,
     recurringOccurrences,
-    services,
-    clients,
-    availabilityDefaults,
     availabilityOverrides,
-    activePractitioners,
     boundaryCrossers,
+    rebookSource,
   ] = await Promise.all([
     getAppointmentsForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
-    getBlockouts(studio.id),
+    reads.grid,
     getTimedBlocksForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
     getRecurringBreakOccurrencesForRange(
       studio.id,
       startUtc.toISOString(),
       endUtc.toISOString(),
     ),
-    getActiveServices(studio.id),
-    getClientsForStudio(studio.id),
-    getAvailabilityDefaults(studio.id),
     getOverridesForRange(studio.id, weekStart, weekEnd),
-    getPractitionersForStudio(studio.id),
     getBoundaryCrossingAppointments(studio.id, startUtc),
+    getCalendarRebookSource(studio.id, params.rebook),
   ]);
-  domain.end();
+  reads.domain.end();
   const changeProbe = {
     view: "week" as const,
     anchor: weekStart,
@@ -242,6 +267,7 @@ export default async function CalendarPage({
     return availabilityForDate(date, dow).closedDay;
   }
 
+  const drawerServices = services.map(quickBookService);
   const drawerClients = clients.map((c) => ({
     id: c.id,
     name: c.name,
@@ -306,7 +332,6 @@ export default async function CalendarPage({
     isToday: date === today,
   }));
 
-  const rebookSource = await getCalendarRebookSource(studio.id, params.rebook);
   const hasDayViewForStudio = hasDayView(activePractitioners);
   const shownPeople = selectedPractitioners(sidebar.practitioners, sidebar.selection);
   const multiPersonWeek = isTeamCalendar(studio.practitioner_capacity_enabled === true, activePractitioners) && shownPeople.length > 1;
@@ -334,7 +359,7 @@ export default async function CalendarPage({
       findTime={{ services: findTimeServices(services), isOwner, timeFormat, hasDayView: hasDayViewForStudio,
         rebookId: params.rebook, rebook: rebookSource, clientName: displayNameOf(drawerClients.find((c) => c.id === rebookSource?.clientId)) }}
     >
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-4">
       <CalendarToolbar
         rebook={rebook}
         view="week"
@@ -354,27 +379,34 @@ export default async function CalendarPage({
         upcomingHref="/calendar/upcoming"
         reviewAssignmentsHref={await reviewAssignmentsHref}
         hideStepNavOnMobile={!byPractitioner}
-      />
+      >
+        <CalendarBlockTime key={initialSelectedDate} showTrigger={byPractitioner} date={initialSelectedDate} studioTimezone={studio.timezone} blockScopeNames={blockScopeNames} isOwner={isOwner} currentPractitionerId={practitioner.id} currentPractitionerName={practitioner.display_name} />
+      </CalendarToolbar>
       <CalendarOpeningBooking date={initialSelectedDate} clientId={rebookSource?.clientId} clients={drawerClients}
-        services={services} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
+        services={drawerServices} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
         capacityEnabled={studio.practitioner_capacity_enabled === true} viewer={{id: practitioner.id, name: practitioner.display_name}} />
-      <CalendarBlockTime key={initialSelectedDate} showTrigger={byPractitioner} date={initialSelectedDate} studioTimezone={studio.timezone} blockScopeNames={blockScopeNames} isOwner={isOwner} currentPractitionerId={practitioner.id} currentPractitionerName={practitioner.display_name} />
-      {multiPersonWeek && <nav aria-label="Week layout" className="flex w-fit gap-1 rounded-lg bg-neutral-100 p-1 text-sm">
-        {[{ label: "By practitioner", grid: false }, { label: "Time grid", grid: true }].map(({ label, grid }) => {
+      {multiPersonWeek && <SegmentedControl
+        kind="links"
+        compact
+        label="Week layout"
+        className="self-start"
+        current={byPractitioner ? "people" : "grid"}
+        pendingLabel="Loading week…"
+        items={[{ key: "people" as const, label: "By practitioner", grid: false }, { key: "grid" as const, label: "Time grid", grid: true }].map(({ key, label, grid }) => {
           const query = new URLSearchParams({ view: "week", day: initialSelectedDate });
           if (grid) query.set("layout", "grid");
           if (params.rebook) query.set("rebook", params.rebook);
           if (params.find) query.set("find", params.find);
-          return <PendingLink key={label} href={withSelection(`/calendar?${query}`, sidebar.param)} aria-current={grid !== byPractitioner ? "page" : undefined}
-            pendingLabel={`Opening ${label}…`} className="rounded-md px-3 py-1.5 aria-[current=page]:bg-white aria-[current=page]:font-semibold aria-[current=page]:shadow-sm">{label}</PendingLink>;
+          return { key, label, href: withSelection(`/calendar?${query}`, sidebar.param) };
         })}
-      </nav>}
+      />}
       {days.some((date, dow) => availabilityForDate(date, dow).hoursVary) && (
         <p className="text-sm text-neutral-600">
           Hours vary by practitioner. Check availability for the practitioner you select when booking.
         </p>
       )}
 
+      <ContentSwap swapKey={`week:${weekStart}:${byPractitioner}`} reveal className="flex min-w-0 flex-col gap-4">
       {sidebar.selection.mode === "none" ? (
         <EmptySelection />
       ) : byPractitioner ? (
@@ -393,7 +425,7 @@ export default async function CalendarPage({
         currentPractitionerId={practitioner.id}
         currentPractitionerName={practitioner.display_name}
         clients={drawerClients}
-        services={services}
+        services={drawerServices}
         returnTo={returnTo}
         blockScopeNames={blockScopeNames}
         selectionParam={sidebar.param}
@@ -402,8 +434,8 @@ export default async function CalendarPage({
 
       <CalendarScrollArea period={weekStart} firstHour={firstVisibleHour(mobileDays, studio.timezone)} className="hidden max-h-[calc(100dvh-13rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-sm md:block dark:border-neutral-800 dark:bg-neutral-950">
         <div>
-          <div className="sticky top-0 z-20 grid grid-cols-[60px_repeat(7,_minmax(0,1fr))] border-b border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900">
-            <div className="sticky left-0 z-30 border-r border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900" />
+          <div className="sticky top-0 z-20 grid grid-cols-[60px_repeat(7,_minmax(0,1fr))] border-b border-line-strong bg-surface">
+            <div className="sticky left-0 z-30 border-r border-neutral-200 bg-surface dark:border-neutral-800" />
             {days.map((date, i) => {
               const isToday = date === today;
               return (
@@ -420,7 +452,7 @@ export default async function CalendarPage({
                 >
                   <div
                     className={
-                      "text-[11px] uppercase tracking-wide " +
+                      "text-[11px] " +
                       (isToday
                         ? "font-semibold text-neutral-900 dark:text-neutral-100"
                         : "font-medium text-neutral-500 dark:text-neutral-400")
@@ -445,9 +477,10 @@ export default async function CalendarPage({
 
           <div className="grid grid-cols-[60px_repeat(7,_minmax(0,1fr))]">
             <div
-              className="sticky left-0 z-30 border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
+              className="sticky left-0 z-[15] border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
               style={{ height: GRID_HEIGHT }}
             >
+              {days.includes(today) && <NowTime tz={studio.timezone} timeFormat={timeFormat} />}
               {Array.from({ length: HOUR_END - HOUR_START }, (_, i) => HOUR_START + i).map(
                 (h) => (
                   <div
@@ -456,7 +489,7 @@ export default async function CalendarPage({
                       top: (h - HOUR_START) * 2 * ROW_HEIGHT_PX,
                       height: 2 * ROW_HEIGHT_PX,
                     }}
-                    className="absolute inset-x-0 border-b border-neutral-200 px-2 pt-1 text-right text-[11px] font-semibold uppercase tracking-wider text-neutral-700 dark:border-neutral-800 dark:text-neutral-200"
+                    className="absolute inset-x-0 border-b border-neutral-200 px-2 pt-1 text-right text-[11px] font-medium tabular-nums text-fg-muted dark:border-neutral-800"
                   >
                     {formatHourLabel(h)}
                   </div>
@@ -479,7 +512,7 @@ export default async function CalendarPage({
                 currentPractitionerId={practitioner.id}
                 currentPractitionerName={practitioner.display_name}
                 clients={drawerClients}
-                services={services}
+                services={drawerServices}
                 isToday={date === today}
                 availability={availabilityForDate(date, i).availability}
                 closedDay={isClosedDate(date, i)}
@@ -497,6 +530,7 @@ export default async function CalendarPage({
       </p>
       </>
       )}
+      </ContentSwap>
     </div>
     </CalendarSidebar>
   );
@@ -540,6 +574,7 @@ async function renderMonthView(opts: {
     activePractitioners,
     services,
     boundaryCrossers,
+    rebookSource,
   ] = await Promise.all([
     getAppointmentsForRange(
       studio.id,
@@ -558,6 +593,7 @@ async function renderMonthView(opts: {
     getPractitionersForStudio(studio.id),
     getActiveServices(studio.id),
     getBoundaryCrossingAppointments(studio.id, startUtc),
+    getCalendarRebookSource(studio.id, opts.rebookId),
   ]);
   domain.end();
   const changeProbe = {
@@ -630,9 +666,9 @@ async function renderMonthView(opts: {
       ownFirstId={ownFirstId}
       insights={insights}
       findTime={{ services: findTimeServices(services), isOwner, timeFormat, hasDayView: hasDayViewForStudio,
-        rebookId: opts.rebookId, rebook: await getCalendarRebookSource(studio.id, opts.rebookId) }}
+        rebookId: opts.rebookId, rebook: rebookSource }}
     >
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-4">
       <CalendarToolbar
         rebook={rebook}
         view="month"
@@ -652,7 +688,11 @@ async function renderMonthView(opts: {
         upcomingHref="/calendar/upcoming"
         reviewAssignmentsHref={await reviewAssignmentsHref}
         hideStepNavOnMobile={false}
-      />
+      >
+        <CalendarBlockTime date={selectedDate} studioTimezone={studio.timezone} isOwner={isOwner} currentPractitionerId={viewerId}
+          blockScopeNames={blockScopeNamesFor(studio.practitioner_capacity_enabled === true, activePractitioners)}
+          currentPractitionerName={activePractitioners.find(p => p.id === viewerId)?.display_name?.trim() || "Practitioner"} />
+      </CalendarToolbar>
       {Array.from({ length: 31 }, (_, i) => addDays(monthAnchor, i))
         .filter((date) => date < monthEnd).some((date) => availabilityForDate(date).hoursVary) && (
         <p className="text-sm text-neutral-600">
@@ -660,9 +700,7 @@ async function renderMonthView(opts: {
         </p>
       )}
 
-      <CalendarBlockTime date={selectedDate} studioTimezone={studio.timezone} isOwner={isOwner} currentPractitionerId={viewerId}
-        blockScopeNames={blockScopeNamesFor(studio.practitioner_capacity_enabled === true, activePractitioners)}
-        currentPractitionerName={activePractitioners.find(p => p.id === viewerId)?.display_name?.trim() || "Practitioner"} />
+      <ContentSwap swapKey={`month:${monthAnchor}`} reveal>
       {sidebar.selection.mode === "none" ? (
         <EmptySelection />
       ) : (
@@ -678,13 +716,14 @@ async function renderMonthView(opts: {
           selectionParam={sidebar.param}
         />
       )}
-
+      </ContentSwap>
     </div>
     </CalendarSidebar>
   );
 }
 
 async function renderTeamDayView(opts: {
+  initialReads?: ReturnType<typeof startGridReads>;
   rebook: DashboardRebook | null;
   studio: { id: string; timezone: string; practitioner_capacity_enabled?: boolean };
   timeFormat: TimeFormat;
@@ -703,36 +742,35 @@ async function renderTeamDayView(opts: {
   const [y, m, d] = date.split("-").map(Number);
   const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   const { startUtc, endUtc } = calendarLoadRange("day", date, studio.timezone);
+  const reads = opts.initialReads ?? startGridReads(studio.id);
 
-  const domain = startPerfSpan("calendar.domain");
+  const rebookLookup = opts.rebookId
+    ? reads.practitioners.then(active =>
+        hasDayView(active) ? getCalendarRebookSource(studio.id, opts.rebookId) : null,
+      )
+    : null;
   const [
     appointments,
-    blockouts,
+    [activePractitioners, blockouts, services, clients, availabilityDefaults],
     timedBlocks,
     recurringOccurrences,
-    services,
-    clients,
-    availabilityDefaults,
     availabilityOverrides,
-    activePractitioners,
     boundaryCrossers,
+    rebookSource,
   ] = await Promise.all([
     getAppointmentsForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
-    getBlockouts(studio.id),
+    reads.grid,
     getTimedBlocksForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
     getRecurringBreakOccurrencesForRange(
       studio.id,
       startUtc.toISOString(),
       endUtc.toISOString(),
     ),
-    getActiveServices(studio.id),
-    getClientsForStudio(studio.id),
-    getAvailabilityDefaults(studio.id),
     getOverridesForRange(studio.id, date, date),
-    getPractitionersForStudio(studio.id),
     getBoundaryCrossingAppointments(studio.id, startUtc),
+    rebookLookup,
   ]);
-  domain.end();
+  reads.domain.end();
   const changeProbe = {
     view: "day" as const,
     anchor: date,
@@ -773,6 +811,7 @@ async function renderTeamDayView(opts: {
   });
 
   const blockout = blockouts.find((b) => b.starts_on <= date && date <= b.ends_on) ?? null;
+  const drawerServices = services.map(quickBookService);
   const drawerClients = clients.map((c) => ({
     id: c.id,
     name: c.name,
@@ -785,7 +824,6 @@ async function renderTeamDayView(opts: {
   const blockScopeNames = blockScopeNamesFor(capacityEnabled, activePractitioners);
   const gridColumns = teamDayGridTemplate(columns.length);
 
-  const rebookSource = await getCalendarRebookSource(studio.id, opts.rebookId);
   return (
     <CalendarSidebar
       rebook={rebook}
@@ -804,7 +842,7 @@ async function renderTeamDayView(opts: {
       findTime={{ services: findTimeServices(services), isOwner, timeFormat, hasDayView: true,
         rebookId: opts.rebookId, rebook: rebookSource, clientName: displayNameOf(drawerClients.find((c) => c.id === rebookSource?.clientId)) }}
     >
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-4">
       <CalendarToolbar
         rebook={rebook}
         view="day"
@@ -820,18 +858,20 @@ async function renderTeamDayView(opts: {
         upcomingHref="/calendar/upcoming"
         reviewAssignmentsHref={await reviewAssignmentsHref}
         hideStepNavOnMobile={false}
-      />
+      >
+        <CalendarBlockTime date={date} studioTimezone={studio.timezone} blockScopeNames={blockScopeNames} isOwner={isOwner}
+          currentPractitionerId={practitioner.id} currentPractitionerName={practitioner.display_name} />
+      </CalendarToolbar>
       <CalendarOpeningBooking date={date} clientId={rebookSource?.clientId} clients={drawerClients}
-        services={services} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
+        services={drawerServices} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
         capacityEnabled={capacityEnabled} viewer={{id: practitioner.id, name: practitioner.display_name}} />
-      <CalendarBlockTime date={date} studioTimezone={studio.timezone} blockScopeNames={blockScopeNames} isOwner={isOwner}
-        currentPractitionerId={practitioner.id} currentPractitionerName={practitioner.display_name} />
       {notWorking.length > 0 && (
         <p data-testid="team-day-not-working" className="text-sm text-neutral-600 dark:text-neutral-400">
           Not working today: {notWorking.map((p) => p.name).join(", ")}
         </p>
       )}
 
+      <ContentSwap swapKey={`day:${date}`} reveal>
       <CalendarScrollArea
         period={date}
         firstHour={firstVisibleHour(columns, studio.timezone)}
@@ -849,10 +889,10 @@ async function renderTeamDayView(opts: {
         ) : (
         <div className="min-w-fit">
           <div
-            className="sticky top-0 z-20 grid border-b border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900"
+            className="sticky top-0 z-20 grid border-b border-line-strong bg-surface"
             style={{ gridTemplateColumns: gridColumns }}
           >
-            <div className="sticky left-0 z-30 border-r border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900" />
+            <div className="sticky left-0 z-30 border-r border-neutral-200 bg-surface dark:border-neutral-800" />
             {columns.map((c) => (
               <TeamDayColumnHeader key={c.practitionerId ?? "unassigned"} column={c} timeFormat={timeFormat} />
             ))}
@@ -862,6 +902,7 @@ async function renderTeamDayView(opts: {
               className="sticky left-0 z-[15] border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
               style={{ height: GRID_HEIGHT }}
             >
+              {date === today && <NowTime tz={studio.timezone} timeFormat={timeFormat} />}
               {Array.from({ length: HOUR_END - HOUR_START }, (_, i) => HOUR_START + i).map(
                 (h) => (
                   <div
@@ -870,7 +911,7 @@ async function renderTeamDayView(opts: {
                       top: (h - HOUR_START) * 2 * ROW_HEIGHT_PX,
                       height: 2 * ROW_HEIGHT_PX,
                     }}
-                    className="absolute inset-x-0 border-b border-neutral-200 px-2 pt-1 text-right text-[11px] font-semibold uppercase tracking-wider text-neutral-700 dark:border-neutral-800 dark:text-neutral-200"
+                    className="absolute inset-x-0 border-b border-neutral-200 px-2 pt-1 text-right text-[11px] font-medium tabular-nums text-fg-muted dark:border-neutral-800"
                   >
                     {formatHourLabel(h)}
                   </div>
@@ -898,7 +939,7 @@ async function renderTeamDayView(opts: {
                   currentPractitionerId={practitioner.id}
                   currentPractitionerName={practitioner.display_name}
                   clients={drawerClients}
-                  services={services}
+                  services={drawerServices}
                   isToday={date === today}
                   availability={c.availability}
                   closedDay={c.closedDay}
@@ -931,6 +972,7 @@ async function renderTeamDayView(opts: {
         </div>
         )}
       </CalendarScrollArea>
+      </ContentSwap>
 
       <p className="hidden text-xs text-neutral-500 md:block">
         Click an empty time in a practitioner&apos;s column to book them, or drag
@@ -978,13 +1020,14 @@ function TeamDayColumnHeader({
       data-testid="team-day-column-header"
       data-practitioner-id={column.practitionerId ?? ""}
       data-color={column.colorLabel}
-      className={`min-w-0 border-l border-neutral-300 px-3 py-2 dark:border-neutral-700 ${column.headerBgClass} ${column.headerTextClass}`}
+      className="relative min-w-0 border-l border-neutral-300 px-3 pb-2 pt-3 dark:border-neutral-700"
     >
+      <span aria-hidden="true" data-testid="team-day-column-color" className={`absolute inset-x-0 top-0 h-1 ${column.headerBgClass}`} />
       <div className="flex min-w-0 items-start gap-2">
         <span
           aria-hidden="true"
           data-testid="team-day-column-avatar"
-          className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/25 text-[11px] font-semibold"
+          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${column.headerBgClass} ${column.headerTextClass}`}
         >
           {practitionerInitials(column.name)}
         </span>
@@ -992,12 +1035,12 @@ function TeamDayColumnHeader({
           <div data-testid="team-day-column-name" title={column.name}
             className="line-clamp-2 break-words text-sm font-semibold leading-tight">{column.name}</div>
           <div data-testid="team-day-column-hours" data-hours-source={column.active && own !== null ? column.hours.source : ""}
-            className="mt-0.5 font-medium opacity-90">{hours}</div>
+            className="mt-0.5 font-medium text-fg-muted">{hours}</div>
           {studioHours && (
-            <div data-testid="team-day-column-hours-source" className="font-medium opacity-90">Studio hours</div>
+            <div data-testid="team-day-column-hours-source" className="font-medium text-fg-muted">Studio hours</div>
           )}
           {column.bookingFollowsStudioHours && (
-            <div data-testid="team-day-booking-note" className="opacity-90">
+            <div data-testid="team-day-booking-note" className="text-fg-muted">
               Booking follows studio hours
             </div>
           )}

@@ -15,6 +15,11 @@ const ROWS: Record<string, unknown[]> = {
     },
   ],
   sessions: [{ id: "session-1", next_session_note: "Continue upper lip" }],
+  appointments: [{ id: "appointment-1" }],
+  clients: [{ id: "client-1" }],
+  record_keeping_sterile_items: [{ id: "sterile-1" }],
+  record_keeping_disinfectants: [{ id: "disinfectant-1" }],
+  payment_charge_attempts: [{ id: "attempt-1" }],
   studio_availability_default: [{ is_open: true, open_time: "09:00", close_time: "17:00" }],
 };
 let availabilityFails = false;

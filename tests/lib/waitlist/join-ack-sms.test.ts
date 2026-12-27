@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendWaitlistJoinAckSms } from "@/lib/waitlist/delivery/join-ack-sms";
 import { SMS_RETRY_DELAY_MS } from "@/lib/waitlist/delivery/retry";
+import { withNoProviderStop } from "@/tests/lib/sms/helpers/twilio-stop-read";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 import { permissionRpc, TEST_STUDIO_SENDER, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
@@ -101,7 +102,7 @@ beforeEach(() => {
   alerts.length = 0;
   logs = [];
   fetchMock = vi.fn(() => answer(201, { sid: SID }));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", withNoProviderStop(fetchMock as never));
   vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => void logs.push(a.join(" ")));
   vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void logs.push(a.join(" ")));
 });
@@ -318,7 +319,7 @@ describe("MSG-007 success-path log privacy", () => {
     });
     expect(r).toMatchObject({ state: "accepted" });
     const phone = String(target().phone);
-    const body = new URLSearchParams(String(vi.mocked(fetch).mock.calls[0]![1]!.body)).get("Body")!;
+    const body = new URLSearchParams(String(fetchMock.mock.calls[0]![1]!.body)).get("Body")!;
     expectMinimumNecessary(logs.text(), { phones: [phone], bodies: [body] });
     expect(logs.events()).toContainEqual(
       expect.objectContaining({ event: "waitlist_join_ack_sms", outcome: "accepted", messageSid: SID }),

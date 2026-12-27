@@ -33,7 +33,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       let columns: string[] | null = null;
       const q: Record<string, unknown> = {};
       q.select = (cols?: string) => {
-        if (op === "select" && typeof cols === "string") columns = cols.split(",").map((c) => c.trim());
+        if (op === "select" && typeof cols === "string" && cols !== "*") columns = cols.split(",").map((c) => c.trim());
         return q;
       };
       q.update = (p: Record<string, unknown>) => {

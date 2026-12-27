@@ -43,6 +43,7 @@ describe("behaviour of the real Team page, by role (queries mocked, page and com
     }));
     vi.doMock("@/lib/supabase/server", () => ({
       createClient: async () => ({
+        rpc: async () => ({ data: null, error: null }),
         from: () => {
           const chain: Record<string, unknown> = {};
           const done = { data: [], error: null };

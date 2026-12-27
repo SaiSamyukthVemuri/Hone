@@ -1,5 +1,5 @@
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 const WAITLISTED_SLUG = "e2e-waitlist-p0";
@@ -130,6 +130,13 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ from: (t: string) => makeQuery(t) }),
 }));
+const texting = vi.hoisted(() => ({ onNewAccount: false }));
+vi.mock("@/lib/sms/shared-number-hold", async (orig) => {
+  const real = await orig<typeof import("@/lib/sms/shared-number-hold")>();
+  const { resolveStudioSmsName } = await import("@/lib/sms/studio-display-name");
+  const studioTextingName: typeof real.studioTextingName = async (admin, studio) => (studio && texting.onNewAccount ? resolveStudioSmsName(admin, studio) : null);
+  return { ...real, studioTextingName };
+});
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/rate-limit/public", () => ({
   limitTokenRoute: async () => ({ allowed: true }),
@@ -219,6 +226,12 @@ describe("all three off (the selected initial policy)", () => {
   });
 });
 describe("the studio header", () => {
+  beforeEach(() => { texting.onNewAccount = true; });
+  afterEach(() => { texting.onNewAccount = false; });
+  it("is absent for a studio on the older account", async () => {
+    texting.onNewAccount = false;
+    expect(await render()).not.toContain(HEADER);
+  });
   const HEADER = 'data-testid="studio-link-header"';
   it("a manageable appointment: the studio's name heads the page, then what the page is", async () => {
     const html = await render();

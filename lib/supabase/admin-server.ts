@@ -2,7 +2,7 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 
 // Security: bypasses RLS; use only after verifying the caller, and never from browser code.
-export function createAdminClient() {
+export function createAdminClient(headers?: Readonly<Record<string, string>>) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url) {
@@ -13,5 +13,6 @@ export function createAdminClient() {
   }
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    ...(headers ? { global: { headers } } : {}),
   });
 }

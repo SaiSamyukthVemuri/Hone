@@ -57,6 +57,7 @@ const LOCAL_GUARD_ENV: Record<string, string> = {
   E2E_SUPABASE_URL: "http://127.0.0.1:54321",
   STRIPE_SECRET_KEY: "",
   STRIPE_ALLOW_LIVE_MODE: "",
+  HONE_E2E_PAID_SIGNUP_STRIPE_TEST: "",
 };
 
 /** Load a fresh copy of the module under a given environment. */
@@ -116,6 +117,43 @@ describe("the synthetic machine profile is forwarded only on request", () => {
     const on = await envUnder({ HONE_SYNTHETIC_MACHINE_PROFILE: "1" });
     const added = Object.keys(on).filter((k) => !(k in off));
     expect(added).toEqual(["HONE_SYNTHETIC_MACHINE_PROFILE"]);
+  });
+});
+
+describe("paid signup checkout is armed only for the Stripe test-mode run (HON-70)", () => {
+  const BILLING = {
+    HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_example",
+    HONE_BILLING_ACCOUNT_ID: "acct_example",
+    HONE_STRIPE_PRICE_SOLO: "price_solo",
+    HONE_STRIPE_PRICE_STUDIO: "price_studio",
+    HONE_E2E_BILLING_WEBHOOK_SECRET: "whsec_run",
+  };
+  const ARMED = [
+    "HONE_BILLING_ACCOUNT_ID",
+    "HONE_BILLING_STRIPE_SECRET_KEY",
+    "HONE_BILLING_WEBHOOK_SECRET",
+    "HONE_SELF_SERVE_CHECKOUT_ENABLED",
+    "HONE_STRIPE_PRICE_SOLO",
+    "HONE_STRIPE_PRICE_STUDIO",
+  ];
+
+  it("forwards nothing, and self-serve stays off, when the run is not armed, even with billing values in the outer env", async () => {
+    const env = await envUnder({ ...BILLING, HONE_E2E_PAID_SIGNUP_STRIPE_TEST: undefined });
+    expect(ARMED.filter((name) => name in env)).toEqual([]);
+  });
+
+  it("forwards exactly the billing set, with checkout on and this run's webhook secret, when armed with '1'", async () => {
+    const off = await envUnder({ ...BILLING, HONE_E2E_PAID_SIGNUP_STRIPE_TEST: undefined });
+    const on = await envUnder({ ...BILLING, HONE_E2E_PAID_SIGNUP_STRIPE_TEST: "1" });
+    expect(Object.keys(on).filter((k) => !(k in off)).sort()).toEqual(ARMED);
+    expect(on.HONE_SELF_SERVE_CHECKOUT_ENABLED).toBe("true");
+    expect(on.HONE_BILLING_WEBHOOK_SECRET).toBe("whsec_run");
+  });
+
+  it.each(["sk_live_example", "rk_test_example", ""])("refuses to load when armed with billing key %j", async (key) => {
+    await expect(
+      envUnder({ ...BILLING, HONE_BILLING_STRIPE_SECRET_KEY: key, HONE_E2E_PAID_SIGNUP_STRIPE_TEST: "1" }),
+    ).rejects.toThrow(/e2e refuses to run: the paid signup run needs a Stripe test key/);
   });
 });
 
@@ -254,18 +292,18 @@ describe("the US toll-free studio is its own studio, with its number setup open"
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("only that studio may set up a number, on the fake provider, with the approval form open", async () => {
+  it("of the studios from before, only that one may set up a number, on the fake provider, with the approval form open", async () => {
     const { E2E_SMS_STUDIO_IDS, E2E_US_TOLL_FREE_STUDIO_ID, E2E_WEB_SERVER_ENV } = await lane();
-    vi.stubEnv("HONE_SMS_PROVISIONING_LIVE", "");
     vi.stubEnv("VERCEL_ENV", "");
     for (const [k, v] of Object.entries(E2E_WEB_SERVER_ENV)) if (/^(HONE_SMS_|TWILIO_)/.test(k)) vi.stubEnv(k, v);
     vi.doUnmock("@/lib/sms/studio-allowlist");
     const { ownNumberSetupOpen, tollFreeFormOpen } = await import("@/lib/sms/setup-availability");
     const { pickerProviderKind } = await import("@/lib/sms/sender-picker");
     expect(pickerProviderKind(process.env)).toBe("fake");
-    expect(ownNumberSetupOpen(E2E_US_TOLL_FREE_STUDIO_ID, "toll_free")).toBe(true);
+    const before = (studioId: string) => ({ studioId, studioCreatedAt: "2026-12-22T23:59:59.999Z" });
+    expect(ownNumberSetupOpen(before(E2E_US_TOLL_FREE_STUDIO_ID))).toBe(true);
     expect(tollFreeFormOpen()).toBe(true);
-    for (const id of E2E_SMS_STUDIO_IDS) expect(ownNumberSetupOpen(id, "toll_free"), id).toBe(false);
+    for (const id of E2E_SMS_STUDIO_IDS) expect(ownNumberSetupOpen(before(id)), id).toBe(false);
   });
 });
 

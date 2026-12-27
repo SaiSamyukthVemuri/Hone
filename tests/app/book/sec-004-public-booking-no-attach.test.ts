@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
+import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentText, appointmentSmsConsentWording, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
@@ -11,6 +11,7 @@ const START_ISO = START.toISOString();
 const dbWrites: Array<{ table: string; op: string }> = [];
 const rpcCalls: string[] = [];
 const consentLedgerCalls: Array<Record<string, unknown>> = [];
+let newClientConsentAt: unknown;
 const intakeCalls: unknown[] = [];
 const confirmationEmails: unknown[] = [];
 const practitionerEmails: unknown[] = [];
@@ -107,6 +108,7 @@ const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string, args?: Record<string, unknown>) => {
     rpcCalls.push(fn);
+    if (fn === "create_public_appointment_for_new_client") newClientConsentAt = args?.p_sms_consent_at;
     if (fn === "record_sms_consent") {
       consentLedgerCalls.push({ ...args, smsSentBefore: smsCalls.length });
       if (scenario.consentLedgerAbsent) {
@@ -165,6 +167,11 @@ vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
     })),
   };
 });
+let onOlderAccount = false;
+vi.mock("@/lib/sms/shared-number-hold", async (orig) => ({
+  ...(await orig<typeof import("@/lib/sms/shared-number-hold")>()),
+  studioTextingName: async () => (onOlderAccount ? null : "Waitlisted Studio"),
+}));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -277,6 +284,7 @@ function expectNothingMutated() {
   expect(analyticsEvents).toEqual([]);
 }
 const ARCHIVED_COPY = "We couldn't complete this booking with those details. Please contact Waitlisted Studio or use a different email.";
+const CONSENT_SHOWN = smsConsentShown(appointmentSmsConsentText("Waitlisted Studio"));
 describe("SEC-004: knowing an email does not attach a public booking to a client", () => {
   it("client_type=new + an ACTIVE client's email: refused, nothing written, nothing sent", async () => {
     scenario.existingClientOnFile = true;
@@ -362,7 +370,7 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
   it("SMS box ticked: one ledger call, both purposes, the exact wording and version, before the SMS", async () => {
     admissionOverride = { ok: true, mode: "open", source: "persisted" };
     consentLedgerCalls.length = 0;
-    const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: APPOINTMENT_SMS_CONSENT_VERSION }));
+    const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: CONSENT_SHOWN }));
     expect(r.ok).toBe(true);
     expect(consentLedgerCalls).toEqual([
       {
@@ -376,7 +384,8 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
         smsSentBefore: 0,
       },
     ]);
-    expect(String(consentLedgerCalls[0]!.p_wording_text)).toContain("Text me appointment confirmations and reminders");
+    expect(newClientConsentAt).toEqual(expect.any(String));
+    expect(String(consentLedgerCalls[0]!.p_wording_text)).toContain("I agree to receive appointment confirmations, changes, reminders");
     expect(Object.keys(consentLedgerCalls[0]!).join(",")).not.toMatch(/verif/i);
     expect(smsCalls.length).toBe(1);
     expect(r.ok && r.smsConsentNotSaved).toBe(false);
@@ -385,17 +394,18 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     admissionOverride = { ok: true, mode: "open", source: "persisted" };
     consentLedgerCalls.length = 0;
     scenario.commandClientPhone = "+16045550199";
-    const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: APPOINTMENT_SMS_CONSENT_VERSION }));
+    const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: CONSENT_SHOWN }));
     expect(r.ok).toBe(true);
     expect(consentLedgerCalls).toEqual([]);
   });
-  it("SMS box ticked on a page that rendered a DIFFERENT wording version (or none): no consent is recorded, the visit still books", async () => {
+  it("SMS box ticked on a page that showed other words, such as the name before a rename (or none): no consent is recorded, the visit still books", async () => {
     admissionOverride = { ok: true, mode: "open", source: "persisted" };
-    for (const extra of [{ sms_consent_version: "appointment_sms_consent_v1" }, {}] as Array<Record<string, string>>) {
+    for (const extra of [{ sms_consent_version: smsConsentShown(appointmentSmsConsentText("Its Earlier Name")) }, { sms_consent_version: APPOINTMENT_SMS_CONSENT_VERSION }, {}] as Array<Record<string, string>>) {
       consentLedgerCalls.length = 0;
       const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", ...extra }));
       expect(r.ok).toBe(true);
       expect(consentLedgerCalls).toEqual([]);
+      expect(newClientConsentAt, "the client row carries no yes either").toBeNull();
       expect(r.ok && r.smsConsentNotSaved).toBe(true);
     }
   });
@@ -404,18 +414,29 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     scenario.consentWriteFails = true;
     consentLedgerCalls.length = 0;
     const r = await publicBookAppointmentAction(
-      form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: APPOINTMENT_SMS_CONSENT_VERSION }),
+      form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: CONSENT_SHOWN }),
     );
     expect(r.ok).toBe(true);
     expect(consentLedgerCalls).toHaveLength(1);
     expect(r.ok && r.smsConsentNotSaved).toBe(true);
+  });
+  it("a studio on the older account: the confirmation stays the one of production, with no line about texts", async () => {
+    admissionOverride = { ok: true, mode: "open", source: "persisted" };
+    scenario.consentWriteFails = true;
+    onOlderAccount = true;
+    try {
+      const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: CONSENT_SHOWN }));
+      expect(r.ok && r.smsConsentNotSaved).toBe(false);
+    } finally {
+      onOlderAccount = false;
+    }
   });
   it("deploy before apply: with 0409 not applied the row consent is today's record, so the confirmation does not say texts are off", async () => {
     admissionOverride = { ok: true, mode: "open", source: "persisted" };
     scenario.consentLedgerAbsent = true;
     consentLedgerCalls.length = 0;
     const r = await publicBookAppointmentAction(
-      form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: APPOINTMENT_SMS_CONSENT_VERSION }),
+      form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: CONSENT_SHOWN }),
     );
     expect(r.ok).toBe(true);
     expect(consentLedgerCalls.map((c) => "p_source" in c)).toEqual([true, false]);

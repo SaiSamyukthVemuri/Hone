@@ -1,5 +1,6 @@
 "use server";
 
+import { parseServiceAftercare } from "@/lib/postcare/visit-aftercare";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -128,7 +129,7 @@ export async function updateServiceAction(formData: FormData): Promise<ActionRes
   const modality = parseModality(formData.get("modality"));
 
   const supabase = await createClient();
-  const update = {
+  const update: Record<string, unknown> = {
     name,
     description: nullable(formData.get("description")),
     default_duration_minutes: duration,
@@ -137,6 +138,9 @@ export async function updateServiceAction(formData: FormData): Promise<ActionRes
     pre_care_instructions: nullable(formData.get("pre_care_instructions")),
     updated_at: new Date().toISOString(),
   };
+  const aftercare = parseServiceAftercare(formData);
+  if ("error" in aftercare) return actionFailed(aftercare.error);
+  if (aftercare.include) Object.assign(update, aftercare.columns);
   const calendar_color = parseCalendarColor(formData.get("calendar_color"));
   if (calendar_color === null) return actionFailed(COLOR_INVALID);
 

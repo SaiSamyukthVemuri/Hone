@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { waitlistSmsEligibilitySkip } from "@/lib/waitlist/prospect-sms-consent";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 import { withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 import {
@@ -13,6 +13,8 @@ import {
   startWaitlistResumedReply,
 } from "@/lib/sms/appointment-sms-copy";
 const h = vi.hoisted(() => ({
+  newAccount: true,
+  numberOwner: "same" as "same" | "different" | "unreadable",
   validSignature: true,
   wrongStudio: false,
   remindersOff: false,
@@ -26,6 +28,8 @@ const h = vi.hoisted(() => ({
   clients: [] as Array<{ id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null; sms_opt_out_source?: string }>,
   clientsScanFails: false,
   prospectsScanFails: false,
+  twilioStops: { ok: true, stopSids: [], complete: true } as { ok: true; stopSids: string[]; complete: boolean } | { ok: false },
+  unrecorded: [] as string[],
   stamps: [] as Array<Record<string, unknown>>,
   prospects: [] as Array<{ id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null }>,
   suppressArgs: [] as Array<Record<string, unknown>>,
@@ -55,7 +59,19 @@ vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
 });
 vi.mock("@/lib/sms/twilio", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/twilio")>();
-  return { ...real, validateTwilioFormRequest: () => h.validSignature };
+  return { ...real, validateTwilioFormRequest: () => h.validSignature, readProviderStops: async () => h.twilioStops };
+});
+vi.mock("@/lib/sms/subaccount-key", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/sms/subaccount-key")>()),
+  subaccountKey: async () => ({ ok: true, authToken: "token", justRead: true, studioId: null, state: "active" }),
+}));
+vi.mock("@/lib/sms/webhook-account", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/sms/webhook-account")>();
+  const webhookSigner: typeof real.webhookSigner = async (post) => {
+    const signer = await real.webhookSigner(post);
+    return signer.ok && h.newAccount ? { ...signer, account: { owner: "hone", accountSid: `AC${"5".repeat(32)}` } } : signer;
+  };
+  return { ...real, webhookSigner, webhookNumberOwner: async () => h.numberOwner };
 });
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (input: Record<string, unknown>) => {
@@ -129,6 +145,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       },
       rpc(fn: string, args: Record<string, unknown>) {
         h.calls.push(`rpc:${fn}`);
+        if (fn === "unrecorded_twilio_messages") return Promise.resolve({ data: (args.p_message_sids as string[]).filter((sid) => h.unrecorded.includes(sid)), error: null });
         if (fn === "sms_stop_event_state") return Promise.resolve({ data: h.stopState, error: null });
         if (fn === "resolve_approved_studio_sms_sender") {
           if (h.pausedStudios.has(args.p_studio_id as string) || h.unverifiedStudios.has(args.p_studio_id as string)) {
@@ -140,6 +157,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         }
         if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: h.pausedStudios.has(args.p_studio_id as string) }, error: null });
         if (fn === "sms_legacy_stop_sender") return Promise.resolve({ data: { sender: null }, error: null });
+        if (fn === "shared_texting_state") return Promise.resolve({ data: [{ state: "off", by_itself: true }], error: null });
         if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve({ data: false, error: null });
         if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
         if (fn === "waitlist_start_reply_entries") {
@@ -219,6 +237,8 @@ const say = (Body: string, MessageSid = "SM1") =>
   );
 beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
+  h.newAccount = true;
+  h.numberOwner = "same";
   h.notAllowlisted = new Set();
   h.validSignature = true;
   h.wrongStudio = false;
@@ -234,6 +254,8 @@ beforeEach(() => {
   h.clientsScanFails = false;
   h.stamps = [];
   h.prospects = [];
+  h.twilioStops = { ok: true, stopSids: [], complete: true };
+  h.unrecorded = [];
   h.suppressArgs = [];
   h.suppressError = false;
   h.stopState = { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: false };
@@ -464,6 +486,40 @@ describe("row stamps follow the ledger STOP", () => {
     expect((await say("STOP")).status).toBe(500);
   });
 });
+describe("opt-out words follow the account that signed the text", () => {
+  const TODAYS_WORDS = ["STOP", "stop", " Stop ", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"];
+  const WIDER = ["STOP!", "Stop.", "OPTOUT", "revoke", "please stop", "Stop texting me", "don't text me", "opt out"];
+  const answer = async (body: string) => {
+    h.keywordArgs = [];
+    h.stamps = [];
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    const res = await say(body);
+    return { status: res.status, says: /<Message>/.test(await res.text()), recorded: h.keywordArgs.length, stamped: h.stamps.length };
+  };
+  it.each(TODAYS_WORDS)("'%s' stops on both accounts, without an answer from Hone", async (body) => {
+    for (const newAccount of [false, true]) {
+      h.newAccount = newAccount;
+      expect(await answer(body)).toEqual({ status: 200, says: false, recorded: 1, stamped: 1 });
+    }
+  });
+  it.each(WIDER)("'%s' stops on a new account; on the older one it counts for nothing, as in production today", async (body) => {
+    expect(await answer(body)).toMatchObject({ status: 200, recorded: 1, stamped: 1 });
+    h.newAccount = false;
+    expect(await answer(body)).toEqual({ status: 200, says: false, recorded: 0, stamped: 0 });
+  });
+  it.each(["unreadable", "different"] as const)("older account, number owner %s: a wider word is not answered, as today, but nothing more is sent to that person", async (owner) => {
+    h.newAccount = false;
+    h.numberOwner = owner;
+    for (const body of WIDER) expect(await answer(body), body).toEqual({ status: 200, says: false, recorded: 1, stamped: 1 });
+    expect(await answer("thanks")).toMatchObject({ recorded: 0, stamped: 0 });
+  });
+  it("HELP with a full stop is answered on a new account only", async () => {
+    expect((await answer("Help.")).says).toBe(true);
+    h.newAccount = false;
+    expect((await answer("Help.")).says).toBe(false);
+    expect((await answer("help")).says).toBe(true);
+  });
+});
 describe("free-text opt-outs get Hone's own confirmation; keywords do not", () => {
   it("'stop texting me' on a known sender with no legacy STOP: the 'Reply START' line", async () => {
     const xml = await (await say("stop texting me")).text();
@@ -536,6 +592,18 @@ describe("START", () => {
     h.purposesByStudio = { s1: ["appointment_reminders"] };
     const xml = await (await say("START")).text();
     expect(xml).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
+  });
+  it.each([
+    ["every STOP is in Hone's list", [], START_RESUMED_REPLY],
+    ["one STOP is missing in Hone's list", ["SM1"], START_STILL_BLOCKED_REPLY],
+  ] as const)("the reply says what the next text will do when Twilio lists a STOP: %s", async (_name, unrecorded, reply) => {
+    h.keywordAnswer = "restored";
+    h.phoneRows = [consentingRow()];
+    h.keywords = [lifted];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    h.twilioStops = { ok: true, stopSids: ["SM1"], complete: true };
+    h.unrecorded = [...unrecorded];
+    expect(await (await say("START")).text()).toContain(`<Message>${reply}</Message>`);
   });
   it.each(["wrongStudio", "remindersOff"] as const)("never promises restored reminders for %s", async (failure) => {
     h.keywordAnswer = "restored";
@@ -700,6 +768,62 @@ describe("START", () => {
     h.validSignature = false;
     expect((await say("START")).status).toBe(403);
     expect(h.calls).toEqual([]);
+  });
+});
+
+describe("before the shared number's set day (no day set)", () => {
+  const OWN = "+16045550177";
+  const sayTo = (To: string, Body: string) =>
+    POST(
+      new Request("https://hone.care/api/twilio/inbound-sms", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "sig" },
+        body: new URLSearchParams({ From: FROM, To, Body, MessageSid: "SM1" }).toString(),
+      }) as never,
+    );
+  const written = () => h.keywordArgs.map((a) => [a.p_kind, a.p_sender, a.p_message_sid]);
+  beforeEach(() => void vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", ""));
+  afterEach(() => void vi.unstubAllEnvs());
+  it("a STOP to the shared number is recorded for that number, and the rows are stamped as always", async () => {
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    expect((await sayTo(TO, "STOP")).status).toBe(200);
+    expect(written()).toEqual([["stop", TO, "SM1"]]);
+    expect(h.stamps).toHaveLength(1);
+  });
+  it("a STOP to a studio's own number is recorded once, for that number", async () => {
+    expect((await sayTo(OWN, "STOP")).status).toBe(200);
+    expect(written()).toEqual([["stop", OWN, "SM1"]]);
+  });
+  it("a START to the shared number that lifts nothing gets no answer, as in production today", async () => {
+    h.keywordAnswer = "noop";
+    const res = await sayTo(TO, "START");
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain("<Message>");
+    expect(written()).toEqual([["start", TO, "SM1"]]);
+  });
+  it("a START to the shared number that lifts a STOP and brings texts back is answered", async () => {
+    h.keywordAnswer = "restored";
+    h.phoneRows = [{ studio_id: "s1", sms_consent_at: "2026-11-01T00:00:00Z", sms_opted_out_at: "2026-12-01T10:00:00Z", sms_opt_out_source: "twilio_stop", archived_at: null }];
+    h.keywords = [{ sender: TO, last_stop_at: "2026-12-01T10:00:00Z", last_start_at: "2026-12-05T10:00:00Z" }];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    expect(await (await sayTo(TO, "START")).text()).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
+  });
+  it("a START to the shared number that brings nothing back gets no answer: the kept copy of an old STOP still stands", async () => {
+    h.keywordAnswer = "restored";
+    h.keywords = [{ sender: TO, last_stop_at: "2026-06-01T10:00:00Z", last_start_at: "2026-12-26T10:00:00Z" }, { sender: null, last_stop_at: "2026-06-01T10:00:00Z", last_start_at: null }];
+    const res = await sayTo(TO, "START");
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain("<Message>");
+  });
+  it("a START to a studio's own number is still recorded for that number", async () => {
+    h.keywordAnswer = "restored";
+    expect((await sayTo(OWN, "START")).status).toBe(200);
+    expect(written()).toEqual([["start", OWN, "SM1"]]);
+  });
+  it("a plain request to stop on the shared number gets no answer and is not counted, as in production today", async () => {
+    h.newAccount = false;
+    expect(await (await sayTo(TO, "Stop texting me")).text()).not.toContain("<Message>");
+    expect(h.keywordArgs).toEqual([]);
   });
 });
 

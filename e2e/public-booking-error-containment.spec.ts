@@ -147,7 +147,7 @@ test.describe("public booking error containment", () => {
   test("a Server Action whose connection drops is contained, reported once, and recovers", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const injected = await breakFirstServerAction(page, "drop-connection");
 
     await page.goto(`/book/${seed.slug}`);
@@ -166,7 +166,7 @@ test.describe("public booking error containment", () => {
   test("a stale Server Action id after a deploy lands in the same boundary, raises nothing server-side, and recovers", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const injected = await breakFirstServerAction(page, "unrecognised-id");
 
     await page.goto(`/book/${seed.slug}`);

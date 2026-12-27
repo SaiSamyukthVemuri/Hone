@@ -100,7 +100,10 @@ describe("surfacing: the latest previous note appears when charting", () => {
     );
   });
   it("renders the From last visit banner only when a note exists", () => {
-    expect(SESSION_PAGE).toMatch(/\{fromLastVisit && \(/);
+    const box = readFileSync(path.join(ROOT, "app/(app)/clients/[id]/sessions/[sessionId]/LastVisitBox.tsx"), "utf8");
+    expect(SESSION_PAGE).toMatch(/<LastVisitBox note=\{fromLastVisit\}/);
+    expect(box).toMatch(/return note \? <FromLastVisitBand [^\n]*: null;/);
+    expect(box).toMatch(/if \(!note && !details\) return null;/);
   });
   it("new-session page surfaces the previous note inside the context panel", () => {
     expect(NEW_SESSION_PAGE).toMatch(/Previous session context/);

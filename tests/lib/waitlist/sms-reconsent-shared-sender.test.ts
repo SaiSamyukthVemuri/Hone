@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LEGACY, US_STUDIO_ACCOUNT } from "@/tests/fixtures/twilio-accounts";
 
 const resolution = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock("@/lib/sms/studio-sender", async (importOriginal) => {
@@ -27,8 +28,10 @@ const db = {
 };
 const readStudio = async (id: string) => (id === STUDIO ? { id, name: "Glow Studio" } : null);
 const token = () => generateWaitlistReconsentToken({ studioId: STUDIO, entryId: ENTRY, phoneE164: E164, issuedAt: NOW });
-const SHARED = { ok: true, source: "shared", messagingServiceSid: null, senderE164: "+16045550100" };
-const OWN = { ok: true, source: "studio", messagingServiceSid: `MG${"1".repeat(32)}`, senderE164: "+16045550142" };
+const SHARED = { ok: true, source: "shared", account: LEGACY, messagingServiceSid: null, senderE164: "+16045550100" };
+const OWN = { ok: true, source: "studio", account: LEGACY, messagingServiceSid: `MG${"1".repeat(32)}`, senderE164: "+16045550142" };
+
+const US_OWN = { ...OWN, account: US_STUDIO_ACCOUNT, senderE164: "+18445550123" };
 
 beforeEach(() => {
   process.env.APPOINTMENT_SIGNING_SECRET = "x".repeat(48);
@@ -45,5 +48,18 @@ describe("review: 0428 records a choice only for a studio's own number, so the s
   it("control: the same studio with its own approved number gets the page", async () => {
     resolution.current = OWN;
     expect(await loadWaitlistReconsent(db, readStudio, token(), NOW)).toMatchObject({ state: "ready", senderNumber: "(604) 555-0142" });
+  });
+});
+
+describe("codes leave the Canadian account only, so a US studio's clients are offered neither link nor page", () => {
+  it("its waitlist emails carry no link", async () => {
+    resolution.current = US_OWN;
+    expect(await offerWaitlistReconsentLink(db, { studioId: STUDIO, entryId: ENTRY }, NOW)).toBeNull();
+    resolution.current = OWN;
+    expect(await offerWaitlistReconsentLink(db, { studioId: STUDIO, entryId: ENTRY }, NOW)).toContain("/waitlist-texts/");
+  });
+  it("the page cannot be used, even from a link sent earlier", async () => {
+    resolution.current = US_OWN;
+    expect(await loadWaitlistReconsent(db, readStudio, token(), NOW)).toEqual({ state: "unavailable" });
   });
 });

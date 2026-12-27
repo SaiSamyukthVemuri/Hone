@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { existingAccountsDay, PRIVACY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import {
   isNewClientWaitlistDurableEnabled,
   NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV,
@@ -50,6 +51,7 @@ const PRODUCTION_BASELINE = {
   UPSTASH_REDIS_REST_TOKEN: TOKEN_SENTINEL,
   OPS_ALERT_EMAILS: OPS_EMAIL_SENTINEL,
   HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
+  TWILIO_FROM_NUMBER: "+16045550177",
 };
 
 function run(env: Record<string, string>) {
@@ -103,7 +105,8 @@ describe("check-production-env-gates script (PR #262)", () => {
       UPSTASH_REDIS_REST_URL: URL_SENTINEL,
       UPSTASH_REDIS_REST_TOKEN: TOKEN_SENTINEL,
       OPS_ALERT_EMAILS: OPS_EMAIL_SENTINEL,
-  HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
+      HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
+      TWILIO_FROM_NUMBER: "+16045550177",
     });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^PASS public-rate-limit-env/m);
@@ -172,6 +175,7 @@ describe("check-production-env-gates script (PR #262)", () => {
       UPSTASH_REDIS_REST_TOKEN: TOKEN_SENTINEL,
       OPS_ALERT_EMAILS: `${OPS_EMAIL_SENTINEL}, second-secret@example.invalid`,
       HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
+      TWILIO_FROM_NUMBER: "+16045550177",
     });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^PASS ops-alert-delivery-env/m);
@@ -897,6 +901,11 @@ describe("HON-93: the shared notification number's allowlist must be set and wel
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/HONE_SMS_SHARED_SENDER_COUNTRIES \(malformed/);
   });
+  it.each(["US", " us ", "US,US"])("FAILS a production build when the country list is %j, which would silence the shared number", (countries) => {
+    const r = run({ ...PRODUCTION_BASELINE, HONE_SMS_SHARED_SENDER_COUNTRIES: countries });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/HONE_SMS_SHARED_SENDER_COUNTRIES \(without CA/);
+  });
   it("PASSES with the two Canadian studios listed, the country list default or CA,US, and never prints an id", () => {
     const two = `${SMS_STUDIO_SENTINEL},6e6e6e6e-0000-4000-8000-00000000c0de`;
     for (const countries of [undefined, "CA", "CA,US"]) {
@@ -925,14 +934,34 @@ describe("HON-93: the shared notification number's allowlist must be set and wel
       expect(r.stdout + r.stderr, JSON.stringify(value)).not.toMatch(/0177/);
     }
   });
-  it("PASSES with a literal +1 E.164 TWILIO_FROM_NUMBER, or with it unset (the runtime refuses an unset From)", () => {
-    for (const value of ["+16045550177", undefined]) {
-      const env: Record<string, string> = { ...PRODUCTION_BASELINE };
-      if (value !== undefined) env.TWILIO_FROM_NUMBER = value;
-      const r = run(env);
-      expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout + r.stderr).not.toMatch(/0177/);
-    }
+  it("FAILS a production build when TWILIO_FROM_NUMBER is unset, since every number would count as the shared one", () => {
+    const { TWILIO_FROM_NUMBER: _unset, ...env } = PRODUCTION_BASELINE;
+    const r = run(env);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^FAIL shared-sms-number-env: TWILIO_FROM_NUMBER \(unset/m);
+  });
+  it("PASSES with a literal +1 E.164 TWILIO_FROM_NUMBER, and never prints it", () => {
+    const r = run(PRODUCTION_BASELINE);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout + r.stderr).not.toMatch(/0177/);
+  });
+});
+
+describe("the day the shared number's older rules end", () => {
+  const withDay = (day?: string) => run({ ...PRODUCTION_BASELINE, ...(day === undefined ? {} : { HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: day }) });
+  const FIRST = existingAccountsDay(PRIVACY_PUBLISHED_ON);
+  const DAY_BEFORE = FIRST && new Date(Date.parse(FIRST) - 86_400_000).toISOString().slice(0, 10);
+  const LATER = "2048-02-29";
+  it.each([undefined, "", ...(FIRST ? [FIRST, LATER] : [])])("PASSES with %s", (day) => {
+    const r = withDay(day);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toMatch(day ? /^PASS shared-sms-number-hold-env: .* is a usable day/m : /^PASS shared-sms-number-hold-env: .* is unset, so today's rules .* stay on/m);
+  });
+  // While the SMS Terms are a draft there is no first day, so every set day is refused.
+  it.each([...(DAY_BEFORE ? [DAY_BEFORE] : [LATER]), PRIVACY_PUBLISHED_ON, "24/01/2027", "2027-02-30", "2027-1-24", "soon"])("FAILS with %s", (day) => {
+    const r = withDay(day);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^FAIL shared-sms-number-hold-env: HONE_SMS_SHARED_NUMBER_HOLD_UNTIL is /m);
   });
 });
 

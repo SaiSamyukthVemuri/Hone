@@ -3,7 +3,7 @@ const h = vi.hoisted(() => ({ exchange: vi.fn(), reconcile: vi.fn(), rows: vi.fn
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { exchangeCodeForSession: h.exchange }, rpc: h.reconcile, from: h.from }),
 }));
-vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: vi.fn(), captureServerEvent: vi.fn() }));
+vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: vi.fn() }));
 import { GET } from "@/app/(auth)/auth/callback/route";
 const ORIGIN = "https://hone.example.test";
 const USER = "11111111-2222-4333-8444-555555555555";

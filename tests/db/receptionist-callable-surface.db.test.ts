@@ -115,6 +115,7 @@ function valueFor(name: string, type: string, studio: SeededStudio, sess: string
     if (name === "p_action") return "clinical_records_previewed";
     if (name === "p_stage") return "before";
     if (name === "p_modality") return "electrolysis";
+    if (name === "p_model") return "dectro-apilus:senior-3g";
     if (/^p_sort$/.test(name)) return "name";
     if (/key|token/.test(name)) return "probe-key-1";
     if (/^p_mode$/.test(name)) return "waitlist";
@@ -155,14 +156,23 @@ function paramsFor(f: FnRow, studio: SeededStudio): unknown[] {
 // transaction (so it never persists and never depends on what another suite committed first). client_id_photo_wording_current answers only once a wording
 // version is approved, and that approval is a database-owner act; on a shared database another suite may already have committed it, on a fresh one nobody
 // has. Approving inside the probe makes both cases identical, so the function is always proven apart: the owner reads the wording, a receptionist gets nothing.
+// Machine settings are open to every studio (0575), and another suite may have switched them off, so the probe sets the shipped mode itself.
+const MACHINES_ON_FOR_ALL = "update public.platform_rollouts set mode = 'all' where key = 'machine_switches'";
 const PRELUDE: Record<string, string> = {
   "client_id_photo_wording_current/1": "select public.approve_client_id_photo_wording(version) from public.client_id_photo_wording_versions where approved_at is null",
+  "get_studio_machine_choices/0": MACHINES_ON_FOR_ALL,
+  "set_studio_machine_default/2": MACHINES_ON_FOR_ALL,
+  "set_studio_machine_model/3": MACHINES_ON_FOR_ALL,
 };
+// Constraint: this read takes no studio and answers for the caller's own, so only rows of the probed studio count as reaching it.
+const ANSWERS_FOR_CALLER = "get_studio_machine_choices/0";
 
 async function probe(actor: Actor, f: FnRow, studio: SeededStudio): Promise<Outcome> {
-  const sql = callSql(f);
-  if (!sql) return { kind: "skipped" };
-  const params = paramsFor(f, studio);
+  const call = callSql(f);
+  if (!call) return { kind: "skipped" };
+  const ownOnly = f.key === ANSWERS_FOR_CALLER;
+  const sql = ownOnly ? `${call} where t.studio_id = $1` : call;
+  const params = ownOnly ? [studio.studioId] : paramsFor(f, studio);
   const run = async (q: (t: string, p?: unknown[]) => Promise<{ rows: unknown[]; rowCount: number | null }>) => {
     await q("set local statement_timeout = '8s'");
     await q("set local lock_timeout = '3s'");
@@ -212,7 +222,12 @@ let FN: FnRow[] = [];
 let actors: Record<string, Actor> = {};
 let before: Record<string, number> = {};
 
+let machineSwitches: string | undefined;
+
 beforeAll(async () => {
+  // The pins are for the machine switches off, as on a fresh stack; a stack built like Kappa has them on.
+  machineSwitches = (await adminQuery("select mode from public.platform_rollouts where key = 'machine_switches'")).rows[0]?.mode as string | undefined;
+  await adminQuery("update public.platform_rollouts set mode = 'off' where key = 'machine_switches'");
   A = await seedStudio("surf-a");
   B = await seedStudio("surf-b");
   // Security: owner writes also seed the expense events and category audit for nonempty cross-role probes.
@@ -228,6 +243,10 @@ beforeAll(async () => {
     await q("insert into public.practice_budgets(studio_id,category_key,monthly_cents) values ($1,'rent',100)", [A.studioId]);
     await q("insert into public.practice_finance_settings(studio_id,budget_currency) values ($1,'CAD')", [A.studioId]);
   });
+  await adminQuery(
+    `insert into public.practice_stripe_records(studio_id,stripe_account_id,id,livemode,type,stripe_created_at,currency,amount_cents,fee_cents,net_cents,stripe_fee_cents,fee_tax_cents,application_fee_cents,other_fee_cents)
+     values ($1,$2,$3,true,'charge',now(),'cad',100,33,67,33,0,0,0)`, [A.studioId, `acct_${A.studioId.replace(/-/g, "")}`, `txn_${A.studioId.replace(/-/g, "")}`]);
+  await adminQuery("insert into public.practice_stripe_reads(studio_id,stripe_account_id,livemode,checked_at) values ($1,$2,true,now())", [A.studioId, `acct_${A.studioId.replace(/-/g, "")}`]);
   // Use the owner's normal save path so table probes have a private draft and the publish probe has a valid revision.
   await asUser(A.userId, (q) => q(
     "select public.edit_studio_portal_presentation($1, 0, 'save', $2::jsonb)",
@@ -283,6 +302,7 @@ beforeAll(async () => {
      values ($1,$2,$3,1000,'cad','payment_reversal','synthetic','succeeded',$4,now(),$5,$5)`, [A.studioId, apptId, extId, randomUUID(), A.practitionerId]);
   imageId = randomUUID();
   await adminQuery(`insert into public.treatment_images (id, studio_id, client_id, session_id, session_block_id, storage_path, content_type, size_bytes) values ($1,$2,$3,$4,$5,$6,'image/jpeg',1024)`, [imageId, A.studioId, A.clientId, sessionId, blockId, `${A.studioId}/${A.clientId}/${imageId}.jpg`]);
+  await adminQuery("insert into public.treatment_photo_gallery_details (image_id, photo_title) values ($1, 'Photo gallery role probe')", [imageId]);
   await adminQuery(
     `insert into public.client_profile_changes (studio_id, client_id, fields, changed_by, portal_session_id)
      values ($1,$2,array['preferred_name'],'client_portal',$3)`, [A.studioId, A.clientId, randomUUID()],
@@ -294,6 +314,19 @@ beforeAll(async () => {
   await adminQuery(
     `insert into public.studio_intake_questions (studio_id, questions) values ($1,'[]'::jsonb)`, [A.studioId],
   );
+  // The Hone subscription record (0387-0389, 0602) for studio A, so the owner-only commands have a real paid row to reach and the five tables below hold a row.
+  const attemptId = randomUUID();
+  await adminQuery(
+    `insert into public.hone_signup_attempts (id, user_id, plan, studio_name, owner_name, owner_email, state, customer_id, subscription_id, studio_id, payment_country)
+     values ($1,$2,'studio','Surface studio','Surface owner','surface-owner@example.com','paid',$3,$4,$5,'US')`,
+    [attemptId, A.userId, `cus_surf_${attemptId.slice(0, 8)}`, `sub_surf_${attemptId.slice(0, 8)}`, A.studioId],
+  );
+  await adminQuery(`insert into public.hone_billing_events (id) values ($1)`, [`evt_surf_${attemptId.slice(0, 8)}`]);
+  await adminQuery(`insert into public.hone_renewal_invoices (invoice_id, attempt_id) values ($1,$2)`, [`in_surf_${attemptId.slice(0, 8)}`, attemptId]);
+  await adminQuery(`insert into public.hone_subscription_notices (attempt_id, invoice_id, kind) values ($1,$2,'receipt')`, [attemptId, `in_surf_${attemptId.slice(0, 8)}`]);
+  await adminQuery(`insert into public.hone_checkout_consents (attempt_id, user_id, kind, text_version) values ($1,$2,'terms','surface')`, [attemptId, A.userId]);
+  // 0430: studio A's owed Welcome to Hone email, so a receptionist's read, update and delete refusal is SHOWN on a real row.
+  await adminQuery(`insert into public.studio_welcome_emails (studio_id, plan, source) values ($1,'studio','paid') on conflict (studio_id) do nothing`, [A.studioId]);
   ids.recA = await authUser("surf-rec-a");
   ids.recB = await authUser("surf-rec-b");
   ids.inactive = await authUser("surf-rec-off");
@@ -313,7 +346,10 @@ beforeAll(async () => {
   FN = await catalog();
   before = await countsSnapshot();
 });
-afterAll(closePool);
+afterAll(async () => {
+  if (machineSwitches) await adminQuery("update public.platform_rollouts set mode = $1 where key = 'machine_switches'", [machineSwitches]);
+  await closePool();
+});
 
 const own = (f: FnRow) => !f.ext && f.prokind !== "a" && f.prokind !== "w";
 const commands = () => FN.filter((f) => own(f) && f.ret !== "trigger" && f.ret !== "event_trigger");

@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, useTransition } from "react";
+import { CLIENT_PANEL, CLIENT_PRIMARY, DoneMark } from "@/components/booking/client-visit";
 import { submitNewClientBookingWaitlistAction } from "./waitlist-actions";
 import { WaitlistSmsConsentFieldset } from "@/components/sms/WaitlistSmsConsentFieldset";
 import {
@@ -18,8 +19,6 @@ import {
   WAITLIST_PHONE_MAX,
 } from "@/lib/waitlist/signup-contact";
 
-const CARD_BG = "#FAFAF7";
-const CARD_BORDER = "#E5E2D9";
 const INK = "#0A0A0A";
 const MUTED = "#6B6B6B";
 
@@ -28,19 +27,19 @@ const NOT_A_RESERVATION = "Joining the waitlist does not reserve an appointment.
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAFAF7]";
 
-const TEXT_INPUT_CLASS = `w-full max-w-full bg-transparent py-2 text-[16px] outline-none ${FOCUS_RING}`;
+const TEXT_INPUT_CLASS = `min-h-12 w-full max-w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] outline-none ${FOCUS_RING}`;
 
-const COLLECTION_NOTICE =
-  "use the name, email and phone number you enter here, and whether you agreed to text messages, to manage this waitlist and contact you about availability.";
+const collectionNotice = (asksAboutTexts: boolean) =>
+  `use the name, email and phone number you enter here${asksAboutTexts ? ", and whether you agreed to text messages," : ""} to manage this waitlist and contact you about availability.`;
 
 export function NewClientWaitlistJoinedPanel({ studioName }: { studioName: string }) {
   return (
     <div
-      className="flex w-full max-w-full flex-col gap-4 p-6"
-      style={{ backgroundColor: CARD_BG, border: `1px solid ${CARD_BORDER}` }}
+      className={`flex w-full max-w-full flex-col gap-4 ${CLIENT_PANEL}`}
       role="status"
       aria-live="polite"
     >
+      <DoneMark />
       <h2
         className="font-[var(--font-fraunces)] text-[24px] font-bold leading-tight md:text-[28px]"
         style={{ letterSpacing: "-0.02em" }}
@@ -61,10 +60,12 @@ export function NewClientWaitlistJoinedPanel({ studioName }: { studioName: strin
 export function NewClientWaitlistForm({
   slug,
   studioName,
+  smsLines,
   onContinueAsExistingClient,
 }: {
   slug: string;
   studioName: string;
+  smsLines?: ReadonlyArray<string> | null;
   onContinueAsExistingClient: () => void;
 }) {
   const nameId = useId();
@@ -86,6 +87,9 @@ export function NewClientWaitlistForm({
   const [joined, setJoined] = useState(false);
   const [submitting, startSubmitting] = useTransition();
 
+  // Constraint: null means the studio can't text, so nobody is asked and no consent is recorded.
+  const asksAboutTexts = smsLines !== null;
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (submitting) return;
@@ -97,7 +101,7 @@ export function NewClientWaitlistForm({
       phoneInput.current?.focus();
       return;
     }
-    if (!smsAnswer) {
+    if (asksAboutTexts && !smsAnswer) {
       setError(NEW_CLIENT_WAITLIST_SMS_ANSWER_REQUIRED);
       return;
     }
@@ -106,7 +110,7 @@ export function NewClientWaitlistForm({
     fd.set("name", name);
     fd.set("email", email);
     fd.set("phone", phone);
-    if (smsAnswer) fd.set(SMS_CONSENT_ANSWER_FIELD, smsAnswer);
+    fd.set(SMS_CONSENT_ANSWER_FIELD, asksAboutTexts && smsAnswer ? smsAnswer : SMS_CONSENT_ANSWER_NO);
     startSubmitting(async () => {
       const result = await submitNewClientBookingWaitlistAction(fd);
       if (!result.ok) {
@@ -132,7 +136,7 @@ export function NewClientWaitlistForm({
         <button
           type="button"
           onClick={onContinueAsExistingClient}
-          className={`text-[13px] underline ${FOCUS_RING}`}
+          className={`inline-flex min-h-11 items-center text-[13px] underline underline-offset-4 ${FOCUS_RING}`}
           style={{ color: MUTED }}
         >
           Already a client? Continue booking.
@@ -142,8 +146,7 @@ export function NewClientWaitlistForm({
       <form
         onSubmit={submit}
         noValidate
-        className="flex w-full max-w-full flex-col gap-5 p-6"
-        style={{ backgroundColor: CARD_BG, border: `1px solid ${CARD_BORDER}` }}
+        className={`flex w-full max-w-full flex-col gap-5 ${CLIENT_PANEL}`}
       >
         <div className="flex flex-col gap-3">
           <h2
@@ -159,7 +162,7 @@ export function NewClientWaitlistForm({
         </div>
 
         <div className="flex w-full flex-col gap-1">
-          <label htmlFor={nameId} className="text-[12px] uppercase tracking-[0.1em]" style={{ color: MUTED }}>
+          <label htmlFor={nameId} className="text-[13px] font-medium" style={{ color: MUTED }}>
             Name <span aria-hidden="true">*</span>
           </label>
           <input
@@ -172,12 +175,12 @@ export function NewClientWaitlistForm({
             value={name}
             onChange={(e) => setName(e.target.value)}
             className={TEXT_INPUT_CLASS}
-            style={{ borderBottom: `1px solid ${INK}`, color: INK }}
+            style={{ color: INK }}
           />
         </div>
 
         <div className="flex w-full flex-col gap-1">
-          <label htmlFor={emailId} className="text-[12px] uppercase tracking-[0.1em]" style={{ color: MUTED }}>
+          <label htmlFor={emailId} className="text-[13px] font-medium" style={{ color: MUTED }}>
             Email <span aria-hidden="true">*</span>
           </label>
           <input
@@ -191,12 +194,12 @@ export function NewClientWaitlistForm({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             className={TEXT_INPUT_CLASS}
-            style={{ borderBottom: `1px solid ${INK}`, color: INK }}
+            style={{ color: INK }}
           />
         </div>
 
         <div className="flex w-full flex-col gap-1">
-          <label htmlFor={phoneId} className="text-[12px] uppercase tracking-[0.1em]" style={{ color: MUTED }}>
+          <label htmlFor={phoneId} className="text-[13px] font-medium" style={{ color: MUTED }}>
             {WAITLIST_PHONE_LABEL} <span aria-hidden="true">*</span>
           </label>
           <input
@@ -217,7 +220,7 @@ export function NewClientWaitlistForm({
             }}
             aria-describedby={phoneError ? `${phoneNoteId} ${phoneErrorId}` : phoneNoteId}
             className={TEXT_INPUT_CLASS}
-            style={{ borderBottom: `1px solid ${INK}`, color: INK }}
+            style={{ color: INK }}
           />
           <p id={phoneNoteId} className="text-[13px] leading-[1.6]" style={{ color: MUTED }}>
             {WAITLIST_PHONE_HELP}
@@ -226,7 +229,7 @@ export function NewClientWaitlistForm({
             <p
               id={phoneErrorId}
               role="alert"
-              className="text-[13px] leading-[1.6] text-red-600"
+              className="text-[13px] leading-[1.6] text-danger-fg"
               data-testid="waitlist-phone-error"
             >
               {phoneError}
@@ -234,14 +237,14 @@ export function NewClientWaitlistForm({
           )}
         </div>
 
-        <WaitlistSmsConsentFieldset questionId={smsQuestionId} answer={smsAnswer} onChange={setSmsAnswer} />
+        {smsLines !== null ? <WaitlistSmsConsentFieldset questionId={smsQuestionId} answer={smsAnswer} onChange={setSmsAnswer} lines={smsLines} /> : null}
 
         <div className="flex flex-col gap-3">
           <button
             type="submit"
             disabled={submitting}
-            className={`flex min-h-[44px] w-full items-center justify-center px-6 py-3 text-[13px] font-medium uppercase disabled:opacity-60 sm:w-auto sm:self-start ${FOCUS_RING}`}
-            style={{ backgroundColor: INK, color: CARD_BG, letterSpacing: "0.1em" }}
+            aria-busy={submitting || undefined}
+            className={`w-full sm:w-auto sm:self-start ${CLIENT_PRIMARY} ${FOCUS_RING}`}
           >
             {submitting ? "Joining…" : "Join waitlist"}
           </button>
@@ -249,7 +252,7 @@ export function NewClientWaitlistForm({
             {NOT_A_RESERVATION}
           </p>
           <p className="text-[13px] leading-[1.6]" style={{ color: MUTED }}>
-            {studioName} and Hone {COLLECTION_NOTICE} See Hone&rsquo;s{" "}
+            {studioName} and Hone {collectionNotice(asksAboutTexts)} See Hone&rsquo;s{" "}
             <a
               href="/privacy"
               target="_blank"
@@ -262,7 +265,7 @@ export function NewClientWaitlistForm({
             .
           </p>
           {error && (
-            <span role="alert" className="text-[13px] text-red-600">
+            <span role="alert" className="text-[13px] text-danger-fg">
               {error}
             </span>
           )}

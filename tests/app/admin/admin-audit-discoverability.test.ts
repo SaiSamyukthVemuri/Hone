@@ -8,19 +8,10 @@ const ADMIN_HOME = read("app/admin/page.tsx");
 const AUDIT_PAGE = read("app/admin/audit/page.tsx");
 const ADMIN_LAYOUT = read("app/admin/layout.tsx");
 const APP_LAYOUT = read("app/(app)/layout.tsx");
-describe("admin dashboard exposes the audit log", () => {
-  it("renders an Admin audit log card linking to /admin/audit", () => {
-    expect(ADMIN_HOME).toMatch(/<AuditLogCard \/>/);
-    expect(ADMIN_HOME).toMatch(/function AuditLogCard\(/);
-    expect(ADMIN_HOME).toMatch(/href="\/admin\/audit"/);
-  });
-  it("uses the 'Admin audit log' label", () => {
-    expect(ADMIN_HOME).toMatch(/Admin audit log/);
-  });
-  it("shows the description copy", () => {
-    expect(ADMIN_HOME).toMatch(
-      /Review sensitive operator\/admin actions such as studio creation, ops\s*\n?\s*alert resolution, and demo follow-up/,
-    );
+describe("the admin navigation exposes the audit log", () => {
+  it("has an Audit log entry on every admin page", () => {
+    expect(ADMIN_LAYOUT).toMatch(/<AdminNav>/);
+    expect(read("app/admin/admin-nav.tsx")).toContain('{ href: "/admin/audit", label: "Audit log" }');
   });
 });
 describe("scoped to the admin area; audit page stays admin-gated", () => {

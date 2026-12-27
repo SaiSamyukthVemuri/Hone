@@ -10,6 +10,8 @@ describe("the texting rehearsal", () => {
   it("runs only against a stack on this machine", () => {
     const argv = ["--today", "/a/today", "--out", "/a/out"];
     expect(parseRehearsalArgs(argv, LOCAL)).toEqual({ today: "/a/today", out: "/a/out" });
+    expect(parseRehearsalArgs([...argv, "--previous", "/a/previous"], LOCAL)).toEqual({ today: "/a/today", out: "/a/out", previous: "/a/previous" });
+    expect(parseRehearsalArgs([...argv, "--previous"], LOCAL).error).toMatch(/--previous/);
     expect(parseRehearsalArgs(argv, { ...LOCAL, HONE_LOCAL_DB_URL: "postgresql://postgres:x@db.example.com:5432/postgres" }).error).toMatch(/refused/);
     expect(parseRehearsalArgs(argv, { ...LOCAL, E2E_SUPABASE_URL: "https://project.example.com" }).error).toMatch(/refused/);
     expect(parseRehearsalArgs(argv, {}).error).toMatch(/required/);

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionLabel } from "@/components/ui/section-label";
@@ -71,12 +72,12 @@ export default async function DataSettingsPage() {
           All client records, session notes, and pricing belong to you. Hone
           uses third-party infrastructure that may process this data outside
           Canada. See the{" "}
-          <a href="/privacy" className="underline">
+          <Link href="/privacy" className="underline">
             Privacy Policy
-          </a>{" "}
+          </Link>{" "}
           for current hosting and subprocessors. You can download a copy of the
           studio records listed below at any time, import existing records from
-          CSV (coming soon), or delete everything permanently (coming soon).
+          CSV (coming soon), or ask us in writing to delete data.
         </p>
       </section>
 
@@ -118,8 +119,8 @@ export default async function DataSettingsPage() {
               These are your records and they are safe in Hone, but this export
               does not carry them yet. Most important:{" "}
               <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                treatment photos, intake forms, signed consents, your service
-                menu and payment records
+                treatment photos, some chart details of each treated area, your
+                waitlist, client messages and payment records
               </span>
               . If you need any of them, email hello@hone.care and we will get
               them to you.
@@ -202,17 +203,19 @@ export default async function DataSettingsPage() {
       <DataCard
         anchorId="delete-data"
         title="Delete all studio data"
-        body="Permanently remove every client, session, and entry. This cannot be undone."
+        body="Permanent deletion is done by hand after a request. We review the request and tell you what can be deleted and what has to be kept, because some records may have to be kept by law. A right to deletion that the law gives you applies."
       >
-        <DisabledButton label="Coming this week" />
+        <p className="text-sm">
+          Ask us at <a href="mailto:privacy@hone.care" className="underline">privacy@hone.care</a>.
+        </p>
       </DataCard>
 
       <p className="text-xs text-neutral-500">
         Encrypted at rest. Exportable at any time. Hosting and subprocessors,
         including where data is processed, are listed in the{" "}
-        <a href="/privacy" className="underline">
+        <Link href="/privacy" className="underline">
           Privacy Policy
-        </a>
+        </Link>
         .
       </p>
     </div>
@@ -243,17 +246,5 @@ function DataCard({
       </p>
       {children}
     </Card>
-  );
-}
-
-function DisabledButton({ label }: { label: string }) {
-  return (
-    <button
-      type="button"
-      disabled
-      className="cursor-not-allowed rounded-md border border-line bg-transparent px-6 py-3 text-[13px] font-medium uppercase tracking-[0.15em] text-fg-muted"
-    >
-      {label}
-    </button>
   );
 }

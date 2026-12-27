@@ -1,5 +1,5 @@
 import { normalizePhoneForSms } from "@/lib/sms/phone";
-export const TEST_STUDIO_SENDER = { messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+15550001111" } as const;
+export const TEST_STUDIO_SENDER = { messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+16475550111" } as const;
 export function permissionRpc(fn: string, args?: Record<string, unknown>): { data: unknown; error: null } | undefined {
   if (fn === "sms_send_permission_facts") {
     const phone = normalizePhoneForSms(typeof args?.p_phone === "string" ? args.p_phone : null);

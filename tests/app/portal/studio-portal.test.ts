@@ -1,8 +1,9 @@
+import { createClient } from "@supabase/supabase-js";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPortalPresentation, type PortalPresentation } from "@/lib/portal/presentation";
-import type { PortalUpcomingAppointment } from "@/lib/portal/queries";
+import { getPortalBookableServices, getPortalBookingReadiness, getPortalBookingWindow, type PortalUpcomingAppointment } from "@/lib/portal/queries";
 import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
 const studio = { name: "Harbour Studio", timezone: "America/Toronto", postcareContactEmail: "care@example.test" };
 const validIdentity = { studio, client: { firstName: "Alex" } };
@@ -29,6 +30,20 @@ vi.mock("@/app/portal/PortalProfile", () => ({ PortalProfile: () => "Edit client
 vi.mock("@/app/portal/PortalNotifications", () => ({ PortalNotifications: () => "Reminder options" }));
 vi.mock("@/app/portal/PortalDocuments", () => ({ PortalDocuments: ({ kind }: { kind: string }) => "Download " + kind }));
 vi.mock("server-only", () => ({}));
+const holdRequests: URL[] = [];
+const holdClient = createClient("http://test.invalid", "fixture", {
+  global: {
+    fetch: async input => {
+      const url = new URL(String(input));
+      holdRequests.push(url);
+      if (url.pathname.endsWith("/studios")) {
+        return Response.json([{ slug: "harbour", booking_steps_v6_enabled: data.visitBookingHref !== null }]);
+      }
+      return Response.json([{ id: "reserved" }]);
+    },
+  },
+});
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => holdClient }));
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async (slug: string) => slug === "target" ? { id: "s", slug, name: "Synthetic" } : null,
 }));
@@ -47,9 +62,9 @@ vi.mock("@/lib/portal/session", () => ({ requirePortalSessionForAction: async ()
 vi.mock("@/lib/portal/presentation-server", () => ({ getPublishedPortalPresentation: async () => data.presentation }));
 vi.mock("@/lib/portal/queries", () => ({
   getPortalIdentity: vi.fn(async () => data.identity),
-  getPortalBookableServices: async () => [{ id: "service" }],
-  getPortalBookingReadiness: async () => true,
-  getPortalBookingWindow: async () => ({ timezone: "America/Toronto", publicBookingHorizonMonths: 1, visitBookingHref: data.visitBookingHref }),
+  getPortalBookableServices: vi.fn(async () => [{ id: "service" }]),
+  getPortalBookingReadiness: vi.fn(async () => true),
+  getPortalBookingWindow: vi.fn(async () => ({ timezone: "America/Toronto", publicBookingHorizonMonths: 1, visitBookingHref: data.visitBookingHref })),
   getPortalIntakeStatus: async () => ({ kind: "complete" }),
   getPortalMessagesForClient: async () => data.unread ? [{ id: "message", subject: "Studio message", body: "Please review", published_at: "2026-11-30T14:00:00Z", client_reviewed_at: null }] : [],
   getPortalRepliesForClient: async () => [],
@@ -82,6 +97,47 @@ beforeEach(() => {
   data.visitBookingHref = null;
   data.key = false;
   data.chargeInFlight = false;
+});
+describe.each(["classic", "studio"])("%s portal open hold", layout => {
+  const now = "2026-11-25T01:02:03.000Z";
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(now));
+    data.presentation = layout === "classic" ? null : defaultPortalPresentation();
+    holdRequests.length = 0;
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  async function overview() {
+    const stream = await renderToReadableStream(await Page({}));
+    await stream.allReady;
+    return new Response(stream).text();
+  }
+
+  it("skips both notice requests for a known legacy window", async () => {
+    const html = await overview();
+    expect(html).toContain(layout === "classic" ? "Booking form" : 'href="/portal?view=booking"');
+    expect(html).not.toContain("Finish booking");
+    expect(holdRequests).toHaveLength(0);
+  });
+
+  it.each(["enabled", "services unavailable", "readiness unavailable", "window unavailable"])(
+    "keeps the signed-in client's unexpired hold available when %s", async state => {
+      data.visitBookingHref = "/book/harbour/visit";
+      if (state === "services unavailable") vi.mocked(getPortalBookableServices).mockResolvedValueOnce(null);
+      if (state === "readiness unavailable") vi.mocked(getPortalBookingReadiness).mockResolvedValueOnce(null);
+      if (state === "window unavailable") vi.mocked(getPortalBookingWindow).mockResolvedValueOnce(null);
+      const html = await overview();
+      expect(html).toContain('href="/book/harbour/visit/finish?hold=reserved"');
+      expect(html.includes('href="/book/harbour/visit"')).toBe(state === "enabled");
+      expect(holdRequests).toHaveLength(2);
+      const hold = holdRequests.find(url => url.pathname.endsWith("/public_booking_holds"))!;
+      expect(Object.fromEntries(hold.searchParams)).toMatchObject({
+        studio_id: "eq.s", client_id: "eq.c", released_at: "is.null", consumed_at: "is.null", expires_at: "gt." + now,
+      });
+      expect(holdRequests.find(url => url.pathname.endsWith("/studios"))?.searchParams.get("id")).toBe("eq.s");
+    },
+  );
 });
 describe("production portal renderer", () => {
   it.each([

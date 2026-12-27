@@ -1,0 +1,11 @@
+{
+  "pr": 2430,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0568_owner_only_notifications.sql",
+    "supabase/migrations/0710_notification_text_is_fixed.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "0568 orders its apply first. No application code in this change depends on the two files.",
+  "release_receipt": "01-ops/2430-release-receipt.json"
+}

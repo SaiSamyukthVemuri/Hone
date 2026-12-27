@@ -37,7 +37,7 @@ export function findPricingReaders(files: Array<{ file: string; text: string }>)
 
 export function badReaders(hits: ReturnType<typeof findPricingReaders>) {
   return hits.filter(
-    (h) => h.op === "select" && !OWNER_GATED.has(h.file) && !/^admin\w*$/.test(h.receiver) && !/createAdminClient\(\)$/.test(h.receiver),
+    (h) => h.op === "select" && !OWNER_GATED.has(h.file) && !/^admin\w*$/.test(h.receiver) && !/createAdminClient\([A-Z_]*\)$/.test(h.receiver),
   );
 }
 

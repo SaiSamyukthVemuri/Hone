@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 // COMMS-01B — source contracts for the SMS provisioning boundary.
@@ -25,6 +25,7 @@ const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 
 const PROVIDER_DIR = "lib/sms/provider";
 const TWILIO_ADAPTER = `${PROVIDER_DIR}/twilio-provider.ts`;
+const SUBACCOUNT_ADAPTER = `${PROVIDER_DIR}/twilio-subaccounts.ts`;
 const FAKE_ADAPTER = `${PROVIDER_DIR}/fake-provider.ts`;
 const PROVIDER_TYPES = `${PROVIDER_DIR}/types.ts`;
 const PROVIDER_INDEX = `${PROVIDER_DIR}/index.ts`;
@@ -42,7 +43,7 @@ function code(rel: string): string {
 // 1. Server-only boundary
 
 describe("the provisioning boundary is server-only", () => {
-  it.each([TWILIO_ADAPTER, FAKE_ADAPTER, PROVIDER_TYPES, PROVIDER_INDEX, ORCHESTRATION, STORE])(
+  it.each([TWILIO_ADAPTER, SUBACCOUNT_ADAPTER, FAKE_ADAPTER, PROVIDER_TYPES, PROVIDER_INDEX, ORCHESTRATION, STORE])(
     "%s imports server-only",
     (file) => {
       expect(code(file)).toContain('import "server-only"');
@@ -62,17 +63,16 @@ describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
     expect(src).not.toMatch(/console\.(log|error|warn|info|debug)/);
   });
 
-  it.each([FAKE_ADAPTER, PROVIDER_TYPES, PROVIDER_INDEX, ORCHESTRATION, STORE])(
+  it.each([SUBACCOUNT_ADAPTER, FAKE_ADAPTER, PROVIDER_TYPES, PROVIDER_INDEX, ORCHESTRATION, STORE])(
     "%s emits no logs either",
     (file) => {
       expect(code(file)).not.toMatch(/console\.(log|error|warn|info|debug)/);
     },
   );
 
-  it("the Auth Token is read in exactly one place and never interpolated into a message", () => {
-    const src = code(TWILIO_ADAPTER);
-    const reads = src.match(/TWILIO_AUTH_TOKEN/g) ?? [];
-    expect(reads).toHaveLength(1);
+  it.each([TWILIO_ADAPTER, SUBACCOUNT_ADAPTER])("the Auth Token comes from the account modules and is never interpolated into a message (%s)", (file) => {
+    const src = code(file);
+    expect(src).not.toMatch(/TWILIO_(HONE_|US_)?(AUTH_TOKEN|ACCOUNT_SID)/);
     // Its only use is the Basic Auth header.
     expect(src).toMatch(/Basic \$\{Buffer\.from\(/);
   });
@@ -113,12 +113,14 @@ describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
 describe("provider calls live in exactly one place", () => {
 
   it("nothing outside an allowlisted adapter names a Twilio host", () => {
-    // Three files may name a Twilio host. Anything else means a REST call has
+    // Only these files may name a Twilio host. Anything else means a REST call has
     // escaped a boundary into an action, a component or a route.
     // Constraint: the host alternation enumerates SUBDOMAINS, so it must grow with every Twilio product (a missing
     // `verify` once let a Verify call pass this guard).
     const allowed = new Set([
       TWILIO_ADAPTER,
+      SUBACCOUNT_ADAPTER,
+      "lib/sms/provider/twilio-usage.ts",
       "lib/sms/twilio.ts",
       // The possession-proof boundary, whose own guards live in
       // tests/source-guards/mobile-verification-provider-guards.test.ts.
@@ -127,7 +129,6 @@ describe("provider calls live in exactly one place", () => {
     const hosts = /https:\/\/(api|messaging|lookups|verify)\.twilio\.com/;
 
     // Walk the source tree without shelling out.
-    const { readdirSync, statSync } = require("node:fs") as typeof import("node:fs");
     const offenders: string[] = [];
     const walk = (dir: string) => {
       for (const entry of readdirSync(path.join(ROOT, dir))) {
@@ -154,8 +155,8 @@ describe("provider calls live in exactly one place", () => {
     expect(src).not.toContain("TWILIO_");
   });
 
-  it("every adapter request is bounded by a timeout", () => {
-    const src = code(TWILIO_ADAPTER);
+  it.each([TWILIO_ADAPTER, SUBACCOUNT_ADAPTER])("every adapter request is bounded by a timeout (%s)", (file) => {
+    const src = code(file);
     expect(src).toContain("AbortController");
     expect(src).toMatch(/TIMEOUT_MS/);
     // One shared request helper, so no call site can forget the bound.
@@ -248,27 +249,21 @@ describe("browser-supplied provider identifiers are never authority", () => {
 
 describe("live provisioning is opt-in", () => {
   it("credentials alone do not arm the real adapter", () => {
-    const src = code(PROVIDER_INDEX);
-    // The flag is required IN ADDITION to credentials. Keying off credentials
-    // alone would arm production the moment this merges, because
-    // TWILIO_ACCOUNT_SID is already set wherever Hone sends SMS.
-    expect(src).toContain("HONE_SMS_PROVISIONING_LIVE");
-    expect(src).toMatch(/=== "true"/);
-    expect(src).toMatch(/liveProvisioningArmed\(\)\s*\?\s*twilioProvisioningProvider\s*:\s*fake/);
+    // The flag is required IN ADDITION to credentials: entering the four account values must not make a deployment buy numbers.
+    const account = code("lib/sms/twilio-account.ts");
+    const open = account.slice(account.indexOf("export const honeRegistrationOpen"), account.indexOf(";", account.indexOf("export const honeRegistrationOpen")));
+    expect(open).toMatch(/TWILIO_HONE_REGISTRATION_ENABLED === "true"/);
+    expect(open).not.toContain("||");
+    const kind = code("lib/sms/sender-picker.ts").match(/export function pickerProviderKind[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(kind).toMatch(/honeRegistrationOpen\(env\)[^\n]*"live"/);
+    expect(kind.match(/"live"/g)).toHaveLength(kind.includes('"live" | "fake"') ? 2 : 1);
   });
 
-  it("the flag is not set anywhere in the repository", () => {
-    // Nothing in the tree may arm live provisioning; that is a separately
+  it("no switch of the commercial account is set anywhere in the repository", () => {
+    // Nothing in the tree may arm live provisioning or sending; that is a separately
     // authorized operator action.
-    const files = [".env.example", ".github/workflows/ci.yml", "package.json"];
-    for (const rel of files) {
-      let contents = "";
-      try {
-        contents = read(rel);
-      } catch {
-        continue;
-      }
-      expect(contents).not.toContain("HONE_SMS_PROVISIONING_LIVE");
+    for (const rel of [".env.local.example", ".github/workflows/ci.yml", "package.json"]) {
+      expect(read(rel)).not.toMatch(/TWILIO_HONE_(REGISTRATION|SENDING)_ENABLED\s*[=:]\s*["']?true/);
     }
   });
 });

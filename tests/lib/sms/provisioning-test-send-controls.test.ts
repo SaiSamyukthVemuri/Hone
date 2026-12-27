@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LEGACY } from "@/tests/fixtures/twilio-accounts";
 import { adoptExistingStudioSmsSender } from "@/lib/sms/adoption";
 import { provisionStudioSmsSender } from "@/lib/sms/provisioning";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
@@ -29,6 +30,7 @@ const adopt = () =>
     store,
     provider,
     studioId: STUDIO,
+    studioCreatedAt: "2026-12-22T23:59:59.999Z",
     actorUserId: OWNER,
     country: "CA",
     phoneNumber: NUMBER,
@@ -43,6 +45,7 @@ const provision = () =>
     store,
     provider,
     studioId: STUDIO,
+    studioCreatedAt: "2026-12-22T23:59:59.999Z",
     actorUserId: OWNER,
     country: "CA",
     areaCode: "416",
@@ -98,7 +101,7 @@ describe("the live adapter's test send honours the deployment fence", () => {
     vi.stubEnv("TWILIO_ACCOUNT_SID", "ACtest");
     vi.stubEnv("TWILIO_AUTH_TOKEN", "sekrit");
     const { twilioProvisioningProvider } = await import("@/lib/sms/provider/twilio-provider");
-    const r = await twilioProvisioningProvider.sendProvisioningTest({
+    const r = await twilioProvisioningProvider(LEGACY).sendProvisioningTest({
       messagingServiceSid: MG,
       to: "+14165559999",
       body: "test",

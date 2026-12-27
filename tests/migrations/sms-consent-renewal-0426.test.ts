@@ -19,7 +19,7 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     expect(s).toMatch(/^begin;\nset local lock_timeout = '5s';$/m);
     expect(s.trimEnd().endsWith("commit;")).toBe(true);
   });
-  it("sms_send_permission_facts is 0423's body plus last_version only", () => {
+  it("sms_send_permission_facts is 0423's body plus last_version, with the clients compared by their stored canonical number", () => {
     const original = fnBody(readFileSync(`${DIR}/0423_studio_sms_sender_for_send.sql`, "utf8"), "sms_send_permission_facts");
     const ORIGINAL_OBJ = `               'verified_after_row_stamp', coalesce(c.last_verified_at > p_row_stop_at, false)))`;
     const NEW_OBJ =
@@ -30,9 +30,12 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     const NEW_AGG =
       `                 max(e.created_at) filter (where e.phone_verified_at is not null) as last_verified_at,\n` +
       `                 (pg_catalog.array_agg(e.wording_version order by e.created_at desc, e.id desc))[1] as last_version\n`;
+    const ORIGINAL_CLIENT = `         and public.sms_normalized_phone(c.phone) = v.phone\n`;
+    const NEW_CLIENT = `         and c.sms_phone = v.phone\n`;
+    expect(original).toContain(ORIGINAL_CLIENT);
     expect(original).toContain(ORIGINAL_OBJ);
     expect(original).toContain(ORIGINAL_AGG);
-    expect(fnBody(sql(), "sms_send_permission_facts")).toBe(original.replace(ORIGINAL_OBJ, NEW_OBJ).replace(ORIGINAL_AGG, NEW_AGG));
+    expect(fnBody(sql(), "sms_send_permission_facts")).toBe(original.replace(ORIGINAL_CLIENT, NEW_CLIENT).replace(ORIGINAL_OBJ, NEW_OBJ).replace(ORIGINAL_AGG, NEW_AGG));
   });
   it("the source check is widened to exactly the two sources, under its stored name", () => {
     const s = sql();

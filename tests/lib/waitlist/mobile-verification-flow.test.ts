@@ -117,7 +117,7 @@ describe("the happy path still runs through the state machine", () => {
     const spy = vi.spyOn(fake, "start");
     const out = await runStartMobileVerification(AUTH, resolves, H, fake);
     expect(out).toEqual({ ok: true });
-    expect(spy).toHaveBeenCalledWith({ e164: STORED });
+    expect(spy).toHaveBeenCalledWith({ e164: STORED, studioId: CONTEXT.studioId });
     spy.mockRestore();
   });
   it("an approved check promotes, and passes the phone AS STORED", async () => {

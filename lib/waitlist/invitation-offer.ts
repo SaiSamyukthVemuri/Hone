@@ -29,7 +29,7 @@ export type OfferedDay = {
 
 export type OfferPresentation = {
   studioName: string;
-  studioDisplayName?: string;
+  textingName?: string | null;
   serviceName: string;
   serviceDurationMinutes: number;
   studioTimezone: string;

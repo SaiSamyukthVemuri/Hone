@@ -61,11 +61,8 @@ import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
 import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
 import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
-import {
-  APPOINTMENT_SMS_CONSENT_VERSION,
-  APPOINTMENT_SMS_CONSENT_VERSION_FIELD,
-  appointmentSmsConsentWording,
-} from "@/lib/sms/appointment-sms-copy";
+import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD, smsConsentWording } from "@/lib/sms/appointment-sms-copy";
+import { smsConsentTextSeen, studioTextingName } from "@/lib/sms/shared-number-hold";
 import { isTextablePhone, SMS_CA_US_ONLY } from "@/lib/sms/phone";
 import { normalizePhoneForMatch, normalizePhoneForSms } from "@/lib/sms/twilio";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
@@ -102,7 +99,6 @@ import { dispatchBookingConversion } from "@/lib/conversion/dispatch";
 import { normalizeWaitlistBookingResult } from "@/lib/booking/waitlist-atomic-result";
 import { waitlistBookingCommandEnabled } from "@/lib/booking/waitlist-booking-command";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { captureServerEvent } from "@/lib/analytics/server";
 import { hashFingerprint } from "@/lib/portal/tokens";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 
@@ -673,6 +669,10 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     };
   };
 
+  // Security: the client row says yes to texts only for the words the client saw.
+  const smsTextSeen = smsConsent
+    ? smsConsentTextSeen(formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio))
+    : null;
   let resolvedClientId: string | null = null;
   const NO_CLIENT_RESOLVED = "__transport_failed__";
   let clientName: string;
@@ -698,7 +698,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
 
     const stampExistingClientConsent = async (): Promise<void> => {
       if (
-        smsConsent &&
+        smsTextSeen &&
         clientSmsOptedOutAt == null &&
         clientSmsConsentAt == null
       ) {
@@ -727,7 +727,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   } else {
     clientName = name;
     clientPhone = phone;
-    clientSmsConsentAt = smsConsent ? new Date().toISOString() : null;
+    clientSmsConsentAt = smsTextSeen ? new Date().toISOString() : null;
     clientSmsOptedOutAt = null;
   }
 
@@ -1112,8 +1112,6 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     ),
     consentGranted: marketingConsent,
     email: normalizedEmail,
-    phone: clientPhone,
-    serviceModality: service.modality,
     eventSourceUrl: `${appOrigin}/book/${slug}`,
   });
   const cancellationUrl = `${appOrigin}/cancel/${appointmentToken}`;
@@ -1185,14 +1183,12 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     }
   }
 
-  const renderedVersion = formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD);
   let smsConsentSaved = false;
-  if (smsConsent && renderedVersion !== APPOINTMENT_SMS_CONSENT_VERSION) {
+  if (smsConsent && !smsTextSeen) {
     logInternalBookingError("public_booking_sms_consent_version_mismatch", { studioId: studio.id });
   }
   if (
-    smsConsent &&
-    renderedVersion === APPOINTMENT_SMS_CONSENT_VERSION &&
+    smsTextSeen &&
     committedClientId &&
     clientSmsConsentAt &&
     normalizePhoneForMatch(phone).length > 0 &&
@@ -1205,8 +1201,8 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         clientId: consentClientId,
         agreedPhone: normalizePhoneForSms(phone) ?? "",
         purposes: SMS_CONSENT_PURPOSES,
-        wordingText: appointmentSmsConsentWording(await resolveStudioSmsName(admin, studio)),
-        wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
+        wordingText: smsConsentWording(smsTextSeen),
+        wordingVersion: smsTextSeen.version,
         source: "public_booking",
       });
       // Constraint: before 0409 is applied the stamped client row is the consent record, as today.
@@ -1269,20 +1265,14 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     revalidatePath("/calendar/upcoming");
   });
 
-  await postCommit("public_booking_analytics_threw", undefined, () =>
-    captureServerEvent({
-      actor: { kind: "studio", id: studio.id },
-      event: "public_appointment_booked",
-      properties: { studio_id: studio.id, source: "public_booking" },
-    }),
-  );
-
   return {
     ok: true,
     appointmentId: createdId,
     manageUrl: clientManagePageAllowed(clientSelfService) ? manageUrl : null,
     confirmationEmailStatus,
-    smsConsentNotSaved: smsConsent && !smsConsentSaved,
+    smsConsentNotSaved:
+      smsConsent && !smsConsentSaved &&
+      (await postCommit("public_booking_sms_consent_line_threw", false, async () => (await studioTextingName(admin, studio)) !== null)),
     selfService: {
       cancellation: clientSelfService.cancellation,
       reschedule: clientSelfService.reschedule,

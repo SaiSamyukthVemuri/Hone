@@ -107,7 +107,7 @@ describe("the studio machine save action (module scope: nothing captured from a 
   it("the page passes the module-scope action and defines no inline action that closes over render-local functions", () => {
     const page = readFileSync("app/(app)/settings/machines/page.tsx", "utf8");
     expect(page).toContain("save={saveStudioMachinesAction}");
-    expect((page.match(/"use server"/g) ?? []).length).toBe(1);
+    expect(page).not.toContain('"use server"');
     const src = readFileSync("app/(app)/settings/machines/switch-actions.ts", "utf8");
     expect(src.startsWith('"use server";')).toBe(true);
     expect(src.match(/^export (?!async function)/gm)).toBeNull();

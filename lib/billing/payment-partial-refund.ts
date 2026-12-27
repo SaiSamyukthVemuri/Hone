@@ -1,5 +1,7 @@
 import "server-only";
 import Stripe from "stripe";
+import { dbErrorCode } from "@/lib/logging/error-class";
+import { settlePlatformFeeAfterRefund } from "@/lib/billing/platform-fee-settlement";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { getSessionPaymentStripe } from "@/lib/stripe/session-payment-stripe";
@@ -16,10 +18,10 @@ function logInternal(event: string, detail: unknown) {
 // Constraint: the Stripe idempotency key is the refund row id.
 async function createStripeRefund(
   stripe: Stripe,
-  a: { chargeId: string; amountCents: number; accountId: string | null; idempotencyKey: string; metadata: Record<string, string> },
+  a: { chargeId: string; amountCents: number; accountId: string | null; idempotencyKey: string; returnPlatformFee: boolean; metadata: Record<string, string> },
 ): Promise<Stripe.Refund> {
   return stripe.refunds.create(
-    { charge: a.chargeId, amount: a.amountCents, metadata: a.metadata },
+    { charge: a.chargeId, amount: a.amountCents, ...(a.returnPlatformFee ? { refund_application_fee: true } : {}), metadata: a.metadata },
     { stripeAccount: a.accountId ?? undefined, idempotencyKey: a.idempotencyKey },
   );
 }
@@ -64,10 +66,12 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
     return { outcome: "blocked", message: "This refund could not be found." };
   }
   if (row.status !== "pending_stripe") return { outcome: "already_settled", message: "This refund was already settled." };
-  const { data: attempt } = await admin
+  const { data: attempt, error: attemptError } = await admin
     .from("payment_charge_attempts")
-    .select("id, studio_id, client_id, status, stripe_charge_id, stripe_account_id, stripe_livemode, charge_reason")
+    // Constraint: every column, so a stored platform fee arrives in this one read, before and after 0597.
+    .select("*")
     .eq("id", row.attemptId).eq("studio_id", row.studioId).maybeSingle();
+  if (attemptError) logInternal("payment_partial_refund_load_failed", { refundId: row.id, dbErrorCode: dbErrorCode(attemptError) });
   if (!attempt || attempt.status !== "succeeded" || !attempt.stripe_charge_id) {
     logInternal("payment_partial_refund_blocked", { refundId: row.id, why: "attempt_not_refundable", status: attempt?.status ?? null, hasChargeId: !!attempt?.stripe_charge_id });
     return { outcome: "blocked", message: "Only a succeeded card payment can be refunded." };
@@ -77,6 +81,7 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
     return { outcome: "blocked", message: MODE_MISMATCH_MESSAGE };
   }
   const chargeId = attempt.stripe_charge_id as string;
+  const hasPlatformFee = typeof attempt.platform_fee_cents === "number";
   const accountId = (attempt.stripe_account_id as string | null) ?? null;
   const alert = (event: string, message: string, extra: Record<string, unknown> = {}) =>
     recordOpsAlert({
@@ -104,7 +109,10 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
   const settle = async (refund: Stripe.Refund): Promise<PartialCardRefundOutcome> => {
     if (refund.status === "succeeded") {
       const f = await finish("succeeded", refund.id, refund.status, null, args.feeReturnedCents);
-      if (f.ok) return { outcome: f.result === "already_settled" ? "already_settled" : "succeeded", message: "Refund recorded." };
+      if (f.ok) {
+        if (hasPlatformFee) await settlePlatformFeeAfterRefund({ id: attempt.id as string, studioId: row.studioId, clientId: (attempt.client_id as string | null) ?? null });
+        return { outcome: f.result === "already_settled" ? "already_settled" : "succeeded", message: "Refund recorded." };
+      }
       await alert("payment_refund_partial_succeeded_write_failed", "Stripe returned this partial refund but Hone could not record it. The refund row remains pending_stripe until reconciled.", { stripe_refund_id: refund.id });
       return UNKNOWN;
     }
@@ -145,6 +153,7 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
   try {
     refund = await createStripeRefund(await getSessionPaymentStripe(row.studioId, "existing_account", { accountId, livemode: attempt.stripe_livemode as boolean }), {
       chargeId, amountCents: row.amountCents, accountId, idempotencyKey: buildPartialRefundIdempotencyKey(row.id),
+      returnPlatformFee: hasPlatformFee,
       metadata: {
         hone_payment_refund_id: row.id,
         hone_payment_charge_attempt_id: attempt.id as string,

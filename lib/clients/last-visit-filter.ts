@@ -1,3 +1,6 @@
+import { localDateString } from "@/lib/booking/tz";
+import { isUsableTimeZone } from "@/lib/desk/time";
+
 export type LastVisitFilter = "any" | "3" | "6" | "12" | "none";
 
 export const LAST_VISIT_FILTER_CHOICES: ReadonlyArray<Exclude<LastVisitFilter, "any">> = ["3", "6", "12", "none"];
@@ -15,19 +18,10 @@ export function parseLastVisitFilter(raw: string | string[] | undefined): LastVi
 }
 
 function localDateFormatter(timeZone: string): (iso: string) => string | null {
-  const build = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
-  let fmt: Intl.DateTimeFormat;
-  try {
-    fmt = build(timeZone);
-  } catch {
-    fmt = build("UTC");
-  }
+  const tz = isUsableTimeZone(timeZone) ? timeZone : "UTC";
   return (iso) => {
     const at = new Date(iso);
-    if (Number.isNaN(at.getTime())) return null;
-    const parts = fmt.formatToParts(at);
-    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-    return `${get("year")}-${get("month")}-${get("day")}`;
+    return Number.isNaN(at.getTime()) ? null : localDateString(at, tz);
   };
 }
 

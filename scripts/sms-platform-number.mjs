@@ -34,13 +34,33 @@ const ATTRIBUTION_RESULTS = new Set([
   "invalid_input",
 ]);
 
+// Security: these STOPs block every number for good (SMS Terms), so each is first kept with no sender.
+export const KEEP_FOR_EVERY_NUMBER = `
+  select public.record_sms_keyword(null, k.phone_e164, 'stop', 'held' || pg_catalog.replace(k.id::text, '-', ''),
+           case when k.phone_hash is null then null else pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+             'key_id', k.hash_key_id, 'hash', pg_catalog.encode(k.phone_hash, 'hex'))) end,
+           k.hash_key_id,
+           case when k.phone_hash is null then null else (select pg_catalog.array_agg(distinct x.hash_key_id)
+             from public.sms_keyword_events x where x.hash_key_id is not null) end) as kept
+    from public.sms_keyword_events k
+   where k.sender_e164 is null and k.kind = 'stop' and k.source = 'legacy_row_opt_out'`;
+
 export async function runAttribution(client, req) {
-  const r = await client.query("select public.attribute_legacy_sms_stops($1, $2) as r", [req.phone, req.actor]);
-  const v = r.rows[0]?.r;
-  if (!v || typeof v !== "object" || !ATTRIBUTION_RESULTS.has(v.result) || !Number.isInteger(v.rows) || v.rows < 0) {
-    return { result: "error", rows: 0 };
+  await client.query("begin");
+  try {
+    const kept = (await client.query(KEEP_FOR_EVERY_NUMBER)).rows.filter((row) => row.kept === "recorded" || row.kept === "duplicate").length;
+    const v = (await client.query("select public.attribute_legacy_sms_stops($1, $2) as r", [req.phone, req.actor])).rows[0]?.r;
+    const known = v && typeof v === "object" && ATTRIBUTION_RESULTS.has(v.result) && Number.isInteger(v.rows) && v.rows >= 0;
+    const done = known && exitCodeFor(v.result) === 0 && v.rows === kept;
+    await client.query(done ? "commit" : "rollback");
+    if (done) return { result: v.result, rows: v.rows, kept };
+    return { result: known && exitCodeFor(v.result) !== 0 ? v.result : "error", rows: 0, kept: 0 };
+  } catch (error) {
+    await client.query("rollback");
+    // Constraint: 0423 refuses a STOP without its hash once hashed rows exist.
+    if (error?.code === "55000") return { result: "hash_the_old_stops_first", rows: 0, kept: 0 };
+    throw error;
   }
-  return { result: v.result, rows: v.rows };
 }
 
 const RESULTS = new Set(["registered", "registered_held_by_studio", "already_registered", "invalid_input"]);

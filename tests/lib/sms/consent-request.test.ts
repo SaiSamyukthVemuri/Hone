@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { confirmSmsConsentRequest, issueSmsConsentRequest, loadSmsConsentRequest, smsConsentRequestEmail } from "@/lib/sms/consent-request";
 import { generateSmsConsentRequestToken, verifySmsConsentRequestToken } from "@/lib/sms/consent-request-token";
-import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
+import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentText, appointmentSmsConsentWording, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
+const SHOWN = smsConsentShown(appointmentSmsConsentText("Glow Studio"));
 const STUDIO = { id: "22222222-2222-4222-8222-222222222222", name: "Glow Studio", timezone: "UTC" };
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
 const NOW = new Date("2026-12-06T12:00:00Z");
@@ -254,14 +255,17 @@ describe("the client's own confirmation", () => {
     const recorded: unknown[] = [];
     const record = async (_a: unknown, input: unknown) => (recorded.push(input), { ok: true as const, rows: 2 });
     const admin = fakeAdmin({ client: client() });
-    expect(await confirmSmsConsentRequest(admin, token(), { ticked: false, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, record)).toEqual({
+    expect(await confirmSmsConsentRequest(admin, token(), { ticked: false, shown: SHOWN }, NOW, record)).toEqual({
       ok: false,
       error: "Tick the box to agree, or close this page to leave things as they are.",
     });
     expect(recorded).toEqual([]);
-    expect((await confirmSmsConsentRequest(admin, token(), { ticked: true, renderedVersion: "appointment_sms_consent_v2" }, NOW, record)).ok).toBe(false);
+    expect(await confirmSmsConsentRequest(admin, token(), { ticked: true, shown: smsConsentShown(appointmentSmsConsentText("Glow Studio Two")) }, NOW, record)).toEqual({
+      ok: false,
+      error: "This page is out of date. Reload it and try again.",
+    });
     expect(recorded).toEqual([]);
-    expect(await confirmSmsConsentRequest(admin, token(), { ticked: true, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, record)).toEqual({ ok: true });
+    expect(await confirmSmsConsentRequest(admin, token(), { ticked: true, shown: SHOWN }, NOW, record)).toEqual({ ok: true });
     expect(recorded).toEqual([
       {
         studioId: STUDIO.id,
@@ -281,13 +285,13 @@ describe("the client's own confirmation", () => {
       const P = "44444444-4444-4444-8444-444444444444";
       const tok = generateSmsConsentRequestToken({ studioId: STUDIO.id, clientId: CLIENT_ID, phoneE164: "+16045550123", issuedAt: NOW, requesterId: P });
       const record = async () => ({ ok: true as const, rows: 2 });
-      expect(await confirmSmsConsentRequest(fakeAdmin({ client: client() }), tok, { ticked: true, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, record)).toEqual({ ok: true });
+      expect(await confirmSmsConsentRequest(fakeAdmin({ client: client() }), tok, { ticked: true, shown: SHOWN }, NOW, record)).toEqual({ ok: true });
       const confirmed = lines.map((l) => JSON.parse(l)).filter((e) => e.event === "sms_consent_request_confirmed");
       expect(confirmed).toEqual([{ event: "sms_consent_request_confirmed", studioId: STUDIO.id, clientId: CLIENT_ID, requesterId: P, timestamp: NOW.toISOString() }]);
       expect(lines.join("\n")).not.toMatch(/client@example|6045550123|555-0123/);
       lines.length = 0;
-      await confirmSmsConsentRequest(fakeAdmin({ client: client() }), tok, { ticked: false, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, record);
-      await confirmSmsConsentRequest(fakeAdmin({ client: client() }), tok, { ticked: true, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, async () => ({ ok: true as const, rows: 0 }));
+      await confirmSmsConsentRequest(fakeAdmin({ client: client() }), tok, { ticked: false, shown: SHOWN }, NOW, record);
+      await confirmSmsConsentRequest(fakeAdmin({ client: client() }), tok, { ticked: true, shown: SHOWN }, NOW, async () => ({ ok: true as const, rows: 0 }));
       expect(lines.filter((l) => l.includes("sms_consent_request_confirmed"))).toEqual([]);
     } finally {
       spy.mockRestore();
@@ -296,7 +300,7 @@ describe("the client's own confirmation", () => {
   it("a number changed since the link was sent records nothing", async () => {
     const recorded: unknown[] = [];
     const record = async (_a: unknown, input: unknown) => (recorded.push(input), { ok: true as const, rows: 2 });
-    const r = await confirmSmsConsentRequest(fakeAdmin({ client: client({ phone: "(604) 555-0999" }) }), token(), { ticked: true, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, record);
+    const r = await confirmSmsConsentRequest(fakeAdmin({ client: client({ phone: "(604) 555-0999" }) }), token(), { ticked: true, shown: SHOWN }, NOW, record);
     expect(r.ok).toBe(false);
     expect(recorded).toEqual([]);
   });
@@ -308,7 +312,7 @@ describe("the client's page copy (Privacy C.2)", () => {
     expect(form).toContain(
       "Thank you. {studioName} has your agreement. Texts start unless you have replied STOP to one of its texts; if you have, reply START to{\" \"}",
     );
-    expect(form).toContain("{startNumber ?? <>that studio&rsquo;s number</>}. Reply STOP to any text to stop.");
+    expect(form).toContain("{startNumber ?? <>that studio&rsquo;s number</>}. If texts don&rsquo;t start after that, appointment messages keep coming by email. Reply STOP");
     expect(form).not.toContain("can now text you");
     expect(form).not.toContain("reply START to that number.");
   });

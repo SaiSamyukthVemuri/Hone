@@ -1,5 +1,5 @@
 import type { Breadcrumb, ErrorEvent, Event } from "@sentry/nextjs";
-import { canonicalizeTokenPaths } from "@/lib/security/token-routes";
+import { canonicalizeTokenPaths, hideStudioInPath } from "@/lib/security/token-routes";
 
 const REDACTED = "[Redacted]";
 const MAX_DEPTH = 8;
@@ -69,6 +69,7 @@ const JWT_RE = /\beyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/g;
 const BEARER_RE = /\bBearer\s+[a-zA-Z0-9._~+/=-]+/gi;
 const SUPABASE_TOKEN_RE =
   /\bsb[-_][a-z0-9-]+-auth-token\b|\bsbp_[a-z0-9]+\b|\bservice_role\b/gi;
+const TWILIO_ACCOUNT_RE = /\b(?:AC|BU)[0-9a-f]{32}\b/gi;
 const RECORD_ID_PLACEHOLDER = "[id]";
 const RECORD_ID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const HAS_RECORD_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -114,13 +115,15 @@ const SERIALIZED_ELEMENT_RE = /\[HTMLElement: ([\s\S]*)\]/g;
 
 export function redactString(input: string): string {
   const text = input.replace(SERIALIZED_ELEMENT_RE, (_m, target: string) => `[HTMLElement: ${withoutAttributeValues(target)}]`);
-  return replaceRecordIds(canonicalizeTokenPaths(text))
+  // Security: cut the query before ids are decoded; a decoded space would end the match and leave the rest.
+  return replaceRecordIds(hideStudioInPath(canonicalizeTokenPaths(text)).replace(URL_QUERY_RE, "$1"))
     .replace(DB_KEY_DETAIL_RE, (_m, columns: string) => `Key (${columns})=(${REDACTED})`)
     .replace(URL_QUERY_RE, "$1")
     .replace(EMAIL_RE, REDACTED)
     .replace(JWT_RE, REDACTED)
     .replace(BEARER_RE, REDACTED)
     .replace(SUPABASE_TOKEN_RE, REDACTED)
+    .replace(TWILIO_ACCOUNT_RE, REDACTED)
     .replace(PHONE_RE, REDACTED);
 }
 

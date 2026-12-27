@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { DASHBOARD_WITH_ROWS } from "./helpers/dashboard-source";
 
 // Chloe's four Dashboard asks, proved at the level each one actually lives at:
 //
@@ -22,18 +23,19 @@ const codeOnly = (src: string) =>
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
     .replace(/^\s*\/\/.*$/gm, "");
 
-const PAGE = read("app/(app)/dashboard/page.tsx");
+const PAGE = DASHBOARD_WITH_ROWS;
 const PAGE_CODE = codeOnly(PAGE);
 
 // The row renderer, sliced to its own body so an assertion about "this function"
 // cannot silently run to end-of-file and pick up another one's code.
 const ROW = PAGE_CODE.slice(
-  PAGE_CODE.indexOf("function AppointmentRow("),
+  PAGE_CODE.indexOf("export type AppointmentRowProps"),
   PAGE_CODE.indexOf("function AppointmentStatusPill("),
 );
+const SHELL = codeOnly(read("app/(app)/dashboard/today-row.tsx"));
 const PAGE_BODY = PAGE_CODE.slice(
   PAGE_CODE.indexOf("export default async function DashboardPage("),
-  PAGE_CODE.indexOf("function AppointmentRow("),
+  PAGE_CODE.indexOf("function EmptyDayState("),
 );
 
 vi.mock("@/app/(app)/clients/[id]/portal-link-actions", () => ({
@@ -56,10 +58,15 @@ describe("A — Current", () => {
 
   it("the row highlight is driven by the page-level `isCurrent` decision, not a row clock", () => {
     expect(ROW).toMatch(/isCurrent: boolean;/);
-    expect(ROW).toMatch(/\{isCurrent && <CurrentPill \/>\}/);
-    expect(ROW).toMatch(/data-testid=\{isCurrent \? "today-current-row" : undefined\}/);
+    expect(ROW).toMatch(/<LiveTimePill \/>/);
+    expect(SHELL).toMatch(/return isCurrent \? <CurrentPill \/> : isNext \? <NextPill \/> : null;/);
+    // The first answer is the page's. While the page stays open, the list's one clock asks the same predicate again.
+    expect(SHELL).toMatch(/const isCurrent = row\?\.isCurrent \?\? false;/);
+    expect(read("lib/dashboard/today-list.ts")).toMatch(/import \{ isCurrentAppointment \} from "@\/lib\/dashboard\/current-appointment"/);
+    expect(SHELL).not.toMatch(/Date\.now|new Date|setInterval/);
+    expect(SHELL).toMatch(/data-testid=\{isCurrent \? "today-current-row" : undefined\}/);
     // A stronger treatment than an ordinary row, and dark mode preserved.
-    expect(ROW).toMatch(/isCurrent[\s\S]{0,200}border-l-4[\s\S]{0,200}dark:bg-blue-950/);
+    expect(SHELL).toMatch(/isCurrent[\s\S]{0,200}border-l-4[\s\S]{0,200}dark:bg-blue-950/);
   });
 
   it("NOW is read ONCE per render and shared by every row", () => {
@@ -82,7 +89,7 @@ describe("A — Current", () => {
       /currentAppointmentIds\(\s*visibleAppointments,\s*renderNow\.getTime\(\),?\s*\)/,
     );
     expect(PAGE_BODY).toMatch(
-      /isCurrent=\{currentAppointmentIdSet\.has\(appt\.id\)\}/,
+      /isCurrent: currentAppointmentIdSet\.has\(appt\.id\)/,
     );
   });
 });
@@ -157,7 +164,7 @@ describe("C — Card status", () => {
     );
     expect(ROW).not.toMatch(/loadCardOnFileForStudio|getCardOnFileStatuses|createClient|from\("/);
     expect(PAGE_BODY).toMatch(
-      /cardOnFile=\{resolveCardOnFileStatus\(\s*cardOnFileLoad,\s*appt\.client_id,?\s*\)\}/,
+      /cardOnFile: resolveCardOnFileStatus\(\s*cardOnFileLoad,\s*appt\.client_id,?\s*\)/,
     );
   });
 
@@ -251,7 +258,7 @@ describe("row hygiene", () => {
     expect(linkEnd).toBeGreaterThan(linkStart);
     expect(body).not.toMatch(/<button|TodayPortalLinkButton|onClick/);
     expect(ROW).toMatch(/<CardOnFilePill status=\{cardOnFile\} \/>/);
-    expect(ROW).toMatch(/<CurrentPill \/>/);
+    expect(ROW).toMatch(/<LiveTimePill \/>/);
   });
 
   it("the secondary actions wrap instead of forming a wall of buttons", () => {
@@ -261,9 +268,11 @@ describe("row hygiene", () => {
     // left-aligned card, which is what put "Consultation notes" in the TIME
     // gutter at phone width. The strip still wraps; it now wraps from the body
     // edge on a phone and from the right on `sm:` and up.
-    expect(ROW).toMatch(/flex flex-wrap items-center justify-start gap-x-3 gap-y-1/);
+    const ACTIONS = read("app/(app)/dashboard/visit-actions.tsx");
+    expect(ACTIONS).toMatch(/data-testid="today-row-actions" className=\{cx\("flex min-w-0 flex-wrap items-start gap-1\.5[ "]/);
+    expect(ACTIONS).toMatch(/aria-label="Visit links" className="flex min-w-0 flex-wrap items-start gap-1\.5"/);
     // FIDELITY C: the strip now lives inside the closed-by-default visit details, left-aligned.
-    expect(ROW).toMatch(/data-testid="today-row-details"/);
+    expect(ROW).toMatch(/testId="today-row-details"/);
   });
 });
 

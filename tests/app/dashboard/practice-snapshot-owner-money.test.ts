@@ -31,10 +31,10 @@ describe("HON-44 the practice snapshot shows no money, and its read stays owner-
     expect(html).not.toContain("120");
     expect(html).not.toMatch(/Service value|service value|Payments charged|Refunds|\$/);
   });
-  it("the page requests the studio metrics only for the owner", () => {
+  it("the page requests the studio metrics only for the owner, and only for an open overview", () => {
     const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
     expect(page).toMatch(
-      /(?<![!\w])isOwner\s*\?\s*(?:timed\("dashboard\.practice-metrics",\s*\(\)\s*=>\s*)?getPracticeDashboardMetrics\(\s*studio\.id,\s*studio\.timezone,\s*period,\s*\{\s*viewerIsOwner:\s*true,?\s*\}\s*\)\)?\s*:\s*Promise\.resolve\(null\)/,
+      /(?<![!\w])isOwner && overviewOpen\s*\?\s*(?:timed\("dashboard\.practice-metrics",\s*\(\)\s*=>\s*)?getPracticeDashboardMetrics\(\s*studio\.id,\s*studio\.timezone,\s*period,\s*\{\s*viewerIsOwner:\s*true,?\s*\}\s*\)\)?\s*:\s*Promise\.resolve\(null\)/,
     );
   });
 });

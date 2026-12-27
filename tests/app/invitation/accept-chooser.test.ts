@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
+import { namingPolicy } from "@/tests/lib/subscriptions/helpers/saved-policy";
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
 const OTHER = "33333333-3333-4333-8333-333333333333";
@@ -17,7 +19,7 @@ vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: ctx.user } }) }, rpc: ctx.sessionRpc }),
 }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: ctx.adminRpc }) }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: namingPolicy(ctx.adminRpc) }) }));
 vi.mock("@/lib/supabase/selected-studio", () => ({ clearSelectedStudioId: ctx.clearSelection }));
 vi.mock("@/lib/desk/flag", () => ({ isDeskEnabled: () => false }));
 const { acceptChosenInvitationAction } = await import("@/app/(auth)/accept-invitation/actions");
@@ -28,7 +30,7 @@ const twoStudios = () => [
 ];
 const choose = (id: string | null, extra: Record<string, string> = {}) => {
   const fd = new FormData();
-  fd.set("consent", "on");
+  fd.set("consent", POLICY_ACCEPTED);
   if (id !== null) fd.set("invitation_id", id);
   for (const [k, v] of Object.entries(extra)) fd.set(k, v);
   return fd;

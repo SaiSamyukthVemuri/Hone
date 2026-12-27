@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { buttonClasses } from "@/components/ui/button";
+import { fieldControlClass } from "@/components/ui/field";
+import { SuccessCheck } from "@/components/ui/success-check";
 import { CONTROL_COMPACT_FINE_POINTER, CONTROL_MIN_TOUCH, FOCUS_RING, PRESS_TRANSITION, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -12,6 +14,7 @@ import {
 } from "@/lib/constants";
 import { appendComment } from "@/lib/comments";
 import { buildClientFormData } from "@/lib/clients/client-form-payload";
+import { clientDetailInputId } from "@/lib/record-keeping/detail-gaps";
 import {
   SAVE_CONFIRM_TIMEOUT_MS,
   SAVE_UNCONFIRMED_MESSAGE,
@@ -71,6 +74,9 @@ export type ClientFormActionResult = {
   }>;
   conflicts?: ReadonlyArray<ProfileConflict>;
 };
+
+const PANEL = "flex flex-col gap-5 rounded-xl border border-line bg-surface p-4 sm:p-5";
+const WARNING = "flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100";
 
 type Props = {
   initialValues?: ClientFormValues;
@@ -135,7 +141,7 @@ function ConflictSideText({
           <summary className={cx("cursor-pointer text-xs underline", TEXT_LINK_FEEDBACK)}>Show full text ({label})</summary>
           <pre
             ref={boxRef}
-            className="relative mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded border border-amber-300 bg-white p-2 text-xs [overflow-wrap:anywhere] dark:border-amber-800 dark:bg-neutral-950"
+            className="relative mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded border border-amber-300 bg-surface p-2 text-xs [overflow-wrap:anywhere] dark:border-amber-800"
           >
             {marked ? (
               <>
@@ -323,7 +329,8 @@ export function ClientForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <div className={PANEL}>
       <Field
         label="Name"
         required
@@ -351,7 +358,7 @@ export function ClientForm({
             update("preferred_name", "");
             setClearPreferred(true);
           }}
-          className={cx(CONTROL_MIN_TOUCH, "-mt-3 self-start text-sm text-neutral-600 underline underline-offset-2 dark:text-neutral-400", TEXT_LINK_FEEDBACK)}
+          className={cx(CONTROL_MIN_TOUCH, "-mt-3 self-start text-sm text-fg-muted underline underline-offset-2", TEXT_LINK_FEEDBACK)}
         >
           Remove preferred name
         </button>
@@ -367,6 +374,7 @@ export function ClientForm({
           onKeyDown={blockEnterSubmit}
         />
         <Field
+          id={clientDetailInputId("date_of_birth")}
           label="Date of birth"
           type="date"
           value={values.date_of_birth}
@@ -374,9 +382,12 @@ export function ClientForm({
           onKeyDown={blockEnterSubmit}
         />
       </div>
+      </div>
 
+      <div className={PANEL}>
       <div className="grid gap-5 md:grid-cols-2">
         <Field
+          id={clientDetailInputId("phone")}
           label="Phone"
           type="tel"
           inputMode="tel"
@@ -385,6 +396,7 @@ export function ClientForm({
           onKeyDown={blockEnterSubmit}
         />
         <Field
+          id={clientDetailInputId("email")}
           label="Email"
           type="email"
           value={values.email}
@@ -397,19 +409,22 @@ export function ClientForm({
       <label className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Address</span>
         <textarea
+          id={clientDetailInputId("address")}
           rows={2}
           value={values.address}
           onChange={(e) => update("address", e.target.value)}
-          className="rounded-md border border-neutral-300 bg-white px-3 py-3 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
+          className={fieldControlClass()}
         />
       </label>
+      </div>
 
+      <div className={PANEL}>
       <label className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Fitzpatrick type</span>
         <select
           value={values.fitzpatrick_type}
           onChange={(e) => update("fitzpatrick_type", e.target.value)}
-          className="rounded-md border border-neutral-300 bg-white px-3 py-3 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
+          className={fieldControlClass()}
         >
           <option value="">Select…</option>
           {FITZPATRICK_TYPES.map((f) => (
@@ -433,16 +448,17 @@ export function ClientForm({
           onChange={(e) => update("allergies", e.target.value)}
           rows={3}
           placeholder="Tap a chip or type a note"
-          className="rounded-md border border-neutral-300 bg-white px-3 py-3 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
+          className={fieldControlClass()}
         />
       </div>
+      </div>
 
-      <fieldset className="flex flex-col gap-3 rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
-        <legend className="px-1 text-sm font-medium">
+      <fieldset className="min-w-0 rounded-xl border border-line bg-surface p-4 sm:p-5">
+        <legend className="float-left mb-4 w-full text-sm font-semibold">
           Emergency contact{" "}
-          <span className="text-neutral-500">(optional)</span>
+          <span className="font-normal text-fg-muted">(optional)</span>
         </legend>
-        <div className="grid gap-5 md:grid-cols-2">
+        <div className="clear-both grid gap-5 md:grid-cols-2">
           <Field
             label="Name"
             placeholder="e.g. Partner, mother, friend"
@@ -463,13 +479,13 @@ export function ClientForm({
       </fieldset>
 
       {error && !possibleDuplicates?.length && !conflicts?.length && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>
+        <p role="alert" className="rounded-lg bg-danger-surface px-4 py-3 text-sm font-medium text-danger-fg">{error}</p>
       )}
       {conflicts && conflicts.length > 0 && (
         <div
           role="alert"
           data-testid="client-save-conflict"
-          className="flex flex-col gap-3 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+          className={WARNING}
         >
           <p>{error}</p>
           <ul className="flex flex-col gap-1">
@@ -507,14 +523,14 @@ export function ClientForm({
         </div>
       )}
       {pending && unconfirmed && (
-        <p role="status" data-testid="client-save-unconfirmed" className="text-sm text-neutral-600 dark:text-neutral-400">
+        <p role="status" data-testid="client-save-unconfirmed" className="text-sm text-fg-muted">
           {SAVE_UNCONFIRMED_MESSAGE}
         </p>
       )}
       {error && possibleDuplicates && possibleDuplicates.length > 0 && (
         <div
           role="alert"
-          className="flex flex-col gap-3 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+          className={WARNING}
         >
           <p>{error}</p>
           <div className="flex flex-wrap items-center gap-3">
@@ -548,7 +564,8 @@ export function ClientForm({
           {pending ? pendingLabel : submitLabel}
         </button>
         {saved && (
-          <p role="status" data-testid="client-saved" className="text-sm text-green-700 dark:text-green-400">
+          <p role="status" data-testid="client-saved" className="flex items-center gap-1.5 text-sm font-medium text-success-fg">
+            <SuccessCheck />
             Saved.
           </p>
         )}
@@ -577,7 +594,7 @@ function ChipRow({
           key={c}
           type="button"
           onClick={() => onAppend(c)}
-          className={cx(CONTROL_MIN_TOUCH, CONTROL_COMPACT_FINE_POINTER, FOCUS_RING, PRESS_TRANSITION, "cursor-pointer rounded-full border border-neutral-300 bg-white px-3 text-xs text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 active:bg-neutral-200 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900 dark:active:bg-neutral-800")}
+          className={cx(CONTROL_MIN_TOUCH, CONTROL_COMPACT_FINE_POINTER, FOCUS_RING, PRESS_TRANSITION, "cursor-pointer rounded-full border border-line-strong bg-surface px-3 text-xs text-fg hover:bg-surface-sunken active:bg-line")}
         >
           + {c}
         </button>
@@ -587,6 +604,7 @@ function ChipRow({
 }
 
 function Field({
+  id,
   label,
   type = "text",
   required = false,
@@ -599,6 +617,7 @@ function Field({
   onKeyDown,
   helperText,
 }: {
+  id?: string;
   label: string;
   type?: string;
   required?: boolean;
@@ -615,9 +634,10 @@ function Field({
     <label className="flex flex-col gap-1.5">
       <span className="text-sm font-medium">
         {label}
-        {required && <span className="ml-1 text-red-500">*</span>}
+        {required && <span className="ml-1 text-danger-fg">*</span>}
       </span>
       <input
+        id={id}
         type={type}
         required={required}
         placeholder={placeholder}
@@ -627,10 +647,10 @@ function Field({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
-        className="rounded-md border border-neutral-300 bg-white px-3 py-3 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
+        className={fieldControlClass()}
       />
       {helperText && (
-        <span className="text-xs text-neutral-500">{helperText}</span>
+        <span className="text-xs text-fg-muted">{helperText}</span>
       )}
     </label>
   );

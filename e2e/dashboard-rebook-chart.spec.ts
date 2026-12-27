@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { addDays, todayInTz } from "../lib/booking/tz";
 import { loginAsOwner } from "./helpers/flows";
+import { openVisit } from "./helpers/today-row";
 import {
   getClientAppointmentsWithPractitioner,
   getE2eServiceId,
@@ -24,6 +25,7 @@ test("Rebook opens the full calendar and returns to the original visit with its 
   await loginAsOwner(page, studio);
   await page.goto("/dashboard?period=month");
   const row = page.locator(`#appointment-${appointmentId}`);
+  await openVisit(row);
   await row.getByRole("link", { name: "Rebook", exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === "/calendar" && url.searchParams.get("view") === "week" && url.searchParams.get("rebook") === appointmentId);
   await page.getByTestId("calendar-next").click();
@@ -37,6 +39,7 @@ test("Rebook opens the full calendar and returns to the original visit with its 
   const appointments = await getClientAppointmentsWithPractitioner(studio.studioId, client.clientId);
   expect(appointments).toHaveLength(2);
   const newVisit = appointments.find(visit => visit.id !== appointmentId)!;
+  await openVisit(row);
   await expect(row.locator(`a[href="/calendar/${newVisit.id}"]`)).toBeVisible();
 });
 test("Chart opens the visit’s linked session or the appointment-bound modality picker without creating a session", async ({ page }) => {

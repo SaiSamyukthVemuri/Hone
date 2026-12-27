@@ -5,8 +5,9 @@ vi.unmock("@/lib/sms/studio-allowlist");
 vi.unmock("@/lib/sms/allowlist-alarm");
 
 type Row = Record<string, unknown>;
-const db: { appointments: Row[]; ops_alerts: Row[]; failRead: boolean; pause: "paused" | "not_paused" | "fails" } = {
-  appointments: [], ops_alerts: [], failRead: false, pause: "not_paused",
+type Table = "appointments" | "ops_alerts";
+const db: { appointments: Row[]; ops_alerts: Row[]; refused: Partial<Record<Table, string>>; pause: "paused" | "not_paused" | "fails" } = {
+  appointments: [], ops_alerts: [], refused: {}, pause: "not_paused",
 };
 const recorded: Row[] = [];
 let clock = new Date("2026-12-16T15:00:00.000Z");
@@ -15,7 +16,7 @@ function column(row: Row, name: string): unknown {
   if (name.startsWith("safe_details->>")) return (row.safe_details as Row | undefined)?.[name.slice("safe_details->>".length)];
   return row[name];
 }
-function table(name: "appointments" | "ops_alerts") {
+function table(name: Table) {
   const filters: Array<(r: Row) => boolean> = [];
   let max = Infinity;
   const q = {
@@ -30,7 +31,7 @@ function table(name: "appointments" | "ops_alerts") {
     limit: (n: number) => ((max = n), q),
     then: (resolve: (v: unknown) => unknown) =>
       Promise.resolve(
-        db.failRead ? { data: null, error: { code: "08006" } } : { data: db[name].filter((r) => filters.every((f) => f(r))).slice(0, max), error: null },
+        db.refused[name] ? { data: null, error: { code: db.refused[name] } } : { data: db[name].filter((r) => filters.every((f) => f(r))).slice(0, max), error: null },
       ).then(resolve),
   };
   return q;
@@ -75,11 +76,13 @@ const studio = (toggles: boolean = true) => ({
   send_2h_sms_reminders: toggles,
 });
 const client = { phone: "+16045550199", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null, sms_opt_out_source: null };
-// The send path asks only for an approved own number (none) before the shared-sender allowlist refuses.
+// The send path asks for an approved own number (none) and for the rule of 0663 (texts not turned on) before it refuses.
 const admin = {
   rpc: (fn: string) =>
     fn === "resolve_approved_studio_sms_sender"
       ? Promise.resolve({ data: [], error: null })
+      : fn === "shared_texting_state"
+      ? Promise.resolve({ data: [{ state: "off", by_itself: true }], error: null })
       : Promise.reject(new Error(`the refused send must not call ${fn}`)),
   from: () => {
     throw new Error("the refused send must not read a table");
@@ -117,7 +120,7 @@ beforeEach(() => {
   vi.setSystemTime(clock);
   db.appointments = [texted("sms_reminder_24h_sent_at", daysAgo(10))];
   db.ops_alerts = [];
-  db.failRead = false;
+  db.refused = {};
   db.pause = "not_paused";
   recorded.length = 0;
   process.env[SMS_STUDIO_ALLOWLIST_ENV] = OTHER;
@@ -223,10 +226,29 @@ describe("a texting studio refused only because the allowlist leaves it out rais
     expect(recorded).toEqual([]);
   });
 
-  it("no alert, and still refused, when the database cannot be read", async () => {
-    db.failRead = true;
+  it.each([
+    ["the database role may not read the table", "42501"],
+    ["the database cannot be reached", "08006"],
+  ])("a refused read is told, once that day, and never counts as nothing to report: %s", async (_name, code) => {
+    db.refused = { appointments: code, ops_alerts: code };
+    db.appointments = [];
     expect(await confirm()).toEqual(REFUSED);
-    expect(recorded).toEqual([]);
+    expect(await remind()).toEqual(REFUSED);
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        severity: "critical",
+        event: "sms_active_studio_not_allowlisted",
+        message: expect.stringMatching(/^Hone could not check whether a studio .* sent texts in the last 30 days/),
+        studioId: null,
+        safeDetails: { studio_id: ACTIVE_CA, reason: "recent_texts_unreadable", code },
+      }),
+    ]);
+  });
+  it("when only today's earlier alerts cannot be read, the alert still goes out, and once", async () => {
+    db.refused = { ops_alerts: "42501" };
+    expect(await confirm()).toEqual(REFUSED);
+    expect(await confirm()).toEqual(REFUSED);
+    expect(recorded.map((r) => r.safeDetails)).toEqual([{ studio_id: ACTIVE_CA, reason: "studio_not_allowlisted" }]);
   });
 
   it("an unset allowlist refuses every studio, and the texting studio still raises its alert", async () => {

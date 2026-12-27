@@ -16,6 +16,7 @@ const h = vi.hoisted(() => {
     recorded: [] as boolean[],
     settled: [] as unknown[],
     jumpAtBeginTo: null as string | null,
+    jumpAtNoteTo: null as string | null,
     studioRead: "ok" as "ok" | "error" | "throw",
     emailReads: 0,
     saves: [] as Array<{ pass: string; complete: boolean }>,
@@ -108,6 +109,7 @@ const h = vi.hoisted(() => {
         if (state.jumpAtBeginTo) { vi.setSystemTime(new Date(state.jumpAtBeginTo)); state.jumpAtBeginTo = null; }
         return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
       }
+      if (fn === "note_sms_send_destination" && state.jumpAtNoteTo) { vi.setSystemTime(new Date(state.jumpAtNoteTo)); state.jumpAtNoteTo = null; }
       if (fn === "settle_sms_message") { state.settled.push(args.p_skip_reason ?? args.p_outcome); return Promise.resolve({ data: "settled", error: null }); }
       return Promise.resolve({ data: null, error: null });
     },
@@ -128,7 +130,7 @@ vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: () =
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: (a: { event: string; studioId?: string; safeDetails?: unknown }) => { h.state.alerts.push(a.studioId ? { event: a.event, details: a.safeDetails, studioId: a.studioId } as never : { event: a.event, details: a.safeDetails }); return Promise.resolve(); } }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
 import { GET } from "@/app/api/cron/appointment-reminders/route";
-const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "HONE_SMS_PROVISIONING_LIVE"] as const;
+const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_HONE_REGISTRATION_ENABLED"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 let twilio: ReturnType<typeof vi.fn>;
 let logs: string[];
@@ -136,7 +138,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   for (const k of ENV_KEYS) saved[k] = process.env[k];
   delete process.env.VERCEL_ENV;
-  delete process.env.HONE_SMS_PROVISIONING_LIVE;
+  delete process.env.TWILIO_HONE_REGISTRATION_ENABLED;
   process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
   process.env.TWILIO_AUTH_TOKEN = "token";
   process.env.TWILIO_FROM_NUMBER = "+15550001111";
@@ -149,6 +151,7 @@ beforeEach(() => {
   h.state.recorded = [];
   h.state.settled = [];
   h.state.jumpAtBeginTo = null;
+  h.state.jumpAtNoteTo = null;
   h.state.studioRead = "ok";
   h.state.emailReads = 0;
   h.state.saves = [];
@@ -284,6 +287,13 @@ describe("HON-233: reminder texts respect 8 AM to 9 PM in the studio's own timez
     for (const t of ["2026-12-15T02:00:00.000Z", "2026-12-15T02:15:00.000Z", "2026-12-15T03:00:00.000Z", "2026-12-15T03:45:00.000Z"]) expect(await scanAt(t)).toBe(0);
     expect(twilio).not.toHaveBeenCalled();
     expect(logs.filter((l) => l.includes("sms_reminder_quiet_hours_skipped") && l.includes("no_allowed_time_left"))).toHaveLength(1);
+  });
+  it("a destination note that takes the clock to 21:00 holds the text at the recheck; nothing reaches Twilio", async () => {
+    setup("2h", "America/Toronto", "2026-12-15T03:50:00.000Z");
+    h.state.jumpAtNoteTo = "2026-12-15T02:00:00.150Z";
+    expect(await scanAt("2026-12-15T01:59:59.900Z")).toBe(0);
+    expect(twilio).not.toHaveBeenCalled();
+    expect([h.state.claimed, h.state.sentAt, h.state.recorded, h.state.settled]).toEqual([false, null, [false], ["quiet_hours"]]);
   });
   it("control: the same text with no clock change before the provider call is sent once at 20:59:59", async () => {
     setup("2h", "America/Toronto", "2026-12-15T03:50:00.000Z");

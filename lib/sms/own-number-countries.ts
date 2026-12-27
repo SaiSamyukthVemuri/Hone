@@ -1,6 +1,11 @@
-import type { SetupPath } from "./setup-consent";
+// Constraint: a Canadian local number needs a carrier registration no application can file yet, so it stays closed.
+export const OWN_NUMBER_WAYS = {
+  toll_free: { open: true, registration: "toll_free_verification", countries: ["US"] },
+  ca_local: { open: false, registration: "canada_10dlc", countries: ["CA"] },
+} as const;
 
-// Constraint: own-number setup is US toll-free only; Hone can read no approval for a Canadian local one.
-export function ownNumberPath(country: string | null): Extract<SetupPath, "toll_free"> | null {
-  return country === "US" ? "toll_free" : null;
+// Constraint: only a US studio gets its own number; a Canadian one shares Hone's Canadian number (owner, 25 Dec).
+export function ownNumberPath(country: string | null): "toll_free" | null {
+  const { open, countries } = OWN_NUMBER_WAYS.toll_free;
+  return open && countries.some((c) => c === country) ? "toll_free" : null;
 }

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { US_STUDIO_ACCOUNT } from "@/tests/fixtures/twilio-accounts";
 import { pickerSearch, pickerSelect, type PickerContext } from "@/lib/sms/sender-picker";
 import { FakeSmsProvisioningProvider, type FakeProviderScript } from "@/lib/sms/provider/fake-provider";
 import { senderApproval } from "@/lib/sms/sender-status";
@@ -9,6 +10,13 @@ import { checkOwnerTestVerification, startOwnerTestVerification } from "@/lib/sm
 import { InMemoryProvisioningStore, type Row } from "./helpers/in-memory-provisioning-store";
 import { InMemoryTestVerificationStore } from "./helpers/in-memory-test-verification-store";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
+// Constraint: the picker half opens the closed Canadian local way; the page half keeps what the app really offers.
+vi.mock("@/lib/sms/sender-picker", async () => {
+  vi.doMock("@/lib/sms/own-number-countries", () => ({ ownNumberPath: () => null }));
+  const real = await vi.importActual<typeof import("@/lib/sms/sender-picker")>("@/lib/sms/sender-picker");
+  vi.doUnmock("@/lib/sms/own-number-countries");
+  return real;
+});
 const STUDIO = "studio-a";
 const OWNER = "user-owner-a";
 const BASE = "https://twin.example.test";
@@ -29,7 +37,7 @@ beforeEach(() => {
   verifications = new InMemoryTestVerificationStore([{ userId: OWNER, studioId: STUDIO }]);
 });
 const ctx = (provider: FakeSmsProvisioningProvider): PickerContext => ({
-  actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioName: "Maple" },
+  actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioCreatedAt: "2026-12-23T00:00:00Z", studioName: "Maple" },
   env: ENV,
   provider,
   store,
@@ -55,7 +63,7 @@ function routeOf(resolution: StudioSenderResolution): TextingRoute {
 const screen = (row: Row | undefined, resolution: StudioSenderResolution = NO_SENDER, campaign: string | null = null) => {
   const facts: TextingFacts = {
     country: "CA", sender: row ? { status: row.status, phoneNumber: row.phoneNumber } : null, approval: senderApproval(resolution, row?.phoneNumber ?? null, campaign), carrierReason: null,
-    shared: { kind: "not_requested" }, route: routeOf(resolution), pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true },
+    shared: "not_open", route: routeOf(resolution), pause: "not_paused", limit: null, delivery: "live", switches: { send_confirmation_sms: true },
   };
   return { delivers: textingOverview(facts).delivers, view: textingSetupView(facts, { ownNumberOpen: true, carrierFormOpen: true, resume: null }) };
 };
@@ -64,9 +72,9 @@ async function chooseAndProvision(script: FakeProviderScript = {}) {
   const found = await pickerSearch(ctx(provider), { country: "CA", areaCode: "416" });
   return { provider, found, select: async (phoneNumber: string) => pickerSelect(ctx(provider), { country: "CA", areaCode: "416", phoneNumber, testDestination: OWNER_PHONE, testVerificationId: await verified(), identity: IDENTITY, consent: CONSENT }) };
 }
-describe("before anything: no sender, only the shared number is offered in Canada", () => {
-  it("no sender: step 1 with the shared number alone, and nothing is sending", () => {
-    expect(screen(undefined)).toEqual({ delivers: false, view: { kind: "setup", step: 1, options: ["shared"] } });
+describe("before anything: no sender, and nothing to set up in Canada", () => {
+  it("no sender: closed, and nothing is sending", () => {
+    expect(screen(undefined)).toEqual({ delivers: false, view: { kind: "closed", reason: "not_open" } });
   });
 });
 describe("search, choose, provision (fake provider), then the page through every approval state", () => {
@@ -80,9 +88,9 @@ describe("search, choose, provision (fake provider), then the page through every
     expect(flow.provider.calls.purchase).toBe(1);
     expect(flow.provider.calls.testSend).toBe(1);
     expect(screen(row, NO_SENDER, "pending")).toEqual({ delivers: false, view: { kind: "waiting", path: "dedicated" } });
-    const approved: StudioSenderResolution = { ok: true, source: "studio", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: chosen };
+    const approved: StudioSenderResolution = { ok: true, source: "studio", account: US_STUDIO_ACCOUNT, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: chosen };
     expect(screen(row, approved, "verified")).toEqual({ delivers: true, view: { kind: "ready", texting: "on", number: { kind: "own", phone: chosen }, unfinished: null, ownNumber: null } });
-    expect(screen(row, NO_SENDER, "failed")).toMatchObject({ delivers: false, view: { kind: "changes_needed", path: "dedicated", fix: "support" } });
+    expect(screen(row, NO_SENDER, "failed")).toMatchObject({ delivers: false, view: { kind: "changes_needed", path: "dedicated", refusal: { correction: { kind: "with_hone" } } } });
     expect(screen(row, NO_SENDER, "suspended")).toEqual({ delivers: false, view: { kind: "stopped", reason: "suspended", phone: chosen } });
     expect(screen(row, { ok: false, reason: "read_failed" }, "failed")).toEqual({ delivers: false, view: { kind: "stopped", reason: "unreadable", phone: chosen } });
   });

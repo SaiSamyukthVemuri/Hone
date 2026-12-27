@@ -33,3 +33,15 @@ it.each<[Question["type"], string]>([
   expect(revealField("synthetic_choice")).toBe(true);
   expect(document.activeElement?.textContent).toBe(firstLabel);
 });
+
+it.each<[Question["type"], unknown, string[]]>([
+  ["yes_no", "no", ["false", "true"]],
+  ["single_select", "second", ["false", "true"]],
+  ["multi_select", ["second"], ["false", "true"]],
+])("the chosen answer of a %s question is announced as chosen, not only drawn dark", async (type, value, pressed) => {
+  const q = { key: "synthetic_choice", type, label: "Synthetic choice", required: true, options } as Question;
+  await act(async () => root.render(createElement(IntakeQuestionField, {
+    q, value, notesValue: undefined, onChange: () => {}, onNotesChange: () => {},
+  })));
+  expect([...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-pressed"))).toEqual(pressed);
+});

@@ -1,6 +1,6 @@
 import "server-only";
 import { fenceProviderMutations } from "./provider/fenced";
-import { STUDIO_NOT_ALLOWLISTED, studioMaySetUpOwnNumber } from "./studio-allowlist";
+import { STUDIO_NOT_ALLOWLISTED, studioMaySetUpTexts } from "./studio-allowlist";
 import { STUDIO_SMS_PAUSED, studioSmsPaused } from "./studio-pause";
 import { normalizePhoneForSms } from "./twilio";
 import {
@@ -58,6 +58,7 @@ export type AttemptErrorCode =
   | ProviderErrorCode
   | "finalize_failed"
   | "finalize_conflict"
+  | "sender_account_mismatch"
   | "lease_lost";
 
 export type FailResult =
@@ -219,6 +220,7 @@ export type ProvisionInput = {
   store: ProvisioningStore;
   provider: SmsProvisioningProvider;
   studioId: string;
+  studioCreatedAt: string;
   actorUserId: string;
   country: string;
   areaCode?: string | null;
@@ -239,7 +241,7 @@ export async function provisionStudioSmsSender(
     return { ok: false, result: "refused", reason: "invalid_input" };
   }
 
-  if (!studioMaySetUpOwnNumber(input.studioId)) {
+  if (!studioMaySetUpTexts(input)) {
     return { ok: false, result: "refused", reason: STUDIO_NOT_ALLOWLISTED };
   }
   if (await studioSmsPaused(input.studioId)) {

@@ -7,6 +7,7 @@ import {
   seedStudio,
   userQuery,
   type SeededStudio,
+  verifyAuthUser,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 // Security: studios and owner memberships are created only by the service-role path and the handle_new_user trigger.
@@ -138,6 +139,7 @@ describe("the supported invited-owner flow still works (positive controls)", () 
       userId,
       email,
     ]);
+    await verifyAuthUser(userId);
     const afterSignin = await adminQuery(
       `select count(*)::int as n from public.practitioners p
          join auth.users u on u.id = p.user_id where lower(u.email) = lower($1)`,

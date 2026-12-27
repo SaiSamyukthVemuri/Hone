@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { adminQuery, asRole, asUser, closePool, resolveLocalDbUrl, seedMember } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, asUser, closePool, resolveLocalDbUrl, seedMember } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 type Row = Record<string, unknown>;
 type Q = (t: string, p?: unknown[]) => Promise<{ rows: Row[] }>;
@@ -15,12 +15,15 @@ async function visit(): Promise<PaymentScenario> {
 }
 afterAll(async () => {
   for (const id of created) {
-    await adminQuery(`alter table public.payment_refund_reviews disable trigger payment_refund_reviews_guard_trg`).catch(() => undefined);
-    await adminQuery(`alter table public.payment_refunds disable trigger payment_refunds_guard_trg`).catch(() => undefined);
-    await adminQuery(`delete from public.payment_refund_reviews where studio_id = $1`, [id]).catch(() => undefined);
-    await adminQuery(`delete from public.payment_refunds where studio_id = $1`, [id]).catch(() => undefined);
-    await adminQuery(`alter table public.payment_refund_reviews enable trigger payment_refund_reviews_guard_trg`).catch(() => undefined);
-    await adminQuery(`alter table public.payment_refunds enable trigger payment_refunds_guard_trg`).catch(() => undefined);
+    // One transaction: an interrupted cleanup never leaves a protection off for the next file.
+    await adminTx(async (q) => {
+      await q(`alter table public.payment_refund_reviews disable trigger payment_refund_reviews_guard_trg`);
+      await q(`alter table public.payment_refunds disable trigger payment_refunds_guard_trg`);
+      await q(`delete from public.payment_refund_reviews where studio_id = $1`, [id]);
+      await q(`delete from public.payment_refunds where studio_id = $1`, [id]);
+      await q(`alter table public.payment_refund_reviews enable trigger payment_refund_reviews_guard_trg`);
+      await q(`alter table public.payment_refunds enable trigger payment_refunds_guard_trg`);
+    }).catch(() => undefined);
     await cleanupPaymentScenario(id).catch(() => undefined);
   }
   await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'split_payments' and studio_id = any($1::uuid[])`, [created]).catch(() => undefined);

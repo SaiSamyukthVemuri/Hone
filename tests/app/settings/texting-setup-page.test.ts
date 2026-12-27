@@ -1,30 +1,32 @@
 import type { ReactNode } from "react";
+import { HONE_OPEN_ENV, LEGACY } from "@/tests/fixtures/twilio-accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SharedNumberState } from "@/lib/sms/shared-number-setup";
+import type { SharedTextingState } from "@/lib/sms/shared-texting";
 
 const m = vi.hoisted(() => ({
   country: vi.fn(), smsCountry: vi.fn(), sender: vi.fn(), resolved: vi.fn(), pause: vi.fn(), listed: vi.fn(), own: vi.fn(), reading: vi.fn(),
-  recovery: vi.fn(), identity: vi.fn(), shared: vi.fn(), profile: vi.fn(),
+  recovery: vi.fn(), identity: vi.fn(), shared: vi.fn(), profile: vi.fn(), reminders: vi.fn(), createdAt: vi.fn(),
 }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({
     practitioner: { role: "owner", user_id: "owner", email: "private@owner.example", phone: "+16045550999" },
-    studio: { id: "studio", name: "Maple Studio", timezone: "America/Vancouver", postcare_contact_email: "care@maple.example", owner_email: "private@owner.example", send_confirmation_sms: true },
+    studio: { id: "studio", name: "Maple Studio", timezone: "America/Toronto", created_at: m.createdAt(), postcare_contact_email: "care@maple.example", owner_email: "private@owner.example", send_confirmation_sms: true },
   }),
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: m.reminders }) }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: m.country }));
 vi.mock("@/lib/sms/sender-approval-read", () => ({ readOwnSenderReading: m.reading }));
 vi.mock("@/lib/sms/sender-setup-recovery", () => ({ readOwnSenderRecovery: m.recovery }));
 vi.mock("@/lib/sms/sms-identity", async (load) => ({ ...(await load<object>()), readStudioSmsIdentity: m.identity }));
-vi.mock("@/lib/sms/shared-number-setup", async (load) => ({ ...(await load<object>()), readSharedNumberSetup: m.shared }));
+vi.mock("@/lib/sms/shared-texting", async (load) => ({ ...(await load<object>()), readSharedTexting: async () => ({ state: m.shared(), byItself: true }) }));
 vi.mock("@/lib/sms/sender-status", async (load) => ({ ...(await load<object>()), readOwnStudioSmsSender: m.sender }));
 vi.mock("@/lib/sms/studio-sender", async (load) => ({ ...(await load<object>()), resolveStudioSmsSender: m.resolved }));
 vi.mock("@/lib/sms/studio-pause", async (load) => ({ ...(await load<object>()), readStudioSmsPauseState: m.pause }));
 vi.mock("@/lib/sms/studio-country", () => ({ readStudioSmsCountry: m.smsCountry }));
-vi.mock("@/lib/sms/studio-allowlist", async (load) => ({ ...(await load<object>()), studioMaySendSms: m.listed, studioMaySetUpOwnNumber: m.own }));
+vi.mock("@/lib/sms/studio-allowlist", async (load) => ({ ...(await load<object>()), studioMaySendSms: m.listed, studioMaySetUpTexts: m.own }));
 vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: () => "fake", pickerWebhookUrls: () => ({}) }));
+vi.mock("@/lib/sms/studio-twilio", () => ({ studioStatusReader: async () => null }));
 vi.mock("@/lib/sms/test-phone-verification", () => ({ pickerVerificationProvider: () => ({}) }));
 vi.mock("@/lib/sms/customer-profile", async (load) => ({ ...(await load<object>()), createCustomerProfileStore: () => ({ read: m.profile }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
@@ -41,12 +43,10 @@ const inCountry = (country: "CA" | "US") => {
   m.smsCountry.mockResolvedValue(country);
 };
 const sharedApproved = () => {
-  m.shared.mockResolvedValue({ kind: "approved" });
-  m.resolved.mockResolvedValue({ ok: true, source: "shared", messagingServiceSid: null, senderE164: SHARED_NUMBER });
+  m.shared.mockReturnValue("on");
+  m.resolved.mockResolvedValue({ ok: true, source: "shared", account: LEGACY, messagingServiceSid: null, senderE164: SHARED_NUMBER });
   m.reading.mockResolvedValue({ approval: "pending", texting: "shared", reason: null });
 };
-const AWAITING: SharedNumberState = { kind: "awaiting_approval", requestedAt: "2026-12-21T20:00:00Z" };
-const SHARED_STATES: SharedNumberState[] = [{ kind: "not_requested" }, AWAITING, { kind: "declined", reason: null }, { kind: "approved" }, { kind: "unreadable" }];
 const steps = (html: string) => [...html.matchAll(/data-step="[a-z]+" data-step-state="([a-z]+)"/g)].map((m) => m[1]);
 const view = (html: string) => /data-setup-view="([a-z_]+)"/.exec(html)?.[1];
 const card = (html: string) => /data-texting-status="([a-z_]+)"/.exec(html)?.[1];
@@ -65,27 +65,21 @@ beforeEach(() => {
   m.own.mockReturnValue(false);
   m.reading.mockResolvedValue({ approval: "pending", texting: "none", reason: null });
   m.recovery.mockResolvedValue(null);
+  m.createdAt.mockReturnValue("2026-12-23T00:00:00Z");
+  m.reminders.mockResolvedValue({ data: "none", error: null });
   m.identity.mockResolvedValue(null);
-  m.shared.mockResolvedValue({ kind: "not_requested" } satisfies SharedNumberState);
+  m.shared.mockReturnValue("not_open" satisfies SharedTextingState);
   m.profile.mockResolvedValue(null);
   vi.stubEnv("VERCEL_ENV", "production");
   vi.stubEnv("TWILIO_ACCOUNT_SID", "AC-test");
   vi.stubEnv("TWILIO_AUTH_TOKEN", "token-test");
-  vi.stubEnv("HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL", "verification@example.test");
+  for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
+  vi.stubEnv("TWILIO_HONE_NOTIFICATION_EMAIL", "verification@example.test");
 });
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the texting setup page", () => {
-  it.each([false, true])("Canada, nothing set up: progress first, then the shared number alone (own numbers open: %s)", async (open) => {
-    m.own.mockReturnValue(open);
-    const html = await render();
-    expect(view(html)).toBe("setup");
-    expect(steps(html)).toEqual(["current", "todo", "todo"]);
-    expect(html.indexOf('data-testid="setup-progress"')).toBeLessThan(html.indexOf('data-testid="shared-number-setup"'));
-    expect(html).toMatch(/>Your number<[\s\S]*Hone shared number/);
-    expect(html).not.toMatch(/number-choice|dedicated|Recommended|Choose|area code|text-preview/i);
-  });
-  it("a studio with no country is told who can add it, with no dead link", async () => {
+  it("a studio with no country gets a full-size link to set it", async () => {
     m.country.mockResolvedValue({ ok: true, jurisdiction: null });
     m.smsCountry.mockResolvedValue("missing");
     const html = await render();
@@ -93,40 +87,35 @@ describe("the texting setup page", () => {
     expect(html).toContain("Hone doesn't have your studio's country yet. Contact Hone support to add it.");
     expect(html).not.toContain("<a ");
   });
-  it("offers no shared number until it can be requested, and with nothing left says so with no button", async () => {
-    m.shared.mockResolvedValue({ kind: "not_available" });
+  it.each<[string, () => void]>([
+    ["the shared number is not open for Canada", () => { m.shared.mockReturnValue("not_open"); }],
+    ["the database does not know the shared number yet", () => { m.shared.mockReturnValue("not_available"); }],
+    ["setup is not open for this US studio", () => { m.own.mockReturnValue(false); inCountry("US"); }],
+  ])("says calmly that setup isn't open, with no button, when %s", async (_name, arrange) => {
+    arrange();
     const html = await render();
     expect(view(html)).toBe("closed");
     expect(html).toContain("Text setup isn't open for your studio yet. Email reminders still go out.");
     expect(html).not.toMatch(/<button|<input|shared number/i);
   });
-  it("a declined Canadian studio sees why and can ask again for the shared number, never for its own", async () => {
-    m.own.mockReturnValue(true);
-    m.shared.mockResolvedValue({ kind: "declined", reason: null });
+  it.each([["CA", true], ["CA", false], ["US", true], ["US", false]] as const)("a new studio in %s (setup open: %s) is never told that texts already go out, or from which number", async (country, open) => {
+    inCountry(country);
+    m.own.mockReturnValue(open);
     const html = await render();
-    expect(view(html)).toBe("changes_needed");
-    expect(html).toContain("Contact Hone support for help.");
-    expect(html).toContain('data-testid="shared-number-setup"');
-    expect(html).toMatch(/name="consentSharedNumber"[\s\S]*>Continue</);
-    expect(html).not.toMatch(/dedicated|testDestination/i);
+    expect(html).not.toMatch(/shared sender|messages are sent|no sender configured/i);
+    expect(html).not.toContain("data-texting-status");
   });
-  it("the details are prefilled from the studio only", async () => {
-    m.shared.mockResolvedValue({ kind: "declined", reason: "Add your studio's name." });
-    const html = await render();
-    expect(view(html)).toBe("changes_needed");
-    expect(html).toContain("Add your studio's name.");
-    expect(html).toContain('value="Maple Studio"');
-    expect(html).toContain('value="care@maple.example"');
-    expect(html).not.toMatch(/private@owner|5550999/);
-  });
-  it.each<SharedNumberState>([{ kind: "not_available" }, ...SHARED_STATES])("the United States is offered only its own toll-free number, whatever a shared request reads ($kind)", async (shared) => {
+  it.each([["on", true], ["stopped", false], ["none", false]] as const)("the reminder emails can be stopped while the owner's part is open and they are %s: %s", async (state, shown) => {
     inCountry("US");
-    m.shared.mockResolvedValue(shared);
     m.own.mockReturnValue(true);
-    const html = await render();
-    expect(html).toContain('data-testid="sender-picker"');
-    expect(html).toContain("Choose your toll-free number");
-    expect(html).not.toMatch(/number-choice|shared-number|shared number/i);
+    m.reminders.mockResolvedValue({ data: state, error: null });
+    expect((await render()).includes('data-testid="texting-reminder-emails"')).toBe(shown);
+  });
+  it("a request under review shows no reminder to stop", async () => {
+    m.own.mockReturnValue(true);
+    m.reminders.mockResolvedValue({ data: "on", error: null });
+    ownNumber("awaiting_verification", "pending", "+18335550102");
+    expect(await render()).not.toContain('data-testid="texting-reminder-emails"');
   });
   it("a US studio on the shared-number list is still offered only its own toll-free number", async () => {
     inCountry("US");
@@ -134,16 +123,26 @@ describe("the texting setup page", () => {
     m.own.mockReturnValue(true);
     const html = await render();
     expect(view(html)).toBe("setup");
-    expect(html).toContain("Choose your toll-free number");
+    expect(html).toContain("Your studio's texting number");
     expect(html).not.toMatch(/Texting enabled|shared number/i);
   });
-  it("a return after asking for the shared number lands on the submitted request and nothing else", async () => {
-    m.shared.mockResolvedValue(AWAITING);
+  it("an existing Canadian studio turns texts on alone: one button, what clients get, STOP and the terms, and no form or approval", async () => {
+    m.shared.mockReturnValue("off");
     const html = await render();
-    expect(view(html)).toBe("waiting");
-    expect(steps(html)).toEqual(["done", "done", "current"]);
-    expect(html).toContain("We'll notify you when texting is ready.");
-    expect(html).not.toMatch(/<button|<input|<details/);
+    expect(view(html)).toBe("turn_on");
+    expect(html).toContain('data-testid="turn-on-texts"');
+    for (const said of ["Clients who agreed to texts get booking confirmations and 24-hour reminders.", "Each text names your studio.", "texts from every studio on this number stop"]) expect(html).toContain(said);
+    expect(html).toMatch(/<a href="\/sms-terms"[^>]*>SMS Terms<\/a>/);
+    expect([...html.matchAll(/<button[^>]*>/g)]).toHaveLength(1);
+    expect(html).not.toMatch(/<input(?![^>]*type="hidden")|setup-progress|request|approv/i);
+  });
+  it("a Canadian studio without a running plan is told so, with a link to its plan and no button", async () => {
+    m.shared.mockReturnValue("no_plan");
+    const html = await render();
+    expect(view(html)).toBe("closed");
+    expect(html).toContain("Texts come with a Hone plan. Email reminders still go out.");
+    expect(html).toContain('href="/settings/subscription"');
+    expect(html).not.toContain("<button");
   });
   it("a studio already texting from the shared number sees one settings card with that number", async () => {
     sharedApproved();
@@ -155,7 +154,7 @@ describe("the texting setup page", () => {
   });
   it.each([
     ["pending", "Your own number (604) 555-0102 is waiting for approval."],
-    ["rejected", "Your own number (604) 555-0102 needs changes. Contact Hone support."],
+    ["rejected", "Your own number (604) 555-0102 isn't ready yet. Hone is looking into it."],
   ])("a %s own number is said on the card while the shared number sends", async (approval, line) => {
     sharedApproved();
     m.sender.mockResolvedValue(row({ phone_number: "+16045550102" }));
@@ -194,7 +193,7 @@ describe("the texting setup page", () => {
     m.recovery.mockResolvedValue({ attempt: { phoneNumber: "+16045550102", country: "CA", areaCode: null, method: "saved" }, messagingServiceSid: "MG" + "a".repeat(32) });
     const html = await render();
     expect(html).toContain('data-testid="setup-stopped"');
-    expect(html).toContain("Setup stopped. Contact Hone support.");
+    expect(html).toContain("Setup stopped, and Hone has to finish it. You don't need to do anything. Email reminders still go out.");
     expect(html).not.toMatch(/reload/i);
     expect(html).not.toMatch(/<button|<input/);
   });
@@ -209,6 +208,51 @@ describe("the texting setup page", () => {
   it("a US request under review says how long carriers take", async () => {
     inCountry("US");
     ownNumber("awaiting_verification", "pending", "+18445550123");
-    expect(await render()).toMatch(/Request submitted[\s\S]*Carrier reviews usually take 3 to 5 business days\./);
+    expect(await render()).toMatch(/Your request is being reviewed[\s\S]*Reviews typically take 3–5 business days\./);
+  });
+  it("a refused US request asks for the correction by Twilio's last day, in the studio's own time", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-22T12:00:00Z"), toFake: ["Date"] });
+    vi.stubEnv("TWILIO_HONE_NOTIFICATION_EMAIL", "verification@example.test");
+    try {
+      inCountry("US");
+      ownNumber("awaiting_verification", "needs_changes", "+18445550123");
+      m.reading.mockResolvedValue({ approval: "needs_changes", texting: "none", reason: "Carrier codes: 30498. Correct by 2026-12-29T03:30:00.000Z." });
+      const html = await render();
+      expect(view(html)).toBe("changes_needed");
+      expect(steps(html)).toEqual(["done", "done", "current"]);
+      expect(html).toContain("Send your changes by December 28 at 10:30 PM to keep your place in the faster review.");
+      expect(html).toContain("Review and resubmit");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("a refused US request Twilio takes no changes to offers no button at all", async () => {
+    inCountry("US");
+    ownNumber("awaiting_verification", "rejected", "+18445550123");
+    const html = await render();
+    expect(html).toContain('data-testid="not-approved"');
+    expect(html).toContain("Hone has been told and is looking into it.");
+    expect(html).not.toMatch(/<button|contact hone/i);
+  });
+});
+
+describe("the owner's choice of texts before the approval", () => {
+  const answers = (open: boolean, chosen: object | null) => m.reminders.mockImplementation(async (fn: string) => ({ data: fn === "studio_text_choice" ? { open, chosen } : "none", error: null }));
+  const ticked = (html: string) => [...html.matchAll(/<input type="checkbox"[^>]*name="(send_[a-z0-9_]+)"[^>]*>/g)].map(([tag, name]) => [name, / checked=/.test(tag)]);
+  beforeEach(() => { m.own.mockReturnValue(true); inCountry("US"); });
+  it("stays visible and can be changed while Twilio reviews the number", async () => {
+    answers(true, { send_confirmation_sms: false, send_24h_sms_reminders: true, send_2h_sms_reminders: true });
+    ownNumber("awaiting_verification", "pending", "+18445550123");
+    const html = await render();
+    expect(html).toContain('data-testid="text-kinds-card"');
+    expect(ticked(html)).toEqual([["send_confirmation_sms", false], ["send_24h_sms_reminders", true], ["send_2h_sms_reminders", true]]);
+  });
+  it.each<[string, () => void]>([
+    ["a studio of before the change", () => answers(false, null)],
+    ["a read that failed", () => m.reminders.mockResolvedValue({ data: null, error: { code: "XX000" } })],
+  ])("is not shown for %s", async (_name, arrange) => {
+    arrange();
+    ownNumber("awaiting_verification", "pending", "+18445550123");
+    expect(await render()).not.toContain("text-kinds");
   });
 });

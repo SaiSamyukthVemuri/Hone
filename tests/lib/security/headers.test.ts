@@ -202,3 +202,12 @@ describe("buildTokenRoutePrivacyHeaders", () => {
     expect(h?.value).toBe("no-referrer");
   });
 });
+
+describe("the bot check host", () => {
+  it("is allowed for scripts and frames only when the check is set up", () => {
+    const on = buildContentSecurityPolicy({ ...PROD_ARGS, botCheck: true });
+    const off = buildContentSecurityPolicy(PROD_ARGS);
+    for (const name of ["script-src", "frame-src"]) expect(cspDirective(on, name)).toContain("https://challenges.cloudflare.com");
+    expect(off).not.toContain("cloudflare");
+  });
+});

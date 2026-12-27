@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
+import { accessibleName } from "@/tests/helpers/accessible-name";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
@@ -48,13 +49,14 @@ describe("HON-11: Dashboard checkout charges a saved card before the visit is ch
       dashboardStartsAt: new Date(Date.now() - 60_000).toISOString(), dashboardCardOnFile: "card_on_file", dashboardChartOpenable: true,
     })));
     await act(async () => [...host.querySelectorAll("button")].find(b => b.textContent === "Checkout")!.click());
-    const stripe = [...host.querySelectorAll("button")].find(b => b.textContent === "Card")!;
+    const stripe = [...host.querySelectorAll("button")].find(b => accessibleName(b) === "Card")!;
     expect(stripe.disabled).toBe(false);
     expect(stripe.getAttribute("aria-pressed")).toBe("true");
     expect(host.textContent).not.toContain("A treatment chart is needed for card checkout.");
     expect(openChart).not.toHaveBeenCalled();
     getContext.mockResolvedValue(noChart);
     openChart.mockResolvedValue({ ok: false, reason: "stop" });
+    await act(async () => { await new Promise(r => setTimeout(r, 750)); });
     await act(async () => [...host.querySelectorAll("button")].find(b => b.textContent?.startsWith("Continue to card"))!.click());
     expect(complete).toHaveBeenCalledTimes(1);
     await flush();

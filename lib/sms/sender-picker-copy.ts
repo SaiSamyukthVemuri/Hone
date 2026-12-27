@@ -1,3 +1,4 @@
+import { RECOVERY_ROUTE_BY_ERROR_CODE } from "./sender-status";
 import { recordedConsent } from "./setup-consent";
 
 const forRecorder = ({ version, clientsOptIn, second }: ReturnType<typeof recordedConsent>) => ({ version, wording: { testText: second, clientsOptIn } });
@@ -15,7 +16,6 @@ export type SetupField =
   | "testDestination"
   | "consentTestText"
   | "consentClientsOptIn"
-  | "consentSharedNumber"
   | "areaCode";
 export type SetupFieldErrors = Partial<Record<SetupField, string>>;
 
@@ -35,6 +35,16 @@ const WAITING_FOR_APPROVAL = {
 
 type AnyOutcome = { ok: boolean; result?: string; reason?: string };
 
+const HONE_FINISHES: ReadonlySet<string> = new Set(["number_not_owned_by_account", "number_not_in_named_service", "number_in_other_service", "provider_configuration_required"]);
+
+// Constraint: one rule picks the words and raises the alert, so "Hone has been told" is always true.
+export function setupNeedsHone(outcome: AnyOutcome): boolean {
+  if (outcome.ok || !outcome.reason) return false;
+  if (HONE_FINISHES.has(outcome.reason)) return true;
+  const route = RECOVERY_ROUTE_BY_ERROR_CODE[outcome.reason];
+  return outcome.result === "failed" && route !== undefined && route !== "retry";
+}
+
 export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING_FOR_APPROVAL = "none"): string {
   if (outcome.ok) {
     if (outcome.result === "already_active") return `This studio already has a sending number. ${WAITING_FOR_APPROVAL[texting]}`;
@@ -49,7 +59,16 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
     case "country_not_confirmed":
       return "Confirm your studio's country first. Texting setup follows it. Nothing was set up.";
     case "own_number_not_offered":
-      return "Canadian studios can't set up their own number yet. Ask for Hone's shared number instead. Nothing was set up.";
+      return "Your studio can't get a number of its own yet. Nothing was set up. Your emails still go out.";
+    case "no_number_free":
+    case "search_failed":
+      return "Hone could not get a number for your studio just now. Try again in a few minutes. Nothing was set up.";
+    case "account_busy":
+      return "Setup is already running for this studio. Try again in two minutes.";
+    case "account_stopped":
+      return "Hone needs to finish setting up texting for your studio. Hone has been told, and you don't need to do anything. Email reminders still go out.";
+    case "account_unavailable":
+      return "Hone could not start your texting setup just now. Try again in a few minutes. Nothing was set up.";
     case "consent_record_failed":
       return "Your confirmation could not be saved, so nothing was set up. Try again.";
     case "identity_invalid":
@@ -71,14 +90,10 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
       return "Check the number and try again.";
     case "number_mismatch":
       return "This studio already has a sending number. A studio has one number.";
-    case "number_not_owned_by_account":
-    case "number_not_in_named_service":
-    case "number_in_other_service":
-    case "provider_configuration_required":
-      return "Hone needs to finish setting up this number. Contact Hone support.";
   }
   if (outcome.result === "in_progress") return "Setup is already running for this studio. Check back in a minute.";
-  return "Number setup did not finish. Try again, or contact Hone support.";
+  if (setupNeedsHone(outcome)) return "Hone needs to finish setting up this number. Hone has been told, and you don't need to do anything. Email reminders still go out.";
+  return "Number setup did not finish. Try again in a few minutes.";
 }
 
 export const TEST_CODE_LIMITS = { ttlSeconds: 600, startsPerNumberPerHour: 3 } as const;

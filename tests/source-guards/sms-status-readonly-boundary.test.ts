@@ -81,7 +81,7 @@ describe("authority is the database's, not this module's", () => {
     expect(page.match(/createAdminClient\(/g) ?? []).toHaveLength(1);
     expect(page).toMatch(/const admin = createAdminClient\(\)/);
     expect(page).toMatch(/readOwnSenderRecovery\(admin, smsRead, studio\.id, practitioner\.user_id\)/);
-    expect(page).toContain("showsApprovalForm(view) && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id)");
+    expect(page).toContain('view.kind === "setup" && view.step === 3 && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id)');
     expect(page.indexOf("createAdminClient()")).toBeGreaterThan(page.indexOf('practitioner.role !== "owner"'));
     expect(page).not.toMatch(/createAdminClient\(\)\s*\.(from|rpc)\(/);
   });

@@ -827,6 +827,7 @@ const PINNED: string[] = [
   "fn public.discard_client_note_draft(p_studio_id uuid, p_client_id uuid, p_kind text, p_target text, p_generation uuid)",
   "fn public.dismiss_attention_item(p_studio uuid, p_item_key text, p_instance_token text)",
   "fn public.edit_client_pinned_note(p_studio_id uuid, p_client_id uuid, p_note_id uuid, p_original_text text, p_text text)",
+  "fn public.front_desk_access()",
   // 0443 (failed refund marked reviewed). get_payment_refund_failure_reviews: GATED READ, CONSTANT EMPTY ANSWER. Its WHERE requires
   // is_studio_owner(p_studio_id), so anyone who is not that studio's owner, a no-studio user included, reaches zero rows (a colleague's
   // empty read is pinned in payment-refund-failure-reviews-0443). mark_payment_refund_reviewed resolves session_actor_practitioner first,
@@ -844,8 +845,27 @@ const PINNED: string[] = [
   "fn public.is_studio_member(target_studio_id uuid)",
   "fn public.is_studio_owner(target_studio_id uuid)",
   "fn public.latest_setup_for_client(p_studio_id uuid, p_client_id uuid, p_exclude_session_id uuid)",
+  // 0516 (HON-129): GATED COMMAND, CONSTANT REFUSAL. Answers the text not_owner unless the caller is an active owner of the studio,
+  // checked before any read or write, so a no-studio user gets that one word and nothing else.
+  "fn public.link_chart_to_appointment(p_studio_id uuid, p_session_id uuid, p_appointment_id uuid)",
   "fn public.list_dismissed_attention(p_studio uuid)",
   "fn public.member_owns_scoped_timed_block(p_studio_id uuid, p_practitioner_id uuid)",
+  // Paid studio signup (0387-0389). Each is executable by any signed-in account, and a stranger with no studio gets nothing back: null, or false for the
+  // member-only boolean. Reviewed: owner-only commands read the owner's own studio record inside an is_studio_owner / active-owner predicate; a no-studio
+  // user is none of those. Behavioural proof: subscription-team-seats.db.test.ts (a stranger and staff get null, the owner gets a decision).
+  "fn public.my_hone_billing_status(p_studio uuid)",
+  "fn public.my_hone_solo_impact(p_studio uuid)",
+  "fn public.my_hone_team_seats(p_studio uuid)",
+  // 0599: null for anyone who is not an active owner of the studio; and only offers whose owner invitation names the caller's own confirmed email.
+  "fn public.my_access_ending(p_studio uuid)",
+  "fn public.my_hone_agreement(p_studio uuid)",
+  "fn public.my_studio_offers()",
+  // 0606: null or the word not_owner for anyone who is not an active owner of the studio, checked before any read or write.
+  "fn public.my_support_notice(p_studio uuid)",
+  "fn public.my_support_sessions(p_studio uuid, p_before timestamp with time zone)",
+  "fn public.answer_support_request(p_studio uuid, p_session uuid, p_allow boolean)",
+  "fn public.stop_my_support_access(p_studio uuid, p_session uuid)",
+  "fn public.request_hone_subscription_change(p_studio uuid, p_target text, p_version uuid, p_team_version text)",
   "fn public.my_pending_invitation()",
   "fn public.my_pending_invitations()",
   "fn public.receptionist_cancel_appointment(p_studio_id uuid, p_appointment_id uuid, p_reason text)",
@@ -870,6 +890,7 @@ const PINNED: string[] = [
   // 0518 (HON-307): GATED COMMAND, CONSTANT REFUSAL. is_studio_member is checked before any read or write, so a no-studio user
   // gets the row (not_member, null) and nothing else.
   "fn public.set_sterile_item_used_up(p_studio_id uuid, p_item_id uuid, p_used_up boolean)",
+  "fn public.set_treatment_image_details(p_image_id uuid, p_client_id uuid, p_title text, p_note text, p_area text, p_side text, p_taken_on date, ",
   "fn public.set_treatment_image_note(p_image_id uuid, p_client_id uuid, p_note text)",
   "fn public.set_treatment_image_note(p_image_id uuid, p_client_id uuid, p_note text, p_expected_note text)",
   "fn public.setup_capture_history_for_block(p_block_id uuid)",

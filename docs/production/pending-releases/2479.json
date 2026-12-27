@@ -1,0 +1,13 @@
+{
+  "pr": 2479,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0411_retire_multiplex_legacy_area.sql",
+    "supabase/migrations/0490_treatment_photo_details.sql",
+    "supabase/migrations/0511_aftercare_per_service_and_visit.sql",
+    "supabase/migrations/0516_link_chart_to_appointment.sql"
+  ],
+  "release_receipt": "01-ops/2479-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The application calls functions of 0411 and 0516 and reads columns that 0490 and 0511 add, so all four are applied before this change ships. The application running today works with each of them."
+}

@@ -3,6 +3,7 @@ import { expenseParts, isLive, type PracticeExpense } from "./expense";
 import { incomeForPeriod, type ExternalIncome } from "./income";
 import { monthSegments, type Period } from "./period";
 import { revenueForPeriod, type RevenueBook, type RevenueTotals } from "./revenue";
+import { countsPart, feesForPeriod, type PeriodFees, type StripeFeeBook } from "./stripe-fees";
 
 export type PnlLine = { readonly key: string; readonly label: string; readonly cents: number };
 
@@ -23,6 +24,9 @@ export type PnlColumn = {
   readonly operating: readonly PnlLine[];
   readonly operatingTotalCents: number;
   readonly processingFeesCents: number;
+  readonly recordedFeesCents: number;
+  readonly paymentFees: PeriodFees | null;
+  readonly netAfterFeesCents: number;
   readonly feeLabel?: string;
   readonly treatmentLabel?: string;
   readonly bottomLineCents: number;
@@ -34,7 +38,7 @@ export type PnlColumn = {
   readonly unresolvedPayments: number;
 };
 
-export type PnlInput = { currency: string; period: Period; revenue: RevenueBook; expenses: readonly PracticeExpense[]; categories?: CategorySet; income?: readonly ExternalIncome[] };
+export type PnlInput = { currency: string; period: Period; revenue: RevenueBook; expenses: readonly PracticeExpense[]; categories?: CategorySet; income?: readonly ExternalIncome[]; stripeFees?: StripeFeeBook | null };
 
 export type ProfitAndLoss = {
   readonly currency: string;
@@ -62,6 +66,7 @@ function column(key: string, period: Period, wholeMonth: boolean, revenue: Reven
   for (const e of input.expenses) {
     if (!isLive(e) || e.incurredOn < period.start || e.incurredOn > period.end) continue;
     for (const part of expenseParts(e, set)) {
+      if (!countsPart(e, part, input.stripeFees)) continue;
       taxPaid += part.recoverableTaxCents;
       if (part.kind === "equipment") equipment += part.costCents;
       else if (part.kind === "deposit") deposits += part.paidCents;
@@ -75,7 +80,9 @@ function column(key: string, period: Period, wholeMonth: boolean, revenue: Reven
     .sort(([a], [b]) => (order.get(a) ?? 999) - (order.get(b) ?? 999))
     .map(([k, cents]) => ({ key: k, label: label.get(k) ?? k, cents }));
   const operatingTotal = operating.reduce((a, l) => a + l.cents, 0);
-  const fees = byCat.get("processing_fees") ?? 0;
+  const recordedFees = byCat.get("processing_fees") ?? 0;
+  const paymentFees = feesForPeriod(input.stripeFees, period, cur, input.expenses, set);
+  const fees = recordedFees + (paymentFees ? paymentFees.stripeCents + paymentFees.honeCents + paymentFees.taxCents : 0);
   const bottom = netRevenue - operatingTotal - fees;
   return {
     key, start: period.start, end: period.end, wholeMonth,
@@ -89,6 +96,9 @@ function column(key: string, period: Period, wholeMonth: boolean, revenue: Reven
     operating,
     operatingTotalCents: operatingTotal,
     processingFeesCents: fees,
+    recordedFeesCents: recordedFees,
+    paymentFees,
+    netAfterFeesCents: netRevenue - fees,
     feeLabel: label.get("processing_fees"),
     treatmentLabel: label.get("electrolysis"),
     bottomLineCents: bottom,

@@ -12,7 +12,7 @@ export function DashboardTodoList({ todo }: { todo: DashboardTodo }) {
 
   if (!todo.hasItems) {
     return (
-      <p className="rounded-lg border border-dashed border-neutral-300 px-4 py-6 text-sm text-neutral-500 dark:border-neutral-700">
+      <p className="rounded-lg border border-neutral-200 px-4 py-6 text-sm text-neutral-500 dark:border-neutral-700">
         Nothing to do right now. Finished work drops off this list
         automatically.
       </p>

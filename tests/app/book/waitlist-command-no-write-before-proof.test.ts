@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { appointmentSmsConsentText, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
@@ -180,6 +181,7 @@ vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
     }),
   };
 });
+vi.mock("@/lib/sms/shared-number-hold", async (orig) => ({ ...(await orig<typeof import("@/lib/sms/shared-number-hold")>()), studioTextingName: async () => null }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -302,7 +304,7 @@ function expectNothingMutated() {
 const INVITED = { invitation_token: "raw-token", invitation_capability: "cap-under-test" };
 const CLIENT_CONSENT_WRITE = "write:clients:update";
 function invitedForm(extra: Record<string, string> = {}) {
-  return form({ sms_consent: "true", ...INVITED, ...extra });
+  return form({ sms_consent: "true", sms_consent_version: smsConsentShown(appointmentSmsConsentText("Waitlisted Studio")), ...INVITED, ...extra });
 }
 describe("0313 command path: no write precedes proof of the capability", () => {
   beforeEach(() => {
@@ -524,11 +526,11 @@ describe("a waitlist invitation on a studio with the V6 booking steps on", () =>
     expect(authorizeCalls[0]).toMatchObject({ rawToken: "raw-token", requestedServiceId: SERVICE_ID });
     expect((authorizeCalls[0] as { requestedStartsAt: Date }).requestedStartsAt.toISOString()).toBe(START_ISO);
     if (flag === "1") {
-      expect(rpcCalls).toEqual(["redeem_and_book_waitlist_invitation"]);
+      expect(rpcCalls).toEqual(["redeem_and_book_waitlist_invitation", "record_sms_consent"]);
       expect(consumeCalls).toBe(0);
     } else {
       expect(consumeCalls).toBe(1);
-      expect(rpcCalls).toEqual(["create_public_appointment_for_new_client"]);
+      expect(rpcCalls).toEqual(["create_public_appointment_for_new_client", "record_sms_consent"]);
     }
   });
   it("an invitation that does not cover the requested time is refused before any write", async () => {

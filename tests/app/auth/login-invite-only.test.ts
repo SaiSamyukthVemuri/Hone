@@ -71,7 +71,7 @@ describe("login page: consent-checkbox copy is invitation confirmation, not lega
 describe("login page: no direct OTP call remains", () => {
   it("the magic-link handler calls the server action", () => {
     expect(PAGE_CODE).toMatch(
-      /await requestPractitionerMagicLinkAction\(email\)/,
+      /await requestPractitionerMagicLinkAction\(email[,)]/,
     );
   });
   it("signInWithOtp no longer appears in the client page", () => {

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const queries = vi.hoisted(() => ({
   requirePractitionerWithStudio: vi.fn(),
 }));
@@ -45,6 +45,7 @@ const loaders: Record<string, () => Promise<PageModule>> = {
   "intake/page.tsx": () => import("@/app/(app)/settings/intake/page"),
   "forms/postcare/page.tsx": () => import("@/app/(app)/settings/forms/postcare/page"),
   "forms/cancellation-policy/page.tsx": () => import("@/app/(app)/settings/forms/cancellation-policy/page"),
+  "subscription/page.tsx": () => import("@/app/(app)/settings/subscription/page"),
   "team/page.tsx": () => import("@/app/(app)/settings/team/page"),
   "booking/page.tsx": () => import("@/app/(app)/settings/booking/page"),
   "booking/link/page.tsx": () => import("@/app/(app)/settings/booking/link/page"),
@@ -73,6 +74,7 @@ const loaders: Record<string, () => Promise<PageModule>> = {
   "tracking/page.tsx": () => import("@/app/(app)/settings/tracking/page"),
   "import/page.tsx": () => import("@/app/(app)/settings/import/page"),
   "data/page.tsx": () => import("@/app/(app)/settings/data/page"),
+  "support-access/page.tsx": () => import("@/app/(app)/settings/support-access/page"),
   "calendar/display/page.tsx": () => import("@/app/(app)/settings/calendar/display/page"),
 };
 const ROOT = path.join(process.cwd(), "app/(app)/settings");
@@ -90,6 +92,7 @@ const OWNER_ONLY_ROUTES: Record<string, string> = {
   "/settings/forms/postcare": "forms/postcare/page.tsx",
   "/settings/forms/cancellation-policy": "forms/cancellation-policy/page.tsx",
   "/settings/team": "team/page.tsx",
+  "/settings/subscription": "subscription/page.tsx",
   "/settings/booking": "booking/page.tsx",
   "/settings/booking/link": "booking/link/page.tsx",
   "/settings/booking/window": "booking/window/page.tsx",
@@ -117,11 +120,13 @@ const OWNER_ONLY_ROUTES: Record<string, string> = {
   "/settings/tracking": "tracking/page.tsx",
   "/settings/import": "import/page.tsx",
   "/settings/data": "data/page.tsx",
+  "/settings/support-access": "support-access/page.tsx",
   "/settings/calendar/display": "calendar/display/page.tsx",
 };
 const PRACTITIONER_ROUTES = [
   "settings/page.tsx",
   "profile/page.tsx",
+  "sounds/page.tsx",
   "calendar/page.tsx",
   "calendar/[view]/page.tsx",
 ].map((p) => p.replace(/^settings\//, ""));
@@ -164,6 +169,7 @@ describe("owner-only settings routes refuse a practitioner in place", () => {
         user: { id: "u-1" },
       });
     });
+    afterEach(() => vi.unstubAllEnvs());
     async function resolve(node: unknown, depth = 0): Promise<unknown> {
       if (depth > 6) return node;
       if (isValidElement(node) && typeof node.type === "function") {
@@ -173,6 +179,7 @@ describe("owner-only settings routes refuse a practitioner in place", () => {
       return node;
     }
     it.each(Object.entries(OWNER_ONLY_ROUTES))("%s shows the shared access-denied state", async (route, file) => {
+      if (route === "/settings/subscription") vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
       const mod = await loaders[file]();
       const out = await resolve(
         await mod.default({ searchParams: Promise.resolve({}), params: Promise.resolve({}) }),

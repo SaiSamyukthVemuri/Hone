@@ -1,5 +1,5 @@
 import { PendingLink } from "@/components/pending-link";
-import { SectionLabel } from "@/components/ui/section-label";
+import { COVER_LINK, INTERACTIVE_CARD, cx } from "@/components/ui/control-base";
 import { formatTimeForStudio, type TimeFormat } from "@/lib/booking/tz";
 import { formatStudioDate } from "@/lib/clients/last-visit";
 import type { LastVisit, NextAppointment } from "@/lib/clients/profile-visits";
@@ -26,11 +26,16 @@ function time(iso: string, tz: string, format: TimeFormat): string {
   return formatTimeForStudio(new Date(iso), tz, format);
 }
 
-const CELL = "flex min-w-0 flex-col bg-surface px-3 py-3 md:px-[17px] md:py-3.5 min-h-[71px] md:min-h-[78px]";
-const VALUE = "mt-1 text-sm font-semibold leading-snug tracking-tight text-fg md:text-[15px]";
-const LINKED = `${VALUE} block underline-offset-2 hover:underline [overflow-wrap:anywhere]`;
-const EMPTY = "mt-1 text-sm font-semibold leading-snug text-fg-muted md:text-[15px]";
-const SUB = "mt-0.5 text-[11px] leading-snug text-fg-muted [overflow-wrap:anywhere]";
+const CELL = "relative flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface px-4 py-3";
+const OPENS = cx(CELL, INTERACTIVE_CARD);
+const VALUE = "text-base font-semibold leading-7 tracking-tight text-fg md:text-xl";
+const LINKED = cx(VALUE, "static! w-fit rounded-xl [overflow-wrap:anywhere]", COVER_LINK);
+const EMPTY = "text-base font-medium leading-7 text-fg-muted";
+const SUB = "text-xs text-fg-muted [overflow-wrap:anywhere]";
+
+function Label({ children }: { children: string }) {
+  return <h2 className="text-xs text-fg-muted">{children}</h2>;
+}
 
 export function VisitSummary({
   clientId,
@@ -54,12 +59,10 @@ export function VisitSummary({
     <section
       aria-label="Visits"
       data-testid="profile-visit-stats"
-      className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-[1fr_1fr_1fr_.76fr]"
+      className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4"
     >
-      <div data-testid="profile-last-visit" className={CELL}>
-        <SectionLabel as="h2" size="caption">
-          Last visit
-        </SectionLabel>
+      <div data-testid="profile-last-visit" className={lastVisitHref ? OPENS : CELL}>
+        <Label>Last visit</Label>
         {lastVisit && lastVisitHref ? (
           <>
             <PendingLink href={lastVisitHref} className={LINKED}>
@@ -74,10 +77,8 @@ export function VisitSummary({
           </>
         )}
       </div>
-      <div data-testid="profile-last-charted-treatment" className={CELL}>
-        <SectionLabel as="h2" size="caption">
-          Last charted treatment
-        </SectionLabel>
+      <div data-testid="profile-last-charted-treatment" className={lastChartedAt && lastChartedSessionId ? OPENS : CELL}>
+        <Label>Last charted treatment</Label>
         {lastChartedAt && lastChartedSessionId ? (
           <>
             <PendingLink href={`/clients/${clientId}/sessions/${lastChartedSessionId}`} className={LINKED}>
@@ -99,10 +100,8 @@ export function VisitSummary({
           </>
         )}
       </div>
-      <div data-testid="profile-next-appointment" className={CELL}>
-        <SectionLabel as="h2" size="caption">
-          Next appointment
-        </SectionLabel>
+      <div data-testid="profile-next-appointment" className={next ? OPENS : CELL}>
+        <Label>Next appointment</Label>
         {next ? (
           <>
             <PendingLink href={`/calendar/${next.id}`} className={LINKED}>
@@ -118,9 +117,7 @@ export function VisitSummary({
         )}
       </div>
       <div data-testid="profile-charted-sessions" className={CELL}>
-        <SectionLabel as="h2" size="caption">
-          Charted sessions
-        </SectionLabel>
+        <Label>Charted sessions</Label>
         {chartedSessionsUnavailable ? (
           <p className={EMPTY}>Unavailable</p>
         ) : (

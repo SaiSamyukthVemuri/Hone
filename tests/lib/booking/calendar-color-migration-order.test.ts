@@ -1,21 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isMissingColumnError } from "@/lib/db/missing-column";
+import { utcInstantFromLocal } from "@/lib/booking/tz";
+import { getBoundaryCrossingAppointments } from "@/lib/calendar/boundary-appointments";
 
-type CalendarRow = { id: string; starts_at: string; studio_id: string; practitioner: unknown; client: unknown; service: unknown };
-const calendar = vi.hoisted(() => ({ rows: [] as CalendarRow[], cap: 1000, noCount: false, counted: [] as boolean[], missingColor: false, failFrom: Infinity, onRead: null as null | ((page: number) => void), ignoreCursor: false, requests: [] as Array<{ from: number; studio: unknown; orders: string[]; start: string; end: string; columns: string }> }));
+type CalendarRow = { id: string; starts_at: string; ends_at: string; studio_id: string; practitioner: unknown; client: unknown; service: unknown };
+type GreaterThan = { id?: string; ends_at?: string };
+const calendar = vi.hoisted(() => ({
+  rows: [] as CalendarRow[], cap: 1000, noCount: false, counted: [] as boolean[],
+  missingColor: false, missingPreferred: false, failFrom: Infinity,
+  onRead: null as null | ((page: number) => void), ignoreCursor: false,
+  requests: [] as Array<{ from: number; studio: unknown; orders: string[]; start: string; end: string; columns: string; gt: GreaterThan }>,
+}));
+function utcMicros(iso: string) {
+  return iso.replace(/\.(\d+)Z$/, (_, digits: string) => "." + digits.padEnd(6, "0") + "Z");
+}
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("privileged client must not be used"); } }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () => {
   let studio: unknown; let start = ""; let end = ""; let from = 0; let to = Infinity; let columns = ""; let wantsCount = false;
   const orders: string[] = [];
-  let cursor: { key: keyof CalendarRow; value: string } | null = null;
+  const gt: GreaterThan = {};
   const run = () => {
     const page = calendar.requests.length;
     calendar.onRead?.(page);
-    calendar.requests.push({ from, studio, orders: [...orders], start, end, columns });
+    calendar.requests.push({ from, studio, orders: [...orders], start, end, columns, gt });
+    if (calendar.missingPreferred && columns.includes("preferred_name")) return { data: null, error: { code: "42703", message: "column clients.preferred_name does not exist" } };
     if (calendar.missingColor && columns.includes("calendar_color")) return { data: null, error: { code: "42703", message: "column services.calendar_color does not exist" } };
     if (page >= calendar.failFrom) return { data: null, error: { code: "08006", message: "synthetic private appointment diagnostic" } };
     const rows = calendar.rows.filter((r) => r.studio_id === studio && r.starts_at >= start && r.starts_at < end
-      && (calendar.ignoreCursor || cursor === null || String(r[cursor.key]) > cursor.value));
+      && (gt.ends_at === undefined || utcMicros(r.ends_at) > utcMicros(gt.ends_at))
+      && (calendar.ignoreCursor || gt.id === undefined || r.id > gt.id));
     rows.sort((a, b) => {
       for (const key of orders) { const x = a[key as "id" | "starts_at"]; const y = b[key as "id" | "starts_at"]; if (x !== y) return x < y ? -1 : 1; }
       return 0;
@@ -29,7 +42,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () 
     eq: (key: string, value: unknown) => { if (key === "studio_id") studio = value; return query; },
     gte: (key: string, value: string) => { if (key === "starts_at") start = value; return query; },
     lt: (key: string, value: string) => { if (key === "starts_at") end = value; return query; },
-    gt: (key: keyof CalendarRow, value: string) => { cursor = { key, value }; return query; },
+    gt: (key: keyof GreaterThan, value: string) => { gt[key] = value; return query; },
     order: (key: string) => { orders.push(key); return query; },
     range: (a: number, b: number) => { from = a; to = b; return query; },
     then: (resolve: (value: ReturnType<typeof run>) => unknown) => Promise.resolve(run()).then(resolve),
@@ -38,14 +51,82 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () 
 } }) }));
 import { getAppointmentsForRange } from "@/lib/booking/queries";
 
-beforeEach(() => { calendar.rows = []; calendar.cap = 1000; calendar.noCount = false; calendar.counted = []; calendar.missingColor = false; calendar.failFrom = Infinity; calendar.requests = []; calendar.onRead = null; calendar.ignoreCursor = false; });
+beforeEach(() => {
+  calendar.rows = []; calendar.cap = 1000; calendar.noCount = false; calendar.counted = [];
+  calendar.missingColor = false; calendar.missingPreferred = false; calendar.failFrom = Infinity;
+  calendar.requests = []; calendar.onRead = null; calendar.ignoreCursor = false;
+});
 
-const START = "2026-10-20T00:00:00Z";
-const END = "2026-10-21T00:00:00Z";
+const START = "2026-10-20T00:00:00.000Z";
+const END = "2026-10-21T00:00:00.000Z";
+function appointment(id: string): CalendarRow {
+  return {
+    id, starts_at: START, ends_at: END, studio_id: "A",
+    practitioner: [{ id: "P", color: "blue" }],
+    client: [{ id: "C", name: "Synthetic" }],
+    service: [{ id: "S", name: "Service", modality: "electrolysis" }],
+  };
+}
 function seedAppointments(n: number) {
-  calendar.rows = Array.from({ length: n }, (_, i) => ({ id: String(i).padStart(5, "0"), starts_at: START, studio_id: "A", practitioner: [{ id: "P", color: "blue" }], client: [{ id: "C", name: "Synthetic" }], service: [{ id: "S", name: "Service", modality: "electrolysis" }] })).reverse();
+  calendar.rows = Array.from({ length: n }, (_, i) => appointment(String(i).padStart(5, "0"))).reverse();
   calendar.rows.push({ ...calendar.rows[0], id: "foreign", studio_id: "B" }, { ...calendar.rows[0], id: "exclusive-end", starts_at: END });
 }
+
+describe("calendar and dashboard boundary lookback", () => {
+  it("reads just one page when only one appointment crosses out of more than 1,000", async () => {
+    seedAppointments(1305);
+    calendar.rows.push({ ...appointment("overnight"), ends_at: "2026-10-21T00:15:00.000Z" });
+    const rows = await getBoundaryCrossingAppointments("A", new Date(END));
+    expect(rows.map(r => r.id)).toEqual(["overnight"]);
+    expect(calendar.requests).toHaveLength(1);
+  });
+
+  it("filters before paging and still rejects a PostgreSQL crossing shorter than one JS millisecond", async () => {
+    const crossing = { ...appointment("e"), ends_at: "2026-10-21T00:00:00.001Z" };
+    calendar.rows = [
+      { ...crossing, id: "a", starts_at: "2026-10-19T23:59:59.999Z" },
+      { ...crossing, id: "b", ends_at: "2026-10-20T23:59:59.999Z" },
+      { ...crossing, id: "c", ends_at: END },
+      { ...crossing, id: "d", ends_at: "2026-10-21T00:00:00.000500Z" },
+      crossing,
+      { ...crossing, id: "f", starts_at: END },
+      { ...crossing, id: "g", studio_id: "B" },
+    ];
+    calendar.cap = 1;
+    const rows = await getBoundaryCrossingAppointments("A", new Date(END));
+    expect(rows.map(r => r.id)).toEqual(["e"]);
+    expect(calendar.requests.map(q => q.gt)).toEqual([
+      { ends_at: END }, { ends_at: END, id: "d" }, { ends_at: END, id: "e" },
+    ]);
+  });
+
+  it("keeps the end bound and ID cursor through both missing-column retries", async () => {
+    seedAppointments(3);
+    for (const row of calendar.rows) row.ends_at = "2026-10-21T00:15:00.000Z";
+    calendar.cap = 2;
+    calendar.onRead = page => {
+      if (page === 1) {
+        calendar.missingPreferred = true;
+        calendar.missingColor = true;
+      }
+    };
+    const rows = await getBoundaryCrossingAppointments("A", new Date(END));
+    expect(rows.map(r => r.id)).toEqual(["00000", "00001", "00002"]);
+    const secondPage = { ends_at: END, id: "00001" };
+    expect(calendar.requests.map(q => q.gt)).toEqual([
+      { ends_at: END }, secondPage, secondPage, secondPage, { ends_at: END, id: "00002" },
+    ]);
+    expect(calendar.counted).toEqual([true, false, false]);
+  });
+
+  it.each([
+    ["2026-03-09", "2026-03-08T04:00:00.000Z", "2026-03-09T04:00:00.000Z"],
+    ["2026-11-02", "2026-11-01T05:00:00.000Z", "2026-11-02T05:00:00.000Z"],
+  ])("looks back 24 elapsed hours across the Toronto clock change before %s", async (day, start, end) => {
+    await getBoundaryCrossingAppointments("A", utcInstantFromLocal(day, "00:00", "America/Toronto"));
+    expect(calendar.requests).toMatchObject([{ studio: "A", start, end, gt: { ends_at: end } }]);
+  });
+});
 
 describe("SCH-005 calendar range completeness", () => {
   it("includes all appointments past the API ceiling, preserving studio, range and deterministic ties", async () => {
@@ -65,6 +146,7 @@ describe("SCH-005 calendar range completeness", () => {
     seedAppointments(40);
     expect(await getAppointmentsForRange("A", START, END)).toHaveLength(40);
     expect(calendar.requests).toHaveLength(1);
+    expect(calendar.requests[0].gt).toEqual({});
     expect(calendar.counted).toEqual([true]);
   });
   it("without a count it still pages until a page comes back empty", async () => {

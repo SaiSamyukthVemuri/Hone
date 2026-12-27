@@ -13,13 +13,13 @@ import type { PracticeExpense, TaxPolicy } from "@/lib/practice-finance/expense"
 import type { ExternalIncome } from "@/lib/practice-finance/income";
 import { parseMoneyText } from "@/lib/practice-finance/money-text";
 import { buildOverview } from "@/lib/practice-finance/overview";
-import { monthEnd, monthStart, periodFor, sameLastYear, type PeriodPreset } from "@/lib/practice-finance/period";
+import { monthEnd, monthStart, periodFor, type PeriodPreset } from "@/lib/practice-finance/period";
 import { buildProfitability, DEFAULT_ASSUMPTIONS, type Assumptions } from "@/lib/practice-finance/profitability";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { hasUnpostedExpenses, type RecurringExpense } from "@/lib/practice-finance/recurring";
 import { revenueForPeriod } from "@/lib/practice-finance/revenue";
 
-import type { PracticeFinanceApi, UploadReceiptResult } from "./api";
+import type { PracticeFinanceApi, UploadReceiptWithPreview } from "./api";
 import { Notice, PeriodPicker } from "./bits";
 import { BudgetsPanel } from "./budgets-panel";
 import { CategoriesPanel } from "./categories-panel";
@@ -33,7 +33,9 @@ import { OverviewPanel } from "./overview-panel";
 import { PeriodRefused } from "./period-refused";
 import { ProfitabilityPanel } from "./profitability-panel";
 import { ProfitLossPanel } from "./profit-loss-panel";
+import { ReceiptPreview } from "./receipt-preview";
 import { DrillList, Sheet } from "./sheet";
+import { StripeFeesCard } from "./stripe-fees-card";
 import { CameraCaptureButton } from "./vendor/camera-capture";
 
 export type PracticeFinanceTab = "overview" | "profitability" | "expenses" | "pnl" | "budgets" | "export";
@@ -71,6 +73,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
   const [inbox, setInbox] = useState<readonly InboxReceipt[]>(data.inbox);
   const [batches, setBatches] = useState<readonly ImportBatch[]>(data.importBatches);
   const [recurring, setRecurring] = useState<readonly RecurringExpense[]>(data.recurring);
+  const [stripeFees, setStripeFees] = useState(data.stripeFees ?? null);
   const [assumptions, setAssumptions] = useState<Assumptions>(DEFAULT_ASSUMPTIONS);
   const [sheet, setSheet] = useState<SheetState>({ kind: "none" });
   const [toast, setToast] = useState<string | null>(null);
@@ -79,14 +82,10 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
   const taxPolicy = useMemo<TaxPolicy>(() => ({ country: data.studio.country, registered: data.studio.taxRegistered ?? null, periods: data.studio.taxPeriods }), [data.studio.country, data.studio.taxRegistered, data.studio.taxPeriods]);
   const currencyCheck = useMemo(() => checkCurrency({ currency, expenses, income, recurring, budgets }), [currency, expenses, income, recurring, budgets]);
   const reportsPaused = currencyCheck.status !== "ok";
-  const base = useMemo(() => ({ currency, revenue: data.revenue, expenses, categories, income }), [currency, data.revenue, expenses, categories, income]);
+  const base = useMemo(() => ({ currency, revenue: data.revenue, expenses, categories, income, stripeFees }), [currency, data.revenue, expenses, categories, income, stripeFees]);
 
-  const overview = useMemo(() => buildOverview({ ...base, period, trendMonths: data.months }), [base, period, data.months]);
+  const overview = useMemo(() => buildOverview({ ...base, period, asOf: { preset, todayLocal: data.todayLocal }, trendMonths: data.months }), [base, period, preset, data.todayLocal, data.months]);
   const pnl = useMemo(() => buildProfitAndLoss({ ...base, period }), [base, period]);
-  const lastYear = useMemo(() => {
-    const r = buildProfitAndLoss({ ...base, period: sameLastYear(period) });
-    return r.ok ? r : null;
-  }, [base, period]);
   const profitability = useMemo(() => {
     const rev = revenueForPeriod(data.revenue, period);
     if (!pnl.ok || !rev.ok) return null;
@@ -100,9 +99,9 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
   const onDrill = useCallback((q: DrillQuery, title: string, total: number) => {
     const rev = revenueForPeriod(data.revenue, { start: q.start, end: q.end });
     const incomplete = q.kind === "income" && q.source !== "external" && (!rev.ok || !rev.entriesComplete);
-    const rows = incomplete ? [] : drill(q, { expenses, entries: rev.ok ? rev.entries : [], income, categories, activity: data.activity, currency, taxSeparated: pnl.ok && pnl.total.taxCollectedCents !== null });
+    const rows = incomplete ? [] : drill(q, { expenses, entries: rev.ok ? rev.entries : [], income, categories, activity: data.activity, currency, taxSeparated: pnl.ok && pnl.total.taxCollectedCents !== null, stripeFees });
     setSheet({ kind: "drill", incomplete, title, rows, total });
-  }, [data.revenue, data.activity, expenses, income, categories, currency, pnl]);
+  }, [data.revenue, data.activity, expenses, income, categories, currency, pnl, stripeFees]);
 
   const upsertExpenses = (saved: PracticeExpense[]) => setExpenses((prev) => {
     const next = prev.slice();
@@ -151,7 +150,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
 
       {!reportsPaused && tab === "overview" ? (
         <OverviewPanel overview={overview} currency={currency} taxLabel={taxLabel} multi={data.studio.practitionerCount > 1} outstandingHref={data.outstandingHref}
-          profitability={profitability} budgets={budgetStatus} onDrill={onDrill} onGoProfitability={() => setTab("profitability")} onGoBudgets={() => setTab("budgets")} period={period} />
+          profitability={profitability} budgets={budgetStatus} onDrill={onDrill} onGoProfitability={() => setTab("profitability")} onGoBudgets={() => setTab("budgets")} onGoFees={() => setTab("pnl")} period={period} />
       ) : null}
       {!reportsPaused && tab === "profitability" ? (
         profitability ? <ProfitabilityPanel p={profitability} currency={currency} assumptions={assumptions} onAssumptions={setAssumptions} onDrill={onDrill} period={period} />
@@ -163,7 +162,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
             {SECTIONS.map((s) => <button key={s.key} type="button" aria-pressed={section === s.key} onClick={() => setSection(s.key)} className={cx("rounded-full border px-3 py-1.5 text-sm", FOCUS_RING, section === s.key ? "border-accent bg-accent text-on-accent" : "border-line-strong")}>{s.label}</button>)}
           </div>
           {section === "list" ? (
-            <ExpensesPanel api={api} currency={currency} expenses={expenses} recurring={recurring} categories={categories} start={period.start} end={period.end}
+            <ExpensesPanel api={api} stripeFees={stripeFees} currency={currency} expenses={expenses} recurring={recurring} categories={categories} start={period.start} end={period.end}
               onChange={({ upsert, voided }) => { if (upsert) upsertExpenses(upsert); if (voided) setExpenses((prev) => prev.map((e) => (e.id === voided ? { ...e, voidedAt: new Date().toISOString() } : e))); }}
               onEdit={(e) => setSheet({ kind: "expense", editing: e, receipt: null, startWithReceipt: false })}
               inbox={inbox}
@@ -179,9 +178,14 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
           ) : null}
         </div>
       ) : null}
-      {!reportsPaused && tab === "pnl" ? <ProfitLossPanel result={pnl} lastYear={lastYear} taxLabel={taxLabel} onDrill={onDrill} /> : null}
+      {!reportsPaused && tab === "pnl" ? (
+        <>
+          <ProfitLossPanel result={pnl} elapsed={overview.ok ? overview.elapsed : null} lastYear={overview.ok ? overview.lastYear : null} knownWholeOnly={overview.ok ? overview.knownWholeOnly : []} taxLabel={taxLabel} onDrill={onDrill} />
+          {stripeFees ? <StripeFeesCard api={api} book={stripeFees} fees={pnl.ok ? pnl.total.paymentFees : null} currency={currency} categories={categories} expenses={expenses} todayLocal={data.todayLocal} onFees={setStripeFees} onExpenses={upsertExpenses} /> : null}
+        </>
+      ) : null}
       {tab === "budgets" ? <BudgetsPanel api={api} plan={budgets} categories={categories} currency={currency} onSaved={(p) => setBudgets({ ...p, currency })} /> : null}
-      {!reportsPaused && tab === "export" ? <ExportPanel api={api} start={period.start} end={period.end} /> : null}
+      {!reportsPaused && tab === "export" ? <ExportPanel api={api} start={period.start} end={period.end} stripeFees={pnl.ok && pnl.total.paymentFees !== null} /> : null}
 
       <Sheet open={sheet.kind === "expense"} title={sheet.kind === "expense" && sheet.editing ? "Edit expense" : "Add expense"} onClose={closeSheet} wide>
         {sheet.kind === "expense" ? (
@@ -216,8 +220,10 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
   );
 }
 
-function ReceiptStart({ api, onDetails, onLater }: { api: PracticeFinanceApi; onDetails: (r: Extract<UploadReceiptResult, { ok: true }>) => void; onLater: (r: Extract<UploadReceiptResult, { ok: true }>, file: File) => void }) {
-  const [state, setState] = useState<{ status: "idle" } | { status: "saving" } | { status: "saved"; r: Extract<UploadReceiptResult, { ok: true }>; file: File } | { status: "error"; message: string }>({ status: "idle" });
+type LocalReceipt = Extract<UploadReceiptWithPreview, { ok: true }>;
+
+function ReceiptStart({ api, onDetails, onLater }: { api: PracticeFinanceApi; onDetails: (r: LocalReceipt) => void; onLater: (r: LocalReceipt, file: File) => void }) {
+  const [state, setState] = useState<{ status: "idle" } | { status: "saving" } | { status: "saved"; r: LocalReceipt; file: File } | { status: "error"; message: string }>({ status: "idle" });
   const input = useRef<HTMLInputElement>(null);
   const uploading = useRef(false);
   async function take(file: File) {
@@ -236,8 +242,7 @@ function ReceiptStart({ api, onDetails, onLater }: { api: PracticeFinanceApi; on
   if (state.status === "saved") {
     return (
       <div className="flex flex-col gap-3">
-        {/* eslint-disable-next-line @next/next/no-img-element -- local object URL preview of the owner's own upload */}
-        {state.r.previewUrl ? <img src={state.r.previewUrl} alt="The receipt you added" className="max-h-64 w-fit rounded-md border border-line object-contain" /> : <p className="text-sm">PDF saved.</p>}
+        {state.r.previewFile ? <ReceiptPreview file={state.r.previewFile} className="max-h-64 w-fit rounded-md border border-line object-contain" /> : <p className="text-sm">PDF saved.</p>}
         <p className="text-sm text-fg-muted">The receipt is saved privately. Add its details now, or keep it in your inbox for later.</p>
         <div className="flex flex-wrap gap-2"><Button variant="primary" onClick={() => onDetails(state.r)}>Add details now</Button><Button onClick={() => onLater(state.r, state.file)}>Save for later</Button></div>
       </div>

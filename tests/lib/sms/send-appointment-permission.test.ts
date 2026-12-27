@@ -27,7 +27,8 @@ function admin(facts: Facts | "error", senderRows: unknown[] | "error" = [{ mess
         return Promise.resolve({ data: { phone: "+16475550123", ...facts, keywords: withRowStampFacts(facts.keywords as never[], args?.p_row_stop_at) }, error: null });
       }
       void args;
-      return Promise.resolve({ data: true, error: null });
+      if (fn === "shared_texting_state") return Promise.resolve({ data: [{ state: "off", by_itself: true }], error: null });
+      return Promise.resolve({ data: fn !== "sms_destination_blocked", error: null });
     },
   } as unknown as SupabaseClient;
   return { client, rpcs };
@@ -72,7 +73,7 @@ describe("the booking confirmation asks the send-time verdict before any claim",
   it("control: a worded consent and no STOP sends", async () => {
     const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: true, messageSid: SID });
-    expect(rpcs.slice(0, 2)).toEqual(["sms_send_permission_facts", "claim_sms_send"]);
+    expect(rpcs.slice(0, 3)).toEqual(["sms_send_permission_facts", "sms_destination_blocked", "claim_sms_send"]);
   });
   it("a STOP on this sender: skipped 'stopped', no claim, no request", async () => {
     const { client, rpcs } = admin({
@@ -150,8 +151,8 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", "33333333-3333-4333-8333-333333333333");
     const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, []);
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
-    // Constraint: the one read asks whether Hone approved this studio for the shared number.
-    expect(rpcs).toEqual(["studio_sms_shared_number_state"]);
+    // Constraint: the one read asks the rule of the shared number.
+    expect(rpcs).toEqual(["shared_texting_state"]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
   it("an unreadable or ambiguous sender is its own skip reason, and sends nothing", async () => {

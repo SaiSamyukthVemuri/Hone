@@ -4,13 +4,17 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
+import { seatLimitMessage } from "@/lib/subscriptions/team-seats";
 import type { InvitationRole } from "@/lib/types/database";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { seatRefusalMessage } from "@/lib/team-seats/errors";
+import { hasLivePendingInvitation } from "@/lib/studios/owner-invite-conflict";
 import { STUDIO_DAILY_INVITATION_LIMIT, limitStudioInvitations } from "@/lib/rate-limit/public";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -19,7 +23,7 @@ const PG_UNIQUE_VIOLATION = "23505";
 const PG_RAISE_EXCEPTION = "P0001";
 
 export type InviteResult =
-  | { ok: true; email: string }
+  | { ok: true; email: string; emailed: boolean }
   | { ok: false; error: string };
 
 function nullableString(value: FormDataEntryValue | null): string | null {
@@ -58,17 +62,17 @@ async function sendInvitationEmail(params: {
   inviteeDisplayName: string | null;
   studioName: string;
   inviterName: string;
-}): Promise<void> {
+}): Promise<boolean> {
   const transport = getResendTransport();
   if (!transport) {
     console.warn(
       "Skipping invitation email: Resend client is not configured.",
     );
-    return;
+    return false;
   }
 
-  const { subject, html, text } = buildInvitationEmail(params);
   try {
+    const { subject, html, text } = buildInvitationEmail({ ...params, signInUrl: `${getRequiredAppOrigin()}/login` });
     const { error } = await transport.emails.send({
       from: FROM_ADDRESS,
       to: params.inviteeEmail,
@@ -78,9 +82,12 @@ async function sendInvitationEmail(params: {
     });
     if (error) {
       safeLog.error(invitationEmailFailure("provider_error", error));
+      return false;
     }
+    return true;
   } catch (error) {
     safeLog.error(invitationEmailFailure("transport_threw", error));
+    return false;
   }
 }
 
@@ -114,12 +121,13 @@ export async function invitePractitionerAction(
     return { ok: false, error: "Enter a valid email address." };
   }
   const email = rawEmail.toLowerCase();
+  const emailPattern = email.replace(/[\\%_]/g, "\\$&");
 
   const roleRaw = formData.get("role");
-  const role =
-    typeof roleRaw === "string" && VALID_ROLES.includes(roleRaw as InvitationRole)
-      ? (roleRaw as InvitationRole)
-      : "practitioner";
+  const role = roleRaw ?? "practitioner";
+  if (typeof role !== "string" || !VALID_ROLES.includes(role as InvitationRole)) {
+    return { ok: false, error: "Choose a valid team role." };
+  }
   const displayName = nullableString(formData.get("display_name"));
 
   let context: OwnerContext;
@@ -139,7 +147,7 @@ export async function invitePractitionerAction(
     .from("practitioners")
     .select("id")
     .eq("studio_id", studioId)
-    .ilike("email", email)
+    .ilike("email", emailPattern)
     .eq("active", true)
     .maybeSingle();
   if (existingErr) {
@@ -153,32 +161,32 @@ export async function invitePractitionerAction(
   }
 
   if (role === "receptionist") {
-    const { data: existingDesk, error: deskErr } = await supabase
-      .from("studio_receptionists")
-      .select("id")
-      .eq("studio_id", studioId)
-      .eq("email", email)
-      .eq("active", true)
-      .maybeSingle();
-    if (deskErr) {
-      return { ok: false, error: "Could not check the front desk team." };
+    let seats;
+    try {
+      seats = await getOwnerTeamSeats(studioId);
+    } catch {
+      return { ok: false, error: "Could not check the studio’s team seats. Try again." };
     }
-    if (existingDesk) {
-      return { ok: false, error: `${email} is already on this studio's front desk.` };
+    if (seats && seats.receptionist_limit === 0) {
+      return { ok: false, error: "Receptionist invitations are unavailable for this studio." };
     }
+    const { data: existingDesk, error: deskErr } = await supabase.from("studio_receptionists")
+      .select("id").eq("studio_id", studioId).eq("email", email).eq("active", true).maybeSingle();
+    if (deskErr) return { ok: false, error: "Could not check the front desk team." };
+    if (existingDesk) return { ok: false, error: "This receptionist is already active at your studio." };
   }
 
   const { data: existingInvite, error: inviteErr } = await supabase
     .from("pending_invitations")
-    .select("id")
+    .select("*")
     .eq("studio_id", studioId)
-    .ilike("email", email)
+    .ilike("email", emailPattern)
     .eq("status", "pending")
     .maybeSingle();
   if (inviteErr) {
     return { ok: false, error: "Could not check existing invitations." };
   }
-  if (existingInvite) {
+  if (existingInvite && hasLivePendingInvitation([existingInvite], new Date())) {
     return {
       ok: false,
       error: `${email} already has a pending invite at this studio.`,
@@ -194,6 +202,19 @@ export async function invitePractitionerAction(
     };
   }
 
+  if (existingInvite) {
+    const { error: endErr } = await supabase
+      .from("pending_invitations")
+      .update({ status: "revoked" })
+      .eq("id", existingInvite.id)
+      .eq("studio_id", studioId)
+      .eq("status", "pending")
+      .lte("expires_at", new Date().toISOString());
+    if (endErr) {
+      return { ok: false, error: userFacingDbFailure("send the invite", endErr, "team_invite_end_expired_failed") };
+    }
+  }
+
   const { error } = await supabase.from("pending_invitations").insert({
     studio_id: studioId,
     email,
@@ -204,6 +225,8 @@ export async function invitePractitionerAction(
   });
 
   if (error) {
+    const seatError = seatLimitMessage(error.code);
+    if (seatError) return { ok: false, error: seatError };
     const seatRefusal = error.code === PG_RAISE_EXCEPTION ? seatRefusalMessage(error) : null;
     if (seatRefusal) return { ok: false, error: seatRefusal };
     if (error.code === PG_UNIQUE_VIOLATION) {
@@ -215,7 +238,7 @@ export async function invitePractitionerAction(
     return { ok: false, error: userFacingDbFailure("send the invite", error, "team_invite_insert_failed") };
   }
 
-  await sendInvitationEmail({
+  const emailed = await sendInvitationEmail({
     inviteeEmail: email,
     inviteeDisplayName: displayName,
     studioName,
@@ -223,7 +246,7 @@ export async function invitePractitionerAction(
   });
 
   revalidatePath("/settings/team");
-  return { ok: true, email };
+  return { ok: true, email, emailed };
 }
 
 export async function revokeInvitationAction(formData: FormData): Promise<void> {

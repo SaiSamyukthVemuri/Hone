@@ -98,7 +98,21 @@ export function StudioDetailsFields({ details, onChange, errors, clear }: { deta
   );
 }
 
-export type ConsentBox = "consentClientsOptIn" | "consentSharedNumber" | "consentTestText";
+const SMS_TERMS = "SMS Terms";
+
+function Statement({ children }: { children: string }) {
+  const at = children.indexOf(SMS_TERMS);
+  if (at === -1) return children;
+  return (
+    <>
+      {children.slice(0, at)}
+      <a href="/sms-terms" target="_blank" rel="noreferrer" className="underline">{SMS_TERMS}</a>
+      {children.slice(at + SMS_TERMS.length)}
+    </>
+  );
+}
+
+export type ConsentBox = "consentClientsOptIn" | "consentTestText";
 export type ConsentTicks = Partial<Record<ConsentBox, boolean>>;
 
 // Constraint: the statements come from the same constant the server records, never from copy typed here.
@@ -106,7 +120,7 @@ export function ConsentFields({ path, ticks, onTick, errors, clear }: { path: Se
   const consent = SETUP_CONSENT[path];
   const boxes: ReadonlyArray<readonly [ConsentBox, string]> = [
     ["consentClientsOptIn", consent.clientsOptIn.statement],
-    [path === "shared" ? "consentSharedNumber" : "consentTestText", consent.second.statement],
+    ["consentTestText", consent.second.statement],
   ];
   return (
     <fieldset className="flex flex-col">
@@ -122,7 +136,7 @@ export function ConsentFields({ path, ticks, onTick, errors, clear }: { path: Se
             clear(name);
           }}
         >
-          {statement}
+          <Statement>{statement}</Statement>
         </SetupCheckbox>
       ))}
       {consentNotes(path).map((note) => <p key={note} data-testid="consent-note" className="text-sm text-fg-muted">{note}</p>)}

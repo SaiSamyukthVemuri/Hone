@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, type ReactNode } from "react";
+import { buttonClasses } from "@/components/ui/button";
 import { overviewRowLinkId } from "@/lib/clients/directory-query";
 
 export function OverviewFrame({
@@ -37,7 +38,7 @@ export function OverviewFrame({
   return (
     <aside
       aria-labelledby={`client-overview-title-${clientId}`}
-      className="mt-3 rounded-lg border border-neutral-300 p-4 dark:border-neutral-700"
+      className="rounded-xl border border-line bg-surface p-4"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           closing.current = true;
@@ -65,7 +66,7 @@ export function OverviewFrame({
             closing.current = true;
           }}
           aria-label={`Close overview for ${title}`}
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-neutral-300 px-3 text-xs font-medium dark:border-neutral-700"
+          className={buttonClasses({ size: "sm" })}
         >
           Close
         </Link>

@@ -8,7 +8,7 @@ import {
   E2E_SUPABASE_URL,
   E2E_WEB_SERVER_ENV,
 } from "@/e2e/helpers/local-env";
-import { adminQuery, seedSession, seedStudio } from "@/tests/db/helpers/harness";
+import { adminQuery, seedMember, seedSession, seedStudio } from "@/tests/db/helpers/harness";
 
 // ===========================================================================
 // PERF2 — what the Client Profile ACTUALLY asks the database, per tab.
@@ -162,6 +162,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     client_consent_signatures: 1,
     imported_treatment_memories: 1,
     client_clinical_notes: 2,
+    "rpc/owner_delivery_incidents": 1, // the owner's line about a text that did not arrive (0720)
     session_blocks: 2, // last treatment AND treatment intelligence
     // PERF-02A: ONE attachStructuredAreas call now covers both session_blocks
     // reads. The summary read's block ids were always a strict subset of the
@@ -177,7 +178,11 @@ const EXPECTED: Record<string, Record<string, number>> = {
     // before that request when the client has no appointments, which is why
     // this used to read 3.
     sessions: 4,
-    appointments: 3, // the stats' two bounded reads + the Sessions list
+    appointments: 4, // the stats' two bounded reads + the Sessions list + HON-306 booking attribution
+    // HON-306 booking attribution: the audit rows, the studio's practitioners and (owner only) its receptionists.
+    appointment_audit: 1,
+    practitioners: 3,
+    studio_receptionists: 1,
     treatment_goals: 1,
     treatment_images: 1,
     payment_charge_attempts: 1,
@@ -352,16 +357,17 @@ describe("Client Profile — real per-tab query behaviour", () => {
     //     `sessions` request, when the client has no appointment;
     //   * the clinical-note loaders skip their `practitioners` lookup when
     //     there are no note rows to attribute.
-    // Seeding both means the counts asserted here are the counts a real client
-    // with history produces.
+    //   * booking attribution only reads the staff directory when another
+    //     staff member created or changed the appointment.
+    const colleague = await seedMember(seed, "profile-booking");
     appointmentId = randomUUID();
     await adminQuery(
       `insert into public.appointments
          (id, studio_id, client_id, starts_at, ends_at, duration_minutes,
-          buffer_minutes_snapshot, blocked_ends_at, status)
+          buffer_minutes_snapshot, blocked_ends_at, status, created_by_practitioner_id)
        values ($1, $2, $3, now() - interval '7 days', now() - interval '7 days' + interval '60 minutes',
-               60, 0, now() - interval '7 days' + interval '60 minutes', 'completed')`,
-      [appointmentId, seed.studioId, seed.clientId],
+               60, 0, now() - interval '7 days' + interval '60 minutes', 'completed', $4)`,
+      [appointmentId, seed.studioId, seed.clientId, colleague.practitionerId],
     );
     await adminQuery("update public.sessions set appointment_id = $2 where id = $1", [
       sessionId,
@@ -430,6 +436,27 @@ describe("Client Profile — real per-tab query behaviour", () => {
       expect(tally(await requestsFor(tab))).toEqual(EXPECTED[tab]);
     }, 30_000);
   }
+
+  it.each([
+    { tab: "overview", latest: ["status"], submitted: ["*"] },
+    { tab: "messages", latest: ["status"], submitted: [] },
+    { tab: "health", latest: ["*"], submitted: ["*"] },
+    { tab: "notes", latest: [], submitted: ["*"] },
+  ])("keeps the latest and submitted intake reads distinct on $tab", async ({ tab, latest, submitted }) => {
+    const reads = (await requestsFor(tab)).filter((read) => read.table === "client_intake_forms");
+    const current = reads.filter((read) => !queryParams(read).has("status"));
+    const history = reads.filter((read) => queryParams(read).get("status") === "in.(submitted,reviewed)");
+    expect(current.map((read) => read.select)).toEqual(latest);
+    expect(history.map((read) => read.select)).toEqual(submitted);
+    for (const read of reads) {
+      const params = queryParams(read);
+      expect(params.get("studio_id")).toBe(`eq.${studioId}`);
+      expect(params.get("client_id")).toBe(`eq.${clientId}`);
+      expect(params.get("deleted_at")).toBe("is.null");
+      expect(params.get("order")).toBe("created_at.desc");
+      expect(params.get("limit")).toBe("1");
+    }
+  }, 30_000);
 
   it("keeps the Photos gallery and upload session chooser scoped and bounded", async () => {
     const reads = await requestsFor("photos");
@@ -508,6 +535,17 @@ describe("Client Profile — real per-tab query behaviour", () => {
       for (const table of ["payment_charge_attempts", "appointment_settlements", "visit_external_payments"]) {
         expect(queries[table], table).toBeUndefined();
       }
+    } finally {
+      await adminQuery("update public.practitioners set role = 'owner' where id = $1", [practitionerId]);
+    }
+  }, 30_000);
+
+  it("does not ask for the owner's delivery incidents for a treating practitioner", async () => {
+    await adminQuery("update public.practitioners set role = 'practitioner' where id = $1", [practitionerId]);
+    try {
+      const queries = tally(await requestsFor("overview"));
+      expect(queries.clients).toBe(1);
+      expect(queries["rpc/owner_delivery_incidents"]).toBeUndefined();
     } finally {
       await adminQuery("update public.practitioners set role = 'owner' where id = $1", [practitionerId]);
     }

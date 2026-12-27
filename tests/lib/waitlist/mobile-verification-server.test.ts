@@ -32,6 +32,7 @@ const { startMobileVerification, checkMobileVerification } = await import(
   "@/lib/waitlist/mobile-verification-server"
 );
 const ENTRY = "11111111-1111-4111-8111-111111111111";
+const STUDIO = "22222222-2222-4222-8222-222222222222";
 const STORED = "647-555-1234";
 let provider: FakeMobileVerificationProvider;
 beforeEach(() => {
@@ -42,9 +43,9 @@ beforeEach(() => {
   provider = new FakeMobileVerificationProvider();
 });
 const start = (storedPhone: string | null = STORED) =>
-  startMobileVerification({ entryId: ENTRY, storedPhone }, provider);
+  startMobileVerification({ entryId: ENTRY, storedPhone, studioId: STUDIO }, provider);
 const check = (code: string, storedPhone: string | null = STORED) =>
-  checkMobileVerification({ entryId: ENTRY, storedPhone, code }, provider);
+  checkMobileVerification({ entryId: ENTRY, storedPhone, code, studioId: STUDIO }, provider);
 describe("a challenge is addressed to the ROW, never to the request", () => {
   it("starts for a stored mobile", async () => {
     expect(await start()).toEqual({ ok: true });
@@ -102,9 +103,9 @@ describe("only the provider's approval writes anything", () => {
         return provider.check(d, code);
       },
     };
-    await startMobileVerification({ entryId: ENTRY, storedPhone: STORED }, counting);
+    await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO }, counting);
     expect(
-      await checkMobileVerification({ entryId: ENTRY, storedPhone: STORED, code: "   " }, counting),
+      await checkMobileVerification({ entryId: ENTRY, storedPhone: STORED, code: "   ", studioId: STUDIO }, counting),
     ).toEqual({ ok: false, code: "not_proved" });
     expect(asked, "the provider was asked about a blank code").toBe(0);
     expect(h.calls).toEqual([]);
@@ -128,7 +129,7 @@ describe("only the provider's approval writes anything", () => {
       },
     };
     const out = await checkMobileVerification(
-      { entryId: ENTRY, storedPhone: STORED, code: "123456" },
+      { entryId: ENTRY, storedPhone: STORED, code: "123456", studioId: STUDIO },
       exploding as never,
     );
     expect(out).toEqual({ ok: false, code: "unavailable" });
@@ -144,7 +145,7 @@ describe("an UNRECOGNIZED provider outcome is an outage, never a rejection", () 
   it("an unmapped provider status is unavailable, not not_proved", async () => {
     for (const bogus of ["pending", "canceled", "max_attempts_reached", "APPROVED", "", null]) {
       const out = await checkMobileVerification(
-        { entryId: ENTRY, storedPhone: STORED, code: "123456" },
+        { entryId: ENTRY, storedPhone: STORED, code: "123456", studioId: STUDIO },
         withCheck(bogus),
       );
       expect(out, `outcome ${String(bogus)} was misreported`).toEqual({
@@ -157,7 +158,7 @@ describe("an UNRECOGNIZED provider outcome is an outage, never a rejection", () 
   it("`rejected` is the ONLY outcome that earns not_proved", async () => {
     expect(
       await checkMobileVerification(
-        { entryId: ENTRY, storedPhone: STORED, code: "123456" },
+        { entryId: ENTRY, storedPhone: STORED, code: "123456", studioId: STUDIO },
         withCheck("rejected"),
       ),
     ).toEqual({ ok: false, code: "not_proved" });
@@ -166,7 +167,7 @@ describe("an UNRECOGNIZED provider outcome is an outage, never a rejection", () 
   it("a near-miss on the approval string cannot promote", async () => {
     for (const near of ["approve", "approved ", " approved", "Approved"]) {
       const out = await checkMobileVerification(
-        { entryId: ENTRY, storedPhone: STORED, code: "123456" },
+        { entryId: ENTRY, storedPhone: STORED, code: "123456", studioId: STUDIO },
         withCheck(near),
       );
       expect(out, `${JSON.stringify(near)} was treated as approval`).toEqual({
@@ -178,13 +179,13 @@ describe("an UNRECOGNIZED provider outcome is an outage, never a rejection", () 
   });
   it("start and check agree about unknown outcomes", async () => {
     const p = withCheck("who_knows");
-    const started = await startMobileVerification({ entryId: ENTRY, storedPhone: STORED }, {
+    const started = await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO }, {
       start: async () => "who_knows",
       check: async () => "unavailable",
     } as never);
     expect(started).toEqual({ ok: false, code: "unavailable" });
     expect(
-      await checkMobileVerification({ entryId: ENTRY, storedPhone: STORED, code: "1" }, p),
+      await checkMobileVerification({ entryId: ENTRY, storedPhone: STORED, code: "1", studioId: STUDIO }, p),
     ).toEqual({ ok: false, code: "unavailable" });
   });
 });
@@ -232,7 +233,7 @@ describe("an approved proof promotes exactly this row's stored mobile", () => {
 });
 describe("THE DEFAULT PROVIDER PROVES NOTHING — no injection, no verification", () => {
   it("start is unavailable, not started", async () => {
-    expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED })).toEqual({
+    expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO })).toEqual({
       ok: false,
       code: "unavailable",
     });
@@ -243,13 +244,14 @@ describe("THE DEFAULT PROVIDER PROVES NOTHING — no injection, no verification"
         entryId: ENTRY,
         storedPhone: STORED,
         code: FAKE_VERIFICATION_CODE,
+        studioId: STUDIO,
       }),
     ).toEqual({ ok: false, code: "unavailable" });
     expect(h.calls, "the service-role command was called without a possession proof").toEqual([]);
   });
   it("NO code reaches an approval by default — swept, not sampled", async () => {
     for (const code of [FAKE_VERIFICATION_CODE, "000000", "123456", "999999", "0"]) {
-      const out = await checkMobileVerification({ entryId: ENTRY, storedPhone: STORED, code });
+      const out = await checkMobileVerification({ entryId: ENTRY, storedPhone: STORED, code, studioId: STUDIO });
       expect(out, `code ${code} was not refused by default`).toEqual({
         ok: false,
         code: "unavailable",
@@ -259,8 +261,8 @@ describe("THE DEFAULT PROVIDER PROVES NOTHING — no injection, no verification"
   });
   it("the resolver itself never hands back something that can approve", async () => {
     const p = resolveMobileVerificationProvider();
-    expect(await p.start({ e164: "+16475551234" })).toBe("unavailable");
-    expect(await p.check({ e164: "+16475551234" }, FAKE_VERIFICATION_CODE)).toBe("unavailable");
+    expect(await p.start({ e164: "+16475551234", studioId: STUDIO })).toBe("unavailable");
+    expect(await p.check({ e164: "+16475551234", studioId: STUDIO }, FAKE_VERIFICATION_CODE)).toBe("unavailable");
   });
 });
 describe("the module cannot be asked who a phone belongs to", () => {

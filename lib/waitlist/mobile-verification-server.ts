@@ -10,7 +10,7 @@ import {
 export type MobileVerificationTarget = {
   entryId: string;
   storedPhone: string | null;
-  studioId?: string;
+  studioId: string;
 };
 
 export const VERIFICATION_REFUSALS = [
@@ -51,7 +51,7 @@ export async function startMobileVerification(
   if (suppression.suppressed) return { ok: false, code: "opted_out" };
 
   try {
-    const outcome = await provider.start({ e164 });
+    const outcome = await provider.start({ e164, studioId: target.studioId });
     switch (outcome) {
       case "started":
         return { ok: true };
@@ -69,7 +69,7 @@ export async function startMobileVerification(
   }
 }
 
-export type MobileVerificationPromote = (target: MobileVerificationTarget) => Promise<"verified" | "refused" | "unavailable">;
+export type MobileVerificationPromote = (target: Omit<MobileVerificationTarget, "studioId">) => Promise<"verified" | "refused" | "unavailable">;
 
 export async function checkMobileVerification(
   target: MobileVerificationTarget & { code: string },
@@ -84,7 +84,7 @@ export async function checkMobileVerification(
 
   let outcome;
   try {
-    outcome = await provider.check({ e164 }, target.code.trim());
+    outcome = await provider.check({ e164, studioId: target.studioId }, target.code.trim());
   } catch {
     return { ok: false, code: "unavailable" };
   }

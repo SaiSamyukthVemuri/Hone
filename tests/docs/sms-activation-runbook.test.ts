@@ -24,6 +24,17 @@ describe("§0 names every SMS migration with its gate", () => {
     }
   });
 });
+describe("the order of the texting release is complete", () => {
+  it("the one-release line names exactly the rows from 0409 on, in number order, and each file exists", () => {
+    const line = RUNBOOK.split("\n").find((l) => l.startsWith("**One release (rows")) ?? "";
+    const listed = [...(/governs: apply (.+?) in that \(numeric\) order/.exec(line)?.[1] ?? "").matchAll(/`(\d{4})`/g)].map((m) => m[1]);
+    const rows = [...ORDER().matchAll(/^\| \d+[a-z]? \| .*? \| \*\*(.+?)\*\* \|/gm)].flatMap((m) => [...m[1].matchAll(/`(\d{4})`/g)].map((n) => n[1]));
+    expect(listed).toEqual([...listed].sort());
+    expect(listed).toEqual([...new Set(rows)].filter((version) => version >= "0409").sort());
+    const files = readdirSync(path.join(ROOT, "supabase/migrations")).map((name) => name.slice(0, 4));
+    for (const version of listed) expect(files).toContain(version);
+  });
+});
 describe("§1b applies and verifies 0208 before the merge", () => {
   it("is ordered before the SMS-01 merge and deploy", () => {
     expect(APPLY()).toMatch(/BEFORE the SMS-01 merge and deploy/);

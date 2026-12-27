@@ -1,5 +1,7 @@
-import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
+import { DataDot } from "@/components/ui/data-dot";
+import type { DataTone } from "@/components/ui/data-tone";
+import { SEGMENT_TRACK, segmentClass } from "@/components/ui/segmented-control";
 import { dashboardDayHref } from "@/lib/dashboard/day-navigation";
 import type { PracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
 import type { ReportingPeriod } from "@/lib/booking/reporting-period";
@@ -18,8 +20,8 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-2 rounded-lg bg-neutral-50 p-4 dark:bg-neutral-900/50">
-      <h3 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
+    <section className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4">
+      <h3 className="text-sm font-semibold text-fg">
         {title}
       </h3>
       {children}
@@ -27,10 +29,10 @@ function Card({
   );
 }
 
-function Stat({ label, value }: { label: string; value: string | number }) {
+function Stat({ label, value, tone }: { label: string; value: string | number; tone?: DataTone }) {
   return (
     <div className="flex items-baseline justify-between gap-2 text-sm">
-      <span className="text-neutral-600 dark:text-neutral-400">{label}</span>
+      <span className="flex items-center gap-2 text-fg-muted">{tone ? <DataDot tone={tone} /> : null}{label}</span>
       <span className="font-medium tabular-nums">{value}</span>
     </div>
   );
@@ -53,14 +55,10 @@ export function PracticeSnapshot({
 }) {
   const a = metrics.appointments;
   return (
-    <section className="flex flex-col gap-4 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
+    <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-medium">Practice snapshot</h2>
-      <div
-        role="group"
-        aria-label="Reporting period"
-        className="inline-flex rounded-lg border border-neutral-300 p-0.5 dark:border-neutral-700"
-      >
+      <div role="group" aria-label="Reporting period" className={SEGMENT_TRACK}>
         {PERIODS.map((p) => (
           <PendingLink
             key={p.key}
@@ -68,11 +66,7 @@ export function PracticeSnapshot({
             scroll={false}
             pendingLabel="Loading period…"
             aria-current={metrics.period === p.key ? "page" : undefined}
-            className={
-              metrics.period === p.key
-                ? "inline-flex min-h-[40px] items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-neutral-900"
-                : "inline-flex min-h-[40px] items-center rounded-md px-4 text-sm text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
-            }
+            className={segmentClass(metrics.period === p.key)}
           >
             {p.label}
           </PendingLink>
@@ -83,19 +77,19 @@ export function PracticeSnapshot({
       <Card title={`Appointments ${metrics.periodLabel}`}>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-10">
           <div className="shrink-0">
-            <p className="text-3xl font-semibold tabular-nums">{a.total}</p>
-            <p className="text-xs text-neutral-500">
+            <p className="text-2xl font-semibold tabular-nums tracking-tight">{a.total}</p>
+            <p className="text-xs text-fg-muted">
               {a.total === 1 ? "appointment" : "appointments"}{" "}
               {metrics.periodLabel}
             </p>
           </div>
           <div className="grid min-w-0 flex-1 gap-x-10 gap-y-2 sm:grid-cols-2">
-            <Stat label="Completed" value={a.completed} />
-            <Stat label="Upcoming" value={a.upcoming} />
-            <Stat label="Cancelled" value={a.cancelled} />
-            <Stat label="No-shows" value={a.noShows} />
+            <Stat label="Completed" tone="positive" value={a.completed} />
+            <Stat label="Upcoming" tone="result" value={a.upcoming} />
+            <Stat label="Cancelled" tone="neutral" value={a.cancelled} />
+            <Stat label="No-shows" tone={a.noShows > 0 ? "attention" : "neutral"} value={a.noShows} />
             {!staffManaged && (
-              <Stat label="Late cancellations" value={a.lateCancellations} />
+              <Stat label="Late cancellations" tone={a.lateCancellations > 0 ? "attention" : "neutral"} value={a.lateCancellations} />
             )}
           </div>
         </div>
@@ -110,27 +104,27 @@ export function ChartedWithin24hCard({ metrics }: { metrics: PracticeDashboardMe
         <Card title="Charted within 24h">
           {metrics.chartedWithin24h.completedCount === 0 ? (
             <>
-              <p className="text-sm text-neutral-500">
+              <p className="text-sm text-fg-muted">
                 No recent completed sessions yet.
               </p>
-              <p className="text-[11px] text-neutral-500">
+              <p className="text-xs text-fg-muted">
                 Once appointments are completed, this shows how many were
                 charted within 24 hours (last 7 days).
               </p>
             </>
           ) : (
             <>
-              <p className="text-3xl font-semibold tabular-nums">
+              <p className="text-2xl font-semibold tabular-nums tracking-tight">
                 {metrics.chartedWithin24h.chartedWithin24hCount}/
                 {metrics.chartedWithin24h.completedCount}
               </p>
-              <p className="text-xs text-neutral-500">
+              <p className="text-xs text-fg-muted">
                 Recently completed sessions with charting saved within 24
                 hours (last 7 days).
               </p>
             </>
           )}
-          <p className="text-[11px] text-neutral-500">
+          <p className="text-xs text-fg-muted">
             Keeps Before Today and Treatment Intelligence current.
           </p>
         </Card>

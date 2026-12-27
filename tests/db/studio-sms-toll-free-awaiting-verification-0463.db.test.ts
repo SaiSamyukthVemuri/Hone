@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { adminQuery, adminTx, asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, closePool, type SeededStudio, type UserQuery } from "./helpers/harness";
+import { seedStudioWithTwilioAccount as seedStudio } from "./helpers/twilio-account";
 
 type Ev = { phone: string; pnSid: string; msgSid: string; claimKey: string };
 const digits = () => String(parseInt(randomUUID().replace(/-/g, "").slice(0, 8), 16) % 10000).padStart(4, "0");

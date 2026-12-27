@@ -3225,7 +3225,8 @@ describe("RULE X — canonical documents agree with each other", () => {
         "branch, so this row and every count derived from it are stale until the record is refreshed, " +
         `or until the merge carries a ${PENDING_RELEASES_DIR}/<PR>.json receipt.`,
     );
-  });
+  // Constraint: time only, the assertion is unchanged. The walk grows with the merges and pays for the classifier when A3 has not run first.
+  }, 30_000);
 
   it(`A7${FRESHNESS_TAG}: receipt-covered merges after the recorded HEAD stay within the batching bound`, async () => {
     // Batching is a deferral, never an exemption. At most MAX_COVERED_MERGES
@@ -3247,7 +3248,7 @@ describe("RULE X — canonical documents agree with each other", () => {
       `the production record is batched past its bound: ${lag.ok ? "" : lag.reason}. Land the batched ` +
         "record PR (narrative, Current Git branch HEAD and runtime pin) before more releases.",
     );
-  });
+  }, 30_000);
 
   it("X4's endpoint is the production GIT HEAD, not the runtime pin — they are different facts", () => {
     // A DOCS-ONLY production merge advances the branch head and leaves the

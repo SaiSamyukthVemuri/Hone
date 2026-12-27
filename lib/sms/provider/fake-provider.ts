@@ -8,6 +8,7 @@ import {
   type TollfreeBusinessType,
   type TollfreeInquirySession,
   type TollfreeInquiryStarter,
+  type TollfreeRequestClosed,
   type CustomerProfileProvider,
   type CustomerProfileSession,
   type CustomerProfileStatus,
@@ -47,6 +48,7 @@ export type FakeProviderScript = {
   tollfreeVerifications?: Record<string, TollfreeVerificationReading>;
   tollfreeReadFails?: ProviderErrorCode;
   tollfreeInquiryFails?: ProviderErrorCode;
+  tollfreeRequestClosed?: boolean;
   customerProfileFails?: ProviderErrorCode;
   customerProfileStatuses?: Record<string, CustomerProfileStatus>;
   searchFails?: ProviderErrorCode;
@@ -90,6 +92,7 @@ type StoredResources = {
 
 const RETRYABLE: ReadonlySet<ProviderErrorCode> = new Set<ProviderErrorCode>([
   "provider_timeout",
+  "purchase_refused",
   "provider_network",
   "provider_unavailable",
   "provider_rate_limited",
@@ -120,7 +123,7 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     customerProfileRead: 0,
   };
 
-  readonly inquiries: Array<{ phoneNumber: string; notificationEmail: string; businessType: TollfreeBusinessType; customerProfileSid?: string | null }> = [];
+  readonly inquiries: Array<{ phoneNumber: string; notificationEmail: string; businessType: TollfreeBusinessType | null; customerProfileSid?: string | null }> = [];
 
   readonly profileInquiries: Array<{ primaryProfileSid: string; notificationEmail: string; resumeCustomerId: string | null }> = [];
 
@@ -292,10 +295,11 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
   async startTollfreeInquiry(input: {
     phoneNumber: string;
     notificationEmail: string;
-    businessType: TollfreeBusinessType;
+    businessType: TollfreeBusinessType | null;
     customerProfileSid?: string | null;
-  }): Promise<ProviderResult<{ session: TollfreeInquirySession }>> {
+  }): Promise<ProviderResult<{ session: TollfreeInquirySession }> | TollfreeRequestClosed> {
     this.calls.tollfreeInquiry += 1;
+    if (this.script.tollfreeRequestClosed) return { ok: false, code: "tollfree_request_closed", retryable: false };
     if (this.script.tollfreeInquiryFails) return this.fail(this.script.tollfreeInquiryFails);
     this.inquiries.push({ ...input });
     const id = crypto.createHash("sha256").update(`${input.phoneNumber}:${this.calls.tollfreeInquiry}`).digest("hex").slice(0, 24);
@@ -328,7 +332,7 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     if (this.script.tollfreeReadFails) return this.fail(this.script.tollfreeReadFails);
     return {
       ok: true,
-      verification: this.script.tollfreeVerifications?.[input.phoneNumber] ?? { verificationSid: null, status: null, editAllowed: false, errorCodes: [], numberOwned: true },
+      verification: this.script.tollfreeVerifications?.[input.phoneNumber] ?? { verificationSid: null, status: null, editAllowed: false, editExpiration: null, errorCodes: [], numberOwned: true },
     };
   }
 

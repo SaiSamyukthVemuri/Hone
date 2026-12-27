@@ -2,10 +2,18 @@ import { createHmac, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adminQuery, adminTx, seedStudio, type SeededStudio } from "../../helpers/harness";
-import type { Person, WaitlistPerson } from "./expected";
+import { TWO_HOUR_TEXTS, type Person, type WaitlistPerson } from "./expected";
 
 export const SHARED_NUMBER = "+16045550100";
 export const AUTH_TOKEN = "rehearsal-token";
+export const CA_ACCOUNT = `AC${"0".repeat(32)}`;
+// Hone's commercial account, and the subaccount of the one US studio in it, each with a key of its own.
+export const US_ACCOUNT = `AC${"2".repeat(32)}`;
+export const US_ACCOUNT_KEY = "b".repeat(32);
+export const US_SUBACCOUNT = `AC${"4".repeat(32)}`;
+const US_SUBACCOUNT_KEY = "c".repeat(32);
+export const US_NUMBER = "+18445550190";
+const US_SERVICE = `MG${"2".repeat(32)}`;
 export const ORIGIN = "https://rehearsal.invalid";
 const DIR = process.env.REHEARSAL_OUT ?? "";
 if (!path.isAbsolute(DIR)) throw new Error("REHEARSAL_OUT must be the absolute path of an evidence folder");
@@ -21,8 +29,12 @@ export type World = {
   texts?: Record<string, string>;
   textsWithIntake?: Record<string, string>;
   times: Record<string, string>;
+  us?: SeededStudio;
   before?: Record<string, unknown>;
+  received?: Received[];
 };
+// What Twilio's own log keeps of the texts clients sent.
+export type Received = { account: string; sid: string; from: string; body: string };
 
 const file = (name: string) => path.join(DIR, name);
 export const saveWorld = (w: World) => writeFileSync(file("world.json"), JSON.stringify(w, null, 1));
@@ -64,15 +76,41 @@ export async function changePhone(clientId: string, area?: string): Promise<stri
   return number;
 }
 
-async function openStudio(label: string, name: string, timezone: string): Promise<SeededStudio> {
-  const s = await seedStudio(label);
+async function openStudio(label: string, name: string, timezone: string, country: "CA" | "US" = "CA"): Promise<SeededStudio> {
+  const s = await seedStudio(label, { verifiedPaymentJurisdiction: country === "CA" });
+  if (country === "US") {
+    await adminQuery("select * from public.set_studio_payment_jurisdiction($1, 'US', 'usd', 'rehearsal', 'Rehearsal: a US studio', false, $2)", [s.studioId, `rehearsal:${s.studioId}`]);
+  }
   await adminQuery(
     `update public.studios set name = $2, slug = $3, timezone = $4, buffer_minutes = 0, practitioner_capacity_enabled = true,
-            send_confirmation_sms = true, send_24h_sms_reminders = true, send_2h_sms_reminders = true, send_waitlist_invitation_sms = true,
+            send_confirmation_sms = true, send_24h_sms_reminders = true, send_2h_sms_reminders = $5, send_waitlist_invitation_sms = true,
             send_24h_reminders = true, send_2h_reminders = true, booking_steps_v6_enabled = false
       where id = $1`,
-    [s.studioId, name, `rehearsal-${s.studioId.slice(0, 8)}`, timezone],
+    [s.studioId, name, `rehearsal-${s.studioId.slice(0, 8)}`, timezone, TWO_HOUR_TEXTS],
   );
+  return s;
+}
+
+// A US studio with its own subaccount and its own toll-free number that Twilio has approved.
+// The database writes a number's owner only at a real purchase, so the finished row is written with its guards off.
+export async function openUsStudio(w: World): Promise<SeededStudio> {
+  const s = await openStudio("continuity-us", "Birch Street Studio", w.timezone, "US");
+  const lease = randomUUID();
+  const begun = await adminQuery("select result from public.begin_studio_twilio_account($1, $2)", [s.studioId, lease]);
+  const saved = await adminQuery("select public.save_studio_twilio_account($1, $2, $3) as r", [s.studioId, lease, US_SUBACCOUNT]);
+  if (begun.rows[0]!.result !== "make" || saved.rows[0]!.r !== "saved") throw new Error(`no subaccount: ${JSON.stringify([begun.rows, saved.rows])}`);
+  const sender = await adminTx(async (q) => {
+    await q("set local session_replication_role = replica");
+    return q(
+      `insert into public.studio_sms_senders
+       (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid, messaging_service_sid,
+        provisioning_claim_key, provisioning_claim_at, provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at,
+        account_owner, account_sid, account_country)
+     values ($1, 'twilio', 'active', 'US', $2, $2, $3, $4, $5, now(), $6, 1, now(), now(), 'hone', $7, 'US') returning id`,
+      [s.studioId, US_NUMBER, `PN${"2".repeat(32)}`, US_SERVICE, `hone-sms-${randomUUID().replace(/-/g, "")}`, s.practitionerId, US_SUBACCOUNT],
+    );
+  });
+  await adminQuery("insert into public.studio_sms_sender_registrations (studio_id, sender_id, phone_number, kind, status) values ($1, $2, $3, 'toll_free_verification', 'approved')", [s.studioId, sender.rows[0]!.id, US_NUMBER]);
   return s;
 }
 
@@ -168,13 +206,16 @@ export async function book(w: World, clientId: string, kind: Kind | "in_36_hours
   return { id: String(r.rows[0]!.id), startsAt };
 }
 
-export type Text = { sid: string; to: string; from: string | null; service: string | null; body: string; callback: string | null };
+export type Text = { account: string; sid: string; to: string; from: string | null; service: string | null; body: string; callback: string | null };
 export type Provider = {
   texts: Text[];
   emails: string[];
   take(): { texts: Text[]; emails: string[] };
   answer: Map<string, () => Response>;
   failDatabase: Set<string>;
+  usAccountDown: boolean;
+  requestsTo: string[];
+  received: Received[];
 };
 
 export function fakeProviders(supabaseUrl: string): Provider {
@@ -184,6 +225,9 @@ export function fakeProviders(supabaseUrl: string): Provider {
     emails: [],
     answer: new Map(),
     failDatabase: new Set(),
+    usAccountDown: false,
+    requestsTo: [],
+    received: [],
     take() {
       return { texts: p.texts.splice(0), emails: p.emails.splice(0) };
     },
@@ -199,10 +243,30 @@ export function fakeProviders(supabaseUrl: string): Provider {
     if (url.hostname === "api.twilio.com") {
       const form = new URLSearchParams(String(init?.body));
       const to = form.get("To") ?? "";
+      const account = /\/Accounts\/([^/.]+)/.exec(url.pathname)?.[1] ?? "";
+      p.requestsTo.push(account);
+      const [user, key] = Buffer.from((new Headers(init?.headers).get("authorization") ?? "").replace(/^Basic /, ""), "base64").toString().split(":");
+      // Only Hone's commercial account may read the key of a subaccount; nobody texts with another account's key.
+      const itsKey = ({ [CA_ACCOUNT]: AUTH_TOKEN, [US_SUBACCOUNT]: US_SUBACCOUNT_KEY } as Record<string, string>)[account];
+      if ((init?.method ?? "GET") === "GET" && url.pathname.endsWith("/Messages.json")) {
+        if (user !== account || key !== itsKey) return new Response(JSON.stringify({ code: 20003 }), { status: 401 });
+        const messages = p.received.filter((m) => m.account === account && m.from === url.searchParams.get("From")).map(({ sid, body }) => ({ sid, body, direction: "inbound", num_media: "0" }));
+        return new Response(JSON.stringify({ messages, next_page_uri: null }), { status: 200 });
+      }
+      if ((init?.method ?? "GET") === "GET") {
+        const mayRead = account === US_SUBACCOUNT && user === US_ACCOUNT && key === US_ACCOUNT_KEY;
+        return mayRead ? new Response(JSON.stringify({ sid: US_SUBACCOUNT, owner_account_sid: US_ACCOUNT, auth_token: US_SUBACCOUNT_KEY }), { status: 200 }) : new Response(JSON.stringify({ code: 20003 }), { status: 401 });
+      }
+      if (user !== account || key !== itsKey) return new Response(JSON.stringify({ code: 20003 }), { status: 401 });
+      if (account === US_SUBACCOUNT && p.usAccountDown) return new Response("{}", { status: 503 });
+      // Twilio sends only from a number and service of the account that asks.
+      if ((form.get("From") === US_NUMBER || form.get("MessagingServiceSid") === US_SERVICE) !== (account === US_SUBACCOUNT)) {
+        return new Response(JSON.stringify({ code: 21606, message: "not a number of this account" }), { status: 400 });
+      }
       const refused = p.answer.get(to);
       if (refused) return refused();
       const sid = `SM${randomUUID().replace(/-/g, "")}`;
-      p.texts.push({ sid, to, from: form.get("From"), service: form.get("MessagingServiceSid"), body: form.get("Body") ?? "", callback: form.get("StatusCallback") });
+      p.texts.push({ account, sid, to, from: form.get("From"), service: form.get("MessagingServiceSid"), body: form.get("Body") ?? "", callback: form.get("StatusCallback") });
       return new Response(JSON.stringify({ sid, status: "queued" }), { status: 201 });
     }
     if (url.hostname === "api.resend.com") {

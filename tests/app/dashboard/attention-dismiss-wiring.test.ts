@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { openedAttention } from "./helpers/opened-attention";
 const role = vi.hoisted(() => ({ value: "owner" }));
 const rpc = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<{ data: unknown; error: unknown }> => ({ data: { ok: true, changed: true }, error: null })));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -81,13 +82,13 @@ describe("the panel", () => {
       { appointmentId: "a2", clientId: "c3", clientName: "Cy Client", endsAt: "2026-11-01T16:00:00Z", balance: { kind: "unavailable" } },
     ],
   });
-  const render = (over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(NeedsAttentionPanel, { needs: model, dismissalsEnabled: true, ...over } as never));
+  const render = (over: Record<string, unknown> = {}) => openedAttention(createElement(NeedsAttentionPanel, { needs: model, dismissalsEnabled: true, ...over } as never));
   it("owner: Dismiss on dismissable items; an unpaid visit is words only; an unknown balance has no Dismiss", () => {
     const html = render({ isOwner: true });
     expect(html).toContain("Visit not fully paid");
     expect(html).toContain("Payment could not be checked");
     expect(html.match(/data-testid="attention-dismiss"/g)).toHaveLength(2);
-    expect(html).not.toMatch(/[$€£]|\bCAD\b|\bUSD\b|\d+\.\d{2}|amount/i);
+    expect(html.replace(/ class="[^"]*"/g, "")).not.toMatch(/[$€£]|\bCAD\b|\bUSD\b|\d+\.\d{2}|amount/i);
   });
   it("non-owner: no Dismiss, no Dismissed view, even if rows were passed", () => {
     const html = render({ isOwner: false, dismissed: [{ itemKey: "k", who: "X", label: "L", detail: null, kind: "studio", href: "/h", actionLabel: "Open" }] });

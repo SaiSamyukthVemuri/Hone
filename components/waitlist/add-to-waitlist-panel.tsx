@@ -2,6 +2,7 @@
 
 import { useActionState, useId, useState } from "react";
 
+import { SuccessCheck } from "@/components/ui/success-check";
 import type { WaitlistProfileActionResult } from "@/app/(app)/settings/waitlist/profile-actions";
 import {
   AVAILABILITY_PREFERENCES,
@@ -40,7 +41,7 @@ export function AddToWaitlistPanel({
 
   return (
     <section
-      className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+      className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4"
       data-testid="add-to-waitlist"
     >
       <div className="flex flex-col gap-1">
@@ -155,7 +156,7 @@ export function AddToWaitlistPanel({
       )}
 
       {state?.ok && !(tab === "add" ? addPending : importPending) && (
-        <p role="status" className="text-sm font-medium">Added to the waitlist.</p>
+        <p role="status" className="text-sm font-medium text-success-fg"><SuccessCheck className="mr-1 align-text-bottom" />Added to the waitlist.</p>
       )}
       {state && !state.ok && (
         <p className="text-sm text-red-600" role="alert" data-testid="add-error">

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
-import { OWNER_INPUT_REQUEST } from "@/lib/machines/owner-input-copy";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import type { StudioDevice } from "@/lib/machines/selection";
 
@@ -200,7 +199,7 @@ describe("with a synthetic studio machine, selection is offered", () => {
       catalogue: CAT,
     });
     expect(other).not.toContain("Room 9 unit");
-    expect(other).toContain("has no registered machine on a reviewed profile");
+    expect(other).toContain("This studio has no machine ready for charting yet.");
   });
 });
 
@@ -272,8 +271,13 @@ describe("the connected wrapper makes NO request until asked", () => {
     // without one (a saved area and "Choose machine" never mint it); the PRESENCE effect only tells the host the panel is mounted or gone. Both pinned below.
     // A fourth (0435) opens the panel ONCE on mount, and only when the HOST asks with `openOnMount` on a NEW area (no block id):
     // a studio whose machine switches apply shows its default machine without a click. Off by default, so every other path is unchanged.
-    expect((code.match(/useEffect\(/g) ?? []).length).toBe(4);
-    const mountOpen = code.slice(code.lastIndexOf("useEffect(", code.indexOf("if (openOnMount")), code.indexOf("}, []);", code.indexOf("if (openOnMount")));
+    // It asks again only when the practitioner reuses recorded settings (`reuseSeq`), and only while nothing is loaded.
+    // A fifth makes no request either: it hands the only possible machine, which the page named, to the host's Save.
+    expect((code.match(/useEffect\(/g) ?? []).length).toBe(5);
+    const soleEffect = code.slice(code.indexOf("const namesSole"), code.indexOf("}, [namesSole, reuseSeq]);"));
+    expect(soleEffect).toContain("if (!namesSole) return;");
+    expect(soleEffect, "the only-machine effect makes no request").not.toMatch(/open\(|ensureContext|load\(/);
+    const mountOpen = code.slice(code.lastIndexOf("useEffect(", code.indexOf("if (openOnMount")), code.indexOf("}, [reuseSeq]);", code.indexOf("if (openOnMount")));
     expect(mountOpen, "the open-on-mount effect was not found").toContain('if (openOnMount && !blockId && state === "idle" && ctx === null) void open();');
     expect(mountOpen, "the open-on-mount effect returns a cleanup").not.toMatch(/return\s*(\(\)|\w+)?\s*(=>|;|\()/);
     expect(code).toContain("openOnMount = false,");
@@ -1234,28 +1238,72 @@ describe("a reopened visit restores its last saved machine", () => {
   });
 });
 
-describe("the owner hint says what to send for an unlisted model", () => {
-  const owner = renderToStaticMarkup(
-    createElement(MachineFirstSetupPanel, {
-      scope: SCOPE,
-      devices: [],
-      catalogue: CAT,
-      canManageMachines: true,
-    } as never),
-  );
+describe("a studio with no machine to chart is sent to the switches, never to a registration", () => {
+  const empty = (over: Record<string, unknown>) =>
+    renderToStaticMarkup(createElement(MachineFirstSetupPanel, { scope: SCOPE, devices: [], catalogue: CAT, ...over } as never));
 
-  it("renders EXACTLY the shared owner-input wording after the ownership sentence", () => {
-    const inner = owner.match(/data-testid="machine-owner-hint"[^>]*>([\s\S]*?)<\/p>/);
-    expect(inner, "the owner hint is not rendered").toBeTruthy();
-    let text = inner![1]!;
-    for (let markup = ""; markup !== text; ) {
-      markup = text;
-      text = markup.replace(/<!--[\s\S]*?--!?>/g, "");
-    }
-    text = text.replace(/\s+/g, " ").trim();
-    expect(text).toBe(`You own this studio, so you can register its machines. ${OWNER_INPUT_REQUEST}`);
+  it("the owner gets the link, a practitioner is told whom to ask", () => {
+    const owner = empty({ canManageMachines: true });
+    expect(owner).toContain("Turn on a machine in");
+    expect(owner).toMatch(/<a [^>]*href="\/settings\/machines"[^>]*>Settings, Machines<\/a>/);
+    const practitioner = empty({ canManageMachines: false });
+    expect(practitioner).toContain("Ask the studio owner to turn on a machine in Settings, Machines.");
+    expect(practitioner).not.toContain('href="/settings/machines"');
+    for (const out of [owner, practitioner]) expect(out).not.toMatch(/regist/i);
   });
 
+  it("machines that could not be read are not machines that are off, so nobody is sent to Settings", () => {
+    expect(empty({ canManageMachines: true, inventoryReason: "Your machines could not be read just now." })).not.toContain("machine-turn-on-hint");
+  });
+
+  it("CONTROL: a studio with a machine gets no hint", () => {
+    expect(empty({ canManageMachines: true, devices: [DEVICE] })).not.toContain("machine-turn-on-hint");
+  });
+});
+
+describe("the New view keeps machine administration out of the chart", async () => {
+  const { ChartingViewContext } = await import("@/components/charting-view-context");
+  const { NO_MACHINE_READY } = await import("@/lib/machines/enabled-machines");
+  const inNew = (props: Record<string, unknown>) =>
+    renderToStaticMarkup(
+      createElement(
+        ChartingViewContext.Provider,
+        { value: { view: "new", setView: () => undefined, notice: null } },
+        createElement(MachineFirstSetupPanel, { scope: SCOPE, devices: [], catalogue: CAT, ...props } as never),
+      ),
+    );
+  const beforeHelp = (html: string) => html.replace(/<details[\s\S]*?<\/details>/, "");
+
+  it("an owner with no machine ready sees one closed help line, and the whole guidance and the link are inside it", () => {
+    const html = inNew({ canManageMachines: true, inventoryReason: NO_MACHINE_READY });
+    const help = html.match(/<details[^>]*data-testid="machine-help"[^>]*>([\s\S]*?)<\/details>/);
+    expect(help, "the help line").toBeTruthy();
+    expect(help![0]).not.toMatch(/<details[^>]*\sopen/);
+    expect(help![1]).toContain("Machine not listed?");
+    expect(help![1]).toContain("Turn on a machine in Settings, Machines.");
+    expect(html).not.toMatch(/regist/i);
+    expect(help![1]).toContain('href="/settings/machines"');
+    for (const gone of ["No verified machine", "You own this studio", "Turn on a machine", NO_MACHINE_READY]) expect(beforeHelp(html)).not.toContain(gone);
+  });
+
+  it("somebody who cannot manage machines is told who can, without a link that would refuse them", () => {
+    const html = inNew({ canManageMachines: false, inventoryReason: NO_MACHINE_READY });
+    expect(html).toContain("Ask the studio owner to turn on a machine in Settings, Machines.");
+    expect(html).not.toContain('href="/settings/machines"');
+  });
+
+  it("machines that could not be read are still said out loud, once, outside the help", () => {
+    const FAILED = "Your machines could not be read just now, so none can be offered.";
+    const html = inNew({ canManageMachines: true, inventoryReason: FAILED });
+    expect(html.split(FAILED).length - 1).toBe(1);
+    expect(html, "an unread list is not an empty list").not.toContain("machine-help");
+  });
+
+  it("with a machine to choose there is neither help nor an explanation", () => {
+    const html = inNew({ devices: [DEVICE], canManageMachines: true });
+    expect(html).not.toContain("machine-help");
+    expect(html).not.toContain("its own settings appear");
+  });
 });
 
 describe("a recorded mode the unit does not offer is never shown as another mode", () => {

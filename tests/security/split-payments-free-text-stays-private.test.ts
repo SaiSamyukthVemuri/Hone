@@ -101,10 +101,10 @@ describe("owner-written free text on money records stays private", () => {
     ]);
   });
 
-  it("Books' tax reader selects only amounts and tax columns from the ledger tables, never owner-written text", () => {
+  it("Books' tax reader selects only amounts, tax columns and the refunded charge's id from the ledger tables, never owner-written text", () => {
     const books = read("lib/practice-finance/repository.ts");
     const selects = [...books.matchAll(/from\("(payment_refunds|visit_external_payments|visit_bills)"\)\.select\("([^"]*)"/g)].map((m) => m[2] ?? "");
-    expect(selects).toEqual(["appointment_id, state, amount_cents", "appointment_id, status, legacy, amount_cents, reversed_tax_cents"]);
+    expect(selects).toEqual(["appointment_id, state, amount_cents", "appointment_id, attempt_id, status, legacy, amount_cents, reversed_tax_cents"]);
     for (const cols of selects) expect(cols).not.toMatch(FREE_TEXT);
   });
 

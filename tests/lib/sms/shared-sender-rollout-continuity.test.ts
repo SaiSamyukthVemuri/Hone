@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LEGACY } from "@/tests/fixtures/twilio-accounts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 // The real allowlist and payment-country reads run here: the active Canadian studio and the US studio differ only in what the database says.
@@ -68,6 +69,7 @@ const admin = {
   rpc: (fn: string, args?: Record<string, unknown>) => {
     if (fn === "resolve_approved_studio_sms_sender") return Promise.resolve({ data: [], error: null });
     if (fn === "studio_sms_pause_state") return Promise.resolve(pauseRead);
+    if (fn === "shared_texting_state") return Promise.resolve({ data: [{ state: "off", by_itself: true }], error: null });
     if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve(fallbackRead);
     if (fn === "sms_legacy_stop_sender") return Promise.resolve(legacyRead);
     const permission = permissionRpc(fn, args);
@@ -210,7 +212,7 @@ describe("B. each single change that would silence the active Canadian studio (t
   });
 
   it("control: with no change the active Canadian studio is admitted, so every row above is refused by its own change", async () => {
-    expect(await resolveStudioSmsSender(admin, ACTIVE_CA)).toEqual({ ok: true, source: "shared", messagingServiceSid: null, senderE164: SHARED_FROM });
+    expect(await resolveStudioSmsSender(admin, ACTIVE_CA)).toEqual({ ok: true, source: "shared", account: LEGACY, messagingServiceSid: null, senderE164: SHARED_FROM });
   });
 });
 

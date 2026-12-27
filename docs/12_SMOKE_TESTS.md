@@ -43,7 +43,7 @@ The public homepage (`/`) is positioned around treatment memory; after PR #244 t
 
 1. Open `https://hone.care/book/willow-electrolysis`. Expect `200`.
 2. Pick "Next available day". Expect a date with at least one slot.
-3. Fill the form as a new client. Verify the service picker only shows consultation modalities.
+3. Fill the form as a new client. Verify the service picker only shows consultations. Check their order, durations and prices. On a synthetic studio, confirm the initial page response omits the service's pre-care and aftercare text.
 4. Submit. Expect a confirmation banner and a confirmation email in the inbox.
 5. SQL:
    ```sql
@@ -703,9 +703,13 @@ Hone is invite-only for supervised studios; there is no self-serve signup or pub
 
 ### 10c. Internal New Studio Wizard (PR #254)
 
+**Since 0599/0600** the form has five steps and an agreement (docs/20 §2.0). The access checks below still hold; the old form text does not.
+
 The internal New Studio Wizard lives at the operator-only `/admin/studios/new` and automates the docs/20 §2.1/§2.2 writes (one `studios` row + one `owner` `pending_invitations` row, via the service-role client, after an `isAdmin` gate). **Access checks (non-destructive, safe to run anytime):** anonymous `curl -sI https://hone.care/admin/studios/new` returns `307 -> /login`; a signed-in no-studio NON-operator hitting `/admin/studios/new` lands on `/no-access` (the PR #254 carve-out is `isAdmin`-only); a signed-in operator (an `ADMIN_EMAILS` entry — note a studio-less operator first lands on `/no-access` after sign-in and must navigate to `/admin/studios/new` directly) sees the "New studio" form. **Actual creation is a real production action, not a throwaway smoke** — use the wizard to do real new-studio setup per docs/20 (it creates a real `studios` row, which has no DELETE policy). On success the wizard shows the booking URL (`/book/<slug>`), the owner email, the `owner · pending` invitation, and the setup checklist ("Live payments remain disabled"); the owner is then provisioned by the **application** at their invited first sign-in (`/auth/callback` reconcile → one authoritative acceptance) — **migration 0141 made `handle_new_user()` a NO-OP, so no trigger creates the row** (the wizard never inserts a practitioner either). The wizard never sends email, touches Stripe/payments, or seeds services/availability. The access matrix + create flow are proven by `e2e/new-studio-wizard.spec.ts`; the operator gate + two-write shape by `tests/app/admin/new-studio-wizard.test.ts`; the service-role capability + RLS denial for normal users by `tests/db/new-studio-wizard.db.test.ts`.
 
 ### 10d. Admin Console V1 (PR #255)
+
+**Since 0599/0600** the first page is **Overview**, with one navigation: Overview, Onboarding, Operations, Feature rollouts, Audit log, and a **New studio** button. The access checks below still hold; the old banner and card text does not.
 
 `/admin` is the operator-only Admin Console (gated by the same `app/admin/layout.tsx` `isAdmin` check as every `/admin` route). **Access checks (non-destructive):** anonymous `curl -sI https://hone.care/admin` returns `307 -> /login`; a signed-in no-studio NON-operator → `/no-access`; a normal (non-`ADMIN_EMAILS`) studio user → `/dashboard` (the layout redirect); only an `ADMIN_EMAILS` operator sees the console. **Console contents (operator session):** a header "Admin / Internal operator tools for invite-only studio setup.", a "Live payments are disabled." banner, a **Studio setup** card with a **Create new studio** CTA → `/admin/studios/new` (the wizard is discoverable here and from the nav — no remembered URLs), four overview count cards (total studios, pending/accepted owner invites, studios needing an owner), an enhanced studios table (name → `/admin/studios/[id]`, slug → `/book/<slug>`, owner email, timezone, owner-invite status, and Owner/Services/Availability setup-health flags), and operator quick links. The page must not scroll sideways at desktop width. **Privacy:** the console shows operational metadata + aggregate counts ONLY — confirm it never renders client names, treatment notes, exposure-incident details, imported-memory contents, payment internals, Stripe ids, tokens, or audit JSON. Reads are two cheap service-role queries (`studios` + embedded counts, owner `pending_invitations` status); no new schema or tracking. Pinned by `tests/app/admin/admin-console.test.ts` (surface + the NO-client-data negatives) and `e2e/new-studio-wizard.spec.ts` (operator sees the console, no overflow, CTA → the wizard).
 
@@ -1534,3 +1538,12 @@ The DB/RLS integration lane (PR #220) removed several items from this list: cros
   journey sends email/SMS or changes admission, consent or appointments.
 - A non-owner opening `/financials/analytics/waitlist` receives the owner-only
   Analytics sentence. Do not use live customer messages to exercise this check.
+
+## Studio availability follow-up (0575)
+
+On an isolated stack, check a prior pilot, a nonmember and a brand new studio without enrolling any of them.
+
+1. Confirm Machines and tax configuration are owner-only. Check the saved default machine and switches. A new studio has no registered unit and collects no tax. With untouched settings, a studio whose only unit is a Senior 3G or a Junior 3G starts a new treatment area on that machine, not on xCell. A studio with no unit starts it on Apilus xCell Pur. A studio with a registered xCell and another machine, still on the stored xCell default, is asked until it mostly charts on the xCell. The page ends after Discard and Save changes: there is one default machine list and no machine registration. Turning off the default asks for another before Save works. Turning on a Senior 3G or Junior 3G makes it ready to chart, and a studio that already has several of one model still chooses between them when charting.
+2. Check that a practitioner can change views and reopen a saved MultiPlex treatment under Thermolysis. Verify the receptionist cannot access the chart and unpublished modes stay unavailable.
+3. Confirm the platform admin has no Rollouts link and an old bookmark redirects to the overview. A studio member must be refused.
+4. Compare tax collection states, previous receipts and settings before and after. Rehearse the down script and reapply. Verify that a later emergency Off survives a retry.

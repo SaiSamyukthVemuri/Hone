@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { POLICY_ACCEPTED } from "@/lib/legal/policy-acceptance";
 import type { InvitationChoice } from "@/lib/auth/invitation-choices";
 import { acceptChosenInvitationAction } from "./actions";
 
@@ -40,6 +41,7 @@ export function ChooseInvitationForm({ choices }: { choices: InvitationChoice[] 
         <input
           type="checkbox"
           name="consent"
+          value={POLICY_ACCEPTED}
           checked={agreed}
           onChange={(e) => setAgreed(e.target.checked)}
           className="mt-0.5 h-4 w-4 accent-neutral-900 dark:accent-white"
@@ -56,6 +58,8 @@ export function ChooseInvitationForm({ choices }: { choices: InvitationChoice[] 
           .
         </span>
       </label>
+
+      {selected && selected.role !== "owner" && <p className="text-sm text-neutral-600 dark:text-neutral-300">You agree for your own account only. This does not change the studio&rsquo;s agreement with Hone or what the studio pays.</p>}
 
       {state?.error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">

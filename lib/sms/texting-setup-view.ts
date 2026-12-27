@@ -1,8 +1,11 @@
+import { correctionFor, readCarrierAnswer, type Correction } from "./carrier-answer";
 import { ownNumberPath } from "./own-number-countries";
 import type { PickerResume } from "./sender-picker-copy";
 import { isTollFreeNumber, type SenderStatus } from "./sender-status";
 import type { SetupPath } from "./setup-consent";
-import { ownNumberState, startedSender, textingOverview, type TextingFacts, type TextNumber } from "./texting-overview";
+import type { TextingLimit } from "./texting-limit";
+import { leftOver, ownNumberState, startedSender, textingOverview, type TextingFacts, type TextNumber } from "./texting-overview";
+import { summarizeRejections, type RejectionSummary } from "./toll-free-rejections";
 
 export type SetupAbility = {
   ownNumberOpen: boolean;
@@ -12,35 +15,28 @@ export type SetupAbility = {
 
 export type OwnNumberProgress = { state: "setting_up" | "waiting" | "needs_changes"; phone: string | null };
 
-type SetupOptions = readonly [SetupPath, ...SetupPath[]];
+export type Refusal = { correction: Correction; summary: RejectionSummary };
 
 export type TextingSetupView =
-  | { kind: "closed"; reason: "not_open" | "country_missing" }
-  | { kind: "setup"; step: 1; options: SetupOptions }
+  | { kind: "closed"; reason: "not_open" | "country_missing" | "no_plan" }
+  | { kind: "turn_on" }
+  | { kind: "setup"; step: 1; path: SetupPath }
   | { kind: "setup"; step: 2; path: SetupPath; resume: PickerResume }
   | { kind: "setup"; step: 3 }
   | { kind: "waiting"; path: SetupPath }
-  | { kind: "changes_needed"; path: "shared"; reason: string | null; options: SetupOptions }
-  | { kind: "changes_needed"; path: "dedicated" | "toll_free"; reason: string; fix: "approval" | "support" }
-  | { kind: "ready"; texting: "on" | "not_live"; number: TextNumber | null; unfinished: PickerResume | null; ownNumber: OwnNumberProgress | null }
+  | { kind: "changes_needed"; path: SetupPath; refusal: Refusal }
+  | { kind: "ready"; texting: "on" | "not_live" | `limit_${TextingLimit}`; number: TextNumber | null; unfinished: PickerResume | null; ownNumber: OwnNumberProgress | null }
   | { kind: "stopped"; reason: "paused" | "suspended" | "unreadable" | "setting_up" | "setup_failed"; phone: string | null };
 
 const BETWEEN_NUMBERS: ReadonlySet<SenderStatus> = new Set(["selecting", "releasing"]);
 
 export const pathForNumber = (phone: string | null) => (isTollFreeNumber(phone) ? ("toll_free" as const) : ("dedicated" as const));
 
-// Constraint: the carrier's reason is stored as codes, so the owner reads a sentence with the code for support.
-function carrierReason(recorded: string | null): string {
-  const codes = recorded?.match(/\d+/g);
-  return `The phone carrier needs corrected details.${codes ? ` Code ${codes.join(", ")}.` : ""}`;
-}
-
-function setupOptions(facts: TextingFacts, ability: SetupAbility): SetupPath[] {
-  const options: SetupPath[] = [];
-  if (facts.country === "CA" && (facts.shared.kind === "not_requested" || facts.shared.kind === "declined")) options.push("shared");
-  const own = ownNumberPath(facts.country);
-  if (ability.ownNumberOpen && own) options.push(own);
-  return options;
+// Constraint: a correction is offered only if Twilio takes one and Hone can open its form.
+function carrierRefusal(facts: TextingFacts, correctable: boolean, now: Date): Refusal {
+  const answer = readCarrierAnswer(facts.carrierReason);
+  const correction: Correction = correctable ? correctionFor(facts.approval === "needs_changes" ? "requires_information" : "rejected", answer, now) : { kind: "with_hone" };
+  return { correction, summary: summarizeRejections(answer.codes, correction.kind !== "with_hone") };
 }
 
 // Constraint: a studio texting from the shared number still has to see what its own number is waiting for.
@@ -60,19 +56,20 @@ function ownNumberProgress(facts: TextingFacts, phone: string | null): OwnNumber
   }
 }
 
-export function textingSetupView(facts: TextingFacts, ability: SetupAbility): TextingSetupView {
+export function textingSetupView(facts: TextingFacts, ability: SetupAbility, now: Date = new Date()): TextingSetupView {
   const overview = textingOverview(facts);
-  const resume = ownNumberPath(facts.country) ? ability.resume : null;
+  // Constraint: a number of a way that is closed, such as a Canadian local number, is Hone's to finish.
+  const resume = ability.resume && pathForNumber(ability.resume.phoneNumber) === ownNumberPath(facts.country) ? ability.resume : null;
   const own = startedSender(facts);
   const phone = own?.phoneNumber ?? null;
   const path = pathForNumber(phone);
   if (overview.sendingFrom) {
     const texting = facts.delivery === "live" ? "on" : "not_live";
-    return { kind: "ready", texting, number: overview.sendingFrom, unfinished: resume, ownNumber: overview.sendingFrom.kind === "shared" && !resume ? ownNumberProgress(facts, phone) : null };
+    return { kind: "ready", texting, number: overview.sendingFrom, unfinished: resume, ownNumber: overview.sendingFrom.kind === "shared" && !resume && own && !leftOver(facts, own) ? ownNumberProgress(facts, phone) : null };
   }
   switch (overview.state) {
     case "not_live_yet":
-      return { kind: "ready", texting: "not_live", number: phone ? { kind: "own", phone } : null, unfinished: null, ownNumber: null };
+      return { kind: "ready", texting: facts.limit ? `limit_${facts.limit}` : "not_live", number: phone ? { kind: "own", phone } : null, unfinished: null, ownNumber: null };
     case "paused":
     case "suspended":
       return { kind: "stopped", reason: overview.state, phone };
@@ -86,16 +83,18 @@ export function textingSetupView(facts: TextingFacts, ability: SetupAbility): Te
       if (path === "dedicated") return { kind: "waiting", path };
       return ability.carrierFormOpen ? { kind: "setup", step: 3 } : { kind: "stopped", reason: "setup_failed", phone };
     case "waiting_for_approval":
-      return { kind: "waiting", path: own ? path : "shared" };
+      return { kind: "waiting", path };
     case "changes_needed":
-      return { kind: "changes_needed", path, reason: carrierReason(facts.carrierReason), fix: path === "toll_free" && ability.carrierFormOpen ? "approval" : "support" };
-    case "not_set_up":
-    case "declined": {
+      return { kind: "changes_needed", path, refusal: carrierRefusal(facts, path === "toll_free" && ability.carrierFormOpen, now) };
+    case "can_turn_on":
+      return { kind: "turn_on" };
+    case "needs_plan":
+      return { kind: "closed", reason: "no_plan" };
+    case "not_set_up": {
       if (facts.sender && facts.sender !== "unreadable" && BETWEEN_NUMBERS.has(facts.sender.status)) return { kind: "stopped", reason: "setting_up", phone: null };
-      const [first, ...rest] = setupOptions(facts, ability);
-      if (!first) return { kind: "closed", reason: facts.country === "missing" ? "country_missing" : "not_open" };
-      if (facts.shared.kind === "declined") return { kind: "changes_needed", path: "shared", reason: facts.shared.reason, options: [first, ...rest] };
-      return { kind: "setup", step: 1, options: [first, ...rest] };
+      const open = ownNumberPath(facts.country);
+      if (!open || !ability.ownNumberOpen) return { kind: "closed", reason: facts.country === "missing" ? "country_missing" : "not_open" };
+      return { kind: "setup", step: 1, path: open };
     }
   }
 }

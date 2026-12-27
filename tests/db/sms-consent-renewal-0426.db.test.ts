@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
 const REC7 = "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text)";
 const REC6 = "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)";
@@ -99,6 +99,60 @@ describe("0426 behaviour", () => {
     ]);
     expect(Number(n.rows[0]!.n)).toBe(0);
   });
+});
+describe("0426 the client's own agreement, by the stored canonical number", () => {
+  const agreed = async (phone: string | null) =>
+    (await adminQuery(`select public.sms_send_permission_facts($1, $2, null, '[]'::jsonb, '{}'::text[]) as f`, [S.studioId, phone])).rows[0]!.f
+      .unworded_consent as boolean;
+  async function agreedClient(phone: string, consented: boolean, archived = false): Promise<string> {
+    const id = randomUUID();
+    await adminQuery(
+      `insert into public.clients (id, studio_id, name, phone, sms_consent_at, sms_consent_source, archived_at)
+       values ($1, $2, 'Agreed client', $3, case when $4 then now() end, case when $4 then 'public_booking' end, case when $5 then now() end)`,
+      [id, S.studioId, phone, consented, archived],
+    );
+    return id;
+  }
+  it("is found through every spelling, for an archived client too, and follows a changed number", async () => {
+    await agreedClient("(604) 555-0131", true);
+    await agreedClient("+16045550131", false);
+    await agreedClient("604.555.0132", true, true);
+    await agreedClient("604 555 0133", false);
+    const moved = await agreedClient("604 555 0134", true);
+    for (const spelling of ["+16045550131", "6045550131", "1 (604) 555-0131"]) expect(await agreed(spelling), spelling).toBe(true);
+    expect(await agreed("+16045550132")).toBe(true);
+    expect(await agreed("+16045550133")).toBe(false);
+    expect(await agreed("+16045550134")).toBe(true);
+    await adminQuery("update public.clients set phone = '1-604-555-0135' where id = $1", [moved]);
+    expect(await agreed("+16045550134")).toBe(false);
+    expect(await agreed("+16045550135")).toBe(true);
+    for (const none of [null, "", "no number", "+1604", "+16045550139"]) expect(await agreed(none), String(none)).toBe(false);
+  });
+  it("the stored number is written by the database alone", async () => {
+    const id = await agreedClient("604 555 0136", true);
+    await expect(adminQuery("update public.clients set sms_phone = '+16045550137' where id = $1", [id])).rejects.toMatchObject({ code: "428C9" });
+    await expect(
+      adminQuery("insert into public.clients (studio_id, name, phone, sms_phone) values ($1, 'By hand', '604 555 0138', '+16045550137')", [S.studioId]),
+    ).rejects.toMatchObject({ code: "428C9" });
+  });
+  it("answers quickly in a large studio, with and without a client who has the number", () =>
+    adminTx(async (query) => {
+      await query("set local session_replication_role = replica");
+      await query(
+        `insert into public.clients (studio_id, name, phone, sms_consent_at, sms_consent_source)
+         select $1, 'Large ' || n, '+1555558' || lpad(n::text, 4, '0'), now(), 'public_booking' from generate_series(1, 3000) n`,
+        [S.studioId],
+      );
+      await query("set local session_replication_role = origin");
+      await query("set local statement_timeout = '2s'");
+      for (const [phone, found] of [["+15555583000", true], ["+15555590001", false]] as const) {
+        const r = await query("select public.sms_send_permission_facts($1, $2, null, '[]'::jsonb, '{}'::text[]) as f", [S.studioId, phone]);
+        expect(r.rows[0].f.unworded_consent).toBe(found);
+      }
+      throw new Error("undo");
+    }).catch((error: Error) => {
+      if (error.message !== "undo") throw error;
+    }), 60_000);
 });
 describe("0426 sms_help_studio_for_number (HELP)", () => {
   const LOOKUP = "public.sms_help_studio_for_number(text)";

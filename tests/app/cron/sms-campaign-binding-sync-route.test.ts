@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const h = vi.hoisted(() => ({ armed: false, sweeps: [] as unknown[], adminBuilt: 0, failed: 0 }));
+const h = vi.hoisted(() => ({ open: [] as string[], sweeps: [] as unknown[], adminBuilt: 0, failed: 0, costs: { ok: true, read: 1, failed: 0 }, costReads: 0 }));
+vi.mock("@/lib/sms/texting-costs", () => ({ readTextingCosts: async () => ((h.costReads += 1), h.costs) }));
 vi.mock("@/lib/sms/provider", () => ({
-  liveProvisioningArmed: () => h.armed,
-  twilioCampaignStatusReader: { name: "twilio" },
+  campaignStatusReaderFor: (account: string) => ({ name: account }),
+}));
+vi.mock("@/lib/sms/twilio-account", () => ({
+  legacyCredentials: () => (h.open.includes("legacy") ? {} : null),
+  honeParentCredentials: () => (h.open.includes("hone") ? {} : null),
+  alertIfSameAccount: async () => undefined,
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
@@ -22,10 +27,12 @@ const saved = process.env.CRON_SECRET;
 const req = (auth?: string) => new Request("http://localhost/api/cron/sms-campaign-binding-sync", { headers: auth ? { authorization: auth } : {} });
 beforeEach(() => {
   process.env.CRON_SECRET = SECRET;
-  h.armed = false;
+  h.open = [];
   h.sweeps = [];
   h.adminBuilt = 0;
   h.failed = 0;
+  h.costs = { ok: true, read: 1, failed: 0 };
+  h.costReads = 0;
 });
 afterEach(() => {
   if (saved === undefined) delete process.env.CRON_SECRET;
@@ -33,7 +40,7 @@ afterEach(() => {
 });
 describe("sms-campaign-binding-sync cron", () => {
   it("refuses without the cron bearer, before building a client", async () => {
-    h.armed = true;
+    h.open = ["hone"];
     expect((await GET(req())).status).toBe(401);
     expect((await GET(req("Bearer wrong"))).status).toBe(401);
     expect(h.adminBuilt).toBe(0);
@@ -46,15 +53,21 @@ describe("sms-campaign-binding-sync cron", () => {
     expect(h.adminBuilt).toBe(0);
     expect(h.sweeps).toEqual([]);
   });
-  it("armed: sweeps with the LIVE provider and answers with counts", async () => {
-    h.armed = true;
+  it.each(["legacy", "hone"])("%s account set: sweeps with the LIVE provider and answers with counts", async (account) => {
+    h.open = [account];
     const res = await GET(req(`Bearer ${SECRET}`));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, checked: 2, recorded: 2, refused: 0, skipped: 0, failed: 0, read_failed: false });
-    expect(h.sweeps).toEqual([{ admin: { admin: true }, provider: { name: "twilio" } }]);
+    expect(await res.json()).toEqual({ ok: true, checked: 2, recorded: 2, refused: 0, skipped: 0, failed: 0, read_failed: false, ...(account === "hone" ? { costs: h.costs } : {}) });
+    expect(h.costReads).toBe(account === "hone" ? 1 : 0);
+    expect(h.sweeps).toEqual([{ admin: { admin: true }, readerFor: expect.any(Function) }]);
+  });
+  it("a list of costs that cannot be read shows as a failed run", async () => {
+    h.open = ["hone"];
+    h.costs = { ok: false, read: 0, failed: 0 };
+    expect((await GET(req(`Bearer ${SECRET}`))).status).toBe(500);
   });
   it("a failed check makes the run non-200 so it shows as failed", async () => {
-    h.armed = true;
+    h.open = ["hone"];
     h.failed = 1;
     expect((await GET(req(`Bearer ${SECRET}`))).status).toBe(500);
   });

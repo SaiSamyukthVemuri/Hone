@@ -18,7 +18,13 @@ import { buildPortalMagicLinkEmail } from "@/lib/email/templates/portal-magic-li
 import { buildPortalMessageNotificationEmail } from "@/lib/email/templates/portal-message-notification";
 import { buildPortalReplyNotificationEmail } from "@/lib/email/templates/portal-reply-notification";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
-import { buildWelcomeEmail } from "@/lib/email/templates/welcome";
+import { buildStatement } from "@/lib/commercial/statement";
+import { buildAccessEndingEmail } from "@/lib/email/templates/access-ending";
+import { buildStudioInvitationEmail } from "@/lib/email/templates/studio-invitation";
+import { buildStudioWelcomeEmail } from "@/lib/email/templates/studio-welcome";
+import { buildPlatformFeeNoticeEmail } from "@/lib/email/templates/platform-fee-notice";
+import { buildTermsNoticeEmail } from "@/lib/email/templates/terms-notice";
+import { buildTextingEmail } from "@/lib/email/templates/texting-setup";
 import { buildWaitlistRecipientProofEmail } from "@/lib/email/templates/waitlist-recipient-proof";
 import { buildWaitlistInvitationEmail } from "@/lib/email/templates/waitlist-invitation";
 import { buildWaitlistDeclineOwnerEmail } from "@/lib/email/templates/waitlist-decline-owner";
@@ -49,7 +55,8 @@ const SUBJECT_FORBIDDEN: RegExp[] = [
 type Email = { subject: string; html: string; text: string };
 type Decision =
   | { kind: "PER_EVENT"; build: (studio: string, ref: string) => Email; event: string }
-  | { kind: "SUPERSEDES"; build: (studio: string) => Email; why: string }
+  // publicDay: a day that is no appointment and that the owner of Hone wants in the first lines. Only that exact text is allowed.
+  | { kind: "SUPERSEDES"; build: (studio: string) => Email; why: string; publicDay?: string }
   | { kind: "HELD"; why: string; owner: string };
 const ENFORCED_ON_1051 = new Set<string>([]);
 const reminderProps = (studio: string, ref: string) => ({
@@ -153,11 +160,33 @@ const DECISIONS: Record<string, Decision[]> = {
   }],
   buildInvitationEmail: [{
     kind: "SUPERSEDES", why: "One per studio membership; a re-invite replaces the previous one, and the studio name already separates different studios. Staff-facing; takes no client data.",
-    build: (s) => buildInvitationEmail({ inviteeEmail: "staff@synthetic.invalid", inviteeDisplayName: "Synthetic Practitioner", studioName: s, inviterName: "Synthetic Owner" }),
+    build: (s) => buildInvitationEmail({ inviteeEmail: "staff@synthetic.invalid", inviteeDisplayName: "Synthetic Practitioner", studioName: s, inviterName: "Synthetic Owner", signInUrl: "https://hone.care/login" }),
   }],
-  buildWelcomeEmail: [{
-    kind: "SUPERSEDES", why: "One per new studio owner; a resend replaces the previous one. Staff-facing; takes no client data.",
-    build: (s) => buildWelcomeEmail({ ownerDisplayName: "Synthetic Owner", ownerEmail: "owner@synthetic.invalid", studioName: s, bookingUrl: "" }),
+  buildAccessEndingEmail: [{
+    kind: "SUPERSEDES", why: "One open end per studio; sending again repeats the same day, and another day needs the first one taken back. Staff-facing; takes no client data.",
+    build: (s) => buildAccessEndingEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName: s, lastDay: "2031-03-06", origin: "https://hone.care" }),
+  }],
+  buildStudioInvitationEmail: [{
+    kind: "SUPERSEDES", why: "One open offer per studio; a changed offer closes the older one, and every copy opens the same activation page, which shows the newest agreement. The subject is the owner of Hone's own wording. Staff-facing; takes no client data.",
+    build: (s) => buildStudioInvitationEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName: s, ownerFirstName: "Synthetic", statement: buildStatement({ plan: "studio", practitioners: 3, receptionists: 1, arrangement: "complimentary", freeThrough: null }, true), origin: "https://hone.care" }),
+  }],
+  buildTextingEmail: [{
+    kind: "SUPERSEDES", why: "It asks for the owner's next step or gives the newest answer about the one texting number, so a later one replaces an earlier one.",
+    build: (s) => buildTextingEmail({ studioName: s, origin: "https://hone.care", message: { kind: "reminder", step: "setup" } }),
+  }],
+  buildStudioWelcomeEmail: [{
+    kind: "SUPERSEDES", why: "One per new studio (0430's durable claim); an operator's resend replaces the previous one, and the studio name already separates different studios. Staff-facing; takes no client data.",
+    build: (s) => buildStudioWelcomeEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName: s, ownerName: "Synthetic Owner", plan: "studio", invited: true, paid: false, origin: "https://hone.care" }),
+  }],
+  buildPlatformFeeNoticeEmail: [{
+    kind: "SUPERSEDES", why: "One for each owner, rate and wording (0669's unique index); a second one follows only a refused or bounced one and says the newer day. Staff-facing; takes no client data.",
+    publicDay: "March 4, 2031",
+    build: (s) => buildPlatformFeeNoticeEmail({ studioName: s, currency: "cad", earliestDay: "March 4, 2031", origin: "https://hone.care" }),
+  }],
+  buildTermsNoticeEmail: [{
+    kind: "SUPERSEDES", why: "One for each address and version (0607's unique index), and a later version replaces the earlier one. The subject is the owner of Hone's approved wording. Staff-facing; takes no client data.",
+    publicDay: "March 4, 2031",
+    build: () => buildTermsNoticeEmail({ firstName: "Synthetic", appliesFrom: "March 4, 2031", isOwner: true }),
   }],
   buildWaitlistRecipientProofEmail: [{
     kind: "SUPERSEDES", why: "A new code makes every earlier code stop working, and the body says so (template header, 'KNOWN LIMITATION').",
@@ -189,7 +218,11 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
     "buildPostcareEmail", "buildIntakeRequestEmail",
   ],
   "lib/email/notify-appointment-moved.ts": ["buildAppointmentMovedEmail"],
-  "lib/email/send-welcome.ts": ["buildWelcomeEmail"],
+  "lib/email/send-welcome.ts": ["buildStudioWelcomeEmail"],
+  "lib/email/send-studio-welcome.ts": ["buildStudioWelcomeEmail"],
+  "lib/email/send-studio-invitation.ts": ["buildStudioInvitationEmail"],
+  "lib/email/studio-notices.ts": { inline: "transport wrapper: sends what an operator queued, buildTermsNoticeEmail or buildPlatformFeeNoticeEmail" },
+  "lib/email/send-texting-email.ts": ["buildTextingEmail"],
   "app/(app)/clients/[id]/sms-consent-request-actions.ts": {
     inline: "HON-93 text-consent request: built by lib/sms/consent-request.ts smsConsentRequestEmail, which names the studio as the one asking",
   },
@@ -204,8 +237,14 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "app/(app)/clients/[id]/portal-messages-actions.ts": ["buildPortalMessageNotificationEmail"],
   "app/(app)/settings/team/actions.ts": ["buildInvitationEmail"],
   "lib/billing/payment-receipt.ts": ["buildPaymentReceiptEmail"],
+  "lib/subscriptions/send-notices.ts": {
+    inline: "sandbox owner billing notices, restricted to the configured acceptance inbox; production subject/threading review belongs to HON-89 before activation",
+  },
   "lib/ops/alert-email.ts": {
     inline: "operator alert; subject is `[Hone CRITICAL] <event slug>`: grouping one failure class in one thread is intended, and it names no client, record or time",
+  },
+  "lib/platform-alerts/signup-alert.ts": {
+    inline: "HON-84 internal signup alert to Hone's own operator, one per new studio; subject is `[Hone] New studio owner activated` (or #1878's paid-studio subject on the paid path) and names no studio, owner, client or record",
   },
   "lib/platform-leads/alert-delivery.ts": {
     inline: "LEAD-ALERT-01 operator alert to Hone's own operator about a Hone sales lead (never a studio's client); subject is `New Hone <demo request|early-access signup> (<received time>)`, rendered by lib/platform-leads/alert-email.ts, and names no person",
@@ -282,7 +321,9 @@ describe("every built email: subject rule and preview at the shortest and a long
       const email = d.kind === "PER_EVENT" ? d.build(studio, "K3M9QX") : d.kind === "SUPERSEDES" ? d.build(studio) : null;
       if (!email) throw new Error("unreachable");
       for (const re of SUBJECT_FORBIDDEN) expect(email.subject, `${studio}: subject ${email.subject}`).not.toMatch(re);
-      expect(previewRest(email.html, email.text, email.subject), `${studio}: preview`).toEqual([]);
+      const day = (d.kind === "SUPERSEDES" && d.publicDay) || null;
+      const [html, text] = [email.html, email.text].map((s) => (day ? s.replaceAll(day, "") : s));
+      expect(previewRest(html, text, email.subject), `${studio}: preview`).toEqual([]);
     }
   });
 });

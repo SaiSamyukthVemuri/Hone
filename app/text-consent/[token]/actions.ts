@@ -16,7 +16,7 @@ export async function confirmTextConsentFormAction(_prev: ConfirmTextConsentResu
   return confirmSmsConsentRequest(
     createAdminClient(),
     token,
-    { ticked: formData.get("sms_consent_checkbox") === "on", renderedVersion: formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD) },
+    { ticked: formData.get("sms_consent_checkbox") === "on", shown: formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD) },
     new Date(),
     recordSmsConsent,
   );

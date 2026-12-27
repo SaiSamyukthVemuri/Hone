@@ -1,5 +1,6 @@
 "use client";
 
+import { SuccessCheck } from "@/components/ui/success-check";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TEST_MODE_CARD_NOTE } from "@/lib/payments/portal-card-copy";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
@@ -164,11 +165,10 @@ export function PortalPaymentMethodForm({
           <button
             type="button"
             onClick={onClickAddCard}
-            className="self-start px-5 py-2 text-[12px] font-medium uppercase"
+            className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium"
             style={{
               backgroundColor: "#0A0A0A",
               color: "#FAFAF7",
-              letterSpacing: "0.1em",
             }}
           >
             {copy.idleButton}
@@ -387,7 +387,8 @@ function PaymentForm({
 
   if (phase === "saved") {
     return (
-      <p className="text-[14px]" style={{ color: "#0A0A0A" }} role="status">
+      <p className="flex items-center gap-2 text-[14px] font-medium text-success-fg" role="status">
+        <SuccessCheck />
         {copy.successHeadline}
       </p>
     );
@@ -403,11 +404,10 @@ function PaymentForm({
           type="button"
           onClick={onCheckAgain}
           disabled={phase === "rechecking"}
-          className="self-start px-5 py-2 text-[12px] font-medium uppercase disabled:opacity-50"
+          className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium disabled:opacity-50"
           style={{
             backgroundColor: "#0A0A0A",
             color: "#FAFAF7",
-            letterSpacing: "0.1em",
           }}
         >
           {phase === "rechecking" ? "Checking..." : "Check status again"}
@@ -444,11 +444,10 @@ function PaymentForm({
         <button
           type="submit"
           disabled={!stripe || !elements || submitting}
-          className="self-start px-5 py-2 text-[12px] font-medium uppercase disabled:opacity-50"
+          className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium disabled:opacity-50"
           style={{
             backgroundColor: "#0A0A0A",
             color: "#FAFAF7",
-            letterSpacing: "0.1em",
           }}
         >
           {phase === "finalizing"

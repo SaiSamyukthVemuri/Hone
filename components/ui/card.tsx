@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { cx } from "./control-base";
+import { INTERACTIVE_CARD, cx } from "./control-base";
 
 export type CardTone = "default" | "sunken";
 
@@ -13,6 +13,7 @@ export type CardProps = {
   children: ReactNode;
   tone?: CardTone;
   padded?: boolean;
+  interactive?: boolean;
   className?: string;
   as?: "div" | "section" | "ul" | "li" | "article";
   "aria-label"?: string;
@@ -23,6 +24,7 @@ export function Card({
   children,
   tone = "default",
   padded = true,
+  interactive = false,
   className,
   as: Tag = "div",
   ...rest
@@ -34,6 +36,7 @@ export function Card({
         "rounded-lg border",
         TONE[tone],
         padded && "px-5 py-4",
+        interactive && cx("relative", INTERACTIVE_CARD),
         className,
       )}
     >

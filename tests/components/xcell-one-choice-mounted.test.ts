@@ -12,7 +12,7 @@ const UNIT: StudioDevice = {
   displayName: "Dectro xCell", installedOptions: [], retiredAt: null,
 };
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
-const LEGACY = { profileId: "dectro-apilus:xcell", label: "Dectro xCell" };
+const LEGACY = { profileId: "dectro-apilus:xcell", label: "Apilus xCell Pur" };
 const ROUTE = { deviceId: "unit-1", modeKey: "multiplex" };
 let host: HTMLElement | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
@@ -35,25 +35,63 @@ describe("the charting selector offers ONE xCell", () => {
   it("lists the existing xCell once and never the Pur unit as a second choice", () => {
     mount();
     const labels = [...machineSelect().options].map((o) => o.textContent ?? "");
-    expect(labels.filter((l) => /xcell/i.test(l))).toEqual(["Dectro xCell"]);
+    expect(labels.filter((l) => /xcell/i.test(l))).toEqual(["Apilus xCell Pur"]);
     expect([...machineSelect().options].map((o) => o.value)).not.toContain("unit-1");
-    expect(host!.textContent).not.toMatch(/xCell Pur/i);
   });
   it("without a route there is STILL one xCell: the existing choice is offered and the unit is not listed beside it", () => {
     mount({ multiplexRoute: null });
     expect(modeSelect()).toBeNull();
     const labels = [...machineSelect().options].map((o) => o.textContent ?? "");
-    expect(labels.filter((l) => /xcell/i.test(l))).toEqual(["Dectro xCell"]);
+    expect(labels.filter((l) => /xcell/i.test(l))).toEqual(["Apilus xCell Pur"]);
     expect([...machineSelect().options].map((o) => o.value)).not.toContain("unit-1");
   });
   it("a second xCell unit (should one ever exist) is not listed either", () => {
     mount({ devices: [UNIT, { ...UNIT, deviceId: "unit-2", displayName: "Dectro xCell 2" }] });
-    expect([...machineSelect().options].map((o) => o.textContent ?? "").filter((l) => /xcell/i.test(l))).toEqual(["Dectro xCell"]);
+    expect([...machineSelect().options].map((o) => o.textContent ?? "").filter((l) => /xcell/i.test(l))).toEqual(["Apilus xCell Pur"]);
   });
   it("a studio with the unit and no existing xCell history sees exactly one xCell: the unit", () => {
     mount({ legacyMachine: null, multiplexRoute: null });
     expect([...machineSelect().options].map((o) => o.textContent ?? "").filter((l) => /xcell/i.test(l)).length).toBe(1);
     expect([...machineSelect().options].map((o) => o.value)).toContain("unit-1");
+  });
+});
+describe("an xCell nobody registered is the studio's Apilus xCell Pur, also under MultiPlex", () => {
+  const PLACEHOLDER: StudioDevice = { ...UNIT, deviceId: "unspecified:xcell-pur", displayName: "Machine not specified", isUnspecified: true };
+  const unregistered = { devices: [PLACEHOLDER], multiplexRoute: { deviceId: PLACEHOLDER.deviceId, modeKey: "multiplex", unspecified: true } };
+  const shown = () => [...machineSelect().options].filter((o) => o.selected).map((o) => o.textContent);
+  it("stays chosen under its one name when MultiPlex is picked", async () => {
+    mount({ ...unregistered, onlyChoice: { kind: "legacy" } });
+    expect(shown()).toEqual(["Apilus xCell Pur"]);
+    await act(async () => root!.render(createElement(MachineFirstSetupPanel, {
+      scope: SCOPE, catalogue: MACHINE_CATALOGUE, legacyMachine: LEGACY, ...unregistered, onlyChoice: { kind: "legacy" }, multiplexRequest: { seq: 1, want: true },
+    } as never)));
+    expect(host!.querySelector('[data-testid="machine-chosen"]')?.textContent).toContain("MultiPlex");
+    expect(shown()).toEqual(["Apilus xCell Pur"]);
+    expect(host!.textContent).not.toMatch(/not specified|Choose machine first/i);
+  });
+  it("is plain text beside the MultiPlex area where it is the studio's only machine", async () => {
+    const props = { ...unregistered, onlyChoice: { kind: "legacy" }, singleMachineAsText: true };
+    mount(props);
+    await act(async () => root!.render(createElement(MachineFirstSetupPanel, {
+      scope: SCOPE, catalogue: MACHINE_CATALOGUE, legacyMachine: LEGACY, ...props, multiplexRequest: { seq: 1, want: true },
+    } as never)));
+    expect(machineSelect()).toBeNull();
+    expect(host!.querySelector('[data-testid="machine-single"]')?.textContent).toBe("Apilus xCell Pur");
+    expect(host!.querySelector('[data-testid="machine-chosen"]')?.textContent).toMatch(/^Apilus xCell Pur · MultiPlex/);
+  });
+  it("is named beside the MultiPlex area even where the list has no xCell to show", async () => {
+    const props = { ...unregistered, legacyMachine: null };
+    mount(props);
+    await act(async () => root!.render(createElement(MachineFirstSetupPanel, { scope: SCOPE, catalogue: MACHINE_CATALOGUE, ...props, multiplexRequest: { seq: 1, want: true } } as never)));
+    expect(machineSelect().value).toBe("");
+    expect(host!.querySelector('[data-testid="machine-chosen"]')?.textContent).toMatch(/^Apilus xCell Pur · MultiPlex/);
+    expect(host!.textContent).not.toMatch(/not specified/i);
+  });
+  it("is listed once, and chosen, when an earlier MultiPlex area is reused", () => {
+    mount({ ...unregistered, reuse: { identity: { deviceId: PLACEHOLDER.deviceId, modeKey: "multiplex", profileId: PLACEHOLDER.profileId }, unitName: "Machine not specified", readings: [] } });
+    expect([...machineSelect().options].map((o) => o.textContent).filter((l) => /xcell/i.test(l ?? ""))).toEqual(["Apilus xCell Pur"]);
+    expect(shown()).toEqual(["Apilus xCell Pur"]);
+    expect(host!.textContent).not.toMatch(/not specified/i);
   });
 });
 describe("the panel acts on the host form's MultiPlex request (there is no second selector here)", () => {
@@ -78,7 +116,7 @@ describe("the panel acts on the host form's MultiPlex request (there is no secon
     expect(seen.at(-1)).toEqual({ deviceId: "unit-1", modeKey: "multiplex" });
     expect(kinds.at(-1)).toBe("native");
     expect(machineSelect().value).toBe("legacy:xcell");
-    expect(host!.textContent).not.toMatch(/xCell Pur/i);
+    expect(host!.textContent).not.toMatch(/Dectro xCell/i);
   });
   it("the same sequence again changes nothing; a request to leave returns to the existing workflow", async () => {
     const seen: unknown[] = []; const kinds: string[] = [];
@@ -150,39 +188,5 @@ describe("the panel acts on the host form's MultiPlex request (there is no secon
     await act(async () => { await Promise.resolve(); });
     expect(onSelectMachine).not.toHaveBeenCalled();
     expect(outcomes).toEqual([[1, "not_applied"]]);
-  });
-});
-describe("Settings > Machines shows no second xCell", () => {
-  async function registerModels(publishedFor: (p: { profileId: string; modes: { key: string; availability: string }[] }) => string[], live: { profileId: string }[], allowed = true) {
-    const { activeProfiles } = await import("@/lib/machines/profile-contract");
-    const { listableProfiles } = await import("@/lib/machines/listable-profiles");
-    const { machineModelLabel, registrableProfiles } = await import("@/lib/machines/display-name");
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    const { MachineRegisterForm } = await import("@/components/machines/machine-register-form");
-    const listable = listableProfiles(activeProfiles(MACHINE_CATALOGUE), publishedFor as never);
-    const models = registrableProfiles(listable, live, allowed).map((p) => ({ profileId: p.profileId, label: machineModelLabel(p) }));
-    const html = renderToStaticMarkup(createElement(MachineRegisterForm, { models, register: async () => ({ ok: true }) } as never));
-    return { models, html };
-  }
-  const allPublished = (p: { modes: { key: string; availability: string }[] }) => p.modes.filter((m) => m.availability === "active").map((m) => m.key);
-  it("PUBLISHED and none registered: the owner is offered ONE model, labelled 'Dectro xCell' (never 'xCell Pur')", async () => {
-    const { models, html } = await registerModels(allPublished, []);
-    expect(models.filter((m) => m.profileId === "dectro-apilus:xcell-pur").map((m) => m.label)).toEqual(["Dectro xCell"]);
-    expect(html).toContain("Dectro xCell");
-    expect(html).not.toMatch(/xCell Pur/i);
-  });
-  it("UNPUBLISHED: stays hidden", async () => {
-    const { models } = await registerModels((p) => (p.profileId === "dectro-apilus:xcell-pur" ? [] : allPublished(p)), []);
-    expect(models.map((m) => m.profileId)).not.toContain("dectro-apilus:xcell-pur");
-    expect(models.length).toBeGreaterThan(0);
-  });
-  it("a studio that already has its xCell unit is not offered a second", async () => {
-    const { models } = await registerModels(allPublished, [{ profileId: "dectro-apilus:xcell-pur" }]);
-    expect(models.map((m) => m.profileId)).not.toContain("dectro-apilus:xcell-pur");
-  });
-  it("a studio that is not on the rollout allowlist is offered no xCell even though it is published", async () => {
-    const { models } = await registerModels(allPublished, [], false);
-    expect(models.map((m) => m.profileId)).not.toContain("dectro-apilus:xcell-pur");
-    expect(models.map((m) => m.profileId)).toContain("dectro-apilus:senior-3g");
   });
 });

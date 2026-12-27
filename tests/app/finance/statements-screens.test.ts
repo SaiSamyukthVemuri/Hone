@@ -37,11 +37,11 @@ afterEach(() => {
   }
   nav.push.mockClear();
 });
-function mountFinder(over: Partial<Parameters<typeof ClientFinder>[0]> = {}) {
+function setupFinder() {
   const el = document.createElement("div");
   document.body.appendChild(el);
   const root = createRoot(el);
-  act(() => {
+  const render = (over: Partial<Parameters<typeof ClientFinder>[0]>) => act(() => {
     root.render(
       createElement(ClientFinder, {
         month: "2026-11",
@@ -54,6 +54,11 @@ function mountFinder(over: Partial<Parameters<typeof ClientFinder>[0]> = {}) {
     );
   });
   mounted.push({ unmount: () => root.unmount(), el });
+  return { el, render };
+}
+function mountFinder(over: Partial<Parameters<typeof ClientFinder>[0]> = {}) {
+  const { el, render } = setupFinder();
+  render(over);
   return el;
 }
 function type(el: HTMLElement, text: string) {
@@ -72,6 +77,25 @@ function press(input: HTMLInputElement, key: string) {
 }
 const optionTexts = (el: HTMLElement) => [...el.querySelectorAll("[role=option]")].map((o) => o.textContent ?? "");
 describe("Find a client (mounted)", () => {
+  it("uses refreshed names and visit counts for the open query and the selected destination", () => {
+    const { el, render } = setupFinder();
+    render({});
+    const input = type(el, "grace");
+    expect(optionTexts(el)).toEqual([expect.stringContaining("1 visit in November 2026")]);
+    render({ monthVisits: null });
+    expect(optionTexts(el)).toEqual([expect.stringContaining("Visit count for November 2026 unavailable")]);
+    const renamed = [
+      { id: "c-grace", displayName: "Jo Hopper", archived: false },
+      { id: "c-old", displayName: "Grace Lee", archived: true },
+    ];
+    render({ clients: renamed, monthVisits: null });
+    expect(optionTexts(el)).toEqual([expect.stringContaining("Grace Lee (archived)")]);
+    render({ clients: renamed, monthVisits: {} });
+    expect(optionTexts(el)).toEqual([expect.stringContaining("No visits in November 2026 · opens full history")]);
+    press(input, "ArrowDown");
+    press(input, "Enter");
+    expect(nav.push).toHaveBeenCalledWith("/financials/statements/c-old?month=2026-11&view=history");
+  });
   it("is a labelled combobox that matches partial names, in any order", () => {
     const el = mountFinder();
     const input = el.querySelector("input")!;

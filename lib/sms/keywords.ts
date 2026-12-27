@@ -10,6 +10,9 @@ export const SMS_OPT_OUT_KEYWORDS: ReadonlyArray<string> = [
   "REVOKE",
 ];
 
+// Constraint: the older account counts only the words it always counted (owner condition, 25 Dec).
+export const OLDER_ACCOUNT_STOP_WORDS: ReadonlyArray<string> = ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"];
+
 export const SMS_START_KEYWORDS: ReadonlyArray<string> = ["START", "UNSTOP"];
 
 export const SMS_HELP_KEYWORDS: ReadonlyArray<string> = ["HELP", "INFO"];

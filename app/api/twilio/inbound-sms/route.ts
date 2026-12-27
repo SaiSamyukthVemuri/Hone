@@ -4,13 +4,8 @@ import { readWaitlistStartOutcome } from "@/lib/sms/start-reply-waitlist";
 import { formatSmsSenderNumber } from "@/lib/sms/sender-display";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
-  isHelpKeyword,
-  isOptOutKeyword,
-  isStartKeyword,
-  isStopKeyword,
   maskedPhone,
   normalizePhoneForMatch,
-  validateTwilioFormRequest,
 } from "@/lib/sms/twilio";
 import {
   HONE_SUPPRESSION_SCOPE,
@@ -28,6 +23,7 @@ import {
   APPOINTMENT_SMS_HELP_REPLY,
   appointmentSmsHelpReply,
   FREE_TEXT_STOP_EMAIL_REPLY,
+  OLDER_ACCOUNT_HELP_REPLY,
   freeTextStopReply,
   START_RESUMED_REPLY,
   START_STILL_BLOCKED_REPLY,
@@ -46,6 +42,11 @@ import { chooseFreeTextStopReply, chooseStartReply, unknownSenderStopStands } fr
 import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { sharedNumberStaysSilent } from "@/lib/sms/shared-number-hold";
+import { noteUncheckedInbound } from "@/lib/sms/inbound-recovery";
+import type { TwilioAccount } from "@/lib/sms/twilio-account";
+import { inboundWord, wordForAccount } from "@/lib/sms/inbound-word";
+import { webhookNumberOwner, webhookSigner } from "@/lib/sms/webhook-account";
 
 
 export const runtime = "nodejs";
@@ -87,14 +88,31 @@ function logError(event: string, fields: Record<string, unknown>): void {
   );
 }
 
+async function alertCrossedNumber(account: TwilioAccount, messageSid: string | null): Promise<void> {
+  logError("twilio_inbound_number_on_other_account", { account: account.owner, messageSid });
+  try {
+    await recordOpsAlert({
+      severity: "warning",
+      event: "twilio_inbound_number_on_other_account",
+      message: "A text arrived from one Twilio account for a number that belongs to another one. Check which account holds the number.",
+      route: "/api/twilio/inbound-sms",
+      safeDetails: { account: account.owner, twilio_message_sid: messageSid },
+    });
+  } catch {
+    logError("twilio_inbound_crossed_alert_failed", { messageSid });
+  }
+}
+
+async function numberOwner(to: string | null, account: TwilioAccount): Promise<"same" | "different" | "unreadable"> {
+  try {
+    return await webhookNumberOwner(createAdminClient(), account, to);
+  } catch {
+    return "unreadable";
+  }
+}
+
 // Security: unauthenticated route; the Twilio signature check below is the only gate.
 export async function POST(req: Request): Promise<Response> {
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
-  if (!authToken) {
-    logError("twilio_inbound_missing_auth_token", {});
-    return NextResponse.json({ ok: false }, { status: 500 });
-  }
-
   let rawBody: string;
   try {
     rawBody = await req.text();
@@ -128,17 +146,13 @@ export async function POST(req: Request): Promise<Response> {
     ? `${baseOverride.replace(/\/+$/, "")}${requestUrlParsed.pathname}${requestUrlParsed.search}`
     : req.url;
 
-  const validSignature = validateTwilioFormRequest({
-    authToken,
-    signature,
-    url: signedUrl,
-    formParams,
-  });
-  if (!validSignature) {
-    logError("twilio_inbound_invalid_signature", {
-    });
-    return NextResponse.json({ ok: false }, { status: 403 });
+  const signer = await webhookSigner({ signature, url: signedUrl, formParams });
+  if (!signer.ok) {
+    logError(`twilio_inbound_${signer.reason}`, {});
+    if (signer.reason === "key_not_read") await noteUncheckedInbound(formParams.AccountSid);
+    return NextResponse.json({ ok: false }, { status: signer.status });
   }
+  const { account } = signer;
 
   const from = typeof formParams.From === "string" ? formParams.From : "";
   const to = typeof formParams.To === "string" ? formParams.To : "";
@@ -146,23 +160,36 @@ export async function POST(req: Request): Promise<Response> {
   const messageSid =
     typeof formParams.MessageSid === "string" ? formParams.MessageSid : null;
 
-  if (isHelpKeyword(body)) {
+  // Security: a number on the other account names no studio and accepts no START; a STOP always counts.
+  const receiver = normalizePhoneForSms(to);
+  const owner = inboundWord(body) === null ? "same" : await numberOwner(receiver, account);
+  const word = wordForAccount(body, account, owner);
+  const crossed = owner === "different";
+  if (crossed) await alertCrossedNumber(account, messageSid);
+
+  if (word === "help") {
     logEvent("twilio_inbound_help", { messageSid });
+    if (account.owner === "legacy") return twimlResponse(messageTwiml(OLDER_ACCOUNT_HELP_REPLY));
     let studio: Awaited<ReturnType<typeof resolveHelpReplyStudio>> = null;
     try {
-      studio = await resolveHelpReplyStudio(createAdminClient(), to);
+      studio = owner !== "same" ? null : await resolveHelpReplyStudio(createAdminClient(), to);
     } catch {
       studio = null;
     }
     return twimlResponse(messageTwiml(studio ? appointmentSmsHelpReply(studio) : APPOINTMENT_SMS_HELP_REPLY));
   }
 
-  if (isStartKeyword(body)) {
+  if (word === "start") {
+    if (crossed) return twimlResponse(EMPTY_TWIML);
     const startAdmin = createAdminClient();
-    const recorded = await recordSmsKeyword(startAdmin, { sender: to, phone: from, kind: "start", messageSid });
+    const recorded = owner === "unreadable" ? "error" : await recordSmsKeyword(startAdmin, { sender: to, phone: from, kind: "start", messageSid });
     // Constraint: before 0410 is applied START changes nothing, as in production today.
     if (recorded === "not_applied") {
       logEvent("twilio_inbound_start_not_applied", { messageSid });
+      return twimlResponse(EMPTY_TWIML);
+    }
+    if (recorded === "noop" && sharedNumberStaysSilent(to)) {
+      logEvent("twilio_inbound_start_shared_noop", { messageSid });
       return twimlResponse(EMPTY_TWIML);
     }
     if (recorded === "error") {
@@ -183,7 +210,7 @@ export async function POST(req: Request): Promise<Response> {
     const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from, normalizePhoneForSms(to)) : null;
     const phoneWide =
       readBack && readBack.ok
-        ? await lookupPhoneWideSuppression(startAdmin, from, { scope: "appointment", sender: normalizePhoneForSms(to) })
+        ? await lookupPhoneWideSuppression(startAdmin, from, { scope: "appointment", sender: normalizePhoneForSms(to), account })
         : null;
     const waitlist = recorded === "restored" ? await readWaitlistStartOutcome(startAdmin, from, to) : null;
     const reply = chooseStartReply({
@@ -207,17 +234,17 @@ export async function POST(req: Request): Promise<Response> {
               ? startEmailOnlyKeptReply(studio)
               : reply === "resumed_email_only"
                 ? `${START_RESUMED_REPLY} ${startEmailOnlyKeptReply(studio)}`
-                : reply === "still_blocked"
+                : reply === "still_blocked" && !sharedNumberStaysSilent(to)
                   ? START_STILL_BLOCKED_REPLY
                   : null;
     return twimlResponse(text === null ? EMPTY_TWIML : messageTwiml(text));
   }
 
-  if (!isStopKeyword(body)) {
+  if (word === null) {
     logEvent("twilio_inbound_non_stop", { messageSid });
     return twimlResponse(EMPTY_TWIML);
   }
-  const freeText = !isOptOutKeyword(body);
+  const freeText = word === "plain_stop";
   let stopDoneTwiml = EMPTY_TWIML;
 
   const fromDigits = normalizePhoneForMatch(from);
@@ -286,7 +313,7 @@ export async function POST(req: Request): Promise<Response> {
     if (event.state) optedAt = new Date(event.state.occurredAt).toISOString();
   }
 
-  // Constraint: a partial opt-out failure must not return 200, or Twilio will not retry.
+  // Constraint: a partial opt-out failure must not return 200; lookupPhoneWideSuppression still holds texts.
   const successfullyOptedOutClients: Array<{ id: string; studio_id: string }> = [];
   let optOutErrors = 0;
   for (const matched of stopLifted ? [] : matchedClients) {

@@ -11,27 +11,41 @@ import { LearnMore } from "./LearnMore";
 import { StepCheck } from "./SetupProgress";
 
 const STUDIO_TEXTS = [
-  { key: "send_confirmation_sms", label: "Booking confirmations" },
-  { key: "send_24h_sms_reminders", label: "24-hour reminders" },
-  { key: "send_2h_sms_reminders", label: "2-hour reminders" },
+  { key: "send_confirmation_sms", label: "Booking confirmations", email: "send_confirmation_emails" },
+  { key: "send_24h_sms_reminders", label: "24-hour reminders", email: "send_24h_reminders" },
+  { key: "send_2h_sms_reminders", label: "2-hour reminders", email: "send_2h_reminders" },
 ] as const;
 const WAITLIST_TEXTS = { key: "send_waitlist_invitation_sms", label: "Waitlist notifications" } as const;
 const TOGGLES = [...STUDIO_TEXTS, WAITLIST_TEXTS] as const;
 
 type Key = (typeof TOGGLES)[number]["key"];
 export type TextSwitches = Record<Key, boolean>;
-export type CardStatus = "on" | "not_live" | "paused" | "suspended" | "unreadable";
+export type EmailSwitches = Record<(typeof STUDIO_TEXTS)[number]["email"], boolean>;
+export type CardStatus = "on" | "not_live" | "limit_day" | "limit_month" | "paused" | "suspended" | "unreadable";
 
 const NOT_SENDING: Record<Exclude<CardStatus, "on">, string> = {
   not_live: "Texting isn't live yet",
+  limit_day: "Today's limit of texts is reached",
+  limit_month: "This month's limit of texts is reached",
   paused: "Texting is paused. Contact Hone support.",
-  suspended: "Your number is suspended. Contact Hone support.",
+  suspended: "Your number can't send texts right now. Hone is looking into it.",
   unreadable: "Texting couldn't be checked. Reload to try again.",
 };
+const LIMIT_END = { limit_day: "Texts start again by tomorrow.", limit_month: "Contact Hone support to raise the limit." } as const;
+
+function limitNote(status: CardStatus, texts: TextSwitches, emails: EmailSwitches): string | null {
+  if (status !== "limit_day" && status !== "limit_month") return null;
+  const textOnly = STUDIO_TEXTS.filter(({ key, email }) => texts[key] && !emails[email]).map(({ label }) => label.toLowerCase());
+  const now = textOnly.length === 0
+    ? "Emails still go out."
+    : `You send these only as texts, so they are not sent now: ${textOnly.join(", ")}. Turn on email for them too, and they go out by email.`;
+  return `Hone has been told. ${now} ${LIMIT_END[status]}`;
+}
+
 const OWN_NUMBER: Record<OwnNumberProgress["state"], string> = {
   setting_up: "is still being set up.",
   waiting: "is waiting for approval.",
-  needs_changes: "needs changes. Contact Hone support.",
+  needs_changes: "isn't ready yet. Hone is looking into it.",
 };
 const SAVE_FAILED = "That didn't save. Try again.";
 
@@ -48,13 +62,14 @@ function save(key: Key, on: boolean): Promise<{ ok: true } | { ok: false; error:
   return key === WAITLIST_TEXTS.key ? setWaitlistTextsAction(form) : setStudioSmsSettingsAction(form);
 }
 
-export function TextingSettingsCard({ status, number, initial, ownNumber = null }: { status: CardStatus; number: TextNumber | null; initial: TextSwitches; ownNumber?: OwnNumberProgress | null }) {
+export function TextingSettingsCard({ status, number, initial, emails, ownNumber = null }: { status: CardStatus; number: TextNumber | null; initial: TextSwitches; emails: EmailSwitches; ownNumber?: OwnNumberProgress | null }) {
   const titleId = useId();
   const [switches, setSwitches] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState("");
   const [saving, start] = useTransition();
   const sends = status === "on";
+  const note = limitNote(status, switches, emails);
   const enabled = sends && TOGGLES.some(({ key }) => switches[key]);
 
   function toggle(key: Key) {
@@ -80,6 +95,7 @@ export function TextingSettingsCard({ status, number, initial, ownNumber = null 
         {enabled ? <StepCheck /> : null}
         <h3 id={titleId} className="text-base font-semibold">{enabled ? "Texting enabled" : sends ? "All texts are off" : NOT_SENDING[status]}</h3>
       </div>
+      {note ? <p data-testid="texting-limit-note" className="text-sm">{note}</p> : null}
       {ownNumber ? (
         <p data-testid="own-number-status" className="text-sm">
           Your own number{ownNumber.phone ? <strong className="tabular-nums"> {displayTextNumber(ownNumber.phone)}</strong> : null} {OWN_NUMBER[ownNumber.state]}

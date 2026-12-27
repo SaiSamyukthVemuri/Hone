@@ -279,6 +279,23 @@ describe("fake-call recorder — invocation vs effect, run-isolated, test-safe",
     );
   });
 
+  it("returns Hone's fee with a refund as Stripe does: the rounded-down share, the rest with a complete refund, and only when asked", async () => {
+    process.env.HONE_E2E_RUN_ID = RUN;
+    const s = createFakeStripe();
+    const pay = async (key: string) => (await s.paymentIntents.create({ amount: 9999, currency: "cad", application_fee_amount: 50 }, { idempotencyKey: key })).latest_charge as string;
+    const parts = async (charge: string) => {
+      const c = await s.charges.retrieve(charge);
+      return (await s.applicationFees.listRefunds((c.application_fee as { id: string }).id)).data.map((f) => f.amount);
+    };
+    const charge = await pay("fee-a"), other = await pay("fee-b");
+    await s.refunds.create({ charge, amount: 4000, refund_application_fee: true }, { idempotencyKey: "r1" });
+    await s.refunds.create({ charge, amount: 4000, refund_application_fee: true }, { idempotencyKey: "r1" });
+    await s.refunds.create({ charge: other, amount: 4000 }, { idempotencyKey: "r2" });
+    expect([await parts(charge), await parts(other)]).toEqual([[20], []]);
+    await s.refunds.create({ charge, amount: 5999, refund_application_fee: true }, { idempotencyKey: "r3" });
+    expect(await parts(charge)).toEqual([20, 30]);
+  });
+
   it("reset only clears the requested run", async () => {
     process.env.HONE_E2E_RUN_ID = RUN;
     const s = createFakeStripe();

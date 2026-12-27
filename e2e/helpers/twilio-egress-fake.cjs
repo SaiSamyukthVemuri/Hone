@@ -33,6 +33,8 @@
  *         (the message may exist), which the ledger settles as `unknown` and
  *         the reminder path records as sent. A control case, never the default.
  *       - ...0150: ACCEPTED. 201 with a well-formed message SID.
+ *     A Messages.json GET (the sender asking for an earlier STOP) is answered
+ *     with an empty list and recorded as kind "stop_read".
  *     Any other Twilio URL over fetch is refused the same way as the default.
  *   * node:http / node:https request/get to a Twilio host: refused before
  *     connecting (an ECONNREFUSED socket error), whatever the body.
@@ -204,6 +206,13 @@ function tlsTarget(args) {
 
 async function answerFetch(input, init, target) {
   const request = new Request(input, init);
+  if (request.method === "GET" && /\/Messages\.json$/.test(target.pathname)) {
+    record({ kind: "stop_read", via: "fetch", host: normalizeHost(target.hostname), path: safePath(target.pathname), mode: "accept", toLast4: null });
+    return new Response(JSON.stringify({ messages: [], next_page_uri: null }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
   const isMessages = request.method === "POST" && /\/Messages\.json$/.test(target.pathname);
   let toLast4 = null;
   let fromLast4 = null;

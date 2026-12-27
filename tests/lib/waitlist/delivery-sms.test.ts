@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendWaitlistInvitationSms } from "@/lib/waitlist/delivery/sms";
 import { SMS_RETRY_DELAY_MS } from "@/lib/waitlist/delivery/retry";
+import { withNoProviderStop } from "@/tests/lib/sms/helpers/twilio-stop-read";
 import { invitationExpiryLabel } from "@/lib/waitlist/delivery/policy";
 import type { WaitlistTextChoice } from "@/lib/sms/waitlist-reconsent-store";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
@@ -110,7 +111,7 @@ beforeEach(() => {
   alerts.length = 0;
   logs = [];
   fetchMock = vi.fn(() => answer(201, { sid: SID }));
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", withNoProviderStop(fetchMock as never));
   vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => void logs.push(a.join(" ")));
   vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void logs.push(a.join(" ")));
 });

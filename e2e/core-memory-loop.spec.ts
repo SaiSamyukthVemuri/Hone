@@ -10,6 +10,8 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { bookAppointment, loginAsOwner } from "./helpers/flows";
+import { showOverview } from "./helpers/overview";
+import { openVisit, visitRows } from "./helpers/today-row";
 test.describe.configure({ mode: "serial" });
 let seed: E2eSeed;
 let clientId: string;
@@ -19,7 +21,7 @@ test("core memory loop: booking to next-appointment memory", async ({
   browser,
 }) => {
   await test.step("seed studio, owner, service, availability", async () => {
-    seed = await seedE2eStudio(undefined, { chartingView: "current" });
+    seed = await seedE2eStudio(undefined, { booking: "legacy", chartingView: "current" });
   });
   await test.step("public booking succeeds", async () => {
     await bookAppointment(page, seed);
@@ -48,10 +50,11 @@ test("core memory loop: booking to next-appointment memory", async ({
       for (const input of await page.locator("input[type=date]:visible").all()) {
         if ((await input.inputValue()) === "") await input.fill("1990-01-01");
       }
-      const advance = page.getByRole("button", {
-        name: /submit intake|next|continue/i,
-      });
-      await advance.first().click();
+      const advance = page.getByRole("button", { name: /submit intake|next|continue/i }).first();
+      // The address changes a moment after the last press, and the form has no such button until then.
+      await expect.poll(async () => page.url().includes("thank-you") || (await advance.isVisible()), { timeout: 0 }).toBe(true);
+      if (page.url().includes("thank-you")) break;
+      await advance.click();
       await page.waitForTimeout(400);
       const alerts = await page.getByRole("alert").all();
       for (const alert of alerts) {
@@ -73,7 +76,8 @@ test("core memory loop: booking to next-appointment memory", async ({
   await test.step("practitioner logs in via REAL magic link", async () => {
     await loginAsOwner(page, seed);
   });
-  await test.step("dashboard renders snapshot + charted-24h card", async () => {
+  await test.step("dashboard overview renders snapshot + charted-24h card", async () => {
+    await showOverview(page);
     await expect(page.getByText("Charted within 24h").first()).toBeVisible();
     await expect(
       page.getByText("No recent completed sessions yet.").first(),
@@ -163,9 +167,10 @@ test("core memory loop: booking to next-appointment memory", async ({
     await expect(
       page.getByRole("heading", { name: "Today", exact: true }),
     ).toBeVisible({ timeout: 20_000 });
-    await expect(
-      page.getByTestId("dashboard-prep-remember"),
-    ).toHaveText("From last visit, for today E2E caution: shorter intervals next visit");
+    const remember = page.getByTestId("dashboard-prep-remember");
+    await expect(remember).toHaveText("From last visit, for this visit E2E caution: shorter intervals next visit");
+    await openVisit(visitRows(page).filter({ has: remember }));
+    await expect(remember).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Daily prep brief" }),
     ).toHaveCount(0);

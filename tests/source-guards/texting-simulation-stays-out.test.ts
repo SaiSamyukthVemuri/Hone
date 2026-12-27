@@ -12,7 +12,7 @@ const matches = (pattern: string) => {
 
 describe("nothing in the product can stand in for the carrier, for Hone's review or for a delivered text", () => {
   it("no product file reads the test site's flag or carries its simulator", () => {
-    expect(matches("KAPPA_OWNER_ACCEPTANCE|kappa-simulation|kappa-carrier-review|syntheticSharedSender|simulatedSend|simulateTexts|syntheticMobileVerificationProvider")).toEqual([]);
+    expect(matches("KAPPA_OWNER_ACCEPTANCE|kappa-simulation|kappa-carrier-review|syntheticSharedSender|simulatedSend|simulateTexts|syntheticMobileVerificationProvider|kappa-real-form|KappaRealForm|KAPPA_FORM_")).toEqual([]);
   });
   it("control: the search does find product files", () => {
     expect(matches("export async function sendSmsSafely")).toEqual(["lib/sms/twilio.ts"]);

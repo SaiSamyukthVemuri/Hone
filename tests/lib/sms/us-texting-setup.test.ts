@@ -27,7 +27,7 @@ let limitCalls: string[];
 
 type Over = { confirmedCountry?: "US" | "CA" | null; holdsClaim?: boolean };
 const ctx = (over: Over = {}) => ({
-  actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioName: "Maple" },
+  actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioCreatedAt: "2026-12-23T00:00:00Z", studioName: "Maple" },
   env: ENV,
   provider,
   store,

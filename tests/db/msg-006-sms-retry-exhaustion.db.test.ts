@@ -28,7 +28,8 @@ const fakeRecords = (): Array<Record<string, unknown>> =>
   (existsSync(logFile) ? readFileSync(logFile, "utf8") : "")
     .split("\n")
     .filter(Boolean)
-    .map((l) => JSON.parse(l) as Record<string, unknown>);
+    .map((l) => JSON.parse(l) as Record<string, unknown>)
+    .filter((r) => r.kind !== "stop_read"); // the question for an earlier STOP is not a text
 beforeAll(async () => {
   for (const name of ["VERCEL", "VERCEL_ENV", "AWS_REGION", "AWS_EXECUTION_ENV", "KUBERNETES_SERVICE_HOST", "TWILIO_MESSAGING_SERVICE_SID"]) {
     vi.stubEnv(name, "");
@@ -56,14 +57,14 @@ afterAll(async () => {
 type Fixture = { studioId: string; appointmentId: string; phone: string; window: { startIso: string; endIso: string } };
 async function seedApprovedSender(studioId: string, practitionerId: string) {
   const hex = () => randomBytes(16).toString("hex");
-  const number = `+1555${randomInt(2, 10)}${String(randomInt(0, 1_000_000)).padStart(6, "0")}`;
+  const number = `+1647555${String(randomInt(0, 10_000)).padStart(4, "0")}`;
   const serviceSid = `MG${hex()}`;
   const sender = await adminQuery(
     `insert into public.studio_sms_senders
        (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
         messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
         provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at)
-     values ($1,'twilio','active','US',$2,$2,$3,$4,$5,now(),$6,1,now(),now())
+     values ($1,'twilio','active','CA',$2,$2,$3,$4,$5,now(),$6,1,now(),now())
      returning id`,
     [studioId, number, `PN${hex()}`, serviceSid, `hone-sms-${hex()}`, practitionerId],
   );

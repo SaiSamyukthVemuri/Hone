@@ -1,0 +1,10 @@
+{
+  "pr": 2256,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0475_welcome_email_queue_backoff.sql"
+  ],
+  "release_receipt": "01-ops/2256-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The operator alert that reads hone_stuck_email_counts(), which 0475 adds, ships after 0475 is applied; this change itself alters no app code."
+}

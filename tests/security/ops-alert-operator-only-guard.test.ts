@@ -27,7 +27,8 @@ for (const f of FILES) {
       const arg = n.arguments[0];
       if (arg && ts.isObjectLiteralExpression(arg)) {
         const typed: Record<string, boolean> = {};
-        let studio = false, event = "?", detailKeys: string[] = [], dynamicDetails = false;
+        const detailKeys: string[] = [];
+        let studio = false, event = "?", dynamicDetails = false;
         for (const p of arg.properties) {
           if (ts.isSpreadAssignment(p)) { dynamicDetails = true; continue; }
           const name = p.name?.getText() ?? "?";
@@ -68,11 +69,16 @@ const STAYS_STUDIO_READABLE = [
   "app/api/cron/appointment-reminders/route.ts::reminder_email_accounting_failed",
   "app/api/twilio/message-status/route.ts::sms_delivery_failed",
   "app/book/[slug]/waitlist-actions.ts::sms_send_failed",
+  "lib/sms/send-appointment.ts::sms_send_failed",
   "app/cancel/[token]/actions.ts::cancellation_email_unconfirmed",
   "lib/email/notify-appointment-moved.ts::appointment_move_notification_failed",
   "lib/google-calendar/sync/reconcile-heartbeat.ts::DEAD_ROW_EVENT",
   "lib/notifications/practitioner-notifications.ts::input.event",
   "lib/sms/campaign-binding-sync.ts::sms_campaign_binding_check_failed",
+  "lib/sms/campaign-binding-sync.ts::sms_number_needs_hone",
+  "lib/sms/sender-account.ts::sms_sender_account_mismatch",
+  "lib/sms/sender-account.ts::sms_sender_account_unknown",
+  "lib/sms/studio-subaccount.ts::sms_studio_subaccount_unclear",
   "lib/waitlist/invite-to-book-adapter.ts::sms_send_failed",
 ];
 const DYNAMIC_STUDIO_DETAILS = [
@@ -142,11 +148,14 @@ describe("ops_alerts is written operator-only when it carries money or a client 
       "app/admin/ops-alerts/actions.ts",
       "app/admin/ops-alerts/page.tsx",
       "app/admin/payments/manual-review/page.tsx",
+      "lib/admin/attention-reads.ts",
       "lib/billing/stuck-fee-sweep.ts",
       "lib/cron/reminder-heartbeat.ts",
       "lib/google-calendar/sync/reconcile-heartbeat.ts",
       "lib/ops/alerts.ts",
       "lib/sms/allowlist-alarm.ts",
+      "lib/subscriptions/compare-alert.ts",
+      "lib/subscriptions/notice-stall-alert.ts",
       "lib/waitlist/retention-health.ts",
     ]);
     expect(files.filter((f) => f.startsWith("app/") && !/^app\/(admin|api\/cron)\//.test(f))).toEqual([]);

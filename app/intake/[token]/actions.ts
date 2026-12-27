@@ -267,7 +267,7 @@ async function submitIntake(
     body: intakeText.body,
     appointmentId: null,
     clientId: existing.client_id,
-    href: `/clients/${existing.client_id}/intake`,
+    href: `/clients/${existing.client_id}/intake?intake=${existing.id}`,
   });
 
   return { ok: true, revision: written.revision };

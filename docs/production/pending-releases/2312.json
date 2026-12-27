@@ -1,0 +1,8 @@
+{
+  "pr": 2312,
+  "runtime": true,
+  "migrations": [],
+  "release_receipt": "01-ops/2312-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Use the existing 0445 owner notice claim through #2153 and #2155. No second claim RPC or 0562 apply."
+}

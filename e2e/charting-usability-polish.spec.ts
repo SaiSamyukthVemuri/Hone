@@ -98,3 +98,52 @@ test("collapse CTA, no-write open/cancel, one-block save, merged observation+rea
     expect(afterChips).toContain("Mild redness");
   });
 });
+
+// Every control a finger can reach on the chart, by its own box. Names what is too small, so a new control cannot slip in.
+async function tooSmall(page: Page, state: string): Promise<string[]> {
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), `${state}: a finger, not a mouse`).toBe(true);
+  return page.getByTestId("charting-view-root").evaluate((root, at) => {
+    const small: string[] = [];
+    for (const el of root.querySelectorAll<HTMLElement>('button, summary, select, textarea, a[href], input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"])')) {
+      if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      const box = el.getBoundingClientRect();
+      if (box.width <= 1 || box.height >= 43.5) continue;
+      small.push(`${at}: ${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)}" [${el.dataset.testid ?? ""}] ${Math.round(box.width)}x${Math.round(box.height)}`);
+    }
+    return small;
+  }, state);
+}
+
+for (const view of ["new", "current"] as const) {
+  for (const size of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+    test(`every control of the ${view} chart is 44 px tall for a finger at ${size.width}px`, async ({ page }) => {
+      await page.setViewportSize(size);
+      const seed = await seedE2eStudio(undefined, view === "current" ? { chartingView: "current" } : {});
+      const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
+      await loginAsOwner(page, seed);
+      await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
+      // Constraint: a full-page picture turns the page's finger back into a mouse, so only the last one may be full.
+      const shot = (name: string, fullPage = false) => page.screenshot({ path: test.info().outputPath(`${view}-${size.width}-${name}.png`), fullPage });
+      const small: string[] = [];
+
+      const cta = page.getByTestId("add-settings-block-cta");
+      const chin = page.getByRole("button", { name: "Chin", exact: true });
+      await expect(cta.or(chin).first()).toBeVisible({ timeout: T });
+      if (await cta.isVisible()) await cta.click();
+      await chin.click();
+      await page.getByTestId("obs-chip-Coarse hair").click();
+      await page.getByRole("button", { name: "Sterex", exact: true }).click();
+      small.push(...await tooSmall(page, "form open, probe brand chosen"));
+      await expectNoHorizontalOverflow(page);
+      await shot("1-form");
+
+      await page.getByTestId("save-treatment-area").click();
+      await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(1);
+      await expect(page.getByTestId(/^edit-area-/).first()).toBeVisible({ timeout: T });
+      small.push(...await tooSmall(page, "area saved"));
+      await expectNoHorizontalOverflow(page);
+      await shot("2-saved", true);
+      expect(small).toEqual([]);
+    });
+  }
+}

@@ -13,7 +13,7 @@ let writeResult: { data: Array<{ id: string }> | null; error: unknown } = { data
 const revalidated: unknown[][] = [];
 function query() {
   const q: Record<string, unknown> = {};
-  for (const m of ["select", "update", "eq", "is", "not", "or"]) q[m] = (...a: unknown[]) => (calls.push([m, ...a]), q);
+  for (const m of ["select", "update", "eq", "is", "lte", "not", "or"]) q[m] = (...a: unknown[]) => (calls.push([m, ...a]), q);
   q.then = (resolve: (v: unknown) => unknown) => resolve(writeResult);
   return q;
 }
@@ -23,7 +23,7 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: () => identity() }));
 vi.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => revalidated.push(a) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
-import { markNotificationReadAction } from "@/app/(app)/notifications/actions";
+import { markAllNotificationsAsReadAction, markNotificationReadAction } from "@/app/(app)/notifications/actions";
 import { OpenNotificationLink } from "@/app/(app)/notifications/OpenNotificationLink";
 
 const ident = (id: string, role: string) => async () => ({ studio: { id: STUDIO }, practitioner: { id, role } });
@@ -79,11 +79,25 @@ describe("markNotificationReadAction: opening a notification marks that one row 
   });
 });
 
+describe("markAllNotificationsAsReadAction: only what the person could see", () => {
+  it("leaves a notification that arrived after the newest one shown", async () => {
+    const newest = "2026-12-24T10:00:00.123456+00:00";
+    expect(await markAllNotificationsAsReadAction(newest)).toEqual({ ok: true, updated: 1 });
+    expect(calls).toContainEqual(["lte", "created_at", newest]);
+    expect(calls).toContainEqual(["eq", "studio_id", STUDIO]);
+    expect(calls).toContainEqual(["is", "read_at", null]);
+  });
+  it("without a valid time nothing is marked", async () => {
+    for (const bad of ["", "now()", "2026", undefined as unknown as string]) expect((await markAllNotificationsAsReadAction(bad)).ok).toBe(false);
+    expect(calls).toEqual([]);
+  });
+});
+
 describe("OpenNotificationLink: the row stays a real link", () => {
-  it("renders an anchor to the notification's destination", () => {
-    const props: ComponentProps<typeof OpenNotificationLink> = { id: ROW, href: "/calendar/abc", unread: true, className: "block", children: "Row" };
+  it("renders an anchor to the notification's own address, which finds the record on the server", () => {
+    const props: ComponentProps<typeof OpenNotificationLink> = { id: ROW, unread: true, className: "block", children: "Row" };
     const html = renderToStaticMarkup(createElement(OpenNotificationLink, props));
-    expect(html).toMatch(/^<a [^>]*href="\/calendar\/abc"/);
+    expect(html).toContain(`href="/notifications/${ROW}"`);
     expect(html).toContain("Row");
   });
 });

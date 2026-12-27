@@ -69,8 +69,8 @@ describe("the new-setup route decision: an existing block keeps its machine, a n
   });
 });
 describe("no environment variable anywhere", () => {
-  it("the resolver and the registration gate read no environment variable", () => {
-    for (const f of ["lib/rollouts/charting-rollout.ts", "lib/machines/xcell-registration-gate.ts"]) {
+  it("the resolver reads no environment variable", () => {
+    for (const f of ["lib/rollouts/charting-rollout.ts"]) {
       expect(readFileSync(f, "utf8").replace(/\/\/.*$/gm, ""), f).not.toMatch(/process\.env/);
     }
   });

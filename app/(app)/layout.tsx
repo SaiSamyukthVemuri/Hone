@@ -1,20 +1,35 @@
-import { WAITLIST_PATH } from "@/lib/waitlist/paths";
+import { OwnerFreeTimeNotice } from "@/lib/commercial/OwnerFreeTimeNotice";
+import { readFreeAccessNotice } from "@/lib/commercial/owner-agreement";
+import { OwnerBillingNotice } from "@/lib/subscriptions/OwnerBillingNotice";
+import { OwnerSupportNotice } from "@/lib/support-access/OwnerSupportNotice";
+import { readSupportNotice } from "@/lib/support-access/owner";
 import { PendingLink } from "@/components/pending-link";
+import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { PrimaryNavLink } from "./PrimaryNavLink";
 import { AppMain } from "./AppMain";
 import { NavigationProgress } from "./NavigationProgress";
 import { Suspense } from "react";
 import { HeaderCluster } from "./HeaderCluster";
 import { NotificationsProvider } from "./NotificationsProvider";
+import { saveSoundPreferencesAction } from "./sound-actions";
+import { SoundsProvider } from "@/components/sounds/sounds-provider";
+import { readSoundPreferences } from "@/lib/sounds/preferences";
+import { notificationsViewer } from "@/lib/notifications/viewer";
 import { SearchProvider } from "./SearchProvider";
 import { BusinessMenu } from "./BusinessMenu";
 import { SignOutFlightProvider } from "./signout-flight";
+import { BlockDraftScope } from "@/components/block-draft-scope";
+import { draftScope } from "@/lib/note-drafts/scope";
 import { PageStudioGuard } from "@/components/page-studio-guard";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { ShowArrivedData } from "@/components/show-arrived-data";
+import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { pageStudioStatusAction } from "./page-studio-actions";
 import { switchStudioAction } from "@/app/(auth)/no-access/actions";
 import { createClient } from "@/lib/supabase/server";
 import {
   getRequestAuthUser,
+  getRequestUserMetadata,
   listActiveStudioMemberships,
   requirePractitionerWithStudio,
 } from "@/lib/supabase/queries";
@@ -23,8 +38,6 @@ import { todayInTz } from "@/lib/booking/tz";
 import { loadOverdueDisinfectantAlerts } from "@/lib/notifications/disinfectant-alerts";
 import { AppFooter } from "@/app/_components/AppFooter";
 import { SkipLink } from "@/app/_components/marketing/SkipLink";
-import { SafeAnalytics } from "@/app/_components/SafeAnalytics";
-import { identifyServerUser } from "@/lib/analytics/server";
 import { timed } from "@/lib/observability/perf-timing";
 import { showWaitlistInPrimaryNav } from "@/lib/settings/nav-registry";
 import { scopeNotificationsToViewer } from "@/lib/notifications/owner-only-events";
@@ -40,7 +53,8 @@ export default async function AppLayout({
   // Security: platform-admin authority comes from the verified auth user, never a practitioner row.
   const admin = isAdmin(await getRequestAuthUser());
 
-  identifyServerUser({ id: practitioner.id, role: practitioner.role });
+  const viewer = notificationsViewer(studio.id, practitioner.id);
+  const soundPreferences = readSoundPreferences(await getRequestUserMetadata(), studio.id);
 
   const canSwitchStudio =
     (await timed("shell.memberships", () => listActiveStudioMemberships()))
@@ -58,12 +72,16 @@ export default async function AppLayout({
             studio,
           }),
         ),
+        practitioner.role === "owner" ? readFreeAccessNotice(studio.id) : null,
+        practitioner.role === "owner" ? readSupportNotice(studio.id) : null,
       ]),
   );
 
   return (
-    <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+    <StudioClockProvider clock={studioClockTable(studio.timezone)}>
+    <div className="min-h-screen bg-canvas text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <SkipLink />
+      <BlockDraftScope scope={draftScope(practitioner.id, studio.id)} />
       {canSwitchStudio && (
         <PageStudioGuard
           key={studio.id}
@@ -76,11 +94,12 @@ export default async function AppLayout({
       <Suspense fallback={null}>
         <NavigationProgress />
       </Suspense>
+      <SoundsProvider key={viewer} viewer={viewer} initial={soundPreferences} saveAction={saveSoundPreferencesAction}>
       <SignOutFlightProvider>
-      <NotificationsProvider initialPersistedUnread={unreadPersisted} computedUnread={overdueDisinfectantCount} renderRevision={Date.now()}>
+      <NotificationsProvider initialPersistedUnread={unreadPersisted} viewer={viewer} computedUnread={overdueDisinfectantCount} renderRevision={Date.now()}>
       <SearchProvider>
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white print:hidden dark:border-neutral-800 dark:bg-neutral-950">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 md:px-8">
+        <div className="mx-auto flex max-w-[86rem] items-center justify-between gap-3 px-4 py-3 md:px-8">
           <div className="flex items-center gap-6">
             <PendingLink
               href="/dashboard"
@@ -155,12 +174,17 @@ export default async function AppLayout({
         </div>
       </header>
       </SearchProvider>
+      {practitioner.role === "owner" && <OwnerBillingNotice studioId={studio.id} timeZone={studio.timezone} />}
+      {practitioner.role === "owner" && <OwnerFreeTimeNotice studioId={studio.id} />}
+      {practitioner.role === "owner" && <OwnerSupportNotice studioId={studio.id} timeZone={studio.timezone} />}
+      <AppMain>{children}</AppMain>
       </NotificationsProvider>
       </SignOutFlightProvider>
-      <AppMain>{children}</AppMain>
+      </SoundsProvider>
       <AppFooter />
-      <SafeAnalytics />
+      <ShowArrivedData />
     </div>
+    </StudioClockProvider>
   );
 }
 

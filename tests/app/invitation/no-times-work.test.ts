@@ -27,7 +27,7 @@ beforeEach(() => vi.clearAllMocks());
 describe("the notice under the two answer fields is Sam's, word for word", () => {
   it("is pinned exactly", () => {
     expect(NO_TIMES_WORK_NOTICE).toBe(
-      "Within your studio, only the studio owner can see your answers. They're used to arrange a time with you. Hone hides your answers from the studio's view and from new exports 30 days after your request closes or 90 days after you send them, whichever comes first. Hone deletes them from its active database during the next daily cleanup. Backup copies expire within a further seven days. Copies the studio has already downloaded are managed by the studio. Please don't include medical or health details.",
+      "Within your studio, only the studio owner can see your answers. They're used to arrange a time with you. Hone hides your answers from the studio's view and from new exports 30 days after your request closes or 90 days after you send them, whichever comes first. Hone deletes them from its active database during the next daily cleanup. After that, copies can remain in backups. We do not state a period for backups here yet. Copies the studio has already downloaded are managed by the studio. Please don't include medical or health details.",
     );
   });
   it("is not shown until the person opens the form (the revealed form is proved in the mounted test)", () => {

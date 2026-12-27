@@ -1,23 +1,70 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { rowStopStands, stopBlocks } from "./consent-ledger";
+import { rowStopStands, sharedNumberReach, stopBlocks } from "./consent-ledger";
 import { ledgerAnyStopExists, readSmsPermissionFacts } from "./consent-ledger-store";
+import { rpcAcrossStackSignatures } from "./stack-objects";
+import { subaccountKey } from "./subaccount-key";
 import { isPhoneSuppressedPhoneWide, optedOutRowsForPhone } from "./suppression";
+import { isSupportedSmsDestination, normalizePhoneForSms } from "./phone";
+import { readProviderStops } from "./twilio";
+import { LEGACY_ACCOUNT, legacyCredentials, type TwilioAccount, type TwilioCredentials } from "./twilio-account";
 import {
   readClientSuppressionCandidates,
   readProspectSuppressionCandidates,
 } from "./suppression-candidates";
 
-
 export type PhoneSuppressionAnswer = { ok: true; suppressed: boolean } | { ok: false };
 
 export type PhoneSuppressionScope = "waitlist" | "appointment" | "waitlist_send";
+type Options = { scope?: PhoneSuppressionScope; sender?: string | null; entryStamp?: string | null; account?: TwilioAccount; recordedOnly?: boolean };
 
-export async function lookupPhoneWideSuppression(
-  admin: SupabaseClient,
-  phone: string,
-  opts: { scope?: PhoneSuppressionScope; sender?: string | null; entryStamp?: string | null } = {},
-): Promise<PhoneSuppressionAnswer> {
+// Constraint: recordedOnly is only for a page that shows the state, never to decide a send or a consent.
+export async function lookupPhoneWideSuppression(admin: SupabaseClient, phone: string, opts: Options = {}): Promise<PhoneSuppressionAnswer> {
+  const recorded = await lookupRecordedStop(admin, phone, opts);
+  const e164 = normalizePhoneForSms(phone);
+  if (!recorded.ok || recorded.suppressed || opts.recordedOnly || !e164 || !isSupportedSmsDestination(e164)) return recorded;
+  return lookupUnrecordedStop(admin, e164, opts.account ?? LEGACY_ACCOUNT);
+}
+
+function logProviderStop(event: string): void {
+  console.error(JSON.stringify({ event, timestamp: new Date().toISOString() }));
+}
+
+// Security: a STOP to the shared number reaches every studio while its hold is on, so that account is asked too.
+async function accountsToAsk(admin: SupabaseClient, account: TwilioAccount): Promise<TwilioCredentials[] | null> {
+  const legacy = legacyCredentials();
+  if (account.owner === "legacy") return legacy ? [legacy] : [];
+  const key = await subaccountKey(account.accountSid, { admin });
+  if (!key.ok) return null;
+  const own = { accountSid: account.accountSid, authToken: key.authToken };
+  return legacy && sharedNumberReach() !== "over" ? [own, legacy] : [own];
+}
+
+// Constraint: a STOP in Hone's own list can be lifted by a START; one that is missing there always holds.
+async function lookupUnrecordedStop(admin: SupabaseClient, e164: string, account: TwilioAccount): Promise<PhoneSuppressionAnswer> {
+  const accounts = await accountsToAsk(admin, account);
+  const reads = accounts && (await Promise.all(accounts.map((credentials) => readProviderStops(credentials, e164))));
+  const stopSids = reads?.flatMap((r) => (r.ok ? r.stopSids : [])) ?? [];
+  if (stopSids.length > 0) {
+    const missing = await rpcAcrossStackSignatures(admin, "unrecorded_twilio_messages", [{ p_message_sids: stopSids }]);
+    // Constraint: before 0650 nothing can say which STOP is recorded, so each one holds.
+    if ((missing.ok && Array.isArray(missing.data) && missing.data.length > 0) || (!missing.ok && missing.notApplied)) {
+      logProviderStop("sms_unsaved_stop_held");
+      return { ok: true, suppressed: true };
+    }
+    if (!missing.ok || !Array.isArray(missing.data)) {
+      logProviderStop("sms_provider_stop_read_failed");
+      return { ok: false };
+    }
+  }
+  if (!reads || reads.some((r) => !r.ok || !r.complete)) {
+    logProviderStop("sms_provider_stop_read_failed");
+    return { ok: false };
+  }
+  return { ok: true, suppressed: false };
+}
+
+async function lookupRecordedStop(admin: SupabaseClient, phone: string, opts: Options): Promise<PhoneSuppressionAnswer> {
   if (opts.scope === "appointment") return lookupPerSenderStop(admin, phone, opts.sender ?? null, null);
   if (opts.scope === "waitlist_send") return lookupPerSenderStop(admin, phone, opts.sender ?? null, opts.entryStamp ?? null);
   const [clients, prospects, ledger] = await Promise.all([

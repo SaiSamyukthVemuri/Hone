@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { validateTwilioFormRequest } from "@/lib/sms/twilio";
 import {
   isFailedDeliveryStatus,
   isLedgerMessageId,
@@ -9,6 +8,8 @@ import {
   recordSmsDeliveryStatus,
 } from "@/lib/sms/delivery-ledger";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { US_CARRIER_BLOCK_ERROR_CODE, recordSmsDestinationBlock } from "@/lib/sms/destination-block";
+import { webhookNumberOwner, webhookSigner } from "@/lib/sms/webhook-account";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,12 +33,6 @@ function errorCodeOf(raw: string | undefined): number | null {
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
-  if (!authToken) {
-    logError("twilio_status_missing_auth_token", {});
-    return NextResponse.json({ ok: false }, { status: 500 });
-  }
-
   let rawBody: string;
   try {
     rawBody = await req.text();
@@ -63,9 +58,10 @@ export async function POST(req: Request): Promise<Response> {
     ? `${baseOverride.replace(/\/+$/, "")}${requestUrl.pathname}${requestUrl.search}`
     : req.url;
 
-  if (!validateTwilioFormRequest({ authToken, signature, url: signedUrl, formParams })) {
-    logError("twilio_status_invalid_signature", {});
-    return NextResponse.json({ ok: false }, { status: 403 });
+  const signer = await webhookSigner({ signature, url: signedUrl, formParams });
+  if (!signer.ok) {
+    logError(`twilio_status_${signer.reason}`, {});
+    return NextResponse.json({ ok: false }, { status: signer.status });
   }
 
   const messageId = requestUrl.searchParams.get("m");
@@ -86,8 +82,17 @@ export async function POST(req: Request): Promise<Response> {
     return acknowledged();
   }
 
+  const admin = createAdminClient();
+  // Security: one account's report never changes a text that another account's number sent.
+  const owner = await webhookNumberOwner(admin, signer.account, formParams.From ?? null);
+  if (owner === "different") {
+    logError("twilio_status_number_on_other_account", { account: signer.account.owner });
+    return acknowledged();
+  }
+  if (owner === "unreadable") return NextResponse.json({ ok: false }, { status: 500 });
+
   const providerErrorCode = errorCodeOf(formParams.ErrorCode);
-  const recorded = await recordSmsDeliveryStatus(createAdminClient(), {
+  const recorded = await recordSmsDeliveryStatus(admin, {
     messageId,
     providerMessageSid: sid,
     status,
@@ -102,6 +107,15 @@ export async function POST(req: Request): Promise<Response> {
     result: recorded.result,
     providerErrorCode,
   });
+
+  if (
+    providerErrorCode === US_CARRIER_BLOCK_ERROR_CODE &&
+    isFailedDeliveryStatus(status) &&
+    (recorded.result === "updated" || recorded.result === "stale")
+  ) {
+    const block = await recordSmsDestinationBlock(admin, { messageId });
+    logEvent("twilio_status_destination_block", { result: block ?? "unavailable" });
+  }
 
   if (recorded.result === "updated" && isFailedDeliveryStatus(status)) {
     await recordOpsAlert({

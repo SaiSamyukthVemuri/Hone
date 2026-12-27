@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { liveMobileVerificationArmed, resolveMobileVerificationProvider, type MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
 import { loadPhoneHashKeyring } from "./phone-hash-core";
+import { OWN_NUMBER_WAYS } from "./own-number-countries";
 import { normalizePhoneForSms } from "./phone";
 import { TEST_CODE_LIMITS } from "./sender-picker-copy";
 
@@ -51,8 +52,9 @@ function logUnavailable(step: "start" | "check" | "consume", cause: UnavailableC
 
 export type StartFailure = "invalid_number" | "unavailable" | "rate_limited" | "not_owner" | "send_failed" | "not_allowlisted";
 
+// Constraint: code texts serve the local-number way only, which is closed for both countries.
 export function pickerVerificationProvider(provisioning: "live" | "fake" | null): MobileVerificationProvider | null {
-  if (provisioning !== "live") return null;
+  if (provisioning !== "live" || !OWN_NUMBER_WAYS.ca_local.open) return null;
   if (!liveMobileVerificationArmed()) return null;
   return resolveMobileVerificationProvider();
 }
@@ -104,7 +106,7 @@ export async function startOwnerTestVerification(a: {
   }
   let outcome: Awaited<ReturnType<MobileVerificationProvider["start"]>>;
   try {
-    outcome = await a.provider.start({ e164 });
+    outcome = await a.provider.start({ e164, studioId: a.studioId });
   } catch {
     outcome = "unavailable";
   }
@@ -142,7 +144,7 @@ export async function checkOwnerTestVerification(a: {
   if (open.result !== "pending") return { ok: false, reason: open.result };
   let outcome: Awaited<ReturnType<MobileVerificationProvider["check"]>>;
   try {
-    outcome = await a.provider.check({ e164 }, code);
+    outcome = await a.provider.check({ e164, studioId: a.studioId }, code);
   } catch {
     outcome = "unavailable";
   }

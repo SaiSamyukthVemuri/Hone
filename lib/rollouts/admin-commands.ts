@@ -2,8 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import type { RolloutKey } from "@/lib/rollouts/rollout-keys";
 
-export const ALL_CONFIRM_PHRASE = "ALL STUDIOS";
-export const ROLLOUT_MODES = ["off", "pilot", "all"] as const;
+export const ROLLOUT_MODES = ["off", "pilot"] as const;
 export type RolloutMode = (typeof ROLLOUT_MODES)[number];
 export type Actor = { userId: string; email: string };
 export type RolloutRpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string; code?: string } | null }>;

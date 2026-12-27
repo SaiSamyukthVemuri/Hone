@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { buttonClasses } from "@/components/ui/button";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
@@ -53,15 +54,14 @@ describe("AppointmentLifecycleActions: Mark completed button restoration", () =>
   });
 
   it("the Mark completed button uses the primary (filled) styling so it is obvious", () => {
-    // The primary styling is `bg-neutral-900 ... text-white`; pin
-    // that the Mark completed button uses it rather than the
-    // outline-only variant used by Mark no-show.
+    // Pin that the Mark completed button takes the kit's primary variant and
+    // that the variant is filled, not the outline used by Mark no-show.
     const block =
       COMPONENT.match(
         /<button[\s\S]{0,2000}onClick=\{openConfirm\}[\s\S]{0,2000}Mark completed/,
       )?.[0] ?? "";
-    expect(block).toMatch(/bg-neutral-900/);
-    expect(block).toMatch(/text-white/);
+    expect(block).toMatch(/buttonClasses\(\{ variant: "primary"/);
+    expect(buttonClasses({ variant: "primary" })).toMatch(/bg-accent text-on-accent/);
   });
 });
 

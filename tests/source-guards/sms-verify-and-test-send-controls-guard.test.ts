@@ -27,12 +27,12 @@ describe("Twilio Verify challenges", () => {
     const callers = appCode().filter((f) => /\bstartMobileVerification\(/.test(read(f)) && !f.endsWith("mobile-verification-server.ts"));
     expect(callers).toEqual(["lib/waitlist/mobile-verification-flow.ts"]);
   });
-  it("the flow checks the RESOLVED studio against the allowlist, its own approved number (owner decision, 11 Dec), or Hone's approval of its shared-number request, before the provider", () => {
+  it("the flow checks the RESOLVED studio against the allowlist, its own approved number (owner decision, 11 Dec), or the rule for the shared number (0663), before the provider", () => {
     const src = read("lib/waitlist/mobile-verification-flow.ts");
     const body = src.slice(src.indexOf("export async function runStartMobileVerification"));
     const gate = body.indexOf("if (!(await studioMayText(context.studioId))) return afterResolution(false);");
     expect(src).toContain('if (permission === "allowed" || (await studioHasApprovedOwnSender(studioId))) return true;');
-    expect(src).toContain('return permission !== "malformed" && (await studioHasApprovedSharedNumber(studioId));');
+    expect(src).toContain('return permission !== "malformed" && (await studioTextsFromSharedNumber(studioId));');
     expect(gate).toBeGreaterThan(body.indexOf("const context = await resolve(authorization);"));
     expect(gate).toBeLessThan(body.indexOf("startMobileVerification("));
     const destination = body.indexOf("if (!(await studioMayTextDestination(context.studioId, context.storedPhone))) return afterResolution(false);");
@@ -46,17 +46,16 @@ describe("Twilio Verify challenges", () => {
     const gate = body.indexOf("if (!(await studioMay(a.studioMaySend, a.studioId))) return { ok: false, reason: \"not_allowlisted\" };");
     expect(gate).toBeGreaterThan(-1);
     expect(gate).toBeLessThan(body.indexOf("await a.store.start("));
-    expect(gate).toBeLessThan(body.indexOf("a.provider.start({ e164 })"));
+    expect(gate).toBeLessThan(body.indexOf("a.provider.start({ e164, studioId: a.studioId })"));
     const resolver = src.slice(src.indexOf("export function pickerVerificationProvider"));
-    expect(resolver).toMatch(/^export function pickerVerificationProvider\(provisioning: "live" \| "fake" \| null\): MobileVerificationProvider \| null \{\s*if \(provisioning !== "live"\) return null;\s*if \(!liveMobileVerificationArmed\(\)\) return null;\s*return resolveMobileVerificationProvider\(\);\s*\}/);
+    expect(resolver).toMatch(/^export function pickerVerificationProvider\(provisioning: "live" \| "fake" \| null\): MobileVerificationProvider \| null \{\s*if \(provisioning !== "live" \|\| !OWN_NUMBER_WAYS\.ca_local\.open\) return null;\s*if \(!liveMobileVerificationArmed\(\)\) return null;\s*return resolveMobileVerificationProvider\(\);\s*\}/);
     expect(src).not.toMatch(/FakeMobileVerificationProvider|fakeMobileVerificationProvider|TwilioVerifyProvider\(/);
     const callers = appCode().filter((f) => /\bstartOwnerTestVerification\(/.test(read(f)) && f !== "lib/sms/test-phone-verification.ts");
     expect(callers).toEqual(["app/(app)/settings/integrations/text-messaging/actions.ts"]);
     const action = read(callers[0]);
-    expect(action).toContain("studioMaySend: async (studioId: string) => studioMaySetUpOwnNumber(studioId) && !(await studioSmsPaused(studioId)),");
+    expect(action).toContain("studioMaySend: async (studioId: string) => studioMaySetUpTexts(ctx.actor) && !(await studioSmsPaused(studioId)),");
     expect(action).not.toMatch(/studioMaySend:\s*\(\)\s*=>/);
     expect(action.match(/pickerVerificationProvider\([^)]*\)/g)).toEqual([
-      "pickerVerificationProvider(pickerProviderKind(ctx.env)",
       "pickerVerificationProvider(pickerProviderKind(ctx.env)",
     ]);
   });
@@ -65,7 +64,7 @@ describe("Twilio Verify challenges", () => {
     const body = src.slice(src.indexOf("async start(destination"));
     const fence = body.indexOf('if (!outboundSmsFence().allowed) return "unavailable";');
     expect(fence).toBeGreaterThan(-1);
-    expect(fence).toBeLessThan(body.indexOf("readConfig()"));
+    expect(fence).toBeLessThan(body.indexOf("await readConfig(destination.studioId)"));
   });
 });
 describe("provisioning test texts", () => {
@@ -77,7 +76,7 @@ describe("provisioning test texts", () => {
     expect(callers).toEqual(["lib/sms/adoption.ts", "lib/sms/provisioning.ts"]);
     for (const f of callers) {
       const src = read(f);
-      const gate = src.indexOf("if (!studioMaySetUpOwnNumber(input.studioId)) {");
+      const gate = src.indexOf("if (!studioMaySetUpTexts(input)) {");
       expect(gate, f).toBeGreaterThan(-1);
       expect(gate, f).toBeLessThan(src.indexOf("await input.store.claim("));
       expect(gate, f).toBeLessThan(src.indexOf("sendProvisioningTest("));
@@ -88,6 +87,6 @@ describe("provisioning test texts", () => {
     const body = src.slice(src.indexOf("async sendProvisioningTest("));
     const fence = body.indexOf('if (!outboundSmsFence().allowed) return providerError("provider_not_configured", false);');
     expect(fence).toBeGreaterThan(-1);
-    expect(fence).toBeLessThan(body.indexOf("readCredentials()"));
+    expect(fence).toBeLessThan(body.indexOf("sendingCredentials(account)"));
   });
 });

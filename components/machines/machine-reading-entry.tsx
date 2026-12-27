@@ -5,6 +5,9 @@ import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { nativeFieldGroups } from "@/lib/machines/charting";
 import { useReportDraft } from "./draft-registry";
+import { useChartingView } from "@/components/charting-view-context";
+import { useReportOpenReadings } from "./kept-readings";
+import type { KeptReadings, ReadingsTarget } from "@/lib/machines/kept-readings";
 import { useReportVisitDraft } from "@/components/charting-visit-draft";
 import { RangeConfirmationList } from "./range-confirmation-list";
 import { SettingDraftFields } from "./setting-draft-fields";
@@ -66,6 +69,8 @@ export type MachineReadingEntryProps = {
   }>;
   mintKey?: () => string;
   submissionHeld?: boolean;
+  target?: ReadingsTarget | null;
+  restore?: KeptReadings | null;
 };
 
 function recordedKeysOf(
@@ -87,10 +92,13 @@ export function MachineReadingEntry({
   onRecord,
   mintKey,
   submissionHeld = false,
+  target = null,
+  restore = null,
 }: MachineReadingEntryProps) {
+  const newView = useChartingView() === "new";
   const fieldGroups = nativeFieldGroups(profile, mode);
   const [groups, setGroups] = useState<SettingGroupDraft[]>(() =>
-    groupsFromRecorded(recordedGroups, {
+    restore?.groups ?? groupsFromRecorded(recordedGroups, {
       deviceId,
       profileId: profile.profileId,
       profileVersion: profile.version,
@@ -145,6 +153,7 @@ export function MachineReadingEntry({
     !save.recorded &&
     groups.some((g) => Object.values(g.values).some((v) => String(v ?? "").trim() !== ""));
   useReportDraft({ draft: hasDraft, unresolved: transportHold });
+  useReportOpenReadings({ target: save.recorded ? null : target, groups, groupOrdinal, edited: true });
   useReportVisitDraft(`readings:${useId()}`, {
     machine: null,
     draftAreas: [],
@@ -277,9 +286,25 @@ export function MachineReadingEntry({
         >
           {save.unresolved ? "Try saving again" : "Save these settings"}
         </Button>
+        {hasDraft && !frozen && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={() => {
+              reseedFromRecord();
+              setSave(afterDraftChanged);
+            }}
+            data-testid="machine-reading-discard"
+          >
+            Discard these settings
+          </Button>
+        )}
         {!ready && partial.length === 0 && awaitingConfirmation.length === 0 && (
           <span className="text-xs text-neutral-500">
-            Enter every required field before saving.
+            {newView && !hasDraft && groups.some((g) => g.recorded)
+              ? "Saved values are above. Fill in the fields only to record a change."
+              : "Enter every required field before saving."}
           </span>
         )}
         {issues.length > 0 && (

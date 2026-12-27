@@ -17,6 +17,7 @@ import {
 } from "@/lib/sessions/clinical-summary";
 import { TreatmentIntelligenceCard } from "@/components/treatment-intelligence-card";
 import { LastVisitCard } from "@/components/last-visit-card";
+import { ClinicalCautionBox } from "@/components/clinical-caution-box";
 import { ImportedTreatmentMemoryPanel, RememberToday } from "@/components/before-today-card";
 import { buildBeforeToday } from "@/lib/sessions/before-today";
 import { getImportedTreatmentMemoriesForClient } from "@/lib/imported-treatment-memory";
@@ -79,6 +80,7 @@ import { upsertTreatmentGoalAction } from "./treatment-time-actions";
 import { ProfileTabBar } from "@/components/profile-tab-bar";
 import { sanitizeAppointmentReturnTo } from "@/lib/nav/appointment-return";
 import { BookAppointment } from "./BookAppointment";
+import { ProfilePortalLinkButton } from "./ProfilePortalLinkButton";
 import { sanitizeDirectoryReturnTo } from "@/lib/nav/directory-return";
 import {
   addClientPricingAction,
@@ -140,6 +142,7 @@ import { HealthTab } from "./_profile/tabs/HealthTab";
 import { MessagesTab } from "./_profile/tabs/MessagesTab";
 import { SessionsTab } from "./_profile/tabs/SessionsTab";
 import { loadTimelineAttachments, planSessionTimeline } from "./_profile/tabs/session-timeline-data";
+import { loadBookingAttribution } from "@/lib/appointments/booking-attribution-load";
 import { readMachineSetups } from "@/lib/machines/profile-machine-setups";
 import type { MachineDb } from "@/lib/machines/machine-queries";
 import { loadPhotosTabData } from "./_profile/tabs/photos-data";
@@ -149,6 +152,8 @@ import { NeedsAttention } from "./_profile/NeedsAttention";
 import { buttonClasses } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
 import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
+import { mayNeedNoticeSender, readClientDeliveryNotice, readOwnerNoticeSender, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
+import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 function parseStudioToday(yyyymmdd: string): { month: number; day: number } {
   const parts = yyyymmdd.split("-");
@@ -237,8 +242,16 @@ export default async function ClientCheatSheetPage({
   const today = todayInTz(studio.timezone);
 
   const isOverview = activeTab === "overview";
-  const needsIntake = isOverview || activeTab === "health" || activeTab === "messages";
+  const noticeSenderRead = isOverview && mayNeedNoticeSender(client) ? readOwnerNoticeSender(studio.id, isOwner) : Promise.resolve(null);
+  const deliveryNoticeRead =
+    isOverview && isOwner
+      ? Promise.all([readClientDeliveryNotice({ studioId: studio.id, clientId: client.id, isOwner }), noticeSenderRead]).then(
+          ([notice, sender]) => ({ ...notice, sender }),
+        )
+      : Promise.resolve({ sms: null, emailFailing: false, sender: null });
   const isMessages = activeTab === "messages";
+  const needsIntakeStatus = isOverview || isMessages;
+  const needsFullIntake = activeTab === "health";
   const needsPortalMessages = isMessages;
   const isOwnerBilling = activeTab === "billing" && isOwner;
   const needsConsent = isOverview || isMessages || isOwnerBilling || activeTab === "health";
@@ -257,7 +270,8 @@ export default async function ClientCheatSheetPage({
   const [
     appointmentTimeline,
     services,
-    intake,
+    healthIntake,
+    intakeSummary,
     portalAccess,
     submittedIntake,
     pinnedNotes,
@@ -281,13 +295,17 @@ export default async function ClientCheatSheetPage({
     photosData,
     portalChanges,
     textConsent,
+    deliveryNotice,
   ] = await Promise.all([
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
       : Promise.resolve([] as Awaited<ReturnType<typeof getAppointmentsForClientProfile>>),
     getActiveServices(studio.id, priceReads),
-    needsIntake
+    needsFullIntake
       ? getLatestIntakeForClient(studio.id, client.id)
+      : Promise.resolve(null),
+    needsIntakeStatus
+      ? getLatestIntakeForClient(studio.id, client.id, "status")
       : Promise.resolve(null),
     isMessages
       ? getPortalAccessSummary(studio.id, client.id)
@@ -356,6 +374,7 @@ export default async function ClientCheatSheetPage({
     loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone, photoSession: sp.photo_session }),
     isOverview ? renderClientPortalChanges({ studioId: studio.id, clientId: client.id, timeZone: studio.timezone }) : null,
     activeTab === "messages" ? loadClientTextConsentState(studio, client) : Promise.resolve({ state: null }),
+    deliveryNoticeRead,
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -376,6 +395,7 @@ export default async function ClientCheatSheetPage({
   const consentTemplatesUnavailable = consentTemplatesCheck.status === "unavailable";
   const consentTemplatesAll = consentTemplatesCheck.status === "ok" ? consentTemplatesCheck.templates : [];
 
+  const intake = intakeSummary ?? healthIntake;
   const portalPendingTasks = computePortalPendingTasks({
     intakeStatus: intake?.status ?? null,
     activeConsentTemplates: consentTemplatesAll.filter((t) => t.form_type !== "treatment_consent" || t.is_live),
@@ -407,6 +427,16 @@ export default async function ClientCheatSheetPage({
   const summarySessionIds = [...new Set([...recentSessions.map((session) => session.id), ...visibleTimelineSessionIds])];
   const timelineAttachmentsTask = sessionTimeline
     ? loadTimelineAttachments({ studioId: studio.id, clientId: client.id, viewerRole: practitioner.role, rows: sessionTimeline.rows })
+    : Promise.resolve(null);
+  const bookingAttributionTask = sessionTimeline
+    ? createClient().then((db) => loadBookingAttribution(db, {
+        studioId: studio.id,
+        appointmentIds: [
+          ...sessionTimeline.rows.flatMap((row) => row.session?.appointment_id ?? row.appointment?.id ?? []),
+          ...sessionTimeline.otherAppointments.map((row) => row.id),
+        ],
+        viewer: { practitionerId: practitioner.id, role: practitioner.role },
+      })).catch(() => null)
     : Promise.resolve(null);
   let lastTreatment: (typeof sessions)[number] | null = null;
   let lastTreatmentSummary: LastSessionSummary | null = null;
@@ -610,12 +640,18 @@ export default async function ClientCheatSheetPage({
     });
   }
 
-  const [machineSetups, timelineAttachments] = await Promise.all([
+  const visibleTimelineBlockIds = new Set(
+    [...visibleTimelineSessionIds].flatMap((id) => (blocksBySession.get(id) ?? []).map((b) => b.id)),
+  );
+  const [machineSetups, timelineAttachments, bookingAttribution] = await Promise.all([
     readMachineSetups(
       isOverview || needsSessionsData
         ? [
-            ...(summaryBlockRows ?? []).filter((b) => b.session_id === lastTreatment?.id || visibleTimelineSessionIds.has(b.session_id)),
+            ...(summaryBlockRows ?? []).filter((b) =>
+              isOverview ? b.session_id === lastTreatment?.id : visibleTimelineSessionIds.has(b.session_id),
+            ),
             ...(intelBlockRows ?? []).filter((b) =>
+              (isOverview || visibleTimelineBlockIds.has(b.id)) &&
               treatmentIntelligence.areas.some((a) => a.latestBlockId === b.id),
             ),
           ]
@@ -623,6 +659,7 @@ export default async function ClientCheatSheetPage({
       async () => (await createClient()) as unknown as MachineDb,
     ),
     timelineAttachmentsTask,
+    bookingAttributionTask,
   ]);
   if (machineSetups.size > 0) {
     if (lastTreatment) {
@@ -676,7 +713,7 @@ export default async function ClientCheatSheetPage({
     overview: {
       overviewOnlyReads: isOverview,
       pinnedNotes: needsPinnedNotes,
-      intake: needsIntake,
+      intake: needsIntakeStatus,
       consent: needsConsent,
       lastTreatment: needsLastTreatment,
     },
@@ -687,12 +724,12 @@ export default async function ClientCheatSheetPage({
     messages: {
       portalMessages: needsPortalMessages,
       portalMessageReplies: needsPortalMessageReplies,
-      intake: needsIntake,
+      intake: needsIntakeStatus,
       consent: needsConsent,
     },
     photos: { photos: photosData !== null },
     health: {
-      intake: needsIntake,
+      intake: needsFullIntake,
       consent: needsConsent,
       submittedIntake: isOverview || activeTab === "notes" || activeTab === "health",
       clinicalNotesSummary: isOverview || activeTab === "health",
@@ -760,7 +797,7 @@ export default async function ClientCheatSheetPage({
             <span
               aria-hidden
               data-testid="client-profile-avatar"
-              className="flex size-[46px] shrink-0 items-center justify-center rounded-full border border-line bg-surface-sunken text-base font-semibold text-fg-muted md:size-[52px] md:text-[19px]"
+              className="flex size-[46px] shrink-0 items-center justify-center rounded-full border border-line bg-surface text-base font-semibold text-fg-muted md:size-[52px] md:text-[19px]"
             >
               {clientAvatarInitials(clientDisplay)}
             </span>
@@ -807,7 +844,7 @@ export default async function ClientCheatSheetPage({
           </div>
           <div
             data-testid="client-profile-actions"
-            className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end has-[>[data-booking]>div]:basis-full"
+            className="grid w-full grid-cols-2 items-start gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end has-[>[data-booking]>div]:basis-full"
           >
             <PendingLink
               href={`/clients/${client.id}/sessions/new`}
@@ -838,14 +875,21 @@ export default async function ClientCheatSheetPage({
                 View statement
               </PendingLink>
             )}
+            {practitioner.active && (
+              <ProfilePortalLinkButton
+                clientId={client.id}
+                clientHasEmail={!!client.email?.trim()}
+                portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
+              />
+            )}
             <PendingLink
               href={`/clients/${client.id}/edit`}
               pendingLabel="Opening the client editor…"
               aria-label="Edit client"
               title="Edit client"
-              className={buttonClasses({ variant: "secondary", className: "min-w-[44px] px-0" })}
+              className={buttonClasses({ variant: "secondary" })}
             >
-              <PencilIcon />
+              <span className="inline-flex items-center gap-1.5"><PencilIcon />Edit</span>
             </PendingLink>
           </div>
         </div>
@@ -890,13 +934,23 @@ export default async function ClientCheatSheetPage({
       <div data-testid="profile-tab-content" className="mt-[17px] flex min-w-0 flex-col gap-5 md:mt-[23px]">
 
       {activeTab === "overview" && (
-        <div data-testid="profile-overview-grid" className="grid gap-[15px] lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:items-start lg:gap-[22px]">
+        <SmsDeliveryNotice failure={deliveryNotice.sms ?? usNumberSmsNotice({ studio, client, isOwner, sender: deliveryNotice.sender })} emailFailing={deliveryNotice.emailFailing} />
+      )}
+
+      {activeTab === "overview" && (
+        <div data-testid="profile-overview-grid" className={cx("grid gap-[15px] lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:items-start lg:gap-[22px]", client.allergies && "lg:grid-rows-[auto_auto_1fr]")}>
           <div data-testid="profile-memory-row" className="grid gap-2.5 md:grid-cols-2 md:gap-3.5 lg:col-span-2">
             {pinnedNotesCard}
             <RememberToday briefing={beforeToday} timeZone={studio.timezone} />
           </div>
 
-          <div className="flex min-w-0 flex-col gap-3.5 md:gap-[18px]">
+          {client.allergies && (
+            <div className="min-w-0 lg:col-start-2">
+              <ClinicalCautionBox text={client.allergies} />
+            </div>
+          )}
+
+          <div className={cx("flex min-w-0 flex-col gap-3.5 md:gap-[18px]", client.allergies && "lg:col-start-1 lg:row-span-2 lg:row-start-2")}>
             <LastVisitCard
               timeZone={studio.timezone}
               clientId={client.id}
@@ -922,11 +976,7 @@ export default async function ClientCheatSheetPage({
             <ImportedTreatmentMemoryPanel importedMemory={importedMemory} />
           </div>
 
-          <aside aria-label="Supporting client information" className="flex min-w-0 flex-col gap-3.5 md:gap-[18px]">
-            {client.allergies && (
-              <ClinicalCautionBox text={client.allergies} />
-            )}
-
+          <aside aria-label="Supporting client information" className={cx("flex min-w-0 flex-col gap-3.5 md:gap-[18px]", client.allergies && "lg:col-start-2")}>
             <NeedsAttention
               briefing={beforeToday}
               editHref={`/clients/${client.id}/edit`}
@@ -1064,7 +1114,7 @@ export default async function ClientCheatSheetPage({
           clientName={clientDisplay}
           clientHasEmail={!!client.email}
           timeZone={studio.timezone}
-          intake={intake}
+          intake={healthIntake}
           submittedIntake={submittedIntake}
           cautions={client.allergies}
           fitzpatrickConfirmed={fitzpatrickConfirmed}
@@ -1106,6 +1156,7 @@ export default async function ClientCheatSheetPage({
           blocksBySession={blocksBySession}
           machineSetups={machineSetups}
           attributionRoster={attributionRoster}
+          bookingAttribution={bookingAttribution}
         />
       )}
 
@@ -1250,20 +1301,6 @@ export default async function ClientCheatSheetPage({
       )}
       </div>
     </div>
-  );
-}
-
-function ClinicalCautionBox({ text, bare = false }: { text: string; bare?: boolean }) {
-  return (
-    <section
-      data-testid="profile-clinical-caution"
-      className={bare
-        ? "rounded-md border border-rose-300 bg-rose-50 px-3 py-2.5 dark:border-rose-700 dark:bg-rose-950/30"
-        : "rounded-lg border border-rose-300 bg-rose-50 p-4 dark:border-rose-700 dark:bg-rose-950/30"}
-    >
-      <h2 className="text-[13px] font-semibold text-rose-800 dark:text-rose-300">Clinical caution · Allergies</h2>
-      <p className="mt-1.5 whitespace-pre-wrap text-sm text-rose-900 dark:text-rose-100">{text}</p>
-    </section>
   );
 }
 

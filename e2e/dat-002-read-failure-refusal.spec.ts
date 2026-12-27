@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { showOverview } from "./helpers/overview";
 
 // DAT-002 (E-GAPS). "Dashboard database errors are displayed as zero activity."
 //
@@ -84,8 +85,9 @@ test.describe("DAT-002: a failed read is refused, never shown as 0 or empty", { 
   test("dashboard: a failed practice-metrics read shows the refusal, not a zero snapshot", async ({ page }) => {
     await loginAsOwner(page, seed);
 
-    // Control: healthy, the snapshot renders.
+    // Control: healthy, the snapshot renders once the overview is opened, and the overview stays open for the next load.
     await page.goto("/dashboard");
+    await showOverview(page);
     await expect(page.getByRole("heading", { name: "Practice snapshot" })).toBeVisible({ timeout: 30_000 });
     await expect(boundary(page)).toHaveCount(0);
 

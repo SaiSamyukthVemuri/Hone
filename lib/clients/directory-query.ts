@@ -30,7 +30,9 @@ export type DirectoryAggregates = {
 
 export type DirectoryClock = { nowIso: string; timeZone: string };
 
-export type DirectoryRow = Omit<DirectoryIdentityRow, "searchNames"> & {
+type DirectoryDisplayIdentity = Omit<DirectoryIdentityRow, "searchNames">;
+
+export type DirectoryRow = DirectoryDisplayIdentity & {
   next: NextAppointment;
   intake: IntakeState;
 };
@@ -86,14 +88,8 @@ function compareById(a: { id: string }, b: { id: string }): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-function byName(a: DirectoryRow, b: DirectoryRow): number {
-  const ka = directorySortKey(a);
-  const kb = directorySortKey(b);
-  return (ka < kb ? -1 : ka > kb ? 1 : 0) || compareById(a, b);
-}
-
 export function buildDirectoryRows(
-  source: ReadonlyArray<DirectoryIdentityRow>,
+  source: ReadonlyArray<DirectoryDisplayIdentity>,
   aggregates: DirectoryAggregates,
 ): DirectoryRow[] {
   const nextUnavailable = aggregates.nextAppointments === null;
@@ -113,20 +109,28 @@ export function buildDirectoryRows(
   });
 }
 
+export function directoryPageDetails(
+  source: ReadonlyArray<DirectoryDisplayIdentity>,
+  aggregates: Pick<DirectoryAggregates, "nextAppointments" | "intake">,
+): Pick<DirectoryPage, "rows" | "nextUnavailable" | "intakeUnavailable"> {
+  return {
+    rows: buildDirectoryRows(source, aggregates),
+    nextUnavailable: aggregates.nextAppointments === null,
+    intakeUnavailable: aggregates.intake === null,
+  };
+}
+
 export function queryDirectory(
   source: ReadonlyArray<DirectoryIdentityRow>,
   aggregates: DirectoryAggregates,
   params: DirectoryParams,
   clock: DirectoryClock = { nowIso: new Date().toISOString(), timeZone: "UTC" },
 ): DirectoryPage {
-  const nextUnavailable = aggregates.nextAppointments === null;
+  const { rows, nextUnavailable, intakeUnavailable } = directoryPageDetails(source, aggregates);
   const lastVisits = aggregates.lastVisits ?? null;
   const needsLastVisit = params.sort === "lastvisit" || params.lastVisit !== "any";
   const lastVisitUnavailable = needsLastVisit && lastVisits === null;
   const lastVisitBlocked = params.lastVisit !== "any" && lastVisitUnavailable;
-  const intakeUnavailable = aggregates.intake === null;
-
-  const rows = buildDirectoryRows(source, aggregates);
 
   const blockedFilters = params.filters.filter(
     (f) => (f === "no_upcoming" && nextUnavailable) || (f === "intake_review" && intakeUnavailable),
@@ -149,9 +153,9 @@ export function queryDirectory(
   };
   if (blockedFilters.length > 0 || lastVisitBlocked) return { ...base, rows: [], total: 0 };
 
-  const searchNames = new Map(source.map((r) => [r.id, r.searchNames]));
-  const searchable = (r: DirectoryRow) => ({ ...r, searchNames: searchNames.get(r.id) });
-  let set = rows.filter((r) => matchesDirectoryQuery(searchable(r), params.q));
+  const searchNames = params.q ? new Map(source.map((r) => [r.id, r.searchNames])) : null;
+  const searchable = (r: DirectoryRow) => ({ ...r, searchNames: searchNames?.get(r.id) });
+  let set = searchNames ? rows.filter((r) => matchesDirectoryQuery(searchable(r), params.q)) : rows;
   if (params.filters.includes("intake_review")) set = set.filter((r) => r.intake === "awaiting_review");
   if (params.filters.includes("no_upcoming")) set = set.filter((r) => r.next.state === "none");
   if (params.lastVisit === "none") {
@@ -162,6 +166,20 @@ export function queryDirectory(
       const at = lastVisits!.get(r.id);
       return at !== undefined && atLeast(at);
     });
+  }
+
+  const nameKeys = new Map<DirectoryRow, string>();
+  function nameKey(row: DirectoryRow): string {
+    const cached = nameKeys.get(row);
+    if (cached !== undefined) return cached;
+    const key = directorySortKey(row);
+    nameKeys.set(row, key);
+    return key;
+  }
+  function byName(a: DirectoryRow, b: DirectoryRow): number {
+    const ka = nameKey(a);
+    const kb = nameKey(b);
+    return (ka < kb ? -1 : ka > kb ? 1 : 0) || compareById(a, b);
   }
 
   if (params.sort === "next" && !nextUnavailable) {

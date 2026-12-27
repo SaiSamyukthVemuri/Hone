@@ -3,6 +3,7 @@ import { ProfileForm } from "./ProfileForm";
 import { ColorPicker } from "./ColorPicker";
 import { CalendarFeedCard } from "./CalendarFeedCard";
 import { GoogleCalendarCard } from "./GoogleCalendarCard";
+import { PrivacyChoiceCard } from "./PrivacyChoiceCard";
 import { getOwnConnectionReadiness } from "@/lib/google-calendar/connection";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 
@@ -15,7 +16,7 @@ export default async function ProfileSettingsPage() {
     : { metadata: null, readiness: "disconnected" as const };
 
   return (
-    <section className="flex flex-col gap-8">
+    <section className="flex flex-col gap-4">
       <div>
         <h2 tabIndex={-1} data-settings-heading className="text-xl font-medium outline-none">Personal details</h2>
         <p className="mt-1 text-sm text-neutral-500">
@@ -38,6 +39,7 @@ export default async function ProfileSettingsPage() {
           isOwner={practitioner.role === "owner"}
         />
       )}
+      <PrivacyChoiceCard />
     </section>
   );
 }

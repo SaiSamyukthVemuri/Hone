@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({
   appt: null as Record<string, unknown> | null,
 }));
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: () => undefined, getAll: () => [], has: () => false, set: () => {}, delete: () => {} }),
+  cookies: async () => ({ get: (name: string) => (name === "hone_overview_prac-1" ? { name, value: "open" } : undefined), getAll: () => [], has: () => false, set: () => {}, delete: () => {} }),
   headers: async () => new Headers(),
   draftMode: async () => ({ isEnabled: false }),
 }));
@@ -97,7 +97,6 @@ beforeEach(() => {
 const CASES = [
   { read: "appointments#2", message: "Failed to load today's appointments" },
   { read: "client_intake_forms#2", message: "Failed to load intake status" },
-  { read: "clients#1", message: "Failed to load birthdays" },
 ];
 describe("DAT-002 follow-up: dashboard refusals carry a fixed message", () => {
   it("control: every read succeeds and nothing refuses", async () => {
@@ -114,6 +113,14 @@ describe("DAT-002 follow-up: dashboard refusals carry a fixed message", () => {
       expect(error!.message).not.toContain("synthetic");
     });
   }
+  it("a failed birthdays read keeps the day on the screen, and the row is told it does not know", async () => {
+    const shown = async () => findProp(await DashboardPage({ searchParams: Promise.resolve({}) }), "birthdays");
+    expect(await shown()).toEqual([]);
+    state.calls = new Map();
+    state.fail = "clients#1";
+    expect(await shown()).toBeNull();
+    expect(await refusal()).toBeNull();
+  });
   it("a failed intake-awaiting-review read (client_intake_forms#1) degrades THAT count and does not refuse the page or the bundle", async () => {
     state.fail = "client_intake_forms#1";
     expect(await refusal()).toBeNull();

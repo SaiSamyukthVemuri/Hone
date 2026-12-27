@@ -52,12 +52,12 @@ export function TodayPortalLinkButton({
 
   if (!portalEnabled) {
     return (
-      <span className="flex flex-col items-end">
+      <span className="flex flex-col items-start">
         <button
           type="button"
           disabled
           data-testid="today-send-portal-link"
-          className="inline-flex min-h-[44px] items-center rounded-md px-3 py-1.5 text-xs font-medium text-neutral-400 opacity-60 dark:text-neutral-500"
+          className="-ml-3 inline-flex min-h-[44px] items-center rounded-md px-3 py-1.5 pointer-fine:min-h-8 text-xs font-medium text-neutral-400 opacity-60 dark:text-neutral-500"
         >
           Send portal link
         </button>
@@ -73,12 +73,12 @@ export function TodayPortalLinkButton({
 
   if (!clientHasEmail) {
     return (
-      <span className="flex flex-col items-end">
+      <span className="flex flex-col items-start">
         <button
           type="button"
           disabled
           data-testid="today-send-portal-link"
-          className="inline-flex min-h-[44px] items-center rounded-md px-3 py-1.5 text-xs font-medium text-neutral-400 opacity-60 dark:text-neutral-500"
+          className="-ml-3 inline-flex min-h-[44px] items-center rounded-md px-3 py-1.5 pointer-fine:min-h-8 text-xs font-medium text-neutral-400 opacity-60 dark:text-neutral-500"
         >
           Send portal link
         </button>
@@ -103,13 +103,13 @@ export function TodayPortalLinkButton({
   }
 
   return (
-    <span className="flex flex-col items-end">
+    <span className="flex flex-col items-start">
       <button
         type="button"
         onClick={handleSend}
         disabled={pending}
         data-testid="today-send-portal-link"
-        className="inline-flex min-h-[44px] items-center rounded-md px-3 py-1.5 text-xs font-medium text-neutral-600 underline-offset-2 hover:text-neutral-900 hover:underline disabled:opacity-60 dark:text-neutral-400 dark:hover:text-neutral-100"
+        className="-ml-3 inline-flex min-h-[44px] items-center rounded-md px-3 py-1.5 pointer-fine:min-h-8 text-xs font-medium text-neutral-600 underline-offset-2 hover:text-neutral-900 hover:underline disabled:opacity-60 dark:text-neutral-400 dark:hover:text-neutral-100"
       >
         {pending ? "Sending…" : "Send portal link"}
       </button>

@@ -1,10 +1,10 @@
 import Link from "next/link";
+import { buttonClasses } from "@/components/ui/button";
 import type { SetupCardState } from "@/lib/dashboard/setup-card-model";
 
 const CARD =
   "flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 px-4 py-3 dark:border-neutral-800";
-const LINK =
-  "shrink-0 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-neutral-100 dark:hover:bg-neutral-900";
+const LINK = buttonClasses({ variant: "secondary", size: "sm", className: "shrink-0" });
 
 export function SetupStateNotice({ state }: { state: SetupCardState }) {
   if (state.kind === "paused_by_owner") {

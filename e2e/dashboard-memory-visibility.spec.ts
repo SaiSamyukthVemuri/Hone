@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, seedE2eDashboardMemoryClient } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { ensureLastVisitDetailsOpen } from "./helpers/last-visit-details";
+import { openEveryVisit, visitRows } from "./helpers/today-row";
 
 // Dashboard memory visibility (Chloe production feedback) — real browser, real
 // local stack.
@@ -62,6 +63,7 @@ test.describe("iPhone profile", () => {
     });
     await loginAsOwner(page, seed);
     await openDashboard(page);
+    await openEveryVisit(visitRows(page));
 
     await test.step("the WHOLE note is rendered — no ellipsis, nothing dropped", async () => {
       const text = await rememberLine(page).innerText();
@@ -73,7 +75,7 @@ test.describe("iPhone profile", () => {
     });
 
     await test.step("it WRAPS instead of being clipped to one line", async () => {
-      const el = rememberLine(page);
+      const el = rememberLine(page).locator("p");
       const metrics = await el.evaluate((node) => {
         const cs = getComputedStyle(node);
         const rect = node.getBoundingClientRect();
@@ -156,6 +158,7 @@ test.describe("iPhone profile", () => {
     });
     await loginAsOwner(page, seed);
     await openDashboard(page);
+    await openEveryVisit(visitRows(page));
 
     const w = await page.evaluate(() => ({
       s: document.documentElement.scrollWidth,
@@ -173,6 +176,7 @@ test.describe("iPhone profile", () => {
     await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
     await loginAsOwner(page, seed);
     await page.goto("/dashboard");
+    await openEveryVisit(visitRows(page));
     // History exists (a charted block) but no watch/plan note was recorded.
     await expect(page.getByTestId("dashboard-memory-toggle").first()).toBeVisible({ timeout: T });
     await expect(page.getByTestId("dashboard-prep-remember")).toHaveCount(0);

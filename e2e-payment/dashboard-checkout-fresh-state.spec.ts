@@ -89,7 +89,7 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     // Still uncharted: the chart requirement and its exact copy hold, and e-transfer is the default.
     await openCheckout(page, appointmentId);
     await expect(stripe(page)).toBeDisabled();
-    await expect(stripe(page)).toHaveAttribute("title", NEEDS_CHART);
+    await expect(stripe(page)).toHaveAccessibleDescription(NEEDS_CHART);
     await expect(page.getByRole("alertdialog")).toContainText(NEEDS_CHART);
     await expect(page.locator('[data-testid="settlement-open-paid_e_transfer"]')).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click();
@@ -148,7 +148,7 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
 
     await openCheckoutSettled(page, appointmentId);
     await expect(stripe(page)).toBeDisabled();
-    await expect(stripe(page)).toHaveAttribute("title", NEEDS_CHART);
+    await expect(stripe(page)).toHaveAccessibleDescription(NEEDS_CHART);
     await expect(page.locator('[data-testid="settlement-open-paid_e_transfer"]')).toHaveAttribute("aria-pressed", "true");
 
     // Charted elsewhere. The dialog stays open: no reload, no reopen, no click.
@@ -199,7 +199,7 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
 
     await openCheckoutSettled(page, appointmentId);
     await expect(stripe(page)).toBeDisabled();
-    await expect(stripe(page)).toHaveAttribute("title", NO_CARD);
+    await expect(stripe(page)).toHaveAccessibleDescription(NO_CARD);
     await expect(page.locator('[data-testid="settlement-open-paid_e_transfer"]')).toHaveAttribute("aria-pressed", "true");
 
     await seedE2eActiveCardOnFile(studio, clientId);

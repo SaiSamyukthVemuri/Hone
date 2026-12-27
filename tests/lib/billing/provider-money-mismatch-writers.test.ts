@@ -128,14 +128,15 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
     rpc: async (name: string, args: Record<string, unknown> = {}) => {
       h.rpcCalls.push(name);
-      if (name === "claim_session_payment_charge_attempt") {
+      const withFee = name === "claim_session_payment_with_platform_fee";
+      if (withFee || name === "claim_session_payment_charge_attempt") {
         const row = h.rows.payment_charge_attempts as Record<string, unknown> | undefined;
         if (row && ["claimed", "already_pending"].includes(String(h.claim.result))) {
           row.status = "pending_stripe";
           if (h.claim.stripe_payment_intent_id) row.stripe_payment_intent_id = h.claim.stripe_payment_intent_id;
         }
         h.afterClaim?.();
-        return { data: [h.claim], error: null };
+        return { data: withFee ? { ...h.claim, platform_fee_cents: 60 } : [h.claim], error: null };
       }
       if (name === "reconcile_bound_payment_event") {
         const row = h.rows.payment_charge_attempts as Record<string, unknown>;
@@ -1235,7 +1236,10 @@ describe("G1 execution country authority before a new provider intent", () => {
     for (const table of ["payment_charge_attempts", "client_payment_methods", "studio_payment_settings"]) {
       (h.rows[table] as Record<string, unknown>).stripe_livemode = livemode;
     }
+    // HON-90: a live US treatment payment needs its platform fee.
+    vi.stubEnv("HONE_PLATFORM_FEE", "on");
     expect(await charge()).toMatchObject({ ok: true, outcome: "succeeded" });
+    vi.unstubAllEnvs();
     expect(h.stripeCalls).toEqual(["pi_create"]);
     expect(h.reads).toContainEqual({ table: "studio_payment_settings", filters: [
       { column: "studio_id", value: STUDIO }, { column: "stripe_livemode", value: livemode },
