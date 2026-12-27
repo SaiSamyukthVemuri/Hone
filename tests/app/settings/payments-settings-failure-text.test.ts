@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const S = vi.hoisted(() => ({
-  connect: vi.fn<() => Promise<void>>(),
-  dashboard: vi.fn<() => Promise<void>>(),
+  connect: vi.fn<() => Promise<{ ok: false; error: string }>>(),
+  dashboard: vi.fn<() => Promise<{ ok: false; error: string }>>(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/settings/payments/actions", () => ({
@@ -63,6 +63,14 @@ describe("PaymentsSettings shows a fixed sentence for a thrown action error", ()
     await press(button(host, "Open Stripe dashboard"));
     expect(host.textContent).toContain(DASHBOARD_FAILURE);
     expect(host.textContent).not.toMatch(/acct_1XYZ|secret_detail|42501|Stripe said/);
+  });
+  it.each([["Continue Stripe setup", "connect"], ["Open Stripe dashboard", "dashboard"]] as const)("%s: a refusal the server explains is shown as written", async (label, action) => {
+    const error = "Your studio's payment country is not set yet. Contact Hone support to set it.";
+    S[action].mockResolvedValue({ ok: false, error });
+    const host = mount();
+    await press(button(host, label));
+    expect(host.textContent).toContain(error);
+    expect(host.textContent).not.toMatch(/Check your connection/);
   });
   it("a lost request gets the connection sentence, still without the thrown text", async () => {
     S.connect.mockRejectedValue(new TypeError("Failed to fetch"));

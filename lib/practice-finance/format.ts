@@ -29,6 +29,13 @@ export function shortDate(iso: string): string {
   return `${MONTHS[m - 1]} ${d}, ${y}`;
 }
 
+export function rangeText(p: { start: string; end: string }): string {
+  const [y, m, d1] = p.start.split("-").map(Number) as [number, number, number];
+  if (p.start === p.end) return shortDate(p.start);
+  if (p.start.slice(0, 7) === p.end.slice(0, 7)) return `${MONTHS[m - 1]} ${d1} to ${Number(p.end.slice(8, 10))}, ${y}`;
+  return `${y === Number(p.end.slice(0, 4)) ? `${MONTHS[m - 1]} ${d1}` : shortDate(p.start)} to ${shortDate(p.end)}`;
+}
+
 export function columnLabel(c: { key: string; start: string; end: string; wholeMonth: boolean }): string {
   if (c.key === "total") return "Total";
   if (c.wholeMonth) return monthLabel(c.key);

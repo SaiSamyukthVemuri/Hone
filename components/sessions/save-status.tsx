@@ -1,4 +1,8 @@
+"use client";
+
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { SuccessCheck } from "@/components/ui/success-check";
 import { isUnfinished, type SaveState } from "@/lib/sessions/save-state";
 
 const LABEL: Record<SaveState["status"], string> = {
@@ -15,6 +19,10 @@ export function SaveStatus({
   state: SaveState;
   onRetry?: () => void;
 }) {
+  const [seen, setSeen] = useState({ status: state.status, confirmed: false });
+  if (seen.status !== state.status) {
+    setSeen({ status: state.status, confirmed: seen.status === "saving" && state.status === "saved" });
+  }
   return (
     <div
       role="status"
@@ -23,6 +31,7 @@ export function SaveStatus({
       data-state={state.status}
       className="flex flex-wrap items-center gap-2 text-sm"
     >
+      {seen.confirmed && <SuccessCheck />}
       <span
         className={
           isUnfinished(state)

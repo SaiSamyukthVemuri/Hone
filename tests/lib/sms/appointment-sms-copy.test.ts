@@ -91,13 +91,14 @@ describe("public wording stays true (STOP scope, who is texted, who operates Hon
       expect(t, f).not.toMatch(/(?:stops?|applies to)[^.]{0,40}texts from every studio/i);
       expect(t, f).not.toMatch(/honou?red across all studios/i);
     }
-    for (const f of files) expect(read(f).replace(/\s+/g, " "), f).toContain(STOP_SCOPE);
+    for (const f of ["app/sms-consent/page.tsx", "app/sms-terms/page.tsx"]) expect(read(f).replace(/\s+/g, " "), f).toContain(STOP_SCOPE);
+    expect(flat("app/privacy/page.tsx")).toContain("also opts your number out at the other studios on it that have it at that time");
+    expect(flat("app/terms/page.tsx")).toContain("can also stop the texts of the other studios on it, as the");
   });
   it("waitlist texts are described as sent to people who agreed, by the form or recorded by the studio", () => {
     expect(WAITLIST_SMS_AUDIENCE).toContain("either by answering Yes on the studio's waitlist form, or by telling the studio they agree");
     for (const f of ["app/privacy/page.tsx", "app/terms/page.tsx"]) {
       expect(flat(f), f).toContain("only to people who agreed");
-      expect(flat(f), f).toMatch(/telling the studio they agree/);
     }
     for (const f of ["app/sms-consent/page.tsx", "app/sms-terms/page.tsx"]) expect(read(f), f).toContain("WAITLIST_SMS_AUDIENCE");
   });

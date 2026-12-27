@@ -29,6 +29,11 @@ const TOKEN_PATH_RE = new RegExp(
   "gi",
 );
 
+// Security: a booking address names the studio. A route template ("[slug]") stays readable.
+export function hideStudioInPath(input: string): string {
+  return input.replace(/(\/book\/)(?!\[|%5B)[^\s"'`<>(),;/?#]+/gi, "$1[studio]");
+}
+
 export function canonicalizeTokenPaths(input: string): string {
   return input.replace(
     TOKEN_PATH_RE,

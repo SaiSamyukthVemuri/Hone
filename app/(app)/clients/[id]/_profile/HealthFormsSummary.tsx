@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ProfileKeyValue, ProfilePanel } from "@/components/profile-panel";
-import { StatusPill } from "@/components/ui/status-pill";
+import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import type { ConsentSummary } from "@/lib/consent/signature-status";
 
 export type IntakeSummaryStatus = "none" | "in_progress" | "submitted" | "reviewed";
@@ -10,6 +10,13 @@ const INTAKE_LABEL: Record<IntakeSummaryStatus, string> = {
   in_progress: "In progress",
   submitted: "Needs review",
   reviewed: "Reviewed",
+};
+
+const INTAKE_TONE: Record<IntakeSummaryStatus, StatusTone> = {
+  none: "neutral",
+  in_progress: "neutral",
+  submitted: "warning",
+  reviewed: "success",
 };
 
 export function HealthFormsSummary({
@@ -38,7 +45,7 @@ export function HealthFormsSummary({
     <ProfilePanel side testId="profile-health-forms-summary" title="Health & forms">
       <dl className="flex flex-col gap-2.5">
         <ProfileKeyValue label="Intake">
-          <StatusPill>{INTAKE_LABEL[intakeStatus]}</StatusPill>
+          <StatusPill tone={INTAKE_TONE[intakeStatus]}>{INTAKE_LABEL[intakeStatus]}</StatusPill>
         </ProfileKeyValue>
         <ProfileKeyValue label="Fitzpatrick · confirmed">{fitzpatrickConfirmed}</ProfileKeyValue>
         <ProfileKeyValue label="Fitzpatrick · self-reported">{fitzpatrickSelfReported}</ProfileKeyValue>

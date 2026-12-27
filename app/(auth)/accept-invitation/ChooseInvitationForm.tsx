@@ -57,6 +57,8 @@ export function ChooseInvitationForm({ choices }: { choices: InvitationChoice[] 
         </span>
       </label>
 
+      {selected && selected.role !== "owner" && <p className="text-sm text-neutral-600 dark:text-neutral-300">You agree for your own account only. This does not change the studio&rsquo;s agreement with Hone or what the studio pays.</p>}
+
       {state?.error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
           {state.error}

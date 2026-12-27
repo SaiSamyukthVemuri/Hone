@@ -11,9 +11,9 @@ export function RowPinnedNotes<Pin extends RowPin>({ pinnedNotes, renderNote, ad
   const hasNotes = !!pinnedNotes?.length;
   if (!hasNotes && !addNote) return null;
   return (
-    <section aria-label={hasNotes ? "Pinned notes" : undefined} className={hasNotes ? "mt-1 min-w-0 rounded-md border border-amber-200 border-l-2 border-l-amber-300 bg-amber-50 px-2.5 dark:border-amber-800 dark:bg-amber-950/30" : undefined}>
+    <section aria-label={hasNotes ? "Pinned notes" : undefined} className={hasNotes ? "mt-1 min-w-0 rounded-md border border-amber-200 border-l-2 border-l-amber-300 bg-amber-50 px-2.5 sm:group-data-[open=false]/visit:flex sm:group-data-[open=false]/visit:items-baseline sm:group-data-[open=false]/visit:gap-3 dark:border-amber-800 dark:bg-amber-950/30" : undefined}>
       <div className={hasNotes ? "flex flex-wrap items-center justify-between gap-x-2" : undefined}>
-        {hasNotes && <span className="text-xs font-semibold text-amber-900 dark:text-amber-200">Pinned notes</span>}
+        {hasNotes && <span className="whitespace-nowrap text-xs font-semibold text-amber-900 dark:text-amber-200">Pinned notes</span>}
         {addNote}
       </div>
       {pinnedNotes && hasNotes && <ul className="divide-y divide-amber-200/70 dark:divide-amber-800">
@@ -30,15 +30,17 @@ export function RowPinnedNotes<Pin extends RowPin>({ pinnedNotes, renderNote, ad
 export function RowSafetyLines({
   pinnedNotes,
   unavailable,
+  allergies,
   caution,
+  moreCautions = [],
   cautionSource,
-  lastTreatment,
 }: {
   pinnedNotes: ReadonlyArray<{ id: string; text: string }> | null;
   unavailable: boolean;
+  allergies?: string | null;
   caution: string | null;
+  moreCautions?: readonly string[];
   cautionSource?: string | null;
-  lastTreatment?: string | null;
 }) {
   return (
     <>
@@ -48,13 +50,9 @@ export function RowSafetyLines({
           {CLINICAL_UNAVAILABLE_HEADLINE}
         </span>
       )}
-      {lastTreatment && (
-        <span
-          data-testid="dashboard-memory-compact"
-          className="mt-2 block whitespace-pre-wrap break-words group-has-[[data-prior-visible=true]]/visit:hidden text-sm text-neutral-600 dark:text-neutral-400"
-        >
-          <span className="font-medium text-neutral-500">Last treatment: </span>
-          {lastTreatment}
+      {allergies && (
+        <span data-testid="today-row-allergies" className="mt-1 block w-fit max-w-full whitespace-pre-wrap break-words rounded-md bg-rose-100 px-2 py-0.5 text-xs font-medium text-rose-900 dark:bg-rose-900/40 dark:text-rose-200">
+          Allergies: {allergies}
         </span>
       )}
       {caution && (
@@ -64,6 +62,9 @@ export function RowSafetyLines({
           title={caution}
         >
           Caution: {caution}
+          {moreCautions.map((line) => (
+            <span key={line} data-testid="today-row-more-caution" className="mt-0.5 block">Caution: {line}</span>
+          ))}
           {cautionSource && (
             <span data-testid="today-row-caution-source" className="mt-0.5 block text-[11px] text-neutral-500 dark:text-neutral-400">
               {cautionSource}
@@ -72,5 +73,18 @@ export function RowSafetyLines({
         </span>
       )}
     </>
+  );
+}
+
+export function RowLastTreatment({ summary }: { summary: string | null }) {
+  if (!summary) return null;
+  return (
+    <span
+      data-testid="dashboard-memory-compact"
+      className="block whitespace-pre-wrap break-words group-has-[[data-prior-visible=true]]/visit:hidden text-sm text-neutral-600 dark:text-neutral-400"
+    >
+      <span className="font-medium text-neutral-500">Last treatment: </span>
+      {summary}
+    </span>
   );
 }

@@ -17,12 +17,15 @@ const REVIEWED_WRITERS = [
 const HELPER = "lib/notifications/practitioner-notifications.ts";
 const REVIEWED_READERS = [
   "app/(app)/layout.tsx",
+  "app/(app)/notifications/[id]/page.tsx",
   "app/(app)/notifications/actions.ts",
   "app/(app)/notifications/page.tsx",
+  "app/api/notifications/recent/route.ts",
   "app/api/notifications/summary/route.ts",
   "lib/export/resource-registry.ts",
   "lib/notifications/owner-only-events.ts",
   "supabase/rollbacks/0568_owner_only_notifications.down.sql",
+  "supabase/rollbacks/0710_notification_text_is_fixed.down.sql",
 ];
 const REVIEWED_INSERTING_MIGRATIONS = ["supabase/migrations/0325_waitlist_decline_followups.sql"];
 const FORBIDDEN = [

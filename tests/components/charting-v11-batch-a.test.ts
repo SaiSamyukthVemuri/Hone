@@ -153,6 +153,17 @@ describe("Charting V11 batch C", () => {
     expect(bar({ states: states(chartPaymentBadge("settled_cash_part")), finish }).textContent).toContain("Part paid");
   });
 
+  it("does not offer Finish chart on a chart that is finished", async () => {
+    ({ ChartActionBar: ChartActionBarForTest } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace"));
+    const done = { ...finish, finished: true };
+    const labels = (el: HTMLElement) => Array.from(el.querySelectorAll("button"), (b) => b.textContent);
+    const paid = document.createElement("div");
+    paid.innerHTML = renderToStaticMarkup(inView("new", h(ChartCheckout, { entry: { kind: "checkout", appointmentId: "appt" }, children: h(ChartActionBarForTest as never, { states: states("Payment due"), finish: done } as never) })));
+    expect(labels(paid)).toEqual(["Checkout"]);
+    expect(bar({ states: states(null), finish: done }).innerHTML, "no empty bar when there is nothing to check out either").toBe("");
+    expect(labels(bar({ states: states(null), finish: { ...finish, finished: false } }))).toEqual(["Finish chart"]);
+  });
+
   it.each([
     ["refund_action", "Refund needs action at Stripe"],
     ["refund_needs_review", "Refund needs review"],
@@ -165,10 +176,9 @@ describe("Charting V11 batch C", () => {
 });
 
 describe("Charting V11 batch D", () => {
-  it("heads the finish section like the reference and says there is no separate review step", () => {
+  it("heads the finish section Aftercare, like the compact reference, with no separate review step", () => {
     const page = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8");
-    expect(page).toContain('title={finishState.completion.kind === "completed" ? "Visit documentation" : "Visit documentation & completion"}');
-    expect(page).toContain("Finish on this page. No separate review step.");
+    expect(page).toContain('<NewViewOnlyStep n={4} title="Aftercare" />');
     expect(page).not.toContain('title="Review & finish"');
   });
 

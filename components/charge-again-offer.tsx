@@ -39,7 +39,7 @@ export function ChargeAgainOffer({ appointmentId, quotedCents, currency, onStart
       <p className="text-sm text-neutral-700 dark:text-neutral-300">
         The card payment for this visit was refunded in full. You can charge the client again as a new payment. The refunded payment stays in this visit&apos;s history.
       </p>
-      <CheckoutFeeFields draft={draft} onChange={setDraft} currency={currency} showReceived={false} disabled={busy} />
+      <CheckoutFeeFields draft={draft} onChange={setDraft} currency={currency} showReceived={false} showDue={false} disabled={busy} />
       <button
         type="button"
         data-testid="charge-again-start"

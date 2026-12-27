@@ -29,8 +29,8 @@ vi.mock("@/lib/supabase/server", () => ({
   },
 }));
 const row = (client: Record<string, unknown>) => ({
-  id: "a1", starts_at: "2026-11-02T15:00:00.000Z", status: "confirmed",
-  client, service: { id: "s1", name: "Consult" },
+  id: "a1", starts_at: "2026-11-02T15:00:00.000Z", duration_minutes: 45,
+  client, service: { name: "Consult" },
 });
 async function render() {
   const mod = await import("@/app/(app)/calendar/upcoming/page");
@@ -38,21 +38,26 @@ async function render() {
 }
 describe("upcoming list names", () => {
   beforeEach(() => { h.selects.length = 0; h.hasColumn = true; h.rows = []; });
-  it("shows the preferred name when one is set", async () => {
-    h.rows = [row({ id: "c1", name: "Legal Synthetic", preferred_name: "Sam", email: null, phone: null })];
+  it("requests only list fields and shows the preferred name when set", async () => {
+    h.rows = [row({ name: "Legal Synthetic", preferred_name: "Sam" })];
     const html = await render();
-    expect(html).toContain("Sam");
+    expect(html).toContain('href="/calendar/a1"');
+    expect(html).toContain("Sam · Consult");
+    expect(html).toContain("45 min");
     expect(html).not.toContain("Legal Synthetic");
-    expect(h.selects).toHaveLength(1);
-    expect(h.selects[0]).toContain("preferred_name");
+    expect(h.selects.map((s) => s.replace(/\s/g, ""))).toEqual([
+      "id,starts_at,duration_minutes,client:clients(preferred_name,name),service:services(name)",
+    ]);
   });
   it("on a database without the column, retries once without it and shows the stored name", async () => {
     h.hasColumn = false;
-    h.rows = [row({ id: "c1", name: "Legal Synthetic", email: null, phone: null })];
+    h.rows = [row({ name: "Legal Synthetic" })];
     const html = await render();
     expect(html).toContain("Legal Synthetic");
     expect(h.selects).toHaveLength(2);
     expect(h.selects[0]).toContain("preferred_name");
-    expect(h.selects[1]).not.toContain("preferred_name");
+    expect(h.selects[1].replace(/\s/g, "")).toBe(
+      "id,starts_at,duration_minutes,client:clients(name),service:services(name)",
+    );
   });
 });

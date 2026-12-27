@@ -8,6 +8,7 @@
 import * as Sentry from "@sentry/nextjs";
 import {
   scrubBreadcrumb,
+  scrubSpan,
   scrubTransactionEvent,
   tracesSampleRate,
 } from "@/lib/observability/sentry-scrub";
@@ -27,5 +28,6 @@ Sentry.init({
 
   beforeSend: beforeSendWithE2eFaultSuppression,
   beforeSendTransaction: scrubTransactionEvent,
+  beforeSendSpan: scrubSpan,
   beforeBreadcrumb: scrubBreadcrumb,
 });

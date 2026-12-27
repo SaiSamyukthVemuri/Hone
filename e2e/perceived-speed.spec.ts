@@ -7,6 +7,7 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { openEveryVisit, visitRows } from "./helpers/today-row";
 
 // UI-01 — the perceived-speed floor, on the navigation nothing else can cover.
 //
@@ -204,6 +205,9 @@ async function provesTheTappedControlAcknowledges(
   await expect(liveRegion).toBeAttached();
   await expect(liveRegion).toHaveText("");
 
+  // On a phone the day buttons can start below the first screen, and a click scrolls to them. Scroll first, so only the
+  // control itself moving can change the box.
+  await todayLink.scrollIntoViewIfNeeded();
   const resting = await todayLink.boundingBox();
   expect(resting).not.toBeNull();
   // The 44px interaction floor is a property of the RESTING control.
@@ -292,6 +296,7 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
   const dashboardHeading = page.getByRole("heading", { level: 1, name: "Dashboard" });
   const destination = page.getByRole("heading", { level: 1, name: client.name });
 
+  await openEveryVisit(visitRows(page));
   await expect(cta).toBeVisible({ timeout: T });
   await expect(dashboardHeading).toBeVisible();
   const dashboardUrl = page.url();
@@ -373,6 +378,7 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
     await page.goto("/dashboard");
 
     const cta2 = page.getByTestId("today-consultation-notes").first();
+    await openEveryVisit(visitRows(page));
     await expect(cta2).toBeVisible({ timeout: T });
     await cta2.click();
 
@@ -405,6 +411,13 @@ test.describe("UI-01B segment change — 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
   test("the same acknowledgement on a phone", async ({ page }) => {
     await provesSegmentChangeIsAcknowledged(page);
+  });
+});
+
+test.describe("UI-01 perceived speed: 820px", () => {
+  test.use({ viewport: { width: 820, height: 1180 } });
+  test("the same acknowledgement on an iPad, with the day buttons holding still", async ({ page }) => {
+    await provesTheTappedControlAcknowledges(page);
   });
 });
 
@@ -554,7 +567,8 @@ async function provesTheRowBodyAcknowledges(
     // the thing holding it. Without that, "pending appeared" would be a claim
     // about a window that was never opened.
     expect(gate.held()).toBeGreaterThan(0);
-    expect(gate.prefetchesHeld()).toBeGreaterThan(0);
+    // A visit of the day is never fetched ahead, so a second press can ask the server again.
+    expect(gate.prefetchesHeld()).toBe(0);
 
     // The old Dashboard is still mounted, which is what leaves the row on
     // screen and able to speak.
@@ -998,8 +1012,17 @@ async function provesTheTouchFloor(page: Page, control: Locator, label: string) 
     );
   const { x, y, width, height } = box!;
   expect(await owns(x + width / 2, y + height / 2), `${label}: centre`).toBe(true);
-  expect(await owns(x + 2, y + 2), `${label}: top-left`).toBe(true);
-  expect(await owns(x + width - 2, y + height - 2), `${label}: bottom-right`).toBe(true);
+  // A rounded corner is not part of the control, so the corner probes sit just
+  // inside the curve. The edge probes keep the full 2px reach on every side.
+  const radius = await control.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0);
+  expect(radius, `${label}: corner radius`).toBeLessThanOrEqual(12);
+  const inset = Math.max(2, Math.ceil(radius * (1 - Math.SQRT1_2)) + 1);
+  expect(await owns(x + inset, y + inset), `${label}: top-left`).toBe(true);
+  expect(await owns(x + width - inset, y + height - inset), `${label}: bottom-right`).toBe(true);
+  expect(await owns(x + width / 2, y + 2), `${label}: top edge`).toBe(true);
+  expect(await owns(x + width / 2, y + height - 2), `${label}: bottom edge`).toBe(true);
+  expect(await owns(x + 2, y + height / 2), `${label}: left edge`).toBe(true);
+  expect(await owns(x + width - 2, y + height / 2), `${label}: right edge`).toBe(true);
 
   // 7 + 8. The repair is geometry only: the control is still focusable, still
   // activates from the keyboard, and still exposes its accessible name.
@@ -1650,38 +1673,25 @@ test.describe("NAV-ACK-02 primary navigation — 390px compact shell", () => {
     await expect(bell).toHaveCount(1);
     await expect(bell).toBeVisible();
 
-    // THE CONTAINER FORM'S WHOLE CLAIM: it adds nothing to the flow of the
-    // control it acknowledges. Measure the anchor AND its icon child, because
-    // the label form would have collapsed exactly this into one wrapper.
     const bellAtRest = await bell.boundingBox();
-    const iconAtRest = await icon.boundingBox();
-    expect(bellAtRest).not.toBeNull();
-    expect(iconAtRest).not.toBeNull();
-    // The bell is a 44px touch target; the acknowledgement must not shrink it.
     expect(bellAtRest!.height).toBeGreaterThanOrEqual(44);
     expect(bellAtRest!.width).toBeGreaterThanOrEqual(44);
 
     await bell.click();
+    const all = page.getByRole("dialog", { name: "Notifications" }).getByRole("link", { name: "View all notifications" });
+    await all.click();
 
-    await test.step("the bell dims, and neither it nor its icon moves", async () => {
-      await expect(tapAcknowledgement(bell)).toBeVisible({ timeout: T });
+    await test.step("the link acknowledges at once, and the bell does not move", async () => {
+      await expect(tapAcknowledgement(all)).toBeVisible({ timeout: T });
       expect(gate.held()).toBeGreaterThan(0);
       expect(gate.prefetchesHeld()).toBeGreaterThan(0);
-      // Limbs 2 and 3, while the mark is on screen.
       await expect(
         page.getByRole("heading", { level: 1, name: "Notifications" }),
       ).toHaveCount(0);
       expect(new URL(page.url()).pathname).toBe("/records");
-
-      // Dimmed, never blanked. The label form would have faded the icon out.
       await expect(icon).toBeVisible();
       expect(await bell.boundingBox()).toEqual(bellAtRest);
-      expect(await icon.boundingBox()).toEqual(iconAtRest);
-
-      await expect(bell.locator('[role="status"]')).toHaveText(
-        "Opening Notifications…",
-      );
-      // The count is part of the accessible name and must survive.
+      await expect(all.locator('[role="status"]')).toHaveText("Opening Notifications…");
       await expect(bell).toHaveAccessibleName(/Notifications/i);
     });
 

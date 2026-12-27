@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => state.revalidated.push(p) }));
 vi.mock("@/lib/supabase/queries", () => ({
-  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: state.role }, studio: { id: "studio-a" } }),
+  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: state.role }, studio: { id: "studio-a", created_at: "2026-05-01T00:00:00Z" } }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({

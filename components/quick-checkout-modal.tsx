@@ -236,7 +236,7 @@ export function QuickCheckoutModal({
                 initialFeeDraft={initialFeeDraft}
                 onWaiverSelected={setWaiverSelected}
                 onDraftObserved={(d) => { feeDraftRef.current = d; }}
-                initialMethod={initialMethod ?? (ctx.isOwner ? "paid_e_transfer" : undefined)}
+                initialMethod={initialMethod}
                 currency={ctx.settlement.currency ?? null}
                 stripeUnavailable={ctx.settlement.quotedAmountCents === 0 ? undefined : "A linked treatment session is needed to charge a card."}
                 appointmentId={ctx.settlement.appointmentId}

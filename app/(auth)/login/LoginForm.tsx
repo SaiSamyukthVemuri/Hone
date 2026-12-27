@@ -2,8 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { useBotCheck } from "@/components/auth/useBotCheck";
+import { EMAIL_CODE_FIELD, EMAIL_CODE_WORDS } from "@/lib/auth/email-code";
 import { requestPractitionerMagicLinkAction, verifyLoginCodeAction } from "./actions";
+import { LEAF_CONTROL_PRESS } from "@/components/ui/control-base";
 
 const PALETTE = {
   bg: "#FAFAF7",
@@ -18,7 +22,6 @@ type Status =
   | { kind: "google" }
   | { kind: "sending" }
   | { kind: "verifying" }
-  | { kind: "sent" }
   | { kind: "error"; message: string };
 
 const CONFIRM_INVITED_EMAIL_MESSAGE =
@@ -28,14 +31,16 @@ const CONFIRM_INVITED_EMAIL_MESSAGE =
 export const SIGN_IN_REFUSED_MESSAGE =
   "We couldn't sign you in with that account. If you were invited, use the email address your invitation was sent to.";
 
-export type LoginFormProps = { googleEnabled: boolean; codeEntryEnabled: boolean; signInRefused: boolean };
+export type LoginFormProps = { googleEnabled: boolean; codeEntryEnabled: boolean; signInRefused: boolean; botCheckKey?: string | null };
 
-export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefused }: LoginFormProps) {
+export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefused, botCheckKey }: LoginFormProps) {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [agreed, setAgreed] = useState(false);
   const [mode, setMode] = useState<"link" | "code">("link");
   const [code, setCode] = useState("");
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const { botCheck, takeToken } = useBotCheck(mode === "link" && sentTo === null ? botCheckKey : null);
 
   async function handleGoogle() {
     if (!agreed) {
@@ -63,11 +68,14 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
     }
     setStatus({ kind: "sending" });
 
-    const result = await requestPractitionerMagicLinkAction(email);
+    const botToken = await takeToken();
+    const result = await requestPractitionerMagicLinkAction(email, ...(botToken ? [botToken] : []));
     if (!result.ok) {
       setStatus({ kind: "error", message: result.error });
     } else {
-      setStatus({ kind: "sent" });
+      setStatus({ kind: "idle" });
+      setCode("");
+      setSentTo(email);
     }
   }
 
@@ -78,8 +86,13 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
       return;
     }
     setStatus({ kind: "verifying" });
-    const result = await verifyLoginCodeAction(email, code);
-    setStatus({ kind: "error", message: result.error });
+    try {
+      const result = await verifyLoginCodeAction(email, code);
+      setStatus({ kind: "error", message: result.error });
+    } catch (error) {
+      unstable_rethrow(error);
+      setStatus({ kind: "error", message: "We couldn’t reach Hone. Try again." });
+    }
   }
 
   const isBusy =
@@ -101,7 +114,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
         <div className="mb-12 text-center">
           <Link
             href="/"
-            className="font-[var(--font-fraunces)] inline-block text-[28px] font-bold leading-none"
+            className="font-[var(--font-fraunces)] inline-block text-[22px] font-medium leading-none"
             style={{ letterSpacing: "-0.02em", color: PALETTE.ink }}
           >
             Hone
@@ -109,7 +122,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
         </div>
 
         <h1
-          className="font-[var(--font-fraunces)] mb-4 text-center text-[36px] font-bold leading-[1]"
+          className="font-[var(--font-fraunces)] mb-3 text-center text-[30px] font-medium leading-[1.15]"
           style={{ letterSpacing: "-0.02em", color: PALETTE.ink }}
         >
           Sign in to Hone
@@ -123,8 +136,26 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
           sent to.
         </p>
 
-        {status.kind === "sent" ? (
-          <SentNotice email={email} />
+        {sentTo !== null ? (
+          <SentNotice email={sentTo} codeEntryEnabled={codeEntryEnabled}>
+            <CodeForm
+              code={code}
+              onCode={setCode}
+              onSubmit={handleCode}
+              otherWay={{
+                label: "Ask for a new email",
+                onUse: () => {
+                  setSentTo(null);
+                  setMode("link");
+                  setStatus({ kind: "idle" });
+                },
+              }}
+              busy={isBusy}
+              gateDisabled={gateDisabled}
+              verifying={status.kind === "verifying"}
+              error={status.kind === "error" ? status.message : null}
+            />
+          </SentNotice>
         ) : (
           <>
             {signInRefused && status.kind === "idle" && (
@@ -181,9 +212,9 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
                 type="button"
                 onClick={handleGoogle}
                 disabled={gateDisabled}
-                className="mx-auto mb-6 flex w-full items-center justify-center gap-3 px-6 py-3 text-[14px] font-medium transition-colors disabled:opacity-50"
+                className="mx-auto mb-6 flex min-h-[48px] w-full items-center justify-center gap-3 rounded-lg px-6 py-3 text-[14px] font-medium transition-colors disabled:opacity-50"
                 style={{
-                  border: `1px solid ${PALETTE.ink}`,
+                  border: "1px solid var(--color-line-strong)",
                   backgroundColor: "#FFFFFF",
                   color: PALETTE.ink,
                 }}
@@ -225,14 +256,16 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
 
             {mode === "code" ? (
               <CodeForm
-                email={email}
+                address={{ value: email, onChange: setEmail }}
                 code={code}
-                onEmail={setEmail}
                 onCode={setCode}
                 onSubmit={handleCode}
-                onUseLink={() => {
-                  setMode("link");
-                  setStatus({ kind: "idle" });
+                otherWay={{
+                  label: "Email me a sign-in link instead",
+                  onUse: () => {
+                    setMode("link");
+                    setStatus({ kind: "idle" });
+                  },
                 }}
                 busy={isBusy}
                 gateDisabled={gateDisabled}
@@ -257,21 +290,18 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@studio.com"
                 disabled={isBusy}
-                className="mb-8 block w-full bg-transparent pb-3 text-[18px] leading-none outline-none placeholder:text-[#6B6B6B] disabled:opacity-60"
-                style={{
-                  borderBottom: `1px solid ${PALETTE.ink}`,
-                  color: PALETTE.ink,
-                }}
+                className="mb-4 block min-h-[48px] w-full rounded-lg border border-line-strong bg-surface px-4 text-base focus-visible:border-fg focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-focus-ring placeholder:text-[#6B6B6B] disabled:opacity-60"
+                style={{ color: PALETTE.ink }}
               />
 
+              {botCheck}
               <button
                 type="submit"
                 disabled={gateDisabled}
-                className="mb-10 block w-full px-8 py-4 text-[14px] font-medium uppercase transition-opacity hover:opacity-90 disabled:opacity-50"
+                className={`mb-8 block min-h-[48px] w-full rounded-lg px-8 py-3 text-[15px] font-medium enabled:hover:opacity-90 disabled:opacity-50 ${LEAF_CONTROL_PRESS}`}
                 style={{
                   backgroundColor: PALETTE.ink,
                   color: PALETTE.bg,
-                  letterSpacing: "0.1em",
                 }}
               >
                 {status.kind === "sending" ? "Sending" : "Send magic link"}
@@ -351,7 +381,7 @@ function GoogleGIcon() {
   );
 }
 
-function SentNotice({ email }: { email: string }) {
+function SentNotice({ email, codeEntryEnabled, children }: { email: string; codeEntryEnabled: boolean; children: React.ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-3 text-center">
       <p
@@ -364,9 +394,11 @@ function SentNotice({ email }: { email: string }) {
         className="text-[16px] leading-[1.55]"
         style={{ color: PALETTE.muted }}
       >
-        We sent a sign-in link to{" "}
-        <span style={{ color: PALETTE.ink, fontWeight: 500 }}>{email}</span>.
+        {codeEntryEnabled ? "We sent an email to" : "We sent a sign-in link to"}{" "}
+        <span className={codeEntryEnabled ? "break-words" : undefined} style={{ color: PALETTE.ink, fontWeight: 500 }}>{email}</span>.
+        {codeEntryEnabled && <> Open the link on this device, or enter the {EMAIL_CODE_WORDS} here.</>}
       </p>
+      {codeEntryEnabled && <div className="mt-6 w-full">{children}</div>}
       <p
         className="mt-8 text-[12px] leading-[1.55]"
         style={{ color: PALETTE.muted }}
@@ -384,41 +416,44 @@ function SentNotice({ email }: { email: string }) {
 }
 
 function CodeForm(props: {
-  email: string;
+  address?: { value: string; onChange: (v: string) => void };
   code: string;
-  onEmail: (v: string) => void;
   onCode: (v: string) => void;
   onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
-  onUseLink: () => void;
+  otherWay: { label: string; onUse: () => void };
   busy: boolean;
   gateDisabled: boolean;
   verifying: boolean;
   error: string | null;
 }) {
   const fieldClass =
-    "mb-8 block w-full bg-transparent pb-3 text-[18px] leading-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring placeholder:text-[#6B6B6B] disabled:opacity-60";
-  const fieldStyle = { borderBottom: `1px solid ${PALETTE.ink}`, color: PALETTE.ink };
+    "mb-4 block min-h-[48px] w-full rounded-lg border border-line-strong bg-surface px-4 text-base focus-visible:border-fg focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-focus-ring placeholder:text-[#6B6B6B] disabled:opacity-60";
+  const fieldStyle = { color: PALETTE.ink };
   return (
     <form onSubmit={props.onSubmit} data-testid="login-code-form">
-      <label
-        htmlFor="login-code-email"
-        className="mb-2 block text-left text-[14px] font-medium"
-        style={{ color: PALETTE.ink }}
-      >
-        Email
-      </label>
-      <input
-        id="login-code-email"
-        type="email"
-        required
-        autoComplete="email"
-        value={props.email}
-        onChange={(e) => props.onEmail(e.target.value)}
-        placeholder="you@studio.com"
-        disabled={props.busy}
-        className={fieldClass}
-        style={fieldStyle}
-      />
+      {props.address && (
+        <>
+          <label
+            htmlFor="login-code-email"
+            className="mb-2 block text-left text-[14px] font-medium"
+            style={{ color: PALETTE.ink }}
+          >
+            Email
+          </label>
+          <input
+            id="login-code-email"
+            type="email"
+            required
+            autoComplete="email"
+            value={props.address.value}
+            onChange={(e) => props.address?.onChange(e.target.value)}
+            placeholder="you@studio.com"
+            disabled={props.busy}
+            className={fieldClass}
+            style={fieldStyle}
+          />
+        </>
+      )}
       <label
         htmlFor="login-code"
         className="mb-2 block text-left text-[14px] font-medium"
@@ -428,15 +463,11 @@ function CodeForm(props: {
       </label>
       <input
         id="login-code"
-        type="text"
+        {...EMAIL_CODE_FIELD}
         required
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        pattern="[0-9 ]{6,12}"
-        maxLength={12}
+        autoFocus={!props.address}
         value={props.code}
         onChange={(e) => props.onCode(e.target.value)}
-        placeholder="123456"
         disabled={props.busy}
         className={fieldClass}
         style={fieldStyle}
@@ -444,28 +475,27 @@ function CodeForm(props: {
       <button
         type="submit"
         disabled={props.gateDisabled}
-        className="mb-6 block w-full px-8 py-4 text-[14px] font-medium uppercase transition-opacity hover:opacity-90 disabled:opacity-50"
+        className={`mb-6 block min-h-[48px] w-full rounded-lg px-8 py-3 text-[15px] font-medium enabled:hover:opacity-90 disabled:opacity-50 ${LEAF_CONTROL_PRESS}`}
         style={{
           backgroundColor: PALETTE.ink,
           color: PALETTE.bg,
-          letterSpacing: "0.1em",
         }}
       >
         {props.verifying ? "Signing in" : "Sign in"}
       </button>
       {props.error !== null && (
-        <p className="mb-6 text-center text-[13px]" style={{ color: "#B91C1C" }}>
+        <p role="alert" className="mb-6 text-center text-[13px]" style={{ color: "#B91C1C" }}>
           {props.error}
         </p>
       )}
       <button
         type="button"
-        onClick={props.onUseLink}
+        onClick={props.otherWay.onUse}
         disabled={props.busy}
-        className="mb-10 block w-full text-center text-[13px] underline disabled:opacity-50"
+        className={`${props.address ? "mb-10 " : "min-h-[44px] "}block w-full text-center text-[13px] underline disabled:opacity-50`}
         style={{ color: PALETTE.ink }}
       >
-        Email me a sign-in link instead
+        {props.otherWay.label}
       </button>
     </form>
   );

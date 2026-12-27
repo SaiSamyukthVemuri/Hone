@@ -468,4 +468,12 @@ describe("HON-48 B1: Mine narrows the unpaid read to the owner's own appointment
     await loadUnpaidAttention(base);
     expect(db.eqs.some((e) => e.startsWith("appointments.practitioner_id="))).toBe(false);
   });
+  it("with an appointment id the read is narrowed to that one visit of the same studio", async () => {
+    await loadUnpaidAttention({ ...base, windowDays: null, appointmentId: "a1" });
+    expect(db.eqs).toContain("appointments.id=a1");
+    expect(db.eqs).toContain("appointments.studio_id=s1");
+    db.eqs = [];
+    await loadUnpaidAttention(base);
+    expect(db.eqs.some((e) => e.startsWith("appointments.id="))).toBe(false);
+  });
 });

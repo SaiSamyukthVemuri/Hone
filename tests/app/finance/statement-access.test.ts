@@ -124,7 +124,7 @@ describe("source guards", () => {
     const src = read("lib/finance/statement-read.ts");
     const tables = [...src.matchAll(/\.from\("([a-z_]+)"\)/g)].map((m) => m[1]).sort();
     expect([...new Set(tables)]).toEqual(["appointments", "practitioners", "services"]);
-    expect(src).toMatch(/readMoneyForAppointments\(supabase, studio\.id, ids\)/);
+    expect(src).toMatch(/readMoneyForAppointments\(supabase, studio\.id, ids, \{ platformFees: true \}\)/);
     const shared = [...read("lib/finance/statement-money-read.ts").matchAll(/\.from\("([a-z_]+)"\)/g)].map((m) => m[1]);
     expect([...new Set(shared)].sort()).toEqual(expect.arrayContaining(["appointment_settlements", "manual_fee_charge_attempts", "payment_charge_attempts", "payment_refund_reviews", "payment_refunds", "sessions", "visit_bills", "visit_external_payments"]));
   });

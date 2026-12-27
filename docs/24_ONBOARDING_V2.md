@@ -94,14 +94,10 @@ merge/apply out of order):
 
 ## 3. Admin studio creation
 
-`/admin/studios/new` → `createStudioWithOwnerInvite`. New opt-in checkbox
-**"Enable guided onboarding"**:
-
-- **Off (default):** byte-for-byte today's — flag stays false, **no** welcome
-  email, **no** `studio_onboarding` seed row.
-- **On:** sets `onboarding_v2_enabled` at insert, then (best-effort, never blocks
-  the create) sends the welcome email and seeds `studio_onboarding`. Emits the
-  `studio_created` analytics event regardless.
+Since migrations 0599 and 0600 a studio is made in the five steps of docs/20 §2.0. **Guided setup**
+in step 1 sets `onboarding_v2_enabled`. The owner always gets the one invitation email with the
+agreement (`lib/email/templates/studio-invitation.ts`), with or without guided setup, and never the
+welcome email below as well. The welcome email and its resend stay for studios without an agreement.
 
 **Welcome email** (`lib/email/templates/welcome.ts`): ONE truthful invitation
 email for **both** new and existing accounts (no account-variant is inferred).
@@ -158,8 +154,12 @@ access is complete.
   **audit outcome** is truthful (closed set from migration 0113): `sent →
   succeeded`, `failed → failed`, `not_configured → blocked`, `already_in_progress
   → blocked` (nothing sent = a prevented/no-op send, not a success); the exact
-  result is preserved verbatim in `metadata.welcome_email_result`.
-- **"Accepted"** is derived from `pending_invitations.status`, not from email.
+  result is preserved verbatim in `metadata.delivery_result`.
+- **Owner invite state** comes from `pending_invitations` (status and `expires_at`), not from email: Accepted,
+  Pending, Expired, Cancelled or None. While it is Expired or Cancelled and nobody has joined, the resend is refused
+  and the page offers **Send a new invitation** (`sendNewOwnerInvitationAction`, operator-only): it ends the lapsed
+  row with `expire_pending_invitations`, invites the same address through `hone_admin_invite_studio_owner` and sends
+  the welcome email once. An owner who already has a studio or a paid signup needs the operator's tick first.
 - **Fake transport** (E2E): `HONE_E2E_FAKE_RESEND=1` (server-only, refused in any
   deployed runtime) selects `lib/email/e2e-fake-resend.ts`. Mode is chosen
   **per-recipient** from the `owner_email` local-part prefix — `reject+…` /
@@ -304,11 +304,11 @@ so two studios can invite the same person. Each invitation carries `expires_at`,
 14 days after it is created (operator decision, 9 Dec 2026); after that it
 counts as gone everywhere (acceptance, the signup hook, the chooser list) and
 `expire_pending_invitations()` (service role) marks it `expired`, which is final
-like `accepted` and `revoked`. At apply, `0447` first revokes every invitation
-still pending that was created more than 14 days earlier (operator decision,
-9 Dec 2026), so no stale invitation becomes acceptable again; the invitations
-still pending take `expires_at` = apply time + 14 days. The revocation is final
-and the rollback does not reopen it; the rollback also revokes every pending
+like `accepted` and `revoked`. Nothing schedules it: Admin calls it when an operator sends a new owner invitation.
+On the Team page a lapsed invitation says it expired, and inviting the same address again closes it as `revoked` first. `0447` ends no invitation
+at apply (operator decision, 23 Dec 2026, in place of the one-time clean-up
+decided on 9 Dec): every invitation still pending, whatever its age, takes
+`expires_at` = apply time + 14 days. The rollback revokes every pending
 invitation whose `expires_at` has passed before it drops the column, so an
 overdue invitation the sweeper never reached cannot become acceptable again.
 The admin new-studio wizard blocks an owner address only while one of its
@@ -327,12 +327,12 @@ Server-side only, opaque-id, allowlisted properties (`lib/analytics/server.ts`):
 
 | Event | Actor | Properties | Site |
 |---|---|---|---|
-| `studio_created` | studio | `studio_id` | `createStudioWithOwnerInvite` |
-| `onboarding_wizard_started` | user | `studio_id` | `acknowledgeWelcomeAction` |
-| `onboarding_wizard_completed` | user | `studio_id` | `completeOnboardingAction` |
+| `onboarding_wizard_started` | none | none | `acknowledgeWelcomeAction` |
+| `onboarding_wizard_completed` | none | none | `completeOnboardingAction` |
 
-`stripe_account_connected` (existing) already serves as the "stripe connected"
-signal. Deferred (not yet emitted): `service_created`,
+These are sent only when the staff member said yes to analytics. `studio_created`
+and `stripe_account_connected` were removed in December 2026, because nobody
+who could say yes acts in them. Deferred (not yet emitted): `service_created`,
 `availability_configured`, `booking_page_opened`, `first_booking`,
 `first_payment`. Welcome-email open/delivered tracking is intentionally **not**
 implemented.

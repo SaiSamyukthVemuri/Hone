@@ -123,8 +123,8 @@ describe("the client boundary carries only the visible projection", () => {
   });
 
   it("the page passes the projection, never the memory", () => {
-    expect(PAGE_CODE).toMatch(/prepSummary=\{/);
-    expect(PAGE_CODE).not.toMatch(/memory=\{prepMemory\.memory\}/);
+    expect(PAGE_CODE).toMatch(/prepSummary: prepSummaryByAppointment\.get\(appt\.id\) \?\?\s*toDashboardPrepSummary\(\{/);
+    expect(PAGE_CODE).not.toMatch(/memory(?:=\{|: )prepMemory\.memory/);
   });
 
   it("the projection contains only fields the collapsed row paints", () => {

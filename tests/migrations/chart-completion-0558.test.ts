@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { countVersion, fileForVersion, isRepoMax, versionsAbove } from "./helpers/migration-state";
+import { countVersion, fileForVersion, versionsAbove } from "./helpers/migration-state";
 
 const sql = readFileSync(join(process.cwd(), "supabase/migrations/0558_chart_completion_state.sql"), "utf8");
 const down = readFileSync(join(process.cwd(), "supabase/rollbacks/0558_chart_completion_state.down.sql"), "utf8");
@@ -19,7 +19,6 @@ describe("0558 chart completion state", () => {
         readFileSync(join(process.cwd(), "supabase/migrations", fileForVersion(v)), "utf8"),
       ));
     expect(laterRedefinitions).toEqual(["0573"]);
-    expect(isRepoMax("0573")).toBe(true);
     const correction = readFileSync(join(process.cwd(), "supabase/migrations/0573_laser_chart_completion.sql"), "utf8");
     const undo = readFileSync(join(process.cwd(), "supabase/rollbacks/0573_laser_chart_completion.down.sql"), "utf8");
     const prior = sql.slice(sql.indexOf("create or replace function public.complete_session_chart("), sql.indexOf("create or replace function public.reopen_session_chart("));

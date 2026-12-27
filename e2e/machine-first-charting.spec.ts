@@ -1,8 +1,10 @@
+import { disableXcellForSyntheticProfile, pickMachine, showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 
 // MPX-03 — the machine-first workflow in a real browser, against a real stack.
 //
@@ -95,31 +97,30 @@ async function registerMachine(studioId: string, displayName: string) {
   // whole numbers, duration in seconds at one decimal. The save assertions are
   // about the machine's OWN unit and precision surviving, so these must match
   // the profile rather than be convenient.
-  await sql(
-    `select public.sync_machine_profile_contract($1, $2, 'galvanic', $3, null, $4::jsonb)`,
-    [
-      SYNTHETIC_PROFILE_ID,
-      SYNTHETIC_VERSION,
-      SYNTHETIC_CHANNELS,
-      JSON.stringify([
-        { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current" },
-        { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration" },
-        // The mixed-source field. Its contract source is machine-displayed,
-        // which is what makes the provenance readback in step 6 falsifiable.
-        {
-          field_key: "energy_shown",
-          native_unit: "device-display",
-          decimals: 2,
-          quantity: "energy-display",
-          // OPTIONAL in the real synthetic profile, and the command now
-          // refuses a capture missing a REQUIRED field (Codex, #860
-          // 4299434251). A fixture contract must describe the product it
-          // stands in for, not a stricter machine.
-          optional: true,
-        },
-      ]),
+  await publishMachineContractFixture({
+    p_machine_profile_id: SYNTHETIC_PROFILE_ID,
+    p_machine_profile_version: SYNTHETIC_VERSION,
+    p_mode_key: "galvanic",
+    p_channels_max: SYNTHETIC_CHANNELS,
+    p_requires_installed_option: null,
+    p_fields: [
+      { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current" },
+      { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration" },
+      // The mixed-source field. Its contract source is machine-displayed,
+      // which is what makes the provenance readback in step 6 falsifiable.
+      {
+        field_key: "energy_shown",
+        native_unit: "device-display",
+        decimals: 2,
+        quantity: "energy-display",
+        // OPTIONAL in the real synthetic profile, and the command now
+        // refuses a capture missing a REQUIRED field (Codex, #860
+        // 4299434251). A fixture contract must describe the product it
+        // stands in for, not a stricter machine.
+        optional: true,
+      },
     ],
-  );
+  });
   return id;
 }
 
@@ -209,9 +210,7 @@ async function openMachinePanel(page: Page): Promise<boolean> {
   // It loads ON DEMAND. That is load-bearing: an on-mount request once broke
   // repeat-client-fast-charting, which classifies any server-action POST
   // without an idempotencyKey as a source re-read.
-  await expect(page.getByTestId("machine-first-trigger")).toBeVisible({ timeout: T });
-  await page.getByTestId("machine-first-open").click();
-  await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
+  await showMachinePanel(page, T);
 
   // IS THE GATE OPEN? The panel has THREE states, and an earlier version of
   // this helper only recognised one of them:
@@ -247,13 +246,16 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
   page,
 }) => {
   const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  await disableXcellForSyntheticProfile(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
+  // With one machine the chart names it as text; two give the list that steps 3 and 11 use.
+  await registerMachine(seed.studioId, "Room 2 demo");
   await loginAsOwner(page, seed);
 
   let gateOpen = false;
 
-  await test.step("1: the panel makes no request until asked, then opens", async () => {
+  await test.step("1: the machine panel opens for a new area", async () => {
     await openSettingsForm(page, clientId, sessionId);
     gateOpen = await openMachinePanel(page);
     await noOverflow(page);
@@ -369,7 +371,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     await expect(page.getByTestId("machine-select")).toContainText(
       "Synthetic Demo Multineedle",
     );
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
@@ -431,7 +433,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     // The remembered machine is already chosen - step 8 asserts that properly.
     // The dropdown is always present, so selecting is unconditional now -
     // it is a no-op when the remembered machine is already chosen.
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
 
     await page.getByTestId("reading-current").fill("135");
     await page.getByTestId("reading-duration").fill("300.5");
@@ -594,7 +596,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     ]);
   });
 
-  await test.step("8: RELOAD — the remembered machine survives a fresh page load", async () => {
+  await test.step("8: RELOAD — the area's saved machine survives a fresh page load, and no preference is stored", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
     await openMachinePanel(page);
@@ -614,7 +616,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
         where p.studio_id = $1 and p.role = 'owner'`,
       [seed.studioId],
     );
-    expect(remembered[0]?.default_machine_id).toBe(machineId);
+    expect(remembered[0]?.default_machine_id, "a pick is never stored as a preference").toBeNull();
   });
 
   await test.step("9: NEXT-VISIT RETRIEVAL — the prior setup is shown on a new visit", async () => {
@@ -755,7 +757,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     await openMachinePanel(page);
     // The dropdown is always present, so selecting is unconditional now -
     // it is a no-op when the remembered machine is already chosen.
-    await page.getByTestId("machine-select").selectOption(machineId);
+    await pickMachine(page, machineId);
 
     // GROUP 1: probes 1 and 2 at one current.
     await page.getByTestId("setting-group-g1-channel-1").click();
@@ -830,16 +832,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     await expect(prior).toContainText("80");
   });
 
-  await test.step("11: a FAILED selection write is reported, and changes nothing stored", async () => {
-    // THE MOUNTED PROOF of the status line that was wrong twice. It claimed a
-    // selection was remembered when the write had failed, because it was
-    // reading the optimistic selection rather than the stored fact.
-    //
-    // The failure is induced the way it would really happen: the machine is
-    // retired behind an already-rendered page, so the browser's list is stale
-    // and the server refuses the write the client thinks is routine. Nothing
-    // is stubbed, and the refusal comes from 0223's own command.
-    //
+  await test.step("11: a REFUSED selection is reported, and changes nothing stored", async () => {
     // LAST STEP DELIBERATELY: it retires the machine, so no later assertion
     // can depend on it.
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
@@ -849,54 +842,21 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
       timeout: T,
     });
 
-    // POSITIVE CONTROL: the clear path genuinely works, so the refusal proved
-    // below is the retirement and not a broken selection path.
-    // CLEARING IS THE EMPTY OPTION now; the "Change machine" link is gone
-    // because the dropdown never disappears.
     await page.getByTestId("machine-select").selectOption("");
-    await expect(page.getByTestId("machine-select")).toBeVisible({ timeout: T });
-    await expect(page.getByTestId("machine-first-status")).toContainText(
-      "nothing yet",
+    await expect(page.getByTestId("machine-selection-not-remembered")).toContainText(
+      "A saved machine cannot be cleared",
       { timeout: T },
     );
-    const cleared = await sql<{ default_machine_id: string | null }>(
-      `select p.default_machine_id from public.practitioners p
-        where p.studio_id = $1 and p.role = 'owner'`,
-      [seed.studioId],
+    await expect(page.getByTestId("machine-select")).toHaveValue(machineId, { timeout: T });
+    const stored = await sql<{ studio_machine_id: string | null }>(
+      `select studio_machine_id from public.session_blocks where id = $1`,
+      [blockId],
     );
-    expect(cleared[0]?.default_machine_id, "the clear really persisted").toBeNull();
+    expect(stored[0]?.studio_machine_id, "a refused clear must leave the saved machine alone").toBe(machineId);
 
-    // Now retire it, behind the rendered page.
     await sql(`update public.studio_machines set retired_at = now() where id = $1`, [
       machineId,
     ]);
-
-    // The stale OPTION is still in the dropdown - the page was rendered
-    // before the retirement - and selecting it is an ordinary action.
-    await page.getByTestId("machine-select").selectOption(machineId);
-
-    // THE NOTE MUST BE VISIBLE. It used to render only inside the
-    // chosen-machine block, so the message a practitioner most needed could be
-    // the one most reliably hidden.
-    await expect(page.getByTestId("machine-selection-not-remembered")).toBeVisible({
-      timeout: T,
-    });
-
-    // AND THE STORED FACT MUST NOT HAVE MOVED - in the UI...
-    await expect(page.getByTestId("machine-first-status")).toContainText(
-      "nothing yet",
-      { timeout: T },
-    );
-    // ...and in the database, which is the only authority on it.
-    const after = await sql<{ default_machine_id: string | null }>(
-      `select p.default_machine_id from public.practitioners p
-        where p.studio_id = $1 and p.role = 'owner'`,
-      [seed.studioId],
-    );
-    expect(
-      after[0]?.default_machine_id,
-      "a refused write must leave the stored selection alone",
-    ).toBeNull();
   });
 
   await test.step("12: the RETIRED unit is still NAMED in next-visit guidance", async () => {

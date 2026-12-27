@@ -84,7 +84,7 @@ export async function resolveSelection(
       state: "unavailable",
       deviceId: stored.deviceId,
       reason:
-        "That machine is no longer registered to this studio. Choose a replacement. Nothing is selected for you.",
+        "That machine is no longer available in this studio. Choose a replacement. Nothing is selected for you.",
     };
   }
   if (device.retiredAt) {
@@ -119,7 +119,7 @@ export async function resolveSelection(
       state: "not-verified",
       device,
       profile,
-      reason: `${device.displayName} was registered against contract version ${device.profileVersion}; the catalogue is at ${profile.version}. Re-confirm the machine's fields before charting. Historical readings keep their own version.`,
+      reason: `${device.displayName} was set up with contract version ${device.profileVersion}; the catalogue is at ${profile.version}. Re-confirm the machine's fields before charting. Historical readings keep their own version.`,
     };
   }
 
@@ -195,7 +195,7 @@ export function checkDeviceChoice(
     return {
       ok: false,
       code: "stale_profile_version",
-      message: `Device registered against version ${device.profileVersion}; catalogue is at ${profile.version}.`,
+      message: `Device set up with version ${device.profileVersion}; catalogue is at ${profile.version}.`,
     };
   }
 

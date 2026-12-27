@@ -1,6 +1,8 @@
 "use server";
 
+import { loadAftercareOverrides, resolveVisitAftercare } from "@/lib/postcare/visit-aftercare";
 import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
+import { BILLING_LOCK_STAFF_MESSAGE, billingLockOwnerMessage, isBillingLockError } from "@/lib/subscriptions/lock-message";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
@@ -33,6 +35,7 @@ import {
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { confirmationSmsWillPass } from "@/lib/sms/consent-gate";
 import { localDateString } from "@/lib/booking/tz";
+import { typedStudioInstant } from "@/lib/booking/typed-time";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
@@ -94,6 +97,9 @@ export async function bookAppointmentForClientAction(
   const clientId = formDataStr(formData, "client_id");
   const serviceId = formDataStr(formData, "service_id");
   const startsAt = formDataStr(formData, "starts_at");
+  const typedDate = formDataStr(formData, "local_date");
+  const typedTime = formDataStr(formData, "local_time");
+  const isTyped = typedDate !== "" && typedTime !== "";
   const notes = formDataStrOrNull(formData, "notes");
   const allowOutsideAvailability =
     formDataStr(formData, "allow_outside_availability") === "true";
@@ -127,7 +133,7 @@ export async function bookAppointmentForClientAction(
     };
   }
 
-  if (!clientId || !serviceId || !startsAt) {
+  if (!clientId || !serviceId || (!isTyped && !startsAt)) {
     return { ok: false, error: "Missing fields." };
   }
 
@@ -177,8 +183,8 @@ export async function bookAppointmentForClientAction(
   }
   if (!client) return { ok: false, error: "Client not found." };
 
-  const start = new Date(startsAt);
-  if (Number.isNaN(start.getTime())) {
+  const start = isTyped ? typedStudioInstant(typedDate, typedTime, studio.timezone) : new Date(startsAt);
+  if (start === null || Number.isNaN(start.getTime())) {
     return { ok: false, error: "Invalid start time." };
   }
   if (start.getTime() <= Date.now()) {
@@ -263,6 +269,10 @@ export async function bookAppointmentForClientAction(
         code: "slot_taken",
       };
     }
+    if (isBillingLockError(rpcErr)) {
+      logBookingDbError("book_appointment", "billing_lock", dbErrorCode(rpcErr));
+      return { ok: false, error: practitioner.role === "owner" ? billingLockOwnerMessage(rpcErr) : BILLING_LOCK_STAFF_MESSAGE };
+    }
     logBookingDbError("book_appointment", "rpc", dbErrorCode(rpcErr));
     return { ok: false, error: "Could not create the appointment. Please try again." };
   }
@@ -325,14 +335,7 @@ export async function bookAppointmentForClientAction(
   revalidatePath(`/clients/${clientId}`);
   revalidatePath("/dashboard");
 
-  captureServerEvent({
-    actor: { kind: "user", id: practitioner.id },
-    event: "appointment_booked",
-    properties: {
-      studio_id: studio.id,
-      source: "practitioner_ui",
-    },
-  });
+  captureServerEvent("appointment_booked");
 
   return { ok: true, appointmentId: created.id };
 }
@@ -908,10 +911,15 @@ export async function sendPostcareEmailAction(
   if (!studioRow) {
     return { ok: false, error: "Could not send postcare. Please try again." };
   }
-  if (
-    !studioRow.postcare_aftercare_text ||
-    studioRow.postcare_aftercare_text.trim().length === 0
-  ) {
+  const overrides = await loadAftercareOverrides(admin, appointmentId, studio.id);
+  if (!overrides.ok) {
+    return { ok: false, error: "Could not send postcare. Please try again." };
+  }
+  const aftercareText = resolveVisitAftercare(
+    { aftercareText: studioRow.postcare_aftercare_text, deliveryMode: null },
+    overrides.overrides,
+  ).aftercareText;
+  if (!aftercareText || aftercareText.trim().length === 0) {
     return {
       ok: false,
       error:
@@ -948,6 +956,22 @@ export async function sendPostcareEmailAction(
   }
   const claimToken = claim.claimed_at;
 
+  const current = await loadAftercareOverrides(admin, appointmentId, studio.id);
+  const currentText = current.ok
+    ? resolveVisitAftercare(
+        { aftercareText: studioRow.postcare_aftercare_text, deliveryMode: null },
+        current.overrides,
+      ).aftercareText
+    : null;
+  if (!currentText || currentText.trim().length === 0) {
+    await admin.rpc("release_postcare_claim", {
+      p_appointment_id: appointmentId,
+      p_studio_id: studio.id,
+      p_claimed_at: claimToken,
+    });
+    return { ok: false, error: "Could not send postcare. Please try again." };
+  }
+
   const startsAt = appt.starts_at ? new Date(appt.starts_at) : null;
   const result = await sendPostcareToClient({
     appointmentId,
@@ -957,7 +981,7 @@ export async function sendPostcareEmailAction(
     practitionerName: clientFacingPractitionerName(performer),
     serviceName: service?.name ?? null,
     startsAt,
-    aftercareText: studioRow.postcare_aftercare_text ?? null,
+    aftercareText: currentText,
     warningSignsText: studioRow.postcare_warning_signs_text ?? null,
     productRecommendationsText:
       studioRow.postcare_product_recommendations_text ?? null,
@@ -1043,4 +1067,42 @@ export async function sendPostcareEmailAction(
 function pickPostcareRel<T>(v: T | T[] | null | undefined): T | null {
   if (v == null) return null;
   return Array.isArray(v) ? (v[0] ?? null) : v;
+}
+
+const VISIT_AFTERCARE_REFUSALS: Record<string, string> = {
+  already_sent: "Aftercare was already sent for this visit, so it can't be changed.",
+  in_flight: "Aftercare is sending right now. Try again in a few minutes.",
+  too_long: "Keep this visit's aftercare under 5,000 characters.",
+  invalid: "Choose either your own text or skip, not both.",
+  not_authorized: "You can't change aftercare for this visit.",
+  not_found: "You can't change aftercare for this visit.",
+};
+
+export async function setVisitAftercareAction(input: {
+  appointmentId: string;
+  text: string | null;
+  skip: boolean;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (!practitioner.active) return { ok: false, error: VISIT_AFTERCARE_REFUSALS.not_authorized };
+  if (typeof input?.appointmentId !== "string" || !input.appointmentId) {
+    return { ok: false, error: VISIT_AFTERCARE_REFUSALS.not_found };
+  }
+  const text = typeof input.text === "string" && input.text.trim().length > 0 ? input.text : null;
+  const { data, error } = await createAdminClient().rpc("set_postcare_visit_override", {
+    p_appointment_id: input.appointmentId,
+    p_studio_id: studio.id,
+    p_actor_practitioner_id: practitioner.id,
+    p_text: text,
+    p_skip: input.skip === true,
+  });
+  if (error) {
+    logPostcare("set_visit_aftercare_failed", { code: dbErrorCode(error), appointmentId: input.appointmentId });
+    return { ok: false, error: "Could not save. Please try again." };
+  }
+  if (data !== "saved") {
+    return { ok: false, error: VISIT_AFTERCARE_REFUSALS[String(data)] ?? "Could not save. Please try again." };
+  }
+  revalidatePath(`/calendar/${input.appointmentId}`);
+  return { ok: true };
 }

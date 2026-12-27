@@ -109,7 +109,7 @@ function Row({ label, fact }: { label: string; fact: Fact<number> }) {
   );
 }
 
-export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
+export function FinancialSpine({ briefing, children }: { briefing: FinancialBriefing; children?: React.ReactNode }) {
   const { calendar } = briefing;
   return (
     <div className="flex w-full max-w-[920px] flex-col gap-8">
@@ -171,10 +171,9 @@ export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
         ) : (
           <Unknown cause={calendar.completed.cause} />
         )}
-        <p className="text-sm text-fg">
-          What this work was worth is not on this screen yet.
-        </p>
       </section>
+
+      {children}
 
       <section className="flex flex-col gap-3">
         <SectionLabel as="h2">Where the completed work went</SectionLabel>

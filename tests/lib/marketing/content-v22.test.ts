@@ -300,12 +300,12 @@ describe("v2.2 hero and CTA constants are the deck's, verbatim", () => {
 describe("v2.2 claim constants carry their register obligations", () => {
   it("naming payments obliges the qualifier to exist and be renderable", () => {
     // THE ONE OBLIGATION A CONSTANT CANNOT ENFORCE ALONE. The truth register
-    // permits describing payments only WITH "Payments are enabled during guided
-    // onboarding", because card on file is LIVE_WITH_GUIDED_SETUP. This asserts
+    // permits describing payments only WITH the separate-setup qualifier,
+    // because card on file is LIVE_WITH_GUIDED_SETUP. This asserts
     // the pairing is available; the surface that renders the list must render
     // the qualifier with it.
     expect(POSITIONING.everyPlanIncludes).toContain("payments");
-    expect(PAYMENT_QUALIFIER).toBe("Payments are enabled during guided onboarding.");
+    expect(PAYMENT_QUALIFIER).toBe("You connect your own Stripe account in Hone. Hone's 0.5% fee on card payments starts only after you accept it.");
   });
 
   it("the no-caps line claims only the absence that was verified", () => {

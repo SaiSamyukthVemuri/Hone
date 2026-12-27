@@ -13,6 +13,7 @@ import { planRecurring, recurringFrequencyValid } from "@/lib/practice-finance/r
 import { parseMoneyText } from "@/lib/practice-finance/money-text";
 
 import { paymentsFrom, type SyntheticVisit } from "./synthetic";
+import { syntheticFees } from "./synthetic-fees";
 
 const SAMPLE_READ = { vendor: "Sanis Health Inc.", date: "2026-12-12", total: "96.05", tax: "11.05", taxName: "HST", currency: "CAD" };
 
@@ -21,6 +22,7 @@ export type Live = { expenses: () => readonly PracticeExpense[]; categories: () 
 export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticVisit[], live: Live, log: (s: string) => void): PracticeFinanceApi {
   const getExpenses = live.expenses;
   let savedCategories: CategorySet = data.categories;
+  let fees = data.stripeFees ?? null;
   const seen = new Map<string, PracticeExpense>();
   const batchSeen = new Map<string, { expenses: PracticeExpense[]; income: ExternalIncome[] }>();
   const reader = fixtureReceiptReader({ sample: SAMPLE_READ }, () => "sample");
@@ -46,7 +48,7 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
       await new Promise((r) => setTimeout(r, 700));
       const read = await reader.read({ bytes, mediaType: check.mediaType });
       log("Simulated: receipt kept and read with synthetic fields. Nothing left this browser.");
-      return { ok: true, receiptId: crypto.randomUUID(), sha256, read, previewUrl: check.mediaType.startsWith("image/") ? URL.createObjectURL(file) : null };
+      return { ok: true, receiptId: crypto.randomUUID(), sha256, read, previewFile: check.mediaType.startsWith("image/") ? file : null };
     },
     async saveRecurring({ frequency, firstDate, endDate, form }) {
       if (!recurringFrequencyValid(frequency)) return { ok: false, message: "Choose how often it repeats." };
@@ -111,9 +113,20 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
       log(`Simulated: imported ${made.expenses.length} expenses and ${made.income.length} income rows as one batch`);
       return { ok: true, batch: { id: clientRequestId, createdAt: new Date().toISOString(), source, expenseCount: made.expenses.length, incomeCount: made.income.length, reversedAt: null }, ...made };
     },
+    async setStripeFeesFrom(from) {
+      fees = syntheticFees(visits, data.activity.status === "available" ? data.activity.appointments : [], from);
+      log(from ? `Simulated: Stripe's fees used from ${from}` : "Simulated: Stripe's fees no longer used");
+      return { ok: true, fees };
+    },
+    async checkStripeFees() { log("Simulated: Stripe checked"); return fees ? { ok: true, fees } : { ok: false, message: "Stripe's own fees aren't switched on yet." }; },
+    async answerFeeOverlap(ids, answer) {
+      const updated = getExpenses().filter((e) => ids.includes(e.id)).map((e) => ({ ...e, stripeFeeOverlap: answer }));
+      log("Simulated: answer saved on the expense");
+      return { ok: true, updated };
+    },
     async reverseBatch() { log("Simulated: import undone; its rows stay in history"); return { ok: true }; },
     async exportForAccountant({ from, to }) {
-      const pnl = buildProfitAndLoss({ currency: data.studio.currency, period: { start: from, end: to }, revenue: data.revenue, expenses: getExpenses(), categories: live.categories(), income: live.income() });
+      const pnl = buildProfitAndLoss({ currency: data.studio.currency, period: { start: from, end: to }, revenue: data.revenue, expenses: getExpenses(), categories: live.categories(), income: live.income(), stripeFees: fees });
       if (!pnl.ok) return { ok: false, message: `Nothing was exported. Revenue for ${pnl.months.join(", ")} isn't available for these dates.` };
       const expenses = getExpenses().filter((e) => e.incurredOn >= from && e.incurredOn <= to);
       const receiptFiles = new Map<string, string>();
@@ -121,7 +134,7 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
       const built = buildAccountantExport({
         studioName: data.studio.name, currency: data.studio.currency, taxLabel: data.studio.taxLabel, pnl, expenses, categories: live.categories(), income: live.income(),
         payments: paymentsFrom(visits, from, to, data.activity.status === "available" ? data.activity.appointments : []),
-        receiptFiles,
+        receiptFiles, stripeFees: fees ? { book: fees, todayLocal: data.todayLocal } : null,
         outstanding: { status: "not_available", reason: "The Outstanding list (#2399) is not on Hone main yet." },
       });
       if (!built.ok) return { ok: false, message: `Nothing was exported. ${built.problems.join(" ")}` };

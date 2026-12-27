@@ -27,6 +27,7 @@ export const BLOCK_COLUMNS =
   "mode, apilus_modality, energy_level, minutes_performed, machine_frequency, " +
   "probe_label, probe_type, probe_size, probe_lot_number, probe_lot_confirmed, " +
   "probe_key, probe_inventory_item_id, " +
+  "studio_machine_id, machine_profile_id, machine_mode_key, " +
   "numbing_status, numbing_notes, tolerance_rating, reaction_type, reaction_notes, " +
   "caution_for_next_session, caution_note, " +
   "structured_areas:session_block_areas(id, area, laterality, display_order, created_at)";
@@ -105,14 +106,17 @@ export async function loadLastChartedTreatment<
   before?: string | null;
   excludeSessionId?: string | null;
   limit?: number;
-}): Promise<LastChartedTreatment<T> | null> {
+}): Promise<{ treatment: LastChartedTreatment<T> | null; unavailable: boolean }> {
   const candidates = chartedSessionCandidates(input.sessions, {
     before: input.before,
     excludeSessionId: input.excludeSessionId,
     limit: input.limit,
   });
   const outcome = await selectFromCandidates(input.studioId, candidates);
-  return outcome.status === "selected" ? outcome.treatment : null;
+  return {
+    treatment: outcome.status === "selected" ? outcome.treatment : null,
+    unavailable: outcome.status === "unavailable",
+  };
 }
 
 type SelectOutcome<T extends SessionWithLoadedEntries> =

@@ -77,6 +77,6 @@ describe("the summary never carries draft content", () => {
     await render(createElement(Form, { id: "block:a", report: { ...base, machine: "Unit A", unsaved: true, activity: JSON.stringify({ comments: SECRET, intensity: "9.87" }) } }));
     expect(JSON.stringify(lastSummary)).not.toContain("SYNTHETIC-READING");
     expect(JSON.stringify(lastSummary)).not.toContain("9.87");
-    expect(Object.keys(lastSummary as object).sort()).toEqual(["attention", "draftAreas", "machine", "unsaved"]);
+    expect(Object.keys(lastSummary as object).sort()).toEqual(["attention", "draftAreas", "machine", "unsaved", "unsavedTreatment"]);
   });
 });

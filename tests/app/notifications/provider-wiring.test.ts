@@ -71,13 +71,18 @@ vi.mock("react", async (orig) => {
 
 import { createElement, type ReactNode } from "react";
 import { NotificationsProvider, useNotificationsLive } from "@/app/(app)/NotificationsProvider";
+import type { LiveStore } from "@/lib/notifications/live-store";
 
 type Props = { initialPersistedUnread: number; computedUnread: number; renderRevision: number };
-let latest: { unread: number; arrivals: readonly string[] } | null = null;
+let live: LiveStore | null = null;
+const latest = {
+  get unread() { return live?.get().unread; },
+  get arrivals() { return live?.get().arrivals; },
+};
 let props: Props;
 
 function Probe(): ReactNode {
-  latest = useNotificationsLive();
+  useNotificationsLive();
   return null;
 }
 
@@ -86,11 +91,11 @@ function renderOnce() {
   rt.eIdx = 0;
   rt.mIdx = 0;
   // The provider is a function component: call it, then its child Probe reads the context value the provider created.
-  const el = (NotificationsProvider as unknown as (p: Props & { children: ReactNode }) => { props: { value: { unread: number; arrivals: readonly string[] } } })({
+  const el = (NotificationsProvider as unknown as (p: Props & { children: ReactNode }) => { props: { value: { store: LiveStore } } })({
     ...props,
     children: createElement(Probe),
   });
-  latest = el.props.value;
+  live = el.props.value.store;
 }
 
 function flush() {
@@ -146,7 +151,7 @@ beforeEach(() => {
   rt.memos.length = 0;
   rt.queue.length = 0;
   rt.dirty = false;
-  latest = null;
+  live = null;
   pending = [];
   fetchCalls = [];
   listeners = {};
@@ -220,7 +225,7 @@ describe("the request the provider sends", () => {
       await vi.advanceTimersByTimeAsync(10 * 60_000);
     }
     expect(fetchCalls, "the stopped poller sends none").toHaveLength(3);
-    expect(latest?.unread).toBe(0);
+    expect(latest.unread).toBe(0);
   });
 });
 
@@ -233,9 +238,9 @@ describe("the server's number wins (a fresh render reaches the machine)", () => 
     await vi.advanceTimersByTimeAsync(0);
     await respond(answer(5, [ID(1), ID(2), ID(3), ID(4), ID(5)]));
     flush();
-    expect(latest?.unread).toBe(5);
+    expect(latest.unread).toBe(5);
     rerender({ initialPersistedUnread: 0, renderRevision: 2 }); // mark-all-read: same number as the first render, new render
-    expect(latest?.unread).toBe(0);
+    expect(latest.unread).toBe(0);
   });
 
   it("the SAME revision again (a plain re-render) does not overwrite a polled count", async () => {
@@ -246,14 +251,14 @@ describe("the server's number wins (a fresh render reaches the machine)", () => 
     await vi.advanceTimersByTimeAsync(0);
     await respond(answer(4, [ID(1), ID(2), ID(3), ID(4)]));
     flush();
-    expect(latest?.unread).toBe(4);
+    expect(latest.unread).toBe(4);
     rerender({ computedUnread: 1 }); // only the computed part changed; the revision did not
-    expect(latest?.unread).toBe(5);
+    expect(latest.unread).toBe(5);
   });
 
   it("the computed overdue count is added to the persisted count and never dropped", async () => {
     mount({ ...START, initialPersistedUnread: 2, computedUnread: 3 });
-    expect(latest?.unread).toBe(5);
+    expect(latest.unread).toBe(5);
   });
 });
 
@@ -269,7 +274,7 @@ describe("each probe carries the generation it STARTED under", () => {
     // the old request is aborted (its promise rejects) and a stale 3 must never show, even if something delivers it late
     await respond(answer(3, [ID(1), ID(2), ID(3)]), 0).catch(() => {});
     await vi.advanceTimersByTimeAsync(0);
-    expect(latest?.unread).toBe(0);
+    expect(latest.unread).toBe(0);
   });
 
   it("after a render the poller is NOT dead: the next probe is accepted (a constant generation would be ignored forever)", async () => {
@@ -282,7 +287,7 @@ describe("each probe carries the generation it STARTED under", () => {
     expect(pending).toHaveLength(1);
     await respond(answer(2, [ID(1), ID(2)]));
     flush();
-    expect(latest?.unread).toBe(2);
+    expect(latest.unread).toBe(2);
   });
 
   it("a probe started AFTER a render is judged by that render's generation (the answer is read against the generation it started under)", async () => {
@@ -295,7 +300,7 @@ describe("each probe carries the generation it STARTED under", () => {
     rerender({ initialPersistedUnread: 0, renderRevision: 3 }); // another render while that probe is in flight
     await respond(answer(9, [ID(1)]), 0).catch(() => {});
     await vi.advanceTimersByTimeAsync(0);
-    expect(latest?.unread).toBe(0);
+    expect(latest.unread).toBe(0);
   });
 });
 
@@ -312,7 +317,7 @@ describe("a superseded or hidden-tab answer is dropped by the provider itself", 
     await vi.advanceTimersByTimeAsync(0);
     expect(signal.aborted).toBe(true);
     await respond(answer(7, [ID(1)]), 0).catch(() => {});
-    expect(latest?.unread).toBe(0);
+    expect(latest.unread).toBe(0);
   });
 
   it("a request that never answers is aborted at the timeout and counted as a transient failure, not a stuck poller", async () => {
@@ -321,7 +326,7 @@ describe("a superseded or hidden-tab answer is dropped by the provider itself", 
     const signal = pending[0].init.signal as AbortSignal;
     await vi.advanceTimersByTimeAsync(8_001);
     expect(signal.aborted).toBe(true);
-    expect(latest?.unread).toBe(0);
+    expect(latest.unread).toBe(0);
   });
 });
 
@@ -340,9 +345,9 @@ describe("the provider drops an answer whose request was superseded, even when t
     await vi.advanceTimersByTimeAsync(0); // request B in flight
     expect(pending).toHaveLength(2);
     await respond(answer(7, [ID(1)]), 0); // A's late answer
-    expect(latest?.unread).toBe(0);
+    expect(latest.unread).toBe(0);
     await respond(answer(1, [ID(2)]), 0); // B's answer
-    expect(latest?.unread).toBe(1);
+    expect(latest.unread).toBe(1);
   });
 });
 
@@ -351,15 +356,15 @@ describe("arrivals", () => {
     mount(START);
     await vi.advanceTimersByTimeAsync(0);
     await respond(answer(2, [ID(1), ID(2)])); // the first answer primes: nothing "arrived"
-    expect(latest?.arrivals).toEqual([]);
+    expect(latest.arrivals).toEqual([]);
     fire("focus");
     await vi.advanceTimersByTimeAsync(0);
     await respond(answer(3, [ID(3), ID(1), ID(2)]));
-    expect(latest?.arrivals).toEqual([ID(3)]);
+    expect(latest.arrivals).toEqual([ID(3)]);
     fire("focus");
     await vi.advanceTimersByTimeAsync(0);
     await respond(answer(3, [ID(3), ID(1), ID(2)])); // the same row again
-    expect(latest?.arrivals).toEqual([ID(3)]);
+    expect(latest.arrivals).toEqual([ID(3)]);
   });
 });
 

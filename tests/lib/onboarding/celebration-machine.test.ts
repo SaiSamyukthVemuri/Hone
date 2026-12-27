@@ -13,13 +13,15 @@ function serverModel(shouldCelebrate: boolean): OnboardingModel {
   return {
     steps: [],
     currentStep: "done",
-    doneCount: 6,
-    totalCount: 6,
+    doneCount: 7,
+    totalCount: 7,
     requiredComplete: true,
     isComplete: false,
     shouldCelebrate,
     dismissed: false,
     publicBookingUrl: "https://example.test/book/studio",
+    timezone: { current: "America/Toronto", choices: ["America/Toronto"] },
+    timezoneUnconfirmed: false,
   };
 }
 function drive(

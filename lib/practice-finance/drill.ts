@@ -4,6 +4,7 @@ import { expenseParts, isLive, type PracticeExpense } from "./expense";
 import type { ExternalIncome } from "./income";
 import { entryModality, practitionerKey, type ActivityBook, type ModalityKey } from "./profitability";
 import type { RevenueEntry } from "./revenue";
+import { countsPart, feeRowsFor, RECORDED_FEE_KEY, type StripeFeeBook } from "./stripe-fees";
 
 export type DrillRow = { readonly id: string; readonly date: string; readonly title: string; readonly detail: string; readonly cents: number; readonly expense?: PracticeExpense };
 
@@ -12,14 +13,15 @@ export type DrillQuery =
   | { kind: "income"; start: string; end: string; practitioner?: string; modality?: ModalityKey; source?: "hone" | "external"; categoryKey?: string; gross?: boolean; treatmentsOnly?: boolean; taxSeparated?: boolean };
 
 // Constraint: drill-down rows add up to the figure they open, using the same split and business-use rules.
-export function drill(q: DrillQuery, data: { expenses: readonly PracticeExpense[]; entries: readonly RevenueEntry[]; income: readonly ExternalIncome[]; categories: CategorySet; activity: ActivityBook; currency: string; taxSeparated: boolean }): DrillRow[] {
+export function drill(q: DrillQuery, data: { expenses: readonly PracticeExpense[]; entries: readonly RevenueEntry[]; income: readonly ExternalIncome[]; categories: CategorySet; activity: ActivityBook; currency: string; taxSeparated: boolean; stripeFees?: StripeFeeBook | null }): DrillRow[] {
   const cur = data.currency.toUpperCase();
   if (q.kind === "spending") {
-    const out: DrillRow[] = [];
+    const out: DrillRow[] = feeRowsFor(data.stripeFees, q, cur, q.categoryKey).map((r) => ({ id: r.id, date: r.date, title: r.title, detail: `${r.label} · from Stripe's records`, cents: r.cents }));
+    const wanted = q.categoryKey === RECORDED_FEE_KEY ? "processing_fees" : q.categoryKey;
     for (const e of data.expenses) {
       if (!isLive(e) || e.currency.toUpperCase() !== cur || e.incurredOn < q.start || e.incurredOn > q.end) continue;
       for (const p of expenseParts(e, data.categories)) {
-        if (p.kind !== "operating" || (q.categoryKey && p.categoryKey !== q.categoryKey)) continue;
+        if (p.kind !== "operating" || (wanted && p.categoryKey !== wanted) || !countsPart(e, p, data.stripeFees)) continue;
         out.push({ id: `${e.id}:${p.categoryKey}`, date: e.incurredOn, title: e.vendor ?? categoryFor(p.categoryKey, data.categories).label, detail: categoryFor(p.categoryKey, data.categories).label + (e.lines ? " · part of a split receipt" : ""), cents: p.costCents, expense: e });
       }
     }

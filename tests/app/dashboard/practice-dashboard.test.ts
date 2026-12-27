@@ -16,16 +16,16 @@ const METRICS = read("lib/dashboard/practice-metrics.ts");
 const LAYOUT = read("app/(app)/layout.tsx");
 const NOW = "2026-06-11T12:00:00.000Z";
 describe("summarizeAppointments", () => {
-  it("counts statuses and values from service prices", () => {
+  it("counts statuses", () => {
     const m = summarizeAppointments(
       [
-        { status: "completed", starts_at: "2026-06-09T10:00:00Z", cancellation_reason: null, price_cents: 6000 },
-        { status: "completed", starts_at: "2026-06-10T10:00:00Z", cancellation_reason: null, price_cents: 12000 },
-        { status: "confirmed", starts_at: "2026-06-12T10:00:00Z", cancellation_reason: null, price_cents: 6000 },
-        { status: "confirmed", starts_at: "2026-06-10T09:00:00Z", cancellation_reason: null, price_cents: 6000 },
-        { status: "cancelled", starts_at: "2026-06-11T10:00:00Z", cancellation_reason: "late_cancellation", price_cents: 6000 },
-        { status: "cancelled", starts_at: "2026-06-11T11:00:00Z", cancellation_reason: "client_request", price_cents: 6000 },
-        { status: "no_show", starts_at: "2026-06-09T15:00:00Z", cancellation_reason: null, price_cents: 6000 },
+        { status: "completed", starts_at: "2026-06-09T10:00:00Z", cancellation_reason: null },
+        { status: "completed", starts_at: "2026-06-10T10:00:00Z", cancellation_reason: null },
+        { status: "confirmed", starts_at: "2026-06-12T10:00:00Z", cancellation_reason: null },
+        { status: "confirmed", starts_at: "2026-06-10T09:00:00Z", cancellation_reason: null },
+        { status: "cancelled", starts_at: "2026-06-11T10:00:00Z", cancellation_reason: "late_cancellation" },
+        { status: "cancelled", starts_at: "2026-06-11T11:00:00Z", cancellation_reason: "client_request" },
+        { status: "no_show", starts_at: "2026-06-09T15:00:00Z", cancellation_reason: null },
       ],
       NOW,
     );
@@ -35,25 +35,14 @@ describe("summarizeAppointments", () => {
     expect(m.cancelled).toBe(2);
     expect(m.lateCancellations).toBe(1);
     expect(m.noShows).toBe(1);
-    expect(m.bookedValueCents).toBe(6000 + 12000 + 6000 + 6000);
-    expect(m.completedValueCents).toBe(18000);
-  });
-  it("missing service price contributes nothing and never crashes", () => {
-    const m = summarizeAppointments(
-      [
-        { status: "completed", starts_at: "2026-06-09T10:00:00Z", cancellation_reason: null, price_cents: null },
-      ],
-      NOW,
-    );
-    expect(m.completed).toBe(1);
-    expect(m.bookedValueCents).toBe(0);
-    expect(m.completedValueCents).toBe(0);
+    expect(Object.keys(m).sort()).toEqual(["cancelled", "completed", "lateCancellations", "noShows", "total", "upcoming"]);
   });
 });
 function record(over: Partial<ClientProcedureRecord>): ClientProcedureRecord {
   return {
     sessionId: "s",
     clientId: "c",
+    clientRead: true,
     startedAt: "2026-06-10T10:00:00Z",
     modality: "electrolysis",
     clientName: "Chloe Testing",
@@ -62,8 +51,10 @@ function record(over: Partial<ClientProcedureRecord>): ClientProcedureRecord {
     phone: "555",
     email: "c@example.com",
     address: "1 Main St",
+    operatorId: "p-me",
     operatorName: "Chloe Vemuri LE",
     aftercareExplainedAt: "2026-06-10T11:00:00Z",
+    readOnly: false,
     areas: [
       { name: "Chin", probeLabel: "F3", probeLotNumber: "460941", minutesPerformed: 15, machineFrequency: null },
     ],
@@ -83,14 +74,14 @@ describe("summarizeProcedureCompleteness", () => {
     });
   });
   it("detailGaps itemizes exactly the records recordsMissingDetails counts", () => {
-    const m = summarizeProcedureCompleteness([record({}), record({ operatorName: null })]);
+    const m = summarizeProcedureCompleteness([record({}), record({ operatorId: null, operatorName: null })]);
     expect(m.recordsMissingDetails).toBe(1);
     expect(m.detailGaps).toHaveLength(m.recordsMissingDetails);
   });
   it("HON-48 B1: each detail gap carries its session's practitioner, so Mine can keep the viewer's own", () => {
     const m = summarizeProcedureCompleteness([
-      record({ sessionId: "s1", operatorName: null, practitionerId: "p-me" }),
-      record({ sessionId: "s2", operatorName: null, practitionerId: "p-other" }),
+      record({ sessionId: "s1", operatorId: null, operatorName: null, practitionerId: "p-me" }),
+      record({ sessionId: "s2", operatorId: null, operatorName: null, practitionerId: "p-other" }),
     ]);
     expect(m.detailGaps?.map((g) => [g.sessionId, g.practitionerId])).toEqual([["s1", "p-me"], ["s2", "p-other"]]);
   });
@@ -129,44 +120,6 @@ describe("dashboard placement", () => {
     expect(SNAPSHOT).toMatch(/label: "This week"/);
     expect(SNAPSHOT).toMatch(/label: "This month"/);
     expect(PAGE).toMatch(/:\s*"week";/);
-  });
-});
-describe("service value wording (live payments disabled)", () => {
-  it("uses service value labels with the required helper copy", () => {
-    expect(SNAPSHOT).toMatch(/Booked service value/);
-    expect(SNAPSHOT).toMatch(/Completed service value/);
-    expect(SNAPSHOT).toMatch(
-      /Values are based on booked service prices, not collected live\s*\n?\s*payments\./,
-    );
-  });
-  it("never says revenue/sales/income/you made (outside the allowed status lines)", () => {
-    expect(SNAPSHOT).not.toMatch(/You made/i);
-    expect(SNAPSHOT).not.toMatch(/\bSales\b/i);
-    expect(SNAPSHOT).not.toMatch(/\bIncome\b/i);
-    expect(SNAPSHOT).not.toMatch(/Net revenue/i);
-    const revenueUses = SNAPSHOT.match(/revenue/gi) ?? [];
-    expect(revenueUses.length).toBe(2);
-    expect(SNAPSHOT).toMatch(/Collected revenue.*Not enabled yet/s);
-    expect(SNAPSHOT).toMatch(
-      /Collected revenue will appear after live payments are enabled\./,
-    );
-  });
-  it("payments card: the Live payments state is mode-aware; test metrics stay explicit", () => {
-    expect(SNAPSHOT).toMatch(/label="Live payments" value=\{livemode \? "On" : "Off"\}/);
-    expect(SNAPSHOT).toMatch(/label="Test payments" value="Available"/);
-    expect(SNAPSHOT).toMatch(/Test mode only/);
-    expect(SNAPSHOT).not.toMatch(/Test payments prepared/);
-    expect(SNAPSHOT).toMatch(/Test payments charged/);
-    expect(SNAPSHOT).toMatch(/Test refunds/);
-  });
-  it("payments card: NO test-mode copy can render in live mode (labels flip with the mode)", () => {
-    expect(SNAPSHOT).toMatch(/\{livemode \? "Live payments" : "Test mode only"\}/);
-    expect(SNAPSHOT).not.toMatch(/Payments prepared/);
-    expect(SNAPSHOT).toMatch(/livemode \? "Payments charged" : "Test payments charged"/);
-    expect(SNAPSHOT).toMatch(/livemode \? "Refunds" : "Test refunds"/);
-    expect(SNAPSHOT).toMatch(/\{!livemode && <Stat label="Test payments" value="Available" \/>\}/);
-    expect(SNAPSHOT).toMatch(/\{!livemode && \(\s*\n?\s*<Stat label="Collected revenue" value="Not enabled yet" \/>/);
-    expect(SNAPSHOT).toMatch(/Collected revenue will appear after live payments are enabled\./);
   });
 });
 describe("action metrics + Today section", () => {
@@ -219,12 +172,8 @@ describe("action metrics + Today section", () => {
   });
 });
 describe("data behavior safety", () => {
-  it("metrics are read-only over existing tables; payment counts are CURRENT-mode scoped", () => {
+  it("metrics are read-only and never read a payment or a price", () => {
     expect(METRICS).not.toMatch(/\.insert\(|\.update\(|\.delete\(/);
-    const block = METRICS.slice(METRICS.indexOf('.from("payment_charge_attempts")'));
-    expect(block.slice(0, 400)).toMatch(/\.eq\("stripe_livemode", inferStripeLivemode\(\)\)/);
-    expect(METRICS).not.toMatch(/stripe_livemode=false by DB CHECK/);
-    expect(METRICS).not.toMatch(/\.eq\("stripe_livemode", (true|false)\)/);
-    expect(METRICS).not.toMatch(/paymentIntents|stripeClient|getStripe/);
+    expect(METRICS).not.toMatch(/payment_charge_attempts|price_cents|stripe/i);
   });
 });

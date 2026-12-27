@@ -463,7 +463,7 @@ export function AvailabilityClient({
                 className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-2.5 text-sm"
               >
                 <span className="flex items-baseline gap-3">
-                  <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400">
+                  <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400">
                     {item.kind === "override" ? "Special hours" : "Blocked time"}
                   </span>
                   <span className="font-medium">{item.label}</span>
@@ -660,7 +660,7 @@ function WeeklyGrid({
                 {isOpen && open != null && close != null && blockHeight > 0 ? (
                   <div
                     style={{ top: blockTop, height: blockHeight }}
-                    className="absolute inset-x-1 z-10 rounded-md border border-neutral-900 bg-neutral-900 px-1.5 py-1 text-[11px] font-medium text-white dark:border-white dark:bg-white dark:text-neutral-900"
+                    className="absolute inset-x-1 z-10 rounded-md border border-neutral-300 bg-neutral-200 px-1.5 py-1 text-[11px] font-medium text-neutral-900 dark:border-white dark:bg-white dark:text-neutral-900"
                   >
                     {formatTimeLabel(day!.open_time)}
                     <br />
@@ -668,7 +668,7 @@ function WeeklyGrid({
                   </div>
                 ) : (
                   <div className="absolute inset-0 z-10 flex items-center justify-center">
-                    <span className="rounded bg-neutral-100 px-2 py-0.5 text-[11px] uppercase tracking-wider text-neutral-500 dark:bg-neutral-900 dark:text-neutral-500">
+                    <span className="rounded bg-neutral-100 px-2 py-0.5 text-[11px] text-neutral-500 dark:bg-neutral-900 dark:text-neutral-500">
                       Closed
                     </span>
                   </div>
@@ -905,7 +905,7 @@ function OverridesSection({
       {adding && <AddOverrideForm onDone={() => setAdding(false)} />}
 
       {overrides.length === 0 ? (
-        <p className="rounded-md border border-dashed border-neutral-300 bg-neutral-50 px-4 py-6 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
+        <p className="rounded-md border border-neutral-200 bg-white px-4 py-6 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
           No special hours yet. Add one to handle a specific date.
         </p>
       ) : (
@@ -1097,7 +1097,7 @@ function BlockoutsSection({ blockouts }: { blockouts: StudioBlockout[] }) {
       {adding && <AddBlockoutForm onDone={() => setAdding(false)} />}
 
       {blockouts.length === 0 ? (
-        <p className="rounded-md border border-dashed border-neutral-300 bg-neutral-50 px-4 py-6 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
+        <p className="rounded-md border border-neutral-200 bg-white px-4 py-6 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
           No blocked time.
         </p>
       ) : (

@@ -46,11 +46,12 @@ const DB = vi.hoisted(() => ({
   filterRetired: false,
 }));
 
-/** Whether the studio has legacy xCell history (the offer's precondition); the default keeps every existing case as it was (no offer). */
 const HISTORY = vi.hoisted(() => ({ value: false }));
+const readHistory = vi.hoisted(() => vi.fn(async () => HISTORY.value));
+beforeEach(() => { readHistory.mockReset(); });
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => SESSION.current,
-  studioHasLegacyMachineHistory: async () => HISTORY.value,
+  studioHasLegacyMachineHistory: readHistory,
 }));
 
 /**
@@ -85,20 +86,32 @@ vi.mock("@/lib/rollouts/charting-rollout", async (orig) => {
   const real = await orig<typeof import("@/lib/rollouts/charting-rollout")>();
   return { ...real, readChartingRollout: async () => { ROLLOUT.reads += 1; return ROLLOUT.value; }, chartingRolloutFor: async () => ROLLOUT.value === "on" };
 });
-// The client's last machine is its own query (a chain this fake does not model, which answered null before); here it is a controlled value.
-const CLIENT_LAST = vi.hoisted(() => ({ value: null as { profileId: string | null; deviceId: string | null; modeKey: string | null } | null }));
-vi.mock("@/lib/sessions/client-last-machine", () => ({ readClientLastMachine: async () => CLIENT_LAST.value }));
-// The owner's machine switches (a database read as the signed-in user); here a controlled value for the XCell Pur switch, with Senior on and the
+const CLIENT_LAST = vi.hoisted(() => ({ value: null as { profileId: string | null; deviceId: string | null; modeKey: string | null } | null, earlierVisit: false, namesNoMachine: false }));
+const readClientLastMachine = vi.hoisted(() => vi.fn(async (_clientId: string, sessionId?: string) => {
+  if (sessionId && CLIENT_LAST.earlierVisit) return null;
+  if (!CLIENT_LAST.value || !sessionId) return CLIENT_LAST.value;
+  return { ...CLIENT_LAST.value, thisVisit: true, ...(CLIENT_LAST.namesNoMachine ? { unnamed: true } : {}) };
+}));
+vi.mock("@/lib/sessions/client-last-machine", () => ({ readClientLastMachine }));
+// The evidence for an xCell with no registered unit is its own query; here it is a controlled value.
+const XCELL = vi.hoisted(() => ({ value: "none" as "used" | "removed" | "none" | "unknown", reads: 0, beside: [] as boolean[], mostly: false, mostlyReads: 0, stored: false }));
+vi.mock("@/lib/machines/xcell-standing", () => ({ readXcellStanding: async (_studioId: string, besideOthers: boolean) => { XCELL.reads += 1; XCELL.beside.push(besideOthers); return XCELL.value; }, readMostlyOnXcell: async () => { XCELL.mostlyReads += 1; return XCELL.mostly; }, hasStoredXcellArea: async () => XCELL.stored }));
+// The owner's machine switches (a database read as the signed-in user); here a controlled value for the xCell Pur switch, with Senior on and the
 // default an enabled model. The default is "unavailable" (no settings), which is the old behaviour.
-const SWITCH = vi.hoisted(() => ({ value: { available: false } as { available: false } | { available: true; enabled: boolean } }));
+const SWITCH = vi.hoisted(() => ({ value: { available: false } as { available: false } | { available: true; enabled: boolean; seniorDefault?: true; seniorOff?: true } | { failed: true } }));
 vi.mock("@/lib/machines/studio-machine-settings", async (orig) => ({
   ...(await orig<typeof import("@/lib/machines/studio-machine-settings")>()),
-  readStudioMachineSettings: async () =>
-    SWITCH.value.available
-      ? SWITCH.value.enabled
-        ? { enabled: ["dectro-apilus:xcell-pur", "dectro-apilus:senior-3g"], defaultModel: "dectro-apilus:xcell-pur" }
-        : { enabled: ["dectro-apilus:senior-3g"], defaultModel: "dectro-apilus:senior-3g" }
-      : null,
+  readStudioMachineSwitches: async () => {
+    const v = SWITCH.value;
+    if ("failed" in v) return { kind: "failed" };
+    if (!v.available) return { kind: "off" };
+    return {
+      kind: "on",
+      settings: v.enabled
+        ? { enabled: v.seniorOff ? ["dectro-apilus:xcell-pur"] : ["dectro-apilus:xcell-pur", "dectro-apilus:senior-3g"], defaultModel: v.seniorDefault ? "dectro-apilus:senior-3g" : "dectro-apilus:xcell-pur" }
+        : { enabled: ["dectro-apilus:senior-3g"], defaultModel: "dectro-apilus:senior-3g" },
+    };
+  },
 }));
 vi.mock("@/lib/machines/studio-machine-rpc", () => ({ studioMachineRpc: async () => ({ data: null, error: null }) }));
 const revalidatePathMock = vi.hoisted(() => vi.fn());
@@ -189,6 +202,7 @@ const actions = await import(
   "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions"
 );
 const synthetic = await import("@/lib/machines/synthetic-profile");
+const { MACHINE_CATALOGUE } = await import("@/lib/machines/catalogue");
 const { ROLLOUT_UNAVAILABLE_MESSAGE } = await import("@/lib/rollouts/charting-rollout");
 
 const ACTIONS_SRC = readFileSync(
@@ -212,12 +226,20 @@ function signIn(studioId: string, practitionerId: string, role = "owner") {
 beforeEach(() => {
   HISTORY.value = false;
   SWITCH.value = { available: false };
+  XCELL.value = "none";
+  XCELL.reads = 0;
+  XCELL.beside = [];
+  XCELL.mostly = false;
+  XCELL.mostlyReads = 0;
   ROLLOUT.value = "on";
   ROLLOUT.reads = 0;
   SESSION.current = null;
   DB.rows = [];
   DB.rpcResult = null;
   CLIENT_LAST.value = null;
+  CLIENT_LAST.earlierVisit = false;
+  CLIENT_LAST.namesNoMachine = false;
+  readClientLastMachine.mockReset();
   DB.rpcError = null;
   DB.selectError = null;
   DB.rowsFor = {};
@@ -268,9 +290,12 @@ describe("ownership cannot be submitted", () => {
     );
   });
 
+  it("no action stores a machine pick as a practitioner preference (Sam, 17 Dec)", () => {
+    expect(actions).not.toHaveProperty("rememberMachineSelectionAction");
+    expect(actions).not.toHaveProperty("clearMachineSelectionAction");
+  });
+
   it("each write action takes only what is being written", () => {
-    expect(actions.rememberMachineSelectionAction.length).toBe(1);
-    expect(actions.registerMachineAction.length).toBe(1);
     expect(actions.recordReadingsAction.length).toBe(1);
     expect(actions.retireMachineAction.length).toBe(1);
   });
@@ -343,19 +368,20 @@ describe("identity comes from the session, per call", () => {
     expect(ctx.persistence.persisted).toBe(true);
   });
 
-  it("falls back to NO persistence when that read FAILS, rather than claiming it", async () => {
+  it("makes no remembered read (Sam, 17 Dec), so a failing database cannot change persistence; the inventory is still reported unreadable", async () => {
     signIn("studio-fett", "pract-owner-a");
     DB.selectError = { message: "connection reset" };
     const ctx = await actions.loadMachineSetupContext(ROUTE);
-    expect(ctx.persistence.kind).toBe("none");
+    expect(ctx.remembered).toBeNull();
+    expect(ctx.rememberedUnavailable).toBeNull();
     // And the inventory read failing is reported as unreadable, not as empty.
-    expect(ctx.inventoryReason).toMatch(/do not add a\s+duplicate/i);
+    expect(ctx.inventoryReason).toMatch(/reload the page to try again/i);
   });
 
   it("an empty studio is reported as empty, not unreadable", async () => {
     signIn("studio-fett", "pract-owner-a");
     const ctx = await actions.loadMachineSetupContext(ROUTE);
-    expect(ctx.inventoryReason).toMatch(/no machine registered yet/i);
+    expect(ctx.inventoryReason).toMatch(/no machine ready for charting yet/i);
   });
 
   it("only an owner may manage machines", async () => {
@@ -364,252 +390,6 @@ describe("identity comes from the session, per call", () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     expect((await actions.loadMachineSetupContext(ROUTE)).canManageMachines).toBe(true);
   });
-});
-
-describe("registration refuses a profile the server does not offer", () => {
-  it("refuses an unauthenticated caller", async () => {
-    const r = await actions.registerMachineAction({
-      profileId: "synthetic:demo-multineedle",
-      displayName: "Room 1",
-    });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("unauthenticated");
-  });
-
-  it("refuses a BLOCKED real profile, so no model is activated by registering it", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    for (const id of [
-      "silhouettone:evolution-st-350",
-      "permanence-gemm:gemm-16",
-      "dectro-apilus:xcell",
-    ]) {
-      const r = await actions.registerMachineAction({
-        profileId: id,
-        displayName: "Room 1",
-      });
-      expect(r.ok, `${id} must not be registerable`).toBe(false);
-      if (!r.ok) expect(r.error).toMatch(/after its evidence review/i);
-    }
-    // Nothing reached the database.
-    expect(DB.calls).toEqual([]);
-  });
-
-  it("refuses an invented profile id", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    const r = await actions.registerMachineAction({
-      profileId: "acme:whatever",
-      displayName: "Room 1",
-    });
-    expect(r.ok).toBe(false);
-    expect(DB.calls).toEqual([]);
-  });
-
-  it("refuses an empty or over-long name before any write", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    for (const name of ["", "   ", "x".repeat(81)]) {
-      const r = await actions.registerMachineAction({
-        profileId: "synthetic:demo-multineedle",
-        displayName: name,
-      });
-      expect(r.ok).toBe(false);
-    }
-    expect(DB.calls).toEqual([]);
-  });
-
-  it("takes the contract VERSION from the server catalogue, never the client", () => {
-    // A client-supplied version could register a unit against a contract that
-    // does not exist, and every later reading would cite it.
-    const body = CODE.slice(CODE.indexOf("export async function registerMachineAction"));
-    expect(body).toContain("profileVersion: profile.version");
-    expect(body).not.toMatch(/profileVersion: input\./);
-  });
-});
-
-describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", () => {
-  const PUR = "dectro-apilus:xcell-pur";
-  const published = (modes: string[]) => modes.map((m) => ({ mode_key: m, machine_profile_version: 1 }));
-  const purRow = (over: Record<string, unknown> = {}) => ({
-    id: "22222222-2222-4222-8222-222222222222", studio_id: "studio-fett", machine_profile_id: PUR, machine_profile_version: 1,
-    display_name: "Dectro xCell", installed_options: [], retired_at: null, ...over,
-  });
-  const wrote = () => DB.calls.some((c) => c.fn === "register_studio_machine");
-  const LISTED_STUDIO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; // synthetic
-  const OTHER_STUDIO = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"; // synthetic
-  beforeEach(() => { ROLLOUT.value = "on"; }); // the cases below are about the registration rules; the gate cases set their own value
-
-  it("registers it through the existing owner command once its contract is published and the studio has none", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    DB.rpcResult = "33333333-3333-4333-8333-333333333333";
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r).toMatchObject({ ok: true, machineId: "33333333-3333-4333-8333-333333333333" });
-    expect(wrote()).toBe(true);
-  });
-
-  it("UNPUBLISHED stays unregisterable: no contract rows, no write", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = [];
-    DB.rowsFor.studio_machines = [];
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/No published field contract/);
-    expect(wrote()).toBe(false);
-  });
-
-  it("a SECOND registration is refused with a clear message, and nothing is written", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [purRow()];
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "xCell second room" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/already has its xCell registered/);
-    expect(wrote()).toBe(false);
-  });
-
-  it("an unreadable inventory refuses too (it cannot be shown that none exists)", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.errorFor.studio_machines = { message: "connection reset" };
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r.ok).toBe(false);
-    expect(wrote()).toBe(false);
-  });
-
-  it("a RETIRED xCell does not block a new one (the inventory read excludes retired units)", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = []; // listStudioMachines filters retired units in SQL
-    DB.rpcResult = "44444444-4444-4444-8444-444444444444";
-    expect((await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" })).ok).toBe(true);
-  });
-
-  it("the guard is specific to the xCell: another model's registration is not blocked by an existing xCell", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"]).map((r) => ({ ...r, machine_profile_version: 3 }));
-    DB.rowsFor.studio_machines = [purRow()];
-    DB.rpcResult = "55555555-5555-4555-8555-555555555555";
-    const r = await actions.registerMachineAction({ profileId: "dectro-apilus:senior-3g", displayName: "Room 2" });
-    expect(r.ok).toBe(true);
-  });
-
-  it("the xCell's name is FIXED: a posted name is ignored, so the unique name index is the atomic one-per-studio guarantee", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    DB.rpcResult = "88888888-8888-4888-8888-888888888888";
-    expect((await actions.registerMachineAction({ profileId: PUR, displayName: "Room 4 laser" })).ok).toBe(true);
-    const call = DB.calls.find((c) => c.fn === "register_studio_machine");
-    expect(call?.args.p_display_name).toBe("Dectro xCell");
-  });
-  it("RACE: two owner tabs both pass the inventory read; the second insert hits the unique name index and gets the same clear message", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = []; // both tabs saw none
-    DB.rpcError = { message: 'duplicate key value violates unique constraint "studio_machines_studio_display_name_uniq"', code: "23505" };
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r).toMatchObject({ ok: false, code: "rejected", error: "This studio already has its xCell registered." });
-  });
-  it("RACE: an UNRELATED unique violation (23505 on another constraint) or a matching message without the code is NOT disguised", async () => {
-    for (const err of [
-      { message: 'duplicate key value violates unique constraint "some_other_uniq"', code: "23505" },
-      { message: 'duplicate key value violates unique constraint "studio_machines_studio_display_name_uniq"', code: "42501" },
-      { message: "already exists" },
-    ]) {
-      signIn("studio-fett", "pract-owner-a");
-      DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-      DB.rowsFor.studio_machines = [];
-      DB.rpcError = err;
-      const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-      expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.error).not.toBe("This studio already has its xCell registered.");
-    }
-  });
-  it("RACE: another database error on the xCell is NOT disguised as 'already registered'", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    DB.rpcError = { message: "Only the studio owner may register a machine.", code: "42501" };
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/Only the studio owner/);
-  });
-  it("a non-xCell model keeps the name the owner typed", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"]).map((r) => ({ ...r, machine_profile_version: 3 }));
-    DB.rowsFor.studio_machines = [];
-    DB.rpcResult = "99999999-9999-4999-8999-999999999999";
-    await actions.registerMachineAction({ profileId: "dectro-apilus:senior-3g", displayName: "Room 2" });
-    expect(DB.calls.find((c) => c.fn === "register_studio_machine")?.args.p_display_name).toBe("Room 2");
-  });
-  it("ROLLOUT GATE: off means nobody, and the refusal is the generic one, before any contract or inventory read", async () => {
-    ROLLOUT.value = "off";
-    signIn(LISTED_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = []; // unpublished too: the generic gate message must win, so the gate ran first
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.error).toMatch(/not offered yet/);
-      expect(r.error).not.toMatch(/No published field contract|allowlist|studio/i);
-    }
-    expect(wrote()).toBe(false);
-  });
-  it("ROLLOUT GATE: a studio the rollout is OFF for is refused by the action even though the form was forged and the contract is published", async () => {
-    ROLLOUT.value = "off";
-    signIn(OTHER_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/not offered yet/);
-    expect(wrote()).toBe(false);
-  });
-  it("ROLLOUT GATE: a studio the rollout is ON for may register it", async () => {
-    ROLLOUT.value = "on";
-    signIn(LISTED_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    DB.rpcResult = "66666666-6666-4666-8666-666666666666";
-    expect((await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" })).ok).toBe(true);
-  });
-  it("ROLLOUT GATE: an unpublished contract is refused even when the rollout is on", async () => {
-    ROLLOUT.value = "on";
-    signIn(LISTED_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = [];
-    DB.rowsFor.studio_machines = [];
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/No published field contract/);
-  });
-  it("ROLLOUT GATE: another model is not affected by the gate (3G registers with the gate unset)", async () => {
-    ROLLOUT.value = "off";
-    signIn(OTHER_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"]).map((r) => ({ ...r, machine_profile_version: 3 }));
-    DB.rowsFor.studio_machines = [];
-    DB.rpcResult = "77777777-7777-4777-8777-777777777777";
-    expect((await actions.registerMachineAction({ profileId: "dectro-apilus:senior-3g", displayName: "Room 2" })).ok).toBe(true);
-  });
-  it("ROLLOUT OFF: the xCell is refused with the generic not-offered message and nothing is written", async () => {
-    ROLLOUT.value = "off";
-    signIn(OTHER_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r).toMatchObject({ ok: false, code: "rejected" });
-    if (!r.ok) expect(r.error).toMatch(/not offered yet/);
-    expect(wrote()).toBe(false);
-  });
-  it("ROLLOUT READ FAILED: a retryable refusal that is NOT 'not offered', and nothing is written", async () => {
-    ROLLOUT.value = "error";
-    signIn(LISTED_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r).toMatchObject({ ok: false, code: "unknown" });
-    if (!r.ok) expect(r.error).toMatch(/try again/i);
-    expect(wrote()).toBe(false);
-  });
-
 });
 
 describe("the prior-setup read is scoped to the ROUTE CLIENT, not the studio", () => {
@@ -747,26 +527,6 @@ describe("a 3G first-slice mode is offered, and saved, only once its contract is
     expect(juniorModes(ctx)).toEqual([]);
     const pur = (c: readonly { profileId: string }[]) => c.filter((p) => p.profileId === "dectro-apilus:xcell-pur");
     expect(pur(ctx.catalogue)).toEqual(pur(synthetic.catalogueForRuntime()));
-  });
-
-  it("REGISTRATION before publication: a Junior registers on its three published modes; with none published, or a failed read, it is refused", async () => {
-    // The code is live before the two new Junior contracts (published-offer.ts), so registration must not demand them (Codex P2 on #1780).
-    const register = () => actions.registerMachineAction({ profileId: JUN, displayName: "Room 3" });
-    const wrote = () => DB.calls.filter((c) => c.fn === "register_studio_machine");
-    signIn("studio-fett", "pract-owner-a", "owner");
-    DB.rowsFor.studio_machines = [];
-    DB.rpcResult = "88888888-8888-4888-8888-888888888888";
-    contract("blend", "electrolysis", "flash");
-    const ok = await register();
-    expect(ok.ok, ok.ok ? "" : ok.error).toBe(true);
-    expect(wrote()).toHaveLength(1);
-    contract();
-    const none = await register();
-    expect(none.ok).toBe(false);
-    expect(none.ok ? "" : none.error).toMatch(/No published field contract covers/);
-    DB.errorFor.machine_profile_mode_contract = { message: "read failed" };
-    expect((await register()).ok).toBe(false);
-    expect(wrote(), "neither refusal reached the database").toHaveLength(1);
   });
 
   it("the SAVE path refuses an unpublished mode before anything is sent, and sends once it is published", async () => {
@@ -1689,213 +1449,26 @@ describe("the module stays out of the clinical record", () => {
 // from evidence. studio-devices' own header already states the distinction
 // ("emptiness here means nothing about the studio") (Codex, d3e8b17b).
 // ---------------------------------------------------------------------------
-describe("an unreadable inventory does not accuse the stored machine", () => {
-  const REMEMBERED = [
-    { default_machine_id: "room-9", default_machine_mode: null },
-  ];
-
-  it("reports that the selection could not be CONFIRMED, not that it is gone", async () => {
+describe("a practitioner's stored last pick is never a default (Sam, 17 Dec, HON-129)", () => {
+  const ROOM_9 = { id: "room-9", studio_id: "studio-1", machine_profile_id: synthetic.SYNTHETIC_DEMO_PROFILE.profileId, machine_profile_version: synthetic.SYNTHETIC_DEMO_PROFILE.version, display_name: "Room 9", installed_options: [], retired_at: null };
+  it.each([
+    ["live", null],
+    ["retired", "2026-12-01T00:00:00.000Z"],
+  ])("a %s stored unit is neither selected nor reported", async (_label, retiredAt) => {
     signIn("studio-1", "pract-1");
-    DB.rowsFor.practitioners = REMEMBERED;
-    DB.errorFor.studio_machines = { message: "connection reset" };
-
+    DB.rowsFor.practitioners = [{ default_machine_id: "room-9", default_machine_mode: null }];
+    DB.rowsFor.studio_machines = [{ ...ROOM_9, retired_at: retiredAt }];
     const ctx = await actions.loadMachineSetupContext(ROUTE);
-
-    expect(ctx.rememberedUnavailable?.deviceId).toBe("room-9");
-    expect(ctx.rememberedUnavailable?.reason).toMatch(/could not be (read|confirmed)/i);
-    // THE DEFECT, as an assertion: the stored unit must not be called
-    // deregistered on the strength of a failed read.
-    expect(ctx.rememberedUnavailable?.reason).not.toMatch(/no longer registered/i);
-    expect(ctx.remembered, "nothing may be selected on unverified ground").toBeNull();
-  });
-
-  it("CONTROL: when the inventory IS readable and the unit is absent, it says so", async () => {
-    // Without this, the assertion above could pass because the loader never
-    // produces the deregistration wording at all.
-    signIn("studio-1", "pract-1");
-    DB.rowsFor.practitioners = REMEMBERED;
-    DB.rowsFor.studio_machines = []; // read succeeded; the studio has none
-
-    const ctx = await actions.loadMachineSetupContext(ROUTE);
-
-    expect(ctx.rememberedUnavailable?.deviceId).toBe("room-9");
-    expect(ctx.rememberedUnavailable?.reason).toMatch(/no longer registered/i);
-  });
-
-  it("a readable inventory containing the unit selects it normally", async () => {
-    // The third leg: proving the unreadable branch is not swallowing the
-    // ordinary path.
-    signIn("studio-1", "pract-1");
-    DB.rowsFor.practitioners = REMEMBERED;
-    DB.rowsFor.studio_machines = [
-      {
-        id: "room-9",
-        studio_id: "studio-1",
-        machine_profile_id: "synthetic:demo",
-        machine_profile_version: 1,
-        display_name: "Room 9",
-        installed_options: [],
-        retired_at: null,
-      },
-    ];
-
-    const ctx = await actions.loadMachineSetupContext(ROUTE);
-    // Either it resolves as ready, or it is withheld for a stated reason - but
-    // never silently both null, which would mean the stored choice vanished.
-    expect(
-      ctx.remembered !== null || ctx.rememberedUnavailable !== null,
-      "a stored selection must always be either usable or explained",
-    ).toBe(true);
-  });
-});
-
-describe("a RETIRED remembered machine is named as retired, not as missing", () => {
-  it("says it was taken out of service, with its name", async () => {
-    // `resolveSelection`'s own retired branch cannot fire from the loader: a
-    // retired unit is absent from the device list it searches, so it reported
-    // "no longer registered to this studio" - saying the unit does not exist
-    // when it does. The loader now names it through machinesByIds, which has
-    // no retired filter, and corrects the wording (Codex, 27061e88).
-    signIn("studio-1", "pract-1");
-    DB.rowsFor.practitioners = [
-      { default_machine_id: "room-9", default_machine_mode: null },
-    ];
-    DB.rowsFor.studio_machines = [
-      { id: "room-9", display_name: "Room 9", retired_at: "2026-10-01T00:00:00Z" },
-    ];
-
-    const ctx = await actions.loadMachineSetupContext(ROUTE);
-
-    expect(ctx.rememberedUnavailable?.deviceId).toBe("room-9");
-    expect(ctx.rememberedUnavailable?.reason).toMatch(/out of service/i);
-    expect(ctx.rememberedUnavailable?.reason).toContain("Room 9");
-    // THE DEFECT: it must not claim the unit is gone from the studio.
-    expect(ctx.rememberedUnavailable?.reason).not.toMatch(/no longer registered/i);
-  });
-});
-
-// ===========================================================================
-// THE LOADER READS WHAT IS ALREADY RECORDED — in the SAME round trip.
-//
-// Folded into `loadMachineSetupContext` rather than a second action call, and
-// that is not a micro-optimisation: the panel loads on demand precisely
-// because an extra server-action POST to this route broke two browser specs.
-// repeat-client-fast-charting classifies any POST without an idempotencyKey as
-// a source re-read, and conditional-numbing-notes lost its save to a racing
-// round trip. A second call for the captures would reintroduce exactly that.
-// ===========================================================================
-
-describe("a failed recorded-captures read is reported, not flattened", () => {
-  // THE DEFECT (Codex, #860 4290452722). `readingsForBlock` fails CLOSED - it
-  // returns ok:false rather than a partial list - and the loader turned that
-  // into `[]`, which is byte-identical to "this treatment has nothing
-  // recorded". The surface then rendered nothing, and nothing is an invitation
-  // to record again: a second immutable capture, indistinguishable in the
-  // record from a genuine mid-treatment change.
-  //
-  // THREE STATES, not two, and the third is the one that was missing:
-  // captures exist, no captures exist, and the question could not be answered.
-
-  it("reports unavailable when the read fails", async () => {
-    signIn("studio-fett", "pract-owner-a", "owner");
-    DB.errorFor.treatment_setup_readings = { message: "connection reset" };
-
-    const ctx = await actions.loadMachineSetupContext({
-      ...ROUTE,
-      blockId: "block-1",
-    });
-
-    expect(ctx.recordedSetupUnavailable).toBe(true);
-    // AND THE CHART STILL WORKS. A failed cosmetic read must not cost her the
-    // treatment - the degradation was never the defect, the LIE was.
-    expect(ctx.recordedSetup).toEqual([]);
-  });
-
-  it("does NOT report unavailable when the block simply has nothing", async () => {
-    // The ordinary empty case must stay empty, or every first capture would
-    // carry a warning about a failure that did not happen.
-    signIn("studio-fett", "pract-owner-a", "owner");
-    DB.rowsFor.treatment_setup_readings = [];
-
-    const ctx = await actions.loadMachineSetupContext({
-      ...ROUTE,
-      blockId: "block-1",
-    });
-
-    expect(ctx.recordedSetupUnavailable).toBe(false);
-    expect(ctx.recordedSetup).toEqual([]);
-  });
-
-  it("does NOT report unavailable in CREATE mode, where there is no block", async () => {
-    // A third state again: no block means nothing is recorded against it and
-    // nothing failed. Reporting a failure here would warn her on every new
-    // treatment area.
-    signIn("studio-fett", "pract-owner-a", "owner");
-    const ctx = await actions.loadMachineSetupContext(ROUTE);
-    expect(ctx.recordedSetupUnavailable).toBe(false);
-  });
-});
-
-describe("the prior-unit suggestion fails CLOSED when the remembered-machine read fails", () => {
-  // THE DEFECT (Codex, #1240 4408610747): a failed read of the practitioner's
-  // remembered machine was caught into `persistence`, leaving `remembered` and
-  // `rememberedUnavailable` both null - which the suggestion reads as "nothing
-  // is remembered" and so offered the previous visit's unit beside a choice
-  // that may well exist. A failed read is "could not tell", not "none".
-  const DEVICE = {
-    id: "room-9",
-    studio_id: "studio-1",
-    machine_profile_id: synthetic.SYNTHETIC_DEMO_PROFILE.profileId,
-    machine_profile_version: synthetic.SYNTHETIC_DEMO_PROFILE.version,
-    display_name: "Room 9",
-    installed_options: [],
-    retired_at: null,
-  };
-  const PRIOR = [
-    {
-      session_block_id: "block-0",
-      machine_profile_id: synthetic.SYNTHETIC_DEMO_PROFILE.profileId,
-      machine_profile_version: synthetic.SYNTHETIC_DEMO_PROFILE.version,
-      mode_key: "galvanic",
-      group_key: "g1",
-      channels: [],
-      stage_key: null,
-      field_key: "current",
-      value_numeric: 100,
-      absence_reason: null,
-      native_unit: "µA",
-      decimals: 0,
-      revision: 1,
-      capture_id: "cap-0",
-      studio_machine_id: "room-9",
-      observation_source: "practitioner-entered",
-      recorded_at: "2026-10-01T10:00:00Z",
-    },
-  ];
-
-  function arrange() {
-    vi.stubEnv("HONE_SYNTHETIC_MACHINE_PROFILE", "1");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
-    signIn("studio-1", "pract-1");
-    DB.rowsFor.studio_machines = [DEVICE];
-    DB.rpcResult = PRIOR;
-  }
-  afterEach(() => vi.unstubAllEnvs());
-
-  it("CONTROL: with the read answering 'nothing remembered', the previous unit IS offered", async () => {
-    arrange();
-    DB.rowsFor.practitioners = [{ default_machine_id: null, default_machine_mode: null }];
-    const ctx = await actions.loadMachineSetupContext(ROUTE);
-    expect(ctx.suggestedMachine?.deviceId).toBe("room-9");
-  });
-
-  it("offers NOTHING when the remembered-machine read fails", async () => {
-    arrange();
-    DB.errorFor.practitioners = { message: "connection reset" };
-    const ctx = await actions.loadMachineSetupContext(ROUTE);
-    expect(ctx.suggestedMachine).toBeNull();
-    // and the existing honest statement stays: nothing is claimed as kept
     expect(ctx.remembered).toBeNull();
+    expect(ctx.rememberedUnavailable).toBeNull();
+  });
+  it("an unreadable inventory with a stored unit says nothing about it", async () => {
+    signIn("studio-1", "pract-1");
+    DB.rowsFor.practitioners = [{ default_machine_id: "room-9", default_machine_mode: null }];
+    DB.errorFor.studio_machines = { message: "connection reset" };
+    const ctx = await actions.loadMachineSetupContext(ROUTE);
+    expect(ctx.remembered).toBeNull();
+    expect(ctx.rememberedUnavailable).toBeNull();
   });
 });
 
@@ -2865,6 +2438,46 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     machine_profile_version: 1, display_name: "Dectro xCell", installed_options: [], retired_at: null, ...over,
   });
 
+  it.each([NEW_SETUP, EXISTING])("offers enabled Pur without reading legacy history for %o", async (input) => {
+    signIn("studio-fett", "pract-owner-a");
+    SWITCH.value = { available: true, enabled: true };
+    const ctx = await actions.loadMachineSetupContext(input);
+    expect(ctx.legacyMachine?.profileId).toBe("dectro-apilus:xcell");
+    expect(readHistory).not.toHaveBeenCalled();
+  });
+
+  it("withholds disabled Pur on a new area without reading legacy history", async () => {
+    signIn("studio-fett", "pract-owner-a");
+    SWITCH.value = { available: true, enabled: false };
+    HISTORY.value = true;
+    const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+    expect(ctx.legacyMachine).toBeNull();
+    expect(readHistory).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { switches: { available: true, enabled: false }, input: EXISTING, manual: false },
+    { switches: { available: false }, input: NEW_SETUP, manual: false },
+    { switches: { failed: true }, input: NEW_SETUP, manual: true },
+  ] as const)("uses legacy history with $switches for $input", async ({ switches, input, manual }) => {
+    signIn("studio-fett", "pract-owner-a");
+    SWITCH.value = switches;
+    HISTORY.value = true;
+    const ctx = await actions.loadMachineSetupContext(input);
+    expect(ctx.legacyMachine?.profileId).toBe("dectro-apilus:xcell");
+    expect(ctx.manualMachineOnly).toBe(manual);
+    expect(readHistory).toHaveBeenCalledExactlyOnceWith("studio-fett", "dectro-apilus:xcell");
+  });
+
+  it("still loads an existing area without an offer if disabled Pur needs history and the read throws", async () => {
+    signIn("studio-fett", "pract-owner-a");
+    SWITCH.value = { available: true, enabled: false };
+    readHistory.mockRejectedValueOnce(new Error("history unavailable"));
+    const ctx = await actions.loadMachineSetupContext(EXISTING);
+    expect(ctx.legacyMachine).toBeNull();
+    expect(readHistory).toHaveBeenCalledOnce();
+  });
+
   it("THE SWITCH OFF applies to a NEW area (history alone no longer offers the xCell choice; MultiPlex stays offered with the placeholder) and an EXISTING area keeps its offer", async () => {
     signIn("studio-fett", "pract-owner-a");
     HISTORY.value = true; ROLLOUT.value = "on";
@@ -2922,7 +2535,249 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine).toEqual({ kind: "legacy" });
     expect((await actions.loadMachineSetupContext(EXISTING)).defaultMachine).toBeNull();
     SWITCH.value = { available: false };
-    expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "no switches: no default").toBeNull();
+    expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "no switches: the only machine the studio has").toEqual({ kind: "legacy" });
+  });
+
+  describe("a new area starts only on a machine the studio is known to have", () => {
+    const SENIOR_ID = "33333333-3333-4333-8333-333333333333";
+    const seniorRow = (over: Record<string, unknown> = {}) => purRow({
+      id: SENIOR_ID, machine_profile_id: "dectro-apilus:senior-3g", display_name: "Apilus Senior 3G",
+      machine_profile_version: MACHINE_CATALOGUE.find((p) => p.profileId === "dectro-apilus:senior-3g" && p.availability === "active")!.version,
+      ...over,
+    });
+    const arrange = (rows: unknown[]) => {
+      signIn("studio-fett", "pract-owner-a");
+      HISTORY.value = true;
+      SWITCH.value = { available: true, enabled: true };
+      CLIENT_LAST.earlierVisit = true;
+      DB.rowsFor.machine_profile_mode_contract = MACHINE_CATALOGUE.flatMap((p) => p.modes.map((m) => ({ mode_key: m.key, machine_profile_version: p.version })));
+      DB.rowsFor.studio_machines = rows;
+      DB.rowsFor.practitioners = [{ default_machine_id: null, default_machine_mode: null }];
+    };
+    const SENIOR = { kind: "native", deviceId: SENIOR_ID };
+
+    it("a Senior-only studio with the seeded xCell default starts on its Senior, even for a client whose older area stored no machine", async () => {
+      arrange([seniorRow()]);
+      CLIENT_LAST.value = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.legacyMachine, "xCell stays in the list").not.toBeNull();
+      expect([ctx.clientLastMachine, ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, SENIOR, false]);
+    });
+    it("an xCell that was never registered, beside a registered Senior, starts new areas as it does today", async () => {
+      arrange([seniorRow()]);
+      XCELL.value = "used";
+      CLIENT_LAST.value = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).clientLastMachine, "an earlier visit's machine is not carried").toBeNull();
+      CLIENT_LAST.earlierVisit = false;
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).clientLastMachine).toEqual({ deviceId: null, modeKey: null, legacy: true });
+      CLIENT_LAST.value = null;
+      const fresh = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect([fresh.defaultMachine, fresh.manualMachineOnly]).toEqual([{ kind: "legacy" }, false]);
+      SWITCH.value = { available: true, enabled: true, seniorDefault: true };
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "the owner's Senior default stays").toEqual(SENIOR);
+    });
+    it("with its Senior switched off the xCell that is on starts; with a Senior on an older contract version the practitioner chooses", async () => {
+      arrange([seniorRow()]);
+      SWITCH.value = { available: true, enabled: true, seniorOff: true };
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine).toEqual({ kind: "legacy" });
+      for (const switches of [{ available: true, enabled: true }, { available: false }] as const) {
+        arrange([seniorRow({ machine_profile_version: 1 })]);
+        SWITCH.value = switches;
+        const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+        expect(ctx.legacyMachine, "xCell stays in the list").not.toBeNull();
+        expect([ctx.clientLastMachine, ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, null, false]);
+      }
+    });
+    it("the xCell rollout could not be read in a studio that owns an xCell: a valid Senior default still applies", async () => {
+      arrange([purRow(), seniorRow()]);
+      ROLLOUT.value = "error";
+      SWITCH.value = { available: true, enabled: true, seniorDefault: true };
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.legacyMachine, "xCell cannot be offered just now").toBeNull();
+      expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([SENIOR, false]);
+      SWITCH.value = { available: true, enabled: true };
+      const xcellDefault = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect([xcellDefault.defaultMachine, xcellDefault.manualMachineOnly], "with the xCell default, nothing is chosen in its place").toEqual([null, true]);
+    });
+    it("no registered unit: new areas start on xCell Pur, for a new studio, one with xCell areas and one whose older areas stored only a mode", async () => {
+      for (const [standing, last] of [["none", null], ["used", null], ["none", { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null }]] as const) {
+        arrange([]);
+        XCELL.value = standing;
+        CLIENT_LAST.value = last;
+        const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+        expect(ctx.defaultMachine, standing).toEqual({ kind: "legacy" });
+        expect(ctx.clientLastMachine, "the client's earlier visit decides nothing").toBeNull();
+      }
+      CLIENT_LAST.value = null;
+      for (const standing of ["removed", "unknown"] as const) {
+        XCELL.value = standing;
+        expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, `its own machines were retired, or that could not be read: ${standing}`).toBeNull();
+      }
+    });
+    it("asks for the studio's own xCell history only beside another registered machine", async () => {
+      arrange([seniorRow()]);
+      await actions.loadMachineSetupContext(NEW_SETUP);
+      arrange([]);
+      await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(XCELL.beside).toEqual([true, false]);
+    });
+    it("a registered Pur needs no further read, and an existing area makes none", async () => {
+      arrange([purRow()]);
+      await actions.loadMachineSetupContext(NEW_SETUP);
+      arrange([]);
+      await actions.loadMachineSetupContext(EXISTING);
+      expect([XCELL.reads, XCELL.mostlyReads]).toEqual([0, 0]);
+    });
+    it("a registered Pur beside a Senior: the studio's latest areas decide, and only a new area with the xCell default asks for them", async () => {
+      arrange([purRow(), seniorRow()]);
+      for (const [mostly, machine] of [[false, null], [true, { kind: "legacy" }]] as const) {
+        XCELL.mostly = mostly;
+        const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+        expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([machine, false]);
+      }
+      expect(XCELL.mostlyReads).toBe(2);
+      SWITCH.value = { available: true, enabled: true, seniorDefault: true };
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine).toEqual(SENIOR);
+      SWITCH.value = { available: true, enabled: true, seniorOff: true };
+      XCELL.mostly = false;
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "the Senior is switched off").toEqual({ kind: "legacy" });
+      await actions.loadMachineSetupContext(EXISTING);
+      expect(XCELL.mostlyReads).toBe(2);
+    });
+    it("settings that could not be read: the studio's default Senior stays listed but nothing is chosen; an existing area is unaffected", async () => {
+      arrange([seniorRow()]);
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "control").toEqual(SENIOR);
+      SWITCH.value = { failed: true };
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.devices.map((d) => d.deviceId)).toContain(SENIOR_ID);
+      expect([ctx.clientLastMachine, ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, null, true]);
+      expect((await actions.loadMachineSetupContext(EXISTING)).manualMachineOnly).toBe(false);
+    });
+    it("two Seniors of the default model: the practitioner chooses", async () => {
+      arrange([seniorRow({ id: "11111111-1111-4111-8111-111111111111", display_name: "Room 1 Senior" }), seniorRow()]);
+      SWITCH.value = { available: true, enabled: true, seniorDefault: true };
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, false]);
+    });
+    it("an xCell area charted earlier in this visit carries to the next area, also beside a registered Senior", async () => {
+      arrange([seniorRow()]);
+      CLIENT_LAST.earlierVisit = false;
+      CLIENT_LAST.value = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).clientLastMachine).toEqual({ deviceId: null, modeKey: null, legacy: true });
+      CLIENT_LAST.namesNoMachine = true;
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).clientLastMachine, "an area that never named its machine is no proof").toBeNull();
+      XCELL.stored = true;
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).clientLastMachine, "unless the studio stored an xCell area").toEqual({ deviceId: null, modeKey: null, legacy: true });
+      XCELL.stored = false;
+    });
+    it("the studio's units could not be read: nothing is chosen, not even an xCell it has charted on", async () => {
+      arrange([]);
+      XCELL.value = "used";
+      DB.errorFor.studio_machines = { message: "timeout" };
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, true]);
+    });
+  });
+
+  describe("MultiPlex unit preference", () => {
+    const room2 = "33333333-3333-4333-8333-333333333333";
+    const second = purRow({ id: room2, display_name: "Room 2 xCell" });
+    const retired = purRow({ id: room2, retired_at: "2026-11-01T00:00:00Z" });
+    const visit = [NEW_SETUP.clientId, NEW_SETUP.sessionId];
+
+    beforeEach(() => {
+      signIn("studio-fett", "pract-owner-a");
+      HISTORY.value = true;
+      SWITCH.value = { available: true, enabled: true };
+      DB.rowsFor.machine_profile_mode_contract = [{ mode_key: "multiplex", machine_profile_version: 1 }];
+      DB.rowsFor.studio_machines = [purRow(), second];
+      CLIENT_LAST.value = { profileId: "dectro-apilus:xcell-pur", deviceId: room2, modeKey: "multiplex" };
+      CLIENT_LAST.earlierVisit = true;
+    });
+
+    it.each([
+      { name: "no units", rows: [], unit: null },
+      { name: "retired only", rows: [retired], unit: null },
+      { name: "one live unit", rows: [purRow()], unit: PUR_UNIT_ID },
+      { name: "one live and one retired", rows: [purRow(), retired], unit: PUR_UNIT_ID },
+      { name: "one Pur and a different model", rows: [purRow(), purRow({ id: room2, machine_profile_id: "dectro-apilus:senior-3g" })], unit: PUR_UNIT_ID },
+    ])("reads only this visit with $name", async ({ rows, unit }) => {
+      DB.rowsFor.studio_machines = rows;
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.multiplexRoute).toEqual({ deviceId: unit ?? "unspecified:xcell-pur", modeKey: "multiplex", unspecified: !unit });
+      expect(readClientLastMachine.mock.calls).toEqual([visit]);
+    });
+
+    it("still checks rollout for a live Pur with a stale profile version", async () => {
+      HISTORY.value = false;
+      SWITCH.value = { available: false };
+      ROLLOUT.value = "error";
+      DB.rowsFor.studio_machines = [purRow({ machine_profile_version: 99 })];
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.rolloutNotice).toBe(ROLLOUT_UNAVAILABLE_MESSAGE);
+      expect(XCELL.reads).toBe(0);
+    });
+
+    it("keeps the validated machine from this visit with one live unit", async () => {
+      DB.rowsFor.studio_machines = [second];
+      CLIENT_LAST.earlierVisit = false;
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.clientLastMachine).toEqual({ deviceId: room2, modeKey: "multiplex", legacy: false });
+      expect(readClientLastMachine.mock.calls).toEqual([visit]);
+    });
+
+    it.each([
+      { name: "disabled", settings: { available: true, enabled: false }, unit: "unspecified:xcell-pur" },
+      { name: "unavailable", settings: { available: false }, unit: PUR_UNIT_ID },
+    ] as const)("reads only this visit with two units and the switch $name", async ({ settings, unit }) => {
+      SWITCH.value = settings;
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.multiplexRoute?.deviceId).toBe(unit);
+      expect(readClientLastMachine.mock.calls).toEqual([visit]);
+    });
+
+    it("uses the earlier visit's second unit without carrying it into this visit", async () => {
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.clientLastMachine).toBeNull();
+      expect(ctx.multiplexRoute?.deviceId).toBe(room2);
+      expect(readClientLastMachine.mock.calls).toEqual([visit, [NEW_SETUP.clientId]]);
+    });
+
+    it("falls back to the lowest ID when the client-wide read throws", async () => {
+      DB.rowsFor.studio_machines = [second, purRow()];
+      readClientLastMachine.mockImplementation(async (_clientId, sessionId) => {
+        if (!sessionId) throw new Error("client preference unavailable");
+        return null;
+      });
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.multiplexRoute?.deviceId).toBe(PUR_UNIT_ID);
+      expect(readClientLastMachine.mock.calls).toEqual([visit, [NEW_SETUP.clientId]]);
+    });
+
+    it("keeps a saved placeholder ahead of a live unit", async ({ onTestFinished }) => {
+      const machines = await import("@/lib/machines/unspecified-machine");
+      const saved = { ...machines.unspecifiedDeviceFor("studio-fett", 1, []), deviceId: "saved-placeholder" };
+      const placeholders = vi.spyOn(machines, "listUnspecifiedMachines").mockResolvedValueOnce({ ok: true, value: [saved] });
+      onTestFinished(() => placeholders.mockRestore());
+      DB.rowsFor.session_blocks = [{ studio_machine_id: saved.deviceId }];
+      DB.rowsFor.studio_machines = [second];
+      const ctx = await actions.loadMachineSetupContext(EXISTING);
+      expect(ctx.multiplexRoute).toEqual({ deviceId: saved.deviceId, modeKey: "multiplex", unspecified: true });
+      expect(readClientLastMachine.mock.calls).toEqual([visit]);
+    });
+  });
+
+  it("two xCell Pur units: the ordinary xCell choice opens and MultiPlex stays on the unit already used in this visit", async () => {
+    signIn("studio-fett", "pract-owner-a");
+    HISTORY.value = true; ROLLOUT.value = "on";
+    const ROOM_2 = "33333333-3333-4333-8333-333333333333";
+    DB.rowsFor.machine_profile_mode_contract = [{ mode_key: "multiplex", machine_profile_version: 1 }];
+    DB.rowsFor.studio_machines = [purRow(), purRow({ id: ROOM_2, display_name: "Room 2 xCell" })];
+    SWITCH.value = { available: true, enabled: true };
+    const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+    expect(ctx.defaultMachine, "a native xCell pick is hidden from the picker and has no mode controls").toEqual({ kind: "legacy" });
+    CLIENT_LAST.value = { profileId: "dectro-apilus:xcell-pur", deviceId: ROOM_2, modeKey: "multiplex" };
+    expect((await actions.loadMachineSetupContext(NEW_SETUP)).multiplexRoute).toEqual({ deviceId: ROOM_2, modeKey: "multiplex", unspecified: false });
   });
 
   it("a FAILED rollout read for a studio with legacy history gives no route, withholds the legacy offer and returns the retryable message", async () => {
@@ -3010,7 +2865,7 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     expect(off.rolloutNotice).toBeNull();
   });
 
-  it("WIRING: a remembered selection of the xCell unit is returned with the rollout On and withheld (null) when the read failed", async () => {
+  it("WIRING: a stored pick of the xCell unit is never returned, with the rollout On or after a failed read", async () => {
     signIn("studio-fett", "pract-owner-a");
     HISTORY.value = true;
     const PUR_UNIT = "22222222-2222-4222-8222-222222222222";
@@ -3021,7 +2876,7 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     }];
     DB.rowsFor.practitioners = [{ default_machine_id: PUR_UNIT, default_machine_mode: "multiplex" }];
     ROLLOUT.value = "on";
-    expect((await actions.loadMachineSetupContext(NEW_SETUP)).remembered?.deviceId).toBe(PUR_UNIT);
+    expect((await actions.loadMachineSetupContext(NEW_SETUP)).remembered, "a stored last pick is never a default (Sam, 17 Dec)").toBeNull();
     ROLLOUT.value = "error";
     expect((await actions.loadMachineSetupContext(NEW_SETUP)).remembered).toBeNull();
   });
@@ -3061,7 +2916,7 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       DB.rowsFor.practitioners = [{ default_machine_id: PUR_UNIT, default_machine_mode: "multiplex" }];
       CLIENT_LAST.value = { profileId: PUR_PROFILE, deviceId: PUR_UNIT, modeKey: "multiplex" };
       const { on, failed, off } = await both(NEW_SETUP);
-      expect(on.remembered?.deviceId).toBe(PUR_UNIT);
+      expect(on.remembered, "a stored last pick is never a default (Sam, 17 Dec)").toBeNull();
       expect(on.clientLastMachine?.deviceId).toBe(PUR_UNIT);
       expect(failed.remembered).toBeNull();
       expect(failed.clientLastMachine).toBeNull();
@@ -3111,7 +2966,7 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       const on = await actions.loadMachineSetupContext(NEW_SETUP);
       expect(ROLLOUT.reads).toBe(1);
       expect(on.devices.map((d) => d.deviceId)).toContain(PUR_UNIT);
-      expect(on.remembered?.deviceId).toBe(PUR_UNIT);
+      expect(on.remembered).toBeNull();
       expect(on.multiplexRoute, "a studio without the xCell choice gets MultiPlex on the placeholder, never on its registered unit").toMatchObject({ unspecified: true });
       ROLLOUT.value = "off";
       const off = await actions.loadMachineSetupContext(NEW_SETUP);

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { sweepStuckFeeAttempts } from "@/lib/billing/stuck-fee-sweep";
+import { checkLostDisputes, checkPlatformFees } from "@/lib/billing/platform-fee-settlement";
 
 export const maxDuration = 60;
 
@@ -10,6 +11,8 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
   const summary = await sweepStuckFeeAttempts({ admin: createAdminClient() });
-  const healthy = !summary.read_failed && summary.alert_failed === 0 && !summary.truncated;
-  return NextResponse.json({ ok: healthy, ...summary }, { status: healthy ? 200 : 500 });
+  // Constraint: side by side, so a slow fee check never keeps the lost disputes out of the 60 seconds.
+  const [platformFees, lostDisputes] = await Promise.all([checkPlatformFees(), checkLostDisputes()]);
+  const healthy = !summary.read_failed && summary.alert_failed === 0 && !summary.truncated && platformFees.failed === 0 && lostDisputes.failed === 0;
+  return NextResponse.json({ ok: healthy, ...summary, platform_fees: platformFees, lost_disputes: lostDisputes }, { status: healthy ? 200 : 500 });
 }

@@ -252,6 +252,11 @@ describe("group 7: copy guard", () => {
     expect(copy.STATEMENT_WRITE_OFFS_NOTE).toMatch(/not recorded separately/);
     expect(copy.STATEMENT_PARTIAL_REFUND_NOTE).toMatch(/never taken off the payment/);
   });
+  it("only a single card payment leaves Collected when it is refunded in full, and the note says so", () => {
+    expect(copy.STATEMENT_ADJUSTMENTS_NOTE).not.toMatch(/A fully refunded charge is already absent/);
+    expect(copy.STATEMENT_ADJUSTMENTS_NOTE).toMatch(/single card payment refunded in full is left out of Collected/);
+    expect(copy.STATEMENT_ADJUSTMENTS_NOTE).toMatch(/split payment stays in Collected/);
+  });
 });
 
 describe("group 8: the 'amount Hone can see' limitation tracks MONEY_FORMS", () => {

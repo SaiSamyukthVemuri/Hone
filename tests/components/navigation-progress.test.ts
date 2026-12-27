@@ -63,8 +63,12 @@ afterEach(() => {
 
 describe("the navigation progress bar", () => {
   it("starts on the click itself, before any response", () => {
+    const bar = host!.querySelector<HTMLElement>('[data-testid="navigation-progress"] > div')!;
+    expect(bar.style.opacity).toBe("0");
+    expect(parseFloat(bar.style.transform.slice("scaleX(".length))).toBeGreaterThan(0);
     click(link("/clients"));
     expect(phase()).toBe("loading");
+    expect(bar.style.opacity).toBe("1");
   });
 
   it("finishes when the URL changes, then clears", () => {

@@ -202,11 +202,10 @@ export function CalendarFeedCard({ appOrigin, initialActive }: Props) {
       )}
 
       <p className="text-xs text-neutral-500">
-        Events in the feed are titled &ldquo;Hone appointment&rdquo;
-        and include the client name and type (electrolysis, laser, or
-        consultation) in the description. No intake answers, allergies,
-        medical history, private notes, pricing, or payment information
-        is included.
+        Events in the feed are titled &ldquo;Hone appointment&rdquo;. They
+        carry the time, the studio&rsquo;s address and a link back to Hone. No
+        client name, type of treatment, intake answers, allergies, medical
+        history, private notes, pricing, or payment information is included.
       </p>
     </section>
   );

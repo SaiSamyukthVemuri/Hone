@@ -1,6 +1,5 @@
 "use server";
 
-import { machineModelLabel, XCELL_ONE_CHOICE_LABEL } from "@/lib/machines/display-name";
 import { revalidatePath } from "next/cache";
 import { readClientLastMachine } from "@/lib/sessions/client-last-machine";
 import { validateClientLastMachine } from "@/lib/machines/client-last-machine";
@@ -23,7 +22,6 @@ import { guardXcellRollout, submissionReceiptLookup } from "@/lib/machines/xcell
 import { validateSubmittedReadings } from "@/lib/machines/validate-submitted-readings";
 import { catalogueForRuntime } from "@/lib/machines/synthetic-profile";
 import { gatedProfilesFor, offerPublishedModesOnly } from "@/lib/machines/published-offer";
-import { modesRequiredToRegister } from "@/lib/machines/listable-profiles";
 import {
   isMissingCommand,
   MACHINE_CHOICE_NOT_STORABLE_YET,
@@ -34,12 +32,14 @@ import {
   type LegacyMachineOffer,
 } from "@/lib/machines/legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
+import { hasStoredXcellArea, readMostlyOnXcell, readXcellStanding } from "@/lib/machines/xcell-standing";
 import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
 import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
-import { readStudioMachineSettings, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
-import { applyEnabledMachines } from "@/lib/machines/enabled-machines";
+import { readStudioMachineSwitches, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
+import { applyEnabledMachines, enabledUnits, hasRegisteredUnit } from "@/lib/machines/enabled-machines";
 import type { Preselect } from "@/lib/machines/preselect";
 import { listUnspecifiedMachines, unspecifiedDeviceFor } from "@/lib/machines/unspecified-machine";
+import { findSetupDevice } from "@/lib/machines/setup-device";
 import {
   restoreSelectionFromRecordedSetup,
   type RestoredSelection,
@@ -56,7 +56,6 @@ import {
   recordSetupGroup,
   recordSetupSubmission,
   setupSubmissionExists,
-  registerStudioMachine,
   retireStudioMachine,
   type MachineDb,
   type ReadingInputRow,
@@ -65,28 +64,18 @@ import {
   type SetupSubmissionGroup,
 } from "@/lib/machines/machine-queries";
 import {
-  resolveSelection,
-  selectDevice,
   selectableDevices,
   type SelectionScope,
   type StudioDevice,
 } from "@/lib/machines/selection";
 import {
-  createDatabaseStore,
-  createVerifyingStore,
   DATABASE_PERSISTENCE,
   NO_PERSISTENCE,
-  PersistenceUnavailableError,
-  ScopeMismatchError,
   type PersistenceCapability,
 } from "@/lib/machines/selection-store";
-import {
-  inventoryUnavailable,
-  listStudioDevices,
-} from "@/lib/machines/studio-devices";
-import { xcellRegistrationState } from "@/lib/machines/xcell-registration-gate";
+import { listStudioDevices } from "@/lib/machines/studio-devices";
 import { readChartingRollout, ROLLOUT_UNAVAILABLE_MESSAGE, xcellRouteDecision } from "@/lib/rollouts/charting-rollout";
-import { listStudioMachines, machinesByIds, recordBlockMachineIdentity } from "@/lib/machines/machine-queries";
+import { machinesByIds, recordBlockMachineIdentity } from "@/lib/machines/machine-queries";
 import {
   assertSessionForClient,
   SessionLineageError,
@@ -100,13 +89,6 @@ async function identity(): Promise<SelectionScope | null> {
   const who = await getCurrentPractitionerWithStudio();
   if (!who) return null;
   return { studioId: who.studio.id, practitionerId: who.practitioner.id };
-}
-
-function store(db: MachineDb) {
-  return createVerifyingStore(
-    identity,
-    createDatabaseStore(db, (scope) => scope.practitionerId),
-  );
 }
 
 export type MachineSetupContext = {
@@ -130,6 +112,7 @@ export type MachineSetupContext = {
   legacyMachine: LegacyMachineOffer | null;
   multiplexRoute: XcellMultiplexRoute | null;
   defaultMachine: Preselect;
+  manualMachineOnly: boolean;
 };
 
 const ANONYMOUS: MachineSetupContext = {
@@ -153,6 +136,7 @@ const ANONYMOUS: MachineSetupContext = {
   legacyMachine: null,
   multiplexRoute: null,
   defaultMachine: null,
+  manualMachineOnly: false,
 };
 
 async function offeredCatalogue(db: MachineDb, studioId: string, profileIds: readonly string[]): Promise<MachineProfile[]> {
@@ -186,48 +170,10 @@ export async function loadMachineSetupContext(input: {
   const inventory = await listStudioDevices(db, scope.studioId);
   const catalogue = await offeredCatalogue(db, scope.studioId, inventory.devices.map((d) => d.profileId));
 
-  let remembered: MachineSetupContext["remembered"] = null;
-  let rememberedUnavailable: MachineSetupContext["rememberedUnavailable"] = null;
-  let persistence = DATABASE_PERSISTENCE;
-  let rememberedReadFailed = false;
-  try {
-    if (inventoryUnavailable(inventory)) {
-      const stored = await store(db).read(scope);
-      if (stored) {
-        rememberedUnavailable = {
-          deviceId: stored.deviceId,
-          reason:
-            "Your machines could not be read just now, so the one remembered for you could not be confirmed. Nothing is selected - try again before charting.",
-        };
-      }
-    } else {
-      const resolved = await resolveSelection(
-        scope,
-        inventory.devices,
-        store(db),
-        catalogue,
-      );
-      if (resolved.state === "ready") {
-        remembered = {
-          deviceId: resolved.device.deviceId,
-          modeKey: resolved.mode?.key ?? null,
-        };
-      } else if (resolved.state === "unavailable") {
-        rememberedUnavailable = {
-          deviceId: resolved.deviceId,
-          reason: resolved.reason,
-        };
-      } else if (resolved.state === "not-verified") {
-        rememberedUnavailable = {
-          deviceId: resolved.device.deviceId,
-          reason: resolved.reason,
-        };
-      }
-    }
-  } catch {
-    persistence = NO_PERSISTENCE;
-    rememberedReadFailed = true;
-  }
+  // Constraint: a practitioner's last pick is never a default; only one set on purpose would be (HON-129).
+  const remembered: MachineSetupContext["remembered"] = null;
+  const rememberedUnavailable: MachineSetupContext["rememberedUnavailable"] = null;
+  const persistence = DATABASE_PERSISTENCE;
 
   const prior = await latestRecordedSetup(
     db,
@@ -240,13 +186,7 @@ export async function loadMachineSetupContext(input: {
 
   const suggestedMachine = suggestMachineFromPriorSetup({
     scope,
-    remembered: rememberedReadFailed
-      ? "not-verified"
-      : remembered === null && rememberedUnavailable === null
-        ? "none"
-        : remembered === null
-          ? "unavailable"
-          : "selected",
+    remembered: "none",
     priorDeviceIds: priorSetup.map((r) => r.deviceId),
     devices: inventory.devices,
     catalogue,
@@ -265,31 +205,45 @@ export async function loadMachineSetupContext(input: {
     catalogue,
   });
 
-  let legacyMachine: LegacyMachineOffer | null = null;
+  let visitLastMachine: Awaited<ReturnType<typeof readClientLastMachine>> = null;
   try {
-    if (await studioHasLegacyMachineHistory(scope.studioId, LEGACY_MACHINE_PROFILE_ID)) {
-      legacyMachine = legacyMachineOffer(catalogue);
-    }
+    visitLastMachine = await readClientLastMachine(input.clientId, input.sessionId);
   } catch {
-    legacyMachine = null;
+    visitLastMachine = null;
   }
 
   let multiplexRoute: XcellMultiplexRoute | null = null;
   let switches: StudioMachineSettings | null = null;
+  let switchesUnreadable = false;
   try {
     const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
-    switches = await readStudioMachineSettings(scope.studioId, studioMachineRpc);
+    const read = await readStudioMachineSwitches(scope.studioId, studioMachineRpc);
+    switches = read.kind === "on" ? read.settings : null;
+    switchesUnreadable = read.kind === "failed";
   } catch {
     switches = null;
+    switchesUnreadable = true;
   }
   const xcellSwitch: XcellModelSwitch = switches ? { available: true, enabled: switches.enabled.includes(XCELL_PUR_PROFILE_ID) } : { available: false };
-  if (xcellSwitch.available && xcellSwitch.enabled && !legacyMachine) legacyMachine = legacyMachineOffer(catalogue);
   const xcellOffForNewArea = xcellSwitch.available && !xcellSwitch.enabled && !input.blockId;
-  if (xcellOffForNewArea) legacyMachine = null;
+  let legacyMachine: LegacyMachineOffer | null = null;
+  if (xcellSwitch.available && xcellSwitch.enabled) {
+    legacyMachine = legacyMachineOffer(catalogue);
+  } else if (!xcellOffForNewArea) {
+    try {
+      if (await studioHasLegacyMachineHistory(scope.studioId, LEGACY_MACHINE_PROFILE_ID)) {
+        legacyMachine = legacyMachineOffer(catalogue);
+      }
+    } catch {
+      legacyMachine = null;
+    }
+  }
+
   let rolloutUnavailable = false;
   let rolloutOff = false;
   let registeredUnitAllowed = false;
-  const hasLiveXcellUnit = inventory.devices.some((d) => d.profileId === XCELL_PUR_PROFILE_ID && d.retiredAt === null);
+  const liveXcellUnitCount = inventory.devices.filter((d) => d.profileId === XCELL_PUR_PROFILE_ID && d.retiredAt === null).length;
+  const hasLiveXcellUnit = liveXcellUnitCount > 0;
   if (legacyMachine || hasLiveXcellUnit) {
     const existingUsesXcellPur = input.blockId ? await blockUsesXcellPur(db, input.blockId, input.sessionId) : false;
     const rollout = existingUsesXcellPur ? "on" : await readChartingRollout(scope.studioId);
@@ -304,6 +258,18 @@ export async function loadMachineSetupContext(input: {
     }
   }
 
+  const xcellStanding = hasLiveXcellUnit
+    ? ("owned" as const)
+    : !input.blockId && (legacyMachine || rolloutUnavailable)
+      ? readXcellStanding(scope.studioId, hasRegisteredUnit(inventory.devices))
+      : ("none" as const);
+
+  const besideXcell = enabledUnits(inventory.devices, switches).filter((d) => d.profileId !== XCELL_PUR_PROFILE_ID);
+  const mostlyOnXcell =
+    !input.blockId && hasLiveXcellUnit && switches?.defaultModel === XCELL_PUR_PROFILE_ID && hasRegisteredUnit(besideXcell)
+      ? readMostlyOnXcell(scope.studioId)
+      : false;
+
   const purProfile = currentProfile(catalogue, XCELL_PUR_PROFILE_ID);
   let unspecifiedUnits: StudioDevice[] = [];
   try {
@@ -312,7 +278,7 @@ export async function loadMachineSetupContext(input: {
     unspecifiedUnits = placeholders.ok ? placeholders.value : [];
     const savedUnitId = input.blockId ? await blockStoredUnitId(db, input.blockId, input.sessionId) : null;
     let clientLastUnitId: string | null = null;
-    if (xcellSwitch.available && xcellSwitch.enabled) {
+    if (xcellSwitch.available && xcellSwitch.enabled && liveXcellUnitCount > 1) {
       try {
         clientLastUnitId = (await readClientLastMachine(input.clientId))?.deviceId ?? null;
       } catch {
@@ -322,6 +288,7 @@ export async function loadMachineSetupContext(input: {
     multiplexRoute = resolveXcellMultiplexOffer({
       switchState: xcellSwitch,
       clientLastUnitId,
+      designatedUnitIds: input.blockId ? [] : [visitLastMachine?.deviceId ?? null],
       route: {
         savedUnitId,
         legacyOffered: legacyMachine !== null,
@@ -339,14 +306,17 @@ export async function loadMachineSetupContext(input: {
   const routeUnit =
     multiplexRoute?.unspecified && purProfile ? unspecifiedDeviceFor(scope.studioId, purProfile.version, unspecifiedUnits) : null;
 
+  const xcell = await xcellStanding;
   let clientLastMachine: MachineSetupContext["clientLastMachine"] = null;
   try {
     clientLastMachine = validateClientLastMachine({
-      last: await readClientLastMachine(input.clientId),
+      last: visitLastMachine,
       scope,
-      devices: inventory.devices,
+      devices: input.blockId ? inventory.devices : enabledUnits(inventory.devices, switches),
       catalogue,
       legacyProfileId: legacyMachine?.profileId ?? null,
+      xcell,
+      storedXcellArea: visitLastMachine?.unnamed === true && (await hasStoredXcellArea(scope.studioId)),
     });
   } catch {
     clientLastMachine = null;
@@ -356,35 +326,27 @@ export async function loadMachineSetupContext(input: {
   const needNames = [
     ...priorSetup.map((r) => r.deviceId),
     ...recordedSetup.map((r) => r.deviceId),
-    ...(rememberedUnavailable ? [rememberedUnavailable.deviceId] : []),
   ].filter((id): id is string => typeof id === "string" && id.length > 0);
 
   if (needNames.length > 0) {
     const named = await machinesByIds(db, scope.studioId, needNames);
     if (named.ok) {
       for (const m of named.value) unitNames[m.deviceId] = m.displayName;
-      if (rememberedUnavailable) {
-        const stored = named.value.find(
-          (m) => m.deviceId === rememberedUnavailable!.deviceId,
-        );
-        if (stored?.retiredAt) {
-          rememberedUnavailable = {
-            deviceId: stored.deviceId,
-            reason: `${stored.displayName} was taken out of service. Choose a replacement - nothing is selected for you.`,
-          };
-        }
-      }
     }
   }
 
   const offered = withholdXcellUnits({ rollout: rolloutUnavailable ? "unavailable" : rolloutOff || xcellOffForNewArea ? "off" : "available", devices: inventory.devices, remembered, suggestedMachine, restoredSelection, clientLastMachine });
 
   const selectableIds = new Set(selectableDevices(scope, offered.devices, catalogue).map((x) => x.device.deviceId));
+  const unreadable = switchesUnreadable || inventory.source === "unreadable";
   const enabledOnly = applyEnabledMachines({
     settings: switches,
     creating: !input.blockId,
     devices: offered.devices,
     legacyOffered: legacyMachine !== null,
+    xcell,
+    mostlyOnXcell: await mostlyOnXcell,
+    unreadable,
     remembered: offered.remembered,
     suggestedMachine: offered.suggestedMachine,
     clientLastMachine: offered.clientLastMachine,
@@ -409,6 +371,7 @@ export async function loadMachineSetupContext(input: {
     unitNames,
     suggestedMachine: enabledOnly.suggestedMachine,
     restoredSelection: offered.restoredSelection,
+    manualMachineOnly: enabledOnly.manualOnly,
     legacyMachine,
     multiplexRoute,
     clientLastMachine: enabledOnly.clientLastMachine,
@@ -426,66 +389,6 @@ export type ActionResult =
       code: "unauthenticated" | "rejected" | "unknown" | "not_persisted";
       error: string;
     };
-
-export async function rememberMachineSelectionAction(choice: {
-  deviceId: string;
-  modeKey: string | null;
-}): Promise<ActionResult> {
-  const scope = await identity();
-  if (!scope) {
-    return {
-      ok: false,
-      code: "unauthenticated",
-      error: "Sign in to choose a machine.",
-    };
-  }
-
-  const db = await machineDb();
-  const inventory = await listStudioDevices(db, scope.studioId);
-
-  try {
-    const picked = await selectDevice(
-      scope,
-      choice.deviceId,
-      choice.modeKey,
-      inventory.devices,
-      store(db),
-      catalogueForRuntime(process.env, scope.studioId),
-    );
-    if (!picked.ok) return { ok: false, code: "rejected", error: picked.message };
-    return { ok: true };
-  } catch (e) {
-    if (e instanceof PersistenceUnavailableError) {
-      return {
-        ok: false,
-        code: "not_persisted",
-        error: "Your machine choice could not be saved just now. Try again.",
-      };
-    }
-    if (e instanceof ScopeMismatchError) {
-      return {
-        ok: false,
-        code: "rejected",
-        error: "That machine choice could not be checked for your account.",
-      };
-    }
-    throw e;
-  }
-}
-
-export async function clearMachineSelectionAction(): Promise<ActionResult> {
-  const scope = await identity();
-  if (!scope) {
-    return { ok: false, code: "unauthenticated", error: "Sign in first." };
-  }
-  const db = await machineDb();
-  try {
-    await store(db).write(scope, null);
-    return { ok: true };
-  } catch {
-    return { ok: false, code: "not_persisted", error: "Could not clear it." };
-  }
-}
 
 export async function recordBlockMachineIdentityAction(input: {
   clientId: string;
@@ -569,91 +472,6 @@ export async function recordBlockMachineIdentityAction(input: {
   }
 }
 
-const XCELL_ALREADY_REGISTERED = "This studio already has its xCell registered.";
-
-export async function registerMachineAction(input: {
-  profileId: string;
-  displayName: string;
-  installedOptions?: string[];
-}): Promise<ActionResult & { machineId?: string }> {
-  const scope = await identity();
-  if (!scope) {
-    return { ok: false, code: "unauthenticated", error: "Sign in first." };
-  }
-
-  const profile = currentProfile(catalogueForRuntime(process.env, scope.studioId), input.profileId);
-  if (!profile || profile.availability !== "active") {
-    return {
-      ok: false,
-      code: "rejected",
-      error:
-        "That machine model is not offered yet. A model becomes available only after its evidence review.",
-    };
-  }
-
-  if (profile.profileId === XCELL_PUR_PROFILE_ID) {
-    const rollout = await xcellRegistrationState(scope.studioId);
-    if (rollout === "error") return { ok: false, code: "unknown", error: ROLLOUT_UNAVAILABLE_MESSAGE };
-    if (rollout !== "on") return { ok: false, code: "rejected", error: "That machine model is not offered yet. A model becomes available only after its evidence review." };
-  }
-
-  const name = input.displayName.trim();
-  if (name.length === 0 || name.length > 80) {
-    return {
-      ok: false,
-      code: "rejected",
-      error: "Give the machine a name between 1 and 80 characters.",
-    };
-  }
-
-  const db = await machineDb();
-
-  const published = await publishedModesFor(
-    db,
-    profile.profileId,
-    profile.version,
-  );
-  if (!published.ok) {
-    return { ok: false, code: "rejected", error: published.error };
-  }
-  const wanted = modesRequiredToRegister(profile, published.value);
-  const missing = wanted.length === 0 ? activeModes(profile).map((m) => m.key) : wanted.filter((m) => !published.value.includes(m));
-  if (missing.length > 0) {
-    return {
-      ok: false,
-      code: "rejected",
-      error:
-        `No published field contract covers ${machineModelLabel(profile)} ` +
-        `version ${profile.version} (${missing.join(", ")}). A machine cannot be ` +
-        `registered until its contract is published, because its settings could ` +
-        `not then be recorded.`,
-    };
-  }
-
-  if (profile.profileId === XCELL_PUR_PROFILE_ID) {
-    const existing = await listStudioMachines(db, scope.studioId);
-    if (!existing.ok) return { ok: false, code: "rejected", error: existing.error };
-    if (existing.value.some((m) => m.profileId === XCELL_PUR_PROFILE_ID)) {
-      return { ok: false, code: "rejected", error: XCELL_ALREADY_REGISTERED };
-    }
-  }
-
-  const isXcell = profile.profileId === XCELL_PUR_PROFILE_ID;
-  const made = await registerStudioMachine(db, {
-    studioId: scope.studioId,
-    profileId: profile.profileId,
-    profileVersion: profile.version,
-    displayName: isXcell ? XCELL_ONE_CHOICE_LABEL : name,
-    installedOptions: input.installedOptions ?? [],
-  });
-  if (!made.ok) {
-    if (isXcell && made.dbCode === "23505" && made.error.includes("studio_machines_studio_display_name_uniq")) return { ok: false, code: "rejected", error: XCELL_ALREADY_REGISTERED };
-    return { ok: false, code: "rejected", error: made.error };
-  }
-
-  return { ok: true, machineId: made.value };
-}
-
 export async function retireMachineAction(
   machineId: string,
 ): Promise<ActionResult> {
@@ -695,7 +513,7 @@ export async function recordReadingsAction(input: {
     return {
       ok: false,
       code: "rejected",
-      error: "That machine is not registered to this studio.",
+      error: "That machine is not available in this studio.",
     };
   }
   const rolloutOk = await guardXcellRollout(db, {
@@ -804,14 +622,12 @@ export async function recordSetupSubmissionAction(input: {
   }
 
   const db = await machineDb();
-  const inventory = await listStudioDevices(db, scope.studioId);
-  const placeholders = await listUnspecifiedMachines(db, scope.studioId);
-  const device = [...inventory.devices, ...(placeholders.ok ? placeholders.value : [])].find((d) => d.deviceId === input.machineId);
+  const device = await findSetupDevice(db, scope.studioId, input.machineId);
   if (!device) {
     return {
       ok: false,
       code: "rejected",
-      error: "That machine is not registered to this studio.",
+      error: "That machine is not available in this studio.",
     };
   }
   const rolloutOk = await guardXcellRollout(db, {

@@ -1,0 +1,122 @@
+import { isLaterality, type BlockArea } from "@/lib/sessions/block-areas";
+import { parseKeptReadings, readingsReachedChart, type KeptReadings } from "@/lib/machines/kept-readings";
+import type { RecordedReading } from "@/lib/machines/machine-queries";
+import { BLOCK_DRAFT_PREFIX, isBlockDraftScope, tabStorage } from "@/lib/sessions/block-draft-scope";
+import { EMPTY_BLOCK_DRAFT, type BlockDraft } from "@/lib/sessions/block-draft";
+
+export const MAX_STORED_BLOCK_DRAFT_CHARS = 100_000;
+
+const MACHINE_KINDS = ["none", "legacy", "native"] as const;
+export type BlockMachineKind = (typeof MACHINE_KINDS)[number];
+
+export type BlockDraftKey = { scope: string; clientId: string; sessionId: string; blockId: string | null };
+export type StoredBlockDraft = { base: string[]; savedAt: string; machineKind: BlockMachineKind; fields: BlockDraft; readings?: KeptReadings; readingsOnly?: boolean };
+
+const storageKey = (k: BlockDraftKey) => `${BLOCK_DRAFT_PREFIX}${k.scope}|${k.clientId}|${k.sessionId}|${k.blockId ?? "new"}`;
+
+export function clearBlockDraft(key: BlockDraftKey): void {
+  try {
+    tabStorage()?.removeItem(storageKey(key));
+  } catch {
+  }
+}
+
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+const isAreas = (v: unknown): v is BlockArea[] =>
+  Array.isArray(v) && v.every((a) => typeof a === "object" && a !== null && typeof a.area === "string" && isLaterality(a.laterality));
+
+function parseFields(input: unknown): BlockDraft | null {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return null;
+  const from = input as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...EMPTY_BLOCK_DRAFT };
+  for (const [name, empty] of Object.entries(EMPTY_BLOCK_DRAFT)) {
+    const value = from[name];
+    if (value === undefined) continue;
+    const ok =
+      name === "areas" ? isAreas(value)
+      : name === "observationChips" ? isStrings(value)
+      : name === "probeInventoryItemId" ? value === null || typeof value === "string"
+      : typeof value === typeof empty;
+    if (!ok) return null;
+    out[name] = value;
+  }
+  return out as BlockDraft;
+}
+
+function parseStored(raw: string): StoredBlockDraft | null {
+  if (raw.length > MAX_STORED_BLOCK_DRAFT_CHARS) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const { base, savedAt, machineKind, fields, readings: rawReadings, readingsOnly } = parsed as Record<string, unknown>;
+  if (!isStrings(base) || typeof savedAt !== "string" || Number.isNaN(Date.parse(savedAt))) return null;
+  const kind = MACHINE_KINDS.find((k) => k === machineKind);
+  const draft = parseFields(fields);
+  const readings = rawReadings === undefined ? undefined : parseKeptReadings(rawReadings);
+  if (!kind || !draft || readings === null) return null;
+  return { base, savedAt, machineKind: kind, fields: draft, ...(readings ? { readings, readingsOnly: readingsOnly === true } : {}) };
+}
+
+export function readBlockDraft(key: BlockDraftKey): StoredBlockDraft | null {
+  if (!isBlockDraftScope(key.scope)) return null;
+  let raw: string | null = null;
+  try {
+    raw = tabStorage()?.getItem(storageKey(key)) ?? null;
+  } catch {
+    return null;
+  }
+  if (raw === null) return null;
+  const stored = parseStored(raw);
+  if (!stored) clearBlockDraft(key);
+  return stored;
+}
+
+export function writeBlockDraft(key: BlockDraftKey, value: StoredBlockDraft): boolean {
+  if (!isBlockDraftScope(key.scope)) return false;
+  const raw = JSON.stringify(value);
+  try {
+    if (raw.length > MAX_STORED_BLOCK_DRAFT_CHARS) throw new Error("too_large");
+    const s = tabStorage();
+    if (!s) return false;
+    s.setItem(storageKey(key), raw);
+    return true;
+  } catch {
+    // Constraint: an older copy must not be offered later as if it were the latest text.
+    clearBlockDraft(key);
+    return false;
+  }
+}
+
+export type SavedArea = { version: string; fields: BlockDraft; recorded?: readonly RecordedReading[] };
+
+export function draftStillCurrent(stored: Pick<StoredBlockDraft, "base">, saved: readonly Pick<SavedArea, "version">[]): boolean {
+  return saved.every((s) => stored.base.includes(s.version));
+}
+
+// Constraint: the server derives the first three from areas and observations; the last two compare unordered.
+const COMPARED_APART = new Set<string>(["primaryArea", "side", "reactionType", "observationChips", "areas"]);
+const plain = (v: unknown): string => {
+  const s = String(v ?? "").trim();
+  return s !== "" && Number.isFinite(Number(s)) ? String(Number(s)) : s;
+};
+const unordered = (list: readonly string[]): string => [...list].sort().join("|");
+
+export function draftMatchesSaved(draft: BlockDraft, saved: BlockDraft): boolean {
+  return (Object.keys(draft) as (keyof BlockDraft)[]).every((k) => COMPARED_APART.has(k) || plain(draft[k]) === plain(saved[k]))
+    && unordered(draft.observationChips) === unordered(saved.observationChips)
+    && unordered(draft.areas.map((a) => `${a.area.trim()}:${a.laterality}`)) === unordered(saved.areas.map((a) => `${a.area.trim()}:${a.laterality}`));
+}
+
+export function readUnsavedBlockDraft(key: BlockDraftKey, saved: readonly SavedArea[]): StoredBlockDraft | null {
+  const stored = readBlockDraft(key);
+  if (!stored) return null;
+  const { readings } = stored;
+  const alreadySaved = saved.some((s) => !stored.base.includes(s.version) && draftMatchesSaved(stored.fields, s.fields)
+    && (!readings || (s.recorded !== undefined && readingsReachedChart(readings, s.recorded))));
+  if (alreadySaved) clearBlockDraft(key);
+  return alreadySaved ? null : stored;
+}

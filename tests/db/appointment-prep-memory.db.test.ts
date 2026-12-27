@@ -80,6 +80,7 @@ const BLOCK_SQL = `
          b.mode, b.apilus_modality, b.energy_level, b.minutes_performed,
          b.machine_frequency, b.probe_label, b.probe_type, b.probe_size,
          b.probe_lot_number, b.probe_lot_confirmed, b.probe_key, b.probe_inventory_item_id,
+         b.studio_machine_id, b.machine_profile_id, b.machine_mode_key,
          b.numbing_status, b.numbing_notes,
          b.tolerance_rating, b.reaction_type, b.reaction_notes,
          b.caution_for_next_session, b.caution_note,

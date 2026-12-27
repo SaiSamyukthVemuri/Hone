@@ -159,7 +159,7 @@ export function ElectrolysisEntryRow({
               )}
               {isOverride && (
                 <span
-                  className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+                  className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
                   title="This entry's mode differs from its treatment area's mode."
                 >
                   Override
@@ -239,7 +239,7 @@ export function ElectrolysisEntryRow({
           </span>
           {isOverride && (
             <span
-              className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+              className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
               title="This entry's mode differs from its block's mode."
             >
               Override

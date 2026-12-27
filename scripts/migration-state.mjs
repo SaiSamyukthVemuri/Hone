@@ -16,7 +16,7 @@ export const CANONICAL_STATE_FILE = join(
 
 export const RESERVED_DIR = join(REPO_ROOT, "docs", "production", "reserved-migrations");
 
-export const PERMANENTLY_SKIPPED = Object.freeze([158]);
+export const PERMANENTLY_SKIPPED = Object.freeze([158, 425]);
 
 const FILENAME_RE = /^(\d{4})_([a-z0-9_]+)\.sql$/;
 

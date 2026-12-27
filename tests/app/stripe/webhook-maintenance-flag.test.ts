@@ -145,7 +145,8 @@ describe("flag OFF: today's behaviour", () => {
       expect(HANDLERS[handler]).toHaveBeenCalledTimes(1);
       expect(HANDLERS[handler].mock.calls[0]).toEqual([
         expect.objectContaining({ id: "evt_1", type }),
-        { studioId: "studio-1", stripeAccountId: "acct_1", livemode: false },
+        // HON-90: a refund handler also hands on the payment row it loaded.
+        { studioId: "studio-1", stripeAccountId: "acct_1", livemode: false, ...(handler === "handleChargeRefunded" ? { onAttempt: expect.any(Function) } : {}) },
       ]);
       const mark = call("mark_stripe_event_processed");
       expect(mark?.args.p_payload_summary).toEqual({ handled: handler === "handleChargeRefunded" ? "charge_refunded" : "payment_failed" });

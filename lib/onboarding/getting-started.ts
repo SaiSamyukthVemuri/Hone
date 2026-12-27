@@ -1,6 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { getActiveServices } from "@/lib/booking/queries";
+import { getNewClientAdmissionMode } from "@/lib/booking/new-client-admission";
+import { bookingPageSignal, type BookingPageSignal } from "@/lib/booking/new-client-readiness";
+import { getStudioWideDefaultsSafe } from "@/lib/booking/studio-wide-availability";
 import {
   CONSENT_SETTINGS_HREF,
   getTreatmentConsentReadiness,
@@ -32,7 +35,7 @@ export type GettingStarted = {
 export type GettingStartedSignals = {
   studioName: string;
   practitionerName: string;
-  hasSlug: boolean;
+  bookingPage: BookingPageSignal;
   activeServices: number;
   appointments: number;
   clients: number;
@@ -65,7 +68,8 @@ export function checklistLinkDestination(href: string): string {
   if (path === "/records" || path.startsWith("/records/")) return "records";
   if (path === "/settings/profile") return "profile settings";
   if (path === "/settings/services") return "services";
-  if (path === "/settings/booking") return "booking settings";
+  if (path === "/settings/booking" || path.startsWith("/settings/booking/")) return "booking settings";
+  if (path === "/settings/availability") return "availability";
   if (path === "/settings/payments") return "payment settings";
   if (path === "/settings/consent") return "consent settings";
   if (path === "/settings/studio/email") return "email settings";
@@ -141,13 +145,29 @@ export function buildGettingStarted(
           s.activeServices > 0,
           "/settings/services",
         ),
-        auto(
-          "booking-page",
-          "Booking page available",
-          "Your public booking link needs a studio URL and at least one service.",
-          s.hasSlug && s.activeServices > 0,
-          "/settings/booking",
-        ),
+        s.bookingPage.state === "unknown"
+          ? review(
+              "booking-page",
+              "Booking page available",
+              "Couldn't check your opening hours just now. Open Availability to confirm.",
+              "/settings/availability",
+            )
+          : s.bookingPage.state === "closed"
+          ? review(
+              "booking-page",
+              "Booking page available",
+              "This studio is not accepting new clients, so they cannot book from this page.",
+              "/settings/booking/link",
+            )
+          : auto(
+              "booking-page",
+              "Booking page available",
+              s.bookingPage.state === "blocked"
+                ? s.bookingPage.label
+                : "Your booking link, a consultation service and an open day are set up.",
+              s.bookingPage.state === "ready",
+              s.bookingPage.state === "blocked" ? s.bookingPage.href : "/settings/booking",
+            ),
       ],
     },
     {
@@ -376,11 +396,10 @@ export function buildGettingStarted(
           true,
           null,
         ),
-        auto(
+        review(
           "stripe-connect",
           "Stripe Connect (per studio)",
           "Connect status, payouts, and live/test readiness are shown in Settings \u2192 Payments.",
-          true,
           "/settings/payments",
         ),
       ],
@@ -407,11 +426,8 @@ export async function getGettingStartedSignals(
   opts: { viewerIsOwner: boolean },
 ): Promise<GettingStartedSignals> {
   const supabase = await createClient();
-  const count = (table: string) =>
-    supabase
-      .from(table)
-      .select("id", { count: "exact", head: true })
-      .eq("studio_id", studio.id);
+  const firstRow = (table: string) =>
+    supabase.from(table).select("id").eq("studio_id", studio.id).limit(1);
 
   const [
     services,
@@ -423,24 +439,26 @@ export async function getGettingStartedSignals(
     treatmentConsent,
     blocksRes,
     notesRes,
+    availability,
   ] = await Promise.all([
     getActiveServices(studio.id),
-    count("appointments"),
-    count("clients"),
-    count("record_keeping_sterile_items"),
-    count("record_keeping_disinfectants"),
+    firstRow("appointments"),
+    firstRow("clients"),
+    firstRow("record_keeping_sterile_items"),
+    firstRow("record_keeping_disinfectants"),
     opts.viewerIsOwner
       ? supabase
           .from("payment_charge_attempts")
-          .select("id", { count: "exact", head: true })
+          .select("id")
           .eq("studio_id", studio.id)
           .eq("stripe_livemode", inferStripeLivemode())
+          .limit(1)
       : Promise.resolve(null),
     getTreatmentConsentReadiness(studio.id),
     supabase
       .from("session_blocks")
       .select(
-        "machine_frequency, probe_label, probe_key, probe_lot_number, reaction_type, tolerance_rating, electrolysis_entries(observation_chips, deleted_at)",
+        "machine_frequency, probe_label, probe_key, probe_lot_number, reaction_type, tolerance_rating",
       )
       .eq("studio_id", studio.id)
       .is("deleted_at", null)
@@ -452,6 +470,10 @@ export async function getGettingStartedSignals(
       .is("deleted_at", null)
       .order("started_at", { ascending: false })
       .limit(NOTE_SIGNAL_CAP + 1),
+    getStudioWideDefaultsSafe(supabase, studio.id).then(
+      (days) => ({ ok: true, days }) as const,
+      () => ({ ok: false }) as const,
+    ),
   ]);
 
   const blockRows = blocksRes.data;
@@ -467,22 +489,43 @@ export async function getGettingStartedSignals(
     probe_lot_number: string | null;
     reaction_type: string | null;
     tolerance_rating: number | null;
-    electrolysis_entries?:
+  }>;
+
+  const reactionOnBlock = blocks.some(
+    (b) => b.tolerance_rating != null || hasAnyReaction(b.reaction_type, []),
+  );
+  const chipsRes =
+    reactionOnBlock || blocks.length === 0
+      ? null
+      : await supabase
+          .from("session_blocks")
+          .select("electrolysis_entries(observation_chips, deleted_at)")
+          .eq("studio_id", studio.id)
+          .is("deleted_at", null)
+          .limit(BLOCK_SIGNAL_CAP + 1);
+  const chipRows = (chipsRes?.data ?? []) as Array<{
+    electrolysis_entries:
       | Array<{ observation_chips: unknown; deleted_at: string | null }>
       | null;
   }>;
 
-  const reactionRowsClipped = blocks.some(
+  const reactionRowsClipped = chipRows.some(
     (b) => (b.electrolysis_entries?.length ?? 0) >= EMBEDDED_ROW_CEILING,
   );
 
+  const setup = bookingPageSignal({ slug: studio.slug, services: { ok: true, services }, availability });
+  const admission = setup.state === "blocked" && studio.slug?.trim() ? await getNewClientAdmissionMode(studio) : null;
+  const bookingPage: BookingPageSignal = admission?.ok && admission.mode === "closed" ? { state: "closed" } : setup;
+
   const nextStepSignalsAvailable =
+    bookingPage.state !== "unknown" &&
     !appointments.error &&
     !clients.error &&
     !sterile.error &&
     !disinfectants.error &&
     (payments === null || !payments.error) &&
     !blocksRes.error &&
+    !chipsRes?.error &&
     !notesRes.error &&
     !blocksTruncated &&
     !notesTruncated &&
@@ -496,29 +539,30 @@ export async function getGettingStartedSignals(
   return {
     studioName: studio.name,
     practitionerName,
-    hasSlug: !!studio.slug,
+    bookingPage,
     activeServices: services.length,
-    appointments: appointments.count ?? 0,
-    clients: clients.count ?? 0,
+    appointments: appointments.data?.length ?? 0,
+    clients: clients.data?.length ?? 0,
     sessions: notes.length,
     treatmentAreas: blocks.length,
     hasFrequency: blocks.some((b) => !!b.machine_frequency),
     hasProbe: blocks.some((b) => !!b.probe_label || !!b.probe_key),
     hasProbeLot: blocks.some((b) => !!b.probe_lot_number?.trim()),
-    hasReactionOrTolerance: blocks.some(
-      (b) =>
+    hasReactionOrTolerance:
+      reactionOnBlock ||
+      chipRows.some((b) =>
         hasAnyReaction(
-          b.reaction_type,
+          null,
           (b.electrolysis_entries ?? [])
             .filter((e) => e.deleted_at == null)
             .map((e) => e.observation_chips),
-        ) || b.tolerance_rating != null,
-    ),
+        ),
+      ),
     hasNextVisitNote: notes.some((n) => !!n.next_session_note?.trim()),
     liveTreatmentConsent: treatmentConsent.ok ? treatmentConsent.ready : null,
-    sterileItems: sterile.count ?? 0,
-    disinfectants: disinfectants.count ?? 0,
-    paymentAttempts: payments === null ? null : (payments.count ?? 0),
+    sterileItems: sterile.data?.length ?? 0,
+    disinfectants: disinfectants.data?.length ?? 0,
+    paymentAttempts: payments === null ? null : (payments.data?.length ?? 0),
     runtimeLivemode: inferStripeLivemode(),
     nextStepSignalsAvailable,
   };
@@ -531,7 +575,7 @@ export async function readGettingStartedComplete(
 ): Promise<boolean> {
   try {
     const signals = await getGettingStartedSignals(studio, practitionerName, opts);
-    if (signals.liveTreatmentConsent === null) return false;
+    if (signals.liveTreatmentConsent === null || signals.bookingPage.state === "unknown") return false;
     return isGettingStartedComplete(buildGettingStarted(signals));
   } catch {
     return false;

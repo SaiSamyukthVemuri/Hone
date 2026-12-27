@@ -2,6 +2,10 @@ import { currentProfile, type MachineProfile } from "./profile-contract";
 
 export const LEGACY_MACHINE_PROFILE_ID = "dectro-apilus:xcell";
 
+// Constraint: an xCell entry without a registered unit is a Pur too. Shown only, never written.
+export const XCELL_PUR_LABEL = "Apilus xCell Pur";
+export const UNSPECIFIED_MACHINE_LABEL = "Machine not specified";
+
 export const LEGACY_MACHINE_OPTION_VALUE = "legacy:xcell";
 
 export type LegacyMachineOffer = { profileId: string; label: string };
@@ -13,10 +17,13 @@ export function legacyMachineOffer(
   if (!entry) return null;
   return {
     profileId: entry.profileId,
-    label: [entry.manufacturer, entry.model, entry.variant]
-      .filter((part): part is string => Boolean(part))
-      .join(" "),
+    label: XCELL_PUR_LABEL,
   };
+}
+
+// Constraint: the legacy xCell name is only a label; recorded readings are checked at the switch.
+export function isLegacyArea(area: { machine_profile_id?: string | null; studio_machine_id?: string | null }): boolean {
+  return (area.machine_profile_id == null || area.machine_profile_id === LEGACY_MACHINE_PROFILE_ID) && area.studio_machine_id == null;
 }
 
 export function isNativeMachineBlock(

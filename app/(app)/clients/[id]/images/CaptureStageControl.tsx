@@ -7,8 +7,9 @@ import {
   setTreatmentImageCaptureStageAction,
   type TreatmentImageCaptureStage,
 } from "./actions";
+import { PHOTO_TYPES, type PhotoDetails } from "./photo-details";
 
-const LABEL: Record<TreatmentImageCaptureStage, string> = { before: "Before", after: "After" };
+type DisplayStage = Exclude<PhotoDetails["kind"], "">;
 const ANNOUNCE: Record<TreatmentImageCaptureStage | "cleared", string> = {
   before: "Labelled Before",
   after: "Labelled After",
@@ -19,7 +20,7 @@ type FocusTarget = TreatmentImageCaptureStage | "clear";
 
 export function captureStageRefocusTarget(
   target: FocusTarget | null,
-  stage: TreatmentImageCaptureStage | null,
+  stage: DisplayStage | null,
   pending: boolean,
   saveFailed: boolean,
 ): FocusTarget | null {
@@ -40,7 +41,7 @@ export function CaptureStageControl({
   clientId: string;
   imageId: string;
   visitPhoto: boolean;
-  stage: TreatmentImageCaptureStage | null;
+  stage: DisplayStage | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -83,7 +84,7 @@ export function CaptureStageControl({
             className="rounded-full bg-neutral-900 px-2 py-0.5 text-xs font-medium text-white dark:bg-white dark:text-neutral-900"
             data-testid="capture-stage-badge"
           >
-            {LABEL[stage]}
+            {PHOTO_TYPES[stage]}
           </span>
         ) : (
           <span className="text-xs text-neutral-500">Not labelled</span>
@@ -99,7 +100,7 @@ export function CaptureStageControl({
               disabled={pending}
               onClick={() => save(s, s)}
             >
-              {LABEL[s]}
+              {PHOTO_TYPES[s]}
             </Button>
           ))}
           {stage && (

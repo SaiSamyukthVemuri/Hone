@@ -105,6 +105,7 @@ export async function getClinicalNoteHistory(
     .order("occurred_at", { ascending: false })
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
+  if (data?.length === 0) return { notes: [], total: count ?? 0 };
   const rows = (data ?? []) as ClientClinicalNote[];
   const { data: linkData } = await supabase
     .from("client_clinical_notes")

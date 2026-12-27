@@ -153,6 +153,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 95,
   },
   {
+    id: "financials",
+    title: "Financials",
+    category: "Navigation",
+    href: "/financials",
+    description: "Service value and payments for the day, week or month",
+    keywords: ["financials", "service value", "booked value", "money", "payments", "refunds", "business"],
+    visibility: "owner",
+    priority: 93,
+  },
+  {
     id: "financials-statement",
     title: "Statements",
     category: "Navigation",
@@ -203,6 +213,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["profile", "my account", "account", "personal", "me", "my details"],
     visibility: "practitioner",
     priority: 200,
+  },
+  {
+    id: "settings-sounds",
+    title: "Sounds",
+    category: "Settings",
+    href: "/settings/sounds",
+    description: "Choose which sounds Hone plays for you",
+    keywords: ["sounds", "sound", "play sounds", "mute sounds", "audio", "volume", "mute", "chime", "notification sound"],
+    visibility: "practitioner",
+    priority: 206,
   },
   {
     id: "settings-calendar-feed",
@@ -373,8 +393,8 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     title: "Machines",
     category: "Settings",
     href: "/settings/machines",
-    description: "Register the machines in your studio so they appear when you chart",
-    keywords: ["machines", "machine", "register a machine", "register machine", "equipment", "device", "devices", "laser", "model", "unit", "add machine", "my machines"],
+    description: "Choose the machines your studio charts with",
+    keywords: ["machines", "machine", "default machine", "turn on a machine", "equipment", "device", "devices", "laser", "model", "unit", "add machine", "my machines"],
     visibility: "owner",
     priority: 365,
   },
@@ -507,6 +527,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["data", "my data", "your data", "portable", "privacy"],
     visibility: "owner",
     priority: 460,
+  },
+  {
+    id: "settings-support-access",
+    title: "Support access",
+    category: "Settings",
+    href: "/settings/support-access",
+    description: "Allow, refuse or stop Hone support looking at your studio",
+    keywords: ["support access", "hone support", "help", "allow support", "stop support", "who looked"],
+    visibility: "owner",
+    priority: 465,
   },
 
   {
@@ -710,7 +740,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     category: "Settings",
     href: "/settings/team#invite-practitioner",
     description: "Send an invitation so a colleague can join your studio",
-    keywords: ["invite", "invite a practitioner", "add practitioner", "add someone", "new practitioner", "invitation", "join", "add staff"],
+    keywords: ["invite", "invite a practitioner", "invite a team member", "add practitioner", "add someone", "new practitioner", "invitation", "join", "add staff"],
     visibility: "owner",
     priority: 371,
   },
@@ -824,6 +854,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   reason: string;
 }> = [
   {
+    route: "/settings/subscription",
+    reason: "Subscription appears in Settings for an owner with an eligible software subscription.",
+  },
+  {
     route: "/settings/payments/taxes",
     reason: "Tax settings are available only to owners in the studio taxes rollout. Global Search cannot check that rollout, so use the gated Payments navigation.",
   },
@@ -868,6 +902,11 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     route: "/calendar/check-practitioner",
     reason:
       "Owner-only review of open appointments whose recorded practitioner may be wrong (HON-44, before completion becomes assigned-only). Reached from the owner's Calendar toolbar and Team settings (Review practitioner assignments), not a destination to search for.",
+  },
+  {
+    route: "/dashboard/no-next-visit",
+    reason:
+      "The owner's list behind the dashboard's 'Clients with no next booking' tile. A drill-down from the dashboard, not a destination to search for.",
   },
   {
     route: "/dashboard/unfinished",
@@ -954,11 +993,6 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
       "Payment-provider onboarding callback landing page, not a navigable setting.",
   },
   {
-    route: "/financials",
-    reason:
-      "FIN-01A Slice 1 establishes the owner financial truth surface and deliberately answers no money question yet: the disposition chain and the two money bridges say, on screen, that they are not supported in this release. Advertising it would resolve to a destination that names four figures it cannot show. It gains a NAV_ENTRIES row in its own registration slice, once those land.",
-  },
-  {
     route: "/admin",
     reason:
       "Platform administration, authorized by an email allowlist and scoped ACROSS studios. Out of scope for studio search, which is deliberately single-studio.",
@@ -966,6 +1000,14 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   {
     route: "/admin/audit",
     reason: "Platform audit surface: raw change payloads, cross-studio.",
+  },
+  {
+    route: "/admin/leads",
+    reason: "Platform list of demo requests and early-access signups, outside every studio.",
+  },
+  {
+    route: "/admin/onboarding",
+    reason: "Platform list of drafts, invitations and agreements, cross-studio.",
   },
   {
     route: "/admin/ops-alerts",
@@ -976,12 +1018,36 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Platform payment review surface, cross-studio.",
   },
   {
+    route: "/admin/revenue",
+    reason: "Hone platform fee revenue, cross-studio.",
+  },
+  {
     route: "/admin/rollouts",
     reason: "Platform rollout control, cross-studio.",
   },
   {
+    route: "/admin/studios",
+    reason: "Platform directory of all studios, cross-studio.",
+  },
+  {
+    route: "/admin/subscriptions",
+    reason: "Platform list of Hone's own subscriptions, cross-studio.",
+  },
+  {
     route: "/admin/studios/new",
     reason: "Platform studio provisioning, cross-studio.",
+  },
+  {
+    route: "/admin/taxes",
+    reason: "Where Hone collects tax on its own subscriptions, cross-studio.",
+  },
+  {
+    route: "/admin/taxes/new",
+    reason: "Starts tax collection on Hone's own subscriptions, cross-studio.",
+  },
+  {
+    route: "/admin/terms-notice",
+    reason: "Hone's own email to studio owners about new Terms, cross-studio.",
   },
 ];
 
@@ -1075,3 +1141,16 @@ export function matchNavEntries(
   }
   return deduped;
 }
+
+export function navResults(query: string, ctx: NavSearchContext) {
+  return matchNavEntries(query, ctx).map(({ entry }) => ({
+    id: `page:${entry.id}`,
+    type: "page" as const,
+    title: entry.title,
+    subtitle: entry.description,
+    href: entry.href,
+  }));
+}
+
+// Security: only links available to every signed-in role belong in the shared header.
+export const SEARCH_SHORTCUTS = navResults("", { isOwner: false, googleCalendarEnabled: false });

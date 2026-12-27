@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 import { Button } from "@/components/ui/button";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
@@ -251,8 +252,10 @@ export function FeeAmountsCard({ hideLateCancel = false, initialLateCancelCents,
   return (
     <div className="flex flex-col gap-5 text-sm">
       <p className="text-sm text-fg-muted">Set the rule, then choose whether to allow the fee. Saving never turns it on.</p>
+      <OnlyOnceStarted>
       {!hideLateCancel && <FeeRuleCard feeType="late_cancel" title="Late cancellation fee" description="For appointments cancelled at short notice." slug="late-cancel" initial={lateCancel} initialCents={initialLateCancelCents} currencyLabel={currencyLabel} />}
       <FeeRuleCard feeType="no_show" title="No-show fee" description="For appointments the client doesn’t attend." slug="no-show" initial={noShow} initialCents={initialNoShowCents} currencyLabel={currencyLabel} />
+      </OnlyOnceStarted>
       <details className="rounded-lg border border-line px-5 py-1 sm:px-6">
         <summary className={cx("flex min-h-[44px] cursor-pointer items-center rounded-md text-sm font-medium", FOCUS_RING)}>How manual fees work</summary>
         <div className="space-y-3 pb-4 text-sm leading-relaxed text-fg-muted">

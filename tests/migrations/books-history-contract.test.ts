@@ -19,6 +19,7 @@ it("extends both history checks only for the studio's Books tables and restores 
   for (const [name, tables] of [
     ["0569_practice_expenses", ["expenses", "recurring_expenses"]],
     ["0570_practice_books_v2", ["external_income", "budgets", "finance_settings"]],
+    ["0598_books_stripe_fees", ["stripe_records", "stripe_reads"]],
   ] as const) {
     const up = sql(name);
     const down = sql(name, true);

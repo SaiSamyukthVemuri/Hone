@@ -2,13 +2,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 const ROOT = path.resolve(__dirname, "../../..");
-const ACTIONS = readFileSync(
-  path.join(
-    ROOT,
-    "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
-  ),
-  "utf8",
-);
+const ACTIONS =
+  readFileSync(path.join(ROOT, "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts"), "utf8") +
+  readFileSync(path.join(ROOT, "lib/sessions/area-normalize.ts"), "utf8");
 const FORM = readFileSync(
   path.join(
     ROOT,
@@ -95,7 +91,7 @@ describe("block form: optional capture, round-trip on edit", () => {
   });
   it("both submit paths send the response payload", () => {
     const spreads = FORM.match(/\.\.\.clinicalResponse,/g) ?? [];
-    expect(spreads.length).toBe(2);
+    expect(spreads.length).toBe(3);
   });
 });
 describe("blocks view: old null records render without clutter", () => {

@@ -56,6 +56,17 @@ describe("last visit (R2): the later of a live non-void past session and a compl
   });
 });
 describe("directory reads", () => {
+  it.each([49_000, 49_001, 50_000, 50_001])("clients: all %i are read, each once", async (total) => {
+    const id = (n: number) => String(n).padStart(6, "0");
+    const { supabase } = fake((c) => {
+      const after = c.ops.find(([m]) => m === "gt")?.[1][1];
+      const from = after === undefined ? 0 : Number(after) + 1;
+      return { data: Array.from({ length: Math.min(1000, total - from) }, (_, i) => ({ id: id(from + i) })), error: null };
+    });
+    const rows = await readDirectoryClients(supabase, "s", false);
+    expect(rows).toHaveLength(total);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(total);
+  });
   it("clients: explicit columns, fixed error message with no values in it (S6)", async () => {
     expect(DIRECTORY_CLIENT_COLUMNS).toBe("id, name, pronouns, email, phone, archived_at");
     const { supabase, calls } = fake((c) => ({ data: c.ops.some(([m]) => m === "gt") ? [] : [{ id: "1", name: "N" }], error: null }));
@@ -88,11 +99,11 @@ describe("directory reads", () => {
 describe("bounded reads (Insurance K1, K2, K4)", () => {
   const NOW = "2030-06-01T00:00:00Z";
   const ops = (c: Call) => c.ops.map(([m, a]) => `${m}:${(a as unknown[]).join(",")}`);
-  it("scoped next-appointment and intake reads are limited to the page's clients, and end with an id tie-break", async () => {
+  it("scoped next-appointment and intake reads are limited to the page's clients, and end on id order", async () => {
     const next = fake(() => ({ data: [], error: null }));
     await readNextAppointments(next.supabase, "s", NOW, ["a", "b"]);
     expect(ops(next.calls[0])).toContain("in:client_id,a,b");
-    expect(next.calls[0].ops.filter(([m]) => m === "order").map(([, a]) => (a as unknown[])[0])).toEqual(["starts_at", "id"]);
+    expect(next.calls[0].ops.filter(([m]) => m === "order").map(([, a]) => (a as unknown[])[0])).toEqual(["id"]);
     const intake = fake(() => ({ data: [], error: null }));
     await readCurrentIntake(intake.supabase, "s", ["a"]);
     expect(ops(intake.calls[0])).toContain("in:client_id,a");

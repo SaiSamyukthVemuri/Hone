@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
-import { countVersion, fileForVersion, versionsAbove } from "./helpers/migration-state";
+import { countVersion, fileForVersion, migrationFiles } from "./helpers/migration-state";
 import { OWNER_ONLY_NOTIFICATION_EVENT_TYPES } from "@/lib/notifications/owner-only-events";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0568")}`, "utf8");
@@ -48,9 +48,9 @@ describe("0568 owner-only notification types under row-level security", () => {
     expect(code.match(/create policy /g)).toHaveLength(2);
     expect(code).not.toMatch(/create (or replace )?(function|table|index|trigger|view)|alter table|grant |revoke |insert |update public|delete /);
   });
-  it("no migration above it redefines these policies, so nothing later loosens them", () => {
-    for (const f of versionsAbove("0568").map(fileForVersion)) {
-      expect(squash(readFileSync(`supabase/migrations/${f}`, "utf8")), f).not.toMatch(/(create|alter|drop) policy (if exists )?practitioner_notifications_member_/);
+  it("no other migration touches the policies of this table, whatever its number", () => {
+    for (const f of migrationFiles().filter((x) => !/^(0070|0568)_/.test(x))) {
+      expect(squash(readFileSync(`supabase/migrations/${f}`, "utf8")), f).not.toMatch(/(create|alter|drop) policy [^;]*\bon (public\.)?practitioner_notifications\b/);
     }
   });
   it("the down file restores 0070's two policies exactly", () => {

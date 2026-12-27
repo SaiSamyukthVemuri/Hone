@@ -50,8 +50,8 @@ describe("the connected layer hands the panel a preselect only when nothing else
   it("control: a new area in New view with one usable unit and nothing else chosen gets the unit", async () => {
     expect(await only({})).toEqual({ kind: "native", deviceId: "u1" });
   });
-  it("Current view: never", async () => {
-    expect(await only({ view: "current" })).toBeNull();
+  it("Current view: the sole machine is chosen too (Sam, 17 Dec: a sole eligible machine is used automatically)", async () => {
+    expect(await only({ view: "current" })).toEqual({ kind: "native", deviceId: "u1" });
   });
   it("a held area (the practitioner already typed charting values): never", async () => {
     expect(await only({ props: { holdAutoSelect: true } })).toBeNull();
@@ -67,6 +67,16 @@ describe("the connected layer hands the panel a preselect only when nothing else
   });
   it("a remembered machine: never", async () => {
     expect(await only({ ctx: { remembered: { deviceId: "u1", modeKey: null } } })).toBeNull();
+  });
+  it("settings the server could not read: never, even with one usable unit", async () => {
+    expect(await only({ ctx: { manualMachineOnly: true } })).toBeNull();
+  });
+  it("Senior owned beside an xCell nobody registered: the server's choice is used in both views", async () => {
+    const legacyMachine = { profileId: "dectro-apilus:xcell", label: "Dectro xCell" };
+    for (const view of ["new", "current"] as const) {
+      expect(await only({ view, ctx: { legacyMachine } }), view).toBeNull();
+      expect(await only({ view, ctx: { legacyMachine, defaultMachine: { kind: "native", deviceId: "u1" } } }), view).toEqual({ kind: "native", deviceId: "u1" });
+    }
   });
   it("no scope (an unidentified surface): never", async () => {
     expect(await only({ ctx: { scope: null } })).toBeNull();

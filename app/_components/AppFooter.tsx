@@ -3,8 +3,8 @@ import { TEXT_LINK_FEEDBACK } from "@/components/ui/control-base";
 
 export function AppFooter() {
   return (
-    <footer className="mt-16 border-t border-neutral-200 px-6 py-6 text-xs text-neutral-500 print:hidden dark:border-neutral-800 dark:text-neutral-400">
-      <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-2">
+    <footer className="mt-16 border-t border-neutral-200 px-4 py-6 text-xs md:px-8 text-neutral-500 print:hidden dark:border-neutral-800 dark:text-neutral-400">
+      <div className="mx-auto flex max-w-[82rem] flex-wrap items-center justify-between gap-2">
         <span>© 2026 Hone</span>
         <span className="flex flex-wrap gap-x-3 gap-y-1">
           <Link

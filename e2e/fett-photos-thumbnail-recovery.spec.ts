@@ -100,10 +100,30 @@ test.describe("phone width, many photos", () => {
     const seed = await seedE2eStudio();
     const { clientId } = await seedE2eClient(seed);
     await loginAsOwner(page, seed);
-    await uploadPhotos(page, clientId, 8);
-
+    const count = 12;
+    await uploadPhotos(page, clientId, count);
+    await page.evaluate(() => {
+      history.scrollRestoration = "manual";
+      window.scrollTo(0, 0);
+    });
+    // Constraint: keep the final row beyond mobile prefetch distance even before the gallery stylesheet loads.
+    await page.addInitScript(() => {
+      const observer = new MutationObserver(() => {
+        if (!document.head) return;
+        observer.disconnect();
+        const style = document.createElement("style");
+        style.textContent = '[aria-label="Treatment photos"] .grid > :last-child:has(button[aria-label="View larger treatment photo"]) { margin-top: 12000px !important; }';
+        document.head.append(style);
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    });
+    await page.route(/\/storage\/v1\/object\/sign\/treatment-images\//, (route) => route.continue());
     await page.reload();
     await page.waitForLoadState("load");
+    await expect(page.locator(CELL)).toHaveCount(count);
+    const last = page.locator(CELL).last();
+    await expect(last).toHaveAttribute("loading", "lazy");
+    expect(await last.evaluate((img) => img.getBoundingClientRect().top)).toBeGreaterThan(10000);
     // At least one cell must still be DEFERRED (lazy) at this point, or the
     // test would not exercise expiry at all.
     const before = await cells(page);
@@ -111,13 +131,14 @@ test.describe("phone width, many photos", () => {
 
     // Sit past the 60 s TTL without scrolling, then bring every cell into view.
     await page.waitForTimeout(65_000);
-    for (let i = 0; i < 10; i++) {
-      await page.evaluate(() => window.scrollBy(0, 900)); // mouse.wheel does not exist in mobile WebKit
+    expect((await cells(page)).at(-1)?.rendered).toBe(false);
+    for (let i = 0; i < count; i++) {
+      await page.locator(CELL).nth(i).scrollIntoViewIfNeeded();
       await page.waitForTimeout(300);
     }
     await expect
       .poll(async () => (await cells(page)).filter((c) => c.rendered).length, { timeout: T })
-      .toBe(8);
+      .toBe(count);
     expect((await cells(page)).every((c) => c.stage === "thumb")).toBe(true);
     await expect(page.getByText("Image not available")).toHaveCount(0);
   });
@@ -249,7 +270,7 @@ test("PAGE-WIDE: while a re-mint hangs, a note save on the same page still compl
     await expect.poll(() => remints.count(), { timeout: T }).toBeGreaterThanOrEqual(1);
     const note = `synthetic note ${Date.now()}`;
     await page.getByRole("button", { name: "Add note" }).click();
-    await page.locator("textarea").fill(note);
+    await page.getByPlaceholder("Add a note for this photo…", { exact: true }).fill(note);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     // A server action queued behind a hung one would never get here.
     await expect
@@ -517,9 +538,11 @@ test("grid preview opener keeps focus when note refresh commits after close", as
   };
   await page.route(pattern, handler);
   try {
-    await dialog.getByRole("button", { name: "Add note", exact: true }).click();
-    await dialog.getByPlaceholder("Add a note for this photo…").fill(note);
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    const edit = dialog.getByRole("button", { name: "Edit photo details", exact: true });
+    await expect(edit).toBeVisible({ timeout: T });
+    await edit.click();
+    await dialog.getByLabel("Internal notes", { exact: true }).fill(note);
+    await dialog.getByRole("button", { name: "Save details", exact: true }).click();
     await expect.poll(() => heldNote, { timeout: T }).toBe(true);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);

@@ -34,7 +34,7 @@ describe("intake submit → in-app notification wiring", () => {
   });
   it("links to the authenticated intake review page (no token in the href)", () => {
     const body = submitBody();
-    expect(body).toMatch(/href: `\/clients\/\$\{existing\.client_id\}\/intake`/);
+    expect(body).toContain("href: `/clients/${existing.client_id}/intake?intake=${existing.id}`");
     expect(body).not.toMatch(/href:[^\n]*token/i);
   });
 });

@@ -7,10 +7,8 @@ import {
   selectCurrentIntakeByClient,
   type TodayIntakeRow,
 } from "@/lib/dashboard/today-intake";
-const PAGE = readFileSync(
-  join(process.cwd(), "app/(app)/dashboard/page.tsx"),
-  "utf8",
-);
+import { DASHBOARD_WITH_ROWS } from "../../app/dashboard/helpers/dashboard-source";
+const PAGE = DASHBOARD_WITH_ROWS;
 const APPOINTMENT = readFileSync(
   join(process.cwd(), "app/(app)/calendar/[id]/page.tsx"),
   "utf8",
@@ -196,7 +194,7 @@ describe("Today intake projection (source pins)", () => {
     expect(PAGE).toMatch(
       /Promise\.all\(\[[\s\S]{0,400}?loadIntakeStatusByClient\(supabase, studio\.id, selectedDayClientIds\)/,
     );
-    expect(PAGE).toMatch(/intakeStatus=\{intakeByClient\.get\(appt\.client_id\) \?\? null\}/);
+    expect(PAGE).toMatch(/intakeStatus: intakeByClient\.get\(appt\.client_id\) \?\? null,/);
   });
   it("the CTA is a SIBLING of the row-body link, not nested inside it", () => {
     expect(PAGE).not.toMatch(

@@ -21,8 +21,8 @@ export function EmptyState({
   return (
     <div
       className={cx(
-        "flex flex-col items-center gap-2 rounded-lg border border-dashed border-line-strong",
-        "bg-surface-sunken px-5 py-12 text-center",
+        "flex flex-col items-center gap-2 rounded-lg border border-line",
+        "bg-surface px-5 py-12 text-center",
         className,
       )}
     >

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { globalSearchAction } from "./global-search-actions";
+import { Presence } from "@/components/motion/presence";
 import { cx } from "@/components/ui/control-base";
 import { spinnerClasses } from "@/components/ui/spinner";
 import {
@@ -14,21 +15,25 @@ import {
 } from "@/lib/search/global-search";
 import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete";
 
+const TYPING_PAUSE_MS = 150;
+
+type SearchResponse = Awaited<ReturnType<typeof globalSearchAction>>;
+
 export function GlobalSearch({
   variant,
   role,
+  shortcuts,
 }: {
   variant: "desktop" | "mobile";
   role: string;
+  shortcuts: SearchResult[];
 }) {
   const [open, setOpen] = useState(false);
   const setupComplete = useGettingStartedCompleteOnOpen(open, role === "owner");
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [clientsTruncated, setClientsTruncated] = useState(false);
-  const [referenceTruncated, setReferenceTruncated] = useState(false);
+  const [answers, setAnswers] = useState<Record<string, SearchResponse>>({});
+  const trimmed = sanitizeQuery(query);
+  const term = trimmed.length < SEARCH_MIN_CHARS ? "" : trimmed;
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -52,24 +57,53 @@ export function GlobalSearch({
     return () => window.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
+  const searchSession = useRef(0);
+  const wantedRef = useRef("");
+  const lastTermRef = useRef("");
+  const askFromRef = useRef(0);
+  const askingRef = useRef(false);
+
+  // Constraint: one search runs at a time. Text typed meanwhile is searched next, and only the latest text.
+  async function ask() {
+    if (askingRef.current) return;
+    askingRef.current = true;
+    while (wantedRef.current) {
+      const wait = askFromRef.current - Date.now();
+      if (wait > 0) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        continue;
+      }
+      const session = searchSession.current;
+      const asked = wantedRef.current;
+      const response = await globalSearchAction(asked).catch(() => ({ ok: false } as const));
+      if (searchSession.current === session && wantedRef.current === asked) {
+        wantedRef.current = "";
+        setAnswers((known) => ({ ...known, [asked]: response }));
+      }
+    }
+    askingRef.current = false;
+  }
+
+  // Constraint: Clearing or closing invalidates pending reads even when the user retypes the same query.
+  const searchReset = !open || term === "";
   useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    setLoading(true);
-    const timer = setTimeout(async () => {
-      const response = await globalSearchAction(query).catch(() => null);
-      if (cancelled) return;
-      setLoading(false);
-      setFailed(!response?.ok);
-      setClientsTruncated(response?.ok === true && response.clientsTruncated === true);
-      setReferenceTruncated(response?.ok === true && response.referenceTruncated === true);
-      setResults(response?.ok ? response.results : []);
-    }, 250);
+    if (!searchReset) return;
+    searchSession.current += 1;
+    setAnswers({});
+  }, [searchReset]);
+
+  const answered = answers[term]?.ok === true;
+  useEffect(() => {
+    // Constraint: the first text is searched at once, later text after a short pause, to spare a search per letter.
+    askFromRef.current = lastTermRef.current ? Date.now() + TYPING_PAUSE_MS : 0;
+    lastTermRef.current = open ? term : "";
+    wantedRef.current = !open || answered ? "" : term;
+    void ask();
     return () => {
-      cancelled = true;
-      clearTimeout(timer);
+      wantedRef.current = "";
     };
-  }, [query, open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [term, open]);
 
   const close = () => {
     setOpen(false);
@@ -149,108 +183,113 @@ export function GlobalSearch({
     </span>
   );
 
-  const shortcutsOnly = sanitizeQuery(query).length < SEARCH_MIN_CHARS;
-  const groups = groupResults(
-    setupComplete && shortcutsOnly
-      ? results.filter((r) => r.href !== "/getting-started")
-      : results,
-  );
-  const panel = open && (
-    <div
-      className={
-        variant === "desktop"
-          ? "absolute left-0 right-0 top-full z-40 mt-2 max-h-[70vh] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
-          :
-            "fixed inset-x-3 top-16 z-40 max-h-[75vh] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
-      }
-    >
-      {variant === "mobile" && (
-        <div className="mb-2 flex items-center gap-2">
-          <input
-            ref={inputRef}
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search clients, appointments, settings..."
-            aria-label="Search Hone"
-            className="min-h-[44px] w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:focus:border-neutral-100"
-          />
-          <button
-            type="button"
-            onClick={close}
-            className="min-h-[44px] rounded-md px-2 text-sm text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
-          >
-            Close
-          </button>
-        </div>
-      )}
-      {loading && results.length === 0 ? (
-        <p className="px-3 py-3 text-neutral-500">Searching…</p>
-      ) : failed ? (
-        <div role="alert" className="px-3 py-3 text-neutral-500">
-          <p>Search could not be loaded.</p>
-          <p className="mt-1 text-xs">Try again in a moment.</p>
-        </div>
-      ) : groups.length === 0 && !clientsTruncated && !referenceTruncated ? (
-        <div className="px-3 py-3 text-neutral-500">
-          <p>No results found.</p>
-          <p className="mt-1 text-xs">
-            Try a client name, phone, appointment, an emailed appointment reference, treatment area, lot number,
-            or a setting like &ldquo;reminders&rdquo; or &ldquo;hours&rdquo;.
-          </p>
-        </div>
-      ) : (
-        <>
-          {referenceTruncated && (
-            <p role="status" className="px-3 py-1.5 text-xs text-neutral-500">
-              This appointment reference was not searched in full. Try the client&apos;s name.
-            </p>
+  const current: SearchResponse | null = term
+    ? answers[term] ?? null
+    : { ok: true, results: setupComplete ? shortcuts.filter((r) => r.href !== "/getting-started") : shortcuts };
+  const { results = [], clientsTruncated, referenceTruncated } = current?.ok ? current : {};
+  const groups = groupResults(results);
+  const panel = (
+    <Presence returnFocus={variant === "mobile"}>
+      {open && (
+        <div
+          data-motion="menu"
+          data-motion-from={variant === "mobile" ? "top-right" : undefined}
+          className={
+            variant === "desktop"
+              ? "absolute left-0 right-0 top-full z-40 mt-2 max-h-[70vh] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
+              :
+                "fixed inset-x-3 top-16 z-40 max-h-[75vh] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
+          }
+        >
+          {variant === "mobile" && (
+            <div className="mb-2 flex items-center gap-2">
+              <input
+                ref={inputRef}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search clients, appointments, settings..."
+                aria-label="Search Hone"
+                className="min-h-[44px] w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:focus:border-neutral-100"
+              />
+              <button
+                type="button"
+                onClick={close}
+                className="min-h-[44px] rounded-md px-2 text-sm text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
+              >
+                Close
+              </button>
+            </div>
           )}
-          {clientsTruncated && (
-            <p role="status" className="px-3 py-1.5 text-xs text-neutral-500">
-              Showing the first client matches. Refine your search to find more.
-            </p>
-          )}
-          {groups.map((group) => (
-            <div key={group.label} className="mb-1">
-              <p className="px-3 pb-0.5 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-neutral-500">
-                {group.label}
+          {!current ? (
+            <p role="status" className="px-3 py-3 text-neutral-500">Searching…</p>
+          ) : !current.ok ? (
+            <div role="alert" className="px-3 py-3 text-neutral-500">
+              <p>Search could not be loaded.</p>
+              <p className="mt-1 text-xs">Try again in a moment.</p>
+            </div>
+          ) : groups.length === 0 && !clientsTruncated && !referenceTruncated ? (
+            <div className="px-3 py-3 text-neutral-500">
+              <p>No results found.</p>
+              <p className="mt-1 text-xs">
+                Try a client name, phone, appointment, an emailed appointment reference, treatment area, lot number,
+                or a setting like &ldquo;reminders&rdquo; or &ldquo;hours&rdquo;.
               </p>
-              {group.results.map((result) => (
-                <Link
-                  key={result.id}
-                  href={result.href}
-                  onClick={(e) => navigate(e, result.href, result.title)}
-                  className="flex min-h-[44px] flex-col justify-center rounded-md px-3 py-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-900"
-                >
-                  <span className="flex items-baseline justify-between gap-2">
-                    <span className="truncate font-medium">{result.title}</span>
-                    <span className="flex shrink-0 items-center gap-1.5 text-xs text-neutral-500">
-                      {result.badge && (
-                        <span className="rounded-full bg-neutral-100 px-1.5 py-0.5 capitalize dark:bg-neutral-900">
-                          {result.badge.replace("_", " ")}
+            </div>
+          ) : (
+            <>
+              {referenceTruncated && (
+                <p role="status" className="px-3 py-1.5 text-xs text-neutral-500">
+                  This appointment reference was not searched in full. Try the client&apos;s name.
+                </p>
+              )}
+              {clientsTruncated && (
+                <p role="status" className="px-3 py-1.5 text-xs text-neutral-500">
+                  Showing the first client matches. Refine your search to find more.
+                </p>
+              )}
+              {groups.map((group) => (
+                <div key={group.label} className="mb-1">
+                  <p className="px-3 pb-0.5 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-neutral-500">
+                    {group.label}
+                  </p>
+                  {group.results.map((result) => (
+                    <Link
+                      key={result.id}
+                      href={result.href}
+                      onClick={(e) => navigate(e, result.href, result.title)}
+                      className="flex min-h-[44px] flex-col justify-center rounded-md px-3 py-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                    >
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="truncate font-medium">{result.title}</span>
+                        <span className="flex shrink-0 items-center gap-1.5 text-xs text-neutral-500">
+                          {result.badge && (
+                            <span className="rounded-full bg-neutral-100 px-1.5 py-0.5 capitalize dark:bg-neutral-900">
+                              {result.badge.replace("_", " ")}
+                            </span>
+                          )}
+                          {result.date}
+                        </span>
+                      </span>
+                      {result.subtitle && (
+                        <span className="truncate text-xs text-neutral-500">
+                          {result.subtitle}
                         </span>
                       )}
-                      {result.date}
-                    </span>
-                  </span>
-                  {result.subtitle && (
-                    <span className="truncate text-xs text-neutral-500">
-                      {result.subtitle}
-                    </span>
-                  )}
-                </Link>
+                    </Link>
+                  ))}
+                </div>
               ))}
-            </div>
-          ))}
-        </>
+            </>
+          )}
+          {query.length > 0 && query.length < SEARCH_MIN_CHARS && (
+            <p className="px-3 pb-1 text-xs text-neutral-400">
+              Keep typing to search…
+            </p>
+          )}
+        </div>
       )}
-      {query.length > 0 && query.length < SEARCH_MIN_CHARS && (
-        <p className="px-3 pb-1 text-xs text-neutral-400">
-          Keep typing to search…
-        </p>
-      )}
-    </div>
+    </Presence>
   );
 
   if (variant === "desktop") {
@@ -260,6 +299,7 @@ export function GlobalSearch({
           type="search"
           value={query}
           ref={desktopInputRef}
+          onClick={() => setOpen(true)}
           onFocus={() => {
             if (suppressOpenRef.current) {
               suppressOpenRef.current = false;

@@ -1,0 +1,10 @@
+{
+  "pr": 2318,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0505_stripe_payment_cancel_notice.sql"
+  ],
+  "release_receipt": "01-ops/2318-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The application passes the Stripe cancellation reason to record_hone_subscription_ended, which 0505 creates. Apply 0505 before this deploys; the previous app keeps calling the unchanged 0389 function."
+}

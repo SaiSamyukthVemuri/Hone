@@ -5,6 +5,8 @@ import {
   SettingsViewHeading,
   STUDIO_WIDE_SCOPE,
 } from "@/components/settings/view-heading";
+import { TextsBeingPrepared } from "@/components/sms/TextsBeingPrepared";
+import { showTextsBeingPrepared } from "@/lib/sms/new-studio-texts";
 import { SmsSettingsForm } from "../SmsSettingsForm";
 
 export default async function StudioTextMessagesPage() {
@@ -14,6 +16,14 @@ export default async function StudioTextMessagesPage() {
       <OwnerOnlyNotice>
         Only studio owners can change studio settings.
       </OwnerOnlyNotice>
+    );
+  }
+  if (showTextsBeingPrepared(studio)) {
+    return (
+      <section className="flex flex-col gap-8">
+        <SettingsViewHeading title="Text-message preferences" scope={STUDIO_WIDE_SCOPE} />
+        <TextsBeingPrepared />
+      </section>
     );
   }
   return (

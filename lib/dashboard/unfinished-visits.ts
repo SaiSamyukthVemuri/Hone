@@ -1,3 +1,5 @@
+import { cache } from "react";
+
 import { createClient } from "@/lib/supabase/server";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
@@ -6,7 +8,8 @@ export const UNFINISHED_PAGE_SIZE = 25;
 
 export type UnfinishedVisitRow = {
   appointmentId: string;
-  sessionId: string;
+  sessionId: string | null;
+  href: string;
   clientId: string;
   clientName: string;
   startsAt: string;
@@ -30,6 +33,10 @@ type ApptRow = {
   sessions: Array<{ id: string }> | { id: string } | null;
 };
 
+export function unfinishedVisitHref(v: { appointmentId: string; clientId: string; sessionId: string | null }): string {
+  return v.sessionId ? `/clients/${v.clientId}/sessions/${v.sessionId}` : `/calendar/${v.appointmentId}`;
+}
+
 export function parseUnfinishedPage(raw: string | string[] | undefined): number {
   const v = Array.isArray(raw) ? raw[0] : raw;
   const n = Number.parseInt(v ?? "", 10);
@@ -48,7 +55,7 @@ export async function loadUnfinishedPage(
     const base = supabase
       .from("appointments")
       .select(
-        `id, client_id, starts_at, ends_at, client:clients!inner(id, name, ${preferredNameColumn(withPreferred)}archived_at), sessions!inner(id, studio_id, deleted_at)`,
+        `id, client_id, starts_at, ends_at, client:clients!inner(id, name, ${preferredNameColumn(withPreferred)}archived_at), sessions(id, studio_id, deleted_at)`,
         { count: "exact" },
       )
       .eq("studio_id", studioId);
@@ -68,11 +75,11 @@ export async function loadUnfinishedPage(
   for (const a of (data ?? []) as unknown as ApptRow[]) {
     const sess = Array.isArray(a.sessions) ? (a.sessions[0] ?? null) : a.sessions;
     const client = Array.isArray(a.client) ? (a.client[0] ?? null) : a.client;
-    if (!sess || !client) continue;
+    if (!client) continue;
+    const visit = { appointmentId: a.id, clientId: a.client_id, sessionId: sess?.id ?? null };
     rows.push({
-      appointmentId: a.id,
-      sessionId: sess.id,
-      clientId: a.client_id,
+      ...visit,
+      href: unfinishedVisitHref(visit),
       clientName: clientDisplayName(client),
       startsAt: a.starts_at,
       endsAt: a.ends_at,
@@ -81,20 +88,18 @@ export async function loadUnfinishedPage(
   return { rows, total: count, page, pageCount: Math.max(1, Math.ceil(count / UNFINISHED_PAGE_SIZE)), pageSize: UNFINISHED_PAGE_SIZE };
 }
 
-export async function countUnfinishedVisits(studioId: string, nowIso: string, practitionerId: string | null = null): Promise<number> {
+export const countUnfinishedVisits = cache(async (studioId: string, nowIso: string, practitionerId: string | null = null): Promise<number> => {
   const supabase = await createClient();
   const base = supabase
     .from("appointments")
-    .select("id, client:clients!inner(id), sessions!inner(id)", { count: "exact", head: true })
+    .select("id, client:clients!inner(id)", { count: "exact", head: true })
     .eq("studio_id", studioId);
   const { error, count } = await (practitionerId ? base.eq("practitioner_id", practitionerId) : base)
     .eq("status", "confirmed")
     .lte("ends_at", nowIso)
-    .is("client.archived_at", null)
-    .eq("sessions.studio_id", studioId)
-    .is("sessions.deleted_at", null);
+    .is("client.archived_at", null);
   if (error || count == null) throw new Error("Failed to load unfinished visits");
   return count;
-}
+});
 
 export const UNFINISHED_VIEW_ALL_HREF = "/dashboard/unfinished";

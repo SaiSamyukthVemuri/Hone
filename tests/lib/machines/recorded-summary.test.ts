@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
-import { machineModelLabel, XCELL_ONE_CHOICE_LABEL } from "@/lib/machines/display-name";
+import { machineModelLabel } from "@/lib/machines/display-name";
 import type { MachineDb, RecordedReading } from "@/lib/machines/machine-queries";
 import { modeFields, type MachineProfile } from "@/lib/machines/profile-contract";
 import { readMachineSetups } from "@/lib/machines/profile-machine-setups";
@@ -44,7 +44,7 @@ function block(overrides: Partial<ClinicalSummaryBlock> = {}): ClinicalSummaryBl
 
 describe.each([
   ["Apilus 3G", SENIOR_3G, "Apilus Senior 3G"],
-  ["xCell", XCELL, XCELL_ONE_CHOICE_LABEL],
+  ["xCell", XCELL, "Apilus xCell Pur"],
 ] as const)("%s machine chart summary", (_name, profile, machineName) => {
   it("names the machine as the session's machine picker does and gives each reading with the session page's label", () => {
     expect(profile, "profile missing from the catalogue").toBeTruthy();
@@ -164,6 +164,22 @@ describe("readMachineSetups uses the session page's reader for native blocks onl
   });
 });
 
+describe("a saved treatment on the MultiPlex placeholder is summarised as an xCell Pur", () => {
+  const block = { id: "b1", session_id: "s1", machine_profile_id: XCELL_PUR_PROFILE_ID, studio_machine_id: "dev-1" };
+  const row = {
+    session_block_id: "b1", machine_profile_id: XCELL.profileId, machine_profile_version: XCELL.version, mode_key: XCELL.modes[0]!.key,
+    group_key: "g1", channels: [], stage_key: null, field_key: "k", value_numeric: 3, absence_reason: null, native_unit: "", decimals: 0,
+    revision: 1, capture_id: "c1", studio_machine_id: "dev-1", observation_source: null, recorded_at: "2026-11-02T10:00:00Z",
+  };
+  it("names the Pur, whether or not the unit was registered, and asks the database nothing more", async () => {
+    const from = vi.fn();
+    const db = { rpc: async () => ({ data: [row], error: null, status: 200 }), from } as unknown as MachineDb;
+    const setup = (await readMachineSetups([block], async () => db)).get("b1");
+    expect(setup && setup !== "unavailable" ? setup.machine : setup).toBe("Apilus xCell Pur");
+    expect(from).not.toHaveBeenCalled();
+  });
+});
+
 describe("Treatment intelligence latest setup", () => {
   const sessions = [{ id: "s1", started_at: "2026-11-02T10:00:00Z", modality: "electrolysis" }];
   const intelBlock = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -204,7 +220,7 @@ describe("the Overview last-treatment card shows the machine setup", () => {
   it("renders the machine name and each reading for a machine-charted area", () => {
     const setup = latestMachineSetup(readingsFor(XCELL), MACHINE_CATALOGUE)!;
     const html = card(buildLastSessionSummary({ blocks: [b], nextSessionNote: null, machineSetups: new Map([["blk-native", setup]]) }));
-    expect(html).toContain(XCELL_ONE_CHOICE_LABEL);
+    expect(html).toContain("Apilus xCell Pur");
     for (const r of setup.readings) expect(html).toContain(r.label.replace(/&/g, "&amp;"));
   });
 

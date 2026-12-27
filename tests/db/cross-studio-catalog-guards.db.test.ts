@@ -70,13 +70,13 @@ describe("HON-44 catalog: exposed SECURITY DEFINER functions are bound to an ide
            from pg_proc p join pg_namespace n on n.oid = p.pronamespace
           where n.nspname not in ('pg_catalog','information_schema','pg_toast') and p.prokind = 'f'),
        base as (select proname from fn where prosrc ~* 'auth\\.uid\\(\\)|auth\\.jwt\\(\\)|request\\.jwt'),
-       h1 as (select distinct f.proname from fn f join base b on f.prosrc ~ ('\\m' || b.proname || '\\M')),
-       h2 as (select distinct f.proname from fn f join (select proname from base union select proname from h1) b
-                on f.prosrc ~ ('\\m' || b.proname || '\\M'))
+       word as materialized (select distinct f.oid, f.proname, w.word from fn f, regexp_split_to_table(f.prosrc, '\\W+') w(word)),
+       h1 as (select distinct proname from word where word in (select proname from base)),
+       h2 as (select distinct proname from word where word in (select proname from base union select proname from h1))
        select f.proname from fn f
         where f.nspname = 'public' and f.prosecdef and f.ret <> 'trigger' and (f.anon or f.auth)
           and f.proname not in (select proname from base)
-          and not exists (select 1 from h2 b where f.prosrc ~ ('\\m' || b.proname || '\\M'))
+          and not exists (select 1 from word w where w.oid = f.oid and w.word in (select proname from h2))
         order by 1`,
     );
     expect(r.rows.map((x: { proname: string }) => x.proname)).toEqual([]);

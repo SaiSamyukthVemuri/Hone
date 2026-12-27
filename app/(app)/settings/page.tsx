@@ -48,7 +48,7 @@ async function BookingSummary({ studio }: { studio: Studio }) {
   const editLink = "inline-flex min-h-11 items-center self-start text-sm font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2";
 
   return (
-    <section aria-label="Current booking settings" className="grid divide-y divide-line rounded-xl border border-line bg-surface-sunken px-5 sm:grid-cols-2 sm:divide-x sm:divide-y-0 sm:px-0">
+    <section aria-label="Current booking settings" className="grid divide-y divide-line rounded-xl border border-line bg-surface px-5 sm:grid-cols-2 sm:divide-x sm:divide-y-0 sm:px-0">
       <div className="py-3 sm:px-6 sm:py-4">
         <h2 className="text-sm text-neutral-600">New clients</h2>
         <p className="mt-1 text-lg font-semibold tracking-tight text-fg">
@@ -90,7 +90,7 @@ export default async function SettingsIndexPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 data-settings-heading tabIndex={-1} className="text-3xl font-semibold tracking-tight text-fg outline-none sm:text-4xl">Studio settings</h1>
+        <h1 data-settings-heading tabIndex={-1} className="text-3xl font-semibold tracking-tight text-fg outline-none">Studio settings</h1>
         <p className="mt-1 text-sm text-neutral-600">{studio.name}</p>
       </header>
       {role === "owner" && <BookingSummary studio={studio} />}
@@ -100,12 +100,12 @@ export default async function SettingsIndexPage() {
           {sections.map(section => (
             <section key={section.name} className="min-w-0 rounded-xl border border-line bg-surface p-4">
               <h3 className="flex items-center gap-2.5 text-base font-semibold">
-                <span className="grid size-8 shrink-0 place-items-center rounded-md border border-line bg-surface-sunken"><SettingIcon name={section.name}/></span>
+                <span className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-sunken"><SettingIcon name={section.name}/></span>
                 <PendingLink href={section.links[0].href} className={cx(CONTROL_MIN_TOUCH, "pointer-fine:min-h-10 justify-start hover:underline")}>{section.name}</PendingLink>
               </h3>
               {descriptions[section.name] && <p className="mt-2 text-sm text-fg-muted">{descriptions[section.name]}</p>}
               <ul className="mt-2 flex flex-wrap gap-x-4">
-                {section.links.slice(0, 2).map(link => <li key={link.href}><PendingLink href={link.href} className={cx(CONTROL_MIN_TOUCH, "pointer-fine:min-h-10 justify-start text-sm underline decoration-line-strong underline-offset-4 hover:decoration-current")}>{link.label}</PendingLink></li>)}
+                {section.links.slice(0, 2).map(link => <li key={link.href}><PendingLink href={link.href} className={cx(CONTROL_MIN_TOUCH, "pointer-fine:min-h-10 justify-start text-sm underline-offset-4 hover:underline")}>{link.label}</PendingLink></li>)}
               </ul>
             </section>
           ))}

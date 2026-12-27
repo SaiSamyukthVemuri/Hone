@@ -20,8 +20,6 @@ export type BookingConversionParams = {
   eventTimeUnixSeconds: number;
   consentGranted: boolean;
   email?: string | null;
-  phone?: string | null;
-  serviceModality?: string | null;
   eventSourceUrl?: string | null;
   clientIp?: string | null;
   userAgent?: string | null;
@@ -35,6 +33,8 @@ type Deps = {
 
 const INTERNAL_EVENT = "booking_confirmed";
 
+export const CONVERSION_ADAPTERS: Partial<Record<TrackingProvider, ConversionProviderAdapter>> = { meta: metaAdapter };
+
 export async function dispatchBookingConversion(
   params: BookingConversionParams,
   deps: Deps = {},
@@ -43,7 +43,7 @@ export async function dispatchBookingConversion(
     if (!params.consentGranted) return;
 
     const admin = deps.admin ?? createAdminClient();
-    const adapters = deps.adapters ?? { meta: metaAdapter };
+    const adapters = deps.adapters ?? CONVERSION_ADAPTERS;
     const decrypt = deps.decrypt ?? decryptTrackingProviderToken;
 
     const { data: rows } = await admin
@@ -62,11 +62,9 @@ export async function dispatchBookingConversion(
       eventId,
       eventTimeUnixSeconds: params.eventTimeUnixSeconds,
       email: params.email ?? null,
-      phone: params.phone ?? null,
       clientIp: params.clientIp ?? null,
       userAgent: params.userAgent ?? null,
-      serviceCategory: params.serviceModality ?? null,
-      eventSourceUrl: params.eventSourceUrl ?? null,
+      eventSourceUrl: bookingAddress(params.eventSourceUrl),
     };
 
     for (const row of rows) {
@@ -132,6 +130,11 @@ export async function dispatchBookingConversion(
     }
   } catch {
   }
+}
+
+// Security: a studio's own page address can name the treatment, so only Hone's booking address leaves.
+function bookingAddress(url: string | null | undefined): string | null {
+  return url ? `${new URL(url).origin}/book` : null;
 }
 
 async function finishDelivery(

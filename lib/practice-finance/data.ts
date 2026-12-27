@@ -5,6 +5,7 @@ import type { ExternalIncome } from "./income";
 import type { ActivityBook } from "./profitability";
 import type { RecurringExpense } from "./recurring";
 import type { RevenueBook } from "./revenue";
+import type { StripeFeeBook } from "./stripe-fees";
 
 export type InboxReceipt = { readonly id: string; readonly uploadedAt: string; readonly contentType: string; readonly byteSize: number };
 
@@ -35,4 +36,6 @@ export type PracticeFinanceData = {
   readonly honeRevenueFrom: string | null;
   readonly inbox: readonly InboxReceipt[];
   readonly importBatches: readonly ImportBatch[];
+  // Constraint: null while Stripe's own fees are switched off, and Books then reads exactly as before.
+  readonly stripeFees?: StripeFeeBook | null;
 };

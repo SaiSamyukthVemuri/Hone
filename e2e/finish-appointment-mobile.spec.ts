@@ -59,7 +59,8 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await loginAsOwner(page, seed);
       await openSession(page, s.clientId, s.sessionId);
       await test.step("the four states are visible at once — no wizard", async () => {
-        await expect(finish(page).getByText("Treatment chart")).toBeVisible();
+        await expect(page.getByTestId("header-state-chart")).toBeVisible();
+        await expect(finish(page).getByRole("button", { name: /^I explained the procedure risks/ })).toHaveAttribute("aria-pressed", "false");
         await expect(page.getByTestId("finish-charting-status")).toHaveText(
           "Charting recorded",
         );
@@ -75,7 +76,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await test.step("Cancel in the confirmation sends NO request", async () => {
         await page.getByTestId("mark-appointment-complete").click();
         await expect(page.getByTestId("confirm-dialog")).toBeVisible({ timeout: T });
-        await page.getByRole("button", { name: "Cancel" }).first().click();
+        await page.getByTestId("confirm-dialog").getByRole("button", { name: "Cancel" }).click();
         expect((await getAppointmentPostcareState(s.appointmentId)).status).toBe(
           "confirmed",
         );
@@ -182,7 +183,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       );
       await expect(page.getByTestId("mark-appointment-complete")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Send postcare" })).toHaveCount(0);
-      await expect(page.getByTestId("finish-charting-status")).toBeVisible();
+      await expect(page.getByTestId("header-state-chart")).toBeVisible();
       await expect(
         finishChart(page),
       ).toBeVisible();
@@ -265,7 +266,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await expect(page.getByTestId("finish-aftercare-status")).toHaveText("Not marked");
       await finish(page)
         .getByRole("button", {
-          name: "Mark: procedure risks explained and aftercare information provided",
+          name: "I explained the procedure risks and provided aftercare information.",
         })
         .click();
       await expect
@@ -319,6 +320,8 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       expect(postcareBefore.attempts).toBe(0);
       const auditBefore = await getAppointmentAuditActions(s.appointmentId);
       const urlBefore = page.url();
+      // A new area loads its machine list by itself; that read is over before the count starts.
+      await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
       const mutationRequests: string[] = [];
       const providerRequests: string[] = [];
       page.on("request", (request) => {

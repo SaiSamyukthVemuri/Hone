@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Donut } from "@/components/practice-finance/charts";
 import { PracticeFinanceApp } from "@/components/practice-finance/practice-finance-app";
 import type { PracticeExpense } from "@/lib/practice-finance/expense";
+import { sumEntries } from "@/lib/practice-finance/revenue";
 import { memoryApi } from "@/preview/financials/memory-api";
 import { syntheticStudio } from "@/preview/financials/synthetic";
 
@@ -61,6 +62,73 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     expect(text()).toContain("Electrolysis (Hone Statements)");
   });
 
+  it("names both date ranges it compares, with equal days while the period is running", async () => {
+    mount();
+    expect(text()).toContain("Changes compare Dec 1 to 18, 2026 with Nov 1 to 18, 2026.");
+    await click(button("Year over year"));
+    expect(text()).toContain("Dec 1 to 18, 2026 against Dec 1 to 18, 2025:");
+    expect(text()).toContain("The Dec 2025 bar covers Dec 1 to 18, 2025.");
+    await tab("Profit and loss");
+    expect(host!.querySelector("thead")!.textContent).toContain("Same days last yearDec 1 to 18, 2025");
+    setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "last-month");
+    expect(host!.querySelector("thead")!.textContent).toContain("Same period last yearNov 1 to 30, 2025");
+    await tab("Overview");
+    expect(text()).toContain("Changes compare Nov 1 to 30, 2026 with Oct 1 to 31, 2026.");
+  });
+
+  it("money dated later this month: the total keeps it, and an equal-days column stands beside last year", async () => {
+    const day = (date: string, cents: number) => ({ date, practitioner: "Avery", grossCollectedCents: cents, refundsCents: 0, netCollectedCents: cents, waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 60, taxCollectedCents: null });
+    mount(false, false, (d) => Object.assign(d, { income: [], revenue: { ...d.revenue, entries: [...d.revenue.entries.filter((e) => !/^202[56]-12/.test(e.date)), day("2025-12-10", 50000), day("2026-12-10", 50000), day("2026-12-28", 40000)] } }));
+    await click(button("Year over year"));
+    expect(text()).toContain("The Dec 2026 bar includes $400.00 dated after Dec 18, 2026.");
+    await tab("Profit and loss");
+    expect([...host!.querySelectorAll("thead th")].map((x) => x.textContent)).toEqual(["Line", "Total", "Up to todayDec 1 to 18, 2026", "Same days last yearDec 1 to 18, 2025"]);
+    const net = [...host!.querySelectorAll("tbody tr")].find((r) => r.querySelector("th")!.textContent!.startsWith("Net revenue"))!;
+    expect([...net.querySelectorAll("td")].map((x) => x.textContent)).toEqual(["$900.00", "$500.00", "$500.00"]);
+    setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "last-month");
+    expect(host!.querySelector("thead")!.textContent).not.toContain("Up to today");
+  });
+
+  it("a studio with no money last month still reads which days are compared", async () => {
+    const day = (date: string, cents: number) => ({ date, practitioner: "Avery", grossCollectedCents: cents, refundsCents: 0, netCollectedCents: cents, waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 60, taxCollectedCents: null });
+    mount(false, false, (d) => Object.assign(d, { income: [], revenue: { ...d.revenue, entries: [day("2025-12-10", 50000), day("2026-12-10", 50000)] } }));
+    expect(text()).toContain("Changes compare Dec 1 to 18, 2026 with Nov 1 to 18, 2026.");
+    await click(button("Year over year"));
+    expect(text()).toContain("Dec 1 to 18, 2026 against Dec 1 to 18, 2025: No change");
+  });
+
+  it("28 February of a leap year: the chart says its bar holds the money dated the 29th", async () => {
+    const day = (date: string, cents: number) => ({ date, practitioner: "Avery", grossCollectedCents: cents, refundsCents: 0, netCollectedCents: cents, waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 60, taxCollectedCents: null });
+    const entries = [day("2027-02-10", 50000), day("2028-02-10", 50000), day("2028-02-29", 40000)];
+    const month = (m: string) => ({ month: m, status: "exact" as const, totals: sumEntries(entries.filter((e) => e.date.startsWith(m))) });
+    mount(false, false, (d) => Object.assign(d, { todayLocal: "2028-02-28", income: [], months: ["2028-01", "2028-02"], revenue: { entries, months: ["2027-02", "2028-01", "2028-02"].map(month) } }));
+    await click(button("Year over year"));
+    expect(text()).toContain("The Feb 2028 bar includes $400.00 dated after Feb 28, 2028.");
+    expect(text()).not.toContain("The Feb 2027 bar covers");
+    await tab("Profit and loss");
+    expect([...host!.querySelectorAll("thead th")].map((x) => x.textContent)).toEqual(["Line", "Total", "Up to todayFeb 1 to 28, 2028", "Same period last yearFeb 1 to 28, 2027"]);
+  });
+
+  it("a running month only known as a whole: the chart and the table say why the equal days are missing", async () => {
+    mount(false, false, (d) => Object.assign(d, { revenue: { months: d.revenue.months.map((m) => (m.month === "2026-12" ? { ...m, status: "month_only" } : m)), entries: d.revenue.entries.filter((e) => !e.date.startsWith("2026-12")) } }));
+    await click(button("Year over year"));
+    expect(text()).toContain("Dec 2026 is only known for the whole month, so its bar can include money dated after Dec 18, 2026.");
+    await tab("Profit and loss");
+    expect(host!.querySelector("thead")!.textContent).not.toContain("last year");
+    expect(text()).toContain("Last year isn't shown here, because revenue for Dec 2026 is only known for the whole month.");
+    setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "last-month");
+    expect(host!.querySelector("thead")!.textContent).toContain("Same period last year");
+    expect(text()).not.toContain("Last year isn't shown here");
+  });
+
+  it("keeps the total and last year alone when nothing is dated later this month", async () => {
+    mount();
+    await click(button("Year over year"));
+    expect(text()).not.toContain("dated after");
+    await tab("Profit and loss");
+    expect(host!.querySelector("thead")!.textContent).not.toContain("Up to today");
+  });
+
   it("keeps Add expense and Add receipt on every tab", async () => {
     mount();
     for (const t of ["Profitability", "Expenses", "Profit and loss", "Budgets", "Export for accountant"]) {
@@ -98,6 +166,7 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     expect(text()).toContain("Mar 15 to 31, 2026");
     expect(text()).toContain("May 1 to 10, 2026");
     expect(text()).toContain("Refundable deposits paid");
+    expect(text()).toContain("Card disputes are not taken off. Check Stripe.");
     setValue(from!, "2024-11-01");
     expect(text()).toContain("isn't available here");
   });
@@ -147,6 +216,7 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     const png = Object.assign(new File([bytes], "receipt.png", { type: "image/png" }), { arrayBuffer: async () => bytes.buffer });
     Object.defineProperty(input, "files", { value: [png] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 800)); });
+    expect(dialog().querySelector<HTMLImageElement>('img[alt="The receipt you added"]')?.src).toBe("blob:demo");
     await click(button("Save for later"));
     expect(text()).toContain("Receipt saved to your inbox");
     await tab("Expenses");
@@ -280,7 +350,7 @@ it("keeps edits during a receipt upload and prevents parallel uploads and premat
   const pending = new Promise<void>((resolve) => { finish = resolve; });
   const upload = vi.spyOn(api, "uploadReceipt").mockImplementation(async () => {
     await pending;
-    return { ok: true, receiptId: "file-one", sha256: "hash", read: { status: "off" }, previewUrl: null };
+    return { ok: true, receiptId: "file-one", sha256: "hash", read: { status: "off" }, previewFile: null };
   });
   await click(button("Add expense"));
   const input = dialog().querySelector<HTMLInputElement>('input[aria-label="Receipt file"]')!;

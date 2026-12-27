@@ -4,8 +4,10 @@ import { PendingGetForm, PendingSubmit } from "@/components/pending-get-form";
 import { PendingLink } from "@/components/pending-link";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, cx } from "@/components/ui/control-base";
 import {
+  ABOVE_PRICE_INCLUDES,
   ANALYTICS_ACCESS_NOTE,
   ANALYTICS_TITLE,
+  AVERAGE_PAID_NOTE,
   COLLECTED_DEFINITION,
   COLLECTED_LABEL,
   EVIDENCE_LABELS,
@@ -168,7 +170,7 @@ export function Controls({ params, options, action = OVERVIEW_PATH, hidden = [] 
 
 export function PageTitle() {
   return (
-    <h1 className="text-4xl font-semibold tracking-tight text-fg">{ANALYTICS_TITLE}</h1>
+    <h1 className="text-3xl font-semibold tracking-tight text-fg">{ANALYTICS_TITLE}</h1>
   );
 }
 
@@ -295,6 +297,7 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
             <>
               <p className={a.averageCents.known ? BIG : "text-sm text-fg"}>{factText(a.averageCents, format)}</p>
               {a.averageCents.known ? <ChangeLine change={view.averagePaidChange} cmp={cmp} /> : null}
+              {a.averageCents.known ? <p className="text-xs text-fg-muted">{AVERAGE_PAID_NOTE}</p> : null}
               {a.excludedUnknownVisits > 0 ? <p className="text-xs text-fg-muted">{plural(a.excludedUnknownVisits, "visit", "visits")} awaiting payment confirmation {a.excludedUnknownVisits === 1 ? "is" : "are"} left out of this average.</p> : null}
             </>
           )}
@@ -548,7 +551,7 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
                   <caption className="sr-only">Each step from completed service value to collected, adding up exactly</caption>
                   <tbody>
                     <SplitRow label="Completed service value" value={format(l.serviceValueCents)} />
-                    <SplitRow label="+ Collected above the price" value={format(l.collectedAbovePriceCents)} />
+                    <SplitRow label={`+ Collected above the price ${ABOVE_PRICE_INCLUDES}`} value={format(l.collectedAbovePriceCents)} />
                     <SplitRow label="− Collected below the price (unpaid, part paid, adjusted or waived)" value={format(l.collectedBelowPriceCents)} />
                     <SplitRow label="+ Collected on visits with no price evidence" value={format(l.collectedOnNoEvidenceCents)} />
                     <SplitRow label="+ Fees" value={format(l.feesCents)} />

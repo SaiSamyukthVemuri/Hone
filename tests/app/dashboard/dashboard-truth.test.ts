@@ -52,13 +52,8 @@ describe("DASH-TRUTH-03 practice snapshot", () => {
     expect(SNAPSHOT).not.toMatch(/Test payments prepared/);
     expect(SNAPSHOT).not.toMatch(/testPayments\.prepared/);
   });
-  it("S3 Payments charged remains", () => {
-    expect(SNAPSHOT).toMatch(/Payments charged/);
-    expect(SNAPSHOT).toMatch(/testPayments\.charged/);
-  });
-  it("S4 Refunds remains", () => {
-    expect(SNAPSHOT).toMatch(/Refunds/);
-    expect(SNAPSHOT).toMatch(/testPayments\.refunds/);
+  it("S3/S4 the charged and refund counts moved to Financials", () => {
+    expect(SNAPSHOT).not.toMatch(/Payments charged|Refunds|testPayments/);
   });
 });
 describe("DASH-TRUTH-04 pilot feedback is off the Dashboard", () => {

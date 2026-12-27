@@ -1,0 +1,11 @@
+export function planPublishDay(input: {
+  day: string;
+  today: string;
+  pending: boolean;
+  pages: string;
+  migration: string | null;
+}): { pages: string; migration: string | null };
+
+export function correctionMissing(pages: readonly { name: string; main: string; kept: string }[]): string | null;
+
+export function onlyTheDayDiffers(files: readonly { file: string; tested: string; now: string }[]): string | null;

@@ -2,7 +2,9 @@ import { DatabaseError } from "pg";
 import type { Publication } from "../../lib/machines/contract-publication";
 import { sql } from "./seed";
 
-export async function publishMachineContractFixture(contract: Publication): Promise<void> {
+type ContractFixture = Omit<Publication, "p_fields"> & { p_fields: readonly unknown[] };
+
+export async function publishMachineContractFixture(contract: ContractFixture): Promise<void> {
   const publish = () => sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [
     contract.p_machine_profile_id,
     contract.p_machine_profile_version,

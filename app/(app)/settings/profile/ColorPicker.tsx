@@ -1,6 +1,10 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { SaveStatus, useSaveFeedback } from "@/components/settings/save-status";
+import { Card } from "@/components/ui/card";
+import { FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
+import { OptionGroup } from "@/components/ui/option";
 import { PRACTITIONER_COLORS } from "@/lib/practitioner-colors";
 import { updatePractitionerColorAction } from "./actions";
 import { actionFailureMessage } from "@/lib/actions/action-result";
@@ -12,12 +16,11 @@ type Props = {
 export function ColorPicker({ initialColor }: Props) {
   const [selected, setSelected] = useState(initialColor);
   const [pending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-  const [savedHint, setSavedHint] = useState(false);
+  const feedback = useSaveFeedback();
 
   function pick(token: string) {
     if (token === selected || pending) return;
-    setError(null);
+    feedback.saving();
     const previous = selected;
     setSelected(token);
     const fd = new FormData();
@@ -27,52 +30,49 @@ export function ColorPicker({ initialColor }: Props) {
         const result = await updatePractitionerColorAction(fd);
         if (!result.ok) {
           setSelected(previous);
-          setError(result.error);
+          feedback.failed(result.error);
           return;
         }
-        setSavedHint(true);
-        window.setTimeout(() => setSavedHint(false), 1500);
+        feedback.saved();
       } catch (err) {
         setSelected(previous);
-        setError(actionFailureMessage(err));
+        feedback.failed(actionFailureMessage(err));
       }
     });
   }
 
   return (
-    <div id="calendar-color" className="flex scroll-mt-24 flex-col gap-2">
-      <span className="text-sm font-medium">Calendar color</span>
-      <span className="text-xs text-neutral-500">
+    <Card as="section" id="calendar-color" padded={false} className="flex scroll-mt-24 flex-col gap-2 rounded-xl p-4" aria-label="Calendar color">
+      <OptionGroup legend={<span className="text-sm font-medium">Calendar color</span>} className="-mx-1 flex flex-wrap">
+          {PRACTITIONER_COLORS.map((c) => {
+            const isSelected = c.token === selected;
+            return (
+              <button
+                key={c.token}
+                type="button"
+                onClick={() => pick(c.token)}
+                aria-disabled={pending || undefined}
+                aria-label={`${c.label} appointment color${isSelected ? ", selected" : ""}`}
+                aria-pressed={isSelected}
+                className={cx("group flex size-11 cursor-pointer items-center justify-center rounded-full", FOCUS_RING)}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cx(
+                    "size-7 rounded-full ring-offset-2 ring-offset-surface",
+                    c.bg,
+                    UI_TRANSITION,
+                    isSelected ? "ring-2 ring-fg" : "group-hover:ring-2 group-hover:ring-line-strong",
+                  )}
+                />
+              </button>
+            );
+          })}
+      </OptionGroup>
+      <p className="text-xs text-fg-muted">
         Your appointments will appear in this color on the calendar.
-      </span>
-      <div className="mt-2 flex flex-wrap gap-3">
-        {PRACTITIONER_COLORS.map((c) => {
-          const isSelected = c.token === selected;
-          return (
-            <button
-              key={c.token}
-              type="button"
-              onClick={() => pick(c.token)}
-              disabled={pending}
-              aria-label={`${c.label} appointment color${isSelected ? ", selected" : ""}`}
-              aria-pressed={isSelected}
-              className={`h-7 w-7 rounded-full ${c.bg} transition disabled:opacity-50 ${
-                isSelected
-                  ? "ring-2 ring-offset-2 ring-neutral-900 ring-offset-white dark:ring-white dark:ring-offset-neutral-950"
-                  : "hover:scale-110"
-              }`}
-            />
-          );
-        })}
-      </div>
-      <div className="mt-1 flex items-center gap-3 text-xs">
-        {savedHint && (
-          <span className="text-green-600 dark:text-green-400">Calendar colour saved.</span>
-        )}
-        {error && (
-          <span className="text-red-600 dark:text-red-400">{error}</span>
-        )}
-      </div>
-    </div>
+      </p>
+      <SaveStatus state={feedback.state} savedLabel="Calendar colour saved." />
+    </Card>
   );
 }

@@ -5,6 +5,7 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import {
   bookingCardCollection,
   bookingCardCopy,
+  bookingCardPolicyCopy,
   connectBannerCopy,
   currentRuntimeMode,
   deriveConnectCapability,
@@ -12,6 +13,9 @@ import {
   portalCardCopy,
 } from "@/lib/payments/payment-status-presenter";
 import { PaymentsSettings, type StripeStatusView } from "./PaymentsSettings";
+import { PlatformFeeCard } from "./PlatformFeeCard";
+import { readPlatformFeeStatus } from "@/lib/billing/platform-fee-acceptance";
+import { formatLocalDateLabel, localDateString } from "@/lib/booking/tz";
 import { CancellationFeeRulesCard } from "./CancellationFeeRulesCard";
 import { buildPolicySnapshot } from "@/lib/booking/policy-acknowledgement";
 import { cancellationFeeState, isCancellationFeeRules } from "@/lib/billing/cancellation-fee-rules";
@@ -30,13 +34,7 @@ export type PaymentsViewKind = "setup" | "card-on-file" | "fees";
 
 export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
-  const bookingCardMessage = studio.booking_all_card_mode != null
-    ? "Every new booking requires an authorized card, including free consultations and staff bookings."
-    : studio.booking_steps_v6_enabled && studio.booking_card_policy === "required"
-      ? "First visits require an authorized card, including free consultations."
-      : studio.booking_steps_v6_enabled && studio.booking_card_policy === "optional"
-        ? "Clients can choose whether to save a card during their first booking."
-        : bookingCardCopy(bookingCardCollection());
+  const bookingCardMessage = bookingCardPolicyCopy(studio) ?? bookingCardCopy(bookingCardCollection());
   if (practitioner.role !== "owner") {
     return (
       <OwnerOnlyNotice>Only the studio owner can manage payments.</OwnerOnlyNotice>
@@ -185,6 +183,7 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
         publishableKeyOk: await studioPublishableKeyOk(studio.id),
       });
   const banner = connectBannerCopy(runtimeMode, connect);
+  const platformFee = view === "setup" ? await readPlatformFeeStatus(studio.id) : { kind: "hidden" as const };
 
   return (
     <section className="flex flex-col gap-8">
@@ -197,6 +196,13 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
         <SettingsViewHeading
           title="Card-on-file readiness"
           scope={STUDIO_WIDE_SCOPE}
+        />
+      )}
+      {platformFee.kind === "hidden" ? null : (
+        <PlatformFeeCard
+          state={platformFee.kind === "accepted"
+            ? { kind: "accepted", currency: platformFee.currency, required: platformFee.required, enabled: platformFee.enabled, acceptedOn: formatLocalDateLabel(localDateString(new Date(platformFee.acceptedAt), studio.timezone)) }
+            : platformFee}
         />
       )}
       <PaymentsSettings

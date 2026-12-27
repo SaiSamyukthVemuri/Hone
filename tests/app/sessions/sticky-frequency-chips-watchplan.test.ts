@@ -86,9 +86,9 @@ describe("merged observation & reaction chips render consistently", () => {
     FORM.indexOf("{OBSERVATIONS_RESPONSE_HEADING}"),
     FORM.indexOf("save-treatment-area"),
   );
-  it("every merged chip (including reaction labels) renders with a leading + when unselected", () => {
+  it("every merged chip (including reaction labels) renders with a leading + when unselected, except in the New view", () => {
     expect(box).toMatch(/observationChipGroups\(MERGED_OBSERVATION_CHIPS\)\.map/);
-    expect(box).toMatch(/selected \? c : `\+ \$\{c\}`/);
+    expect(box).toMatch(/selected \|\| isNewView \? c : `\+ \$\{c\}`/);
     expect(FORM).not.toMatch(/\+ \{reactionTypeLabel\(r\)\}/);
   });
   it("no bare reaction chip renders outside the unified multi-select box", () => {

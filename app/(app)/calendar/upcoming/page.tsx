@@ -8,9 +8,9 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 
-type Row = Appointment & {
-  client: (Pick<Client, "id" | "name" | "email" | "phone"> & { preferred_name?: string | null }) | null;
-  service: Pick<Service, "id" | "name"> | null;
+type Row = Pick<Appointment, "id" | "starts_at" | "duration_minutes"> & {
+  client: Pick<Client, "name" | "preferred_name"> | null;
+  service: Pick<Service, "name"> | null;
 };
 
 export default async function UpcomingPage() {
@@ -25,7 +25,7 @@ export default async function UpcomingPage() {
   const { data, error } = await readWithPreferredName((includePreferred) =>
     supabase
       .from("appointments")
-      .select(`*, client:clients(id, name, ${preferredNameColumn(includePreferred)}email, phone), service:services(id, name)`)
+      .select(`id, starts_at, duration_minutes, client:clients(${preferredNameColumn(includePreferred)}name), service:services(name)`)
       .eq("studio_id", studio.id)
       .eq("status", "confirmed")
       .gte("starts_at", startUtc.toISOString())
@@ -53,7 +53,7 @@ export default async function UpcomingPage() {
       </header>
 
       {rows.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-10 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
+        <div className="rounded-lg border border-neutral-200 bg-white px-5 py-10 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
           Nothing booked in the next two weeks.
         </div>
       ) : (
@@ -62,6 +62,7 @@ export default async function UpcomingPage() {
             <li key={a.id}>
               <Link
                 href={`/calendar/${a.id}`}
+                prefetch={false}
                 className="flex flex-wrap items-baseline justify-between gap-3 px-4 py-3 hover:bg-neutral-50 dark:hover:bg-neutral-900"
               >
                 <div className="min-w-0 flex-1">
@@ -69,7 +70,7 @@ export default async function UpcomingPage() {
                     {a.client ? clientDisplayName(a.client) : "Client"} · {a.service?.name ?? "Appointment"}
                   </div>
                   <div className="text-xs text-neutral-500">
-                    <FormattedDateTime iso={a.starts_at} /> · {a.duration_minutes} min
+                    <FormattedDateTime iso={a.starts_at} timeZone={studio.timezone} /> · {a.duration_minutes} min
                   </div>
                 </div>
                 <span className="text-sm text-neutral-400">›</span>

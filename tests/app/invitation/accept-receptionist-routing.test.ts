@@ -1,3 +1,4 @@
+import { invitationDestination } from "@/lib/supabase/invitation-destination";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -14,6 +15,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ rpc: async () => ({ data: ctx.result, error: null }) }),
 }));
 vi.mock("@/lib/desk/flag", () => ({ isDeskEnabled: () => ctx.flag }));
+vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ scheduleOwnerSignupAlerts: () => undefined }));
 vi.mock("@/lib/supabase/selected-studio", () => ({
   clearSelectedStudioId: async () => {
     ctx.cleared += 1;
@@ -68,11 +70,26 @@ describe("acceptInvitationAction routes by the accepted role", () => {
 });
 describe("the auth callback routes a reconciled receptionist the same way", () => {
   const ROUTE = readFileSync(path.join(process.cwd(), "lib/auth/post-sign-in.ts"), "utf8");
-  it("sends role 'receptionist' to /desk or the chooser, before the practitioner multi-studio branch", () => {
-    const desk = ROUTE.indexOf('status?.role === "receptionist"');
-    expect(ROUTE).toContain("isDeskEnabled()");
-    expect(desk).toBeGreaterThan(-1);
-    expect(ROUTE).toMatch(/dest = status\.choose_studio === true \? "\/desk\/choose" : "\/desk";/);
-    expect(desk).toBeLessThan(ROUTE.indexOf("status?.choose_studio === true"));
+  it("uses the shared resolver and clears stale studio selection", () => {
+    expect(ROUTE).toContain("await invitationDestination(supabase, next, userId)");
+    const CALLBACK = readFileSync(path.join(process.cwd(), "app/(auth)/auth/callback/route.ts"), "utf8");
+    expect(CALLBACK).toContain("await resolvePostSignInDestination(supabase, data.user.id,");
+    expect(CALLBACK).toContain("if (clearSelection)");
+  });
+  it.each([
+    [false, "/desk"],
+    [true, "/desk/choose"],
+  ])("routes a reconciled receptionist with choose_studio=%s", async (chooseStudio, dest) => {
+    ctx.flag = true;
+    const supabase = {
+      rpc: vi.fn().mockResolvedValue({
+        data: { status: "linked", role: "receptionist", choose_studio: chooseStudio },
+      }),
+    } as unknown as Parameters<typeof invitationDestination>[0];
+    await expect(invitationDestination(supabase, "/dashboard", "00000000-0000-4000-8000-000000000001")).resolves.toEqual({
+      dest,
+      clearSelection: chooseStudio,
+      answered: true,
+    });
   });
 });

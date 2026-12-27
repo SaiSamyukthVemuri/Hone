@@ -7,6 +7,7 @@ type Props = {
   values: ReadonlyArray<string>;
   onChange: (next: string[]) => void;
   otherPlaceholder?: string;
+  pressed?: boolean;
 };
 
 export function MultiChipSelector({
@@ -14,6 +15,7 @@ export function MultiChipSelector({
   values,
   onChange,
   otherPlaceholder = "Describe",
+  pressed = false,
 }: Props) {
   const [otherOpen, setOtherOpen] = useState(false);
   const [otherText, setOtherText] = useState("");
@@ -72,6 +74,7 @@ export function MultiChipSelector({
             <button
               key={opt}
               type="button"
+              aria-pressed={pressed ? selected : undefined}
               onClick={() => toggle(opt)}
               className={`rounded-full border px-3 py-1.5 text-sm transition ${
                 selected

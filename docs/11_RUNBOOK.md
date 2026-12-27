@@ -38,6 +38,7 @@ curl -sI "https://hone.care/cancel/fake" \
 
 Expected:
 - `/book/willow-electrolysis` returns `200`.
+- If the service menu looks wrong, run `npm test -- tests/app/book/public-booking-services.test.ts` to check the public fields and both consultation pickers with synthetic data.
 - `/cancel/fake` returns `200` with both `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer`.
 
 ## Portal smoke
@@ -329,9 +330,91 @@ If the test-mode manual fee charge action needs to be quickly disabled:
       and status    = 'ready';
    ```
 
+## Closing a studio account
+
+The Terms (sections 9 and 16) promise that only the studio's owner, or a representative with proper authority, can ask, that Hone confirms the
+request, and that Hone cancels an active Hone subscription as part of closing. **Hone has no command for this today: nothing cancels
+the subscription by itself.** Every step is by hand, and every write to production needs its own approval.
+
+1. **Who asks.** The request must come from the address the owner signs in with. If it comes from anywhere else, write to the owner's sign-in address
+   and wait for the answer. A representative (an estate, a buyer, a lawyer) shows a document that proves the authority. Keep the request and the proof.
+2. **Before closing.** Remind the owner of the export in Settings, Your data, and agree the closing day in writing.
+3. **Cancel the subscription in Stripe.** In Hone's own billing account (never a studio's connected account), find the customer by the owner's email, check that the
+   subscription is this studio's, and cancel it **immediately**, without a refund unless the law requires one. Check for an unpaid invoice and
+   void it if the owner does not owe it. A studio without a Hone subscription has no customer there: write that down and go on.
+4. **Verify.** Stripe shows the subscription as Canceled with no next invoice. Hone receives `customer.subscription.deleted` and shows Canceled. A
+   cancellation made in Stripe on request sends no Hone email, so the owner's confirmation in step 6 is by hand.
+5. **End access.** There is no screen for this. Prepare one reviewed database change for that studio (memberships, open invitations, public
+   booking, reminders still to be sent) and get it approved. Delete nothing.
+6. **Confirm** to the owner by email: the closing day, that the subscription is cancelled, and that a copy of the records can be requested for 30 days.
+7. **A request for records in those 30 days** passes the same check as step 1. What can be deleted later depends on the record-keeping duties; promise no deletion day.
+8. **One month later**, look once more in Stripe: there must be no new invoice for that customer.
+
+## Telling existing accounts about new Terms
+
+New customers accept the published version at sign-up from the publish day. This email is a separate track for people who had an account before, and it holds no sign-up back. Until a person gets it, and until the day it names, the version of November 22, 2026 applies to that person.
+
+Admin, **Terms notice** sends one email to each owner, practitioner and receptionist who had a Hone account before the publish day, about the version that is published (`POLICY_PUBLISHED_ON`). Migrations `0607` and `0668` must be applied.
+The words, the recipients and the day each need the approval of Hone's owner first.
+
+Moving the publish day: `node scripts/set-policy-publish-day.mjs YYYY-MM-DD` sets the pages, migration `0596` (only while it is not applied) and the schema snapshot. Commit, and build the `0596` package again. A second full test run is not needed when `node scripts/set-policy-publish-day.mjs --same-as <tested commit>` answers `SAME`: then only the day differs from the commit that was tested with a real day.
+
+1. On the publish day or any later day, after the new Terms and Privacy pages are live, open the links in the email. The email names the day 31 days after the day it is sent (Toronto time), so a later sending only moves the day.
+2. Check both lists. Hone leaves out: a studio without an active owner (closed, or not joined yet), an agreement marked internal, an address on `ADMIN_EMAILS` or at hone.care, a test address, a blocked or never confirmed login. An owner who accepted on or after the publish day stands in a list of their own and gets nothing until you tick "Include". Hone knows the day, not which version they saw, so check each one. Include whoever had the older version or an older studio: somebody who joined that day before the new pages were live, a new owner of an older studio, an owner who came back. Addresses that differ only after a plus sign count as one person and only the first gets it; if they are two people, write to the other one by hand. **A studio from before agreements carries no mark that it is Hone's own.** One whose name says demo, test, sandbox, sample or internal starts as "Leave out"; tick every other one by hand. Each tick is saved at once, and stays after loading the page again and for a later publish day, until somebody clears it.
+3. Do the dry run and compare the number with the approved one.
+4. Set `HONE_TERMS_NOTICE_ENABLED=true` in Vercel and redeploy. This sends nothing.
+5. Choose **Send**, type the words on the screen, send once. After a break, load the page again first. If the publish day has moved, whoever may already have the email for the earlier day is marked and skipped; tick "Also send" only when a second email is wanted.
+6. Some minutes later press **Check delivery**. It needs a mail key that may read emails; with a key that may only send, look in Resend.
+7. Take the setting away again and redeploy.
+
+**Sent** means the provider accepted it. **Not sent yet** can be sent again, also after the owner changed the address or name. **Refused**, **Bounced** and **Unknown** are never sent again for this version: write to those people by hand, after looking in Resend for an unknown one, and name a day at least 30 full days later. The page lists them under **Not reached**; everybody else stands there with the day from which the new version applies to them. Nobody is moved to a paid plan, charged or made to accept by this email. Before the first sending, check in Resend that open and click tracking are off for the domain, because the provider would add them.
+
+## Support access to client or clinical records
+
+The Privacy Policy (section 4) says that Hone's staff open client or clinical records only when the studio has given permission for a support request,
+or when the law requires it. Every access follows these steps.
+It covers every way in: a screen, a database query, a file in storage, an export, or a copy that a studio sends.
+
+**Not covered: ordinary administration.** A studio's name, team, email addresses, setup, billing, payment status and error reports, with internal
+reference numbers only. If that work needs a client's name or a record, stop and start at step 1.
+
+1. **Try without the record first.** Ask the owner to describe the problem or to share their screen. Most requests end here.
+2. **Ask for permission.** Write to the address the studio's owner signs in with. Say why, which records, who will look, and until when. Only the
+   owner's written yes counts. A yes by phone, or from another team member, does not. Where the law requires access, keep the legal request
+   instead and get legal advice first.
+3. **Fill in the record below before opening anything.** The shortest time that is enough, never more than 24 hours. A longer look needs a new yes.
+4. **Open only what is in the scope.** Read only. A change to a record needs its own approval. Take no copies and no pictures. Never paste record
+   content into tickets, chats, commits or an AI tool.
+5. **End it.** Close the access at the end time or as soon as the problem is solved. Nothing ends it by itself, so set an alarm. If the owner withdraws the
+   permission, stop at once and write down the time.
+6. **Finish the record** and tell the owner by email that the access has ended and what was looked at.
+7. **If records were opened without permission,** write the record anyway and treat it as a possible privacy incident.
+
+The filled-in records are kept outside this public repository, in Hone's private records, and are never deleted without a decision. Read them once a month and
+check that every one has an end time.
+
+```text
+SUPPORT ACCESS RECORD
+Number and date:
+Studio (internal ID):
+Permission: owner's written yes, date and time, where it is kept / or legal request, where it is kept
+Reason:
+Scope: which kind of record, which clients (internal IDs), read only yes/no
+Person who gets access:
+Allowed from / until:
+Way in: screen, query, storage, export:
+Opened at / closed at:
+What was opened:
+Withdrawn by the studio: no / yes, date and time:
+Owner told that it ended, date and time:
+Anything that went wrong:
+```
+
 ## Ops alerts (PR #153)
 
 **Operator surface: `/admin/ops-alerts` + critical-alert email + SQL/logs.** Durable `ops_alerts` rows are the source of truth, surfaced on the admin dashboard (PR #193) and via the SQL recipes below. The alerts helper avoids importing `lib/email/send-appointment.ts` to keep a clean separation from the email subsystem it observes. **Critical** alerts additionally email the recipients in **`OPS_ALERT_EMAILS`** via the standalone `lib/ops/alert-email.ts` (bare Resend client, after the durable row, never throws). Since #828 G-24 it carries **no record ids**: just the event slug, the redacted message with any UUID or Stripe id replaced, the time, the environment and the link. **Open `/admin/ops-alerts` for the studio, appointment, client and Stripe ids**. **`OPS_ALERT_EMAILS` is REQUIRED in production (PR #291):** the production env gate (`scripts/check-production-env-gates.mjs`, wired into `npm run build`) fails the production build if it does not list ≥1 recipient, so a deploy cannot silently ship with critical-alert email disabled. If it is unset/empty at runtime the email is a no-op (once-per-instance warning) and the row + dashboard still work. **Operator action: set `OPS_ALERT_EMAILS` in the Vercel Production environment.**
+
+**Signup email (HON-84, 0413).** Exactly one internal email per new studio goes to **`SIGNUP_ALERT_RECIPIENTS`** (comma-separated, at most 5, fail-closed: one bad entry refuses the whole list; not required for a build). It is sent after an invited owner's acceptance or sign-in reconciliation activates the studio's owner, or (#1878) after a paid signup creates its studio, whichever claims the studio's `studio_signup_alerts` row first; repeat sign-ins, retried requests and Stripe replays claim nothing. It names no studio, owner or client and links only to `/admin/studios` (#828 G-24). Studios that had an active owner when 0413 applied are recorded `preexisting` and never announced. Unset: nothing is sent and the row stays `pending` until the next drain. A row stuck `sending` is re-claimed after 15 minutes under the same provider idempotency key; `unconfirmed` (may have been accepted) and `failed` are final. **Operator action: set `SIGNUP_ALERT_RECIPIENTS` in the Vercel Production environment.**
 
 The `ops_alerts` table (migration 0067) is the durable record of silent-failure states. **Operator-only rows (HON-125):** `ops_alerts_member_read` lets any member of a studio read every column of a row whose `studio_id` is set, so an alert that carries money (amounts, a charge, attempt, refund or payment-intent id) or a client id is written with `studio_id` and `client_id` NULL (`lib/ops/operator-only.ts`, applied in `lib/ops/alerts.ts`); the studio and client ids are kept in `safe_details.studio_id` / `safe_details.client_id`. Filter or join on `safe_details->>'studio_id'` for those rows, not on the `studio_id` column. **Migration 0451 (HON-126), once applied, closes the table to every client role:** `ops_alerts_member_read` is dropped and `anon` and `authenticated` hold no table privilege, so only the service role (the admin pages, `recordOpsAlert`, the cron jobs and the SECURITY DEFINER functions) reads or writes it, including rows written before HON-125. Emergency rollback is `supabase/rollbacks/0451_ops_alerts_operator_only.down.sql`, which re-opens member read of every row including historic money and client ids. Recent alerts:
 
@@ -370,7 +453,7 @@ Warning alerts (the operator dashboard surface, not paging):
 | Event | Surface | Most likely cause |
 |---|---|---|
 | `email_send_gave_up` | `lib/email/send-appointment.ts:logEmailFailure` | 3 failed Resend attempts on the same appointment + email type |
-| `sms_send_failed` | `lib/sms/send-appointment.ts:logSmsFailure` | Final-attempt SMS failure (non-retryable Twilio code or 3-strike) |
+| `sms_send_failed` | `lib/sms/send-appointment.ts:logSmsFailure` | Final-attempt SMS failure (non-retryable Twilio code or 3-strike). With `safe_details.reason` `claim_unavailable` or `suppression_check_failed`: a database request failed before a booking confirmation text, this run did not send it and nothing retries it; check the appointment and tell the client another way |
 | `recurring_break_materialization_failures` | `/api/cron/materialize-recurring-breaks` | At least one recurring-break rule failed; usually 23P01 collisions with manually-scheduled appointments |
 
 Resolving an alert (operator workflow):

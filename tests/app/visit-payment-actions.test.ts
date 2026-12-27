@@ -18,6 +18,7 @@ const S = vi.hoisted(() => ({
   attemptMode: false as boolean | null,
   attemptReadable: true,
   injectAttempt: false,
+  switchUnreadable: false,
   liveDeployment: false,
   steps: [] as unknown[],
 }));
@@ -28,7 +29,8 @@ vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({ practitioner: { id: "pr1", role: S.role }, studio: { id: "11111111-1111-4111-8111-111111111111", timezone: "UTC" } }),
 }));
 vi.mock("@/lib/billing/visit-payments", () => ({
-  splitPaymentsEnabled: async () => S.enabled,
+  splitPaymentsEnabled: async () => S.enabled && !S.switchUnreadable,
+  readSplitPaymentsSwitch: async () => (S.switchUnreadable ? "unknown" : S.enabled ? "on" : "off"),
   loadVisitLedger: async () => {
     const l = S.ledger as { cards: unknown[] };
     return { ok: true, ledger: S.injectAttempt && S.attemptReadable ? { ...l, cards: [...l.cards, { kind: "card", id: "44444444-4444-4444-8444-444444444444", amountCents: 10000, status: "succeeded", at: "t", platformFeeCents: null, test: S.attemptMode !== true }] } : S.ledger };
@@ -80,7 +82,7 @@ const PAY = "44444444-4444-4444-8444-444444444444";
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 beforeEach(() => {
   S.steps = [];
-  S.attemptMode = false; S.attemptReadable = true; S.liveDeployment = false; S.injectAttempt = false;
+  S.attemptMode = false; S.attemptReadable = true; S.liveDeployment = false; S.injectAttempt = false; S.switchUnreadable = false;
   S.role = "owner"; S.enabled = true; S.command = { result: "recorded", id: "p1", state: "confirmed" }; S.commandCalls = [];
   S.executeResult = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.prior = null; S.refundCalls = []; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
   S.ledger = { bill: { id: "b", totalCents: 22500, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [], externals: [], refunds: [] };
@@ -182,6 +184,12 @@ describe("a card for reserved money never reaches Stripe", () => {
     expect(out).toMatchObject({ ok: false, code: "PY002" });
     expect(S.executeCalls).toBe(0);
     expect(S.stripeCalls).toBe(0);
+  });
+  it("a switch that could not be read inserts nothing and does not say it is off", async () => {
+    S.switchUnreadable = true;
+    const out = await prep();
+    expect(out).toMatchObject({ ok: false, code: "unavailable" });
+    expect(S.inserts).toEqual([]);
   });
   it("a studio that is not switched on, or a visit with no bill, never inserts an attempt", async () => {
     S.enabled = false;
@@ -483,6 +491,14 @@ describe("rollout off: a not-sent card attempt is not charged, a sent one is sti
     const out = await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }));
     expect(out).toMatchObject({ outcome: "failed" });
     expect((out as { message: string }).message).toBe(commandNote("split_payments_off").message);
+    expect(S.executeCalls).toBe(0);
+  });
+  it.each(["ready", "requires_action"])("a %s attempt whose switch could not be read is kept and asked again: never called off, never charged", async (status) => {
+    S.switchUnreadable = true;
+    S.prior = { id: "a", status, currency: "cad" };
+    const out = await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }));
+    expect(out.outcome).toBe("unknown");
+    expect(JSON.stringify(out)).not.toContain(commandNote("split_payments_off").message);
     expect(S.executeCalls).toBe(0);
   });
   it("a pending_stripe attempt is still re-checked with the rollout off", async () => {

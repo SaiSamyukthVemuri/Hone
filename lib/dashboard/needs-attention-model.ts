@@ -1,6 +1,15 @@
 import type { IntakeAwaitingReview } from "./intakes-awaiting-review";
 import type { MissingRecordsAssistant } from "./missing-records-assistant";
 import type { DashboardTodo, DashboardTodoItem } from "./todo-model";
+import { localDateString } from "@/lib/booking/tz";
+import {
+  clientDetailHref,
+  visitDetailHref,
+  type ClientDetailField,
+  type RecordDetailGap,
+  type UnreadDetail,
+  type VisitDetailField,
+} from "@/lib/record-keeping/detail-gaps";
 import { practitionerIntakeReviewHref } from "./today-intake";
 import { cardHasReaction } from "./attention-card";
 
@@ -19,13 +28,14 @@ export type AttentionIssueKind =
 export type AttentionIssue = {
   kind: AttentionIssueKind;
   label: string;
+  detail?: string;
   href: string;
   actionLabel: string;
 };
 
 export type AttentionEntry = {
   id: string;
-  scope: "intake" | "session" | "appointment";
+  scope: "intake" | "session" | "appointment" | "client";
   tier: "preparation" | "documentation";
   clientId: string;
   clientName: string;
@@ -35,12 +45,12 @@ export type AttentionEntry = {
 
 export type AttentionItemKind = AttentionIssueKind | "treatment_memory" | "unpaid";
 
-export type UnpaidAttention = {
+export type UnpaidVisit = {
   appointmentId: string;
   clientId: string;
   clientName: string;
   endsAt: string;
-  balance: { kind: "owed"; outstandingCents: number; currency: string } | { kind: "unavailable" };
+  balance: { kind: "owed" | "unavailable" };
 };
 
 export type AttentionItem = {
@@ -51,7 +61,6 @@ export type AttentionItem = {
   href: string;
   actionLabel: string;
   stamp?: string | null;
-  balance?: UnpaidAttention["balance"];
 };
 
 export type AttentionClient = {
@@ -100,6 +109,64 @@ function newerFirst(a: string | null, b: string | null): number {
   return a < b ? 1 : -1;
 }
 
+export type VisitClock = { timezone: string; todayLocal: string };
+
+const CLIENT_DETAIL_WORDS: Record<ClientDetailField, string> = {
+  date_of_birth: "date of birth",
+  phone: "phone number",
+  email: "email address",
+  address: "address",
+};
+
+const VISIT_DETAIL_WORDS: Record<VisitDetailField, string> = {
+  practitioner: "practitioner",
+  treatment_area: "treatment area",
+};
+
+const UNREAD_DETAIL_WORDS: Record<UnreadDetail, string> = {
+  client: "client details",
+  practitioner: "the practitioner",
+};
+
+function joinWords(words: ReadonlyArray<string>): string {
+  return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+function visitDay(startedAt: string, clock: VisitClock): string {
+  const at = new Date(startedAt);
+  const thisYear = localDateString(at, clock.timezone).slice(0, 4) === clock.todayLocal.slice(0, 4);
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: clock.timezone,
+    month: "long",
+    day: "numeric",
+    ...(thisYear ? {} : { year: "numeric" }),
+  }).format(at);
+}
+
+function visitDetailsIssue(gap: RecordDetailGap, clock: VisitClock): AttentionIssue {
+  const day = visitDay(gap.startedAt, clock);
+  const openVisit = {
+    kind: "record_details" as const,
+    href: `/clients/${gap.clientId}/sessions/${gap.sessionId}`,
+    actionLabel: "Open visit",
+  };
+  const unread = gap.unread.length > 0 ? `Could not check ${joinWords(gap.unread.map((u) => UNREAD_DETAIL_WORDS[u]))}` : null;
+  const first = gap.missingOnVisit[0];
+  if (!first) return { ...openVisit, label: `${unread} for ${day} visit.` };
+  const onlyArea = first === "treatment_area";
+  const label = onlyArea
+    ? `Treatment area missing from ${day} visit.`
+    : `Missing ${joinWords(gap.missingOnVisit.map((f) => VISIT_DETAIL_WORDS[f]))} for ${day} visit.`;
+  if (gap.readOnly) return { ...openVisit, label, detail: "This is an archived record, so it cannot be changed." };
+  return {
+    kind: "record_details",
+    label,
+    ...(unread ? { detail: `${unread}.` } : {}),
+    href: visitDetailHref(gap.clientId, gap.sessionId, first),
+    actionLabel: onlyArea ? "Add treatment area" : "Complete treatment record",
+  };
+}
+
 export function buildNeedsAttention(input: {
   assistant: MissingRecordsAssistant;
   intakesAwaitingReview: ReadonlyArray<IntakeAwaitingReview>;
@@ -108,14 +175,11 @@ export function buildNeedsAttention(input: {
   upcomingVisitClientIds?: ReadonlySet<string>;
   detailsWindow?: number | null;
   treatmentMemoryNotReturned?: number;
-  unpaid?: ReadonlyArray<UnpaidAttention>;
-  recordDetailGaps?: ReadonlyArray<{
-    sessionId: string;
-    clientId: string;
-    clientName: string;
-    startedAt: string;
-  }>;
-}): NeedsAttention {
+  unpaid?: ReadonlyArray<UnpaidVisit>;
+} & (
+  | { recordDetailGaps?: undefined; visitClock?: undefined }
+  | { recordDetailGaps?: ReadonlyArray<RecordDetailGap>; visitClock: VisitClock }
+)): NeedsAttention {
   const byId = new Map<string, AttentionEntry>();
 
   const add = (entry: Omit<AttentionEntry, "issues">, issue: AttentionIssue) => {
@@ -236,23 +300,34 @@ export function buildNeedsAttention(input: {
     }
   }
 
-  for (const g of input.recordDetailGaps ?? []) {
-    add(
-      {
-        id: `session:${g.clientId}:${g.sessionId}`,
-        scope: "session",
-        tier: "documentation",
-        clientId: g.clientId,
-        clientName: g.clientName,
-        occurredAt: g.startedAt,
-      },
-      {
-        kind: "record_details",
-        label: "Client or operator details missing",
-        href: `/clients/${g.clientId}/sessions/${g.sessionId}`,
-        actionLabel: "Review session",
-      },
-    );
+  const profilesListed = new Set<string>();
+  const gaps = [...(input.recordDetailGaps ?? [])].sort((a, b) => newerFirst(a.startedAt, b.startedAt));
+  for (const g of gaps) {
+    const about = {
+      tier: "documentation" as const,
+      clientId: g.clientId,
+      clientName: g.clientName,
+      occurredAt: g.startedAt,
+    };
+    const [firstOnClient] = g.missingOnClient;
+    if (firstOnClient && !profilesListed.has(g.clientId)) {
+      profilesListed.add(g.clientId);
+      add(
+        { ...about, id: `client:${g.clientId}:${g.missingOnClient.join(".")}`, scope: "client" },
+        {
+          kind: "record_details",
+          label: `Missing ${joinWords(g.missingOnClient.map((f) => CLIENT_DETAIL_WORDS[f]))}.`,
+          href: clientDetailHref(g.clientId, firstOnClient),
+          actionLabel: "Complete client details",
+        },
+      );
+    }
+    if (input.visitClock && (g.missingOnVisit.length > 0 || g.unread.length > 0)) {
+      add(
+        { ...about, id: `session:${g.clientId}:${g.sessionId}`, scope: "session" },
+        visitDetailsIssue(g, input.visitClock),
+      );
+    }
   }
 
   const entries = [...byId.values()].sort((a, b) => {
@@ -295,7 +370,7 @@ export function buildNeedsAttention(input: {
         id: `${e.id}:${issue.kind}`,
         kind: issue.kind,
         label: issue.label,
-        detail: null,
+        detail: issue.detail ?? null,
         href: issue.href,
         actionLabel: issue.actionLabel,
         ...(issue.kind === "intake_review" || issue.kind === "intake_incomplete" ? { stamp: e.occurredAt } : {}),
@@ -314,15 +389,16 @@ export function buildNeedsAttention(input: {
       stamp: item.state || item.occurredAt || null,
     });
   }
+  // Security: clients can see this screen. The item says a visit is not fully paid and never how much is owed.
   for (const u of input.unpaid ?? []) {
     touch(u.clientId, u.clientName, u.endsAt).items.push({
       id: `unpaid:${u.appointmentId}`,
       kind: "unpaid",
-      label: "Appointment finished, payment outstanding",
+      label: u.balance.kind === "owed" ? "Visit not fully paid" : "Payment could not be checked",
       detail: null,
       href: `/calendar/${u.appointmentId}`,
       actionLabel: "Open appointment",
-      balance: u.balance,
+      stamp: u.balance.kind === "owed" ? "owed" : null,
     });
   }
   const rank = (c: AttentionClient) =>

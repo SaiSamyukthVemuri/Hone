@@ -3,6 +3,7 @@ import {
   ROSTER_SCOPE_PARAM,
   defaultRosterScope,
   filterByRosterScope,
+  rosterVisits,
   practitionerFilterForScope,
   resolveRosterScope,
   rosterInsightSelection,
@@ -42,6 +43,16 @@ describe("filtering narrows, never widens", () => {
   });
   it("Everyone returns exactly what was read, unchanged", () => {
     expect(filterByRosterScope(rows, "everyone", ME)).toEqual(rows);
+  });
+  it("the visit list leaves out cancelled visits and keeps no-shows, then applies the choice", () => {
+    const visits = [
+      { id: "v1", status: "confirmed", practitioner: { id: ME } },
+      { id: "v2", status: "cancelled", practitioner: { id: ME } },
+      { id: "v3", status: "no_show", practitioner: { id: ME } },
+      { id: "v4", status: "completed", practitioner: { id: OTHER } },
+    ];
+    expect(rosterVisits(visits, "everyone", ME).map((r) => r.id)).toEqual(["v1", "v3", "v4"]);
+    expect(rosterVisits(visits, "mine", ME).map((r) => r.id)).toEqual(["v1", "v3"]);
   });
   it("an appointment with no practitioner is never 'mine'", () => {
     expect(filterByRosterScope([{ id: "x", practitioner: null }], "mine", ME)).toEqual([]);

@@ -1,14 +1,18 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
+import { Presence } from "@/components/motion/presence";
 import { PendingLink } from "@/components/pending-link";
 import { ProfilePanel } from "@/components/profile-panel";
 import { buttonClasses } from "@/components/ui/button";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, LEAF_CONTROL_PRESS, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { useGridPhotoRecovery } from "@/lib/images/use-grid-photo-recovery";
 import type { PhotosTabData, ProfilePhoto } from "./photos-data";
+import { DeletePhotoButton } from "../../images/DeletePhotoButton";
+import { PhotoCardEdit } from "../../images/PhotoDetailsEditor";
 import { PhotoManagementControls } from "../../images/PhotoManagementControls";
 import { PhotoUploadForm } from "../../images/PhotoUploadForm";
+import { PHOTO_TYPES } from "../../images/photo-details";
 import { EmptyState, TabContent, TabIcon, TabTop } from "./tab-layout";
 
 type Filter = "all" | "before" | "after" | "other";
@@ -22,12 +26,14 @@ const FILTERS: ReadonlyArray<{ key: Filter; label: string }> = [
 
 const PHOTO_FILTER_INPUT = cx("w-full rounded-md border border-line-strong bg-surface px-2 text-sm text-fg", CONTROL_MIN_TOUCH, FOCUS_RING);
 
-const STAGE_BADGE = { before: "Before", after: "After" } as const;
-
 export function matchesFilter(photo: Pick<ProfilePhoto, "captureStage">, filter: Filter): boolean {
   if (filter === "all") return true;
-  if (filter === "other") return photo.captureStage === null;
+  if (filter === "other") return photo.captureStage === null || photo.captureStage === "other";
   return photo.captureStage === filter;
+}
+
+function photoTitle(photo: ProfilePhoto): string {
+  return photo.details.title || photo.areaLabel || "Client photo";
 }
 
 const CONSENT_TONE = {
@@ -52,7 +58,7 @@ function PhotoVisual({ clientId, photo }: { clientId: string; photo: ProfilePhot
         <img
           ref={imgRef}
           src={state.src}
-          alt={`Treatment photo${photo.areaLabel ? `, ${photo.areaLabel}` : ""}`}
+          alt={photoTitle(photo)}
           loading="lazy"
           onError={onError}
           data-stage={state.stage}
@@ -60,8 +66,8 @@ function PhotoVisual({ clientId, photo }: { clientId: string; photo: ProfilePhot
         />
       )}
       {photo.captureStage && (
-        <span className="absolute left-2.5 top-2.5 rounded-[5px] border border-line bg-white px-2 py-1 text-[11px] font-semibold text-fg">
-          {STAGE_BADGE[photo.captureStage]}
+        <span className="absolute left-2.5 top-2.5 rounded-[5px] border border-line bg-surface px-2 py-1 text-[11px] font-semibold text-fg">
+          {PHOTO_TYPES[photo.captureStage]}
         </span>
       )}
     </div>
@@ -114,8 +120,8 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
     && (!session || p.sessionId === session));
   const areaChoices = [...new Set(data.photos.flatMap((p) => p.areaLabel ? [p.areaLabel] : []))].sort();
   const sessionChoices = new Map<string, string>();
-  for (const { sessionId, dateLabel } of data.photos) {
-    if (sessionId && !sessionChoices.has(sessionId)) sessionChoices.set(sessionId, dateLabel);
+  for (const { sessionId, sessionDateLabel, dateLabel } of data.photos) {
+    if (sessionId && !sessionChoices.has(sessionId)) sessionChoices.set(sessionId, sessionDateLabel ?? dateLabel);
   }
   const filtersActive = filter !== "all" || Boolean(area || date || session);
 
@@ -129,9 +135,14 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
     setUploadOpen(false);
   }
   const imagesHref = `/clients/${clientId}/images`;
+  const deselect = (id: string) => setSelected((ids) => ids.filter((item) => item !== id));
   const pair = selected
     .map((id) => data.photos.find((p) => p.id === id))
-    .filter((p): p is ProfilePhoto => p !== undefined);
+    .filter((p): p is ProfilePhoto => p !== undefined)
+    .sort((a, b) => a.day.localeCompare(b.day) || a.takenAt.localeCompare(b.takenAt));
+  const daySpan = pair.length === COMPARE_MAX
+    ? Math.round((Date.parse(pair[1].day) - Date.parse(pair[0].day)) / 86_400_000)
+    : null;
 
   const openCompare = () => {
     if (pair.length !== COMPARE_MAX) return;
@@ -260,14 +271,26 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
                   selected.includes(p.id) && "outline-2 outline-offset-2 outline-accent [outline-style:solid]",
                 )}
               >
-                <PhotoVisual clientId={clientId} photo={p} />
+                <div className="relative">
+                  <PhotoVisual clientId={clientId} photo={p} />
+                  {(!p.sessionId || p.visitPhoto || p.history) && (
+                    <PhotoCardEdit
+                      clientId={clientId}
+                      imageId={p.id}
+                      details={p.details}
+                      history={p.history}
+                      label={`${photoTitle(p)} from ${p.dateLabel}`}
+                    />
+                  )}
+                </div>
                 <div className="p-2.5 md:p-3">
                   <div className="flex items-baseline justify-between gap-3">
-                    <h3 className="min-w-0 text-sm font-semibold text-fg [overflow-wrap:anywhere]">{p.areaLabel ?? "Client photo"}</h3>
+                    <h3 className="min-w-0 text-sm font-semibold text-fg [overflow-wrap:anywhere]">{photoTitle(p)}</h3>
                     <time dateTime={p.takenAt} className="shrink-0 text-[11px] text-fg-muted">{p.dateLabel}</time>
                   </div>
-                  <p className="mb-2 mt-[3px] text-xs text-fg-muted [overflow-wrap:anywhere]">{p.note || "No note"}</p>
-                  <div className="flex items-center justify-between gap-2">
+                  {p.details.title && p.areaLabel && <p className="mt-1 break-words text-xs text-fg-muted">{p.areaLabel}</p>}
+                  {p.note && <p className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-xs text-fg-muted">{p.note}</p>}
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
                     <button
                       type="button"
                       aria-pressed={selected.includes(p.id)}
@@ -280,11 +303,20 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
                     <button
                       type="button"
                       onClick={() => openPhoto(p)}
-                      aria-label={`Open ${p.areaLabel ?? "client"} photo from ${p.dateLabel}`}
+                      aria-label={p.details.title ? `Open ${p.details.title} from ${p.dateLabel}` : `Open ${p.areaLabel ?? "client"} photo from ${p.dateLabel}`}
                       className={cx("inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[5px] px-2 text-xs font-medium text-fg", TEXT_LINK_FEEDBACK, FOCUS_RING)}
                     >
                       Open
                     </button>
+                    {!p.history && (!p.sessionId || p.visitPhoto) && (
+                      <DeletePhotoButton
+                        clientId={clientId}
+                        imageId={p.id}
+                        label={`${photoTitle(p)} from ${p.dateLabel}`}
+                        thumbnail={p.thumbUrl}
+                        onDeleted={() => deselect(p.id)}
+                      />
+                    )}
                   </div>
                 </div>
               </li>
@@ -315,42 +347,53 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
             Close
           </button>
         </div>
-        {uploadOpen && <PhotoUploadForm clientId={clientId} sessionOptions={data.sessionOptions} onBusyChange={setUploadBusy} />}
+        <Presence returnFocus={false}>
+          {uploadOpen && <PhotoUploadForm clientId={clientId} sessionOptions={data.sessionOptions} onBusyChange={setUploadBusy} />}
+        </Presence>
       </dialog>
       <dialog
         ref={dialogRef}
-        aria-label={open ? `${open.areaLabel ?? "Client photo"} · ${open.dateLabel}` : "Treatment photo"}
+        aria-label={open ? `${photoTitle(open)} · ${open.dateLabel}` : "Treatment photo"}
         onClose={() => setOpenId(null)}
         className="m-auto max-h-[90vh] w-[min(720px,92vw)] rounded-lg border border-line bg-surface p-0 text-fg backdrop:bg-black/40"
       >
-        {open && (
-          <div className="flex flex-col gap-3 p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-lg font-semibold">{open.areaLabel ?? "Client photo"}</h2>
-                <p className="text-xs text-fg-muted">
-                  {open.captureStage ? `${STAGE_BADGE[open.captureStage]} · ` : ""}
-                  {open.dateLabel}
-                </p>
+        <Presence returnFocus={false}>
+          {open && (
+            <div className="flex flex-col gap-3 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-semibold">{photoTitle(open)}</h2>
+                  <p className="text-xs text-fg-muted">
+                    {open.captureStage ? `${PHOTO_TYPES[open.captureStage]} · ` : ""}
+                    <time dateTime={open.takenAt}>{open.dateLabel}</time>
+                  </p>
+                </div>
+                <button type="button" onClick={closePhoto} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                  Close
+                </button>
               </div>
-              <button type="button" onClick={closePhoto} className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                Close
-              </button>
+              <FullPhoto
+                clientId={clientId}
+                photo={open}
+                alt={photoTitle(open)}
+                className="max-h-[65vh] w-full rounded-md object-contain"
+              />
+              {open.details.title && open.areaLabel && <p className="break-words text-sm text-fg-muted">{open.areaLabel}</p>}
+              {open.sessionId && open.sessionDateLabel && (
+                <PendingLink href={`/clients/${clientId}/sessions/${open.sessionId}`} pendingLabel="Opening the linked session…" className={buttonClasses({ variant: "quiet", className: "self-start" })}>
+                  Session on {open.sessionDateLabel}
+                </PendingLink>
+              )}
+              {open.details.note && <p className="whitespace-pre-wrap break-words text-sm text-fg">{open.details.note}</p>}
+              <PhotoManagementControls
+                key={open.id}
+                clientId={clientId}
+                photo={open}
+                onArchive={() => { deselect(open.id); closePhoto(); }}
+              />
             </div>
-            <FullPhoto
-              clientId={clientId}
-              photo={open}
-              alt={`Treatment photo${open.areaLabel ? `, ${open.areaLabel}` : ""}`}
-              className="max-h-[65vh] w-full rounded-md object-contain"
-            />
-            <PhotoManagementControls
-              key={open.id}
-              clientId={clientId}
-              photo={open}
-              onArchive={closePhoto}
-            />
-          </div>
-        )}
+          )}
+        </Presence>
       </dialog>
       <dialog
         ref={compareRef}
@@ -359,41 +402,46 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
         onClose={() => setComparing(false)}
         className="m-auto max-h-[92vh] w-[min(1000px,94vw)] rounded-lg border border-line bg-surface p-0 text-fg backdrop:bg-black/40"
       >
-        {comparing && pair.length === COMPARE_MAX && (
-          <div className="flex flex-col gap-3 p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-lg font-semibold">Compare photos</h2>
-                <p className="text-xs text-fg-muted">Display only. Nothing is saved.</p>
+        <Presence returnFocus={false}>
+          {comparing && pair.length === COMPARE_MAX && (
+            <div className="flex flex-col gap-3 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-semibold">Compare photos</h2>
+                  {daySpan !== null && Number.isFinite(daySpan) && <p className="text-xs text-fg-muted">{daySpan === 0 ? "Same capture date" : `${daySpan} ${daySpan === 1 ? "day" : "days"} apart`}</p>}
+                  <p className="text-xs text-fg-muted">Display only. Nothing is saved.</p>
+                </div>
+                <button type="button" onClick={closeCompare} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                  Close
+                </button>
               </div>
-              <button type="button" onClick={closeCompare} className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                Close
-              </button>
+              <div className="grid grid-cols-1 gap-2 min-[391px]:grid-cols-2 md:gap-[14px]">
+                {pair.map((p) => (
+                  <figure key={p.id} className="min-w-0">
+                    <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-[7px] border border-line bg-surface-sunken text-fg-muted">
+                      <FullPhoto
+                        clientId={clientId}
+                        photo={p}
+                        alt={`${photoTitle(p)}, ${p.dateLabel}`}
+                        className="size-full object-contain"
+                      />
+                      {p.captureStage && (
+                        <span className="absolute left-2.5 top-2.5 rounded-[5px] border border-line bg-surface px-2 py-1 text-[11px] font-semibold text-fg">
+                          {PHOTO_TYPES[p.captureStage]}
+                        </span>
+                      )}
+                    </div>
+                    <figcaption className="mt-2 space-y-1 break-words text-xs text-fg-muted">
+                      <p className="text-sm font-semibold text-fg">{photoTitle(p)}</p>
+                      <p><time dateTime={p.takenAt}>{p.dateLabel}</time>{p.details.title && p.areaLabel ? ` · ${p.areaLabel}` : ""}</p>
+                      {p.note && <p className="whitespace-pre-wrap">{p.note}</p>}
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-1 gap-2 min-[391px]:grid-cols-2 md:gap-[14px]">
-              {pair.map((p) => (
-                <figure key={p.id} className="min-w-0">
-                  <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-[7px] border border-line bg-surface-sunken text-fg-muted">
-                    <FullPhoto
-                      clientId={clientId}
-                      photo={p}
-                      alt={`Treatment photo${p.areaLabel ? `, ${p.areaLabel}` : ""}, ${p.dateLabel}`}
-                      className="size-full object-contain"
-                    />
-                    {p.captureStage && (
-                      <span className="absolute left-2.5 top-2.5 rounded-[5px] border border-line bg-white px-2 py-1 text-[11px] font-semibold text-fg">
-                        {STAGE_BADGE[p.captureStage]}
-                      </span>
-                    )}
-                  </div>
-                  <figcaption className="mt-1.5 text-xs text-fg-muted">
-                    {(p.areaLabel ?? "Client photo") + " · " + p.dateLabel}
-                  </figcaption>
-                </figure>
-              ))}
-            </div>
-          </div>
-        )}
+          )}
+        </Presence>
       </dialog>
     </TabContent>
   );

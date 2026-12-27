@@ -6,7 +6,6 @@ const MUTED = "#556661";
 const MINERAL = "#1e6b62";
 const HAIRLINE = "#e2ddd3";
 
-export const runtime = "edge";
 export const alt =
   "Hone, electrolysis practice software: start the next treatment where the last one ended.";
 export const size = { width: 1200, height: 630 };

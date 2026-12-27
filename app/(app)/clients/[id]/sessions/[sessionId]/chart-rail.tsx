@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 
-export type ChartRailKind = "new" | "reuse" | "reselect";
+export type ChartRailKind = "new" | "reselect";
 
 export type ChartRailRequest = { kind: ChartRailKind; blockId: string | null; n: number };
 

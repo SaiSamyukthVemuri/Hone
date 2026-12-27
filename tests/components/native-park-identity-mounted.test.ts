@@ -108,8 +108,8 @@ describe("a NEW area saved on MultiPlex after Thermolysis was typed (M1, M2)", (
     expect((sent.areas as Array<{ area: string }>).map((a) => a.area), "the chosen area travels").toContain("Chin");
   });
 });
-describe("Save pressed while the leave-MultiPlex request is HELD (M1, behavioural)", () => {
-  it("a legacy pill click sets the draft's mode while the preference write is still settling (the kind is still native): the create still carries NO mode", async () => {
+describe("leaving MultiPlex by a legacy pill (M1, behavioural)", () => {
+  it("no preference write holds the switch any more (Sam, 17 Dec): Blend returns to the existing xCell workflow and the create is a consistent legacy one", async () => {
     await mount();
     await openPanel();
     await pick("legacy:xcell");
@@ -121,20 +121,15 @@ describe("Save pressed while the leave-MultiPlex request is HELD (M1, behavioura
     await setValue(delay!, "0.55");
     expect(delay!.value).toBe("0.55");
     await click(Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "27.12 MHz")!);
-    actions.rememberMachineSelectionAction.mockImplementationOnce(() => new Promise(() => undefined) as never);
     await chooseMultiplex(host!);
     await click(pill("Blend"));
     await click(Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "Chin")!);
     await click(host!.querySelector('[data-testid="save-treatment-area"]'));
     expect(blockActions.createTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
-    const sent = (blockActions.createTreatmentAreaWithEntryAction.mock.calls[0] as unknown[])[0] as Record<string, unknown> & { readings: Record<string, unknown> };
-    expect(sent.mode, "M1: the held request cannot leak the legacy mode into a native create").toBeNull();
-    expect(sent.apilusModality).toBeNull();
-    expect(sent.machineFrequency, "the parked frequency restored by the Blend click is not sent under a native machine").toBeNull();
-    expect(sent.energyLevel).toBeNull();
-    expect(sent.readings.pulseDelaySeconds, "a typed non-default pulse delay is not sent under a native machine").toBeNull();
-    expect(sent.readings.pulseCount, "the raised pulse count is not sent under a native machine").toBeNull();
-    expect(sent.readings.thermolysisIntensityPercent).toBeNull();
+    const sent = (blockActions.createTreatmentAreaWithEntryAction.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
+    expect(sent.machineIdentity, "the existing xCell workflow, no native unit").toEqual({ machineId: null, modeKey: null, profileId: "dectro-apilus:xcell" });
+    expect(sent.mode, "the legacy mode travels only with the legacy identity").toBe("blend");
+    expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
   });
 });
 describe("what is parked belongs to ONE identity: unit, profile, version AND mode (M7, M9)", () => {
@@ -190,6 +185,30 @@ describe("saving the area drops what was parked for it (M6)", () => {
     await pick("unit-senior");
     await click(host!.querySelector('[data-testid="machine-mode-flash"]'));
     expect(firstDraftValue(), "nothing parked before the save comes back").toBe("");
+  });
+});
+describe("a SAVED area switched to MultiPlex in place keeps the readings typed before a flip away and back", () => {
+  it("MultiPlex -> Picoflash -> MultiPlex: the panel remounts with the saved block id and must NOT clear the host-owned park (Codex P2, 213f89ed3)", async () => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(createElement(BlockSetupForm, {
+        sessionId: "s1", clientId: "c1", previousBlock: null, block: { ...BLOCK, apilus_modality: "Thermolysis", mode: "thermolysis" } as never, firstEntry: null, multiplexConvertOffer: { deviceId: "unit-pur" },
+        initialAreas: [{ area: "Upper lip", side: "center" }] as never, defaultMachineFrequency: null, onCancel: () => undefined,
+      }));
+    });
+    await chooseMultiplex(host!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await setValue(draftInputs().find((i) => i.type === "number")!, "47");
+    expect(firstDraftValue()).toBe("47");
+    await act(async () => { const sel = host!.querySelector<HTMLSelectElement>('[data-testid="modality-select"]')!; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(sel, "Picoflash"); sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(draftInputs().length, "the MultiPlex fields are gone while another modality is chosen").toBe(0);
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    await openPanel();
+    await chooseMultiplex(host!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(firstDraftValue(), "what was typed comes back").toBe("47");
   });
 });
 describe("the create guard's mode line (M1) is defence in depth, so it is pinned by source", () => {

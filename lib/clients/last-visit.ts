@@ -1,3 +1,5 @@
+import { formatInZone, type ZonedFormat } from "@/lib/booking/tz";
+
 export const LAST_VISIT_DEFINITION =
   "the later of the newest live non-void session start and the newest completed appointment start, both not in the future";
 
@@ -128,26 +130,20 @@ export async function readAllLastVisits(
   return all === null ? { ok: false } : { ok: true, value: all };
 }
 
-export function formatStudioDate(iso: string, timeZone: string): string {
+function formatOrUtc(iso: string, timeZone: string, opts: ZonedFormat): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "";
-  const opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" };
   try {
-    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone }).format(at);
+    return formatInZone(at, timeZone, "en-US", opts);
   } catch {
-    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone: "UTC" }).format(at);
+    return formatInZone(at, "UTC", "en-US", opts);
   }
 }
 
+export function formatStudioDate(iso: string, timeZone: string): string {
+  return formatOrUtc(iso, timeZone, { month: "short", day: "numeric", year: "numeric" });
+}
+
 export function formatStudioDateTime(iso: string, timeZone: string): string {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return "";
-  const opts: Intl.DateTimeFormatOptions = {
-    month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
-  };
-  try {
-    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone }).format(at);
-  } catch {
-    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone: "UTC" }).format(at);
-  }
+  return formatOrUtc(iso, timeZone, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 }

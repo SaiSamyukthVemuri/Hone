@@ -10,6 +10,7 @@ import {
   linkAppointmentAction,
   markHandledAction,
 } from "@/app/(app)/settings/waitlist/follow-up-actions";
+import { FOLLOW_UP_ANCHOR_PREFIX } from "@/lib/waitlist/follow-up-anchor";
 import type { FollowUpNotice } from "@/lib/waitlist/follow-up-notice";
 import type { ReplyContact } from "@/lib/waitlist/reply-contact-pure";
 import { ReplyContactDetails } from "@/components/waitlist/reply-contact";
@@ -139,7 +140,7 @@ export function DeclineFollowUpSection({
           const counts = outbox ? ((r.invitationId ? outbox.get(r.invitationId) : undefined) ?? emptyOutboxCounts()) : null;
           const emailLine = r.kind === "decline" ? emailStatusLine(emailEnabled, counts) : null;
           return (
-            <li key={r.followupId} className="border-t border-amber-200 pt-3 first:border-t-0 first:pt-0" data-status={r.status} data-kind={r.kind}>
+            <li key={r.followupId} id={`${FOLLOW_UP_ANCHOR_PREFIX}${r.followupId}`} className="scroll-mt-20 border-t border-amber-200 pt-3 first:border-t-0 first:pt-0" data-status={r.status} data-kind={r.kind}>
               <div className="flex items-start justify-between gap-2" data-testid="response-header">
                 <p className={`min-w-0 flex-1 break-words font-medium ${!erased && hasAnswers ? "flex min-h-[44px] items-center" : ""}`}>{r.clientName || "A person on the waitlist"}</p>
                 {!erased && hasAnswers ? <MoreActions id={r.followupId} name={r.clientName || "this person"} /> : null}
