@@ -282,15 +282,18 @@ describe("0241 — appointment identity under the existing coalesce lock", () =>
     });
   });
 
-  it("keeps the original coalesce window even for an exact appointment", async () => {
+  it("opens the visit's own chart also after the coalesce window (0708), and keeps the window for a start without a visit", async () => {
     await purge(B.clientId);
     const b = await appointment();
     await withTwoUserClients(sharedUser, async (ca, cb) => {
       const old = (await ca.query(CALL, args(b))).rows[0].session_id;
       await adminQuery("update public.sessions set started_at=now()-interval '91 minutes' where id=$1", [old]);
       const fresh = (await cb.query(CALL, args(b))).rows[0];
-      expect(fresh.reused).toBe(false);
-      expect(fresh.session_id).not.toBe(old);
+      expect(fresh).toEqual({ session_id: old, reused: true });
+      expect(await liveSessionCount(B.clientId)).toBe(1);
+      const walkIn = (await cb.query(CALL, args(null))).rows[0];
+      expect(walkIn.reused).toBe(false);
+      expect(walkIn.session_id).not.toBe(old);
       expect(await liveSessionCount(B.clientId)).toBe(2);
     });
   });

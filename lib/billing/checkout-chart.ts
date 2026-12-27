@@ -48,6 +48,7 @@ export async function ensureCheckoutChart(args: {
     .eq("studio_id", args.studioId)
     .eq("appointment_id", args.appointmentId)
     .is("deleted_at", null)
+    .neq("record_status", "void")
     .order("started_at", { ascending: false, nullsFirst: false })
     .limit(1)
     .maybeSingle();

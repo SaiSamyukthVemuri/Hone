@@ -133,6 +133,7 @@ import { SessionPhotoUpload } from "./SessionPhotoUpload";
 import { signedSessionPhotos } from "./session-photos";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { chartEditedAfterCompletion } from "@/lib/sessions/chart-completion";
+import { ASKED_MODALITY_PARAM, visitAlreadyCharted } from "@/lib/sessions/visit-already-charted";
 import { completeSessionChartAction } from "./chart-completion-actions";
 import { ChartCompletionControl } from "./ChartCompletionControl";
 
@@ -627,6 +628,7 @@ export default async function SessionDetailPage({
         .format(new Date(bookedStart)).replace(/, (\d{1,2}:)/, " · $1")
     : null;
   const modalityLabel = session.modality === "electrolysis" ? "Electrolysis" : session.modality === "laser" ? "Laser" : session.modality;
+  const alreadyCharted = isFinalized ? null : visitAlreadyCharted(query[ASKED_MODALITY_PARAM], session, practitioner.id, sessionPerformerName({ practitioner_id: session.practitioner_id, performed_by_practitioner_id: null }, clientData.attributionRoster));
   const pinnedNotes = pinned === null ? (
     <p role="status" className="text-sm">Pinned notes unavailable. Reload to try again.</p>
   ) : pinned.length > 0 ? (
@@ -717,6 +719,11 @@ export default async function SessionDetailPage({
       </div>
 
       <div className={styles.belowHeader}>
+      {alreadyCharted && (
+        <section role="status" data-testid="visit-already-charted" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+          {alreadyCharted}
+        </section>
+      )}
       {isFinalized && (
         <section className="rounded-lg border border-stone-300 bg-stone-50 p-4 text-sm dark:border-stone-700 dark:bg-stone-900/40">
           <span className="inline-flex items-center rounded-full bg-stone-600 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-white">

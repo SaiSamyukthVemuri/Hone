@@ -387,7 +387,8 @@ describe("0167 — validation and existing clinical protections are preserved", 
            'set_session_aftercare_explained')`,
       )
     ).rows[0].s as string;
-    expect(src).not.toMatch(/record_status/);
+    // Since 0708 start_session reads it in one form only, to leave out a voided chart. Any other mention is refused.
+    expect(src.replaceAll("s.record_status <> 'void'", "")).not.toMatch(/record_status/);
   });
 
   it("30. the immutable LEGACY artifact is still protected", async () => {

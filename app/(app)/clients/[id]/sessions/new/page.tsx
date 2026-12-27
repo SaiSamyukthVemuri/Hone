@@ -80,7 +80,7 @@ export default async function NewSessionPage({
   }
   // Constraint: one chart per visit, or a second chart could take a second card payment.
   const linkedChart = appointmentId && !refusal
-    ? data.sessions.find((s) => s.appointment_id === appointmentId && !s.deleted_at)
+    ? data.sessions.find((s) => s.appointment_id === appointmentId && !s.deleted_at && s.record_status !== "void")
     : undefined;
   if (linkedChart) redirect(`/clients/${encodeURIComponent(id)}/sessions/${encodeURIComponent(linkedChart.id)}`);
   // Security: only the neutral billing pause is read from the link; appointment refusals are recomputed.

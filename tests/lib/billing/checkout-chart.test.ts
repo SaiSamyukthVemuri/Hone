@@ -26,7 +26,7 @@ function fake(opts: { appt: Appt | null; linked?: string | null; rpc?: { session
     from(table: string) {
       const filters: Record<string, unknown> = {};
       const q = {
-        select: () => q, order: () => q, limit: () => q, is: () => q,
+        select: () => q, order: () => q, limit: () => q, is: () => q, neq: () => q,
         eq: (k: string, v: unknown) => { filters[k] = v; return q; },
         insert: writes, update: writes, upsert: writes, delete: writes,
         maybeSingle: async () => {

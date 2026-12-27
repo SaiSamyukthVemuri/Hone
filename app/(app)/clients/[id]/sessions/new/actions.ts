@@ -13,6 +13,7 @@ import {
   sessionStartRefusalHref,
   type StartAppointmentLookup,
 } from "@/lib/sessions/session-start-refusal";
+import { existingChartHref } from "@/lib/sessions/visit-already-charted";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import type { Modality } from "@/lib/types/database";
@@ -26,10 +27,10 @@ const COALESCE_MINUTES = 90;
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type LinkedChartRow = { id: string; started_at: string | null; deleted_at: string | null };
+type LinkedChartRow = { id: string; started_at: string | null; deleted_at: string | null; record_status?: string | null };
 
 function liveLinkedChart(rows: LinkedChartRow[] | null | undefined): string | null {
-  const live = (rows ?? []).filter((r) => r.deleted_at == null);
+  const live = (rows ?? []).filter((r) => r.deleted_at == null && r.record_status !== "void");
   live.sort((a, b) => (b.started_at ?? "").localeCompare(a.started_at ?? ""));
   return live[0]?.id ?? null;
 }
@@ -61,7 +62,7 @@ export async function startSessionAction(formData: FormData): Promise<void> {
       async () =>
         await supabase
           .from("appointments")
-          .select("id, studio_id, client_id, practitioner_id, status, ends_at, sessions(id, started_at, deleted_at)")
+          .select("id, studio_id, client_id, practitioner_id, status, ends_at, sessions(id, started_at, deleted_at, record_status)")
           .eq("id", appointmentIdRaw)
           .maybeSingle(),
     );
@@ -76,7 +77,7 @@ export async function startSessionAction(formData: FormData): Promise<void> {
     appointmentId = appt.id;
     // Constraint: one chart per visit, or a second chart could take a second card payment.
     const linkedChart = liveLinkedChart((appt as { sessions?: LinkedChartRow[] | null }).sessions);
-    if (linkedChart) redirect(`/clients/${encodeURIComponent(clientId)}/sessions/${encodeURIComponent(linkedChart)}`);
+    if (linkedChart) redirect(existingChartHref(clientId, linkedChart, modality));
   }
 
   const rpcSpan = startPerfSpan("session-start.rpc");
@@ -154,5 +155,6 @@ export async function startSessionAction(formData: FormData): Promise<void> {
   revalidatePath(`/clients/${clientId}`);
   revalidatePath("/dashboard");
   revalidateSpan.end();
+  if (appointmentId && reusedExisting) redirect(existingChartHref(clientId, sessionId, modality));
   redirect(`/clients/${clientId}/sessions/${sessionId}`);
 }

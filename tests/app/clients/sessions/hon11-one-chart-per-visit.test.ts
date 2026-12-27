@@ -20,7 +20,7 @@ import { startSessionAction } from "../../../../app/(app)/clients/[id]/sessions/
 import NewSessionPage from "../../../../app/(app)/clients/[id]/sessions/new/page";
 
 const visit = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-let linkedCharts: Array<{ id: string; started_at: string | null; deleted_at: string | null }>;
+let linkedCharts: Array<{ id: string; started_at: string | null; deleted_at: string | null; record_status?: string }>;
 beforeEach(() => {
   vi.clearAllMocks();
   linkedCharts = [];
@@ -50,7 +50,7 @@ describe("HON-11: one chart per visit, enforced by the server", () => {
     "a stale chart page submitted after checkout opened the visit's chart (any time later, %s) opens that chart and starts no second one",
     async (modality) => {
       linkedCharts = [{ id: "paid-chart", started_at: "2026-12-12T15:00:00.000Z", deleted_at: null }];
-      await expect(startSessionAction(form(modality))).rejects.toThrow("REDIRECT:/clients/client/sessions/paid-chart");
+      await expect(startSessionAction(form(modality))).rejects.toThrow(`REDIRECT:/clients/client/sessions/paid-chart?asked=${modality}`);
       expect(runtime.rpc).not.toHaveBeenCalled();
       expect(runtime.analytics).not.toHaveBeenCalled();
     },
@@ -59,6 +59,14 @@ describe("HON-11: one chart per visit, enforced by the server", () => {
     linkedCharts = [{ id: "removed", started_at: "2026-12-12T15:00:00.000Z", deleted_at: "2026-12-12T16:00:00.000Z" }];
     await expect(startSessionAction(form("electrolysis"))).rejects.toThrow("REDIRECT:/clients/client/sessions/new-chart");
     expect(runtime.rpc).toHaveBeenCalledTimes(1);
+  });
+  it("a voided chart does not count either", async () => {
+    linkedCharts = [{ id: "voided", started_at: "2026-12-12T15:00:00.000Z", deleted_at: null, record_status: "void" }];
+    await expect(startSessionAction(form("electrolysis"))).rejects.toThrow(/^REDIRECT:\/clients\/client\/sessions\/new-chart$/);
+  });
+  it("somebody else was a moment faster: their chart opens and the link says what was asked", async () => {
+    runtime.rpc.mockResolvedValue({ data: [{ session_id: "their-chart", reused: true }], error: null });
+    await expect(startSessionAction(form("laser"))).rejects.toThrow("REDIRECT:/clients/client/sessions/their-chart?asked=laser");
   });
   it("the visit's chart link reopens the chart already linked to it", async () => {
     runtime.clientSessions = [{ id: "paid-chart", appointment_id: visit, deleted_at: null, started_at: "2026-12-12T15:00:00.000Z" }];
