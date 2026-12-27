@@ -11,6 +11,7 @@ import { addDays } from "@/lib/booking/tz";
 import type { Slot } from "@/lib/booking/slots";
 import { holdPortalSlotAction, loadPortalVisitWeekAction, type PortalVisitWeekResult } from "@/app/portal/rebook-actions";
 import { StepCard } from "./VisitShell";
+import { PortalPageReload } from "@/app/portal/PortalPageReload";
 import { dueTodayLine } from "@/lib/booking/visit-display";
 
 const TIME_GRID = "grid grid-cols-2 gap-2 sm:grid-cols-3";
@@ -36,7 +37,9 @@ export function VisitBooking({
   today,
   maxDate,
   timeZoneLabel,
+  pageOwner,
 }: {
+  pageOwner: string;
   slug: string;
   services: VisitService[];
   firstVisit: boolean;
@@ -95,6 +98,7 @@ export function VisitBooking({
     const fd = new FormData();
     fd.set("serviceId", service.id);
     fd.set("startsAt", picked.start);
+    fd.set("page_owner", pageOwner);
     startHolding(async () => {
       const r = await holdPortalSlotAction(fd);
       if (!r.ok) {
@@ -232,6 +236,7 @@ export function VisitBooking({
             Reserve this time
           </Button>
           <span role="alert" className="text-sm text-danger-fg">{error ?? ""}</span>
+          <PortalPageReload error={error} />
         </div>
       </StepCard>
     </div>

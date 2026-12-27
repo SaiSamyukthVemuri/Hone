@@ -51,6 +51,7 @@ import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
 import { PortalConsentForms } from "./PortalConsentForms";
 import { TREATMENT_CONSENT_STATUS_LABEL, treatmentConsentState } from "@/lib/consent/signature-status";
 import { withRenderedTemplateHash } from "@/lib/consent/template-snapshot";
+import { portalPageOwner } from "@/lib/portal/page-owner";
 import { readActiveCardForStudioClient } from "@/lib/payment-methods/queries";
 import { readCardChargeInFlight } from "@/lib/payment-methods/in-flight-charge";
 import { cardBrandLabel, cardExpiry, paymentMethodsState, type CardChangeBlock } from "@/lib/portal/payment-methods-state";
@@ -84,6 +85,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   }
 
   const { session } = access;
+  const pageOwner = portalPageOwner(session);
   if (params.arrival !== undefined && (!studioSlug || !matchesAppointmentReturn(session, params.arrival))) {
     return <PortalSwitchAccount studio={null} />;
   }
@@ -322,6 +324,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         </Link>
       ) : (
         <PortalRebookCard
+          key={pageOwner}
+          pageOwner={pageOwner}
           services={repeatService ? [repeatService, ...rebookServices.filter(service => service.id !== repeatService.id)] : rebookServices}
           timezone={rebookTimezone}
           minDate={todayInTz(rebookTimezone)}
@@ -389,6 +393,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
                 Review and sign forms
               </p>
               <PortalConsentForms
+                key={pageOwner}
+                pageOwner={pageOwner}
                 templates={unsignedConsentTemplates.map(
                   withRenderedTemplateHash,
                 )}
@@ -904,6 +910,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
             </p>
           ) : publishableKeyResolution.ok && paymentState.card ? (
             <PortalCardOnFileCard
+              key={pageOwner}
+              pageOwner={pageOwner}
               publishableKey={publishableKeyResolution.key}
               livemode={stripeLivemode}
               studioName={studio.name}
@@ -917,6 +925,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
                 Your card is stored securely by Stripe. Hone does not store your full card number.
               </p>
               <PortalPaymentMethodForm
+                key={pageOwner}
+                pageOwner={pageOwner}
                 publishableKey={publishableKeyResolution.key}
                 livemode={stripeLivemode}
                 studioName={studio.name}

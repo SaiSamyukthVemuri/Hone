@@ -11,6 +11,8 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { requirePortalSessionForAction } from "@/lib/portal/session";
+import { portalPageOwner } from "@/lib/portal/page-owner";
+import { PORTAL_PAGE_CHANGED } from "@/lib/portal/page-changed";
 import { requireBookingAccessForAction } from "@/lib/booking/booking-access";
 import {
   getPortalBookableServices,
@@ -443,6 +445,9 @@ export async function holdPortalSlotAction(formData: FormData): Promise<PortalHo
   const resolved = await resolvePortalBookingContext();
   if (!resolved.ok) return resolved;
   const { studio, clientId } = resolved.ctx;
+  if (formData.get("page_owner") !== portalPageOwner({ studioId: studio.id, clientId })) {
+    return refuse("unavailable", PORTAL_PAGE_CHANGED);
+  }
   if (studio.booking_steps_v6_enabled !== true) {
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
   }
@@ -516,6 +521,10 @@ export async function bookAnotherAppointmentAction(
   } = resolved.ctx;
 
   const stepsRequired = studio.booking_steps_v6_enabled === true || resolved.ctx.scopedFirstVisit;
+  // Security: a held booking is bound to its client by the hold; without one, the page must name the client.
+  if (!stepsRequired && formData.get("page_owner") !== portalPageOwner({ studioId: studio.id, clientId })) {
+    return refuse("unavailable", PORTAL_PAGE_CHANGED);
+  }
   if (resolved.ctx.firstVisit && !newClientMayBook(await getNewClientAdmissionMode(studio))) {
     return refuse("new_clients_closed", PORTAL_BOOKING_NEW_CLIENTS_CLOSED);
   }

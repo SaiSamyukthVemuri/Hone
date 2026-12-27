@@ -11,6 +11,7 @@ import {
 import { formatInZone } from "@/lib/booking/tz";
 import { PORTAL_REBOOK_GENERIC_REFUSAL } from "@/lib/portal/rebook-copy";
 import { nextCalendarDay } from "@/lib/portal/rebook-dates";
+import { PortalPageReload } from "./PortalPageReload";
 import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
 import {
   bookAnotherAppointmentAction,
@@ -42,7 +43,9 @@ export function PortalRebookCard({
   minDate,
   maxDate,
   studioName,
+  pageOwner,
 }: {
+  pageOwner: string;
   services: readonly Service[];
   timezone: string;
   minDate: string;
@@ -183,6 +186,7 @@ export function PortalRebookCard({
     fd.set("startsAt", chosen.start);
     fd.set("notes", notes.trim());
     if (sameDayAck) fd.set(SAME_DAY_ACK_FIELD, sameDayAck);
+    fd.set("page_owner", pageOwner);
 
     startBooking(async () => {
       let res: Awaited<ReturnType<typeof bookAnotherAppointmentAction>>;
@@ -410,6 +414,7 @@ export function PortalRebookCard({
           {error}
         </p>
       )}
+      <PortalPageReload error={error} />
 
       <button
         type="submit"

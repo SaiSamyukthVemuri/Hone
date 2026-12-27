@@ -328,6 +328,7 @@ vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: () => {} }));
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({ recordPractitionerNotification: () => {} }));
 const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
 const { bookAnotherAppointmentAction } = await import("@/app/portal/rebook-actions");
+const { portalPageOwner } = await import("@/lib/portal/page-owner");
 const { getPortalBookableServices, getPortalUpcomingAppointments } = await import("@/lib/portal/queries");
 function bookForm(over: Record<string, string>): FormData {
   const fd = new FormData();
@@ -349,6 +350,7 @@ function viaPortal(clientId: string, serviceId: string, sameDayAck: string | nul
   fd.set("serviceId", serviceId);
   fd.set("startsAt", START_ISO);
   if (sameDayAck) fd.set("same_day_ack", sameDayAck);
+  fd.set("page_owner", portalPageOwner({ studioId: STUDIO_ID, clientId }));
   return bookAnotherAppointmentAction(fd);
 }
 async function portalMenu(clientId: string) {

@@ -266,7 +266,10 @@ describe("the comment stripper itself", () => {
  * global flag and used one call at a time.
  */
 const REASSIGNED_CLIENT_ID = /\bclientId\s*=(?!\s*session\.clientId\b)/;
-const BOOKING_CHOICES = ["holdId", "notes", "serviceId", "startsAt"];
+// page_owner names whose page was rendered. It may only refuse a request, never select a client.
+const BOOKING_CHOICES = ["holdId", "notes", "page_owner", "serviceId", "startsAt"];
+const pageOwnerReads = (source: string) => source.match(/formData\.get\("page_owner"\)[^\n]*/g) ?? [];
+const REFUSES_ONLY = /^formData\.get\("page_owner"\) !== portalPageOwner\(\{ studioId: studio\.id, clientId \}\)\) \{$/;
 const FIRST_VISIT_CHOICES = [MARKETING_CONSENT_FIELD, "referral_source", APPOINTMENT_SMS_CONSENT_VERSION_FIELD, "sms_phone_fingerprint"];
 
 function formReads(source: string) {
@@ -350,12 +353,21 @@ describe("identity comes from the session, never from the form", () => {
     expect(uniqueFields(reads.filter((read) => read.firstVisitOnly))).toEqual(FIRST_VISIT_CHOICES);
   });
 
-  it("the BROWSER sends only those three fields too", () => {
+  it("uses the page's owner only to refuse", () => {
+    const reads = pageOwnerReads(CODE);
+    expect(reads).toHaveLength(2);
+    for (const read of reads) expect(read).toMatch(REFUSES_ONLY);
+    expect(CODE.match(/return refuse\("unavailable", PORTAL_PAGE_CHANGED\);/g)).toHaveLength(2);
+    // NEGATIVE CONTROL.
+    expect(pageOwnerReads(`const clientId = formData.get("page_owner");`)[0]).not.toMatch(REFUSES_ONLY);
+  });
+
+  it("the BROWSER sends only the booking choices and whose page it is", () => {
     const sent = [...FORM_CODE.matchAll(/fd\.set\(\s*["']([a-zA-Z_]+)["']/g)].map(
       (m) => m[1],
     );
     expect(sent.length).toBeGreaterThan(0);
-    expect([...new Set(sent)].sort()).toEqual(["notes", "serviceId", "startsAt"]);
+    expect([...new Set(sent)].sort()).toEqual(["notes", "page_owner", "serviceId", "startsAt"]);
   });
 
   describe("the guards are not vacuous", () => {
