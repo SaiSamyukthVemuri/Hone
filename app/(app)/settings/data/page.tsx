@@ -29,16 +29,27 @@ async function loadCounts(studioId: string): Promise<{
       .eq("studio_id", studioId),
     supabase
       .from("electrolysis_entries")
-      .select("id", { count: "exact", head: true }),
+      .select("id, sessions!inner(id)", { count: "exact", head: true })
+      .eq("sessions.studio_id", studioId)
+      .limit(1),
     supabase
       .from("laser_entries")
-      .select("id", { count: "exact", head: true }),
+      .select("id, sessions!inner(id)", { count: "exact", head: true })
+      .eq("sessions.studio_id", studioId)
+      .limit(1),
   ]);
 
+  function exactCount({ count, error }: { count: number | null; error: unknown }) {
+    if (error || count === null || !Number.isSafeInteger(count) || count < 0) {
+      throw new Error("Failed to load studio counts");
+    }
+    return count;
+  }
+
   return {
-    clientCount: clientsRes.count ?? 0,
-    sessionCount: sessionsRes.count ?? 0,
-    entryCount: (electRes.count ?? 0) + (laserRes.count ?? 0),
+    clientCount: exactCount(clientsRes),
+    sessionCount: exactCount(sessionsRes),
+    entryCount: exactCount(electRes) + exactCount(laserRes),
   };
 }
 
