@@ -238,7 +238,7 @@ describe("the email", () => {
     expect(buildTermsNoticeEmail({ firstName: null, appliesFrom: "x", isOwner: true }).text.startsWith("Hi,\n")).toBe(true);
   });
   it("keeps the points the owner asked for", () => {
-    for (const words of ["It is not notice that complimentary access is ending.", "It is not notice that the 0.5% platform fee is starting.", "If you do not agree,", "You don’t need to do anything else."]) expect(mail.text).toContain(words);
+    for (const words of ["It is not notice that complimentary access is ending.", "It is not notice that the 0.5% platform fee is starting.", "If you do not agree,", "You don’t need to do anything else.", "Confidentiality. Section 7.2 no longer says that our personnel are bound by confidentiality obligations. It now says that we treat Client Data as confidential and give access only to people who need it to operate, secure or support Hone."]) expect(mail.text).toContain(words);
     expect(mail.text.match(/January 24, 2027/g)).toHaveLength(3);
   });
   it("the team's letter names the day, asks for no money and offers nothing only an owner can do", () => {
