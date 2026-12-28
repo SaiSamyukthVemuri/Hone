@@ -37,9 +37,15 @@ const NOTE = "No pus, redness, slight swelling";
 
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
-afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; vi.clearAllMocks(); });
+function close() {
+  act(() => root?.unmount());
+  host?.remove();
+  root = host = null;
+  vi.clearAllMocks();
+}
+afterEach(close);
 
-async function open(entry: { comments: string | null; observation_chips: string[] }, block: object = BLOCK) {
+async function open(entry: { comments: string | null; observation_chips: string[] } | null, block: object = BLOCK) {
   saves.updateTreatmentAreaWithEntryAction.mockResolvedValue({ ok: true, block: { updated_at: "2026-11-06T10:05:00.000Z" } });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -48,7 +54,7 @@ async function open(entry: { comments: string | null; observation_chips: string[
       createElement(ChartingVisitSaveProvider, null,
         createElement(BlockSetupForm, {
           sessionId: "s1", clientId: "c1", previousBlock: null, block, onCancel: () => {},
-          firstEntry: { id: "e1", block_id: "b1", session_id: "s1", deleted_at: null, created_at: "2026-11-06T10:00:00.000Z", ...entry },
+          firstEntry: entry && { id: "e1", block_id: "b1", session_id: "s1", deleted_at: null, created_at: "2026-11-06T10:00:00.000Z", ...entry },
           initialAreas: [{ area: "Chin", laterality: "left" }],
         } as never))),
   ));
@@ -67,7 +73,7 @@ async function save() {
   await act(async () => { host!.querySelector<HTMLButtonElement>('[data-testid="save-treatment-area"]')!.click(); });
   expect(saves.updateTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
   return saves.updateTreatmentAreaWithEntryAction.mock.calls[0]![0] as {
-    minutesPerformed: number; reactionType: string | null; readings: { comments: string | null; observationChips: string[] };
+    firstEntryId: string | null; minutesPerformed: number; reactionType: string | null; readings: { comments: string | null; observationChips: string[] };
   };
 }
 
@@ -168,4 +174,86 @@ it("retains the recorded response separately when another finding is added", asy
   const sent = await save();
   expect(sent.reactionType).toBe("swelling");
   expect(sent.readings).toMatchObject({ comments: NOTE, observationChips: ["Coarse hair"] });
+});
+
+describe("a block with a skin response and no first entry", () => {
+  const block = { ...BLOCK, reaction_type: "swelling" };
+
+  it("keeps the response on the block when changing only minutes", async () => {
+    await open(null, block);
+    expect(chip("Swelling").getAttribute("aria-pressed")).toBe("true");
+    await type(minutes(), "15");
+    expect(await save()).toMatchObject({
+      firstEntryId: null, minutesPerformed: 15, reactionType: "swelling",
+      readings: { comments: "", observationChips: [] },
+    });
+  });
+
+  it("keeps a first note separate from the response", async () => {
+    await open(null, block);
+    await type(note(), NOTE);
+    expect(await save()).toMatchObject({
+      firstEntryId: null, reactionType: "swelling", readings: { comments: NOTE, observationChips: [] },
+    });
+  });
+
+  it("records only the chosen finding on the first entry", async () => {
+    await open(null, block);
+    await act(async () => chip("Coarse hair").click());
+    expect(await save()).toMatchObject({
+      firstEntryId: null, reactionType: "swelling", readings: { observationChips: ["Coarse hair"] },
+    });
+  });
+
+  it("leaves only the original response after a finding is chosen and removed", async () => {
+    await open(null, block);
+    await act(async () => chip("Coarse hair").click());
+    await act(async () => chip("Coarse hair").click());
+    expect(await save()).toMatchObject({
+      firstEntryId: null, reactionType: "swelling", readings: { observationChips: [] },
+    });
+  });
+
+  it("allows the practitioner to clear the response without adding a finding", async () => {
+    await open(null, block);
+    await act(async () => chip("Swelling").click());
+    expect(await save()).toMatchObject({
+      firstEntryId: null, reactionType: null, readings: { observationChips: [] },
+    });
+  });
+});
+
+it("records a newly selected Swelling finding when there was no block response", async () => {
+  await open(null);
+  await act(async () => chip("Swelling").click());
+  expect(await save()).toMatchObject({
+    firstEntryId: null, reactionType: null, readings: { observationChips: ["Swelling"] },
+  });
+});
+
+it("keeps the exact note and explicit findings across repeated saves and reopens", async () => {
+  const revised = "  Absent findings: redness, slight swelling,\n0,25  ";
+  async function saveAndReopen(comments: string, observationChips: string[]) {
+    const sent = await save();
+    expect(sent).toMatchObject({ firstEntryId: "e1", reactionType: "swelling", readings: { comments, observationChips } });
+    close();
+    await open(
+      { comments: sent.readings.comments, observation_chips: sent.readings.observationChips },
+      { ...BLOCK, reaction_type: sent.reactionType, minutes_performed: sent.minutesPerformed },
+    );
+    expect(note().value).toBe(comments);
+    expect(chip("Swelling").getAttribute("aria-pressed")).toBe("true");
+    expect(chip("Coarse hair").getAttribute("aria-pressed")).toBe(String(observationChips.includes("Coarse hair")));
+    expect(host!.querySelectorAll('[data-testid^="obs-chip-"][aria-pressed=true]')).toHaveLength(observationChips.length + 1);
+  }
+
+  await open({ comments: NOTE, observation_chips: [] }, { ...BLOCK, reaction_type: "swelling" });
+  await type(note(), revised);
+  await saveAndReopen(revised, []);
+  await act(async () => chip("Coarse hair").click());
+  await saveAndReopen(revised, ["Coarse hair"]);
+  await type(minutes(), "15");
+  await saveAndReopen(revised, ["Coarse hair"]);
+  await act(async () => chip("Coarse hair").click());
+  await saveAndReopen(revised, []);
 });
