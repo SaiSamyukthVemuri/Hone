@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { seedE2eStudio, seedE2eDraftSessionWithObservations } from "./helpers/seed";
+import { getSessionObservations, seedE2eStudio, seedE2eDraftSessionWithObservations } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
 test("mobile charts show literal notes and only explicitly recorded observations", async ({ page }) => {
@@ -15,17 +15,26 @@ test("mobile charts show literal notes and only explicitly recorded observations
 
   await test.step("a comma-separated note stays intact without adding findings", async () => {
     await page.goto(`/clients/${plain.clientId}/sessions/${plain.sessionId}`);
-    await expect(page.getByText(note, { exact: true })).toBeVisible({ timeout: 20_000 });
+    const area = page.getByTestId(`area-section-${plain.blockId}`);
+    await expect(area.getByText(note, { exact: true })).toBeVisible({ timeout: 20_000 });
     for (const label of [...labels, "Slight edema"]) {
-      await expect(page.getByText(label, { exact: true })).toHaveCount(0);
+      await expect(area.getByText(label, { exact: true })).toHaveCount(0);
     }
+    expect(await getSessionObservations(plain.sessionId)).toEqual([
+      { id: plain.entryId, comments: note, observation_chips: [] },
+    ]);
   });
 
   await test.step("structured observations still render as pills with canonical wording", async () => {
     await page.goto(`/clients/${recorded.clientId}/sessions/${recorded.sessionId}`);
-    await expect(page.getByText("tender near jaw", { exact: true })).toBeVisible({ timeout: 20_000 });
+    const area = page.getByTestId(`area-section-${recorded.blockId}`);
+    await expect(area.getByText("tender near jaw", { exact: true })).toBeVisible({ timeout: 20_000 });
     for (const label of labels) {
-      await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
+      await expect(area.getByText(label, { exact: true })).toBeVisible();
     }
+    await expect(area.getByText("Slight edema", { exact: true })).toHaveCount(0);
+    expect(await getSessionObservations(recorded.sessionId)).toEqual([
+      { id: recorded.entryId, comments: "tender near jaw", observation_chips: ["Coarse hair", "Slight edema", "Lots of anagen"] },
+    ]);
   });
 });
