@@ -1,3 +1,4 @@
+import { timeFeedback } from "./helpers/interaction-timing";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   seedE2eClientWithPreviousAreas,
@@ -907,7 +908,8 @@ test.describe("UI-01D Client Profile tabs — desktop", () => {
     // Activate from the KEYBOARD, so the focus assertion below is about a real
     // keyboard journey rather than a synthetic click.
     await sessions.focus();
-    await page.keyboard.press("Enter");
+    await timeFeedback(page, "profile.pending", '[data-testid="profile-tab-row"] [aria-busy="true"]', () =>
+      page.keyboard.press("Enter"), "keydown");
 
     await test.step("pending: the target is busy, the current tab is still current", async () => {
       await expect(sessions).toHaveAttribute("aria-busy", "true");

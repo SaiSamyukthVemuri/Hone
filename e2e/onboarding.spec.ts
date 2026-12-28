@@ -1,3 +1,4 @@
+import { timeFeedback } from "./helpers/interaction-timing";
 import { test, expect, type Locator } from "@playwright/test";
 import { seedE2eStudio, setStudioOnboardingV2Enabled, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
@@ -33,7 +34,8 @@ async function confirmTimezone(wizard: Locator, studioId: string) {
 }
 
 async function startAndConfirmTimezone(wizard: Locator, studioId: string) {
-  await wizard.getByRole("button", { name: "Get started" }).click();
+  await timeFeedback(wizard.page(), "setup.timezone", `${WIZARD} select[name="timezone"]`, () =>
+    wizard.getByRole("button", { name: "Get started" }).click());
   await expect(wizard.locator('select[name="timezone"]')).toHaveValue("");
   await confirmTimezone(wizard, studioId);
 }

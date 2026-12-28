@@ -1,3 +1,4 @@
+import { timeFeedback } from "./helpers/interaction-timing";
 import path from "node:path";
 import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import {
@@ -44,7 +45,7 @@ async function expectTouchFloorAndNoOverflow(page: Page, state: string) {
 async function setView(page: Page, view: "current" | "new") {
   const toggle = page.getByTestId("charting-view-toggle");
   if ((await toggle.getAttribute("aria-checked")) === String(view === "new")) return;
-  await toggle.click();
+  await timeFeedback(page, "chart.view", `[data-testid="charting-view-root"][data-charting-view="${view}"]`, () => toggle.click());
   await expect(root(page)).toHaveAttribute("data-charting-view", view, { timeout: T });
 }
 // An unfinished chart opened in New keeps its empty add form when the view changes to Current.

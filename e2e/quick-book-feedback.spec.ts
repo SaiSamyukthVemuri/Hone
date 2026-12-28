@@ -1,3 +1,4 @@
+import { timeFeedback } from "./helpers/interaction-timing";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { listMessageIds } from "./helpers/mail";
@@ -111,7 +112,7 @@ async function walk(page: Page) {
   const other = slots.nth(1);
   await threeStates(page, other, "time slot");
   await focusRing(page, other, "time slot");
-  await slots.first().click();
+  await timeFeedback(page, "calendar.slot", ':scope[aria-pressed="true"]', () => slots.first().click());
   await expect(slots.first(), "the picked slot is marked, not only coloured").toHaveAttribute("aria-pressed", "true");
   await expect(other, "an unpicked slot is not").toHaveAttribute("aria-pressed", "false");
   const cancel = drawer.getByRole("button", { name: "Cancel", exact: true });
