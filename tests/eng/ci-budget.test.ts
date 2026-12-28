@@ -171,3 +171,14 @@ it("charges both build producers and rejects a missing producer", () => {
   const sample = fullRuns.byShape["browser=6,validation=serial,payments=serial,bundles=2"];
   expect(sample.runs).toMatchObject([{ id: 42, wall: 120, runner: 87 * (complete.jobs.length - 2) + 97 + 107 }]);
 });
+
+it("does not pool a timed partition with default partitions or a different plan", () => {
+  const runs = ["native", "a".repeat(64), "b".repeat(64)].map((digest, i) => {
+    const r = matrix(i + 1, 100, 6);
+    r.jobs.find(j => j.name === "changed-path detection")!.steps[0].name = "Browser allocation " + digest;
+    return r;
+  });
+  const report = JSON.parse(cli(runs).stdout);
+  expect(Object.keys(report.fullRuns.byShape)).toHaveLength(3);
+  expect(report.fullRuns.overall.wall.count).toBe(3);
+});

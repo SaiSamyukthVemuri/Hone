@@ -116,6 +116,15 @@ export function replay(list, snapshot, sha, reports) {
   return { originalMs, proposedMs, heaviestDeltaMs: Math.max(...proposedMs) - Math.max(...originalMs) };
 }
 
+export function assertSelection(full, files, selected) {
+  const wanted = new Set(files.trim().split("\n"));
+  const expected = [...inventory(full).tests].filter(key => wanted.has(JSON.parse(key)[0]));
+  const actual = inventory(selected);
+  assert.deepEqual(actual.files, wanted, "Playwright selected different files");
+  assert.deepEqual(actual.tests, new Set(expected), "Playwright selected different tests");
+  return actual.tests.size;
+}
+
 export function readShard(list, snapshot, sha, number) {
   const { shards } = checkedPlan(inventory(list), snapshot, sha);
   assert(Number.isInteger(number) && number >= 1 && number <= shards.length, "Invalid shard");

@@ -55,3 +55,32 @@ describe("browser timing replay", () => {
     expect(() => replay(list, plan, sha(plan), [...reports].reverse())).toThrow(/Reuse/);
   });
 });
+
+describe("frozen browser allocation", () => {
+  it("uses just the reviewed snapshot and falls back for a changed tree or width", async () => {
+    // @ts-expect-error - .mjs utility ships without type declarations
+    const { allocation } = await import("../../scripts/ci/browser-allocation.mjs");
+    const { readFileSync } = await import("node:fs");
+    const bytes = readFileSync("scripts/ci/browser-plan.json", "utf8");
+    const reviewed = "fd9a3fec4798cf904fdb5815e98d40f30994f336346045750766e7224bc137f3";
+    expect(allocation(reviewed, 6, bytes)).toBe(sha(bytes));
+    expect(allocation(reviewed, 5, bytes)).toBe("native");
+    expect(allocation("unknown", 6, bytes)).toBe("native");
+    expect(() => allocation(reviewed, 6, bytes + " ")).toThrow(/Unreviewed/);
+  });
+
+  it("checks actual discovery against every expected test, including cases in the same file", async () => {
+    // @ts-expect-error - .mjs utility ships without type declarations
+    const { assertSelection } = await import("../../scripts/ci/browser-shard-plan.mjs");
+    const files = "a.spec.ts\nb.spec.ts\nc.spec.ts\n";
+    const extra = "[chromium] › a.spec.ts:2:7 › additional\n";
+    const full = extra + list.replace("6 tests", "7 tests");
+    const subset = list.split("\n").slice(0, 3).join("\n") + "\nTotal: 3 tests in 3 files";
+    const correct = extra + subset.replace("3 tests", "4 tests");
+    expect(assertSelection(full, files, correct)).toBe(4);
+    expect(() => assertSelection(full, files, subset)).toThrow();
+    expect(() => assertSelection(full, files, correct.replace("additional", "unexpected"))).toThrow();
+    expect(() => assertSelection(full, files, correct.replace("a.spec.ts:2:7", "d.spec.ts:2:7"))).toThrow();
+    expect(() => assertSelection(full, files, correct.replace("additional", "demo"))).toThrow(/Duplicate/);
+  });
+});

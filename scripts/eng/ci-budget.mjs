@@ -111,13 +111,15 @@ function fullShape(jobs, passed, width) {
   const payments = split(paymentWorkers, "Require both payment shards");
   const producers = ["build browser E2E app", "build payment E2E app"];
   const bundled = producers.some(name => names.has(name));
+  const plan = jobs.find(j => j.name === "changed-path detection")?.steps
+    .map(step => /^Browser allocation ([0-9a-f]{64})$/.exec(step[0])?.[1]).find(Boolean);
   const expected = [
     ...(bundled ? producers : []),
     ...required, ...optional, ...Array.from({ length: width }, (_, i) => `browser shard ${i + 1} (extended)`),
     ...(validation ? validationWorkers : []), ...(payments ? paymentWorkers : []),
   ];
   if (passed.length !== expected.length || !expected.every(n => passed.some(j => j.name === n))) return null;
-  return `browser=${width},validation=${validation ? "split" : "serial"},payments=${payments ? "split" : "serial"}${bundled ? ",bundles=2" : ""}`;
+  return `browser=${width},validation=${validation ? "split" : "serial"},payments=${payments ? "split" : "serial"}${bundled ? ",bundles=2" : ""}${plan ? ",allocation=" + plan : ""}`;
 }
 
 function fullComparison(rows, excluded, before) {
