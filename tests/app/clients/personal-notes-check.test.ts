@@ -42,3 +42,10 @@ it("does not enable a retry when the read fails", async () => {
   read.mockRejectedValueOnce(new Error("Failed to load client personal notes: unknown"));
   expect(await checkClientPersonalNotesAction(scope, sent, before)).toBe("unavailable");
 });
+
+it("matches browser newlines to multipart line endings without ignoring other edits", async () => {
+  read.mockResolvedValue({ ...row, personal_notes: "first\r\nsecond", private_warnings: "a\r\nb" });
+  const lines = { personal_notes: "first\nsecond", private_warnings: "a\nb" };
+  expect(await checkClientPersonalNotesAction(scope, lines, before)).toBe("matched");
+  expect(await checkClientPersonalNotesAction(scope, { ...lines, personal_notes: "first second" }, before)).toBe("conflict");
+});

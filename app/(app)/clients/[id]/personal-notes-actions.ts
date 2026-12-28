@@ -93,9 +93,10 @@ export async function checkClientPersonalNotesAction(
     if (!(error instanceof Error && error.message.startsWith("Failed to load client personal notes:"))) throw error;
     return "unavailable";
   }
+  const lines = (text: string) => text.replace(/\r\n/g, "\n");
   const matches = (snapshot: NoteSnapshot) =>
-    snapshot.personal_notes === (current?.personal_notes ?? "") &&
-    (sent.private_warnings === null || snapshot.private_warnings === (current?.private_warnings ?? ""));
+    lines(snapshot.personal_notes) === lines(current?.personal_notes ?? "") &&
+    (sent.private_warnings === null || lines(snapshot.private_warnings ?? "") === lines(current?.private_warnings ?? ""));
   if (current && matches(sent)) return "matched";
   return matches(before) ? "unchanged" : "conflict";
 }

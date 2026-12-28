@@ -147,7 +147,7 @@ export function ClientPersonalNotesEditor({
     <form
       action={formAction}
       onSubmit={event => {
-        // A completed form action resets uncontrolled inputs even when the result is an error.
+        // Constraint: A completed form action resets uncontrolled inputs even when the result is an error.
         event.preventDefault();
         if (pending) return;
         const data = new FormData(event.currentTarget);
