@@ -23,6 +23,7 @@ type Api = {
   hasSections: boolean;
 };
 const Ctx = createContext<Api | null>(null);
+const RegistrationContext = createContext<Api["register"] | null>(null);
 
 export function ChartingVisitSaveProvider({ children }: { children: ReactNode }) {
   const entries = useRef(new Map<string, Entry>());
@@ -79,12 +80,15 @@ export function ChartingVisitSaveProvider({ children }: { children: ReactNode })
     return done;
   }, []);
   const api = useMemo(() => ({ register, saveVisit, running, results, hasSections: count > 0 }), [register, saveVisit, running, results, count]);
-  return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
+  return (
+    <RegistrationContext.Provider value={register}>
+      <Ctx.Provider value={api}>{children}</Ctx.Provider>
+    </RegistrationContext.Provider>
+  );
 }
 
 export function useRegisterVisitSaver(id: string, label: string, el: RefObject<HTMLElement | null>, saver: SectionSaver) {
-  const api = useContext(Ctx);
-  const register = api?.register;
+  const register = useContext(RegistrationContext);
   const saverRef = useRef(saver);
   useEffect(() => {
     saverRef.current = saver;

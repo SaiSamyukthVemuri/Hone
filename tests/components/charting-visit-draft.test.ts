@@ -9,8 +9,8 @@ describe("summarizeReports", () => {
     expect(summarizeReports({})).toEqual({ machine: null, draftAreas: [], unsaved: false, unsavedTreatment: false, attention: false });
   });
   it("takes the first selected machine, de-duplicates areas, and is unsaved or attention if ANY form is", () => {
-    const s = summarizeReports({ "block:b": r({ draftAreas: ["Chin"], unsaved: true }), "block:a": r({ machine: "xCell Pur · 27.12 MHz", draftAreas: ["Chin", "Jawline"], attention: true }) });
-    expect(s.machine).toBe("xCell Pur · 27.12 MHz");
+    const s = summarizeReports({ "block:b": r({ draftAreas: ["Chin"], unsaved: true }), "block:a": r({ machine: "xCell Pur 27.12 MHz", draftAreas: ["Chin", "Jawline"], attention: true }) });
+    expect(s.machine).toBe("xCell Pur 27.12 MHz");
     expect(s.draftAreas).toEqual(["Chin", "Jawline"]);
     expect(s.unsaved).toBe(true);
     expect(s.attention).toBe(true);
@@ -35,7 +35,7 @@ describe("visitSaveStatus", () => {
 describe("visitMachineLine", () => {
   it("shows the xCell Pur unit under its Settings name, not the catalogue's raw model (HON-81)", () => {
     const label = machineModelLabel({ profileId: XCELL_PUR_PROFILE_ID, manufacturer: "Apilus", model: "xCell Pur", variant: undefined });
-    expect(visitMachineLine(label, "27.12 MHz")).toBe("Apilus xCell Pur \u00b7 27.12 MHz");
+    expect(visitMachineLine(label, "27.12 MHz")).toBe("Apilus xCell Pur 27.12 MHz");
     expect(visitMachineLine(label, "27.12 MHz")).not.toContain("Dectro xCell");
   });
   it("renders the stored frequency as stored: exactly one MHz", () => {
@@ -43,7 +43,7 @@ describe("visitMachineLine", () => {
     expect(line.match(/MHz/g)).toHaveLength(1);
   });
   it("trims the stored frequency, and a blank one adds nothing", () => {
-    expect(visitMachineLine("Dectro xCell", "  27.12 MHz  ")).toBe("Dectro xCell \u00b7 27.12 MHz");
+    expect(visitMachineLine("Dectro xCell", "  27.12 MHz  ")).toBe("Dectro xCell 27.12 MHz");
     expect(visitMachineLine("Dectro xCell", "   ")).toBe("Dectro xCell");
   });
   it("no frequency, or no machine", () => {

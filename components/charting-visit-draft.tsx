@@ -24,18 +24,19 @@ export type VisitDraftSummary = {
 };
 
 export type MachineContextArgs = { clientId: string; sessionId: string; blockId: string };
-type Api = {
-  report: (id: string, r: VisitDraftReport | null) => void;
-  summary: VisitDraftSummary;
+type Report = (id: string, r: VisitDraftReport | null) => void;
+const ReportContext = createContext<Report | null>(null);
+const SummaryContext = createContext<VisitDraftSummary | null>(null);
+type MachineApi = {
   machineCtx: MachineSetupContext | null;
   ensureMachineCtx: (args: MachineContextArgs) => void;
 };
-const Ctx = createContext<Api | null>(null);
+const MachineContext = createContext<MachineApi | null>(null);
 
 export function visitMachineLine(label: string | null, frequency: string | null | undefined): string | null {
   if (!label) return null;
   const f = (frequency ?? "").trim();
-  return f ? `${label} · ${f}` : label;
+  return f ? `${label} ${f}` : label;
 }
 
 export const EMPTY_VISIT_DRAFT: VisitDraftSummary = { machine: null, draftAreas: [], unsaved: false, unsavedTreatment: false, attention: false };
@@ -93,13 +94,18 @@ export function ChartingVisitDraftProvider({ children }: { children: ReactNode }
       }
     })();
   }, []);
-  const api = useMemo(() => ({ report, summary, machineCtx, ensureMachineCtx }), [report, summary, machineCtx, ensureMachineCtx]);
-  return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
+  const machine = useMemo(() => ({ machineCtx, ensureMachineCtx }), [machineCtx, ensureMachineCtx]);
+  return (
+    <ReportContext.Provider value={report}>
+      <MachineContext.Provider value={machine}>
+        <SummaryContext.Provider value={summary}>{children}</SummaryContext.Provider>
+      </MachineContext.Provider>
+    </ReportContext.Provider>
+  );
 }
 
 export function useReportVisitDraft(id: string, r: VisitDraftReport) {
-  const api = useContext(Ctx);
-  const report = api?.report;
+  const report = useContext(ReportContext);
   const key = JSON.stringify(r);
   useEffect(() => {
     report?.(id, JSON.parse(key) as VisitDraftReport);
@@ -108,11 +114,11 @@ export function useReportVisitDraft(id: string, r: VisitDraftReport) {
 }
 
 export function useVisitDraftSummary(): VisitDraftSummary {
-  return useContext(Ctx)?.summary ?? EMPTY_VISIT_DRAFT;
+  return useContext(SummaryContext) ?? EMPTY_VISIT_DRAFT;
 }
 
 export function useVisitMachineContext(args: MachineContextArgs | null): MachineSetupContext | null {
-  const api = useContext(Ctx);
+  const api = useContext(MachineContext);
   const ensure = api?.ensureMachineCtx;
   const key = args ? `${args.clientId}|${args.sessionId}|${args.blockId}` : null;
   useEffect(() => {
