@@ -216,7 +216,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm leading-5 text-neutral-600 dark:text-neutral-400">
               {[serviceName, modality, lengthUnlessNamed(serviceName, appt.duration_minutes)].map((detail, position) =>
-                detail && <span key={position} className="min-w-0 [overflow-wrap:anywhere]">{detail}</span>
+                detail && <span key={position} className="min-w-0 break-words [overflow-wrap:anywhere]">{detail}</span>
               )}
               {!namesPractitioner ? null : performerName ? (
                 <span className="flex items-center gap-1.5">
