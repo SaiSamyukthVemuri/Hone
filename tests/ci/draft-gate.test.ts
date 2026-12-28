@@ -15,7 +15,7 @@ const HEAVY = [
   "storage-photos",
   "webkit-hon-62",
 ];
-const UNGATED = ["changes", "validate", "canonical-record"];
+const UNGATED = ["changes", "validate-checks", "validate-build", "validate-unit", "canonical-record"];
 const VALIDATE_GATE =
   "!cancelled() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success')";
 function jobBlock(src: string, job: string): string {
@@ -73,9 +73,12 @@ describe("CI-DRAFT-01 job conditions", () => {
       expect(ifLine(CI, job)).toBe(`\${{ ${VALIDATE_GATE} && github.event.pull_request.draft != true && ( ${inner} ) }}`);
     });
   }
+  it("the required validation check still runs on drafts", () => {
+    expect(jobBlock(CI, "validate")).not.toMatch(/pull_request\.draft/);
+  });
   for (const job of UNGATED) {
     it(`${job}: not draft-gated and its condition is untouched`, () => {
-      expect(ifLine(CI, job)).toBe(ifLine(base, job));
+      expect(ifLine(CI, job)).toBe(ifLine(base, job.startsWith("validate-") ? "validate" : job));
       expect(jobBlock(CI, job)).not.toMatch(/pull_request\.draft/);
     });
   }

@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import * as untypedBrowserGroups from "../../scripts/browser-groups.mjs";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
@@ -32,6 +32,7 @@ const BG = untypedBrowserGroups as {
   BROWSER_RUNNER_VCPUS: number;
   BROWSER_WORKERS: number;
   EXTENDED_SHARDS: number;
+  TARGETED_SHARD_MAX: number;
   TARGETED_SPECS_PER_SHARD: number;
   BROWSER_GROUPS: Record<string, { specs: string[] }>;
   specsForGroups: (groups: string[]) => string[];
@@ -457,6 +458,9 @@ describe("PR CI — path-aware lane selection", () => {
   it("every expensive lane is gated on the classifier", () => {
     for (const job of [
       "validate",
+      "validate-build",
+      "validate-checks",
+      "validate-unit",
       "db-integration",
       "browser-e2e-shard",
       "browser-e2e",
@@ -466,22 +470,15 @@ describe("PR CI — path-aware lane selection", () => {
     ]) {
       expect(jobs, `${job} must still exist`).toContain(job);
     }
-    // Ten gated lanes declare an `if:` on classifier output. validate,
-    // canonical-record (the docs-only production-record lane, #825 6215529089)
-    // and records-preflight (CI-COST-02) need `changes` alone. The seven heavy
-    // lanes, storage-photos (E-GAPS) and webkit-hon-62 (HON-62) included, also
-    // need records-preflight, so a red ledger or receipt stops them before they start,
-    // and validate (CI-COST-03), so a red type, lint, build or unit lane does too.
-    // HON-73 postmerge-proof is the fourth `needs: changes` job. It gates no lane
-    // (push-only, shadow; tests/ci/postmerge-proof.test.ts) and its `if:` begins
-    // with the event check, so the classifier-gated count below is unchanged.
-    expect((CI.match(/^ {4}needs: changes$/gm) ?? []).length).toBe(4);
+    // Three validation workers, canonical-record, records-preflight and the
+    // push-only shadow proof depend directly on the classifier alone.
+    expect((CI.match(/^ {4}needs: changes$/gm) ?? []).length).toBe(6);
     expect((CI.match(/^ {4}if: \$\{\{ github\.event_name == 'push' && needs\.changes\.result == 'success' && needs\.changes\.outputs\.docs_only != 'true' \}\}$/gm) ?? []).length).toBe(1);
     expect((CI.match(/^ {4}needs: \[changes, records-preflight, validate\]$/gm) ?? []).length).toBe(7);
     // CI-DRAFT-01: the seven heavy lanes (every Supabase-starting one) are wrapped in
-    // the draft gate; validate, canonical-record and records-preflight stay bare. The
+    // the draft gate. Five classifier-gated jobs still run on drafts. The
     // exact wrapping is proved against the base commit in tests/ci/draft-gate.test.ts.
-    expect((CI.match(/^ {4}if: \$\{\{ needs\.changes\.outputs\./gm) ?? []).length).toBe(3);
+    expect((CI.match(/^ {4}if: \$\{\{ needs\.changes\.outputs\./gm) ?? []).length).toBe(5);
     expect((CI.match(/^ {4}if: \$\{\{ !cancelled\(\) && [^\n]*? && github\.event\.pull_request\.draft != true && \( needs\.changes\.outputs\./gm) ?? []).length).toBe(7);
   });
 
@@ -500,24 +497,15 @@ describe("PR CI — path-aware lane selection", () => {
   });
 
   it("extended coverage creates exactly EXTENDED_SHARDS shards, from the derived total", () => {
-    // Run 30767725631 cancelled both 2-shard jobs at the 10-minute hard
-    // timeout with ZERO test failures (shard 2 reached 72/90). Four shards
-    // halve the per-shard load to ~45 tests.
-    //
-    // THE LITERAL PAIR IS GONE, and that is the repair rather than a relaxation:
-    // the targeted half is now CAPPED at the selected file count, so a fixed
-    // `[1,2,3]` could no longer be true. Extended is asserted from the
-    // expression that produces it.
-    //
-    // 4 -> 3 (saturate then shard): two workers per runner carry the work a
-    // fourth runner and its setup used to. NO literal divisor remains on any
-    // ci.yml --shard flag: every one reads the published total.
-    expect(BG.EXTENDED_SHARDS).toBe(3);
+    expect(BG.EXTENDED_SHARDS).toBe(6);
     expect(CI).toContain("const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });");
     expect(CI).toMatch(/fromJson\(needs\.changes\.outputs\.browser_shards\)/);
     // Commands only: a comment may describe the flag's shape (`--shard=N/`).
-    const commands = CI.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
-    const shardFlags = commands.match(/--shard=(?:\$\{\{[^}]*\}\}|\S)+/g) ?? [];
+    const browser = CI.slice(CI.indexOf("\n  browser-e2e-shard:"), CI.indexOf("\n  browser-e2e:"));
+    const flags = (text: string) => text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")
+      .match(/--shard=(?:\$\{\{[^}]*\}\}|\S)+/g) ?? [];
+    const shardFlags = flags(browser);
+    for (const f of flags(CI.replace(browser, ""))) expect(f).toBe("--shard=${{ matrix.shard }}/${{ strategy.job-total }}");
     expect(shardFlags.length, "the parallel pass and the native 3G pass").toBe(2);
     for (const f of shardFlags) expect(f).toBe("--shard=${{ matrix.shard }}/${SHARD_TOTAL}");
     expect(CI).not.toMatch(/SHARD_TOTAL=\d/);
@@ -542,9 +530,6 @@ describe("PR CI — path-aware lane selection", () => {
     expect(CI).toMatch(/extended\s+: target <25 min per shard, hard timeout 35 min/i);
     expect(CI).not.toMatch(/extended\s+: target <10 min per shard, hard timeout 25 min/i);
     expect(CI).toMatch(/FAILURE CEILING, not a performance target/i);
-    // Saturate then shard: each shard now carries a third of the suite on two
-    // workers, so the stated targets moved. Each stated target is parsed and
-    // must stay BELOW its ceiling.
     const target = (lane: string) => Number(new RegExp(`${lane}\\s+: target <(\\d+) min per shard, hard timeout (\\d+) min`).exec(CI)?.[1]);
     const stated = (lane: string) => Number(new RegExp(`${lane}\\s+: target <(\\d+) min per shard, hard timeout (\\d+) min`).exec(CI)?.[2]);
     expect(target("targeted")).toBe(15);
@@ -566,14 +551,12 @@ describe("PR CI — path-aware lane selection", () => {
     const perSpec = WORST_SUITE_MIN / MEASURED_SPECS;
     const b = shardTimeoutBudgets();
     const allSpecs = BG.specsForGroups(Object.keys(BG.BROWSER_GROUPS)).length;
-    // Extended: a third of the suite + setup + its native 3G share (~30.5 min).
+    // Retain the prior three-minute native allowance even with fewer cases per shard.
     const extendedShard = Math.ceil(allSpecs / BG.EXTENDED_SHARDS) * perSpec + WORST_SETUP_MIN + NATIVE_3G_SHARE_MIN;
     expect(extendedShard, "extended worst projection").toBeLessThan(b.extended);
-    // Targeted runs on the SAME shard count now (min 3 = cap 3), so its fourth
-    // shard for big selections is gone. Its ceiling must clear a shard at its
-    // spec budget AND the heaviest selection possible (every group).
+    // The targeted cap still has to cover every group on three runners.
     const atBudget = BG.TARGETED_SPECS_PER_SHARD * perSpec + WORST_SETUP_MIN;
-    const heaviest = Math.ceil(allSpecs / BG.EXTENDED_SHARDS) * perSpec + WORST_SETUP_MIN;
+    const heaviest = Math.ceil(allSpecs / BG.TARGETED_SHARD_MAX) * perSpec + WORST_SETUP_MIN;
     expect(atBudget, "a targeted shard at its spec budget").toBeLessThan(b.targeted);
     expect(heaviest, "the heaviest targeted shard (every group selected)").toBeLessThan(b.targeted);
     // Non-vacuity: the old 19 would NOT have cleared either.
@@ -838,7 +821,7 @@ describe("PR CI — path-aware lane selection", () => {
   });
 
   it("the nightly core browser shards and the nightly payment lane clear measured non-test time + tests + the install step's ceiling + 1 min", () => {
-    // nightly.yml runs the same quarter of the suite as an extended shard but has no native proof step. Slowest measured shard:
+    // Nightly matches the extended width and omits the supplemental native proof. Slowest measured shard:
     // nightly run 44344780024 shard 2 was CANCELLED at 25.2 min (212 of 243 passed, zero failures, 8.7 min setup), projected about 28 min
     // to finish; nightly shards otherwise took 13.3-22.8 min. The rule used above (measured + install ceiling + 1) gives 35.
     // Pinned exactly so shaving it back to a value just above one observation fails.
@@ -847,9 +830,6 @@ describe("PR CI — path-aware lane selection", () => {
     const PROJECTED_NIGHTLY_SHARD = 28;
     const doc = yaml.load(NIGHTLY) as { jobs: Record<string, { strategy?: { matrix?: { include?: { lane: string; timeout: number }[] } } }> };
     const lanes = Object.values(doc.jobs).flatMap((j) => j.strategy?.matrix?.include ?? []);
-    // Saturate then shard: EXTENDED_SHARDS core shards (was 4) at BROWSER_WORKERS
-    // workers. A third of the suite at 2 workers is at most ~19 min of tests
-    // (56.9 / 3) + the 8.7 min nightly setup, inside the projection below.
     const shards = lanes.filter((l) => new RegExp(`^core browser e2e \\(shard \\d\\/${BG.EXTENDED_SHARDS}\\)$`).test(l.lane));
     expect(shards.map((l) => l.lane), "every nightly core shard exists").toHaveLength(BG.EXTENDED_SHARDS);
     const job = Object.values(doc.jobs).find((j) => (j as { steps?: PwStep[] }).steps?.some((s) => s.id === "pw-cache")) as { steps: PwStep[] };
@@ -1077,17 +1057,13 @@ describe("PR CI — path-aware lane selection", () => {
       return m ? Number(m[1]) : -1;
     };
     expect(budget("changes")).toBeLessThanOrEqual(2);
-    // validate: TARGET unchanged, HARD TIMEOUT 15. On head e77b83cd `npm ci`
-    // alone took 7.1 min against a lane that normally finishes in 3.7-4.7 min
-    // TOTAL; typecheck then passed and Lint was 0.2 min in when the 8-minute
-    // ceiling killed the job, skipping Build, Unit tests and every safety gate.
-    // No assertion failed -- most were never run. Lower bound 8 so a revert
-    // turns this red.
-    // 15 -> 25 (NODE-HEAP-01, 1 Nov): with typecheck and the build no longer
-    // OOMing, PR runs reached 15.0 min mid-`npm test` with every test that ran
-    // passing (setup + build 5.2 min, tests 9.7+ min). The lower bound stays 8.
-    expect(budget("validate")).toBeGreaterThan(8);
-    expect(budget("validate")).toBeLessThanOrEqual(25);
+    // The 7.1 min npm ci outlier on e77b83cd outlasted most of an 8 min budget.
+    for (const worker of ["validate-checks", "validate-build", "validate-unit"]) {
+      expect(budget(worker), worker).toBeGreaterThan(8);
+      expect(budget(worker), worker).toBeLessThanOrEqual(25);
+    }
+    expect(budget("validate")).toBeGreaterThan(0);
+    expect(budget("validate")).toBeLessThanOrEqual(2);
     // db-integration: TARGET unchanged, HARD TIMEOUT 12. It carried a single 8
     // that served as both, which is the same shape as the payment lane below.
     // The lane historically finished at 6.1-7.5 min — the ceiling and the
@@ -1315,6 +1291,36 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
   it("the pre-pull bodies are identical across jobs except the exclusion list (and nightly's condition)", () => {
     const norm = (s: string) => s.replace(/EXCLUDE='[^']*'/, "EXCLUDE='…'").replace(/\n        if: matrix\.needs_supabase/, "");
     expect(new Set(real.map(norm)).size).toBe(1);
+  });
+
+  it("overlaps postgres with the other images and joins both pulls before starting Supabase", () => {
+    const dir = makeTmpDir("ci-pull-");
+    writeFileSync(path.join(dir, "supabase"), `#!/bin/bash\necho ${TABLE.cli}\n`, { mode: 0o755 });
+    writeFileSync(path.join(dir, "supabase-go"), FIXTURE.join("\n") + "\n");
+    const [{ run }] = yaml.load(real[0]) as { run: string }[];
+    // Hold postgres until the other group reaches storage. A serial loop cannot cross this barrier.
+    const stub = `
+      jq() { if [ "$2" = ".cli" ]; then echo ${TABLE.cli}; else echo sha256:fixture; fi; }
+      mkfifo "$RUNNER_TEMP/ready"
+      exec 3<> "$RUNNER_TEMP/ready"
+      docker() {
+        case "$1 $3" in
+          "pull ghcr.io/supabase/postgres@"*)
+            if read -r -t 5 <&3; then touch "$RUNNER_TEMP/overlap"; fi ;;
+          "pull ghcr.io/supabase/storage-api@"*) echo ready >&3 ;;
+          "tag "*) echo "$3" >> "$RUNNER_TEMP/tags" ;;
+        esac
+      }
+    `;
+    execFileSync("bash", ["-eo", "pipefail", "-c", `${stub}\n${run}\ncp "$RUNNER_TEMP/tags" "$RUNNER_TEMP/at-start"`], {
+      env: { NODE_ENV: "test", RUNNER_TEMP: dir, PATH: `${dir}:${process.env.PATH}` },
+      timeout: 15_000,
+    });
+    expect(existsSync(path.join(dir, "overlap"))).toBe(true);
+    const selected = readFileSync(path.join(dir, "pull-list.txt"), "utf8").trim().split("\n").map((l) => l.split(" ")[0]);
+    expect(selected).toEqual(expect.arrayContaining([expect.stringMatching(/^postgres:/), expect.stringMatching(/^storage-api:/)]));
+    expect(readFileSync(path.join(dir, "at-start"), "utf8").trim().split("\n").sort())
+      .toEqual(selected.map((image) => `ghcr.io/supabase/${image}`).sort());
   });
 
   it("every real pre-pull satisfies the supply-chain contract", () => {
@@ -1585,16 +1591,18 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(CONFIG).toMatch(/testMatch: \/\(availability-hours-editor\|webkit-time-input-key-probe\)\\\.spec\\\.ts\$\//);
   });
 
-  it("no required check is weakened or renamed: the aggregator's name and needs are exactly production's, and only webkit-hon-62 is a new job", () => {
+  it("keeps the browser aggregator's name and dependencies and leaves webkit-hon-62 optional", () => {
     const agg = jobs["browser-e2e"] as Job;
     expect(agg.name).toBe("browser e2e (local stack)");
     expect(agg.needs).toEqual(["changes", "browser-e2e-shard", "canonical-record"]);
-    expect(Object.keys(jobs).sort()).toEqual(
+    const ids = Object.keys(jobs).sort();
+    expect(ids.filter((id) => id.startsWith("validate-"))).toEqual(["validate-build", "validate-checks", "validate-unit"]);
+    expect(ids.filter((id) => !id.startsWith("validate-"))).toEqual(
       // records-preflight (CI-COST-02) is the other job added since; it is not
       // aggregated either, and validate re-runs its two files.
       // postmerge-proof (HON-73) is push-only and SHADOW: nothing needs it, and
       // tests/ci/postmerge-proof.test.ts pins that no job reads its outputs.
-      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "postmerge-proof", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
+      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "payment-browser-result", "postmerge-proof", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
     );
     for (const [name, def] of Object.entries(jobs)) {
       const needs = ([] as string[]).concat((def as Job).needs ?? []);
@@ -1604,6 +1612,56 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
 
   it("its hard timeout exceeds the ~10 min target plus the bounded 6 min install", () => {
     expect(job["timeout-minutes"]).toBeGreaterThan(10 + 6);
+  });
+});
+
+describe("payment browser shards", () => {
+  type PaymentStep = { id?: string; if?: string; run?: string; env?: Record<string, string>; with?: { name?: string } };
+  type PaymentJob = { name: string; needs: string[]; if: string; strategy?: unknown; outputs?: Record<string, string>; steps: PaymentStep[] };
+  const { jobs } = yaml.load(CI) as { jobs: Record<string, PaymentJob> };
+  const shards = jobs["payment-browser-e2e"];
+  const check = jobs["payment-browser-result"];
+
+  it("splits the full payment suite across two runners with isolated ledgers and reports", () => {
+    expect(shards.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2] } });
+    expect(shards.name).toBe("payment browser shard ${{ matrix.shard }} (fake stripe)");
+    expect(shards.steps.find((s) => s.run?.includes("HONE_E2E_RUN_ID="))?.run).toContain("HONE_E2E_RUN_ID=run-${{ matrix.shard }}-$(openssl rand -hex 6)");
+    expect(shards.steps.find((s) => s.id === "payment")?.run?.trim().split("\n")).toEqual([
+      "npm run test:e2e:payment -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=1",
+      'echo "shard_${{ matrix.shard }}=passed" >> "$GITHUB_OUTPUT"',
+    ]);
+    expect(shards.outputs).toEqual({
+      shard_1: "${{ steps.payment.outputs.shard_1 }}",
+      shard_2: "${{ steps.payment.outputs.shard_2 }}",
+    });
+    expect(shards.steps.find((s) => s.if === "failure()")?.with?.name).toBe("payment-playwright-traces-${{ matrix.shard }}");
+  });
+
+  it("keeps the stable check on the payment gates but inspects failures and cancellations", () => {
+    expect(check.name).toBe("payment browser e2e (fake stripe)");
+    expect(check.needs).toEqual([...shards.needs, "payment-browser-e2e"]);
+    expect(check.if).toBe(shards.if.replace("!cancelled()", "always()"));
+    expect(check.steps).toHaveLength(1);
+    expect(check.steps[0].if).toBeUndefined();
+    expect(check.steps[0].env).toEqual({
+      MATRIX_RESULT: "${{ needs.payment-browser-e2e.result }}",
+      SHARD_1: "${{ needs.payment-browser-e2e.outputs.shard_1 }}",
+      SHARD_2: "${{ needs.payment-browser-e2e.outputs.shard_2 }}",
+    });
+  });
+
+  it("requires both passing shards and a successful matrix", () => {
+    const run = (changes: Record<string, string>) => spawnSync("bash", ["-e", "-c", check.steps[0].run!], {
+      env: { NODE_ENV: "test", MATRIX_RESULT: "success", SHARD_1: "passed", SHARD_2: "passed", ...changes },
+    }).status;
+    expect(run({})).toBe(0);
+    for (const result of ["failure", "cancelled", "skipped", ""]) {
+      expect(run({ MATRIX_RESULT: result }), result).toBe(1);
+    }
+    for (const result of ["", "failed"]) {
+      expect(run({ SHARD_1: result })).toBe(1);
+      expect(run({ SHARD_2: result })).toBe(1);
+    }
   });
 });
 
@@ -2622,18 +2680,9 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(violations[0]).toMatch(/CLI version 2\.103\.0 is not the grants-parity pin/);
   });
 
-  // 7. The browser-e2e aggregator has NO checkout — it is shell arithmetic over
-  //    needs.*.result and is covered by the top-level permissions block alone.
-  //    Counting the checkouts stops guard 3 from silently assuming nine, and is
-  //    what lets guard 3 treat a checkout-free workflow as compliant: a
-  //    checkout cannot be DELETED to dodge the opt-out without moving this
-  //    number. Counted over the whole directory, so a checkout added by a new
-  //    workflow lands here too.
+  // Count declarations so removing a checkout cannot silently evade the credential guard.
   it("the checkout count across the workflow directory is the reviewed one", () => {
-    expect(
-      checkoutCount(WORKFLOWS),
-      "9 in ci.yml (the aggregator has none; canonical-record added by #825 6215529089; storage-photos by E-GAPS; webkit-hon-62 by HON-62; records-preflight by CI-COST-02) + 1 in nightly.yml + 1 in restore-drill.yml (DR-01A) + 1 in production-record-refresh.yml (automated record refresh)",
-    ).toBe(14);
+    expect(checkoutCount(WORKFLOWS), "13 in ci.yml plus nightly, restore-drill and record refresh").toBe(16);
   });
 
   // -------------------------------------------------------------------------
@@ -3389,7 +3438,7 @@ function docsConsistencyWiringFaults(doc: unknown): string[] {
     if (changes?.outputs?.[k] !== `\${{ steps.classify.outputs.${k} }}`) faults.push(`changes job does not export ${k}`);
   }
 
-  const unit = (jobs.validate?.steps ?? []).find((s) => s.run?.trim() === "npm test");
+  const unit = (jobs["validate-unit"]?.steps ?? []).find((s) => s.run?.trim() === "npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}");
   if (unit?.env?.CANONICAL_FRESHNESS !== VALIDATE_FRESHNESS) faults.push("validate's freshness mode is not the one the reader step mirrors");
 
   const record = jobs["canonical-record"];
@@ -3478,7 +3527,7 @@ describe("G4 — docs-only changes run the unit tests that read them", () => {
       j["canonical-record"].steps!.find((x) => x.env && "DOCS_READER_TESTS" in x.env)!.env!.CANONICAL_FRESHNESS = "enforce";
     }, "reader step does not use validate's freshness mode"],
     ["validate's mode changes without the reader step", (j: Record<string, Job>) => {
-      j.validate.steps!.find((x) => x.run?.trim() === "npm test")!.env!.CANONICAL_FRESHNESS = "measure";
+      j["validate-unit"].steps!.find((x) => x.run?.trim() === "npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}")!.env!.CANONICAL_FRESHNESS = "measure";
     }, "validate's freshness mode is not the one the reader step mirrors"],
     ["the aggregator no longer requires it", (j: Record<string, Job>) => {
       const agg = Object.values(j).find((x) => x.name === "browser e2e (local stack)")!;
@@ -3555,14 +3604,15 @@ describe("saturate then shard: workers before shards, one source of truth", () =
   const shardJob = doc.jobs["browser-e2e-shard"];
   const e2e = shardJob.steps.find((s) => s.id === "e2e")!;
 
-  it("the constants derive from the declared runner size", () => {
+  it("the shard limits assume two workers on the declared runner size", () => {
     expect(BG.BROWSER_RUNNER_VCPUS).toBe(4);
     // Each worker chain (chromium + next-server + postgres) needs ~2 cores.
     expect(BG.BROWSER_WORKERS).toBe(Math.max(1, Math.floor(BG.BROWSER_RUNNER_VCPUS / 2)));
-    const remeasure = "3 extended shards and the 35/30 min ceilings were measured at 2 workers on 4 vCPUs; changing the runner size means RE-MEASURING them, not editing these numbers";
+    const remeasure = "Re-measure shard counts and the 35/30 min ceilings if the runner size changes";
     expect(BG.BROWSER_WORKERS, remeasure).toBe(2);
     expect(BG.TARGETED_SPECS_PER_SHARD).toBe(25 * BG.BROWSER_WORKERS);
-    expect(BG.EXTENDED_SHARDS, remeasure).toBe(3);
+    expect(BG.TARGETED_SHARD_MAX, remeasure).toBe(3);
+    expect(BG.EXTENDED_SHARDS, remeasure).toBe(6);
   });
 
   it("the changes job publishes the worker count and runner size from browser-groups.mjs", () => {
@@ -3606,12 +3656,14 @@ describe("saturate then shard: workers before shards, one source of truth", () =
     expect(run(4, "4", "").code).not.toBe(0);
   });
 
+  const shardCount = (extended: boolean) => extended ? BG.EXTENDED_SHARDS : BG.TARGETED_SHARD_MAX;
+
   /** Runs the real e2e step with npx stubbed; returns each npx call and the exit code. */
   function runE2e(o: { extended: boolean; shard: number; rcParallel?: number; rcExclusive?: number }) {
     const specs = "e2e/a.spec.ts e2e/dat-002-read-failure-refusal.spec.ts";
     const script = String(e2e.run)
       .replace(/\$\{\{ needs\.changes\.outputs\.browser_reason \}\}/g, "fixture")
-      .replace(/\$\{\{ needs\.changes\.outputs\.browser_shard_total \}\}/g, "3")
+      .replace(/\$\{\{ needs\.changes\.outputs\.browser_shard_total \}\}/g, String(shardCount(o.extended)))
       .replace(/\$\{\{ needs\.changes\.outputs\.browser_workers \}\}/g, "2")
       .replace(/\$\{\{ needs\.changes\.outputs\.browser_extended \}\}/g, String(o.extended))
       .replace(/\$\{\{ needs\.changes\.outputs\.browser_specs \}\}/g, specs)
@@ -3632,10 +3684,10 @@ describe("saturate then shard: workers before shards, one source of truth", () =
 
   it("the parallel pass reads the published worker count and divisor, and skips @exclusive", () => {
     for (const extended of [true, false]) {
-      for (const shard of [1, 2, 3]) {
+      for (let shard = 1; shard <= shardCount(extended); shard++) {
         const parallel = runE2e({ extended, shard }).calls.filter((c) => c.includes("--grep-invert"));
         expect(parallel, `${extended ? "extended" : "targeted"} shard ${shard}`).toHaveLength(1);
-        expect(parallel[0]).toContain(`--shard=${shard}/3 --workers=2 --grep-invert @exclusive`);
+        expect(parallel[0]).toContain(`--shard=${shard}/${shardCount(extended)} --workers=2 --grep-invert @exclusive`);
         expect(parallel[0]).toContain("reuse= html=");
         expect(parallel[0].includes("e2e/a.spec.ts"), "targeted hands Playwright exactly its selection").toBe(!extended);
       }
@@ -3647,9 +3699,11 @@ describe("saturate then shard: workers before shards, one source of truth", () =
 
   it("the @exclusive pass runs exactly once across the shards, alone, with its own output and report dirs", () => {
     for (const extended of [true, false]) {
-      const exclusive = [1, 2, 3].flatMap((shard) => runE2e({ extended, shard }).calls.filter((c) => c.includes("--grep @exclusive")));
+      const calls = Array.from({ length: shardCount(extended) }, (_, i) => runE2e({ extended, shard: i + 1 }).calls);
+      const exclusive = calls.flat().filter((c) => c.includes("--grep @exclusive"));
       expect(exclusive, extended ? "extended" : "targeted").toHaveLength(1);
       const [call] = exclusive;
+      expect(calls[0]).toContain(call);
       expect(call).toContain("--workers=1 --grep @exclusive");
       expect(call).toContain("--output=test-results/exclusive-shard-1");
       expect(call).toMatch(/reuse=1 html=playwright-report-exclusive /);
@@ -3680,7 +3734,7 @@ describe("saturate then shard: workers before shards, one source of truth", () =
   });
 
   it("nightly runs EXTENDED_SHARDS core lanes at BROWSER_WORKERS workers, plus the @exclusive pass once", () => {
-    type Lane = { lane: string; command?: string; runner_vcpus?: number; exclusive_pass?: boolean };
+    type Lane = { lane: string; command?: string; runner_vcpus?: number; exclusive_pass?: boolean; needs_supabase?: boolean; needs_browsers?: boolean };
     const nd = yaml.load(NIGHTLY) as { jobs: Record<string, { strategy?: { matrix?: { include?: Lane[] } }; steps?: Step[] }> };
     const job = nd.jobs["full-matrix"];
     const core = (job.strategy?.matrix?.include ?? []).filter((l) => l.lane.startsWith("core browser e2e"));
@@ -3688,6 +3742,8 @@ describe("saturate then shard: workers before shards, one source of truth", () =
     core.forEach((l, i) => {
       expect(l.command).toBe(`npx playwright test --shard=${i + 1}/${BG.EXTENDED_SHARDS} --workers=${BG.BROWSER_WORKERS} --grep-invert @exclusive`);
       expect(l.runner_vcpus).toBe(BG.BROWSER_RUNNER_VCPUS);
+      expect(l.needs_supabase).toBe(true);
+      expect(l.needs_browsers).toBe(true);
     });
     expect(core.filter((l) => l.exclusive_pass === true).map((l) => l.lane)).toEqual([core[0].lane]);
     expect((job.strategy?.matrix?.include ?? []).filter((l) => l.exclusive_pass !== undefined)).toHaveLength(1);

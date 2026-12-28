@@ -74,15 +74,8 @@ jobs:
             needs_supabase: true
             needs_browsers: false
             timeout: 30
-          # Browser ceilings are FAILURE CEILINGS sized to setup plus tests, not
-          # targets. Each shard runs the same third of the full suite as ci.yml's
-          # extended shard; payment matches ci.yml's 23.
-          # SATURATE THEN SHARD (4 -> 3 shards at 2 workers), consistent with ci.yml:
-          # the shard count, --workers and runner_vcpus are literals here (nightly has
-          # no changes job), pinned by tests/ci to EXTENDED_SHARDS, BROWSER_WORKERS and
-          # BROWSER_RUNNER_VCPUS in scripts/browser-groups.mjs. The whole suite at 2
-          # workers took 40.8-56.9 min of tests on one runner, so a third is at most
-          # ~19 min + the 8.7 min nightly setup below = ~27.7, under the same 35.
+          # Nightly has no changes job. tests/ci pins the core lanes to the
+          # extended width, workers and runner size in scripts/browser-groups.mjs.
           # @exclusive specs change stack-global state: every core lane skips them and
           # lane 1 alone runs them afterwards on one worker (exclusive_pass).
           # CORE SHARDS 25 -> 35 and PAYMENT 18 -> 23 (2026-11-23). ci.yml's extended
@@ -103,28 +96,49 @@ jobs:
           # At 15, runs 39602074266 and 39781365862 cancelled shards 1 and 3 and
           # google at the ceiling with no assertion failure (google spent 12 of
           # its 15 minutes before the lane step started).
-          - lane: "core browser e2e (shard 1/3)"
-            command: "npx playwright test --shard=1/3 --workers=2 --grep-invert @exclusive"
+          - lane: "core browser e2e (shard 1/6)"
+            command: "npx playwright test --shard=1/6 --workers=2 --grep-invert @exclusive"
             needs_supabase: true
             needs_browsers: true
             runner_vcpus: 4
             exclusive_pass: true
             timeout: 35
             timing_artifact: junit-nightly-playwright-shard-1
-          - lane: "core browser e2e (shard 2/3)"
-            command: "npx playwright test --shard=2/3 --workers=2 --grep-invert @exclusive"
+          - lane: "core browser e2e (shard 2/6)"
+            command: "npx playwright test --shard=2/6 --workers=2 --grep-invert @exclusive"
             needs_supabase: true
             needs_browsers: true
             runner_vcpus: 4
             timeout: 35
             timing_artifact: junit-nightly-playwright-shard-2
-          - lane: "core browser e2e (shard 3/3)"
-            command: "npx playwright test --shard=3/3 --workers=2 --grep-invert @exclusive"
+          - lane: "core browser e2e (shard 3/6)"
+            command: "npx playwright test --shard=3/6 --workers=2 --grep-invert @exclusive"
             needs_supabase: true
             needs_browsers: true
             runner_vcpus: 4
             timeout: 35
             timing_artifact: junit-nightly-playwright-shard-3
+          - lane: "core browser e2e (shard 4/6)"
+            command: "npx playwright test --shard=4/6 --workers=2 --grep-invert @exclusive"
+            needs_supabase: true
+            needs_browsers: true
+            runner_vcpus: 4
+            timeout: 35
+            timing_artifact: junit-nightly-playwright-shard-4
+          - lane: "core browser e2e (shard 5/6)"
+            command: "npx playwright test --shard=5/6 --workers=2 --grep-invert @exclusive"
+            needs_supabase: true
+            needs_browsers: true
+            runner_vcpus: 4
+            timeout: 35
+            timing_artifact: junit-nightly-playwright-shard-5
+          - lane: "core browser e2e (shard 6/6)"
+            command: "npx playwright test --shard=6/6 --workers=2 --grep-invert @exclusive"
+            needs_supabase: true
+            needs_browsers: true
+            runner_vcpus: 4
+            timeout: 35
+            timing_artifact: junit-nightly-playwright-shard-6
           - lane: "payment e2e (fake stripe)"
             command: "npm run test:e2e:payment"
             needs_supabase: true
@@ -276,40 +290,47 @@ jobs:
             printf '%s %s\n' "${image##*/}" "$image" >> "$RUNNER_TEMP/pull-list.txt"
           done < "$RUNNER_TEMP/cli-images.txt"
           echo "images: $(awk '{print $1}' "$RUNNER_TEMP/pull-list.txt" | tr '\n' ' ')"
-          from_ghcr=0; from_fallback=""; missing=""
-          while read -r IMG ORIG; do
-            NAME="${IMG%%:*}"
-            D="$(jq -r --arg k "$IMG" '.images[$k] // empty' "$TABLE")"
-            if [ -z "$D" ]; then
-              echo "::warning title=Supabase image pre-pull::$IMG is not in the digest table; left to the stack start."
-              missing="$missing $IMG"; continue
-            fi
-            ref=""; via=""
-            for i in 1 2; do
-              if docker pull -q "ghcr.io/supabase/$NAME@$D" > /dev/null 2>&1; then ref="ghcr.io/supabase/$NAME@$D"; via=ghcr; break; fi
-              echo "ghcr pull of $IMG refused (attempt $i)"; sleep $((i*15))
+          # Two streams avoid the registry burst of pulling the whole stack at once.
+          pull_images() {
+            from_ghcr=0; from_fallback=""; missing=""
+            while read -r IMG ORIG; do
+              NAME="${IMG%%:*}"
+              D="$(jq -r --arg k "$IMG" '.images[$k] // empty' "$TABLE")"
+              if [ -z "$D" ]; then
+                echo "::warning title=Supabase image pre-pull::$IMG is not in the digest table; left to the stack start."
+                missing="$missing $IMG"; continue
+              fi
+              ref=""; via=""
+              for i in 1 2; do
+                if docker pull -q "ghcr.io/supabase/$NAME@$D" > /dev/null 2>&1; then ref="ghcr.io/supabase/$NAME@$D"; via=ghcr; break; fi
+                echo "ghcr pull of $IMG refused (attempt $i)"; sleep $((i*15))
+              done
+              if [ -z "$ref" ]; then
+                case "$NAME" in
+                  vector|logflare) echo "no fallback for $NAME: it runs with the Docker socket; left to the stack start" ;;
+                  *)
+                    for base in public.ecr.aws/supabase/$NAME docker.io/supabase/$NAME ${ORIG:+docker.io/${ORIG%%:*}}; do
+                      if docker pull -q "$base@$D" > /dev/null 2>&1; then
+                        if docker image inspect --format '{{json .RepoDigests}}' "$base@$D" 2> /dev/null | grep -q "@$D"; then ref="$base@$D"; via="$base"; break; fi
+                        echo "::warning title=Supabase image pre-pull::$base@$D did not report digest $D; discarded, not tagged."
+                        docker rmi "$base@$D" > /dev/null 2>&1
+                      fi
+                    done ;;
+                esac
+              fi
+              if [ -n "$ref" ] && docker tag "$ref" "ghcr.io/supabase/$IMG"; then
+                if [ "$via" = ghcr ]; then from_ghcr=$((from_ghcr + 1)); else from_fallback="$from_fallback $IMG($via)"; echo "using $via for $IMG by digest $D, re-tagged locally"; fi
+              else
+                echo "::warning title=Supabase image pre-pull::$IMG could not be pulled and verified from ghcr, ECR or Docker Hub; left to the stack start."
+                missing="$missing $IMG"
+              fi
             done
-            if [ -z "$ref" ]; then
-              case "$NAME" in
-                vector|logflare) echo "no fallback for $NAME: it runs with the Docker socket; left to the stack start" ;;
-                *)
-                  for base in public.ecr.aws/supabase/$NAME docker.io/supabase/$NAME ${ORIG:+docker.io/${ORIG%%:*}}; do
-                    if docker pull -q "$base@$D" > /dev/null 2>&1; then
-                      if docker image inspect --format '{{json .RepoDigests}}' "$base@$D" 2> /dev/null | grep -q "@$D"; then ref="$base@$D"; via="$base"; break; fi
-                      echo "::warning title=Supabase image pre-pull::$base@$D did not report digest $D; discarded, not tagged."
-                      docker rmi "$base@$D" > /dev/null 2>&1
-                    fi
-                  done ;;
-              esac
-            fi
-            if [ -n "$ref" ] && docker tag "$ref" "ghcr.io/supabase/$IMG"; then
-              if [ "$via" = ghcr ]; then from_ghcr=$((from_ghcr + 1)); else from_fallback="$from_fallback $IMG($via)"; echo "using $via for $IMG by digest $D, re-tagged locally"; fi
-            else
-              echo "::warning title=Supabase image pre-pull::$IMG could not be pulled and verified from ghcr, ECR or Docker Hub; left to the stack start."
-              missing="$missing $IMG"
-            fi
-          done < "$RUNNER_TEMP/pull-list.txt"
-          echo "pre-pull summary: $from_ghcr from ghcr; fallback by digest:${from_fallback:- none}; left to the start:${missing:- none}"
+            echo "pre-pull summary ($1): $from_ghcr from ghcr; fallback by digest:${from_fallback:- none}; left to the start:${missing:- none}"
+          }
+          grep '^postgres:' "$RUNNER_TEMP/pull-list.txt" | pull_images postgres &
+          postgres_pid=$!
+          grep -v '^postgres:' "$RUNNER_TEMP/pull-list.txt" | pull_images services
+          wait "$postgres_pid"
 
       - name: Bring up the database
         id: sb_start
@@ -342,7 +363,7 @@ jobs:
           set -euo pipefail
           HAVE_VCPUS="$(nproc)"
           if [ "$HAVE_VCPUS" -lt "$WANT_VCPUS" ]; then
-            echo "::error::this runner has $HAVE_VCPUS vCPUs but the lane declares $WANT_VCPUS. Change BROWSER_RUNNER_VCPUS in scripts/browser-groups.mjs, RE-MEASURE EXTENDED_SHARDS and the ceilings at the new worker count (3 shards is valid only at 2 workers; 2-vCPU evidence: PR 2019), then match this lane runner_vcpus, --workers and shard count."
+            echo "::error::this runner has $HAVE_VCPUS vCPUs but the lane declares $WANT_VCPUS. Change BROWSER_RUNNER_VCPUS in scripts/browser-groups.mjs, RE-MEASURE EXTENDED_SHARDS and the ceilings at the new worker count (2-vCPU evidence: PR 2019), then match this lane runner_vcpus, --workers and shard count."
             exit 1
           fi
           echo "runner vCPUs $HAVE_VCPUS >= declared $WANT_VCPUS"

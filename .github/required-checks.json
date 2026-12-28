@@ -15,6 +15,14 @@
   ],
   "not_required": [
     {
+      "name": "typecheck, lint and safety gates",
+      "reason": "The required validation check fails unless this worker succeeds."
+    },
+    {
+      "name": "production build",
+      "reason": "The required validation check fails unless this worker succeeds."
+    },
+    {
       "name": "canonical production record (docs-only)",
       "reason": "Runs only for docs-only diffs; the browser e2e (local stack) aggregator needs it, so it is enforced through that check."
     },
