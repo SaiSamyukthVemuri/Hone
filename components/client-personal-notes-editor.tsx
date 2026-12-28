@@ -2,7 +2,7 @@
 
 import { startTransition, useActionState, useRef, useState } from "react";
 import { unstable_rethrow } from "next/navigation";
-import { isServerActionTransportFailure } from "@/lib/reliability/server-action-transport";
+import { isUnconfirmedActionResponse } from "@/lib/reliability/server-action-transport";
 import { PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import {
   insertBullet,
@@ -88,9 +88,7 @@ export function ClientPersonalNotesEditor({
         }
       } catch (error) {
         unstable_rethrow(error);
-        if (!isServerActionTransportFailure(error) &&
-            !(error instanceof TypeError && error.message === "network error") &&
-            !(error instanceof Error && error.message === "An unexpected response was received from the server.")) throw error;
+        if (!isUnconfirmedActionResponse(error)) throw error;
         return { status: "uncertain", message: INTERRUPTED, sent, before };
       }
       setSavedNotes(sent.personal_notes);
