@@ -198,14 +198,16 @@ describe("Treatment intelligence latest setup", () => {
     expect(html).toContain(setup.readings[0]!.label.replace(/&/g, "&amp;"));
   });
 
-  it("keeps the old-style line for an old-style block", () => {
+  it("retains mode and energy for a legacy block", () => {
     const base = buildTreatmentIntelligence({
       sessionsNewestFirst: sessions as never,
       blocks: [intelBlock("b2", { mode: "thermo", energy_level: 11 })],
     });
     expect(withMachineSetups(base, new Map())).toBe(base);
     const html = renderToStaticMarkup(createElement(TreatmentIntelligenceCard, { intelligence: base, unavailable: false, timeZone: "UTC" }));
-    expect(html).toContain("Thermolysis · EL 11");
+    expect(html).toContain("Thermolysis");
+    expect(html).toContain("EL 11");
+    expect(html).not.toContain("Thermolysis · EL 11");
   });
 });
 
