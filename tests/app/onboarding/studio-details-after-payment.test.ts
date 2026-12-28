@@ -77,7 +77,7 @@ async function mount() {
     });
   const start = () =>
     act(async () => {
-      [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Get started")!.click();
+      [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Choose timezone")!.click();
     });
   return { host, field, fill, start };
 }
@@ -98,7 +98,7 @@ describe("the welcome step collects the studio details after payment", () => {
   it("sends the public address only when the owner typed one", async () => {
     A.save.mockResolvedValue({ ok: true });
     const w = await mount();
-    w.fill(w.field("Studio address (optional)"), "1 Main St, Ottawa");
+    w.fill(w.field("Public studio address (optional)"), "1 Main St, Ottawa");
     await w.start();
     expect(A.save).toHaveBeenCalledWith("Twin owner's studio", "Twin Owner", "1 Main St, Ottawa");
   });

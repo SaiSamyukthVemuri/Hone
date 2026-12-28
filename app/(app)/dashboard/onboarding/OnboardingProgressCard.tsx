@@ -25,7 +25,7 @@ const MARK_QUIET =
   "border border-neutral-300 text-neutral-400 dark:border-neutral-700";
 
 function Mark({ status }: { status: OnboardingStepState["status"] }) {
-  const glyph = status === "done" ? "✓" : status === "skipped" ? "–" : "·";
+  const glyph = status === "done" ? "✓" : status === "skipped" ? "–" : "";
   const tone =
     status === "done" ? "bg-emerald-600 text-white" : MARK_QUIET;
   return (
@@ -50,7 +50,7 @@ export function OnboardingProgressCard({
 
   return (
     <section
-      className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
+      className="py-4"
       aria-label="Studio setup progress"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -88,7 +88,7 @@ export function OnboardingProgressCard({
         {rows.map((step) => (
           <li
             key={step.key}
-            className="flex items-center justify-between gap-3 py-2.5"
+            className="relative flex min-h-11 items-center justify-between gap-3 py-2.5"
           >
             <span className="flex items-center gap-2.5">
               <Mark status={step.status} />
@@ -110,7 +110,7 @@ export function OnboardingProgressCard({
             {step.status !== "done" && step.resolvedHref ? (
               <Link
                 href={step.resolvedHref}
-                className="text-xs font-medium text-neutral-600 underline decoration-neutral-300 underline-offset-2 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-neutral-100"
+                className="after:absolute after:inset-0 text-xs font-medium text-neutral-600 underline decoration-neutral-300 underline-offset-2 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-neutral-100"
               >
                 Set up
               </Link>

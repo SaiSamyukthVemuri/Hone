@@ -43,7 +43,7 @@ export function WaitlistScreen({ read, capacity }: { read: Extract<WaitlistRead,
     </header>
 
     <section aria-labelledby="wl-next" className="space-y-3 rounded-xl border border-line bg-surface-sunken p-4">
-      <p className="text-sm font-medium text-fg-muted">Your next move</p><h2 id="wl-next" className="text-2xl font-semibold tracking-tight text-fg">{nextMove}</h2>
+      <h2 id="wl-next" className="text-2xl font-semibold tracking-tight text-fg">{nextMove}</h2>
       <p className="text-sm text-fg-muted">{available ? `${available.fit} non-overlapping consultation appointments fit the selected dates; ${available.outstanding} outstanding invitations are counted against them. Check each person’s service and availability before inviting.` : "Capacity could not be estimated for the current selection. No invitation count is suggested."}</p>
       <PendingLink href={WAITLIST_PATH} className={BUTTON}>Review waitlist</PendingLink>
     </section>
@@ -51,8 +51,8 @@ export function WaitlistScreen({ read, capacity }: { read: Extract<WaitlistRead,
     <section aria-labelledby="wl-cohort" className="space-y-3">
       <div className="space-y-1"><h2 id="wl-cohort" className="text-xl font-semibold tracking-tight text-fg">From invitation to booking</h2><p className="text-sm text-fg-muted">Invitations issued in the last 30 days (since {new Intl.DateTimeFormat("en-US", { timeZone: view.timezone, dateStyle: "medium" }).format(new Date(view.periodStartIso))}, up to now). Outcomes reflect the latest read.</p></div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Metric title="Invitations issued" value={countText(summary.invitationsSent)} note="Counts invitation records, not delivery receipts or message retries." />
-        <Metric title="People invited" value={countText(summary.peopleInvited)} note="Distinct waitlist entries in this invitation cohort." />
+        <Metric title="Invitations issued" value={countText(summary.invitationsSent)} note="Retries count once." />
+        <Metric title="People invited" value={countText(summary.peopleInvited)} note="Each waitlist entry counts once." />
         <Metric title="Booked through invitation" value={countText(view.booked)} note="Linked bookings, including those later cancelled. A used link alone is not a booking." />
         <Metric title="Invitation-to-booking rate" value={view.conversion ? `${Math.round(view.conversion.percent * 10) / 10}%` : "Not available"} note={view.conversion ? `${view.conversion.booked} linked bookings ÷ ${view.conversion.invitations} issued invitations. Pending invitations remain in the denominator.${(row("attribution-unavailable") ?? 0) > 0 ? ` ${row("attribution-unavailable")} more ${row("attribution-unavailable") === 1 ? "booking was" : "bookings were"} made without a link to an invitation and ${row("attribution-unavailable") === 1 ? "is" : "are"} not counted, so this is a minimum.` : ""}` : summary.bookingUnavailable ? "Booking attribution is not available yet. Link use is shown separately below." : "A rate needs a non-empty, fully reconciled invitation cohort."} />
       </div>
@@ -76,7 +76,7 @@ export function WaitlistScreen({ read, capacity }: { read: Extract<WaitlistRead,
           <PendingButton variant="secondary" disabled={services.length === 0} busyLabel="Showing…">Show capacity</PendingButton>
         </PendingGetForm>
       </div>
-      <div className="grid gap-3 sm:grid-cols-3"><Metric title="Consultations that fit" value={available ? String(available.fit) : "Not available"} note={service ? `${service.name} · next ${params.days} days, including today.` : read.servicesAvailable ? "No eligible consultation selected." : "The consultation service list could not be read."} /><Metric title="Outstanding invitations" value={available ? String(available.outstanding) : "Not available"} note={available?.outstandingScope === "all" ? "Conservative fallback: every live invitation, whatever its dates." : "Live invitations competing for these dates, across services."} /><Metric title="Remaining invitation allowance" value={available ? String(available.open) : "Not available"} note="Consultations that fit minus outstanding invitations, never below zero." /></div>
+      <div className="grid gap-3 sm:grid-cols-3"><Metric title="Consultations that fit" value={available ? String(available.fit) : "Not available"} note={service ? `${service.name} over the next ${params.days} days, including today.` : read.servicesAvailable ? "No eligible consultation selected." : "The consultation service list could not be read."} /><Metric title="Outstanding invitations" value={available ? String(available.outstanding) : "Not available"} note={available?.outstandingScope === "all" ? "Includes all active invitations." : "Live invitations competing for these dates, across services."} /><Metric title="Remaining invitation allowance" value={available ? String(available.open) : "Not available"} note="Consultations that fit minus outstanding invitations, never below zero." /></div>
       <p className="text-xs text-fg-muted">These are minimums. The estimator treats the studio as one calendar and may under-count a team’s capacity. Overlapping start times are not added together. Invitations do not reserve appointments; availability and the allowance are checked again when you invite.</p>
     </section>
 
@@ -91,6 +91,6 @@ export function WaitlistScreen({ read, capacity }: { read: Extract<WaitlistRead,
       </Panel>
     </div>
     <details className="rounded-xl border border-line bg-surface p-4"><summary className={cx("cursor-pointer text-sm font-medium text-fg", FOCUS_RING)}>How these figures are counted</summary><div className="mt-4 space-y-3 text-sm text-fg-muted"><p>Invitation figures share one cohort: invitations issued since the stated date. Re-inviting someone creates another invitation; a message retry does not. People invited counts distinct waitlist entries. Booked counts only appointments explicitly linked to their invitation, including bookings later cancelled.</p><p>The conversion rate uses all issued invitations, including pending ones, and is not a mature-cohort forecast. Reads can finish at slightly different times; a cohort that cannot reconcile has no rate. Missing booking support or a failed read is shown as not available, never zero.</p><p>The capacity estimate uses the same consultation slot engine and competing-invitation count as the invitation workflow. It is information for your review, not permission to send and not a prediction that someone will book.</p></div></details>
-    <footer className="flex flex-wrap items-start justify-between gap-2 border-t border-line pt-3 text-xs text-fg-muted"><span>{view.timezone} · Read at {new Intl.DateTimeFormat("en-US", { timeZone: view.timezone, dateStyle: "medium", timeStyle: "short" }).format(new Date(view.asOf))}</span><span>Only the studio owner is shown this page. Waitlist entries and invitations are restricted to the owner in the database; capacity uses the existing owner-gated estimator.</span></footer>
+    <footer className="flex flex-wrap items-start justify-between gap-2 border-t border-line pt-3 text-xs text-fg-muted"><span>{view.timezone}</span></footer>
   </div>;
 }

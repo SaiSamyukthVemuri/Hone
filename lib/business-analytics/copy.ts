@@ -40,8 +40,7 @@ export const UNNAMED_TEAM_MEMBER_LABEL = "Team member";
 export const EVIDENCE_NOT_READABLE_NOTE = "This kind of price evidence cannot be read yet, so it is not counted here. That is not a zero, and it does not mean no visit has it.";
 
 export const ANALYTICS_TITLE = "Analytics";
-export const ANALYTICS_TABS = ["Overview", "Clients", "Sources", "Waitlist", "Capacity", "Statements", "Treatments", "Team"] as const;
-export const TABS_NOT_AVAILABLE_NOTE = "Treatments and Team are not available yet.";
+export const ANALYTICS_TABS = ["Overview", "Clients", "Sources", "Waitlist", "Capacity", "Statements"] as const;
 export const UNFINISHED_CHARTS_UNAVAILABLE = "Not available yet. This comes from clinical records, which need their own permissions design before Analytics can show it.";
 export const NOT_ENOUGH_HISTORY_NOTE = (n: number): string => `${n} ${n === 1 ? "client has" : "clients have"} fewer than two visit dates and ${n === 1 ? "is" : "are"} not judged.`;
 export const BEYOND_USUAL_FILTER_NOTE = "With a team-member filter, this counts every client that team member has ever seen, not only those seen in this period. Each client's gap still uses all of their visits.";

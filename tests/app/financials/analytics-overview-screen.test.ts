@@ -84,8 +84,8 @@ describe("the Overview screen renders the view it is given", () => {
     expect(sv).toContain("Price shown at online booking:");
     expect(sv).toMatch(/Price shown at online booking:<\/span> Not available\./);
   });
-  it("the owner-only note is on the page and in the definitions", () => {
-    expect(html.match(/Only owners see Analytics and payment records/g)?.length).toBe(2);
+  it("the owner-only note appears once on the page", () => {
+    expect(html.match(/Only owners see Analytics and payment records/g)?.length).toBe(1);
   });
 });
 describe("every unavailable figure renders its reason sentence, never a blank, a zero or a dropped card", () => {
@@ -238,12 +238,12 @@ describe("the money labels say what each figure includes", () => {
 describe("the Overview layout", () => {
   const html = render(healthy());
   const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
-  it("has the new title, the Overview tab as current, Clients, Sources and Waitlist as links, links to Capacity and Statements, and two placeholders", () => {
+  it("has the new title, the Overview tab as current, Clients, Sources and Waitlist as links, links to Capacity and Statements, and no unavailable destinations", () => {
     expect(html).toContain("<h1");
     expect(html).toMatch(/<h1[^>]*>Analytics<\/h1>/);
     const tabs = html.match(/<ul[^>]*aria-label="Analytics sections"[^>]*>([\s\S]*?)<\/ul>/)?.[1] ?? "";
     expect(tabs).toContain('aria-current="page"');
-    expect((tabs.match(/aria-disabled="true"/g) ?? []).length).toBe(2);
+    expect(tabs).not.toContain('aria-disabled="true"');
     const links = [...tabs.matchAll(/<a [^>]*href="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
     expect(links).toHaveLength(5);
     expect(links).toContain("/dashboard/capacity");
@@ -251,7 +251,8 @@ describe("the Overview layout", () => {
     expect(links).toContain("/financials/analytics/waitlist");
     expect(links[0].startsWith("/financials/analytics/clients")).toBe(true);
     expect(links[1].startsWith("/financials/analytics/sources")).toBe(true);
-    expect(text(tabs)).toMatch(/Capacity.*Statements.*Treatments.*not available yet.*Team.*not available yet/);
+    expect(text(tabs)).toMatch(/Capacity.*Statements/);
+    expect(text(tabs)).not.toMatch(/Treatments|Team|not available yet/);
   });
   it("Export data and Print / Save PDF are the existing routes; no explore links to unbuilt pages", () => {
     expect(html).toMatch(/<a href="\/financials\/analytics\/export\.csv[^"]*"[^>]*>Export data<\/a>/);
@@ -299,8 +300,8 @@ describe("chart markers, the money difference, month wording and the beyond-usua
   };
   it("a one-point series draws a visible marker (a circle), and its row is still in the data table", () => {
     const c = card(render(oneDay()), "ov-series") ?? "";
-    expect((c.match(/<circle[^>]*data-isolated="current"/g) ?? []).length).toBe(1);
-    expect((c.match(/<circle[^>]*data-isolated="previous"/g) ?? []).length).toBe(1);
+    expect((c.match(/<rect[^>]*data-isolated="current"/g) ?? []).length).toBe(1);
+    expect((c.match(/<rect[^>]*data-isolated="previous"/g) ?? []).length).toBe(1);
     expect((c.match(/<tr class="border-b border-line\/60"/g) ?? []).length).toBe(1);
     expect(c).toContain("$90.00");
   });

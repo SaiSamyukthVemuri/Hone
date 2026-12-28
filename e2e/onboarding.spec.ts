@@ -35,7 +35,7 @@ async function confirmTimezone(wizard: Locator, studioId: string) {
 
 async function startAndConfirmTimezone(wizard: Locator, studioId: string) {
   await timeFeedback(wizard.page(), "setup.timezone", `${WIZARD} select[name="timezone"]`, () =>
-    wizard.getByRole("button", { name: "Get started" }).click());
+    wizard.getByRole("button", { name: "Choose timezone" }).click());
   await expect(wizard.locator('select[name="timezone"]')).toHaveValue("");
   await confirmTimezone(wizard, studioId);
 }
@@ -124,11 +124,11 @@ test.describe("onboarding v2 — flag ON", () => {
     const wizard = page.locator(WIZARD);
     await expect(wizard).toBeVisible();
     await expect(
-      wizard.getByRole("heading", { name: "Welcome to Hone" }),
+      wizard.getByRole("heading", { name: "Studio details" }),
     ).toBeVisible();
     await expect(wizard.getByText(/Step 1 of 7\b/)).toBeVisible();
 
-    // Get started -> the three required data steps are already satisfied by the
+    // Choose timezone -> the three required data steps are already satisfied by the
     // seed, so each shows Done + Continue.
     await startAndConfirmTimezone(wizard, seed.studioId);
     await expect(
@@ -238,7 +238,7 @@ test.describe("onboarding v2 — flag ON", () => {
 
   // PERF-01C negative control. markCelebrationShownAction no longer revalidates
   // the dashboard, so a MOUNTED wizard keeps carrying shouldCelebrate=true. The
-  // confetti must still be one-time: closing the success step and reopening it
+  // completion mark must still be one-time: closing the success step and reopening it
   // from the pinned card is synchronous and must NOT replay it.
   test("the celebration is consumed once, and reopening does not replay it", async ({
     page,
@@ -248,10 +248,7 @@ test.describe("onboarding v2 — flag ON", () => {
     await loginAsOwner(page, seed);
 
     const wizard = page.locator(WIZARD);
-    // Presence, not visibility: the confetti container is `h-0` with
-    // `overflow-hidden`, so Playwright cannot call the pieces visible. Whether
-    // they are IN THE DOM is exactly what distinguishes a replay from none.
-    const confetti = wizard.locator(".hone-confetti");
+    const completion = wizard.locator('[data-setup-complete="new"]');
     await expect(wizard).toBeVisible();
     await startAndConfirmTimezone(wizard, seed.studioId);
     await wizard.getByRole("button", { name: "Continue" }).click();
@@ -263,7 +260,7 @@ test.describe("onboarding v2 — flag ON", () => {
     await expect(
       wizard.getByRole("heading", { name: "You're ready" }),
     ).toBeVisible();
-    await expect(confetti).not.toHaveCount(0);
+    await expect(completion).not.toHaveCount(0);
 
     // The stamp is persisted by the action.
     await expect
@@ -277,7 +274,7 @@ test.describe("onboarding v2 — flag ON", () => {
       .toBe(true);
 
     // Close WITHOUT completing, then reopen from the pinned card. Same mounted
-    // wizard, so shouldCelebrate is still true in its props — the confetti must
+    // wizard, so shouldCelebrate is still true in its props — the completion mark must
     // not return.
     await wizard.getByRole("button", { name: "Close setup" }).click();
     await expect(page.locator(WIZARD)).toHaveCount(0);
@@ -288,7 +285,7 @@ test.describe("onboarding v2 — flag ON", () => {
     await expect(
       page.locator(WIZARD).getByRole("heading", { name: "You're ready" }),
     ).toBeVisible();
-    await expect(page.locator(WIZARD).locator(".hone-confetti")).toHaveCount(0);
+    await expect(page.locator(WIZARD).locator('[data-setup-complete="new"]')).toHaveCount(0);
   });
 
   // PERF-01C negative control. A celebration the server REFUSED to stamp must
@@ -298,7 +295,7 @@ test.describe("onboarding v2 — flag ON", () => {
   //
   // The refusal is made deterministic rather than raced: the wizard renders the
   // done step from a model captured BEFORE the services are deactivated, so the
-  // confetti mounts from that stale model while the action's own live re-check
+  // completion mark mounts from that stale model while the action's own live re-check
   // refuses.
   test("a REFUSED stamp leaves the celebration owed, and it can play again", async ({
     page,
@@ -344,7 +341,7 @@ test.describe("onboarding v2 — flag ON", () => {
       .click();
     await expect(page.locator(WIZARD)).toBeVisible();
     await expect(
-      page.locator(WIZARD).locator(".hone-confetti"),
+      page.locator(WIZARD).locator('[data-setup-complete="new"]'),
     ).not.toHaveCount(0);
   });
 
@@ -425,7 +422,7 @@ test.describe("onboarding v2 — flag ON", () => {
       .click();
     await expect(page.locator(WIZARD)).toBeVisible();
     await expect(
-      page.locator(WIZARD).locator(".hone-confetti"),
+      page.locator(WIZARD).locator('[data-setup-complete="new"]'),
     ).not.toHaveCount(0);
 
     // The retry lands.
@@ -440,10 +437,10 @@ test.describe("onboarding v2 — flag ON", () => {
       .toBe(true);
 
     // THE ASSERTION. A confirmed stamp alone spends nothing: this showing has not
-    // been closed, so the confetti is still owed to the owner. The old close
+    // been closed, so the completion mark is still owed to the owner. The old close
     // belongs to a showing that is over.
     await expect(
-      page.locator(WIZARD).locator(".hone-confetti"),
+      page.locator(WIZARD).locator('[data-setup-complete="new"]'),
     ).not.toHaveCount(0);
 
     // And once THIS showing is closed, it is spent for real.
@@ -456,7 +453,7 @@ test.describe("onboarding v2 — flag ON", () => {
       .getByRole("button", { name: /Continue setup|Start setup/ })
       .click();
     await expect(page.locator(WIZARD)).toBeVisible();
-    await expect(page.locator(WIZARD).locator(".hone-confetti")).toHaveCount(0);
+    await expect(page.locator(WIZARD).locator('[data-setup-complete="new"]')).toHaveCount(0);
   });
 
   // PERF-01C negative control. The close may land BEFORE the stamp resolves.
@@ -478,12 +475,12 @@ test.describe("onboarding v2 — flag ON", () => {
     await wizard.getByRole("button", { name: "Continue" }).click();
     await wizard.getByRole("button", { name: "Skip for now" }).click();
 
-    // Close IMMEDIATELY — no wait for the heading, the confetti or the action.
+    // Close IMMEDIATELY — no wait for the heading, the completion mark or the action.
     // This is the ordering that also fires dismissOnboardingAction, which DOES
     // revalidate /dashboard: that render can return a model still saying
     // shouldCelebrate=true because the stamp has not committed yet. A model that
     // stale must NOT discard the recorded close, or the conjunction never
-    // completes and a reopen replays the confetti.
+    // completes and a reopen replays the completion mark.
     await wizard.getByRole("button", { name: "Close setup" }).click();
     await expect(page.locator(WIZARD)).toHaveCount(0);
 
@@ -503,7 +500,7 @@ test.describe("onboarding v2 — flag ON", () => {
       .getByRole("button", { name: /Continue setup|Start setup/ })
       .click();
     await expect(page.locator(WIZARD)).toBeVisible();
-    await expect(page.locator(WIZARD).locator(".hone-confetti")).toHaveCount(0);
+    await expect(page.locator(WIZARD).locator('[data-setup-complete="new"]')).toHaveCount(0);
 
     // And again after a second close/reopen: a close discarded by a stale
     // in-flight model would leave the conjunction incomplete and replay here.
@@ -513,7 +510,7 @@ test.describe("onboarding v2 — flag ON", () => {
       .getByRole("button", { name: /Continue setup|Start setup/ })
       .click();
     await expect(page.locator(WIZARD)).toBeVisible();
-    await expect(page.locator(WIZARD).locator(".hone-confetti")).toHaveCount(0);
+    await expect(page.locator(WIZARD).locator('[data-setup-complete="new"]')).toHaveCount(0);
   });
 
   // PERF-01C negative control. An INCOMPLETE studio can never consume the
@@ -531,7 +528,7 @@ test.describe("onboarding v2 — flag ON", () => {
 
     await expect(page.locator(WIZARD)).toBeVisible();
     // Setup is not green, so no celebration is offered and none is stamped.
-    await expect(page.locator(WIZARD).locator(".hone-confetti")).toHaveCount(0);
+    await expect(page.locator(WIZARD).locator('[data-setup-complete="new"]')).toHaveCount(0);
     const rows = await sql<{ celebrated_at: string | null }>(
       `select celebrated_at from studio_onboarding where studio_id = $1`,
       [seed.studioId],
@@ -590,7 +587,7 @@ test.describe("onboarding v2 — a request lost in transit", () => {
     }
 
     // The best-effort writes: the wizard moves on locally regardless.
-    await press("Get started");
+    await press("Choose timezone");
     // Discarding a timezone write must not permit progress. Restore the
     // transport just for this confirmation, then lose the remaining writes.
     await wizard.locator('select[name="timezone"]').selectOption("America/Toronto");
