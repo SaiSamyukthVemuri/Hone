@@ -2,6 +2,7 @@ import "server-only";
 import { expireStalePreparedCharges, isPreparedChargeExpired, PREPARED_CHARGE_EXPIRED_MESSAGE } from "@/lib/billing/prepared-charge-expiry";
 import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
 import Stripe from "stripe";
+import { canCarryPlatformFee, computePlatformFeeCents, needsPlatformFee, PLATFORM_FEE_BPS, platformFeeNotInstalled, platformFeeOn, withinPlatformFeeReadLimit } from "@/lib/billing/platform-fee";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { liveChargeReasonBlockMessage } from "@/lib/billing/live-charge-reason-allowlist";
@@ -119,6 +120,8 @@ type ClaimRow = {
   stripe_idempotency_key: string | null;
   status_before_claim: string | null;
   updated_at: string | null;
+  platform_fee_cents?: number | null;
+  platform_fee_exemption_id?: string | null;
 };
 
 type CardRow = {
@@ -974,6 +977,53 @@ async function canCreateInCurrentPaymentCountry(args: {
   ));
 }
 
+const PLATFORM_FEE_NOT_READY_MESSAGE =
+  "Nothing was charged. Card payments for treatments are not open for this studio yet. The studio owner can see what is needed in Settings, Payments.";
+
+async function refuseWithoutPlatformFee(
+  attempt: { id: string; studio_id: string; client_id: string; appointment_id: string | null },
+  reason: "not_enabled" | "first_request_unknown",
+): Promise<SessionPaymentChargeResult> {
+  await recordOpsAlert({
+    severity: reason === "not_enabled" ? "warning" : "critical",
+    event: "platform_fee_charge_refused",
+    message: reason === "not_enabled"
+      ? "A studio that must have the platform fee first tried to take a treatment payment without it. Nothing was sent to Stripe."
+      : "A US treatment payment was sent earlier without a recorded platform fee. No new request was sent to Stripe.",
+    studioId: attempt.studio_id,
+    clientId: attempt.client_id,
+    appointmentId: attempt.appointment_id,
+    route: "lib/billing/session-payment-charge:runSessionPaymentCharge",
+    safeDetails: { attempt_id: attempt.id, reason },
+  });
+  if (reason === "first_request_unknown") return { ok: false, outcome: "needs_manual_review", message: NEEDS_MANUAL_REVIEW_MESSAGE, attemptId: attempt.id };
+  return { ok: false, outcome: "blocked", message: PLATFORM_FEE_NOT_READY_MESSAGE };
+}
+
+// Constraint: one command claims the payment and stores its fee, so the fee sent is always the fee stored.
+async function claimWithPlatformFee(
+  admin: ReturnType<typeof createAdminClient>,
+  args: { p_attempt_id: string; p_practitioner_id: string; p_idempotency_key: string; p_fee_in_use: boolean },
+  feeRequired: boolean,
+) {
+  const claimed = await admin.rpc("claim_session_payment_with_platform_fee", args);
+  if (!platformFeeNotInstalled(claimed.error)) return claimed;
+  return feeRequired ? { data: { result: "platform_fee_not_enabled" }, error: null } : null;
+}
+
+// Constraint: null = no fee stored, also before 0597; undefined = unknown, so nothing may be sent.
+async function readStoredPlatformFee(admin: ReturnType<typeof createAdminClient>, attemptId: string, studioId: string): Promise<number | null | undefined> {
+  try {
+    const { data, error } = await withinPlatformFeeReadLimit(
+      admin.from("payment_charge_attempts").select("platform_fee_cents").eq("id", attemptId).eq("studio_id", studioId).maybeSingle(),
+    );
+    if (platformFeeNotInstalled(error)) return null;
+    return error || !data ? undefined : (data.platform_fee_cents ?? null);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function runSessionPaymentCharge(args: {
   attemptId: string;
   studioId: string;
@@ -983,14 +1033,14 @@ export async function runSessionPaymentCharge(args: {
 
   const admin = createAdminClient();
 
-  const { data: attemptRow } = await admin
+  const { data: attemptRow, error: attemptError } = await admin
     .from("payment_charge_attempts")
-    .select(
-      "id, studio_id, charge_reason, client_id, session_id, appointment_id, amount_cents, currency, status, stripe_livemode, client_payment_method_id, card_authorization_signature_id, stripe_account_id, stripe_customer_id, stripe_payment_method_id, stripe_payment_intent_id, stripe_idempotency_key, updated_at, created_at",
-    )
+    // Constraint: every column, so a stored platform fee arrives in this one read, before and after 0597.
+    .select("*")
     .eq("id", args.attemptId)
     .eq("studio_id", args.studioId)
     .maybeSingle();
+  if (attemptError) logInternal("session_payment_attempt_load_failed", { attemptId: args.attemptId, dbErrorCode: dbErrorCode(attemptError) });
   if (!attemptRow) {
     return {
       ok: false,
@@ -1202,21 +1252,28 @@ export async function runSessionPaymentCharge(args: {
     }
   }
 
+  const feeInUse = platformFeeOn() && canCarryPlatformFee(attemptRow);
+  const feeRequired = needsPlatformFee(attemptRow, livemode);
+  // Constraint: with the switch off the claim itself still decides a live US payment: only an exempt studio passes.
+  const claimsWithFee = feeInUse || (feeRequired && attemptRow.status === "ready");
+
   // Constraint: the idempotency key is deterministic so a retry reuses it.
   const idempotencyKey = buildIdempotencyKey(attemptRow.id, attemptRow.charge_reason ?? "session_payment");
-  const { data: claimRows, error: claimErr } = await admin.rpc(
-    "claim_session_payment_charge_attempt",
-    {
-      p_attempt_id: attemptRow.id,
-      p_practitioner_id: args.practitionerId,
-      p_idempotency_key: idempotencyKey,
-    },
-  );
+  const claimArgs = {
+    p_attempt_id: attemptRow.id,
+    p_practitioner_id: args.practitionerId,
+    p_idempotency_key: idempotencyKey,
+  };
+  const claimedWithFee = claimsWithFee ? await claimWithPlatformFee(admin, { ...claimArgs, p_fee_in_use: feeInUse }, feeRequired) : null;
+  const { data: claimRows, error: claimErr } = claimedWithFee ?? (await admin.rpc("claim_session_payment_charge_attempt", claimArgs));
   if (claimErr) {
     logInternal("session_payment_claim_rpc_failed", {
       code: dbErrorCode(claimErr),
       attemptId: attemptRow.id,
     });
+    if (claimsWithFee && attemptRow.status === "ready") {
+      return { ok: false, outcome: "failed", message: "Nothing was charged. We could not start the payment. Please try again." };
+    }
     return {
       ok: false,
       outcome: "failed",
@@ -1238,6 +1295,7 @@ export async function runSessionPaymentCharge(args: {
     };
   }
 
+  if (claim.result === "platform_fee_not_enabled") return refuseWithoutPlatformFee(attemptRow, "not_enabled");
   if (claim.result === "already_succeeded") {
     return {
       ok: true,
@@ -1376,6 +1434,16 @@ export async function runSessionPaymentCharge(args: {
     }
   }
 
+  // Constraint: another press won the claim after this one read the row as ready, so its fee is read again.
+  const claimedMeanwhile = claim.platform_fee_cents === undefined && claim.result === "already_pending" && attemptRow.status === "ready";
+  const storedFeeCents = claimedMeanwhile ? await readStoredPlatformFee(admin, attemptRow.id, attemptRow.studio_id) : ((claim.platform_fee_cents === undefined ? attemptRow.platform_fee_cents : claim.platform_fee_cents) ?? null);
+  if (storedFeeCents === undefined) return { ok: false, outcome: "blocked", message: STRIPE_UNAVAILABLE_MESSAGE };
+  const platformFeeCents: number | null = storedFeeCents;
+  const exempt = Boolean(claim.platform_fee_exemption_id ?? attemptRow.platform_fee_exemption_id);
+  if (feeRequired && !exempt && platformFeeCents === null && computePlatformFeeCents(attemptRow.amount_cents, PLATFORM_FEE_BPS) > 0) {
+    return refuseWithoutPlatformFee(attemptRow, "first_request_unknown");
+  }
+
   const sender = stripe ?? (await getSessionPaymentStripe(attemptRow.studio_id, "new_money", { accountId: card.stripe_account_id, livemode }));
   // Constraint: the SDK may send this create again under the same key; count every send.
   let sends = 0;
@@ -1393,6 +1461,8 @@ export async function runSessionPaymentCharge(args: {
         payment_method: card.stripe_payment_method_id,
         confirm: true,
         off_session: true,
+        // Constraint: the only application fee. It comes out of the studio's money, not the client's price.
+        ...(platformFeeCents !== null ? { application_fee_amount: platformFeeCents } : {}),
         description: buildChargeDescription(attemptRow),
         metadata: {
           hone_studio_id: attemptRow.studio_id,

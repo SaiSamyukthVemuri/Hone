@@ -18,7 +18,7 @@ import { field, leavePage, page, press, send, startAfter, strictBoxes, takesNoTa
 const DAY = "2030-01-07";
 const LATER = "2030-01-15";
 const NEXT_WEEK = new Date(Date.now() + 9 * 86_400_000).toISOString().slice(0, 10);
-const { sent, action, slots } = vi.hoisted(() => {
+const { sent, action, slots, rebookSlots } = vi.hoisted(() => {
   const sent: Record<string, unknown[]> = {};
   const slots = [{ start: "2030-01-07T15:00:00.000Z", end: "2030-01-07T15:30:00.000Z", startLabel: "10:00 am" }];
   const plain = (value: unknown) => (value instanceof FormData ? Object.fromEntries(value.entries()) : value);
@@ -26,7 +26,7 @@ const { sent, action, slots } = vi.hoisted(() => {
     (sent[name] ??= []).push(args.length === 1 ? plain(args[0]) : args.map(plain));
     return typeof answer === "function" ? answer(args[0]) : answer;
   };
-  return { sent, action, slots };
+  return { sent, action, slots, rebookSlots: vi.fn<(query: { date: string }) => unknown>() };
 });
 
 vi.mock("next/navigation", () => {
@@ -34,7 +34,7 @@ vi.mock("next/navigation", () => {
   return { useRouter: () => router };
 });
 vi.mock("@/app/portal/rebook-actions", () => ({
-  loadPortalRebookSlotsAction: action("rebookSlots", { ok: true, slots }),
+  loadPortalRebookSlotsAction: action("rebookSlots", rebookSlots),
   loadPortalRebookNextAvailableAction: action("rebookNext"),
   bookAnotherAppointmentAction: action("rebook"),
 }));
@@ -117,6 +117,13 @@ describe("what a person types or chooses before the page works is what Hone rece
   });
 
   it("booking again in the portal: the treatment, the day and the note", async () => {
+    const first = Promise.withResolvers<void>();
+    rebookSlots.mockImplementation(async ({ date }) => {
+      if (date === DAY) await first.promise;
+      return { ok: true, slots: [{
+        start: `${date}T15:00:00.000Z`, end: `${date}T16:00:00.000Z`, startLabel: "10:00 am",
+      }] };
+    });
     const services = [
       { id: "first", name: "First treatment", default_duration_minutes: 30 },
       { id: "second", name: "Second treatment", default_duration_minutes: 60 },
@@ -129,10 +136,11 @@ describe("what a person types or chooses before the page works is what Hone rece
         field<HTMLTextAreaElement>("textarea").value = "Chin";
       },
     );
+    await act(async () => { first.resolve(); });
     expect(sent.rebookSlots.at(-1)).toEqual({ serviceId: "second", date: LATER });
     await press("10:00 am");
     await press("Book appointment");
-    expect(sent.rebook).toEqual([{ serviceId: "second", startsAt: slots[0].start, notes: "Chin" }]);
+    expect(sent.rebook).toEqual([{ serviceId: "second", startsAt: `${LATER}T15:00:00.000Z`, notes: "Chin" }]);
   });
 
   it("cancelling: the reason and the note", async () => {

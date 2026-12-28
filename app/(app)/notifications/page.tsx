@@ -1,17 +1,15 @@
 import { MarkAllReadForm } from "./MarkAllReadForm";
-import { OpenNotificationLink } from "./OpenNotificationLink";
+import { HistoryRow } from "./HistoryRow";
+import { PendingLink } from "@/components/pending-link";
+import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { INTERACTIVE_ROW, cx } from "@/components/ui/control-base";
-import { DataDot } from "@/components/ui/data-dot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionLabel } from "@/components/ui/section-label";
 import Link from "next/link";
-import { safeInAppHref } from "@/lib/notifications/safe-href";
 import { createClient } from "@/lib/supabase/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { scopeNotificationsToViewer } from "@/lib/notifications/owner-only-events";
-import { FormattedDateTime } from "@/components/formatted-date-time";
 import { todayInTz } from "@/lib/booking/tz";
 import {
   checkOverdueDisinfectantAlerts,
@@ -20,29 +18,47 @@ import {
 import { markAllNotificationsAsReadAction } from "./actions";
 import type { PractitionerNotification } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { safeLog } from "@/lib/logging/safe-log";
 
-const NOTIFICATION_LIST_LIMIT = 100;
+const PAGE_SIZE = 100;
+const pageHref = (page: number) => (page === 1 ? "/notifications" : `/notifications?page=${page}`);
 
-export default async function NotificationsPage() {
+export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
+  const requested = Number((await searchParams).page ?? 1);
+  const page = Number.isSafeInteger(requested) && requested >= 1 && requested <= 10_000 ? requested : 1;
+  const from = (page - 1) * PAGE_SIZE;
   const { practitioner, studio } = await requirePractitionerWithStudio();
   const supabase = await createClient();
   const { data, error } = await scopeNotificationsToViewer(
     supabase
       .from("practitioner_notifications")
       .select(
-        "id, studio_id, practitioner_id, event_type, title, body, appointment_id, client_id, href, read_at, created_at",
+        "id, title, body, read_at, created_at",
       )
       .eq("studio_id", studio.id),
     practitioner.role === "owner",
     practitioner.id,
   )
     .order("created_at", { ascending: false })
-    .limit(NOTIFICATION_LIST_LIMIT);
+    .order("id", { ascending: false })
+    .range(from, from + PAGE_SIZE);
   if (error) {
     throw new Error(`Failed to load notifications: ${dbErrorCode(error)}`);
   }
-  const notifications = (data ?? []) as PractitionerNotification[];
-  const unreadCount = notifications.filter((n) => n.read_at == null).length;
+  const rows = (data ?? []) as Pick<PractitionerNotification, "id" | "title" | "body" | "read_at" | "created_at">[];
+  const notifications = rows.slice(0, PAGE_SIZE);
+  const hasOlder = rows.length > PAGE_SIZE;
+  const unreadIds = notifications.filter((n) => n.read_at == null).map((n) => n.id);
+  const newestShown = notifications[0]?.created_at ?? "";
+  const { data: olderUnread, error: olderError } = page === 1 && hasOlder && unreadIds.length === 0
+    ? await scopeNotificationsToViewer(
+        supabase.from("practitioner_notifications").select("id").eq("studio_id", studio.id).is("read_at", null).lte("created_at", newestShown),
+        practitioner.role === "owner",
+        practitioner.id,
+      ).limit(1)
+    : { data: null, error: null };
+  if (olderError) safeLog.warn("[notifications]", { event: "older_unread_read_failed", code: dbErrorCode(olderError) });
+  const unreadCount = unreadIds.length || (olderError ? 1 : olderUnread?.length ?? 0);
 
   const overdueCheck = await checkOverdueDisinfectantAlerts(
     supabase,
@@ -53,7 +69,7 @@ export default async function NotificationsPage() {
   const overdueAlerts = overdueCheck.status === "ok" ? overdueCheck.alerts : [];
   const disinfectantUnavailable = overdueCheck.status === "unavailable";
 
-  const hasAnything = notifications.length > 0 || overdueAlerts.length > 0 || disinfectantUnavailable;
+  const hasAnything = page > 1 || notifications.length > 0 || overdueAlerts.length > 0 || disinfectantUnavailable;
 
   return (
     <div className="flex flex-col gap-6">
@@ -61,7 +77,7 @@ export default async function NotificationsPage() {
         title="Notifications"
         description={`Operational alerts, new bookings, cancellations, and reschedules across ${studio.name}.`}
         action={
-          <MarkAllReadForm action={markAllNotificationsAsReadAction} unreadCount={unreadCount} />
+          page === 1 ? <MarkAllReadForm action={markAllNotificationsAsReadAction.bind(null, newestShown)} unreadCount={unreadCount} shownIds={unreadIds} /> : null
         }
       />
 
@@ -97,9 +113,15 @@ export default async function NotificationsPage() {
       ) : notifications.length > 0 ? (
         <Card as="ul" padded={false} className="flex flex-col divide-y divide-line overflow-hidden rounded-xl">
           {notifications.map((n) => (
-            <NotificationRow key={n.id} notification={n} />
+            <HistoryRow key={n.id} notification={n} />
           ))}
         </Card>
+      ) : null}
+      {page > 1 || hasOlder ? (
+        <nav aria-label="Notification pages" className="flex flex-wrap gap-2">
+          {page > 1 ? <PendingLink href={pageHref(page - 1)} pendingLabel="Opening newer notifications…" className={buttonClasses({ variant: "secondary" })}>Newer</PendingLink> : null}
+          {hasOlder ? <PendingLink href={pageHref(page + 1)} pendingLabel="Opening older notifications…" className={buttonClasses({ variant: "secondary" })}>Older</PendingLink> : null}
+        </nav>
       ) : null}
     </div>
   );
@@ -111,7 +133,7 @@ function OverdueDisinfectantCard({
   alert: OverdueDisinfectantAlert;
 }) {
   return (
-    <li className="overflow-hidden rounded-lg border border-amber-300 bg-amber-50/70 dark:border-amber-800 dark:bg-amber-950/30">
+    <li className="relative overflow-hidden rounded-lg border border-amber-300 bg-amber-50/70 dark:border-amber-800 dark:bg-amber-950/30">
       <div className="flex flex-col gap-1.5 px-4 py-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-amber-900 dark:text-amber-100">
@@ -132,61 +154,11 @@ function OverdueDisinfectantCard({
         </p>
         <Link
           href={alert.href}
-          className="mt-1 inline-flex min-h-[44px] items-center self-start rounded-md border border-amber-400 bg-white px-3 text-sm font-medium text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-neutral-950 dark:text-amber-100 dark:hover:bg-amber-950/50"
+          className="mt-1 inline-flex after:absolute after:inset-0 min-h-[44px] items-center self-start rounded-md border border-amber-400 bg-white px-3 text-sm font-medium text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-neutral-950 dark:text-amber-100 dark:hover:bg-amber-950/50"
         >
           {alert.actionLabel}
         </Link>
       </div>
     </li>
   );
-}
-
-function NotificationRow({
-  notification,
-}: {
-  notification: PractitionerNotification;
-}) {
-  const isUnread = notification.read_at == null;
-  const inner = (
-    <div
-      className="flex flex-col gap-1 px-4 py-3"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <p className={cx("min-w-0 break-words text-sm text-fg", isUnread && "font-semibold")}>
-
-          {isUnread && (
-            <>
-              <span className="sr-only">Unread. </span>
-              <DataDot tone="result" className="mr-2 align-middle" />
-            </>
-          )}
-          {notification.title}
-        </p>
-        <p className="text-xs text-fg-muted">
-          <FormattedDateTime iso={notification.created_at} />
-        </p>
-      </div>
-      {notification.body && (
-        <p className="break-words text-sm text-fg-muted">
-          {notification.body}
-        </p>
-      )}
-    </div>
-  );
-  const href = safeInAppHref(notification.href);
-  if (href) {
-    return (
-      <li>
-        <OpenNotificationLink
-          id={notification.id}
-          href={href}
-          unread={isUnread}
-          className={cx("block", INTERACTIVE_ROW)}
-        >
-          {inner}
-        </OpenNotificationLink>
-      </li>
-    );
-  }
-  return <li>{inner}</li>;
 }

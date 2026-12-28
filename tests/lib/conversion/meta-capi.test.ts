@@ -7,8 +7,6 @@ import {
   buildCapiRequestBody,
   buildScheduleEvent,
   normalizeEmailForMeta,
-  normalizePhoneForMeta,
-  safeServiceCategory,
   sha256Hex,
   type MetaTrackingConfig,
 } from "@/lib/conversion/meta-capi";
@@ -19,29 +17,10 @@ describe("normalization + hashing (Meta spec)", () => {
     expect(normalizeEmailForMeta("nope")).toBeNull();
     expect(normalizeEmailForMeta(null)).toBeNull();
   });
-  it("normalizePhoneForMeta strips formatting + adds country code", () => {
-    expect(normalizePhoneForMeta("+1 (416) 555-1234")).toBe("14165551234");
-    expect(normalizePhoneForMeta("416-555-1234")).toBe("14165551234");
-    expect(normalizePhoneForMeta("")).toBeNull();
-    expect(normalizePhoneForMeta("123")).toBeNull();
-  });
   it("sha256Hex matches a known vector (unsalted)", () => {
     const v = "jane.doe@gmail.com";
     expect(sha256Hex(v)).toBe(createHash("sha256").update(v, "utf8").digest("hex"));
     expect(sha256Hex(v)).toMatch(/^[a-f0-9]{64}$/);
-  });
-});
-describe("safeServiceCategory (body-area leak guard)", () => {
-  it("passes known generic modalities through", () => {
-    expect(safeServiceCategory("electrolysis")).toBe("electrolysis");
-    expect(safeServiceCategory("Laser")).toBe("laser");
-    expect(safeServiceCategory("consultation")).toBe("consultation");
-  });
-  it("collapses ANY free-text service name to 'other' (never leaks a body area)", () => {
-    expect(safeServiceCategory("Brazilian Electrolysis")).toBe("other");
-    expect(safeServiceCategory("Bikini Laser")).toBe("other");
-    expect(safeServiceCategory("Underarm")).toBe("other");
-    expect(safeServiceCategory(null)).toBe("other");
   });
 });
 describe("buildScheduleEvent — gating", () => {
@@ -66,7 +45,6 @@ describe("buildScheduleEvent — event shape + safety", () => {
       phone: "(416) 555-1234",
       clientIp: "203.0.113.7",
       userAgent: "Mozilla/5.0",
-      serviceModality: "electrolysis",
       eventSourceUrl: "https://hone.care/book/willow-electrolysis",
     }),
   );
@@ -77,16 +55,20 @@ describe("buildScheduleEvent — event shape + safety", () => {
     expect(r.event.event_id).toBe("hone_booking_appt_1");
     expect(r.eventId).toBe(bookingEventId("appt_1"));
     expect(r.event.event_source_url).toBe("https://hone.care/book/willow-electrolysis");
-    expect(r.event.custom_data).toEqual({ service_category: "electrolysis" });
+    expect(r.event).not.toHaveProperty("custom_data");
   });
-  it("email + phone are SHA-256 hashed, NEVER raw", () => {
+  it("email is SHA-256 hashed, NEVER raw", () => {
     expect(r.event.user_data.em).toEqual([sha256Hex("jane.doe@gmail.com")]);
-    expect(r.event.user_data.ph).toEqual([sha256Hex("14165551234")]);
     const json = JSON.stringify(r.event);
     expect(json).not.toContain("Jane.Doe@Gmail.com");
     expect(json).not.toContain("jane.doe@gmail.com");
-    expect(json).not.toContain("4165551234");
     expect(r.event.user_data.em![0]).toMatch(/^[a-f0-9]{64}$/);
+  });
+  it("a phone in the input is never sent, hashed or raw", () => {
+    expect(r.event.user_data).not.toHaveProperty("ph");
+    const json = JSON.stringify(r.event);
+    expect(json).not.toContain(sha256Hex("14165551234"));
+    expect(json).not.toContain("4165551234");
   });
   it("IP + UA pass through unhashed (per Meta spec) only when provided", () => {
     expect(r.event.user_data.client_ip_address).toBe("203.0.113.7");
@@ -101,15 +83,6 @@ describe("buildScheduleEvent — event shape + safety", () => {
     const b = buildScheduleEvent(enabled, base());
     if (!a.ok || !b.ok) throw new Error("ok");
     expect(a.event.event_id).toBe(b.event.event_id);
-  });
-  it("a free-text service NAME passed as modality is genericized to 'other'", () => {
-    const leaky = buildScheduleEvent(
-      enabled,
-      base({ serviceModality: "Brazilian Electrolysis" }),
-    );
-    if (!leaky.ok) throw new Error("ok");
-    expect(leaky.event.custom_data).toEqual({ service_category: "other" });
-    expect(JSON.stringify(leaky.event)).not.toMatch(/brazilian/i);
   });
 });
 describe("buildCapiRequestBody", () => {

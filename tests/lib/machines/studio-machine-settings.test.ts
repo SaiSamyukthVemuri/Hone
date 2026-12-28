@@ -15,9 +15,9 @@ const JUN = "dectro-apilus:junior-3g";
 const row = (model_id: string, enabled: boolean, is_default = false, studio_id = S) => ({ studio_id, model_id, enabled, is_default });
 const reads = (data: unknown, error: { message?: string } | null = null) => async () => ({ data, error });
 describe("the registry: Dectro, four models, Pur and Pro on one field definition", () => {
-  it("lists XCell Pur, XCell Pro, Senior 3G and Junior 3G under Dectro; Pur and Pro share the xCell fields and keep their own model ids", () => {
+  it("lists xCell Pur, xCell Pro, Senior 3G and Junior 3G under Dectro; Pur and Pro share the xCell fields and keep their own model ids", () => {
     expect(STUDIO_MACHINE_MODELS.map((m) => [m.family, m.name])).toEqual([
-      ["Dectro", "Apilus XCell Pur"], ["Dectro", "Apilus XCell Pro"], ["Dectro", "Apilus Senior 3G"], ["Dectro", "Apilus Junior 3G"],
+      ["Dectro", "Apilus xCell Pur"], ["Dectro", "Apilus xCell Pro"], ["Dectro", "Apilus Senior 3G"], ["Dectro", "Apilus Junior 3G"],
     ]);
     const fields = Object.fromEntries(STUDIO_MACHINE_MODELS.map((m) => [m.modelId, m.fields]));
     expect(fields[PUR]).toBe(fields[PRO]);
@@ -77,7 +77,7 @@ describe("writing the switches", () => {
     expect(await setStudioMachineModel(S, SEN, true, answer(null, { message: "boom" }))).toEqual({ ok: false, error: expect.stringMatching(/could not be saved/) });
     expect(await setStudioMachineModel(S, SEN, true, answer("surprise"))).toEqual({ ok: false, error: expect.stringMatching(/could not be saved/) });
   });
-  it("an unknown model is refused before any call, and XCell Pro cannot be switched on from the app (nothing charts it yet)", async () => {
+  it("an unknown model is refused before any call, and xCell Pro cannot be switched on from the app (nothing charts it yet)", async () => {
     calls.length = 0;
     expect((await setStudioMachineModel(S, "dectro-apilus:bogus", true, answer("changed"))).ok).toBe(false);
     expect((await setStudioMachineDefault(S, "dectro-apilus:bogus", answer("changed"))).ok).toBe(false);

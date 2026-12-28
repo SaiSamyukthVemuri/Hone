@@ -23,6 +23,7 @@ export type TodayWorkflowInput = {
   hasHistory: boolean;
   nextVisitNote: string | null;
   cautionNote: string | null;
+  cautionNotes?: ReadonlyArray<string>;
   setupLine: string | null;
   notesSourceLabel?: string | null;
   setupSourceLabel?: string | null;
@@ -44,6 +45,7 @@ export type TodayWorkflowItem = {
   hasHistory: boolean;
   remember: string | null;
   caution: string | null;
+  cautions: string[];
   setup: string | null;
   notesSourceLabel: string | null;
   setupSourceLabel: string | null;
@@ -92,8 +94,18 @@ function trimmedOrNull(value: string | null | undefined): string | null {
   return v === "" ? null : v;
 }
 
+function distinctCautions(first: string | null, all: ReadonlyArray<string> | undefined): string[] {
+  const out: string[] = [];
+  for (const c of [first, ...(all ?? [])]) {
+    const t = trimmedOrNull(c);
+    if (t && !out.includes(t)) out.push(t);
+  }
+  return out;
+}
+
 function buildItem(input: TodayWorkflowInput): TodayWorkflowItem {
   const caution = trimmedOrNull(input.cautionNote);
+  const cautions = distinctCautions(caution, input.cautionNotes);
   const remember = trimmedOrNull(input.nextVisitNote);
 
   const setup = input.hasHistory ? trimmedOrNull(input.setupLine) : null;
@@ -119,6 +131,7 @@ function buildItem(input: TodayWorkflowInput): TodayWorkflowItem {
     hasHistory: input.hasHistory,
     remember,
     caution,
+    cautions,
     setup,
     notesSourceLabel: input.hasHistory && (remember || caution) ? trimmedOrNull(input.notesSourceLabel) : null,
     setupSourceLabel: setup ? trimmedOrNull(input.setupSourceLabel) : null,

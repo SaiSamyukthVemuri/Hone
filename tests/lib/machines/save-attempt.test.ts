@@ -540,14 +540,26 @@ describe("the create path's `saveUnresolved` is monotonic too", () => {
     // One clearing site, outside the refusal branch. A second is not wrong in
     // itself, but it means this guard is no longer looking at all of them - so
     // it fails loudly rather than silently narrowing.
-    const clears = code.match(/setSaveUnresolved\(false\)/g) ?? [];
+    // The in-place MultiPlex switch (convert) has NO browser-held create key: the server derives its key from the earlier area, so a plain failure there may release the hold. That one
+    // branch is carved out and pinned on its own below; everywhere else the original rule stands.
+    const convertAt = code.indexOf("if (convertSave && block && multiplexRoute) {");
+    const convertEnd = code.indexOf("      if (block) {\n", convertAt);
+    expect(convertAt, "the convert branch is where this guard expects it").toBeGreaterThan(-1);
+    expect(convertEnd).toBeGreaterThan(convertAt);
+    const convertBranch = code.slice(convertAt, convertEnd);
+    const rest = code.slice(0, convertAt) + code.slice(convertEnd);
+    const clears = rest.match(/setSaveUnresolved\(false\)/g) ?? [];
     expect(clears).toHaveLength(1);
-    const at = code.indexOf("setSaveUnresolved(false)");
+    // In the convert branch, a clear is reached ONLY after the unresolved answer has returned (an unresolved answer holds the draft).
+    const cc = convertBranch.indexOf("setSaveUnresolved(false)");
+    expect(cc).toBeGreaterThan(convertBranch.indexOf("if (res.unresolved) {"));
+    expect(convertBranch.slice(convertBranch.indexOf("if (res.unresolved) {"), cc)).toMatch(/return \{ status: "unknown" \}/);
+    const at = rest.indexOf("setSaveUnresolved(false)");
     expect(
       at,
       "the clearing call moved INTO the refusal branch",
-    ).toBeGreaterThan(code.indexOf("return;", from));
-    expect(code.slice(at - 200, at)).toMatch(/setPendingSaveKey\(null\)/);
+    ).toBeGreaterThan(rest.indexOf("return;", from));
+    expect(rest.slice(at - 200, at)).toMatch(/setPendingSaveKey\(null\)/);
   });
 
   it("and an edit cannot drop the key while the flag stands", () => {

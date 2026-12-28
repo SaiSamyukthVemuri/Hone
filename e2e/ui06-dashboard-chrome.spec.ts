@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eDashboardMemoryClient, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { ensureLastVisitDetailsOpen } from "./helpers/last-visit-details";
+import { openEveryVisit, visitRows } from "./helpers/today-row";
 
 // UI-06 — the flattened memory cards, proved at three widths.
 //
@@ -82,6 +83,7 @@ async function openDashboardMemory(page: Page) {
   await addSecondArea(seed.studioId, clientId);
   await loginAsOwner(page, seed);
   await page.goto("/dashboard");
+  await openEveryVisit(visitRows(page));
   const toggle = page.getByTestId("dashboard-memory-toggle").first();
   if (await toggle.count()) await ensureLastVisitDetailsOpen(toggle);
   return seed;
@@ -406,8 +408,8 @@ test.describe("UI-06 motion", () => {
     // find-animation-opportunities rejected every candidate on this surface:
     // server-rendered branches have no client state change to bridge, and list
     // staggers would delay clinical data on a many-times-daily surface. Links,
-    // buttons and section headings do ease their own hover and press;
-    // everything else here must stay still.
+    // buttons and section headings do ease their own hover and press
+    // (DESIGN.md contract 8); everything else here must stay still.
     const moving = await card.evaluate((root) => {
       const all = [root, ...Array.from(root.querySelectorAll("*"))].filter(
         (el) => !el.closest('a[href], button, summary, [role="button"], [role="tab"], label'),

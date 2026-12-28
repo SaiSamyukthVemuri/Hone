@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { HOLD_EARLY_SENDS } from "@/lib/forms/early-send";
+import { TouchFeedback } from "@/components/motion/touch-feedback";
 import { fraunces, inter } from "./_fonts/app-fonts";
 import "./globals.css";
 
@@ -55,7 +56,10 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: HOLD_EARLY_SENDS }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <TouchFeedback />
+        {children}
+      </body>
     </html>
   );
 }

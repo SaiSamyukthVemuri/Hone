@@ -28,7 +28,7 @@ function codeOnly(src: string): string {
 describe("1. a new treatment area never auto-copies the previous area", () => {
   it("the plan-area seed applies only when the session has no areas yet", () => {
     expect(BLOCKS_VIEW).toMatch(
-      /defaultPrimaryArea=\{blocks\.length === 0 \? defaultPrimaryArea : null\}/,
+      /defaultPrimaryArea=\{blocks\.length === 0 && !planAreaUsed \? defaultPrimaryArea : null\}/,
     );
   });
   it("the create draft never seeds the area from the previous block", () => {
@@ -56,7 +56,8 @@ describe("2. copy settings: area-aware", () => {
   it("shows a clear message, including the no-match case", () => {
     expect(copyFn).toMatch(/No previous treatment area to copy from\./);
     expect(copyFn).toMatch(/No earlier \$\{draft\.primaryArea\.trim\(\)\} settings/);
-    expect(FORM).toMatch(/\{copyMessage && \(/);
+    expect(FORM).toMatch(/\{copyMessage && !isNewView && \(/);
+    expect(FORM).toMatch(/\{isNewView && copyMessage && \(/);
   });
   it("the wording never implies cross-session copying (review patch)", () => {
     expect(FORM).toMatch(/Copy settings from another area in this session/);

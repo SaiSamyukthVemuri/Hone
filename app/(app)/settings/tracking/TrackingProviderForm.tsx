@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 
+import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import { Button } from "@/components/ui/button";
 import { SuccessCheck } from "@/components/ui/success-check";
 
@@ -101,6 +102,7 @@ export function TrackingProviderForm({
         </span>
       </div>
 
+      <OnlyOnceStarted>
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium">Pixel / Dataset ID</span>
         <input
@@ -147,6 +149,7 @@ export function TrackingProviderForm({
         />
         <span>Enable sending booking conversions to this provider</span>
       </label>
+      </OnlyOnceStarted>
 
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" onClick={save} pending={pending}>

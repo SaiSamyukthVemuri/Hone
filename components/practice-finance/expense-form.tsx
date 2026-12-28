@@ -14,6 +14,7 @@ import { recurringDatesValid, RECURRING_FREQUENCIES } from "@/lib/practice-finan
 
 import type { PracticeFinanceApi } from "./api";
 import { Notice } from "./bits";
+import { ReceiptPreview } from "./receipt-preview";
 import { CameraCaptureButton } from "./vendor/camera-capture";
 import { DecimalInput } from "./vendor/decimal-input";
 
@@ -117,7 +118,7 @@ export function ExpenseForm({
   const [errors, setErrors] = useState<Partial<Record<keyof ExpenseFormInput, string>>>({});
   const [readFields, setReadFields] = useState<ReadonlyArray<keyof ExpenseFormInput>>([]);
   const [warnings, setWarnings] = useState<readonly string[]>([]);
-  const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+  const [receiptPreview, setReceiptPreview] = useState<File | null>(null);
   const [receiptStatus, setReceiptStatus] = useState<string | null>(null);
   const [dupes, setDupes] = useState<ExpenseDuplicateHit[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -145,7 +146,7 @@ export function ExpenseForm({
     try {
       const r = await api.uploadReceipt(file);
       if (!r.ok) { setReceiptStatus(r.message); return; }
-      setReceiptPreview(r.previewUrl);
+      setReceiptPreview(r.previewFile);
       const attachment = { receiptId: r.receiptId, receiptSha256: r.sha256 };
       // Constraint: Never replace edits made while the receipt was in flight with extracted values.
       if (r.read.status === "read" && latestForm.current === form) {
@@ -225,8 +226,7 @@ export function ExpenseForm({
         <span className="flex items-center justify-between gap-2 text-sm font-medium">Receipt{!form.receiptId ? <span className="text-xs font-normal text-warning-fg">No receipt yet</span> : null}</span>
         {initialReceipt && form.receiptId === initialReceipt.id && !receiptPreview ? <p className="text-xs text-fg-muted">Using {initialReceipt.label} from your receipt inbox.</p> : null}
         {startWithReceipt && !form.receiptId ? <p className="text-xs text-fg-muted">Take a photo or drop the receipt file here first. You can fill in the details now or save it to the inbox for later.</p> : null}
-        {/* eslint-disable-next-line @next/next/no-img-element -- local object URL preview of the owner's own upload */}
-        {receiptPreview ? <img src={receiptPreview} alt="The receipt you added" className="max-h-56 w-fit rounded-md border border-line object-contain" /> : null}
+        {receiptPreview ? <ReceiptPreview file={receiptPreview} className="max-h-56 w-fit rounded-md border border-line object-contain" /> : null}
         <div className="flex flex-wrap gap-2">
           <CameraCaptureButton onFile={onReceipt} />
           <Button disabled={busy || uploading} onClick={() => fileInput.current?.click()}>{form.receiptId ? "Replace receipt" : "Add a photo or PDF"}</Button>

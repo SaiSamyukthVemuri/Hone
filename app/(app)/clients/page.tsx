@@ -15,6 +15,7 @@ import {
 import { isStaffRole, projectStaffRow } from "@/lib/clients/directory-rules";
 import {
   buildDirectoryRows,
+  directoryPageDetails,
   parseDirectoryParams,
   queryDirectory,
   type DirectoryAggregates,
@@ -78,41 +79,27 @@ export default async function ClientsPage({
   ]);
   const wholeLastVisitMap = wholeLastVisits === null ? undefined : wholeLastVisits.ok ? wholeLastVisits.value : null;
   const identityRows = source.map(projectStaffRow);
-  let aggregates: DirectoryAggregates = {
+  const aggregates: DirectoryAggregates = {
     nextAppointments: wholeNext,
     intake: wholeIntake,
     lastVisits: wholeLastVisitMap,
   };
-  let data = queryDirectory(identityRows, aggregates, query, clock);
-
-  const clientParamEarly = Array.isArray(params.client) ? params.client[0] : params.client;
-  const selectedInSet = clientParamEarly ? identityRows.some((r) => r.id === clientParamEarly) : false;
-  const pageIds = data.rows.map((r) => r.id);
-  if (selectedInSet && clientParamEarly && !pageIds.includes(clientParamEarly)) pageIds.push(clientParamEarly);
-
-  const lastVisitsPromise = archived
-    ? Promise.resolve(null)
-    : wholeLastVisits !== null
-      ? Promise.resolve(wholeLastVisits)
-      : readLastVisits(supabase as unknown as LastVisitSupabase, studio.id, pageIds, nowIso);
-  lastVisitsPromise.catch(() => undefined);
-  if (!archived && (!needAllNext || !needAllIntake)) {
-    const [pageNext, pageIntake] = await Promise.all([
-      needAllNext ? Promise.resolve(wholeNext) : readNextAppointments(db, studio.id, nowIso, pageIds),
-      needAllIntake ? Promise.resolve(wholeIntake) : readCurrentIntake(db, studio.id, pageIds),
-    ]);
-    aggregates = { nextAppointments: pageNext, intake: pageIntake, lastVisits: wholeLastVisitMap };
-    data = queryDirectory(identityRows, aggregates, query, clock);
-  }
-
-  data = { ...data, directoryEmpty: identityRows.length === 0 };
-
+  const page = queryDirectory(identityRows, aggregates, query, clock);
   const clientParam = Array.isArray(params.client) ? params.client[0] : params.client;
-  const selected = clientParam
-    ? buildDirectoryRows(identityRows, aggregates).find((r) => r.id === clientParam) ?? null
-    : null;
+  const selectedIdentity = clientParam ? identityRows.find((r) => r.id === clientParam) : undefined;
+  const pageIds = page.rows.map((r) => r.id);
+  if (selectedIdentity && !pageIds.includes(selectedIdentity.id)) pageIds.push(selectedIdentity.id);
 
-  const lastVisits = await lastVisitsPromise;
+  const [lastVisits, nextAppointments, intake] = await Promise.all([
+    archived || needAllLastVisit
+      ? wholeLastVisits
+      : readLastVisits(supabase as unknown as LastVisitSupabase, studio.id, pageIds, nowIso),
+    archived || needAllNext ? wholeNext : readNextAppointments(db, studio.id, nowIso, pageIds),
+    archived || needAllIntake ? wholeIntake : readCurrentIntake(db, studio.id, pageIds),
+  ]);
+  const details = { nextAppointments, intake };
+  const data = { ...page, ...directoryPageDetails(page.rows, details) };
+  const selected = selectedIdentity ? buildDirectoryRows([selectedIdentity], details)[0] : null;
   const lastVisitMap = lastVisits && lastVisits.ok ? lastVisits.value : null;
   domain.end();
 

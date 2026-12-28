@@ -11,6 +11,17 @@ export function CurrentPill() {
   );
 }
 
+export function NextPill() {
+  return (
+    <span
+      data-testid="today-next-pill"
+      className="inline-flex items-center rounded-full border border-line-strong px-2 text-[11px] leading-4 font-medium text-fg"
+    >
+      Next
+    </span>
+  );
+}
+
 const CARD_ON_FILE_LABEL: Record<CardOnFileStatus, string> = {
   card_on_file: "Card on file",
   no_card: "No card",

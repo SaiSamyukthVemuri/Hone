@@ -21,11 +21,19 @@ vi.mock("@/lib/supabase/server", () => ({
       const orders: Array<{ col: string; asc: boolean }> = [];
       let range: [number, number] | null = null;
       let head = false;
+      let columns = "";
       const q: Record<string, unknown> = {};
-      q.select = (_c: string, o?: { count?: string; head?: boolean }) => { head = !!o?.head; return q; };
-      q.eq = (c: string, v: unknown) => { filters.push((r) => [get(r, c)].flat().some((x) => x === v)); return q; };
+      q.select = (c: string, o?: { count?: string; head?: boolean }) => { columns = c; head = !!o?.head; return q; };
+      const embeds = new Map<string, Array<(v: unknown) => boolean>>();
+      // A filter on a left-joined relation empties that relation; it does not drop the appointment (PostgREST).
+      const on = (c: string, test: (v: unknown) => boolean) => {
+        const [rel, field] = c.split(".");
+        if (field && !columns.includes(`${rel}:clients!inner`) && !columns.includes(`${rel}!inner`)) { embeds.set(rel, [...(embeds.get(rel) ?? []), (row) => test((row as Record<string, unknown>)[field])]); return; }
+        filters.push((r) => [get(r, c)].flat().some(test));
+      };
+      q.eq = (c: string, v: unknown) => { on(c, (x) => x === v); return q; };
       q.lte = (c: string, v: string) => { filters.push((r) => String(get(r, c)) <= v); return q; };
-      q.is = (c: string, v: null) => { filters.push((r) => [get(r, c)].flat().some((x) => x === v)); return q; };
+      q.is = (c: string, v: null) => { on(c, (x) => x === v); return q; };
       q.order = (col: string, o: { ascending: boolean }) => { orders.push({ col, asc: o.ascending }); return q; };
       q.range = (a: number, b: number) => { range = [a, b]; return q; };
       q.then = (resolve: (v: unknown) => unknown) => {
@@ -40,6 +48,7 @@ vi.mock("@/lib/supabase/server", () => ({
           return 0;
         });
         if (range) rows = rows.slice(range[0], range[1] + 1);
+        rows = rows.map((r) => ({ ...r, ...Object.fromEntries([...embeds].map(([rel, tests]) => [rel, (r[rel] as unknown[]).filter((x) => tests.every((ok) => ok(x)))])) }));
         return resolve({ data: head ? null : rows, error: null, count });
       };
       return q;
@@ -68,16 +77,25 @@ describe("the exact total", () => {
     expect(await countUnfinishedVisits("S1", NOW)).toBe(130);
     expect((await loadUnfinishedPage("S1", NOW, 1)).total).toBe(130);
   });
-  it("counts only what the Finish nudge means: confirmed, ended, live chart, active client", async () => {
+  it("counts only what is waiting to be finished: confirmed, ended, active client, with or without a chart", async () => {
     h.table = [
       mk(1),
       mk(2, { status: "completed" }),
       mk(3, { status: "cancelled" }),
+      mk(7, { status: "no_show", sessions: [] }),
+      mk(8, { status: "cancelled", sessions: [] }),
+      mk(9, { status: "completed", sessions: [] }),
+      mk(10, { sessions: [] }),
       mk(4, { ends_at: "2026-11-19T11:00:00.000Z" }),
       mk(5, { sessions: [{ id: "s5", studio_id: "S1", deleted_at: "2026-10-01T00:00:00Z" }] }),
       mk(6, { client: { id: "c6", name: "X", archived_at: "2026-01-01T00:00:00Z" } }),
     ];
-    expect(await countUnfinishedVisits("S1", NOW)).toBe(1);
+    expect(await countUnfinishedVisits("S1", NOW)).toBe(3);
+    expect((await loadUnfinishedPage("S1", NOW, 1)).rows.map((r) => [r.appointmentId, r.sessionId, r.href]).sort()).toEqual([
+      ["a0001", "s1", "/clients/c1/sessions/s1"],
+      ["a0005", null, "/calendar/a0005"],
+      ["a0010", null, "/calendar/a0010"],
+    ]);
   });
   it("another studio's visits are never counted or listed", async () => {
     h.table = [
@@ -149,10 +167,10 @@ describe("each filter is load-bearing (rows that only ONE filter excludes)", () 
     expect(pg.total).toBe(1);
     expect(pg.rows.map((r) => r.appointmentId)).toEqual(["a0001"]);
   });
-  it("the chart's studio_id is required: an S1 appointment with an S2 chart is neither counted nor listed", async () => {
-    h.table = [mk(1), mismatchedChart()];
-    expect(await countUnfinishedVisits("S1", NOW)).toBe(1);
-    expect((await loadUnfinishedPage("S1", NOW, 1)).rows.map((r) => r.appointmentId)).toEqual(["a0001"]);
+  it("the chart's studio_id is required: an S1 appointment is never linked to an S2 chart", async () => {
+    h.table = [mismatchedChart()];
+    const pg = await loadUnfinishedPage("S1", NOW, 1);
+    expect(pg.rows.map((r) => [r.sessionId, r.href])).toEqual([[null, "/calendar/a2002"]]);
   });
   it("archived clients are excluded from the LIST as well as the count", async () => {
     h.table = [mk(1), archived()];

@@ -1,9 +1,13 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { saleTaxBreakdown } from "@/lib/billing/tax/sale-tax-rate";
 import { adminQuery, asRole, asUser, closePool } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
+import { useTaxPilot } from "./helpers/tax-pilot";
+
+let restoreTaxMode: () => Promise<void>;
+beforeAll(async () => { restoreTaxMode = await useTaxPilot(); });
 const ACTOR = randomUUID();
 const EMAIL = "support@example.test";
 const REG = "123456789RT0001";
@@ -25,7 +29,6 @@ async function visit(o: { taxes?: boolean; price?: number; at?: string } = {}): 
   await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [s.studioId]);
   await adminQuery(`update public.services set active = false where studio_id = $1 and id <> $2`, [s.studioId, s.serviceId]);
   if (o.taxes !== false) {
-    await adminQuery(`update public.platform_rollouts set mode = 'pilot' where key = 'studio_taxes' and mode = 'off'`);
     await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('studio_taxes', $1) on conflict do nothing`, [s.studioId]);
   }
   await adminQuery(`update public.appointments set starts_at = $2::timestamptz, ends_at = $2::timestamptz + interval '1 hour' where id = $1`,
@@ -36,6 +39,7 @@ afterAll(async () => {
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
   await adminQuery(`delete from public.platform_rollout_studios where rollout_key in ('studio_taxes', 'split_payments') and studio_id = any($1::uuid[])`, [created])
     .catch(() => undefined);
+  await restoreTaxMode();
   await closePool();
 });
 

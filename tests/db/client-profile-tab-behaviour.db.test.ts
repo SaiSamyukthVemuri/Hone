@@ -235,6 +235,9 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     expect(rendered.notes).toContain(T.skinHair);
     expect(rendered.notes).toContain(T.budget);
     expect(rendered.sessions).toContain(T.goal);
+    expect(rendered.overview).toContain("Needs review");
+    expect(rendered.messages).toContain("Intake submitted. Review it from Health & Forms.");
+    expect(rendered.messages).not.toContain("Intake not yet submitted");
     expect(rendered.health).toContain("Awaiting review");
     expect(rendered.billing).toContain("Original payment amounts, newest first.");
     expect(rendered.billing).toContain("No receipts yet.");

@@ -1,5 +1,5 @@
 import { known, unknown, type Fact } from "@/lib/dashboard/owner-capacity-model";
-import { COLLECTED_KINDS, type Statement, type StatementKind } from "@/lib/finance/statement";
+import { COLLECTED_KINDS, type Statement, type StatementKind, type TreatmentMoney } from "@/lib/finance/statement";
 import type { AssembleResult } from "@/lib/finance/statement-document-assemble";
 import type { VisitState } from "@/lib/finance/statement-document";
 
@@ -92,7 +92,7 @@ export function collectedCaveats(statement: Statement): CollectedCaveats {
   };
 }
 
-export type PaidVisit = { appointmentId: string; state: VisitState; paidCents: number };
+export type PaidVisit = { appointmentId: string; state: VisitState; paidCents: number; refundedCents: number; waivedCents: number; treatment?: Pick<TreatmentMoney, "keptCents" | "refundedCents"> };
 
 export type AveragePaid = {
   averageCents: Fact<number>;
@@ -102,11 +102,17 @@ export type AveragePaid = {
   completedVisits: number;
 };
 
+// Constraint: a visit waived or refunded in full is not a paid visit, the same rule Books uses.
+const keptNothing = (v: PaidVisit) =>
+  (v.paidCents === 0 && (v.refundedCents > 0 || (v.waivedCents > 0 && v.state !== "confirmed_unpaid"))) ||
+  (v.treatment !== undefined && v.treatment.keptCents !== null && v.treatment.keptCents <= 0 && v.treatment.refundedCents > 0);
+
 export function averagePaidPerVisit(visits: readonly PaidVisit[]): AveragePaid {
   const seen = new Set<string>();
   let num = 0;
   let den = 0;
   let unknownCount = 0;
+  let returned = 0;
   let total = 0;
   for (const v of visits) {
     if (seen.has(v.appointmentId)) continue;
@@ -116,11 +122,15 @@ export function averagePaidPerVisit(visits: readonly PaidVisit[]): AveragePaid {
       unknownCount++;
       continue;
     }
+    if (keptNothing(v)) {
+      returned++;
+      continue;
+    }
     num += v.paidCents;
     den++;
   }
   return {
-    averageCents: den === 0 ? unknown("No completed visit has a payment that can be established.") : known(Math.floor((2 * num + den) / (2 * den))),
+    averageCents: den === 0 ? unknown(returned > 0 && unknownCount === 0 ? "Every completed visit was waived or refunded in full." : "No completed visit has a payment that can be established.") : known(Math.floor((2 * num + den) / (2 * den))),
     numeratorCents: num,
     denominatorVisits: den,
     excludedUnknownVisits: unknownCount,

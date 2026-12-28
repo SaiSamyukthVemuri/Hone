@@ -70,7 +70,7 @@ export function ChartingViewToggle() {
           className={`relative inline-block h-5 w-9 rounded-full transition-colors ${on ? "bg-neutral-900 dark:bg-neutral-100" : "bg-neutral-300 dark:bg-neutral-600"}`}
         >
           <span
-            className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all dark:bg-neutral-900 ${on ? "left-[1.1rem]" : "left-0.5"}`}
+            className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform duration-(--hone-duration-press) motion-reduce:transition-none dark:bg-neutral-900 ${on ? "translate-x-4" : "translate-x-0"}`}
           />
         </span>
         New view

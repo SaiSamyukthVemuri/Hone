@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 const T = 20_000;
-const PREVIOUS_AT = "2026-01-01T10:00:00Z";
+const PREVIOUS_AT = "2026-01-01T11:30:00Z";
 const NEWER_EMPTY_AT = "2026-05-01T10:00:00Z";
 const CURRENT_AT = "2026-06-01T10:00:00Z";
 type Fixture = {
@@ -74,15 +74,15 @@ async function seedMemoryFixture(seed: E2eSeed): Promise<Fixture> {
         thermolysis_intensity_percent, thermolysis_duration_seconds,
         galvanic_ma, galvanic_duration_seconds, units_of_lye, pulse_count, created_at)
      values ($1,$2,$3,'Cheek',array['Cheek']::text[],'blend',14,30,'13.56 MHz',40,
-             40, 0.733, 1.2, 8, 30, 1, '2026-01-01T10:05:00Z'),
+             40, 0.733, 1.2, 8, 30, 1, '2026-01-01T11:35:00Z'),
             ($4,$2,$3,'Cheek',array['Cheek']::text[],'blend',14,30,'13.56 MHz',25,
-             45, 0.9, 1.2, 8, 30, 1, '2026-01-01T10:20:00Z')`,
+             45, 0.9, 1.2, 8, 30, 1, '2026-01-01T11:50:00Z')`,
     [randomUUID(), previousSessionId, blockId, randomUUID()],
   );
   await sql(
     `update public.electrolysis_entries
         set observation_chips = $2::jsonb
-      where session_id = $1 and created_at = '2026-01-01T10:05:00Z'`,
+      where session_id = $1 and created_at = '2026-01-01T11:35:00Z'`,
     [previousSessionId, JSON.stringify(["Sensitive skin", "Coarse hair"])],
   );
   await sql(

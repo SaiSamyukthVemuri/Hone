@@ -15,21 +15,25 @@ import {
 } from "@/lib/search/global-search";
 import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete";
 
+const TYPING_PAUSE_MS = 150;
+
+type SearchResponse = Awaited<ReturnType<typeof globalSearchAction>>;
+
 export function GlobalSearch({
   variant,
   role,
+  shortcuts,
 }: {
   variant: "desktop" | "mobile";
   role: string;
+  shortcuts: SearchResult[];
 }) {
   const [open, setOpen] = useState(false);
   const setupComplete = useGettingStartedCompleteOnOpen(open, role === "owner");
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [clientsTruncated, setClientsTruncated] = useState(false);
-  const [referenceTruncated, setReferenceTruncated] = useState(false);
+  const [answers, setAnswers] = useState<Record<string, SearchResponse>>({});
+  const trimmed = sanitizeQuery(query);
+  const term = trimmed.length < SEARCH_MIN_CHARS ? "" : trimmed;
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -53,24 +57,53 @@ export function GlobalSearch({
     return () => window.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
+  const searchSession = useRef(0);
+  const wantedRef = useRef("");
+  const lastTermRef = useRef("");
+  const askFromRef = useRef(0);
+  const askingRef = useRef(false);
+
+  // Constraint: one search runs at a time. Text typed meanwhile is searched next, and only the latest text.
+  async function ask() {
+    if (askingRef.current) return;
+    askingRef.current = true;
+    while (wantedRef.current) {
+      const wait = askFromRef.current - Date.now();
+      if (wait > 0) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        continue;
+      }
+      const session = searchSession.current;
+      const asked = wantedRef.current;
+      const response = await globalSearchAction(asked).catch(() => ({ ok: false } as const));
+      if (searchSession.current === session && wantedRef.current === asked) {
+        wantedRef.current = "";
+        setAnswers((known) => ({ ...known, [asked]: response }));
+      }
+    }
+    askingRef.current = false;
+  }
+
+  // Constraint: Clearing or closing invalidates pending reads even when the user retypes the same query.
+  const searchReset = !open || term === "";
   useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    setLoading(true);
-    const timer = setTimeout(async () => {
-      const response = await globalSearchAction(query).catch(() => null);
-      if (cancelled) return;
-      setLoading(false);
-      setFailed(!response?.ok);
-      setClientsTruncated(response?.ok === true && response.clientsTruncated === true);
-      setReferenceTruncated(response?.ok === true && response.referenceTruncated === true);
-      setResults(response?.ok ? response.results : []);
-    }, 250);
+    if (!searchReset) return;
+    searchSession.current += 1;
+    setAnswers({});
+  }, [searchReset]);
+
+  const answered = answers[term]?.ok === true;
+  useEffect(() => {
+    // Constraint: the first text is searched at once, later text after a short pause, to spare a search per letter.
+    askFromRef.current = lastTermRef.current ? Date.now() + TYPING_PAUSE_MS : 0;
+    lastTermRef.current = open ? term : "";
+    wantedRef.current = !open || answered ? "" : term;
+    void ask();
     return () => {
-      cancelled = true;
-      clearTimeout(timer);
+      wantedRef.current = "";
     };
-  }, [query, open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [term, open]);
 
   const close = () => {
     setOpen(false);
@@ -150,12 +183,11 @@ export function GlobalSearch({
     </span>
   );
 
-  const shortcutsOnly = sanitizeQuery(query).length < SEARCH_MIN_CHARS;
-  const groups = groupResults(
-    setupComplete && shortcutsOnly
-      ? results.filter((r) => r.href !== "/getting-started")
-      : results,
-  );
+  const current: SearchResponse | null = term
+    ? answers[term] ?? null
+    : { ok: true, results: setupComplete ? shortcuts.filter((r) => r.href !== "/getting-started") : shortcuts };
+  const { results = [], clientsTruncated, referenceTruncated } = current?.ok ? current : {};
+  const groups = groupResults(results);
   const panel = (
     <Presence returnFocus={variant === "mobile"}>
       {open && (
@@ -189,9 +221,9 @@ export function GlobalSearch({
               </button>
             </div>
           )}
-          {loading && results.length === 0 ? (
-            <p className="px-3 py-3 text-neutral-500">Searching…</p>
-          ) : failed ? (
+          {!current ? (
+            <p role="status" className="px-3 py-3 text-neutral-500">Searching…</p>
+          ) : !current.ok ? (
             <div role="alert" className="px-3 py-3 text-neutral-500">
               <p>Search could not be loaded.</p>
               <p className="mt-1 text-xs">Try again in a moment.</p>
@@ -267,6 +299,7 @@ export function GlobalSearch({
           type="search"
           value={query}
           ref={desktopInputRef}
+          onClick={() => setOpen(true)}
           onFocus={() => {
             if (suppressOpenRef.current) {
               suppressOpenRef.current = false;

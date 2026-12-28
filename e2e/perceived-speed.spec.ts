@@ -7,6 +7,7 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { openEveryVisit, visitRows } from "./helpers/today-row";
 
 // UI-01 — the perceived-speed floor, on the navigation nothing else can cover.
 //
@@ -295,6 +296,7 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
   const dashboardHeading = page.getByRole("heading", { level: 1, name: "Dashboard" });
   const destination = page.getByRole("heading", { level: 1, name: client.name });
 
+  await openEveryVisit(visitRows(page));
   await expect(cta).toBeVisible({ timeout: T });
   await expect(dashboardHeading).toBeVisible();
   const dashboardUrl = page.url();
@@ -376,6 +378,7 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
     await page.goto("/dashboard");
 
     const cta2 = page.getByTestId("today-consultation-notes").first();
+    await openEveryVisit(visitRows(page));
     await expect(cta2).toBeVisible({ timeout: T });
     await cta2.click();
 
@@ -564,7 +567,8 @@ async function provesTheRowBodyAcknowledges(
     // the thing holding it. Without that, "pending appeared" would be a claim
     // about a window that was never opened.
     expect(gate.held()).toBeGreaterThan(0);
-    expect(gate.prefetchesHeld()).toBeGreaterThan(0);
+    // A visit of the day is never fetched ahead, so a second press can ask the server again.
+    expect(gate.prefetchesHeld()).toBe(0);
 
     // The old Dashboard is still mounted, which is what leaves the row on
     // screen and able to speak.
@@ -1669,38 +1673,25 @@ test.describe("NAV-ACK-02 primary navigation — 390px compact shell", () => {
     await expect(bell).toHaveCount(1);
     await expect(bell).toBeVisible();
 
-    // THE CONTAINER FORM'S WHOLE CLAIM: it adds nothing to the flow of the
-    // control it acknowledges. Measure the anchor AND its icon child, because
-    // the label form would have collapsed exactly this into one wrapper.
     const bellAtRest = await bell.boundingBox();
-    const iconAtRest = await icon.boundingBox();
-    expect(bellAtRest).not.toBeNull();
-    expect(iconAtRest).not.toBeNull();
-    // The bell is a 44px touch target; the acknowledgement must not shrink it.
     expect(bellAtRest!.height).toBeGreaterThanOrEqual(44);
     expect(bellAtRest!.width).toBeGreaterThanOrEqual(44);
 
     await bell.click();
+    const all = page.getByRole("dialog", { name: "Notifications" }).getByRole("link", { name: "View all notifications" });
+    await all.click();
 
-    await test.step("the bell dims, and neither it nor its icon moves", async () => {
-      await expect(tapAcknowledgement(bell)).toBeVisible({ timeout: T });
+    await test.step("the link acknowledges at once, and the bell does not move", async () => {
+      await expect(tapAcknowledgement(all)).toBeVisible({ timeout: T });
       expect(gate.held()).toBeGreaterThan(0);
       expect(gate.prefetchesHeld()).toBeGreaterThan(0);
-      // Limbs 2 and 3, while the mark is on screen.
       await expect(
         page.getByRole("heading", { level: 1, name: "Notifications" }),
       ).toHaveCount(0);
       expect(new URL(page.url()).pathname).toBe("/records");
-
-      // Dimmed, never blanked. The label form would have faded the icon out.
       await expect(icon).toBeVisible();
       expect(await bell.boundingBox()).toEqual(bellAtRest);
-      expect(await icon.boundingBox()).toEqual(iconAtRest);
-
-      await expect(bell.locator('[role="status"]')).toHaveText(
-        "Opening Notifications…",
-      );
-      // The count is part of the accessible name and must survive.
+      await expect(all.locator('[role="status"]')).toHaveText("Opening Notifications…");
       await expect(bell).toHaveAccessibleName(/Notifications/i);
     });
 

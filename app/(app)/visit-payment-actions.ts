@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
-import { callCommand, loadVisitLedger, readRefundRow, splitPaymentsEnabled } from "@/lib/billing/visit-payments";
+import { callCommand, loadVisitLedger, readRefundRow, readSplitPaymentsSwitch, splitPaymentsEnabled } from "@/lib/billing/visit-payments";
 import {
   commandNote, parseDollarsToCents, visitBalance, type CommandNote, type ExternalMethod, type VisitBalance, type VisitLedger,
 } from "@/lib/billing/visit-payments-core";
@@ -157,7 +157,8 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
   const submissionId = str(formData.get("submission_id"));
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(submissionId) || cents === null) return splitFail(who.studioId, appointmentId, "invalid_input");
-  if (!(await splitPaymentsEnabled(who.studioId))) return splitFail(who.studioId, appointmentId, "split_payments_off");
+  const splitSwitch = await readSplitPaymentsSwitch(who.studioId);
+  if (splitSwitch !== "on") return splitFail(who.studioId, appointmentId, splitSwitch === "off" ? "split_payments_off" : "unavailable");
 
   const load = await loadVisitLedger(who.studioId, appointmentId);
   if (!load.ok) return splitFail(who.studioId, appointmentId, "unavailable");
@@ -227,8 +228,11 @@ export async function runSplitCardPaymentAction(formData: FormData): Promise<Spl
   if (row.data.status === "succeeded") return { outcome: "succeeded", state: await after() };
   if (row.data.status === "failed") return { outcome: "failed", message: "The card was not charged.", state: await after() };
 
-  if (row.data.status !== "pending_stripe" && !(await splitPaymentsEnabled(who.studioId))) {
-    return { outcome: "failed", message: commandNote("split_payments_off").message, state: await after() };
+  if (row.data.status !== "pending_stripe") {
+    const splitSwitch = await readSplitPaymentsSwitch(who.studioId);
+    if (splitSwitch === "off") return { outcome: "failed", message: commandNote("split_payments_off").message, state: await after() };
+    // Constraint: nothing was sent yet, so checkout keeps asking instead of dropping a prepared charge.
+    if (splitSwitch === "unknown") return { outcome: "unknown", state: await after() };
   }
 
   const f = new FormData();

@@ -137,12 +137,15 @@ describe("an owner's dashboard shows no amount when the studio has money", () =>
 
   it("Needs attention, with one unpaid visit listed and one dismissed", async () => {
     h.stored = [{ itemKey: "unpaid:a2", instanceToken: `c${OWED_CENTS}` }];
-    const el = await stack.NeedsAttentionSection(needsProps());
-    const html = renderToStaticMarkup(el);
-    expect(html).toContain("Visit not fully paid");
-    expect(html).toContain("Dismissed (1)");
-    expectNoMoney(html, "Needs attention");
-    expectNoMoney(sentProps(el), "the data sent with Needs attention");
+    const closed = await stack.NeedsAttentionSection(needsProps());
+    expect(renderToStaticMarkup(closed)).toContain("Visit not fully paid");
+    expectNoMoney(renderToStaticMarkup(closed), "Needs attention");
+    expectNoMoney(sentProps(closed), "the data sent with Needs attention");
+    // The dismissed list stands behind one press. All unpaid visits opens the panel, so both are checked.
+    const opened = await stack.NeedsAttentionSection(needsProps({ unpaidAll: true, attentionSources: Promise.resolve([[], 1, null, []]) }));
+    expect(renderToStaticMarkup(opened)).toContain("Dismissed (1)");
+    expectNoMoney(renderToStaticMarkup(opened), "Needs attention, everything shown");
+    expectNoMoney(sentProps(opened), "the data sent with everything shown");
   });
 
   it("the loading states", () => {
@@ -198,8 +201,8 @@ const DASHBOARD = "app/(app)/dashboard";
 const CHECKOUT = "components/appointment-checkout-cell.tsx";
 /** Server modules that compare amounts to decide "paid" or "not fully paid". They send words and keys only. */
 const DECIDES_ON_THE_SERVER = ["lib/dashboard/other-money-forms.ts", "lib/dashboard/unpaid-attention.ts", "lib/dashboard/unpaid-dismissal.ts"];
-/** What dashboard files may take from the billing code: words, a rule and an on/off switch. */
-const BILLING_ALLOWED = ["@/lib/billing/appointment-payment-state", "@/lib/billing/checkout-chart-rule"];
+/** What dashboard files may take from the billing code: words, a rule, and the studio's country for its timezone list. */
+const BILLING_ALLOWED = ["@/lib/billing/appointment-payment-state", "@/lib/billing/checkout-chart-rule", "@/lib/billing/payment-jurisdiction-server"];
 /** Labels of the Analytics tabs, shown on Practice capacity. */
 const FINANCE_ALLOWED = ["@/app/(app)/financials/analytics/analytics-tabs"];
 

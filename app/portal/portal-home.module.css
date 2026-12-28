@@ -60,9 +60,8 @@
 .bookCard .primaryLink { margin-top: auto; }
 .primaryLink { display: inline-flex; align-items: center; justify-content: space-between; gap: 1.4rem; min-height: 44px; padding: .55rem 1rem; border-radius: .4rem; background: #171914; color: white; font-weight: 600; font-size: .85rem; }
 .actionLink { font-size: .85rem; font-weight: 560; flex-shrink: 0; white-space: nowrap; }
-.actionLink, .primaryLink { transition: scale var(--hone-duration-press) ease-out, background-color var(--hone-duration-ui) ease-out; }
-.actionLink:active, .primaryLink:active { scale: 0.98; }
-@media (prefers-reduced-motion: reduce) { .actionLink:active, .primaryLink:active { scale: none; } }
+.actionLink, .primaryLink { transition: opacity var(--hone-duration-press) ease-out, background-color var(--hone-duration-ui) ease-out; }
+:is(.actionLink, .primaryLink):is(:active, [data-touch-press]):not([aria-disabled="true"]) { opacity: .8; }
 .taskCard .taskCount { font-size: 1.12rem; font-weight: 550; }
 .cardHead { justify-content: space-between; gap: .65rem; padding: 1.15rem 1.35rem .7rem; }
 

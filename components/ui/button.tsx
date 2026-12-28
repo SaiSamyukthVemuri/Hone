@@ -43,7 +43,7 @@ export function buttonClasses(options?: {
   } = options ?? {};
   return cx(
     CONTROL_MIN_TOUCH,
-    "relative cursor-pointer rounded-md font-medium",
+    "relative cursor-pointer rounded-md font-medium pointer-coarse:scale-none",
     LEAF_CONTROL_PRESS,
     FOCUS_RING,
     CONTROL_DISABLED,

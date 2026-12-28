@@ -13,6 +13,7 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => (
   prepareSessionPaymentChargeAction: vi.fn(), executeSessionPaymentChargeAction: vi.fn(),
   sendPaymentChargeReceiptAction: vi.fn(), refundPaymentChargeAttemptAction: vi.fn(), cancelReadySessionPaymentAction: vi.fn(),
 }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/link-visit-actions", () => ({ linkChartToVisitAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/app/(app)/calendar/actions", () => ({ markAppointmentCompleteAction: vi.fn() }));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
@@ -63,9 +64,9 @@ describe("chart bottom bar and standalone charts", () => {
 
   it("tells the owner of a standalone chart where to check out, in plain words", () => {
     const el = document.createElement("div");
-    el.innerHTML = renderToStaticMarkup(inNewView(h(ChartUnlinkedCheckout)));
-    expect(el.querySelector("h2")?.textContent).toBe("Not linked to an appointment");
-    expect(el.querySelector("a")?.getAttribute("href")).toBe("/calendar");
+    el.innerHTML = renderToStaticMarkup(inNewView(h(ChartUnlinkedCheckout, { sessionId: "s", clientId: "client", visits: [] })));
+    expect(el.querySelector("h2")?.textContent).toBe("Not linked to a visit");
+    expect(el.querySelector("a")?.getAttribute("href")).toBe("/clients/client?book=1");
     expect(el.textContent).not.toMatch(/—|_/);
   });
 });

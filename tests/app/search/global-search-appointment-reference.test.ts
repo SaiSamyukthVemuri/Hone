@@ -16,6 +16,7 @@ type QueryRecord = {
 };
 const tables: Record<string, Row[]> = {};
 const queries: QueryRecord[] = [];
+const onRead = vi.fn<(q: QueryRecord) => Promise<void> | undefined>();
 const fault: { when: ((q: QueryRecord) => boolean) | null; failed: number } = {
   when: null,
   failed: 0,
@@ -148,7 +149,7 @@ function builder(table: string, select: string) {
       }
       if (rangeWindow) rows = rows.slice(rangeWindow[0], rangeWindow[1] + 1);
       if (record.limit != null) rows = rows.slice(0, record.limit);
-      return Promise.resolve({ data: rows, error: null }).then(resolve as never);
+      return Promise.resolve(onRead(record)).then(() => resolve({ data: rows, error: null }));
     },
   };
   return chain;
@@ -194,12 +195,81 @@ beforeEach(() => {
   vi.clearAllMocks();
   for (const key of Object.keys(tables)) delete tables[key];
   queries.length = 0;
+  onRead.mockReset();
   fault.when = null;
   fault.failed = 0;
   for (const t of ["session_blocks", "session_block_areas", "clients", "sessions", "record_keeping_sterile_items", "record_keeping_disinfectants", "services", "appointments"]) tables[t] = [];
   createClientSpy.mockResolvedValue(fakeSupabase);
   getCurrentPractitionerWithStudio.mockResolvedValue({ practitioner: { role: "practitioner" }, studio: { id: STUDIO_A } });
   getSessionBlockAreasByBlockIds.mockResolvedValue(new Map());
+});
+describe("service appointment search", () => {
+  beforeEach(() => {
+    tables.services = [
+      { id: "svc-a", name: "Facial", studio_id: STUDIO_A },
+      { id: "svc-b", name: "Facial", studio_id: STUDIO_B },
+    ];
+    tables.clients = [
+      { id: "c-a", name: "Facial Client", studio_id: STUDIO_A, archived_at: null },
+    ];
+    tables.appointments = [
+      appt("both", STUDIO_A, { client_id: "c-a", service_id: "svc-a" }),
+      appt("service", STUDIO_A, { service_id: "svc-a" }),
+      appt("other", STUDIO_B, { service_id: "svc-a" }),
+    ];
+  });
+
+  it("starts the service lookup with notes and both appointment lookups together", async () => {
+    let releaseNotes!: () => void;
+    let releaseClients!: () => void;
+    const notes = new Promise<void>((done) => { releaseNotes = done; });
+    const clients = new Promise<void>((done) => { releaseClients = done; });
+    const started = (table: string, column?: string) => onRead.mock.calls.some(
+      ([q]) => q.table === table && (!column || q.in.some(([key]) => key === column)),
+    );
+    onRead.mockImplementation((q) => {
+      if (q.table === "sessions") return notes;
+      if (q.table === "appointments" && q.in.some(([key]) => key === "client_id")) return clients;
+    });
+    const search = globalSearchAction("Facial");
+    try {
+      await vi.waitFor(() => expect(started("sessions")).toBe(true));
+      expect(started("services")).toBe(true);
+      releaseNotes();
+      await vi.waitFor(() => expect(started("appointments", "client_id")).toBe(true));
+      expect(started("appointments", "service_id")).toBe(true);
+    } finally {
+      releaseNotes();
+      releaseClients();
+    }
+    expect(idsOf(await search)).toEqual(["appointment:both", "appointment:service"]);
+    const serviceReads = queries.filter((q) => q.table === "services");
+    expect(serviceReads).toHaveLength(1);
+    expect(serviceReads[0].eq).toContainEqual(["studio_id", STUDIO_A]);
+    const detail = queries.filter((q) => q.in.some(([key]) => key === "service_id"));
+    expect(detail).toHaveLength(1);
+    expect(detail[0].eq).toContainEqual(["studio_id", STUDIO_A]);
+    expect(detail[0].in).toEqual([["service_id", ["svc-a"]]]);
+  });
+
+  it("does not look up appointments by service if no service matches", async () => {
+    tables.services = [];
+    expect(idsOf(await globalSearchAction("Facial"))).toEqual(["appointment:both"]);
+    expect(queries.some((q) => q.in.some(([key]) => key === "service_id"))).toBe(false);
+  });
+
+  it.each(["services", "service_id"])("refuses partial results when %s fails", async (step) => {
+    fault.when = (q) => q.table === step || q.in.some(([key]) => key === step);
+    expect(await globalSearchAction("Facial")).toEqual({ ok: false });
+    expect(fault.failed).toBe(1);
+  });
+
+  it("does not start reads without an authorized studio", async () => {
+    getCurrentPractitionerWithStudio.mockRejectedValueOnce(new Error("unavailable"));
+    expect(await globalSearchAction("Facial")).toEqual({ ok: false });
+    expect(createClientSpy).not.toHaveBeenCalled();
+    expect(queries).toHaveLength(0);
+  });
 });
 describe("appointment reference search", () => {
   it("finds the appointment from the reference as pasted (case, spaces, label), cancelled included, and lists it first", async () => {

@@ -29,6 +29,7 @@ export type SeedOptions = {
   signatureCurrent?: boolean;
   connect?: "enabled" | "disabled" | "incomplete" | "missing_account";
   connectLivemode?: boolean;
+  country?: "CA" | "US";
   attempt?: "none" | "ready" | "pending_stripe" | "succeeded" | "failed" | "receipt_failed" | "refunded";
   bookedService?: { name: string; priceCents: number | null; durationMinutes?: number };
   clientPricing?: Array<{ serviceName: string; priceCents: number; effectiveFrom: string; notes?: string }>;
@@ -50,9 +51,9 @@ async function seedConnect(ids: Ids, opts: SeedOptions): Promise<void> {
   await adminQuery(
     `insert into public.studio_payment_settings
        (studio_id, stripe_account_id, stripe_account_status, stripe_charges_enabled,
-        stripe_payouts_enabled, stripe_livemode)
-     values ($1,$2,$3,true,true,$4)`,
-    [ids.studio.studioId, ids.accountId, status, opts.connectLivemode ?? false],
+        stripe_payouts_enabled, stripe_livemode, stripe_account_country)
+     values ($1,$2,$3,true,true,$4,$5)`,
+    [ids.studio.studioId, ids.accountId, status, opts.connectLivemode ?? false, opts.country === "US" ? "US" : null],
   );
 }
 async function seedCustomer(ids: Ids, opts: SeedOptions): Promise<void> {
@@ -228,11 +229,11 @@ async function seedAttempt(
         created_by_practitioner_id, amount_cents, currency, status, stripe_livemode,
         client_payment_method_id, card_authorization_signature_id,
         stripe_payment_intent_id, stripe_charge_id, charged_at,
-        receipt_status, refund_status)
-     values ($1,'session_payment',$2,$3,$4,$5,$6,'cad',$7,false,
+        receipt_status, refund_status, stripe_account_id)
+     values ($1,'session_payment',$2,$3,$4,$5,$6,$13,$7,false,
         (select id from public.client_payment_methods where client_id=$2 and studio_id=$1 limit 1),
         (select id from public.client_consent_signatures where client_id=$2 and studio_id=$1 order by template_version desc limit 1),
-        $8,$9,$10,$11,$12)`,
+        $8,$9,$10,$11,$12,$14)`,
     [
       ids.studio.studioId,
       ids.studio.clientId,
@@ -246,6 +247,9 @@ async function seedAttempt(
       status === "succeeded" ? new Date().toISOString() : null,
       kind === "receipt_failed" ? "failed" : null,
       kind === "refunded" ? "succeeded" : null,
+      opts.country === "US" ? "usd" : "cad",
+      // A US attempt is accepted only on the account whose country Hone has seen (0214).
+      opts.country === "US" ? ids.accountId : null,
     ],
   );
 }
@@ -253,7 +257,13 @@ export async function seedQuickCheckoutScenario(
   opts: SeedOptions = {},
 ): Promise<PaymentScenario> {
   const runId = runToken();
-  const studio = await seedStudio(`qc-${opts.label ?? "sc"}-${runId}`);
+  const studio = await seedStudio(`qc-${opts.label ?? "sc"}-${runId}`, { verifiedPaymentJurisdiction: opts.country !== "US" });
+  if (opts.country === "US") {
+    await adminQuery(
+      `select * from public.set_studio_payment_jurisdiction($1,'US','usd','fixture:db-harness','Synthetic verified onboarding pair',false,'fixture:us')`,
+      [studio.studioId],
+    );
+  }
   const ids: Ids = {
     runId,
     studio,

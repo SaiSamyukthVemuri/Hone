@@ -103,7 +103,7 @@ test.describe("FETT photos: touch floor, mounted at phone width", () => {
     await expect(page.locator("main select")).toHaveCount(2, { timeout: T });
     // Measure while BOTH selects are shown: switching scope hides them.
     const areaPanel = await controlHeights(page);
-    await page.getByLabel("Client photo").check();
+    await page.getByRole("radio", { name: "Client photo", exact: true }).check();
     const panel = await controlHeights(page);
     // Native inputs overlay their labels; measure both actual boxes, not Button count.
     for (const name of ["Take a treatment photo", "Choose treatment images"]) {
@@ -164,10 +164,18 @@ test.describe("FETT photos: touch floor, mounted at phone width", () => {
     await expect(dialog).toHaveCount(0);
     await expect(tile).toBeFocused();
 
-    const all = [...areaPanel, ...panel, ...editor, ...tiles, ...preview];
+    await page.getByRole("button", { name: /^Delete Client photo from/ }).click();
+    const deletion = page.getByRole("dialog", { name: "Delete photo" });
+    await expect(deletion).toBeVisible();
+    await expect(deletion.getByRole("button", { name: "Delete photo", exact: true })).toBeVisible();
+    const confirmation = await controlHeights(page);
+    await deletion.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(deletion).toHaveCount(0);
+    await expect(tile).toBeVisible();
+    const all = [...areaPanel, ...panel, ...editor, ...tiles, ...preview, ...confirmation];
     const under = all.filter((c) => c.height < FLOOR);
     // The surfaces the check claims to cover must actually be in the sample.
-    for (const must of [/Take photo/, /Choose images/, /Client photo/, /Treatment area photo/, /Attach/, /View larger/, /Archive/, /Close preview/]) {
+    for (const must of [/Take photo/, /Choose images/, /Client photo/, /Treatment area photo/, /Attach/, /View larger/, /Edit Client photo/, /Delete Client photo/, /Delete photo/, /Close preview/]) {
       expect(all.some((c) => must.test(c.what)), `measured ${must}`).toBe(true);
     }
     expect(all.filter((c) => c.what.startsWith("select")).length, "both selects measured").toBeGreaterThanOrEqual(2);

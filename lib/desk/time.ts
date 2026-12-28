@@ -1,9 +1,9 @@
-import { formatInZone, type ZonedFormat } from "@/lib/booking/tz";
+import { displayFormatter, formatInZone, type ZonedFormat } from "@/lib/booking/tz";
 
 export function isUsableTimeZone(tz: string | null | undefined): boolean {
   if (typeof tz !== "string" || tz.length === 0) return false;
   try {
-    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    displayFormatter("en-US", { timeZone: tz });
     return true;
   } catch {
     return false;

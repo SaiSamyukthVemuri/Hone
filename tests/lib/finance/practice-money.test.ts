@@ -75,10 +75,23 @@ describe("the figures the dashboard used to show keep their rules", () => {
         { status: "cancelled", price_cents: 6000 },
         { status: "no_show", price_cents: 6000 },
       ]),
-    ).toEqual({ bookedValueCents: 30000, completedValueCents: 18000 });
+    ).toEqual({ bookedValueCents: 30000, completedValueCents: 18000, bookedWithoutPrice: 0, completedWithoutPrice: 0 });
   });
-  it("a missing service price contributes nothing and never crashes", () => {
-    expect(summarizeServiceValue([{ status: "completed", price_cents: null }])).toEqual({ bookedValueCents: 0, completedValueCents: 0 });
+  it("a visit with no price is counted and left out, and a free visit is priced at zero", () => {
+    expect(
+      summarizeServiceValue([
+        { status: "completed", price_cents: 9000 },
+        { status: "completed", price_cents: null },
+        { status: "confirmed", price_cents: null },
+        { status: "confirmed", price_cents: 0 },
+        { status: "cancelled", price_cents: null },
+      ]),
+    ).toEqual({ bookedValueCents: 9000, completedValueCents: 9000, bookedWithoutPrice: 2, completedWithoutPrice: 1 });
+  });
+  it("a value is unknown, not zero, when no visit has a price, and zero when there are no visits", () => {
+    expect(summarizeServiceValue([{ status: "completed", price_cents: null }])).toEqual({ bookedValueCents: null, completedValueCents: null, bookedWithoutPrice: 1, completedWithoutPrice: 1 });
+    expect(summarizeServiceValue([{ status: "completed", price_cents: null }, { status: "confirmed", price_cents: 5000 }])).toMatchObject({ bookedValueCents: 5000, completedValueCents: null });
+    expect(summarizeServiceValue([])).toEqual({ bookedValueCents: 0, completedValueCents: 0, bookedWithoutPrice: 0, completedWithoutPrice: 0 });
   });
   it("charged counts succeeded attempts; refunds counts a single card refund and each recorded refund of a split payment", () => {
     expect(countCharges(fixture.rows.payment_charge_attempts as never, [])).toEqual({ charged: 2, refunds: 1 });
@@ -90,7 +103,7 @@ describe("the loader", () => {
   it("returns the same totals from the rows", async () => {
     expect(await load()).toEqual({
       period: "week", periodLabel: "this week", livemode: false,
-      bookedValueCents: 30000, completedValueCents: 18000, charged: 2, refunds: 3,
+      bookedValueCents: 30000, completedValueCents: 18000, bookedWithoutPrice: 1, completedWithoutPrice: 1, charged: 2, refunds: 3,
     });
   });
   it.each([

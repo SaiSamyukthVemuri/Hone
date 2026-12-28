@@ -9,7 +9,7 @@ type Call = [string, ...unknown[]];
 let calls: Call[] = [];
 let user: { id: string } | null = { id: "u" };
 let identity: () => Promise<unknown>;
-let readResult: { data: Array<{ id: string }> | null; count: number | null; error: unknown } = { data: [], count: 0, error: null };
+let readResult: { data: Array<{ id: string; event_type?: string; created_at?: string }> | null; count: number | null; error: unknown } = { data: [], count: 0, error: null };
 let usedAdmin = false;
 function query() {
   const q: Record<string, unknown> = {};
@@ -32,13 +32,19 @@ beforeEach(() => {
   usedAdmin = false;
 });
 describe("GET /api/notifications/summary", () => {
+  it("adds the event type only for a notification from the last two minutes, and never its words", async () => {
+    const at = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
+    readResult = { data: [{ id: ROW(1), event_type: "new_booking", created_at: at(5) }, { id: ROW(2), event_type: "new_booking", created_at: at(600) }], count: 2, error: null };
+    expect(((await (await GET()).json()) as { fresh: unknown }).fresh).toEqual([{ id: ROW(1), type: "new_booking" }]);
+    expect(calls).toContainEqual(["select", "id, event_type, created_at", { count: "exact" }]);
+  });
   it("answers the count and the newest ids, nothing else, uncached", async () => {
     readResult = { data: [{ id: ROW(1) }, { id: ROW(2) }], count: 7, error: null };
     const res = await GET();
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store, private");
     const body = (await res.json()) as { unread: number; ids: string[]; viewer: string };
-    expect(body).toEqual({ unread: 7, ids: [ROW(1), ROW(2)], viewer: expect.stringMatching(/^[0-9a-f]{16}$/) });
+    expect(body).toEqual({ unread: 7, ids: [ROW(1), ROW(2)], viewer: expect.stringMatching(/^[0-9a-f]{16}$/), fresh: [] });
     expect(JSON.stringify(body)).not.toContain(OWNER);
   });
   it("reads only this studio's UNREAD rows, newest first, bounded, with the session client", async () => {

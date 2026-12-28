@@ -11,10 +11,12 @@ export async function getBoundaryCrossingAppointments(
   studioId: string,
   periodStart: Date,
 ): Promise<AppointmentWithPractitionerColor[]> {
+  const periodStartIso = periodStart.toISOString();
   const rows = await getAppointmentsForRange(
     studioId,
     new Date(periodStart.getTime() - LOOKBACK_MS).toISOString(),
-    periodStart.toISOString(),
+    periodStartIso,
+    { endsAfterIso: periodStartIso },
   );
   return crossesInto(rows, periodStart.getTime());
 }

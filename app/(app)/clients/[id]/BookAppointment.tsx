@@ -69,6 +69,7 @@ export function BookAppointment({
   const [loadingPractitioners, startLoadingPractitioners] = useTransition();
   const eligibleReq = useRef(0);
   const slotReq = useRef(0);
+  const latestDate = useRef(defaultDate);
 
   function resolveDefaultTarget(
     list: EligiblePractitioner[],
@@ -83,6 +84,7 @@ export function BookAppointment({
     setError(null);
     setPickedSlot(null);
     const req = ++slotReq.current;
+    if (!nextDate) return setSlots([]);
     startLoading(async () => {
       const r = await fetchSlotsForClientBookingAction({
         serviceId: nextServiceId,
@@ -126,7 +128,7 @@ export function BookAppointment({
         setPickedSlot(null);
         return;
       }
-      loadSlots(nextServiceId, nextDate, nextTarget);
+      loadSlots(nextServiceId, latestDate.current, nextTarget);
     });
   }
 
@@ -152,7 +154,8 @@ export function BookAppointment({
   }
   function handleDate(v: string) {
     setDate(v);
-    if (serviceId && v) loadSlots(serviceId, v, target);
+    latestDate.current = v;
+    if (serviceId) loadSlots(serviceId, v, target);
   }
   function handleTarget(v: string) {
     setTarget(v);

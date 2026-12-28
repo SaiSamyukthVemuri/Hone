@@ -64,7 +64,7 @@ describe("check-stripe-gates script (PR #154)", () => {
     );
   });
 });
-describe("check-stripe-gates: money-movement gate stays 1/1/0/0 (PR #309)", () => {
+describe("check-stripe-gates: money-movement gate stays 1/1/0/0 (PR #309; checkout.sessions is the HON-70 billing adapter only)", () => {
   it("prints the exact money-movement PASS lines verify-production.mjs relies on", () => {
     const result = spawnSync("node", [SCRIPT_PATH], {
       cwd: REPO_ROOT,
@@ -79,31 +79,41 @@ describe("check-stripe-gates: money-movement gate stays 1/1/0/0 (PR #309)", () =
     expect(stdout).toMatch(
       /^PASS refunds\.create: 2 occurrence\(s\), all in allowlisted file\(s\): lib\/billing\/payment-partial-refund\.ts:1, lib\/billing\/payment-refund\.ts:1$/m,
     );
-    expect(stdout).toMatch(/^PASS checkout\.sessions: zero runtime source occurrences$/m);
+    expect(stdout).toMatch(
+      /^PASS checkout\.sessions: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/subscriptions\/billing-client\.ts:1$/m,
+    );
   });
 });
 describe("check-stripe-gates: non-money Stripe writes are pinned (PR #309)", () => {
-  it("all six non-money writes PASS with exactly-one, in their allowlisted file", () => {
+  it("all eight non-money writes PASS with exactly-one, in their allowlisted file", () => {
     const result = spawnSync("node", [SCRIPT_PATH], {
       cwd: REPO_ROOT,
       encoding: "utf8",
     });
     expect(result.status, result.stderr ?? result.stdout).toBe(0);
     const stdout = result.stdout ?? "";
-    expect(stdout).toMatch(/^PASS customers\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/setup-intent\.ts:1$/m);
+    expect(stdout).toMatch(/^PASS customers\.create: 2 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/setup-intent\.ts:1, lib\/subscriptions\/billing-client\.ts:1$/m);
+    expect(stdout).toMatch(/^PASS testClocks\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/subscriptions\/billing-client\.ts:1$/m);
     expect(stdout).toMatch(/^PASS setupIntents\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/setup-intent\.ts:1$/m);
     expect(stdout).toMatch(/^PASS accounts\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/account\.ts:1$/m);
     expect(stdout).toMatch(/^PASS accountLinks\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/account\.ts:1$/m);
     expect(stdout).toMatch(/^PASS accounts\.createLoginLink: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/account\.ts:1$/m);
+    expect(stdout).toMatch(/^PASS tax\.registrations\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/subscriptions\/tax-registrations\.ts:1$/m);
+    expect(stdout).toMatch(/^PASS tax\.registrations\.update: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/subscriptions\/tax-registrations\.ts:1$/m);
     expect(stdout).toMatch(/^PASS confirmSetup \(browser\): 1 occurrence\(s\), all in allowlisted file\(s\): app\/portal\/PortalPaymentMethodForm\.tsx:1$/m);
+  });
+  it("customers are made in two places: the card form and the test buyer", () => {
+    expect(SCRIPT_SOURCE).toMatch(/name:\s*"customers\.create"[\s\S]{0,300}"lib\/stripe\/setup-intent\.ts",\s*"lib\/subscriptions\/billing-client\.ts",\s*\],\s*exactly:\s*2/);
   });
   it("each non-money rule is exactly-count pinned to exactly one file (source shape)", () => {
     for (const [name, file] of [
-      ["customers.create", "lib/stripe/setup-intent.ts"],
+      ["testClocks.create", "lib/subscriptions/billing-client.ts"],
       ["setupIntents.create", "lib/stripe/setup-intent.ts"],
       ["accounts.create", "lib/stripe/account.ts"],
       ["accountLinks.create", "lib/stripe/account.ts"],
       ["accounts.createLoginLink", "lib/stripe/account.ts"],
+      ["tax.registrations.create", "lib/subscriptions/tax-registrations.ts"],
+      ["tax.registrations.update", "lib/subscriptions/tax-registrations.ts"],
       ["confirmSetup (browser)", "app/portal/PortalPaymentMethodForm.tsx"],
     ] as const) {
       const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -143,6 +153,20 @@ describe("check-stripe-gates: unknown Stripe writes hard-fail (PR #309)", () => 
     expect(r.status).not.toBe(0);
     expect(r.stdout ?? "").toMatch(/^FAIL no-unclassified-stripe-writes:/m);
     expect(r.stdout ?? "").toContain("terminal.readers.create");
+  });
+  it("a platform fee, or its return, can be sent from one place each; only the test fakes may also answer with one (HON-90)", () => {
+    const real = spawnSync("node", [SCRIPT_PATH], { cwd: REPO_ROOT, encoding: "utf8" }).stdout ?? "";
+    expect(real).toMatch(/^PASS applicationFees\.createRefund: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/billing\/platform-fee-settlement\.ts:1$/m);
+    expect(real).toMatch(/^PASS application fee on a charge: 2 occurrence\(s\), all in allowlisted file\(s\): .*lib\/billing\/session-payment-charge\.ts:1/m);
+    for (const [file, code, rule] of [
+      ["lib/subscriptions/x.ts", "const p = { application_fee_percent: 1 };\n", "application fee on a charge"],
+      ["lib/billing/x.ts", "const p = { application_fee_amount: 50 };\n", "application fee on a charge"],
+      ["lib/billing/x.ts", "await stripe.applicationFees.createRefund(id, {});\n", "applicationFees.createRefund"],
+    ]) {
+      const r = runAgainst(file, code);
+      expect(r.status).not.toBe(0);
+      expect(r.stdout ?? "").toContain(`FAIL ${rule}: `);
+    }
   });
   it("hard-fails on an unclassified browser Stripe write (confirmPayment)", () => {
     const r = runAgainst("app/z.tsx", "const { error } = await stripe.confirmPayment({});\n");
@@ -258,5 +282,123 @@ describe("check-stripe-gates: getStripe() binding convention (PR #321)", () => {
     });
     expect(r.stdout ?? "").toMatch(/^PASS no-unclassified-stripe-writes:/m);
     expect(r.stdout ?? "").toMatch(/^PASS getStripe-binding:/m);
+  });
+});
+describe("check-stripe-gates: Stripe client construction is pinned to two files (Insurance G-2)", () => {
+  const FILES = ["lib/stripe/server.ts", "lib/subscriptions/billing-client.ts"];
+  const NEW = "const c = new Stripe(secret, {});\n";
+  let dir: string | null = null;
+  function runAgainst(files: Record<string, string>) {
+    dir = makeTmpDir("stripe-ctor-");
+    for (const [rel, contents] of Object.entries(files)) {
+      const abs = path.join(dir, rel);
+      mkdirSync(path.dirname(abs), { recursive: true });
+      writeFileSync(abs, contents, "utf8");
+    }
+    return spawnSync("node", [SCRIPT_PATH], { cwd: dir, encoding: "utf8" });
+  }
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    dir = null;
+  });
+  it("passes with exactly one constructor in each of the two files (anti-vacuity: the detector counts both)", () => {
+    const r = runAgainst({ [FILES[0]]: NEW, [FILES[1]]: NEW });
+    expect(r.stdout ?? "").toMatch(/^PASS new Stripe\(: 2 occurrence\(s\)/m);
+  });
+  it("HARD-FAILS a third constructor in any other file", () => {
+    const r = runAgainst({ [FILES[0]]: NEW, [FILES[1]]: NEW, "lib/other/billing2.ts": NEW });
+    expect(r.status).not.toBe(0);
+    expect(r.stdout ?? "").toMatch(/^FAIL new Stripe\(:/m);
+    expect(r.stdout ?? "").toContain("lib/other/billing2.ts");
+  });
+  it("HARD-FAILS a renamed second client inside the billing adapter", () => {
+    const r = runAgainst({ [FILES[0]]: NEW, [FILES[1]]: NEW + "const billing = new Stripe(k, {});\n" });
+    expect(r.stdout ?? "").toMatch(/^FAIL new Stripe\(:/m);
+  });
+  it("HARD-FAILS when a constructor disappears (the pin cannot silently shrink)", () => {
+    const r = runAgainst({ [FILES[0]]: NEW });
+    expect(r.stdout ?? "").toMatch(/^FAIL new Stripe\(:/m);
+  });
+  it("source shape: exactly 2, two allowlisted files", () => {
+    expect(SCRIPT_SOURCE).toMatch(/name: "new Stripe\(",[\s\S]*?allowlist: \["lib\/stripe\/server\.ts", "lib\/subscriptions\/billing-client\.ts"\],\s*exactly: 2,/);
+  });
+  it("the real repo has exactly those two constructors", () => {
+    const r = spawnSync("node", [SCRIPT_PATH], { cwd: REPO_ROOT, encoding: "utf8" });
+    expect(r.stdout ?? "").toMatch(/^PASS new Stripe\(: 2 occurrence\(s\)/m);
+  });
+});
+describe("check-stripe-gates: checkout.sessions is the HON-70 billing adapter only", () => {
+  const BILLING_CLIENT = "lib/subscriptions/billing-client.ts";
+  const CALL = "await stripe.checkout.sessions.create({});\n";
+  let dir: string | null = null;
+  function runAgainst(files: Record<string, string>) {
+    dir = makeTmpDir("stripe-checkout-");
+    for (const [rel, contents] of Object.entries(files)) {
+      const abs = path.join(dir, rel);
+      mkdirSync(path.dirname(abs), { recursive: true });
+      writeFileSync(abs, contents, "utf8");
+    }
+    return spawnSync("node", [SCRIPT_PATH], { cwd: dir, encoding: "utf8" });
+  }
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    dir = null;
+  });
+  it("allowlists exactly one file with exactly one occurrence (source shape)", () => {
+    expect(SCRIPT_SOURCE).toMatch(
+      /name: "checkout\.sessions",[\s\S]*?allowlist: \[[\s\S]*?"lib\/subscriptions\/billing-client\.ts",\s*\],\s*exactly: 1,/,
+    );
+  });
+  it("passes with the one call in the billing adapter (anti-vacuity: the detector counts it)", () => {
+    const r = runAgainst({ [BILLING_CLIENT]: CALL });
+    expect(r.stdout ?? "").toMatch(
+      /^PASS checkout\.sessions: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/subscriptions\/billing-client\.ts:1$/m,
+    );
+  });
+  it.each(["lib/billing/x.ts", "lib/stripe/x.ts", "lib/subscriptions/other.ts", "app/api/stripe/webhook/x.ts", "app/api/billing/webhook/x.ts"])(
+    "HARD-FAILS a Checkout Session created anywhere else (%s)",
+    (file) => {
+      const r = runAgainst({ [file]: CALL });
+      expect(r.status).not.toBe(0);
+      expect(r.stdout ?? "").toMatch(/^FAIL checkout\.sessions: found in /m);
+      expect(r.stdout ?? "").toContain(file);
+    },
+  );
+  it("HARD-FAILS a second call in the allowlisted file (exactly one)", () => {
+    const r = runAgainst({ [BILLING_CLIENT]: CALL + CALL });
+    expect(r.stdout ?? "").toMatch(/^FAIL checkout\.sessions:/m);
+  });
+  it("HARD-FAILS when the adapter is missing (the pin cannot silently go to zero)", () => {
+    const r = runAgainst({ "lib/x.ts": "export {};\n" });
+    expect(r.stdout ?? "").toMatch(/^FAIL checkout\.sessions:/m);
+  });
+  it("permits exactly one subscription update in the sandbox billing adapter", () => {
+    const call = `await stripe.subscriptions.update(id);\n`;
+    expect(runAgainst({ [BILLING_CLIENT]: call }).stdout).toContain("PASS subscriptions.update: 1 occurrence(s)");
+    expect(runAgainst({ [BILLING_CLIENT]: call + call }).stdout).toContain("FAIL subscriptions.update");
+    expect(runAgainst({ "lib/stripe/x.ts": call }).stdout).toContain("FAIL subscriptions.update");
+  });
+  it("permits closing an open payment page once in the billing adapter, and nowhere else", () => {
+    const call = "await stripe.checkout.sessions.expire(id);\n";
+    expect(runAgainst({ [BILLING_CLIENT]: call }).stdout).toContain("PASS checkout.sessions.expire: 1 occurrence(s)");
+    expect(runAgainst({ [BILLING_CLIENT]: call + call }).stdout).toContain("FAIL checkout.sessions.expire");
+    expect(runAgainst({ "lib/stripe/x.ts": call }).stdout).toContain("FAIL checkout.sessions.expire: found in ");
+    expect(runAgainst({ [BILLING_CLIENT]: call }).stdout).toMatch(/^FAIL checkout\.sessions:/m);
+  });
+  it("HARD-FAILS an immediate subscription cancel anywhere, including the billing adapter", () => {
+    const call = `await stripe.subscriptions.cancel(id);\n`;
+    expect(runAgainst({ [BILLING_CLIENT]: "export {};\n" }).stdout).toContain("PASS subscriptions.cancel: zero runtime source occurrences");
+    expect(runAgainst({ [BILLING_CLIENT]: call }).stdout).toContain("FAIL subscriptions.cancel");
+    expect(runAgainst({ "lib/stripe/x.ts": call }).stdout).toContain("FAIL subscriptions.cancel");
+  });
+  it("the billing client never uses getStripe() or the Connect key (separate account and client)", () => {
+    const src = readFileSync(path.resolve(REPO_ROOT, BILLING_CLIENT), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:])\/\/.*$/gm, "$1");
+    expect(src).toContain("stripe.checkout.sessions.create");
+    expect(src).not.toMatch(/\bgetStripe\b/);
+    expect(src).not.toMatch(/@\/lib\/stripe\//);
+    expect(src).not.toMatch(/(?<![A-Z0-9_])STRIPE_SECRET_KEY\b/);
+    expect(src).toContain("HONE_BILLING_STRIPE_SECRET_KEY");
   });
 });

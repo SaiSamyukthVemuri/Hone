@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { loadVisitAftercareView } from "@/lib/postcare/visit-aftercare";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/server";
@@ -10,7 +11,7 @@ import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { getClientTags } from "@/lib/client-tags/queries";
 import { getLatestIntakeForClient } from "@/lib/intake/queries";
 import { practitionerIntakeReviewHref } from "@/lib/dashboard/today-intake";
-import { getTreatmentPlansForClient } from "@/lib/treatment-plans/queries";
+import { getTreatmentPlansWithCountsForClient, type TreatmentPlanWithCount } from "@/lib/treatment-plans/queries";
 import { FITZPATRICK_TYPES } from "@/lib/constants";
 import { referralSourceLabel } from "@/lib/booking/referral-source";
 import { resolveTimeFormat } from "@/lib/booking/tz";
@@ -69,7 +70,6 @@ import type {
   Practitioner,
   Service,
   Session,
-  TreatmentPlan,
 } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
@@ -84,6 +84,8 @@ type ClientBriefing = Pick<
   | "fitzpatrick_type"
   | "skin_notes"
 >;
+
+type IntakeStatusRow = Pick<ClientIntakeForm, "status">;
 
 type Joined = Appointment & {
   client: ClientBriefing | null;
@@ -138,31 +140,34 @@ export default async function AppointmentDetailPage({
     data.client = { ...rest, name: clientDisplayName({ name: rest.name, preferred_name: preferredName }) };
   }
 
+  const isCancelled = data.status === "cancelled";
   const clientWave = data.client
     ? (() => {
         const clientId = data.client.id;
         const wave = Promise.all([
           getPinnedNotesForClient(studio.id, clientId),
           getClientTags(studio.id, clientId),
-          getLatestIntakeForClient(studio.id, clientId),
-          getTreatmentPlansForClient(studio.id, clientId),
+          getLatestIntakeForClient(studio.id, clientId, "status"),
+          getTreatmentPlansWithCountsForClient(studio.id, clientId),
           loadLastChartedTreatmentForClient({
             studioId: studio.id,
             clientId,
             before: data.starts_at,
             excludeAppointmentId: id,
           }),
-          supabase
-            .from("sessions")
-            .select("id, started_at, modality")
-            .eq("studio_id", studio.id)
-            .eq("client_id", clientId)
-            .eq("appointment_id", id)
-            .is("deleted_at", null)
-            .order("started_at", { ascending: false })
-            .limit(1)
-            .maybeSingle(),
-          getClinicalNotesSummary(clientId),
+          isCancelled
+            ? { data: null, error: null }
+            : supabase
+                .from("sessions")
+                .select("id, started_at, modality")
+                .eq("studio_id", studio.id)
+                .eq("client_id", clientId)
+                .eq("appointment_id", id)
+                .is("deleted_at", null)
+                .order("started_at", { ascending: false })
+                .limit(1)
+                .maybeSingle(),
+          isCancelled ? null : getClinicalNotesSummary(clientId),
         ]);
         wave.catch(() => undefined);
         return wave;
@@ -174,8 +179,6 @@ export default async function AppointmentDetailPage({
     appointmentIds: [id],
     viewer: { practitionerId: practitioner.id, role: practitioner.role },
   }).then((map) => map?.get(id) ?? null);
-
-  const isCancelled = data.status === "cancelled";
 
   type CancellationAuditDetails = {
     source?: string;
@@ -267,10 +270,8 @@ export default async function AppointmentDetailPage({
     : null;
   let pinnedNotes: Awaited<ReturnType<typeof getPinnedNotesForClient>> = [];
   let tags: ClientTag[] = [];
-  let intake: ClientIntakeForm | null = null;
-  let treatmentPlans: Awaited<
-    ReturnType<typeof getTreatmentPlansForClient>
-  > = [];
+  let intake: IntakeStatusRow | null = null;
+  let treatmentPlans: TreatmentPlanWithCount[] = [];
   let prepMemory: AppointmentPrepMemory | null = null;
   let prepUnavailable = false;
   let prepNarrative: AppointmentPrepLoad["narrative"] = {
@@ -323,6 +324,9 @@ export default async function AppointmentDetailPage({
   const activePlans = treatmentPlans.filter((p) => p.status === "active");
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);
 
+  const visitAftercare = data.client?.email?.trim()
+    ? await loadVisitAftercareView(supabase, id, studio)
+    : null;
   return (
     <div className="flex flex-col gap-6">
       <Link
@@ -501,7 +505,8 @@ export default async function AppointmentDetailPage({
             null
           }
           studioTimezone={studio.timezone}
-          aftercareText={studio.postcare_aftercare_text}
+          aftercareText={visitAftercare?.aftercareText ?? null}
+          visit={visitAftercare}
           warningSignsText={studio.postcare_warning_signs_text}
           productRecommendationsText={
             studio.postcare_product_recommendations_text
@@ -796,7 +801,7 @@ function ClientBriefingCard({
 }: {
   client: ClientBriefing | null;
   tags: ClientTag[];
-  intake: ClientIntakeForm | null;
+  intake: IntakeStatusRow | null;
   fitzpatrick: string | null;
   appointmentId: string;
 }) {
@@ -912,7 +917,7 @@ function IntakeStatusLine({
   intake,
   clientId,
 }: {
-  intake: ClientIntakeForm | null;
+  intake: IntakeStatusRow | null;
   clientId: string;
 }) {
   if (!intake) {
@@ -1227,7 +1232,7 @@ function TreatmentPlanCard({
   plans,
   clientId,
 }: {
-  plans: ReadonlyArray<TreatmentPlan & { attached_count: number }>;
+  plans: ReadonlyArray<TreatmentPlanWithCount>;
   clientId: string | null;
 }) {
   if (plans.length === 0) {

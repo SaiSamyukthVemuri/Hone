@@ -35,7 +35,7 @@ export type TaxSourceRows = {
   readonly charges: ReadonlyArray<{ appointmentId: string; status: string | null; livemode: boolean | null; amountCents: number | null; taxSettingsId: string | null; taxCents: number | null }>;
   readonly settlements: ReadonlyArray<{ appointmentId: string; method: string; amountCents: number | null; taxSettingsId: string | null; taxCents: number | null }>;
   readonly externalPayments: ReadonlyArray<{ appointmentId: string; state: string; amountCents: number | null }>;
-  readonly refunds: ReadonlyArray<{ appointmentId: string | null; status: string; legacy: boolean; amountCents: number | null; reversedTaxCents: number | null }>;
+  readonly refunds: ReadonlyArray<{ appointmentId: string | null; status: string; legacy: boolean; amountCents: number | null; reversedTaxCents: number | null; ofFee?: boolean }>;
 };
 
 const PAID = new Set(["paid_cash", "paid_e_transfer", "paid_other_external"]);
@@ -57,7 +57,7 @@ export function taxEvidenceByVisit(rows: TaxSourceRows): Map<string, VisitTaxEvi
   for (const s of rows.settlements) if (PAID.has(s.method)) taxed(s.appointmentId, s.amountCents, s.taxSettingsId, s.taxCents, false);
   for (const x of rows.externalPayments) if (x.state === "confirmed") at(x.appointmentId).untaxedRows += 1;
   for (const r of rows.refunds) {
-    if (!r.appointmentId || r.legacy || r.status !== "succeeded") continue;
+    if (!r.appointmentId || r.legacy || r.ofFee || r.status !== "succeeded") continue;
     const v = at(r.appointmentId);
     v.refundedCents += r.amountCents ?? 0;
     if (typeof r.reversedTaxCents === "number") v.reversedTaxCents += r.reversedTaxCents;

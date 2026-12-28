@@ -26,7 +26,7 @@ type ConversionProviderAdapter = {
   send(payload: ProviderPayload, config: ProviderConfig): Promise<SendResult>;
 };
 ```
-- **Meta (implemented, inert):** `booking_confirmed → Schedule`, generic `service_category` only, hashed email/phone, no clinical data, `send()` not wired.
+- **Meta (implemented, inert):** `booking_confirmed → Schedule`, no type of treatment, hashed email, no clinical data, `send()` not wired.
 - **Future adapters:** Google Ads (Enhanced/Offline), GA4 (Measurement Protocol), TikTok (Events API), Pinterest (CAPI), LinkedIn (CAPI), Microsoft Ads (UET/offline).
 
 ### 4. Schema proposal (MIGRATION — NOT applied; approve first)
@@ -80,8 +80,8 @@ create table if not exists public.booking_tracking_consents (
 ```
 
 ### 5. Data minimization
-**Allowed:** event name · event time · deterministic event id · source URL · hashed email/phone (if consented) · IP/user-agent (only if lawful/available) · generic service category.
-**Forbidden:** raw email/phone in logs · names · treatment notes · intake answers · contraindications · body areas · photos · appointment notes · cancellation reasons · exact sensitive service names · payment/card data · Stripe ids (unless redacted and necessary).
+**Allowed:** event name · event time · deterministic event id · source URL (Hone's booking address only) · hashed email (if consented) · IP/user-agent (only if lawful/available).
+**Forbidden:** the type of treatment or service · phone numbers · raw email/phone in logs · names · treatment notes · intake answers · contraindications · body areas · photos · appointment notes · cancellation reasons · exact sensitive service names · payment/card data · Stripe ids (unless redacted and necessary).
 
 ## Phased PR sequence
 1. **#345 (merged)** — inert Meta payload/hashing primitives.

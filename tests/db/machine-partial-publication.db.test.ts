@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { APILUS_3G_TEXT_PROFILES } from "../../lib/machines/apilus-3g";
-import { listableProfiles } from "../../lib/machines/listable-profiles";
+import { machineAvailability } from "../../lib/machines/studio-machines-draft";
 import { offerPublishedModesOnly } from "../../lib/machines/published-offer";
 import { planContractPublication } from "../../lib/machines/contract-publication";
 import { activeModes, modeFields } from "../../lib/machines/profile-contract";
@@ -58,13 +58,10 @@ describe("partial publication of dectro-apilus:senior-3g v3 (Privacy F5)", () =>
       const history = (await q("select public.setup_capture_history_for_block($1) as data", [visit.blockId])).rows[0].data;
       expect(history, "one capture so far (history is per capture, not per reading)").toHaveLength(1);
       expect(history[0].mode_key).toBe("flash");
-      const modesOf = async () => ({ [`${senior.profileId}@${senior.version}`]: await published() });
-      const listed = async () => {
-        const map = await modesOf();
-        return listableProfiles([senior], (p) => map[`${p.profileId}@${p.version}`] ?? null).map((p) => p.profileId);
-      };
+      const lock = async () =>
+        machineAvailability({ chartable: true, gated: true, published: await published(), modes: activeModes(senior).map((m) => ({ key: m.key, label: m.nativeLabel })) }).lock;
       const offered = async () => activeModes(offerPublishedModesOnly([senior], new Map([[senior.profileId, await published()]]))[0]!).map((m) => m.key);
-      expect(await listed(), "partly published: offered to an owner").toEqual([senior.profileId]);
+      expect(await lock(), "partly published: the owner can turn it on").toBeNull();
       expect(await offered(), "and only the published mode is offered when charting").toEqual(["flash"]);
       await q("reset role"); await q("set local role service_role");
       await publish("blend");
@@ -76,7 +73,7 @@ describe("partial publication of dectro-apilus:senior-3g v3 (Privacy F5)", () =>
       expect(await stored("blend")).toBe(blend.length);
       const after = (await q("select public.setup_capture_history_for_block($1) as data", [visit.blockId])).rows[0].data;
       expect(after.map((h: { mode_key: string }) => h.mode_key).sort()).toEqual(["blend", "flash"]);
-      expect(await listed()).toEqual([senior.profileId]);
+      expect(await lock()).toBeNull();
       expect(await offered()).toEqual(["flash", "blend"]);
     });
   });

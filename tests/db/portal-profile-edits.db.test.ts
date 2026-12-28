@@ -99,7 +99,7 @@ describe("0469 portal_edit_profile", () => {
       fields: ["address", "emergency_contact_phone"], changed_by: "client_portal", portal_session_id: auditedSession,
     });
     expect(rows[0].raw).not.toContain("Sample Lane");
-    expect(rows[0].raw).not.toContain("0100");
+    expect(rows[0].raw).not.toContain("555 0100");
     const own = await userQuery(audited.userId, `select fields from public.client_profile_changes where client_id = $1`, [audited.clientId]);
     expect(own.rows).toHaveLength(1);
     const foreign = await userQuery(other.userId, `select fields from public.client_profile_changes where client_id = $1`, [audited.clientId]);

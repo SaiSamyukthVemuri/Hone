@@ -68,14 +68,14 @@ export default async function PaymentManualReviewPage() {
       <header className="flex flex-col gap-2">
         <Link
           href="/admin"
-          className="text-sm text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
+          className="text-sm text-fg-muted hover:text-fg"
         >
           ← Admin
         </Link>
         <h1 className="text-2xl font-semibold tracking-tight">
           Payment manual review
         </h1>
-        <p className="max-w-prose text-sm text-neutral-600 dark:text-neutral-400">
+        <p className="max-w-prose text-sm text-fg-muted">
           Read-only queue of payment attempts that need operator review: charges
           stuck in <span className="font-mono">pending_stripe</span> past{" "}
           {STUCK_PENDING_THRESHOLD_MINUTES} minutes, and unresolved{" "}
@@ -86,7 +86,7 @@ export default async function PaymentManualReviewPage() {
           </Link>
           .
         </p>
-        <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+        <p className="rounded-md border border-warning-fg/30 bg-warning-surface px-4 py-3 text-sm text-warning-fg">
           {MANUAL_REVIEW_NEXT_STEP}
         </p>
       </header>
@@ -94,7 +94,7 @@ export default async function PaymentManualReviewPage() {
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">
           Stuck payment attempts
-          <span className="ml-2 text-sm font-normal text-neutral-500">
+          <span className="ml-2 text-sm font-normal text-fg-muted">
             {stuck.length}
           </span>
         </h2>
@@ -114,7 +114,7 @@ export default async function PaymentManualReviewPage() {
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">
           Unresolved critical payment alerts
-          <span className="ml-2 text-sm font-normal text-neutral-500">
+          <span className="ml-2 text-sm font-normal text-fg-muted">
             {alerts.length}
           </span>
         </h2>
@@ -127,7 +127,7 @@ export default async function PaymentManualReviewPage() {
             ))}
           </ul>
         )}
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs text-fg-muted">
           Resolve an alert on the{" "}
           <Link href="/admin/ops-alerts" className="underline">
             Ops alerts
@@ -141,7 +141,7 @@ export default async function PaymentManualReviewPage() {
 
 function EmptyCard({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-8 text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
+    <div className="rounded-lg border border-dashed border-line-strong bg-surface-sunken px-5 py-8 text-sm text-fg-muted">
       {children}
     </div>
   );
@@ -150,7 +150,7 @@ function EmptyCard({ children }: { children: React.ReactNode }) {
 function IdLine({ label, value }: { label: string; value: string | null }) {
   if (!value) return null;
   return (
-    <span className="text-xs text-neutral-500">
+    <span className="text-xs text-fg-muted">
       {label}: <span className="font-mono">{value}</span>
     </span>
   );
@@ -158,9 +158,9 @@ function IdLine({ label, value }: { label: string; value: string | null }) {
 
 function StuckAttemptCard({ attempt }: { attempt: StuckAttemptView }) {
   return (
-    <li className="flex flex-col gap-1.5 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950">
+    <li className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface p-4 wrap-anywhere">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium uppercase text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+        <span className="rounded-full bg-warning-surface px-2 py-0.5 text-[11px] font-medium uppercase text-warning-fg">
           {attempt.status ?? "unknown"}
         </span>
         <AdminModeBadge livemode={attempt.livemode} />
@@ -168,11 +168,11 @@ function StuckAttemptCard({ attempt }: { attempt: StuckAttemptView }) {
           <span className="text-sm font-medium">{attempt.chargeReason}</span>
         )}
         {attempt.amountLabel && (
-          <span className="text-sm text-neutral-700 dark:text-neutral-300">
+          <span className="text-sm text-fg">
             {attempt.amountLabel}
           </span>
         )}
-        <span className="text-xs text-neutral-500">
+        <span className="text-xs text-fg-muted">
           updated <FormattedDateTime iso={attempt.updatedAt} />
         </span>
       </div>
@@ -180,7 +180,7 @@ function StuckAttemptCard({ attempt }: { attempt: StuckAttemptView }) {
         <IdLine label="attempt" value={attempt.attemptId} />
         <IdLine label="payment intent" value={attempt.stripePaymentIntentId} />
         {attempt.studioName ? (
-          <span className="text-xs text-neutral-500">
+          <span className="text-xs text-fg-muted">
             studio: {attempt.studioName}
           </span>
         ) : (
@@ -197,17 +197,17 @@ function StuckAttemptCard({ attempt }: { attempt: StuckAttemptView }) {
 
 function ReviewAlertCard({ alert }: { alert: ReviewAlertView }) {
   return (
-    <li className="flex flex-col gap-1.5 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950">
+    <li className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface p-4 wrap-anywhere">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-medium uppercase text-red-800 dark:bg-red-950 dark:text-red-300">
+        <span className="rounded-full bg-danger-surface px-2 py-0.5 text-[11px] font-medium uppercase text-danger-fg">
           {alert.severity}
         </span>
         <span className="font-mono text-sm font-medium">{alert.event}</span>
-        <span className="text-xs text-neutral-500">
+        <span className="text-xs text-fg-muted">
           <FormattedDateTime iso={alert.createdAt} />
         </span>
       </div>
-      <p className="text-sm text-neutral-800 dark:text-neutral-200">
+      <p className="text-sm text-fg">
         {alert.message}
       </p>
       <div className="flex flex-wrap gap-x-3 gap-y-0.5">

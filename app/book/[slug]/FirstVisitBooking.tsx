@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { BookingConfirmed } from "@/components/booking/BookingConfirmed";
 import { fieldControlClass } from "@/components/ui/field";
-import type { Service } from "@/lib/types/database";
+import type { ServiceMenuItem } from "@/lib/booking/format";
 import type { Slot } from "@/lib/booking/slots";
 import type { FirstVisitConsent, FirstVisitSetup } from "@/lib/booking/first-visit-setup";
 import { contactErrors, formsBeforeBooking } from "@/lib/booking/first-visit-request";
@@ -37,7 +37,7 @@ import { firstVisitFinishHref } from "@/lib/booking/finish-policy-hash";
 type Props = {
   slug: string;
   studioName: string;
-  services: Service[];
+  services: ServiceMenuItem[];
   setup: FirstVisitSetup;
   defaultDate: string;
   minDate: string;
@@ -221,6 +221,14 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
   const slots = days.find((d) => d.date === date)?.slots ?? [];
   const openDates = new Set(days.filter((d) => d.slots.length > 0).map((d) => d.date));
 
+  function changeService(next: string) {
+    setServiceId(next);
+    setPractitioners(null);
+    setSlotsState("loading");
+    setDays([]);
+    setPicked(null);
+  }
+
   function pickSlot(slot: Slot) {
     setPicked(slot);
     setError(null);
@@ -368,7 +376,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
         <legend className="mb-2 text-lg font-semibold">Service</legend>
         {services.map((s) => (
           <label key={s.id} className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3 ${s.id === serviceId ? "border-fg" : "border-line"}`}>
-            <input type="radio" name="service" className="mt-1" checked={s.id === serviceId} onChange={() => { setServiceId(s.id); setPicked(null); }} />
+            <input type="radio" name="service" className="mt-1" checked={s.id === serviceId} onChange={() => changeService(s.id)} />
             <span className="flex flex-col">
               <span className="text-sm font-semibold">{s.name}</span>
               <span className="text-[13px] text-fg-muted">

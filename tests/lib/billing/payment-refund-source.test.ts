@@ -306,6 +306,11 @@ describe("refundPaymentChargeAttempt: Stripe refund call shape", () => {
     expect(HELPER_CODE).not.toMatch(/application_fee_amount/);
     expect(HELPER_CODE).not.toMatch(/reverse_transfer/);
   });
+
+  it("asks for no fee back when the fee was not enabled or the payment was not eligible; only a payment that carries one returns it", () => {
+    expect(HELPER_CODE.match(/refund_application_fee/g)).toHaveLength(1);
+    expect(HELPER_CODE).toContain("...(hasPlatformFee ? { refund_application_fee: true } : {})");
+  });
 });
 
 describe("refundPaymentChargeAttempt: outcome writes", () => {

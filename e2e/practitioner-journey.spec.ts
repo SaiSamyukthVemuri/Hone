@@ -154,7 +154,7 @@ test.describe("B. staff books, the practitioner charts", () => {
     // The charted-but-unfinished visit is visible to the owner on the dashboard, so it cannot stay open unseen.
     await ownerPage.goto("/dashboard");
     await expect(ownerPage.getByText("Not finished").first()).toBeVisible({ timeout: T });
-    // SETUP SHORTCUT (labelled): clone this charted visit onto 30 earlier days (distinct days, so the practitioner-overlap
+    // SETUP SHORTCUT (labelled): clone this visit onto 30 earlier days, two of them never charted (distinct days, so the practitioner-overlap
     // constraint is not touched; the cancellation token hash is cleared, it is unique) so the total is above one page (25).
     await sql(
       `with src as (select * from public.appointments where id=$1 and studio_id=$2),
@@ -164,15 +164,15 @@ test.describe("B. staff books, the practitioner charts", () => {
                 from src a, lateral (select (date_trunc('day', now()) - (g || ' days')::interval + interval '10 hours') as ts from generate_series(2, 31) g) x
               returning id, studio_id, client_id, practitioner_id)
        insert into public.sessions (studio_id, client_id, practitioner_id, performed_by_practitioner_id, modality, appointment_id)
-       select studio_id, client_id, practitioner_id, practitioner_id, (select modality from public.sessions where id=$3), id from newa`,
+       select studio_id, client_id, practitioner_id, practitioner_id, (select modality from public.sessions where id=$3), id
+         from (select *, row_number() over (order by id) as k from newa) charted where k > 2`,
       [appointmentId, seed.studioId, sessionId],
     );
-    // REAL-DB PROOF of the exact count and the View all list (inner joins, count, range): the page must agree with an independent
-    // SQL count of confirmed, ended appointments that have a live chart, and the studio's own list must hold exactly those rows.
+    // REAL-DB PROOF of the exact count and the View all list (optional chart, count, range): the page must agree with an independent
+    // SQL count of confirmed, ended appointments, charted or not, and the studio's own list must hold exactly those rows.
     const [{ n }] = await sql<{ n: string }>(
       `select count(*)::text as n from public.appointments a
         where a.studio_id=$1 and a.status='confirmed' and a.ends_at <= now()
-          and exists (select 1 from public.sessions s where s.appointment_id=a.id and s.studio_id=a.studio_id and s.deleted_at is null)
           and exists (select 1 from public.clients c where c.id=a.client_id and c.archived_at is null)`,
       [seed.studioId],
     );
@@ -187,14 +187,16 @@ test.describe("B. staff books, the practitioner charts", () => {
     expect(total).toBeGreaterThan(25);
     await expect(ownerPage.getByTestId("unfinished-list").locator("li")).toHaveCount(25);
     await expect(ownerPage.locator(`a[href$="/sessions/${sessionId}"]`).first()).toBeVisible();
-    // Page 2 holds the rest: no gap and no overlap with page 1 (distinct session links), and no Next on the last page.
-    const page1 = await ownerPage.getByTestId("unfinished-list").locator("a[href*='/sessions/']").evaluateAll((as) => as.map((a) => a.getAttribute("href")));
+    // Page 2 holds the rest: no gap and no overlap with page 1 (distinct visit links), and no Next on the last page.
+    const page1 = await ownerPage.getByTestId("unfinished-list").locator("a").evaluateAll((as) => as.map((a) => a.getAttribute("href")));
     await ownerPage.getByTestId("unfinished-next").click();
     await ownerPage.waitForURL(/page=2/, { timeout: T });
     await expect(ownerPage.getByTestId("unfinished-list").locator("li")).toHaveCount(total - 25);
-    const page2 = await ownerPage.getByTestId("unfinished-list").locator("a[href*='/sessions/']").evaluateAll((as) => as.map((a) => a.getAttribute("href")));
+    const page2 = await ownerPage.getByTestId("unfinished-list").locator("a").evaluateAll((as) => as.map((a) => a.getAttribute("href")));
     expect(page1).toHaveLength(25);
     expect(new Set([...page1, ...page2]).size).toBe(total);
+    const uncharted = [...page1, ...page2].filter((href) => href!.startsWith("/calendar/"));
+    expect(uncharted, "the two visits with no chart open their calendar page").toHaveLength(2);
     await expect(ownerPage.getByTestId("unfinished-next")).toHaveCount(0);
   });
 

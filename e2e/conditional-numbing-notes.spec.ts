@@ -60,8 +60,13 @@ test("numbing notes: hidden by default, conditional reveal, draft-preserving tog
     await expect(page.getByTestId("numbing-notes")).toHaveValue(/EMLA cream/, { timeout: T });
     await page.getByTestId("additional-notes").fill("unrelated observation edit");
     await page.getByTestId("save-treatment-area").click();
-    await expect.poll(async () => (await getSavedBlockSetup(sessionId))?.numbing_notes, { timeout: T })
-      .toBe("EMLA cream\napplied to chin");
+    // The notes already matched before this save. Wait for the new observation
+    // so the next navigation cannot race the edit or reuse its stale version.
+    await expect.poll(() => getSavedBlockSetup(sessionId), { timeout: T }).toMatchObject({
+      entry: { comments: "unrelated observation edit" },
+      numbing_status: "used",
+      numbing_notes: "EMLA cream\napplied to chin",
+    });
   });
   await test.step("8: switch to No numbing and save → notes cleared to NULL truthfully", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);

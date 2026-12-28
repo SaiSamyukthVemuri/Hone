@@ -21,12 +21,7 @@ const T = 20_000;
 
 async function seedNotifications(page: Page) {
   const seed = await seedE2eStudio();
-  // `href` IS REQUIRED for the link case. NotificationRow only wraps a row in a
-  // <Link> when the notification carries one; without it the row renders as a
-  // bare <li>. The first draft of this seed omitted href, so there was no link
-  // role to query and the test failed on its own setup rather than on the code
-  // under test. Three rows now, because the state has to reach the
-  // accessibility tree on a LINKED row and an UNLINKED one alike.
+  // Every row is a link, also one stored without an href: it opens its own details.
   await sql(
     `insert into public.practitioner_notifications
        (studio_id, event_type, title, body, href, read_at)
@@ -54,19 +49,14 @@ test.describe("UI-02 status has a text equivalent", () => {
     const unread = page.getByText(`UNREAD ${seed.runId}`).first();
     await expect(unread).toBeVisible({ timeout: T });
 
-    // Guard the SETUP before asserting the behaviour. An earlier version of this
-    // test seeded rows without `href`, so no <Link> was rendered, and the
-    // accessible-name assertion failed for a reason that had nothing to do with
-    // the code under test. Asserting the fixture first makes that failure mode
-    // say what it actually is.
-    const linked = await page.locator("li a").count();
-    expect(linked, "fixture: two seeded rows must render as links").toBe(2);
+    const linked = await page.locator('li a[href^="/notifications/"]').count();
+    expect(linked, "every row is a link").toBe(3);
 
     // THE CLAIM: the link's computed accessible name carries the state. This is
     // the property a screen reader consumes when tabbing the row, and it is
     // strictly stronger than "the text exists in the source".
     const unreadByName = page.getByRole("link", { name: /Unread\./ });
-    expect(await unreadByName.count()).toBe(1);
+    expect(await unreadByName.count()).toBe(2);
 
     // THE NEGATIVE CONTROL. Two of the three seeded rows are unread, one is
     // read. If "Unread." were emitted unconditionally the count would be three,
@@ -84,13 +74,12 @@ test.describe("UI-02 status has a text equivalent", () => {
       .evaluate((el) => (el.closest("li")?.textContent ?? "").includes("Unread."));
     expect(readHasWord, "a READ row must never announce Unread").toBe(false);
 
-    // The UNLINKED unread row has no <Link> wrapper at all and must still carry
-    // the state — otherwise the fix only works on deep-linked rows.
+    // The row stored without an href carries the state too.
     const unlinkedHasWord = await page
       .getByText(`UNLINKED ${seed.runId}`)
       .first()
       .evaluate((el) => (el.closest("li")?.textContent ?? "").includes("Unread."));
-    expect(unlinkedHasWord, "an unlinked unread row still announces state").toBe(true);
+    expect(unlinkedHasWord, "an unread row without an href still announces state").toBe(true);
 
     // THE "STILL INVISIBLE" CLAIM, measured geometrically rather than by text.
     //
@@ -121,7 +110,7 @@ test.describe("UI-02 status has a text equivalent", () => {
 
     const dotExposed = await page.evaluate(() => {
       const dots = Array.from(
-        document.querySelectorAll<HTMLElement>("li p .rounded-full"),
+        document.querySelectorAll<HTMLElement>("li a .rounded-full"),
       );
       if (dots.length === 0) throw new Error("no unread dot on the page");
       return dots.filter((d) => d.getAttribute("aria-hidden") === null).length;

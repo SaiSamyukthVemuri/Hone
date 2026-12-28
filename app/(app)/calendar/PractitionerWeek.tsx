@@ -2,7 +2,7 @@
 
 import { PendingLink } from "@/components/pending-link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { formatClockLabel, formatTimeForStudio, type TimeFormat } from "@/lib/booking/tz";
 import type { AppointmentWithPractitionerColor } from "@/lib/booking/queries";
 import { clientDisplayName } from "@/lib/clients/identity";
@@ -11,7 +11,7 @@ import { appointmentCardClasses } from "@/lib/calendar/service-colors";
 import { AppointmentPreviewDrawer } from "./AppointmentPreviewDrawer";
 import { AppointmentStatusMark } from "./AppointmentStatusMark";
 import type { MobileDayData } from "./CalendarMobileDayView";
-import { appointmentDisplayStatus, appointmentStatusTag, NO_SHOW_CARD_CLASS } from "./appointment-display-status";
+import { appointmentDisplayStatus, appointmentStatusTag, NO_SHOW_CARD_CLASS, type AppointmentDisplayStatus } from "./appointment-display-status";
 import { displayBlockoutLabel, displayRecurringBreakLabel, TIMED_BLOCK_LABEL, timeRangeLabel } from "./calendar-format";
 
 type Person = { id: string | null; name: string; swatchClass: string };
@@ -94,20 +94,11 @@ export function PractitionerWeek({ days, initialDate, practitioners, hours, tz, 
                 {day.blocked || off ? <span className="block text-neutral-600">{day.blocked ? displayBlockoutLabel(day.blockedReason) : "Off"}</span> :
                   window?.openTime && window.closeTime && <span className="block text-[10px] text-neutral-600">{timeRangeLabel(formatClockLabel(window.openTime.slice(0,5), timeFormat), formatClockLabel(window.closeTime.slice(0,5), timeFormat))}</span>}
                 {blocks.map(b => <div key={b.key} className="rounded border border-dashed border-neutral-300 bg-neutral-50 px-1.5 py-1 text-neutral-700">{b.label} · {timeRangeLabel(formatTime(b.start), formatTime(b.end))}</div>)}
-                {visits.map(a => {
-                  const name = clientDisplayName(a.client ?? {}) || "Client";
-                  const start = formatTime(a.starts_at);
-                  const range = timeRangeLabel(start, a.ends_at ? formatTime(a.ends_at) : null);
-                  const status = appointmentStatusTag(appointmentDisplayStatus(a.status, a.ends_at));
-                  const label = [person.name, name, range, a.service?.name, status].filter(Boolean).join(" · ");
-                  const detail = [(!compact || showServiceDetails) && a.service?.name, a.status !== "no_show" && status].filter(Boolean).join(" · ");
-                  return <button key={a.id} type="button" data-week-appointment={a.id} aria-label={label} title={label} onClick={() => setPreviewId(a.id)}
-                    className={`block w-full min-h-11 rounded-md border-l-2 px-1.5 py-1 text-left leading-tight hover:shadow-lift hover:brightness-[0.97] active:brightness-95 focus-visible:outline-2 ${appointmentCardClasses(a.service)} ${a.status === "no_show" ? NO_SHOW_CARD_CLASS : ""}`}>
-                    <span className="flex items-center gap-1 text-[10px] font-medium tabular-nums"><span aria-hidden data-week-practitioner-dot="" className={`h-2 w-2 shrink-0 rounded-full ${person.swatchClass}`}/>{compact ? start : range}</span>
-                    <span className="block break-words font-semibold">{a.status === "no_show" && <AppointmentStatusMark status="no_show" className="mr-1 align-[-2px]" />}{a.status === "no_show" && "No-show · "}{name}</span>
-                    {detail && <span className="block break-words text-[10px]">{a.status !== "no_show" && <AppointmentStatusMark status={appointmentDisplayStatus(a.status, a.ends_at)} className="mr-1 align-[-2px]" />}{detail}</span>}
-                  </button>;
-                })}
+                {visits.map(a => <WeekVisit key={a.id} visit={a} person={person}
+                  start={formatTime(a.starts_at)} end={a.ends_at ? formatTime(a.ends_at) : null}
+                  displayStatus={appointmentDisplayStatus(a.status, a.ends_at)}
+                  compact={compact} showServiceDetails={showServiceDetails} onPreview={setPreviewId}
+                />)}
                 {!visits.length && !blocks.length && !day.blocked && !off && <span className="sr-only">No appointments</span>}
               </div>
             </td>;
@@ -118,3 +109,40 @@ export function PractitionerWeek({ days, initialDate, practitioners, hours, tz, 
     <AppointmentPreviewDrawer appointment={preview || null} onClose={() => setPreviewId(null)} studioTimezone={tz} timeFormat={timeFormat} returnTo={returnTo}/>
   </>;
 }
+
+const WeekVisit = memo(function WeekVisit({
+  visit, person, start, end, displayStatus, compact, showServiceDetails, onPreview,
+}: {
+  visit: AppointmentWithPractitionerColor;
+  person: Person;
+  start: string;
+  end: string | null;
+  displayStatus: AppointmentDisplayStatus;
+  compact: boolean;
+  showServiceDetails: boolean;
+  onPreview: (id: string) => void;
+}) {
+  const name = clientDisplayName(visit.client ?? {}) || "Client";
+  const range = timeRangeLabel(start, end);
+  const status = appointmentStatusTag(displayStatus);
+  const noShow = displayStatus === "no_show";
+  const label = [person.name, name, range, visit.service?.name, status].filter(Boolean).join(" · ");
+  const detail = [(!compact || showServiceDetails) && visit.service?.name, !noShow && status].filter(Boolean).join(" · ");
+  return (
+    <button type="button" data-week-appointment={visit.id} aria-label={label} title={label} onClick={() => onPreview(visit.id)}
+      className={`block w-full min-h-11 rounded-md border-l-2 px-1.5 py-1 text-left leading-tight hover:shadow-lift hover:brightness-[0.97] active:brightness-95 focus-visible:outline-2 ${appointmentCardClasses(visit.service)} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}>
+      <span className="flex items-center gap-1 text-[10px] font-medium tabular-nums">
+        <span aria-hidden data-week-practitioner-dot="" className={`h-2 w-2 shrink-0 rounded-full ${person.swatchClass}`} />
+        {compact ? start : range}
+      </span>
+      <span className="block break-words font-semibold">
+        {noShow && <AppointmentStatusMark status="no_show" className="mr-1 align-[-2px]" />}
+        {noShow && "No-show · "}{name}
+      </span>
+      {detail && <span className="block break-words text-[10px]">
+        {!noShow && <AppointmentStatusMark status={displayStatus} className="mr-1 align-[-2px]" />}
+        {detail}
+      </span>}
+    </button>
+  );
+});

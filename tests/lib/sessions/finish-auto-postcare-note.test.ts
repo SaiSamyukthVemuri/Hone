@@ -69,18 +69,19 @@ describe("the session page asks the real predicate, not a copy", () => {
   it("calls shouldAutoSendPostcare with the status Finish will produce and passes its answer to the presenter", () => {
     expect(page).toMatch(/import \{ shouldAutoSendPostcare \} from "@\/app\/\(app\)\/calendar\/postcare-auto-send";/);
     expect(page).toMatch(/const eligibility = shouldAutoSendPostcare\(\{[\s\S]*?status: "completed"[\s\S]*?\}\);/);
-    expect(page).toMatch(/autoPostcareNote\(studio\.postcare_delivery_mode, finishState\.completion\.kind, eligibility\)/);
+    expect(page).toMatch(/autoPostcareNote\(finishPostcare\.deliveryMode, finishState\.completion\.kind, eligibility\)/);
   });
-  it("feeds it EXACTLY the appointment's modality, the client's email and the studio's aftercare text: no literal, no other source", () => {
+  it("feeds it EXACTLY the appointment's modality, the client's email and the visit's resolved aftercare settings: no literal, no other source", () => {
+    expect(page).toContain("const finishPostcare = finishPostcareSettings(studio, visitAftercare);");
     const m = /const eligibility = shouldAutoSendPostcare\(\{([\s\S]*?)\}\);/.exec(page);
     expect(m).not.toBeNull();
     const props = m![1].split("\n").map((l) => l.trim()).filter(Boolean);
     expect(props).toEqual([
-      "deliveryMode: studio.postcare_delivery_mode,",
+      "deliveryMode: finishPostcare.deliveryMode,",
       'status: "completed",',
       "serviceModality: finishAppt?.serviceModality ?? null,",
       "clientEmail: clientData.client.email ?? null,",
-      "aftercareText: studio.postcare_aftercare_text,",
+      "aftercareText: finishPostcare.aftercareText,",
     ]);
   });
   it("finishAppt.serviceModality itself comes from the appointment's own service, not a constant", () => {

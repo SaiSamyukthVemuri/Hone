@@ -1,6 +1,6 @@
 import { MARKETING_PAGES } from "@/lib/marketing/content";
 import { decodeBounded, redactIdsInPath, redactIdsInValue } from "@/lib/analytics/path-ids";
-import { TOKEN_ROUTE_PREFIXES } from "@/lib/security/token-routes";
+import { TOKEN_ROUTE_PREFIXES, hideStudioInPath } from "@/lib/security/token-routes";
 
 export const MARKETING_ROUTES: ReadonlySet<string> = new Set(
   MARKETING_PAGES.map((p) => p.path),
@@ -82,7 +82,7 @@ export function sanitizeTokenPaths(value: string): string {
     );
     out = out.replace(re, `${prefix}[token]`);
   }
-  return out;
+  return hideStudioInPath(out);
 }
 
 export function sanitizeMarketingUrl(raw: string): string {
@@ -107,7 +107,7 @@ export function sanitizeMarketingUrl(raw: string): string {
       break;
     }
   }
-  if (!tokenRoute && !isMarketingPath(pathname)) pathname = redactIdsInPath(pathname);
+  if (!tokenRoute && !isMarketingPath(pathname)) pathname = hideStudioInPath(redactIdsInPath(pathname));
   const params = new URLSearchParams();
   for (const [k, v] of u.searchParams) {
     if (ATTRIBUTION_PARAMS.has(k)) params.set(k, redactIdsInValue(v));

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { buttonClasses } from "@/components/ui/button";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -84,6 +85,8 @@ describe("base rules for controls", () => {
     ["a button", "<button data-t>x</button>"],
     ["a summary", "<details><summary data-t>x</summary></details>"],
     ["a tab", '<div data-t role="tab">x</div>'],
+    ["a standalone switch", '<input data-t type="checkbox" role="switch">'],
+    ["a switch row", '<label data-t><input type="checkbox" role="switch">x</label>'],
     ["a radio tile", '<label data-t><input type="radio">x</label>'],
   ])("reach %s", (_, html) => expect(matches(html)).toBe(true));
   it.each([
@@ -91,6 +94,9 @@ describe("base rules for controls", () => {
     ["a card", '<div data-t class="rounded-lg border">x</div>'],
     ["an anchor that goes nowhere", "<a data-t>x</a>"],
     ["the label of a text field", '<label data-t>Name <input type="text"></label>'],
+    ["a busy switch row", '<label data-t><input type="checkbox" aria-disabled="true" aria-busy="true"></label>'],
+    ["a disabled option", '<label data-t><input type="radio" disabled></label>'],
+    ["a closed menu", '<div inert><button data-t>x</button></div>'],
     ["a disabled button", "<button data-t disabled>x</button>"],
     ["an aria-disabled link", '<a data-t href="/x" aria-disabled="true">x</a>'],
     ["the public website", '<div class="marketing-surface"><button data-t>x</button></div>'],
@@ -157,6 +163,14 @@ describe("base rules for controls", () => {
     expect(scaled[0]!.value).toBe("0.98");
     expect(scaled[0]!.at).toContain("prefers-reduced-motion: no-preference");
   });
+  it("protects 44px touch targets and restores the normal box when pending", () => {
+    expect(buttonClasses().split(" ")).toContain("pointer-coarse:scale-none");
+    const pending = rule((r) => r.selector.includes(".hone-press-target:is(") && r.selector.includes("data-link-pending"));
+    expect(pending.selector).toContain(":disabled");
+    expect(pending.selector).toContain("aria-busy");
+    expect(value(pending, "transition-property").split(", ")).toContain("opacity");
+    expect(value(pending, "transition-property").split(", ")).not.toContain("scale");
+  });
 });
 
 describe("a keyboard user's focus ring", () => {
@@ -215,12 +229,35 @@ describe("a choice that turns from dark on light to light on dark", () => {
     return out;
   };
   // The last matching rule wins here: every base rule has zero specificity, and the shared classes sit outside the layers.
-  const eases = (html: string) => {
-    document.body.innerHTML = html;
-    const el = document.querySelector("[data-t]")!;
+  const easesColour = (el: Element) => {
     const hit = compiled().filter((r) => el.matches(r.selector));
     return (hit.filter((r) => !r.base).at(-1) ?? hit.at(-1))?.eases;
   };
+  const eases = (html: string) => {
+    document.body.innerHTML = html;
+    return easesColour(document.querySelector("[data-t]")!);
+  };
+  it("only switches off colour easing for direct siblings as the current choice moves", () => {
+    document.body.innerHTML = `
+      <nav>
+        <button>First</button><span>or</span><a href="/next">Next</a>
+        <div><button>Nested</button></div>
+      </nav>
+      <button>Outside</button>`;
+    const controls = Array.from(document.querySelectorAll("button, a"));
+    const [first, next, nested] = controls;
+    expect(controls.map(easesColour)).toEqual([true, true, true, true]);
+    first.setAttribute("aria-current", "page");
+    expect(controls.map(easesColour)).toEqual([false, false, true, true]);
+    first.removeAttribute("aria-current");
+    next.setAttribute("aria-current", "page");
+    expect(controls.map(easesColour)).toEqual([false, false, true, true]);
+    next.remove();
+    expect(easesColour(first)).toBe(true);
+    nested.parentElement!.setAttribute("aria-current", "page");
+    expect(easesColour(first)).toBe(false);
+    expect(easesColour(nested)).toBe(true);
+  });
   it.each([
     ["a toggle, chosen", '<button data-t aria-pressed="true">x</button>'],
     ["a toggle, no longer chosen", '<button data-t aria-pressed="false">x</button>'],
@@ -260,15 +297,20 @@ describe("content that replaces other content", () => {
 });
 
 describe("limits", () => {
-  it("animates paint, not layout: native disclosure height is the only exception", () => {
-    const layout = /(^|[\s,])(height|width|top|left|right|bottom|margin|padding|inset|grid-template-rows|max-height|all)(?=[\s,]|$)/;
+  it("animates paint, never layout, so nothing under a finger moves between a press and its release", () => {
+    const layout = /(^|[\s,])(height|width|top|left|right|bottom|margin|padding|inset|grid-template-rows|max-height|min-height|block-size|max-block-size|all)(?=[\s,]|$)/;
     const own = source.split("}").flatMap((block) => {
       const [selector = "", body = ""] = [block.slice(0, block.lastIndexOf("{")), block.slice(block.lastIndexOf("{") + 1)];
       const props = [...body.matchAll(/transition(?:-property)?:([^;]*)/g)].map((m) => m[1]!);
       return props.some((p) => layout.test(p)) ? [flat(selector)] : [];
     });
-    expect(own.length).toBeGreaterThan(0);
-    for (const s of own) expect(s).toMatch(/::details-content$/);
+    expect(own).toEqual([]);
+  });
+  it("a section stands at its full height at once and only fades", () => {
+    const props = new Set<string>();
+    css.walkRules(/::details-content$/, (r) => { r.walkDecls((d) => { props.add(d.prop); }); });
+    expect([...props].sort()).toEqual(["opacity", "transition"]);
+    expect(declared("transition").filter((d) => d.selector.endsWith("::details-content")).map((d) => d.value)).toEqual(["opacity var(--hone-duration-ui) ease-out", "none"]);
   });
   it("a section animates only where the browser can do it, never on paper, and has no entry style for a page load", () => {
     const parts: string[] = [];

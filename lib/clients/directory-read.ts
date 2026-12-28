@@ -8,6 +8,7 @@ type Result = { data: unknown; error: { code?: string | null; message?: string |
 type Q = {
   eq: (c: string, v: string | boolean) => Q;
   gt: (c: string, v: string) => Q;
+  lte: (c: string, v: string) => Q;
   is: (c: string, v: null) => Q;
   in: (c: string, v: string[]) => Q;
   not: (c: string, op: string, v: null) => Q;
@@ -18,6 +19,8 @@ export type DirectorySupabase = { from: (t: string) => { select: (cols: string) 
 
 const BLOCK = 1000;
 const MAX_BLOCKS = 50;
+// Constraint: every read starts after the last id, so this only stops a read that never ends.
+const MAX_CLIENT_BLOCKS = 500;
 
 export async function readDirectoryClients(
   supabase: DirectorySupabase,
@@ -28,7 +31,7 @@ export async function readDirectoryClients(
   const out: DirectorySourceClient[] = [];
   const seen = new Set<string>();
   let afterId: string | null = null;
-  for (let block = 0; block < MAX_BLOCKS; block += 1) {
+  for (let block = 0; block < MAX_CLIENT_BLOCKS; block += 1) {
     const res: Result = await readWithPreferredName((includePreferred) => {
       let q = supabase
         .from("clients")
@@ -92,6 +95,8 @@ export async function readCurrentIntake(
   const best = new Map<string, string>();
   const out = new Map<string, IntakeStatusValue>();
   if (clientIds && clientIds.length === 0) return out;
+  let through: string | null = null;
+  let offset = 0;
   for (let block = 0; block < MAX_BLOCKS; block += 1) {
     let q = supabase
       .from("client_intake_forms")
@@ -99,10 +104,11 @@ export async function readCurrentIntake(
       .eq("studio_id", studioId)
       .is("deleted_at", null);
     if (clientIds) q = q.in("client_id", [...clientIds]);
+    else if (through !== null) q = q.lte("created_at", through);
     const res: Result = await q
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
-      .range(block * BLOCK, block * BLOCK + BLOCK - 1);
+      .range(offset, offset + BLOCK - 1);
     if (res.error) return null;
     const rows = (res.data ?? []) as Array<{ client_id: string; status: IntakeStatusValue; created_at: string }>;
     for (const r of rows) {
@@ -112,6 +118,14 @@ export async function readCurrentIntake(
       out.set(r.client_id, r.status);
     }
     if (rows.length < BLOCK) return out;
+    if (clientIds) {
+      offset += BLOCK;
+      continue;
+    }
+    const oldest = rows[rows.length - 1].created_at;
+    if (oldest !== through) offset = 0;
+    through = oldest;
+    for (let i = rows.length - 1; i >= 0 && rows[i].created_at === oldest; i--) offset += 1;
   }
   return null;
 }

@@ -1,10 +1,13 @@
 import type { PaymentCountry } from "@/lib/billing/payment-jurisdiction";
 import { addDays } from "@/lib/booking/tz";
 import { statementCsvLine } from "@/lib/finance/statement-csv";
-import type { MoneyVia, Statement, StatementBucket, StatementKind, StatementMoneyLine } from "@/lib/finance/statement";
+import type { MoneyVia, Statement, StatementBucket, StatementKind, StatementMoneyLine, StatementPlatformFee } from "@/lib/finance/statement";
 import { STATEMENT_MAX_SANE_MONTH, STATEMENT_MIN_MONTH } from "@/lib/finance/statement-period";
 
 export const QUICKBOOKS_COLUMNS = ["Date", "Description", "Amount", "Client", "Service", "Method", "Stripe fee", "Reference", "Currency"] as const;
+// Constraint: only in a file with a platform fee, so every other studio's file stays as it was.
+export const PLATFORM_FEE_COLUMNS = ["Hone platform fee", "Hone platform fee returned", "Hone platform fee note"] as const;
+export const PLATFORM_FEE_RETURN_UNKNOWN = "What Hone returned is not known yet";
 
 export const QUICKBOOKS_MAX_DAYS = 366;
 
@@ -42,6 +45,7 @@ export type QuickbooksRow = {
   serviceName: string | null;
   method: MoneyVia;
   reference: string | null;
+  platformFee?: StatementPlatformFee;
 };
 
 const PAYMENT_VIA: Partial<Record<StatementKind, MoneyVia>> = {
@@ -66,10 +70,11 @@ function rowsForLine(line: StatementMoneyLine, visit: QuickbooksVisit): Quickboo
   if (typeof line.cents !== "number" || !Number.isInteger(line.cents) || line.cents <= 0) return [];
   const base = { localDate: visit.localDate, clientName: visit.clientName, serviceName: visit.serviceName, reference: line.reference ?? null };
   const payVia = PAYMENT_VIA[line.kind];
-  if (payVia) return [{ ...base, type: "Payment", cents: line.cents, method: payVia }];
+  const fee = line.platformFee ? { platformFee: line.platformFee } : {};
+  if (payVia) return [{ ...base, type: "Payment", cents: line.cents, method: payVia, ...fee }];
   if (line.kind === "refunded_card_session" || line.kind === "refunded_card_fee") {
     return [
-      { ...base, type: "Payment", cents: line.cents, method: "card" },
+      { ...base, type: "Payment", cents: line.cents, method: "card", ...fee },
       { ...base, type: "Refund", cents: -line.cents, method: "card", reference: line.refundReference ?? base.reference },
     ];
   }
@@ -116,14 +121,22 @@ function decimal(cents: number): string {
   return `${sign}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
 }
 
-const AMOUNT_AT: ReadonlySet<number> = new Set([QUICKBOOKS_COLUMNS.indexOf("Amount")]);
+const AMOUNT_AT: ReadonlySet<number> = new Set([QUICKBOOKS_COLUMNS.indexOf("Amount"), QUICKBOOKS_COLUMNS.length, QUICKBOOKS_COLUMNS.length + 1]);
+
+export const hasPlatformFees = (rows: readonly QuickbooksRow[]): boolean => rows.some((r) => r.platformFee);
+export const platformFeeCells = (r: QuickbooksRow): [string, string, string] => {
+  if (!r.platformFee) return ["", "", ""];
+  const { cents, returnedCents } = r.platformFee;
+  return returnedCents === null ? [decimal(cents), "", PLATFORM_FEE_RETURN_UNKNOWN] : [decimal(cents), decimal(returnedCents), ""];
+};
 
 export function quickbooksCsv(rows: readonly QuickbooksRow[], currency: string, dateFormat: QuickbooksDateFormat): string {
   const cur = currency.toUpperCase();
-  const lines = [statementCsvLine([...QUICKBOOKS_COLUMNS])];
+  const withFees = hasPlatformFees(rows);
+  const lines = [statementCsvLine([...QUICKBOOKS_COLUMNS, ...(withFees ? PLATFORM_FEE_COLUMNS : [])])];
   for (const r of rows) {
     const description = [r.type, r.clientName, r.serviceName].filter((x): x is string => typeof x === "string" && x.trim().length > 0).join(" - ");
-    lines.push(statementCsvLine([quickbooksDate(r.localDate, dateFormat), description, decimal(r.cents), r.clientName, r.serviceName ?? "", METHOD_LABEL[r.method], "", r.reference ?? "", cur], AMOUNT_AT));
+    lines.push(statementCsvLine([quickbooksDate(r.localDate, dateFormat), description, decimal(r.cents), r.clientName, r.serviceName ?? "", METHOD_LABEL[r.method], "", r.reference ?? "", cur, ...(withFees ? platformFeeCells(r) : [])], AMOUNT_AT));
   }
   return `${lines.join("\r\n")}\r\n`;
 }

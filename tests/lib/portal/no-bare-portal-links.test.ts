@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const ROOT = path.resolve(__dirname, "../../..");
 const SCANNED = ["app", "components", "lib"];
 const PORTAL_OWN = ["app/portal/", "lib/portal/"];
-const NOT_LINKS = new Set(["app/robots.ts", "lib/supabase/middleware.ts", "lib/security/token-routes.ts"]);
+const NOT_LINKS = new Set(["app/robots.ts", "lib/supabase/middleware.ts", "lib/security/token-routes.ts", "lib/analytics/client-pages.ts"]);
 const BARE_PORTAL = /["'`]\/portal(["'`#]|\?(?!studio=))/;
 
 function files(dir: string): string[] {

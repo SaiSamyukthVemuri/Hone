@@ -1,7 +1,7 @@
 "use client";
 
 import { displayArea } from "@/lib/sessions/display-area";
-import { useState, useTransition } from "react";
+import { memo, useCallback, useState, useTransition } from "react";
 
 import { Button, buttonClasses } from "@/components/ui/button";
 import { cx } from "@/components/ui/control-base";
@@ -146,7 +146,7 @@ export function TreatmentPlansCard({
     });
   }
 
-  function submitClose(planId: string) {
+  const submitClose = useCallback((planId: string) => {
     const fd = new FormData();
     fd.set("client_id", clientId);
     fd.set("plan_id", planId);
@@ -155,7 +155,7 @@ export function TreatmentPlansCard({
       const res = await closeAction(fd);
       if (!res.ok) setError(res.error);
     });
-  }
+  }, [clientId, closeAction]);
 
   return (
     <section className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]">
@@ -180,7 +180,7 @@ export function TreatmentPlansCard({
               practitionerNames={practitionerNames}
               timeZone={timeZone}
               pending={pending}
-              onClose={() => submitClose(p.id)}
+              onClose={submitClose}
               updateNotesAction={updateNotesAction}
               createStageAction={createStageAction}
               updateStageAction={updateStageAction}
@@ -202,7 +202,7 @@ export function TreatmentPlansCard({
                 plan={p}
                 clientId={clientId}
                 practitionerNames={practitionerNames}
-              timeZone={timeZone}
+                timeZone={timeZone}
                 pending={pending}
                 onClose={null}
                 updateNotesAction={updateNotesAction}
@@ -348,7 +348,7 @@ export function TreatmentPlansCard({
   );
 }
 
-function PlanCard({
+const PlanCard = memo(function PlanCard({
   plan,
   clientId,
   practitionerNames,
@@ -365,7 +365,7 @@ function PlanCard({
   practitionerNames: Record<string, string>;
   timeZone: string;
   pending: boolean;
-  onClose: (() => void) | null;
+  onClose: ((planId: string) => void) | null;
   updateNotesAction: ActionFn;
   createStageAction: TreatmentScheduleAction;
   updateStageAction: TreatmentScheduleAction;
@@ -490,7 +490,7 @@ function PlanCard({
           <Button
             variant="secondary"
             size="sm"
-            onClick={onClose}
+            onClick={() => onClose(plan.id)}
             disabled={pending}
             className="self-start"
           >
@@ -500,7 +500,7 @@ function PlanCard({
       )}
     </div>
   );
-}
+});
 
 function PlanNotesEditor({
   plan,

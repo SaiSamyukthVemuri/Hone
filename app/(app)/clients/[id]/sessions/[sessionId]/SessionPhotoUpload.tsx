@@ -93,10 +93,10 @@ function VisitPhotoQueue({ clientId, sessionId }: { clientId: string; sessionId:
     <div ref={rootRef} data-testid="session-photo-upload" className="flex w-full flex-col gap-3">
       <div>
         <h2>Session photos</h2>
-        <p>Add treatment photos taken during this visit.</p>
+        <p data-intro="">Add treatment photos taken during this visit.</p>
       </div>
       <div data-dropzone="" className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div data-intro="">
           <strong>Add treatment photos</strong>
           <p>Choose images from your device. JPG, PNG, WebP, up to 15 MB each.</p>
         </div>

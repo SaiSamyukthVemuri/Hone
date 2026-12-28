@@ -1,17 +1,12 @@
-import { Suspense } from "react";
 import Link from "next/link";
 import { PendingContainerLink } from "@/components/pending-link";
 
 import type { NewClientReadiness } from "@/lib/booking/new-client-readiness";
 import { BookingSetupCard } from "./BookingSetupCard";
-import { PersonalChartingCard } from "./personal-charting-card";
-import type { ChartedWithin24hMetrics } from "@/lib/dashboard/practice-metrics";
 import { SetupStateNotice } from "./setup-state-notice";
 import { buildSetupCardState } from "@/lib/dashboard/setup-card-model";
 import { STAFF_MANAGED_UNKNOWN } from "@/lib/dashboard/staff-managed";
-import { getClientBirthdaysForMonth } from "@/lib/clients/birthday-queries";
-import { resolveBirthdayColor } from "@/lib/birthday-colors";
-import type { BirthdayReminderColor, Studio } from "@/lib/types/database";
+import type { Studio } from "@/lib/types/database";
 import { ChartedWithin24hCard, PracticeSnapshot } from "./practice-snapshot";
 import {
   getPracticeDashboardMetrics,
@@ -40,6 +35,7 @@ import {
   getGettingStartedSignals,
 } from "@/lib/onboarding/getting-started";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { INTERACTIVE_CARD, cx } from "@/components/ui/control-base";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type AttentionSources = readonly [
@@ -47,24 +43,14 @@ type AttentionSources = readonly [
   number,
   | Parameters<typeof buildDashboardTodo>[0]["studio"]["paymentStatus"]
   | typeof CHECK_UNAVAILABLE,
-  Awaited<ReturnType<typeof getClientBirthdaysForMonth>>,
 ];
 
 type Props = {
-  attentionSources: Promise<AttentionSources>;
   staffManaged: Promise<boolean>;
-  personalCharting: Promise<ChartedWithin24hMetrics | typeof CHECK_UNAVAILABLE | null>;
   staffManagedRead: Promise<boolean | typeof STAFF_MANAGED_UNKNOWN>;
-  bookingReadiness: Promise<NewClientReadiness | null>;
   practiceMetrics: Promise<Awaited<
     ReturnType<typeof getPracticeDashboardMetrics>
   > | null>;
-  gettingStartedSignals: Promise<
-    Awaited<ReturnType<typeof getGettingStartedSignals>>
-  >;
-  studio: Studio;
-  isOwner: boolean;
-  onboardingV2On: boolean;
   todayLocal: string;
   selectedDayLocal: string;
   who?: string | null;
@@ -95,67 +81,61 @@ export function SecondaryStackSkeleton() {
   );
 }
 
-async function BirthdaysFromBundle({
-  attentionSources,
-  today,
-  accentColor,
+export async function SetupReminders({
+  studio,
+  staffManaged: staffManagedPromise,
+  bookingReadiness,
+  gettingStartedSignals,
+  onboardingV2On,
 }: {
-  attentionSources: Promise<AttentionSources>;
-  today: string;
-  accentColor: BirthdayReminderColor;
+  studio: Studio;
+  staffManaged: Promise<boolean>;
+  bookingReadiness: Promise<NewClientReadiness | null>;
+  gettingStartedSignals: Promise<Awaited<ReturnType<typeof getGettingStartedSignals>>>;
+  onboardingV2On: boolean;
 }) {
-  const [, , , birthdaysThisMonth] = await attentionSources;
+  const readiness = await bookingReadiness;
+  const setupCard = buildSetupCardState({ isOwner: true, readiness, studio });
+  const signals = await gettingStartedSignals;
+  const staffManaged = await staffManagedPromise;
+  const steps = buildGettingStarted(signals);
+  const stepsLeft = !onboardingV2On && signals.nextStepSignalsAvailable && !isGettingStartedComplete(steps);
+  // Constraint: booking that is off or could not be checked is never told only inside the closed overview.
+  const bookingNeedsWords = setupCard.kind !== "hidden";
+  if (!bookingNeedsWords && !stepsLeft) return null;
   return (
-    <BirthdaysThisMonth
-      birthdays={birthdaysThisMonth}
-      today={today}
-      accentColor={accentColor}
-    />
-  );
-}
-
-export function DashboardBirthdays(props: {
-  attentionSources: Promise<AttentionSources>;
-  today: string;
-  accentColor: BirthdayReminderColor;
-}) {
-  return (
-    <Suspense fallback={null}>
-      <BirthdaysFromBundle {...props} />
-    </Suspense>
+    <div data-testid="dashboard-setup" className="flex flex-col gap-4">
+      {bookingNeedsWords && <SetupStateNotice state={setupCard} />}
+      {(setupCard.kind === "incomplete" || setupCard.kind === "unknown") && readiness && <BookingSetupCard readiness={readiness} staffManaged={staffManaged} />}
+      {stepsLeft && (
+        <Link
+          href="/getting-started"
+          className={cx("flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-3", INTERACTIVE_CARD)}
+        >
+          <span className="text-sm font-medium">Getting started</span>
+          <span className="text-xs text-neutral-500">
+            {`${steps.autoDone} of ${steps.autoTotal} steps complete`}
+          </span>
+        </Link>
+      )}
+    </div>
   );
 }
 
 export async function SecondaryStack({
   staffManaged: staffManagedPromise,
   staffManagedRead: staffManagedReadPromise,
-  personalCharting: personalChartingPromise,
-  bookingReadiness,
   practiceMetrics: practiceMetricsPromise,
-  gettingStartedSignals: gettingStartedSignalsPromise,
-  studio,
-  isOwner,
-  onboardingV2On,
   todayLocal,
   selectedDayLocal,
   who = null,
 }: Props) {
   const staffManaged = await staffManagedPromise;
-  const personalCharting = await personalChartingPromise;
   const staffManagedUnknown = (await staffManagedReadPromise) === STAFF_MANAGED_UNKNOWN;
-
-  const readiness = await bookingReadiness;
 
   const practiceMetrics = await practiceMetricsPromise;
 
-  const gettingStartedSignals = await gettingStartedSignalsPromise;
-  const gettingStarted = buildGettingStarted(gettingStartedSignals);
-  const setupCard = buildSetupCardState({ isOwner, readiness, studio });
-
-  const setupComplete = isGettingStartedComplete(gettingStarted);
-
-  const linkRow =
-    "flex items-baseline justify-between gap-3 border-t border-neutral-200 pt-4 text-sm hover:text-neutral-900 dark:border-neutral-800 dark:hover:text-neutral-100";
+  const linkRow = cx("flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 rounded-xl border border-line bg-surface px-4 py-3 text-sm", INTERACTIVE_CARD);
   const financialsLink = practiceMetrics && (
     <PendingContainerLink href={`/financials?period=${practiceMetrics.period}`} prefetch={false} className={linkRow}>
       <span className="font-medium">Financials</span>
@@ -173,18 +153,7 @@ export async function SecondaryStack({
 
   return (
     <div className="flex flex-col gap-10">
-      {isOwner && staffManagedUnknown && (
-        <p
-          role="status"
-          data-testid="staff-managed-unknown"
-          className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
-        >
-          Could not read your client cancel and reschedule settings just now.
-          Figures below use the standard view and may include items (such as
-          late cancellations) that your settings would hide.
-        </p>
-      )}
-      {isOwner && practiceMetrics && (
+      {practiceMetrics && (
         <PracticeSnapshot
           metrics={practiceMetrics}
           selectedDay={selectedDayLocal}
@@ -196,132 +165,23 @@ export async function SecondaryStack({
           {capacityLink}
         </PracticeSnapshot>
       )}
-      {isOwner && !practiceMetrics && capacityLink}
-
-      <div data-testid="dashboard-lower-row" className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
-        <div className="flex min-w-0 flex-col gap-4">
-        {!isOwner && personalCharting !== null && (
-          <PersonalChartingCard
-            metrics={personalCharting === CHECK_UNAVAILABLE ? null : personalCharting}
-          />
-        )}
-          {isOwner && practiceMetrics && <ChartedWithin24hCard metrics={practiceMetrics} />}
-        </div>
-        <div className="flex min-w-0 flex-col gap-4">
-
-        <SetupStateNotice state={setupCard} />
-        {isOwner &&
-          readiness &&
-          readiness.status !== "ready" &&
-          setupCard.kind !== "paused_by_owner" && (
-            <BookingSetupCard readiness={readiness} staffManaged={staffManaged} />
-          )}
-        </div>
-      </div>
-
-      {isOwner && !onboardingV2On && !setupComplete && (
-        <Link
-          href="/getting-started"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 px-4 py-3 hover:border-neutral-400 dark:border-neutral-800 dark:hover:border-neutral-600"
+      {!practiceMetrics && capacityLink}
+      {staffManagedUnknown && (
+        <p
+          role="status"
+          data-testid="staff-managed-unknown"
+          className="rounded-xl bg-warning-surface px-4 py-3 text-sm text-warning-fg"
         >
-          <span className="text-sm font-medium">Getting started</span>
-          <span className="text-xs text-neutral-500">
-            {gettingStartedSignals.nextStepSignalsAvailable
-              ? `${gettingStarted.autoDone} of ${gettingStarted.autoTotal} steps complete`
-              : "Some steps could not be checked just now"}
-          </span>
-        </Link>
+          Could not read your client cancel and reschedule settings just now.
+          The figures in the overview use the standard view and may include
+          items (such as late cancellations) that your settings would hide.
+        </p>
       )}
-
+      <div data-testid="dashboard-lower-row" className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
+        {practiceMetrics && <ChartedWithin24hCard metrics={practiceMetrics} />}
+      </div>
     </div>
   );
-}
-
-function BirthdaysThisMonth({
-  birthdays,
-  today,
-  accentColor,
-}: {
-  birthdays: ReadonlyArray<{ id: string; name: string; month: number; day: number }>;
-  today: string;
-  accentColor: BirthdayReminderColor;
-}) {
-  if (birthdays.length === 0) return null;
-
-  const todayDay = parseInt(today.slice(8, 10), 10);
-  const accent = resolveBirthdayColor(accentColor);
-
-  const ordered = [
-    ...birthdays.filter((b) => b.day === todayDay),
-    ...birthdays.filter((b) => b.day !== todayDay),
-  ];
-  const VISIBLE = 4;
-  const rest = ordered.slice(VISIBLE);
-  const chip = (b: (typeof birthdays)[number]) => {
-    const isToday = b.day === todayDay;
-    return (
-      <li
-        key={b.id}
-        className={`flex min-w-0 max-w-full items-center gap-x-2 rounded-md border px-2.5 py-1 ${accent.card}`}
-      >
-        <Link
-          href={`/clients/${b.id}?tab=personal`}
-          className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere] hover:underline"
-        >
-          {b.name}
-        </Link>
-        <span className={`text-xs tabular-nums ${accent.mutedText}`}>
-          {formatMonthDay(b.month, b.day)}
-        </span>
-        {isToday && (
-          <span
-            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${accent.badge}`}
-          >
-            Today
-          </span>
-        )}
-      </li>
-    );
-  };
-  return (
-    <section data-testid="dashboard-birthdays" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-neutral-200 px-4 py-2.5 lg:-order-1 lg:col-span-2 dark:border-neutral-800">
-      <h2 className="text-sm font-semibold">Birthdays this month</h2>
-      {rest.length > 0 && (
-        <details className="group peer ml-auto">
-          <summary aria-controls="dashboard-birthday-list" className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-surface-sunken focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
-            <span className="group-open:hidden">Show {rest.length} more</span>
-            <span className="hidden group-open:inline">Show fewer</span>
-            <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 fill-none stroke-current stroke-2 group-open:rotate-180 motion-safe:transition-transform motion-safe:duration-150">
-              <path d="m4 6 4 4 4-4" />
-            </svg>
-          </summary>
-        </details>
-      )}
-      <ul id="dashboard-birthday-list" className="grid w-full min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2 [&>li:nth-child(n+5)]:hidden peer-open:[&>li:nth-child(n+5)]:flex">
-        {ordered.map(chip)}
-      </ul>
-    </section>
-  );
-}
-
-const MONTH_NAMES: ReadonlyArray<string> = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
-function formatMonthDay(month: number, day: number): string {
-  const name = MONTH_NAMES[month - 1] ?? "";
-  return `${name.slice(0, 3)} ${day}`;
 }
 
 type NeedsAttentionInputs = {
@@ -504,30 +364,24 @@ export async function NeedsAttentionSection(props: OwnerNeedsInputs) {
   );
 }
 
-async function HeadingCountValue(props: OwnerNeedsInputs) {
-  let text: string;
-  try {
-    const v = await resolveVisibleNeeds(props);
-    const { clients, items } = headingCount(v.shown);
-    text = v.countKnown ? `${clients} ${clients === 1 ? "client" : "clients"}, ${items} ${items === 1 ? "item" : "items"}` : "Unavailable";
-  } catch {
-    text = "Unavailable";
-  }
-  return (
-    <span
-      data-testid="needs-attention-heading-count"
-      className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
-    >
-      {text}
-    </span>
-  );
+export async function loadAttentionCount(props: OwnerNeedsInputs): Promise<{ clients: number; items: number } | null> {
+  const v = await resolveVisibleNeeds(props);
+  if (!v.countKnown) return null;
+  const { clients, items } = headingCount(v.shown);
+  return { clients, items };
 }
 
-export function NeedsAttentionHeadingCount(props: OwnerNeedsInputs) {
+export async function AttentionCount({ count, unfinished }: { count: Promise<{ clients: number; items: number } | null>; unfinished: () => Promise<number> }) {
+  const found = await count.catch(() => null);
+  const older = found?.items === 0 ? await unfinished().catch(() => null) : 0;
+  if (found?.items === 0 && older === 0) return null;
+  const shown = found && (found.items || older);
+  const words = !shown ? "Could not be counted just now" : older ? `${older} ${older === 1 ? "visit" : "visits"} not finished` : `${shown} ${shown === 1 ? "item" : "items"} waiting`;
   return (
-    <Suspense fallback={null}>
-      <HeadingCountValue {...props} />
-    </Suspense>
+    <span data-testid="needs-attention-count" className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-surface-sunken px-1.5 text-xs font-medium tabular-nums text-fg">
+      <span aria-hidden="true">{shown || "?"}</span>
+      <span className="sr-only">{words}</span>
+    </span>
   );
 }
 

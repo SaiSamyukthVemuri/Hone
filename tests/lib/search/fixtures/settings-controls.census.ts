@@ -59,6 +59,20 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     entryId: "settings-google-calendar-own",
   },
   {
+    page: "/settings/sounds",
+    label: "Play sounds",
+    role: "practitioner",
+    decision: "searchable",
+    entryId: "settings-sounds",
+  },
+  {
+    page: "/settings/sounds",
+    label: "Volume",
+    role: "practitioner",
+    decision: "searchable",
+    entryId: "settings-sounds",
+  },
+  {
     page: "/settings/studio/details",
     label: "Studio name",
     role: "owner",
@@ -329,18 +343,10 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
   },
   {
     page: "/settings/machines",
-    label: "Register a machine",
+    label: "Machines",
     role: "owner",
     decision: "searchable",
     entryId: "settings-machines",
-  },
-  {
-    page: "/settings/machines",
-    label: "Registered machines",
-    role: "owner",
-    decision: "excluded",
-    reason:
-      "A read-only list of units already registered, with nothing to configure. Reached through the Machines entry, so a second destination would only duplicate it.",
   },
   {
     page: "/settings/team",
@@ -362,6 +368,41 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     role: "owner",
     decision: "searchable",
     entryId: "settings-pending-invitations",
+  },
+  {
+    page: "/settings/team",
+    label: "Invite a team member",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-invite-practitioner",
+  },
+  {
+    page: "/settings/subscription",
+    label: "Payment method",
+    role: "owner",
+    decision: "excluded",
+    reason: "Billing is available in Settings only for owners of eligible subscribed studios. Global Search has no subscription-eligibility context.",
+  },
+  {
+    page: "/settings/subscription",
+    label: "Billing address and tax ID",
+    role: "owner",
+    decision: "excluded",
+    reason: "It depends on the studio's eligibility and its Stripe portal configuration.",
+  },
+  {
+    page: "/settings/subscription",
+    label: "Invoices",
+    role: "owner",
+    decision: "excluded",
+    reason: "Subscription invoices are reached through the eligibility-gated Subscription page.",
+  },
+  {
+    page: "/settings/subscription",
+    label: "Cancellation",
+    role: "owner",
+    decision: "excluded",
+    reason: "Cancellation is reached through Billing and is hidden once the subscription is ending.",
   },
   {
     page: "/settings/consent",
@@ -555,6 +596,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     entryId: "settings-data-delete",
   },
   {
+    page: "/settings/support-access",
+    label: "Support access",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-support-access",
+  },
+  {
     page: "/settings/launch",
     label: "Ready for booking checklist",
     role: "owner",
@@ -586,6 +634,11 @@ export const STRUCTURAL_LABEL_SOURCES: ReadonlyArray<{
     file: "app/(app)/settings/profile/ProfileForm.tsx",
     pages: ["/settings/profile"],
     minLabels: 2,
+  },
+  {
+    file: "app/(app)/settings/sounds/SoundsForm.tsx",
+    pages: ["/settings/sounds"],
+    minLabels: 1,
   },
   {
     file: "app/(app)/settings/profile/ColorPicker.tsx",

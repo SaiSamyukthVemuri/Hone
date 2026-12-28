@@ -2,6 +2,7 @@
 import { act, createElement as h, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearWindowTimersAfterEach } from "../helpers/window-timers";
 import type { SessionPaymentEligibility } from "@/lib/billing/session-payment-types";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 
@@ -76,6 +77,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
+clearWindowTimersAfterEach();
 
 function DraftBlock() {
   const [value, setValue] = useState("");

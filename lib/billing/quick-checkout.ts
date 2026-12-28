@@ -113,6 +113,28 @@ export async function resolveQuickCheckoutContext(
       retryable: true,
     };
   }
+  const [quotedAmountCents, saleTax, { data: sessionRow, error: sessionError }] = await Promise.all([
+    resolveAppointmentQuotedAmountCents(
+      args.studioId,
+      args.appointmentId,
+      args.studioTimezone,
+      args.viewerIsOwner,
+    ),
+    getAppointmentSaleTax(args.studioId, args.appointmentId),
+    supabase
+      .from("sessions")
+      .select("id")
+      .eq("studio_id", args.studioId)
+      .eq("appointment_id", args.appointmentId)
+      .is("deleted_at", null)
+      .order("started_at", { ascending: false, nullsFirst: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  if (sessionError) {
+    return { ok: false, reason: "Could not verify this appointment’s treatment chart.", clientId, settlement: null, retryable: true };
+  }
+
   const live = settlements.byAppointmentId.get(args.appointmentId) ?? null;
   const apptStatus = (appt.status as string | null) ?? null;
   const settlement: AppointmentSettlementContext = {
@@ -123,28 +145,10 @@ export async function resolveQuickCheckoutContext(
     settledAmountCents: live?.amountCents ?? null,
     settledQuotedCents: live?.quotedAmountCents ?? null,
     settledSubtotalCents: live?.subtotalCents ?? null,
-    quotedAmountCents: await resolveAppointmentQuotedAmountCents(
-      args.studioId,
-      args.appointmentId,
-      args.studioTimezone,
-      args.viewerIsOwner,
-    ),
-    saleTax: await getAppointmentSaleTax(args.studioId, args.appointmentId),
+    quotedAmountCents,
+    saleTax,
   };
 
-  const { data: sessionRow, error: sessionError } = await supabase
-    .from("sessions")
-    .select("id")
-    .eq("studio_id", args.studioId)
-    .eq("appointment_id", args.appointmentId)
-    .is("deleted_at", null)
-    .order("started_at", { ascending: false, nullsFirst: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (sessionError) {
-    return { ok: false, reason: "Could not verify this appointment’s treatment chart.", clientId, settlement: null, retryable: true };
-  }
   if (!sessionRow) {
     const jurisdiction = settlement.canRecord ? await getStudioPaymentJurisdiction(args.studioId) : null;
     return {
@@ -158,18 +162,19 @@ export async function resolveQuickCheckoutContext(
   }
   const sessionId = sessionRow.id as string;
 
-  const jurisdiction = settlement.canRecord ? await getStudioPaymentJurisdiction(args.studioId) : null;
-  const eligibility = await getSessionPaymentEligibility({
-    studioId: args.studioId,
-    sessionId,
-  });
-
-  const priced = await getAuthoritativeSessionPaymentAmount({
-    studioId: args.studioId,
-    sessionId,
-    studioTimezone: args.studioTimezone,
-    viewerIsOwner: args.viewerIsOwner,
-  });
+  const [jurisdiction, eligibility, priced] = await Promise.all([
+    settlement.canRecord ? getStudioPaymentJurisdiction(args.studioId) : null,
+    getSessionPaymentEligibility({
+      studioId: args.studioId,
+      sessionId,
+    }),
+    getAuthoritativeSessionPaymentAmount({
+      studioId: args.studioId,
+      sessionId,
+      studioTimezone: args.studioTimezone,
+      viewerIsOwner: args.viewerIsOwner,
+    }),
+  ]);
   const amountResult = priced.ok ? priced.result : null;
 
   return {

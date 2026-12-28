@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { clearWindowTimersAfterEach } from "../helpers/window-timers";
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CopyButton } = await import("@/components/copy-button");
@@ -22,6 +23,7 @@ function setClipboard(v: unknown) {
 }
 const flush = async () => { await act(async () => { await Promise.resolve(); await new Promise((r) => requestAnimationFrame(() => r(null))); }); };
 afterEach(() => { mounts.splice(0).forEach((m) => m.remove()); vi.restoreAllMocks(); setClipboard(undefined); });
+clearWindowTimersAfterEach();
 describe("copyText", () => {
   it("true only after the write resolves; false for a rejection, a synchronous throw and a missing API", async () => {
     const w = vi.fn().mockResolvedValue(undefined);

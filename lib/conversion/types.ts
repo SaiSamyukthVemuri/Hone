@@ -27,10 +27,8 @@ export type ConversionEvent = {
   eventTimeUnixSeconds: number;
   eventSourceUrl?: string | null;
   email?: string | null;
-  phone?: string | null;
   clientIp?: string | null;
   userAgent?: string | null;
-  serviceCategory?: string | null;
 };
 
 export type ProviderConfig = {

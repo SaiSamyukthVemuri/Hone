@@ -187,6 +187,21 @@ const CHIP_GROUP: Readonly<Record<string, ObservationChipGroupKey>> = {
   sensitivity: "sensitivity",
 };
 
+export type FindingRow = { key: string; label: string; chips: string[] };
+
+const FOLLICLE = ["coarse hair", "fine hair", "deep follicles", "curved follicles", "shallow follicles", "dehydrated follicles"];
+const GROWTH = ["lots of anagen", "lots of catagen", "lots of telogen"];
+
+export function findingRows(group: ObservationChipGroup, split: boolean): FindingRow[] {
+  if (!split || group.key !== "more") return [group];
+  const of = (names: readonly string[]) => names.flatMap((name) => group.chips.filter((c) => c.trim().toLowerCase() === name));
+  return [
+    { key: "hair", label: "Hair & follicle", chips: of(FOLLICLE) },
+    { key: "growth", label: "Growth", chips: of(GROWTH) },
+    { key: group.key, label: "Other", chips: group.chips.filter((c) => ![...FOLLICLE, ...GROWTH].includes(c.trim().toLowerCase())) },
+  ].filter((row) => row.chips.length > 0);
+}
+
 export function observationChipGroups(chips: ReadonlyArray<string>): ObservationChipGroup[] {
   const buckets = new Map<ObservationChipGroupKey, string[]>(GROUP_LABELS.map(([k]) => [k, []]));
   for (const c of chips) buckets.get(CHIP_GROUP[c.trim().toLowerCase()] ?? "more")!.push(c);

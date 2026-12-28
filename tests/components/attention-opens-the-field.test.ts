@@ -21,7 +21,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/clients/legal-identity", () => ({ readLegalIdentity: async () => ({ ok: false }) }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({ practitioner: { id: "p-me", role: "practitioner" }, studio: { id: "studio-a" } }),
-  getClientById: async () => ({ client: { id: "c1", name: "Sample Client", archived_at: null } }),
+  getClientRowById: async () => ({ id: "c1", name: "Sample Client", archived_at: null }),
 }));
 
 import EditClientPage from "@/app/(app)/clients/[id]/edit/page";

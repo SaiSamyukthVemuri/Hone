@@ -32,7 +32,7 @@ const code = (p: string) =>
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "");
 
-const NOTIF = code("app/(app)/notifications/page.tsx");
+const NOTIF = code("app/(app)/notifications/HistoryRow.tsx");
 const ONBOARD = code("app/(app)/dashboard/onboarding/OnboardingProgressCard.tsx");
 
 describe("UI-02: onboarding step status is no longer mark-only", () => {

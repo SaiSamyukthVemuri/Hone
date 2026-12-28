@@ -8,6 +8,8 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { ensureLastVisitDetailsOpen, closeLastVisitDetails } from "./helpers/last-visit-details";
+import { showOverview } from "./helpers/overview";
+import { openEveryVisit, visitRows } from "./helpers/today-row";
 const T = 20_000;
 const PLAN_LINE_1 =
   "Upper lip: drop to energy level 8 next visit and re-check tolerance after the first pass.";
@@ -65,6 +67,8 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
         await expect(section.getByText(name, { exact: true })).toHaveCount(1);
       });
       await test.step("4+5. Remember and Caution are DISTINCT, each rendered once, in full", async () => {
+        await expect(page.locator("span").filter({ hasText: /^Caution: / })).toBeVisible();
+        await openEveryVisit(visitRows(page));
         const remember = page.getByTestId("dashboard-prep-remember");
         const caution = page.locator("span").filter({ hasText: /^Caution: / });
         await expect(remember).toHaveCount(1);
@@ -80,7 +84,7 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
           has: page.getByRole("heading", { name: /^Needs attention/i }),
         });
         await expect(needsAttention).toHaveCount(1);
-        await expect(needsAttention.getByText("Reaction / watch", { exact: true })).toHaveCount(0);
+        await expect(needsAttention.locator('[data-attention-issue="treatment_memory"]')).toHaveCount(0);
         for (const gone of ["For next visit:", "Caution noted:", "Last recorded:"]) {
           await expect(page.getByText(gone, { exact: false })).toHaveCount(0);
         }
@@ -115,7 +119,9 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
         await expect(section.locator('a[href^="/calendar/"]').first()).toHaveCount(1);
         await expect(action.first()).toHaveAttribute("href", /\/clients\/|\/calendar\//);
       });
-      await test.step("14. the other dashboard sections still render", async () => {
+      await test.step("14. the other dashboard sections still render, one press away", async () => {
+        await expect(page.getByText("Charted within 24h")).toHaveCount(0);
+        await showOverview(page);
         await expect(page.getByText("Charted within 24h")).toBeVisible({ timeout: T });
         expect(clientId.length).toBeGreaterThan(0);
       });
@@ -173,20 +179,24 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
       ).toHaveCount(0);
       await expectNoHorizontalScroll(page);
     });
-    test("a non-empty day still summarises appointment and client counts", async ({
+    test("today's count is in the tile, and the day summary shows only for another day", async ({
       page,
     }) => {
       const seed = await seedE2eStudio();
       await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
       await loginAsOwner(page, seed);
       await openDashboard(page);
+      await showOverview(page);
+      await expect(page.getByTestId("tile-today")).toContainText("1 booked");
       const strip = page.getByTestId("dashboard-summary-strip");
-      await expect(strip.getByTestId("summary-appointments-value")).toHaveText("1");
-      await expect(strip.getByTestId("summary-clients-sublabel")).toHaveText("1 client");
+      await expect(strip).toHaveCount(0);
       await expect(page.getByText("No appointments today.")).toHaveCount(0);
       const bookToday = page.getByRole("main").getByRole("link", { name: "Book appointment" });
       await expect(bookToday).toHaveCount(1);
       await expect(bookToday).toHaveAttribute("href", "/calendar");
+      await page.getByTestId("dashboard-next-day").click();
+      await expect(strip.getByTestId("summary-appointments-value")).toHaveText("0");
+      await expect(page.getByTestId("tile-today")).toContainText("1 booked");
     });
     test("Review intake opens the canonical practitioner surface for the right client and intake", async ({
       page,
@@ -214,6 +224,9 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
         await expect(cta).toHaveText("Review intake");
         await expect(cta).toHaveAttribute("href", `/clients/${clientId}/intake`);
         await expect(section.getByText("Intake awaiting review")).toHaveCount(1);
+        await expect(section.getByText("Intake awaiting review")).toBeVisible();
+        await openEveryVisit(visitRows(page));
+        await expect(cta).toBeVisible();
         await expectNoHorizontalScroll(page);
       });
       await test.step("one click lands on the existing review surface", async () => {

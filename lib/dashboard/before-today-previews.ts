@@ -26,6 +26,7 @@ export type BeforeTodayPreview = {
   recordsLine: string;
   nextVisitNote: string | null;
   cautionNote: string | null;
+  cautionNotes: string[];
   reminders: string[];
   sources?: MemorySources;
 };
@@ -40,6 +41,7 @@ export function compactBeforeToday(briefing: BeforeToday): BeforeTodayPreview {
       recordsLine: "",
       nextVisitNote: null,
       cautionNote: null,
+      cautionNotes: [],
       reminders: [...briefing.reminders],
     };
   }
@@ -52,6 +54,7 @@ export function compactBeforeToday(briefing: BeforeToday): BeforeTodayPreview {
       recordsLine: "",
       nextVisitNote: null,
       cautionNote: null,
+      cautionNotes: [],
       reminders: [],
     };
   }
@@ -69,6 +72,7 @@ export function compactBeforeToday(briefing: BeforeToday): BeforeTodayPreview {
         : `Records: ${n} ${n === 1 ? "reminder" : "reminders"}`,
     nextVisitNote: briefing.remember.plan,
     cautionNote: briefing.remember.watchLines[0] ?? null,
+    cautionNotes: [...briefing.remember.watchLines],
     reminders: [...briefing.reminders],
   };
 }
@@ -188,6 +192,17 @@ export async function getBeforeTodayPreviews(
   if (ids.length === 0) return out;
 
   const supabase = await createClient();
+  const clientsReadPromise = readRows(
+    "before_today_previews_clients_read_failed",
+    studioId,
+    ids.length,
+    () =>
+      supabase
+        .from("clients")
+        .select("id, date_of_birth, phone, address")
+        .eq("studio_id", studioId)
+        .in("id", ids),
+  );
   const sessionsRead = await readRows(
     "before_today_previews_sessions_read_failed",
     studioId,
@@ -207,9 +222,9 @@ export async function getBeforeTodayPreviews(
   const sessions = sessionsRead.rows as SessionRow[];
 
   const sessionIds = sessions.map((s) => s.id);
-  const [blocksRead, clientsRead] = await Promise.all([
+  const blocksRead =
     sessionIds.length > 0
-      ? readRowsInChunks(
+      ? await readRowsInChunks(
           "before_today_previews_blocks_read_failed",
           studioId,
           sessionIds,
@@ -224,19 +239,7 @@ export async function getBeforeTodayPreviews(
               .is("deleted_at", null)
               .order("sort_order", { ascending: true }),
         )
-      : Promise.resolve(NOT_ISSUED),
-    readRows(
-      "before_today_previews_clients_read_failed",
-      studioId,
-      ids.length,
-      () =>
-        supabase
-          .from("clients")
-          .select("id, date_of_birth, phone, address")
-          .eq("studio_id", studioId)
-          .in("id", ids),
-    ),
-  ]);
+      : NOT_ISSUED;
   // global sort_order order (Postgres ascending puts nulls last).
   const blocks = (blocksRead.rows as BlockRow[]).sort(
     (a, b) =>
@@ -267,6 +270,7 @@ export async function getBeforeTodayPreviews(
     }
   }
 
+  const clientsRead = await clientsReadPromise;
   const clinicalUnavailable =
     sessionsRead.failed || blocksRead.failed || areasFailed;
   const clientRecordUnavailable = clientsRead.failed;

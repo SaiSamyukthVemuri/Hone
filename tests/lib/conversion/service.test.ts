@@ -29,7 +29,6 @@ function event(over: Partial<ConversionEvent> = {}): ConversionEvent {
     eventId: "hone_booking_appt_1",
     eventTimeUnixSeconds: 1_780_000_000,
     email: "jane@example.com",
-    phone: "4165551234",
     ...over,
   };
 }
@@ -101,9 +100,9 @@ describe("deliverConversionEvent — isolation + redaction", () => {
     });
     expect(recs.every((r) => r.studioId === "studio_A")).toBe(true);
   });
-  it("emits status records with NO raw email/phone/token/clinical data", async () => {
+  it("emits status records with NO raw email/token/clinical data", async () => {
     const records: unknown[] = [];
-    await deliverConversionEvent(event({ email: "jane@example.com", phone: "4165551234" }), {
+    await deliverConversionEvent(event({ email: "jane@example.com" }), {
       configs: [enabledMeta],
       consent: { granted: true },
       adapters: { meta: fakeAdapter() },
@@ -111,7 +110,6 @@ describe("deliverConversionEvent — isolation + redaction", () => {
     });
     const json = JSON.stringify(records);
     expect(json).not.toContain("jane@example.com");
-    expect(json).not.toContain("4165551234");
     expect(json).not.toMatch(/token|notes|intake|contraindication/i);
   });
   it("skips a provider with no registered adapter (no throw)", async () => {

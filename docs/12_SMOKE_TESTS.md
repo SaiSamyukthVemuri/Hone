@@ -43,7 +43,7 @@ The public homepage (`/`) is positioned around treatment memory; after PR #244 t
 
 1. Open `https://hone.care/book/willow-electrolysis`. Expect `200`.
 2. Pick "Next available day". Expect a date with at least one slot.
-3. Fill the form as a new client. Verify the service picker only shows consultation modalities.
+3. Fill the form as a new client. Verify the service picker only shows consultations. Check their order, durations and prices. On a synthetic studio, confirm the initial page response omits the service's pre-care and aftercare text.
 4. Submit. Expect a confirmation banner and a confirmation email in the inbox.
 5. SQL:
    ```sql
@@ -1534,3 +1534,12 @@ The DB/RLS integration lane (PR #220) removed several items from this list: cros
   journey sends email/SMS or changes admission, consent or appointments.
 - A non-owner opening `/financials/analytics/waitlist` receives the owner-only
   Analytics sentence. Do not use live customer messages to exercise this check.
+
+## Studio availability follow-up (0575)
+
+On an isolated stack, check a prior pilot, a nonmember and a brand new studio without enrolling any of them.
+
+1. Confirm Machines and tax configuration are owner-only. Check the saved default machine and switches. A new studio has no registered unit and collects no tax. With untouched settings, a studio whose only unit is a Senior 3G or a Junior 3G starts a new treatment area on that machine, not on xCell. A studio with no unit starts it on Apilus xCell Pur. A studio with a registered xCell and another machine, still on the stored xCell default, is asked until it mostly charts on the xCell. The page ends after Discard and Save changes: there is one default machine list and no machine registration. Turning off the default asks for another before Save works. Turning on a Senior 3G or Junior 3G makes it ready to chart, and a studio that already has several of one model still chooses between them when charting.
+2. Check that a practitioner can change views and reopen a saved MultiPlex treatment under Thermolysis. Verify the receptionist cannot access the chart and unpublished modes stay unavailable.
+3. Confirm the platform admin has no Rollouts link and an old bookmark redirects to the overview. A studio member must be refused.
+4. Compare tax collection states, previous receipts and settings before and after. Rehearse the down script and reapply. Verify that a later emergency Off survives a retry.

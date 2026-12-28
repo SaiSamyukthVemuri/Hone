@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AREA_REGIONS, OTHER_AREA } from "@/lib/constants";
 import { isCanonicalTreatmentArea } from "@/lib/sessions/area-validation";
 import { CUSTOM_AREA_MAX, canCommitCustomArea } from "@/lib/sessions/area-input";
@@ -10,6 +10,35 @@ const REGION_AREAS = new Set(AREA_REGIONS.flatMap(({ areas }) => areas));
 
 function isCanonicalArea(value: string): boolean {
   return isCanonicalTreatmentArea(value);
+}
+
+// Constraint: the side controls open under the wrapped line that holds their area.
+function useLineEnds(active: boolean) {
+  const root = useRef<HTMLDivElement>(null);
+  const [ends, setEnds] = useState("");
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!active || !el) return;
+    const read = () => {
+      const chips = [...el.querySelectorAll<HTMLElement>("[data-area-choice]")];
+      const sides = [...el.querySelectorAll<HTMLElement>("[data-area-side]")];
+      for (const side of sides) side.hidden = true;
+      setEnds(chips.filter((chip, i) => chips[i + 1] && chips[i + 1].offsetTop > chip.offsetTop).map((chip) => chip.dataset.areaChoice).join("|"));
+      for (const side of sides) side.hidden = false;
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [active]);
+  return { root, ends: new Set(ends.split("|")) };
+}
+
+function areasOnLine(areas: readonly string[], end: number, ends: ReadonlySet<string>): readonly string[] {
+  let start = end;
+  while (start > 0 && !ends.has(areas[start - 1])) start--;
+  return areas.slice(start, end + 1);
 }
 
 export function AreaPicker({
@@ -72,23 +101,43 @@ export function AreaPicker({
 
   const showOtherInput = otherSelected || startsAsOther;
   const canCommit = canCommitCustomArea(customValue);
+  const inline = Boolean(renderAreaDetails);
+  const { root, ends } = useLineEnds(inline);
+
+  const otherChip = (
+    <button
+      type="button"
+      onClick={pickOther}
+      aria-pressed={showOtherInput}
+      className={
+        "rounded-full border px-2.5 py-1 text-xs " +
+        (showOtherInput
+          ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
+          : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300")
+      }
+    >
+      {OTHER_AREA}
+    </button>
+  );
 
   return (
-    <div data-regions="" className="flex flex-col gap-2">
-      {AREA_REGIONS.map((group) => (
+    <div ref={root} data-regions="" className="flex flex-col gap-2">
+      {AREA_REGIONS.map((group, groupIndex) => (
         <div key={group.region} data-region={group.region} className="flex flex-col gap-1">
           <span className="text-[10px] uppercase tracking-wider text-neutral-500">
             {group.region}
           </span>
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="flex flex-wrap gap-1.5">
-              {group.areas.map((area) => {
+              {group.areas.map((area, i) => {
                 const selected = selectedAreas?.includes(area) ?? (!showOtherInput && value === area);
+                const last = i === group.areas.length - 1;
+                const endsLine = inline && (last || ends.has(area));
                 return (
+                  <Fragment key={area}>
                   <button
-                    key={area}
                     type="button"
-                  data-area-choice=""
+                    data-area-choice={area}
                     onClick={() => pickCanonical(area)}
                     disabled={Boolean(selectedAreas && selected)}
                     aria-pressed={selected}
@@ -101,27 +150,18 @@ export function AreaPicker({
                   >
                     {area}
                   </button>
+                  {inline && last && groupIndex === AREA_REGIONS.length - 1 && otherChip}
+                  {endsLine && areasOnLine(group.areas, i, ends).map(renderAreaDetails!)}
+                  </Fragment>
                 );
               })}
             </div>
-            {renderAreaDetails && group.areas.map(renderAreaDetails)}
           </div>
         </div>
       ))}
+      {!inline && (
       <div className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          onClick={pickOther}
-          aria-pressed={showOtherInput}
-          className={
-            "rounded-full border px-2.5 py-1 text-xs " +
-            (showOtherInput
-              ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
-              : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300")
-          }
-        >
-          {OTHER_AREA}
-        </button>
+        {otherChip}
         {!explicit && value && (
           <button
             type="button"
@@ -132,6 +172,7 @@ export function AreaPicker({
           </button>
         )}
       </div>
+      )}
       {showOtherInput &&
         (explicit ? (
           <div className="flex flex-wrap items-center gap-1.5">

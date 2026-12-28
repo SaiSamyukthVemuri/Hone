@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { compactSummary } from "@/lib/dashboard/today-treatment-summary";
 import type { AppointmentPrepMemory } from "@/lib/sessions/appointment-prep-memory";
+import { DASHBOARD_WITH_ROWS } from "./helpers/dashboard-source";
 
 // ===========================================================================
 // Dashboard V2 Part 2A — previous treatment on the Today row.
@@ -35,7 +36,7 @@ const codeOnly = (src: string) =>
     .join("\n")
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
 const MEMORY_UI_CODE = codeOnly(MEMORY_UI);
-const DASH = read("app/(app)/dashboard/page.tsx");
+const DASH = DASHBOARD_WITH_ROWS;
 const CARD = read("components/appointment-prep-memory-card.tsx");
 const MODEL = read("lib/sessions/appointment-prep-memory.ts");
 
@@ -356,7 +357,7 @@ describe("the Today row wires it correctly", () => {
   it("passes the memory keyed by APPOINTMENT, not by client", () => {
     // Two same-client appointments must each get their own boundary.
     expect(DASH).toMatch(/prepSummaryByAppointment\.get\(appt\.id\)/);
-    expect(DASH).toMatch(/prepSummary=\{/);
+    expect(DASH).toMatch(/prepSummary: prepSummaryByAppointment\.get\(appt\.id\) \?\?/);
   });
 
   it("looks the load up by APPOINTMENT id, never by client id", () => {

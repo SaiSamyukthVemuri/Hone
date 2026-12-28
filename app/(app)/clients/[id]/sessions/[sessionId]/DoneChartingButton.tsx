@@ -4,9 +4,11 @@ import { useRef, useState, useTransition, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Presence } from "@/components/motion/presence";
 import { Button } from "@/components/ui/button";
 import { useDialogKeyboard } from "@/components/use-dialog-keyboard";
+import { usePressGuard } from "@/components/use-press-guard";
 
 type MarkResult = { ok: boolean; error?: string };
 
@@ -19,6 +21,7 @@ type Props = {
   clientId?: string;
   label?: string;
   beforeDone?: () => Promise<string | null>;
+  openBlock?: boolean;
 };
 
 export function DoneChartingButton({
@@ -28,12 +31,15 @@ export function DoneChartingButton({
   markAction,
   label = "Done charting",
   beforeDone,
+  openBlock = false,
   completeAction,
   clientId,
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState(false);
+  const [askingToSave, setAskingToSave] = useState<boolean | null>(null);
+  const savePress = usePressGuard(askingToSave ? "Save & finish" : "", false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState<string | null>(null);
@@ -82,6 +88,11 @@ export function DoneChartingButton({
   function onDoneClick(e: MouseEvent<HTMLButtonElement>) {
     openerRef.current = e.currentTarget;
     setNotice(null);
+    if (openBlock) setAskingToSave(true);
+    else saveThenAsk();
+  }
+
+  function saveThenAsk() {
     startTransition(async () => {
       const held = beforeDone ? await beforeDone() : null;
       if (held) {
@@ -120,6 +131,23 @@ export function DoneChartingButton({
       </Button>
       {notice && <p role="alert" className="text-xs text-red-700 dark:text-red-400">{notice}</p>}
 
+      {askingToSave !== null && createPortal(
+        <ConfirmDialog
+          open={askingToSave}
+          title="Save your open block?"
+          description="This treatment is not saved yet. Keep editing, or save it and finish the chart."
+          cancelLabel="Keep editing"
+          confirmLabel="Save & finish"
+          confirmProps={savePress.buttonProps}
+          onConfirm={() => {
+            if (!savePress.accepts()) return;
+            setAskingToSave(false);
+            saveThenAsk();
+          }}
+          onCancel={() => setAskingToSave(false)}
+        />,
+        document.body,
+      )}
       {asked && createPortal(
         <Presence open={open} returnFocus={false}>
         <div
