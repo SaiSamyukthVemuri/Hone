@@ -1333,7 +1333,7 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
       }
     `;
     execFileSync("bash", ["-eo", "pipefail", "-c", `${stub}\n${run}\ncp "$RUNNER_TEMP/tags" "$RUNNER_TEMP/at-start"`], {
-      env: { RUNNER_TEMP: dir, PATH: `${dir}:${process.env.PATH}` },
+      env: { NODE_ENV: "test", RUNNER_TEMP: dir, PATH: `${dir}:${process.env.PATH}` },
       timeout: 15_000,
     });
     expect(existsSync(path.join(dir, "overlap"))).toBe(true);
