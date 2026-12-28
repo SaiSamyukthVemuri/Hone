@@ -37,7 +37,7 @@ export async function timeFeedback(
     const ms = await probe.evaluate(({ result }) => Promise.race([
       result, new Promise<string>((resolve) => setTimeout(() => resolve("no-sample"), 2500)),
     ]));
-    console.log("HON109", test.info().project.name, action, ms);
+    console.log("HON109", test.info().project.name, action, typeof ms === "number" ? ms.toFixed(1) : ms);
   } finally {
     await probe.dispose();
   }

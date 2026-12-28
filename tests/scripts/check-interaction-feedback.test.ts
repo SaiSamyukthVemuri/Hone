@@ -53,4 +53,22 @@ describe("HON-109 feedback log budget", () => {
     expect(check([]).passed).toBe(false);
     expect(check([...logs, "HON109 chromium extra 25"])).toMatchObject({ passed: false, unknown: 1 });
   });
+
+  it("checks total feedback time even when dispatch and layout are recorded separately", () => {
+    const fast = "HON109 chromium dashboard.details 40.4 dispatch 2.3 layout 20.1";
+    const slow = "HON109 chromium dashboard.details 120.6 dispatch 103.1 layout 105.9";
+    expect(check([...logs, fast]).passed).toBe(true);
+    const report = check([...logs, fast, slow]);
+    expect(report.passed).toBe(false);
+    expect(report.results).toContainEqual(expect.objectContaining({
+      action: "dashboard.details", count: 3, misses: 1, unverified: 0, max: 120.6,
+      breakdownCount: 2, maxDispatch: 103.1, maxLayout: 105.9,
+    }));
+  });
+
+  it("rejects malformed and out-of-order timing records", () => {
+    const bad = ["dispatch 1", "dispatch 10 layout 2", "dispatch 1 layout 45", "dispatch 2 layout 3 extra", "x 2 y 3"];
+    const report = check([...logs, ...bad.map(x => `HON109 chromium chart.view 41 ${x}`)]);
+    expect(report.results).toContainEqual(expect.objectContaining({ action: "chart.view", unverified: 5, count: 1 }));
+  });
 });
