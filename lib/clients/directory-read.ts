@@ -95,20 +95,26 @@ export async function readCurrentIntake(
   const best = new Map<string, string>();
   const out = new Map<string, IntakeStatusValue>();
   if (clientIds && clientIds.length === 0) return out;
+  // Constraint: the last form can disappear between reads. Revisit its position within the same row cap.
+  const stride = BLOCK - 1;
+  const cap = BLOCK * MAX_BLOCKS;
   let through: string | null = null;
   let offset = 0;
-  for (let block = 0; block < MAX_BLOCKS; block += 1) {
+  for (let remaining = cap; remaining > 0; remaining -= stride) {
+    const limit = Math.min(BLOCK, remaining);
+    const atAbsoluteCutoff = remaining <= BLOCK;
+    const start = atAbsoluteCutoff ? cap - limit : offset;
     let q = supabase
       .from("client_intake_forms")
       .select("client_id, status, created_at")
       .eq("studio_id", studioId)
       .is("deleted_at", null);
     if (clientIds) q = q.in("client_id", [...clientIds]);
-    else if (through !== null) q = q.lte("created_at", through);
+    if (!atAbsoluteCutoff && through !== null) q = q.lte("created_at", through);
     const res: Result = await q
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
-      .range(offset, offset + BLOCK - 1);
+      .range(start, start + limit - 1);
     if (res.error) return null;
     const rows = (res.data ?? []) as Array<{ client_id: string; status: IntakeStatusValue; created_at: string }>;
     for (const r of rows) {
@@ -117,15 +123,11 @@ export async function readCurrentIntake(
       best.set(r.client_id, r.created_at);
       out.set(r.client_id, r.status);
     }
-    if (rows.length < BLOCK) return out;
-    if (clientIds) {
-      offset += BLOCK;
-      continue;
-    }
+    if (rows.length < limit) return out;
     const oldest = rows[rows.length - 1].created_at;
     if (oldest !== through) offset = 0;
     through = oldest;
-    for (let i = rows.length - 1; i >= 0 && rows[i].created_at === oldest; i--) offset += 1;
+    for (let i = rows.length - 2; i >= 0 && rows[i].created_at === oldest; i--) offset += 1;
   }
   return null;
 }

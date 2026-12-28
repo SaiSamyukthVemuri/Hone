@@ -10,6 +10,12 @@ function forms(n: number, created_at: string) {
   return Array.from({ length: n }, (_, i) => ({ client_id: `${created_at}-${i}`, created_at, status: "submitted" }));
 }
 
+function pageOf(rows: { created_at: string }[], params: URLSearchParams) {
+  const through = params.get("created_at")?.slice(4);
+  const start = Number(params.get("offset"));
+  return Response.json(rows.filter((r) => !through || r.created_at <= through).slice(start, start + Number(params.get("limit"))));
+}
+
 function directory(page: (params: URLSearchParams, index: number) => Response) {
   const reads: URLSearchParams[] = [];
   const db = createClient("https://test.invalid", "fixture", {
@@ -33,9 +39,7 @@ it("resumes within a timestamp tie, even after a newer form disappears and an un
       rows[1001].status = "reviewed";
       rows.shift();
     }
-    const through = params.get("created_at")?.slice(4);
-    const start = Number(params.get("offset"));
-    return Response.json(rows.filter((r) => !through || r.created_at <= through).slice(start, start + Number(params.get("limit"))));
+    return pageOf(rows, params);
   });
   const result = await readCurrentIntake(db, "s");
   expect(result?.size).toBe(2002);
@@ -43,7 +47,7 @@ it("resumes within a timestamp tie, even after a newer form disappears and an un
   expect(result?.get(`${boundary}-3`)).toBe("reviewed");
   expect(result?.get(`${older}-0`)).toBe("submitted");
   expect(reads.map((p) => [p.get("created_at"), p.get("offset")])).toEqual([
-    [null, "0"], [`lte.${boundary}`, "2"], [`lte.${boundary}`, "1002"],
+    [null, "0"], [`lte.${boundary}`, "1"], [`lte.${boundary}`, "1000"],
   ]);
   for (const params of reads) {
     expect(Object.fromEntries(params)).toMatchObject({
@@ -51,6 +55,25 @@ it("resumes within a timestamp tie, even after a newer form disappears and an un
       order: "created_at.desc,id.desc", limit: "1000",
     });
   }
+});
+
+it.each([1, 4])("keeps the next submission after a boundary deletion and newer insert (%i forms at the boundary)", async (tied) => {
+  const rows = [...forms(1000 - tied, newer), ...forms(tied, boundary)];
+  rows[999].status = "in_progress";
+  rows.push(
+    { client_id: "target", status: "submitted", created_at: tied === 1 ? older : boundary },
+    { client_id: "target", status: "reviewed", created_at: "2030-01-01T09:00:00Z" },
+  );
+  const { db, reads } = directory((params, index) => {
+    if (index === 1) {
+      rows.splice(999, 1);
+      rows.unshift({ client_id: "arrival", status: "in_progress", created_at: newer });
+    }
+    return pageOf(rows, params);
+  });
+  const result = await readCurrentIntake(db, "s");
+  expect(result?.get("target")).toBe("submitted");
+  expect(reads).toHaveLength(2);
 });
 
 it("resets the tie offset with the next timestamp and discards a partial result on failure", async () => {
@@ -61,7 +84,7 @@ it("resets the tie offset with the next timestamp and discards a partial result 
   });
   expect(await readCurrentIntake(db, "s")).toBeNull();
   expect(reads[2].get("created_at")).toBe(`lte.${older}`);
-  expect(reads[2].get("offset")).toBe("1");
+  expect(reads[2].get("offset")).toBe("0");
 });
 
 it("keeps the page-scoped read on the same three columns and client IDs", async () => {
@@ -69,16 +92,120 @@ it("keeps the page-scoped read on the same three columns and client IDs", async 
   await readCurrentIntake(db, "s", ["a", "b"]);
   expect(Object.fromEntries(reads[1])).toEqual({
     select: "client_id,status,created_at", studio_id: "eq.s", deleted_at: "is.null", client_id: "in.(a,b)",
-    order: "created_at.desc,id.desc", offset: "1000", limit: "1000",
+    order: "created_at.desc,id.desc", created_at: `lte.${newer}`, offset: "999", limit: "1000",
   });
 });
 
-it.each([999, 1000])("returns a map only if page 50 is short (%i rows)", async (last) => {
-  const full = forms(1000, "2030-01-01T10:00:00.000Z");
-  const { db, reads } = directory((_, i) => Response.json(i === 49 ? full.slice(0, last) : full));
+it.each([49_950, 49_951, 49_999, 50_000, 50_001])("preserves the visible client cutoff with %i forms", async (count) => {
+  const full = Array.from({ length: 1000 }, () => ({ client_id: "a", status: "submitted", created_at: boundary }));
+  const { db, reads } = directory((params) => {
+    const start = Number(params.get("offset"));
+    return Response.json(full.slice(0, Math.min(Number(params.get("limit")), count - start)));
+  });
+  const result = await readCurrentIntake(db, "s", ["a"]);
+  if (count < 50_000) expect(result?.get("a")).toBe("submitted");
+  else expect(result).toBeNull();
+  expect(reads).toHaveLength(count <= 49_950 ? 50 : 51);
+  expect(reads.every((p) => p.get("client_id") === "in.(a)")).toBe(true);
+  if (count > 49_950) {
+    expect(reads[50].get("offset")).toBe("49950");
+    expect(reads[50].get("limit")).toBe("50");
+  }
+});
+
+it.each([49_950, 49_951, 49_999, 50_000, 50_001])("preserves the studio cutoff with %i forms at one timestamp", async (count) => {
+  const rows = forms(count, boundary);
+  const { db, reads } = directory((params) => {
+    const start = Number(params.get("offset"));
+    return Response.json(rows.slice(start, start + Number(params.get("limit"))));
+  });
   const result = await readCurrentIntake(db, "s");
-  expect(reads).toHaveLength(50);
-  expect(reads[49].get("offset")).toBe("49000");
-  if (last === 1000) expect(result).toBeNull();
-  else expect(result?.size).toBe(1000);
+  if (count < 50_000) expect(result?.size).toBe(count);
+  else expect(result).toBeNull();
+  expect(reads).toHaveLength(count <= 49_950 ? 50 : 51);
+  if (count > 49_950) {
+    expect(reads[50].get("offset")).toBe("49950");
+    expect(reads[50].get("limit")).toBe("50");
+  }
+});
+
+it("discards the entire map if the final overlap request fails", async () => {
+  const full = forms(1000, boundary);
+  const { db, reads } = directory((_, i) => i === 50
+    ? Response.json({ code: "42501" }, { status: 403 })
+    : Response.json(full));
+  expect(await readCurrentIntake(db, "s")).toBeNull();
+  expect(reads).toHaveLength(51);
+});
+
+it.each([1, 4])("rewinds again when the second boundary disappears (%i tied)", async (tied) => {
+  const rows = [...forms(1999 - tied, newer), ...forms(tied, boundary)];
+  rows[1998].status = "in_progress";
+  rows.push(
+    { client_id: "target", status: "submitted", created_at: tied === 1 ? older : boundary },
+    { client_id: "target", status: "reviewed", created_at: "2030-01-01T09:00:00Z" },
+  );
+  const { db, reads } = directory((params, index) => {
+    if (index === 2) {
+      rows.splice(1998, 1);
+      rows.unshift({ client_id: "arrival", status: "in_progress", created_at: newer });
+    }
+    return pageOf(rows, params);
+  });
+  const result = await readCurrentIntake(db, "s");
+  expect(result?.get("target")).toBe("submitted");
+  expect(reads).toHaveLength(3);
+  expect(reads[2].get("offset")).toBe(String(tied - 1));
+});
+
+it.each([1, 4])("does not skip a visible client's new submission when a page-scoped boundary disappears (%i tied)", async (tied) => {
+  const rows = Array.from({ length: 1000 }, (_, i) => ({
+    client_id: "frequent",
+    status: "reviewed",
+    created_at: i < 1000 - tied ? newer : boundary,
+  }));
+  rows.push(
+    { client_id: "target", status: "submitted", created_at: tied === 1 ? older : boundary },
+    { client_id: "target", status: "reviewed", created_at: "2030-01-01T09:00:00Z" },
+  );
+  const { db, reads } = directory((params, index) => {
+    if (index === 1) rows.splice(999, 1);
+    return pageOf(rows, params);
+  });
+  const result = await readCurrentIntake(db, "s", ["frequent", "target"]);
+  expect(result?.get("target")).toBe("submitted");
+  expect(result?.get("frequent")).toBe("reviewed");
+  expect(reads).toHaveLength(2);
+  for (const params of reads) expect(params.get("client_id")).toBe("in.(frequent,target)");
+});
+
+it.each([
+  { scope: "studio", tied: false, count: 49_999 },
+  { scope: "studio", tied: false, count: 50_000 },
+  { scope: "studio", tied: true, count: 50_000 },
+  { scope: "visible", tied: true, count: 49_999 },
+  { scope: "visible", tied: true, count: 50_000 },
+  { scope: "visible", tied: false, count: 50_000 },
+])("keeps the $scope cutoff after a boundary replacement at $count forms, tied=$tied", async ({ scope, tied, count }) => {
+  const rows = Array.from({ length: count }, (_, i) => ({
+    client_id: "a",
+    created_at: tied || i < 1000 ? boundary : older,
+    status: "reviewed",
+  }));
+  rows[count - 1] = { client_id: "tail", created_at: tied ? boundary : older, status: "submitted" };
+  const { db, reads } = directory((params, index) => {
+    if (index === 1) {
+      rows.splice(999, 1);
+      rows.unshift({ client_id: "a", created_at: newer, status: "submitted" });
+    }
+    return pageOf(rows, params);
+  });
+  const result = await readCurrentIntake(db, "s", scope === "visible" ? ["a", "tail"] : undefined);
+  expect(reads).toHaveLength(51);
+  expect(reads.every((p) => p.get("client_id") === (scope === "visible" ? "in.(a,tail)" : null))).toBe(true);
+  expect(reads[50].has("created_at")).toBe(false);
+  expect(reads[50].get("offset")).toBe("49950");
+  expect(reads[50].get("limit")).toBe("50");
+  if (count < 50_000) expect(result?.get("tail")).toBe("submitted");
+  else expect(result).toBeNull();
 });
