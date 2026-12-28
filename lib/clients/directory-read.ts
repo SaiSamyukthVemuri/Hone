@@ -4,7 +4,7 @@ import type { IntakeStatusValue } from "@/lib/clients/directory-query";
 
 export const DIRECTORY_CLIENT_COLUMNS = "id, name, pronouns, email, phone, archived_at";
 
-type Result = { data: unknown; error: { code?: string | null; message?: string | null } | null };
+type Result = { data: unknown; count?: number | null; error: { code?: string | null; message?: string | null } | null };
 type Q = {
   eq: (c: string, v: string | boolean) => Q;
   gt: (c: string, v: string) => Q;
@@ -15,7 +15,7 @@ type Q = {
   order: (c: string, o: { ascending: boolean }) => Q;
   range: (a: number, b: number) => PromiseLike<Result>;
 };
-export type DirectorySupabase = { from: (t: string) => { select: (cols: string) => Q } };
+export type DirectorySupabase = { from: (t: string) => { select: (cols: string, options?: { count: "exact" }) => Q } };
 
 const BLOCK = 1000;
 const MAX_BLOCKS = 50;
@@ -100,13 +100,16 @@ export async function readCurrentIntake(
   const cap = BLOCK * MAX_BLOCKS;
   let through: string | null = null;
   let offset = 0;
+  let initialCount: number | null = null;
   for (let remaining = cap; remaining > 0; remaining -= stride) {
     const limit = Math.min(BLOCK, remaining);
     const atAbsoluteCutoff = remaining <= BLOCK;
     const start = atAbsoluteCutoff ? cap - limit : offset;
+    // Constraint: a short page alone does not prove that the filtered history is complete.
+    const checkEnd = initialCount === null || atAbsoluteCutoff || cap - remaining + limit >= initialCount;
     let q = supabase
       .from("client_intake_forms")
-      .select("client_id, status, created_at")
+      .select("client_id, status, created_at", checkEnd ? { count: "exact" } : undefined)
       .eq("studio_id", studioId)
       .is("deleted_at", null);
     if (clientIds) q = q.in("client_id", [...clientIds]);
@@ -115,15 +118,19 @@ export async function readCurrentIntake(
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .range(start, start + limit - 1);
-    if (res.error) return null;
-    const rows = (res.data ?? []) as Array<{ client_id: string; status: IntakeStatusValue; created_at: string }>;
+    if (res.error || !Array.isArray(res.data) || res.data.length > limit) return null;
+    if (checkEnd) {
+      if (res.count == null || !Number.isSafeInteger(res.count) || res.count < start + res.data.length) return null;
+      initialCount ??= res.count;
+    }
+    const rows = res.data as Array<{ client_id: string; status: IntakeStatusValue; created_at: string }>;
     for (const r of rows) {
       const cur = best.get(r.client_id);
       if (cur !== undefined && r.created_at <= cur) continue;
       best.set(r.client_id, r.created_at);
       out.set(r.client_id, r.status);
     }
-    if (rows.length < limit) return out;
+    if (rows.length < limit) return checkEnd && res.count === start + rows.length ? out : null;
     const oldest = rows[rows.length - 1].created_at;
     if (oldest !== through) offset = 0;
     through = oldest;

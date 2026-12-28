@@ -10,10 +10,16 @@ function forms(n: number, created_at: string) {
   return Array.from({ length: n }, (_, i) => ({ client_id: `${created_at}-${i}`, created_at, status: "submitted" }));
 }
 
+function counted(rows: unknown[], start: number, total: number) {
+  const range = rows.length ? `${start}-${start + rows.length - 1}` : "*";
+  return Response.json(rows, { headers: { "Content-Range": `${range}/${total}` } });
+}
+
 function pageOf(rows: { created_at: string }[], params: URLSearchParams) {
   const through = params.get("created_at")?.slice(4);
   const start = Number(params.get("offset"));
-  return Response.json(rows.filter((r) => !through || r.created_at <= through).slice(start, start + Number(params.get("limit"))));
+  const scoped = rows.filter((r) => !through || r.created_at <= through);
+  return counted(scoped.slice(start, start + Number(params.get("limit"))), start, scoped.length);
 }
 
 function directory(page: (params: URLSearchParams, index: number) => Response) {
@@ -78,8 +84,8 @@ it.each([1, 4])("keeps the next submission after a boundary deletion and newer i
 
 it("resets the tie offset with the next timestamp and discards a partial result on failure", async () => {
   const { db, reads } = directory((_, i) => {
-    if (i === 0) return Response.json(forms(1000, newer));
-    if (i === 1) return Response.json([...forms(999, boundary), ...forms(1, older)]);
+    if (i === 0) return counted(forms(1000, newer), 0, 2001);
+    if (i === 1) return counted([...forms(999, boundary), ...forms(1, older)], 999, 2001);
     return Response.json({ code: "42501" }, { status: 403 });
   });
   expect(await readCurrentIntake(db, "s")).toBeNull();
@@ -88,7 +94,7 @@ it("resets the tie offset with the next timestamp and discards a partial result 
 });
 
 it("keeps the page-scoped read on the same three columns and client IDs", async () => {
-  const { db, reads } = directory((_, i) => Response.json(i === 0 ? forms(1000, newer) : []));
+  const { db, reads } = directory((_, i) => i === 0 ? counted(forms(1000, newer), 0, 1000) : counted([], 999, 999));
   await readCurrentIntake(db, "s", ["a", "b"]);
   expect(Object.fromEntries(reads[1])).toEqual({
     select: "client_id,status,created_at", studio_id: "eq.s", deleted_at: "is.null", client_id: "in.(a,b)",
@@ -100,7 +106,7 @@ it.each([49_950, 49_951, 49_999, 50_000, 50_001])("preserves the visible client 
   const full = Array.from({ length: 1000 }, () => ({ client_id: "a", status: "submitted", created_at: boundary }));
   const { db, reads } = directory((params) => {
     const start = Number(params.get("offset"));
-    return Response.json(full.slice(0, Math.min(Number(params.get("limit")), count - start)));
+    return counted(full.slice(0, Math.min(Number(params.get("limit")), count - start)), start, count);
   });
   const result = await readCurrentIntake(db, "s", ["a"]);
   if (count < 50_000) expect(result?.get("a")).toBe("submitted");
@@ -117,7 +123,7 @@ it.each([49_950, 49_951, 49_999, 50_000, 50_001])("preserves the studio cutoff w
   const rows = forms(count, boundary);
   const { db, reads } = directory((params) => {
     const start = Number(params.get("offset"));
-    return Response.json(rows.slice(start, start + Number(params.get("limit"))));
+    return counted(rows.slice(start, start + Number(params.get("limit"))), start, count);
   });
   const result = await readCurrentIntake(db, "s");
   if (count < 50_000) expect(result?.size).toBe(count);
@@ -131,9 +137,9 @@ it.each([49_950, 49_951, 49_999, 50_000, 50_001])("preserves the studio cutoff w
 
 it("discards the entire map if the final overlap request fails", async () => {
   const full = forms(1000, boundary);
-  const { db, reads } = directory((_, i) => i === 50
+  const { db, reads } = directory((params, i) => i === 50
     ? Response.json({ code: "42501" }, { status: 403 })
-    : Response.json(full));
+    : counted(full, Number(params.get("offset")), 50_000));
   expect(await readCurrentIntake(db, "s")).toBeNull();
   expect(reads).toHaveLength(51);
 });
