@@ -287,3 +287,35 @@ it("keeps the exact note and explicit findings across repeated saves and reopens
   await act(async () => chip("Coarse hair").click());
   await saveAndReopen(revised, []);
 });
+
+describe("explicit skin response selection on an existing chart", () => {
+  it.each(["Redness (erythema)", "Slight swelling (edema)", "Sensitive skin"])(
+    "clears a block's No visible reaction only when the practitioner selects %s", async (label) => {
+      await open({ comments: NOTE, observation_chips: ["Fine hair"] }, { ...BLOCK, reaction_type: "none" });
+      expect(chip("No visible reaction").getAttribute("aria-pressed")).toBe("true");
+      await act(async () => chip(label).click());
+      expect(chip("No visible reaction").getAttribute("aria-pressed")).toBe("false");
+      expect(chip(label).getAttribute("aria-pressed")).toBe("true");
+      expect(await save()).toMatchObject({
+        firstEntryId: "e1", reactionType: null,
+        readings: { comments: NOTE, observationChips: ["Fine hair", label] },
+      });
+    },
+  );
+
+  it("removes positive responses on selecting No visible reaction but preserves unrelated observations and text", async () => {
+    await open({ comments: NOTE, observation_chips: ["Fine hair", "Slight swelling (edema)", "Redness (erythema)"] });
+    await act(async () => chip("No visible reaction").click());
+    expect(chip("Slight swelling (edema)").getAttribute("aria-pressed")).toBe("false");
+    expect(chip("Redness (erythema)").getAttribute("aria-pressed")).toBe("false");
+    expect((await save()).readings).toMatchObject({ comments: NOTE, observationChips: ["Fine hair", "No visible reaction"] });
+  });
+
+  it("does not rewrite a historical mismatch on an unrelated note edit", async () => {
+    await open({ comments: NOTE, observation_chips: ["Sensitive skin"] }, { ...BLOCK, reaction_type: "none" });
+    await type(note(), "new note");
+    expect(await save()).toMatchObject({
+      reactionType: "none", readings: { comments: "new note", observationChips: ["Sensitive skin"] },
+    });
+  });
+});

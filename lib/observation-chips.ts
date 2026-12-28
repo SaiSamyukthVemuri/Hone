@@ -3,6 +3,7 @@ import {
   REACTION_CHIP_LABELS,
   isReactionType,
   isReactionChipLabel,
+  isClinicalResponseLabel,
   reactionTypeLabel,
   type ReactionType,
 } from "@/lib/sessions/clinical-response";
@@ -128,13 +129,12 @@ export function toggleChip(chips: readonly string[], chip: string): string[] {
 
 export function toggleFindingChip(chips: readonly string[], chip: string): string[] {
   const next = toggleChip(chips, chip);
-  if (!isChipSelected(next, chip) || !isReactionChipLabel(chip)) return next;
-  const isNone = chip.trim().toLowerCase() === NO_REACTION_LABEL.toLowerCase();
-  return next.filter((c) => {
-    if (!isReactionChipLabel(c)) return true;
-    const cIsNone = c.trim().toLowerCase() === NO_REACTION_LABEL.toLowerCase();
-    return isNone ? cIsNone || c === chip : !cIsNone;
-  });
+  const selected = canonicalFor(chip);
+  if (!selected || !isChipSelected(next, selected) || !isClinicalResponseLabel(selected)) return next;
+  if (selected === NO_REACTION_LABEL) {
+    return next.filter((c) => !isClinicalResponseLabel(c) || c === NO_REACTION_LABEL);
+  }
+  return next.filter((c) => c.trim().toLowerCase() !== NO_REACTION_LABEL.toLowerCase());
 }
 
 export function mergeReactionIntoChips(
