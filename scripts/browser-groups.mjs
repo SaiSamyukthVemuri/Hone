@@ -395,6 +395,7 @@ export function deriveGroupsFromGraph(file, root = REPO_ROOT) {
 }
 
 export function selectBrowserGroups(files, opts = {}) {
+  if (opts.full) return { groups: [EXTENDED], extended: true, reason: "Full verification required" };
   const list = (files ?? []).map((f) => f.trim()).filter(Boolean);
   if (list.length === 0) {
     return { groups: [EXTENDED], extended: true, reason: "no detectable diff: failing safe to extended coverage" };

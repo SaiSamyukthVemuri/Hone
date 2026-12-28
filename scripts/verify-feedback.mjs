@@ -8,7 +8,7 @@ import { Worker } from "node:worker_threads";
 import { gitOutput } from "./lib/git-output.mjs";
 import { resolveProductionBranch } from "./lib/production-branch.mjs";
 
-function diff(args) {
+function diff(args, committed = false) {
   if (args.length && (args.length !== 2 || args[0] !== "--base" || args[1].startsWith("-"))) {
     throw new Error("Usage: npm run verify:feedback -- [--base REF]");
   }
@@ -17,7 +17,8 @@ function diff(args) {
     remoteBranchExists: name => gitOutput(["branch", "-r", "--list", "origin/" + name]).trim() !== "",
   });
   const base = gitOutput(["merge-base", "HEAD", ref]).trim();
-  const tracked = gitOutput(["diff", "--name-only", "--no-renames", "-z", base, "--"]);
+  const tracked = gitOutput(["diff", "--name-only", "--no-renames", "-z", base, ...(committed ? ["HEAD"] : []), "--"]);
+  if (committed) return tracked.split("\0").filter(Boolean);
   const added = gitOutput(["ls-files", "--others", "--exclude-standard", "-z"]);
   return [...new Set((tracked + added).split("\0").filter(Boolean))];
 }
@@ -74,11 +75,19 @@ async function diagnostics(typed, scripts) {
 
 async function main() {
   console.log("Preliminary local feedback only. Full CI still required.");
-  const files = diff(process.argv.slice(2));
+  const ci = process.argv[2] === "--ci-diagnostics";
+  const files = diff(process.argv.slice(ci ? 3 : 2), ci);
   const current = files.filter(file => lstatSync(file, { throwIfNoEntry: false })?.isFile());
   const typed = current.filter(file => /\.tsx?$/.test(file));
   const scripts = current.filter(file => /\.[cm]?js$/.test(file));
   console.log(files.length + " changed paths, " + typed.length + " TypeScript files, " + scripts.length + " JS files.");
+  if (ci) {
+    if (!typed.length && !scripts.length) {
+      console.log("No changed TS or JS sources to diagnose. Full CI still required.");
+      return 0;
+    }
+    return await diagnostics(typed, scripts) ? 0 : 1;
+  }
   if (!files.length) {
     console.log("No focused checks available for this diff.");
     return 2;

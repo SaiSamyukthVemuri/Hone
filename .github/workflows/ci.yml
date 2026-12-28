@@ -217,10 +217,14 @@ jobs:
 
       - name: Classify
         id: classify
-        run: node scripts/classify-changes.mjs --files-from changed.txt --github-output
+        env:
+          HONE_RELEASE_CANDIDATE: ${{ contains(github.event.pull_request.labels.*.name, 'release-candidate') }}
+        run: node scripts/classify-changes.mjs --files-from changed.txt --github-output --verification
 
       - name: Select browser groups
         id: browser
+        env:
+          HONE_FULL_MATRIX: ${{ steps.classify.outputs.full_matrix_required != 'false' }}
         run: |
           set -euo pipefail
           node -e '
@@ -228,7 +232,7 @@ jobs:
             (async () => {
               const m = await import("./scripts/browser-groups.mjs");
               const files = fs.readFileSync("changed.txt","utf8").split("\n").filter(Boolean);
-              const r = m.selectBrowserGroups(files);
+              const r = m.selectBrowserGroups(files, { full: process.env.HONE_FULL_MATRIX === "true" });
               const specs = m.specsForGroups(r.groups);
               // AN EMPTY SELECTION THAT STILL RAN MEANS "RUN EVERYTHING".
               // This job is gated on `browser_run || full_matrix_required`, so
@@ -607,6 +611,7 @@ jobs:
           cache: "npm"
 
       - name: Install dependencies
+        id: preflight_deps
         if: ${{ github.event_name == 'pull_request' }}
         run: npm ci
 
@@ -615,6 +620,12 @@ jobs:
         run: npx vitest run tests/docs/canonical-production-facts.test.ts tests/ci/pr-release-receipt.test.ts
         env:
           CANONICAL_FRESHNESS: ${{ (github.event_name != 'pull_request' || needs.changes.outputs.production_record == 'true') && 'enforce' || 'measure' }}
+
+      - name: Early changed-file TypeScript and JavaScript diagnostics
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.preflight_deps.outcome == 'success' }}
+        run: node scripts/verify-feedback.mjs --ci-diagnostics --base HEAD^1
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
 
   # PR #220. DB/RLS integration lane: applies the FULL migration
   # chain (0001-current) to a throwaway LOCAL Supabase Postgres in

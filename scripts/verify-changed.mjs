@@ -2,7 +2,7 @@
 
 import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { buildPlan, changedFiles } from "./ci-plan.mjs";
+import { buildPlan, changedFiles, localRelease } from "./ci-plan.mjs";
 
 const TYPECHECK = fileURLToPath(new URL("./typecheck-incremental.mjs", import.meta.url));
 
@@ -15,7 +15,7 @@ const DIM = "[2m";
 const RESET = "[0m";
 
 const files = changedFiles();
-const plan = buildPlan(files);
+const plan = buildPlan(files, localRelease());
 const c = plan.classification;
 
 const auto = [];
@@ -82,7 +82,7 @@ if (c.docs_only) {
     addSuggested(
       "FULL local matrix: usually unnecessary; prefer the nightly workflow",
       "npm run ci",
-      "shared infrastructure or CI configuration changed",
+      c.full_matrix_reason,
     );
   }
 }
