@@ -129,8 +129,23 @@ describe("RECORDS-SECTION-RECOVERY sterile tab: the lot search fails on its own"
     expect(page.text).toContain("Probes");
     expect(page.text).not.toContain("synthetic");
   });
-  it("control: a successful lot search shows no unavailable panel", async () => {
-    const page = await renderRecords({ section: "sterile", lot: "LOT-1" });
+  it("does not load audit events when the filter hides all purchases", async () => {
+    const page = await renderRecords({ section: "sterile", stock: "discarded" });
+    expect(page.testIds.has("records-section-unavailable")).toBe(false);
+    expect(state.calls.get("record_keeping_sterile_items")).toBe(1);
+    expect(state.calls.has("record_keeping_audit_events")).toBe(false);
+  });
+  it("keeps copy-last independent of a stale lot search", async () => {
+    const page = await renderRecords({ section: "sterile", view: "add", lot: "LOT-1" });
+    expect(page.testIds.has("records-section-unavailable")).toBe(false);
+    expect(state.calls.get("record_keeping_sterile_items")).toBe(1);
+    expect(state.calls.has("session_blocks")).toBe(false);
+  });
+  it("a successful lot search skips the purchase log and keeps its return filter", async () => {
+    const page = await renderRecords({ section: "sterile", stock: "current", lot: "LOT-1" });
+    expect(page.hrefs).toContain("/records?section=sterile&stock=current");
+    expect(state.calls.get("record_keeping_sterile_items")).toBe(1);
+    expect(state.calls.has("record_keeping_audit_events")).toBe(false);
     expect(state.calls.get("session_blocks")).toBe(1);
     expect(page.testIds.has("records-lot-search-unavailable")).toBe(false);
   });

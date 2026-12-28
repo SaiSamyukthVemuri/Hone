@@ -41,10 +41,32 @@ export function selectClientsAwaitingIntakeReview(
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 20;
 const CLIENT_CHUNK = 100;
+const CONCURRENT_CHUNKS = 2;
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
 const REFUSAL = "Failed to count intakes awaiting review";
+
+async function loadStatuses(supabase: Supabase, studioId: string, chunk: string[]): Promise<TodayIntakeRow[]> {
+  const rows: TodayIntakeRow[] = [];
+  const pageSize = chunk.length === 1 ? 1 : PAGE_SIZE;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const { data, error } = await supabase
+      .from("client_intake_forms")
+      .select("client_id, status, created_at")
+      .eq("studio_id", studioId)
+      .in("client_id", chunk)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(page * pageSize, (page + 1) * pageSize - 1);
+    if (error) throw new Error(REFUSAL);
+    const batch = (data ?? []) as TodayIntakeRow[];
+    rows.push(...batch);
+    if (chunk.length === 1 || batch.length < pageSize) return rows;
+  }
+  throw new Error(REFUSAL);
+}
 
 export async function getIntakesAwaitingReview(
   supabase: Supabase,
@@ -69,25 +91,15 @@ export async function getIntakesAwaitingReview(
   }
   if (candidates.size === 0) return [];
 
+  const pending: Promise<TodayIntakeRow[]>[] = [];
   const rows: TodayIntakeRow[] = [];
   const ids = [...candidates];
   for (let i = 0; i < ids.length; i += CLIENT_CHUNK) {
     const chunk = ids.slice(i, i + CLIENT_CHUNK);
-    for (let page = 0; ; page++) {
-      if (page >= MAX_PAGES) throw new Error(REFUSAL);
-      const { data, error } = await supabase
-        .from("client_intake_forms")
-        .select("client_id, status, created_at")
-        .eq("studio_id", studioId)
-        .in("client_id", chunk)
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
-      if (error) throw new Error(REFUSAL);
-      const batch = (data ?? []) as TodayIntakeRow[];
-      rows.push(...batch);
-      if (batch.length < PAGE_SIZE) break;
+    pending.push(loadStatuses(supabase, studioId, chunk));
+    if (pending.length === CONCURRENT_CHUNKS || i + CLIENT_CHUNK >= ids.length) {
+      for (const batch of await Promise.all(pending)) rows.push(...batch);
+      pending.length = 0;
     }
   }
 

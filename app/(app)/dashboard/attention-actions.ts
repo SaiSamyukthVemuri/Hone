@@ -1,5 +1,7 @@
 "use server";
 
+import { timed } from "@/lib/observability/perf-timing";
+
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
@@ -56,12 +58,14 @@ export async function dismissAttentionAction(itemKey: unknown, instanceToken: un
   const unpaid = unpaidAppointmentId ? await liveUnpaidToken(studio, unpaidAppointmentId) : null;
   if (unpaid && !unpaid.ok) return unpaid;
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("dismiss_attention_item", {
-    p_studio: studio.id,
-    p_item_key: itemKey,
-    p_instance_token: unpaid ? unpaid.token : instanceToken,
+  const result = await timed("dashboard.dismiss-confirmation", async () => {
+    const { data, error } = await supabase.rpc("dismiss_attention_item", {
+      p_studio: studio.id,
+      p_item_key: itemKey,
+      p_instance_token: unpaid ? unpaid.token : instanceToken,
+    });
+    return asResult(data, error);
   });
-  const result = asResult(data, error);
   if (result.ok) revalidatePath("/dashboard");
   return result;
 }
@@ -72,8 +76,10 @@ export async function restoreAttentionAction(itemKey: unknown): Promise<Attentio
   if (!studio) return { ok: false, code: "refused" };
   if (typeof itemKey !== "string" || !SHAPE.test(itemKey)) return { ok: false, code: "invalid_item" };
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("restore_attention_item", { p_studio: studio.id, p_item_key: itemKey });
-  const result = asResult(data, error);
+  const result = await timed("dashboard.restore-confirmation", async () => {
+    const { data, error } = await supabase.rpc("restore_attention_item", { p_studio: studio.id, p_item_key: itemKey });
+    return asResult(data, error);
+  });
   if (result.ok) revalidatePath("/dashboard");
   return result;
 }

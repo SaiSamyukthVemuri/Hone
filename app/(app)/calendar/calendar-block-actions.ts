@@ -1,5 +1,7 @@
 "use server";
 
+import { timed } from "@/lib/observability/perf-timing";
+
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -90,7 +92,10 @@ export async function createCalendarTimedBlockAction(
     created_by: practitioner.id,
   };
   if (practitionerId) row.practitioner_id = practitionerId;
-  const { error } = await supabase.from("studio_timed_blocks").insert(row);
+  const { error } = await timed("calendar.block-confirmation", async () => {
+    const { error } = await supabase.from("studio_timed_blocks").insert(row);
+    return { ok: error === null, error };
+  });
   if (error) {
     if (error.code === "23P01") {
       return {

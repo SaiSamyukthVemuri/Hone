@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 const runtime = vi.hoisted(() => ({
   from: vi.fn(), rpc: vi.fn(), adminRpc: vi.fn(), revalidate: vi.fn(),
-  postcare: vi.fn(), analytics: vi.fn(),
+  confirmed: vi.fn(), postcare: vi.fn(), analytics: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`REDIRECT:${url}`); } }));
 vi.mock("next/cache", () => ({ revalidatePath: runtime.revalidate }));
@@ -12,7 +12,11 @@ vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: asy
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: runtime.adminRpc }) }));
 vi.mock("@/app/(app)/calendar/postcare-auto-send", () => ({ autoSendPostcareOnComplete: runtime.postcare }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: runtime.analytics }));
-vi.mock("@/lib/observability/perf-timing", () => ({ timed: async (_name: string, fn: () => unknown) => fn(), startPerfSpan: () => ({ end: vi.fn() }) }));
+vi.mock("@/lib/observability/perf-timing", () => ({ timed: async (name: string, fn: () => unknown) => {
+  const result = await fn();
+  if (name === "session-start.confirmation") runtime.confirmed();
+  return result;
+}, startPerfSpan: () => ({ end: vi.fn() }) }));
 import { startSessionAction } from "../../../../app/(app)/clients/[id]/sessions/new/actions";
 const ACTION_PATH = path.resolve(
   __dirname,
@@ -100,9 +104,21 @@ describe("CLN-002 committed appointment lineage before action side effects", () 
     await expect(startSessionAction(form())).rejects.toThrow("The chart could not be linked to this appointment");
     expect(runtime.adminRpc).not.toHaveBeenCalled();
     expect(runtime.postcare).not.toHaveBeenCalled();
+    expect(runtime.confirmed).not.toHaveBeenCalled();
     expect(runtime.analytics).not.toHaveBeenCalled();
     expect(runtime.revalidate).not.toHaveBeenCalled();
     expect(sessionFilters).toEqual([["id", "chart"], ["studio_id", "studio"], ["client_id", "client"]]);
+  });
+  it("records confirmation only after the committed appointment matches", async () => {
+    await expect(startSessionAction(form())).rejects.toThrow("REDIRECT:/clients/client/sessions/chart");
+    expect(runtime.confirmed).toHaveBeenCalledTimes(1);
+    expect(runtime.confirmed.mock.invocationCallOrder[0]).toBeGreaterThan(runtime.from.mock.invocationCallOrder.at(-1)!);
+    expect(runtime.confirmed.mock.invocationCallOrder[0]).toBeLessThan(runtime.analytics.mock.invocationCallOrder[0]);
+  });
+  it("does not count an empty RPC result as a confirmed start", async () => {
+    runtime.rpc.mockResolvedValue({ data: [], error: null });
+    await expect(startSessionAction(form())).rejects.toThrow("Failed to start session");
+    expect(runtime.confirmed).not.toHaveBeenCalled();
   });
   it("preserves chart-without-appointment starts without an appointment side effect", async () => {
     await expect(startSessionAction(form(""))).rejects.toThrow("REDIRECT:/clients/client/sessions/chart");

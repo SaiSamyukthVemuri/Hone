@@ -1,5 +1,7 @@
 "use server";
 
+import { timed } from "@/lib/observability/perf-timing";
+
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -212,15 +214,16 @@ export async function setAppointmentNotesAction(
   const notes = typeof input?.notes === "string" ? input.notes : "";
 
   const admin = createAdminClient();
-  const { data, error } = await admin.rpc("set_appointment_notes", {
-    p_appointment_id: input.appointmentId,
-    p_studio_id: studioId,
-    p_actor_user_id: actorUserId,
-    p_notes: notes,
+  const result = await timed("calendar.notes-confirmation", async (): Promise<RepairResult> => {
+    const { data, error } = await admin.rpc("set_appointment_notes", {
+      p_appointment_id: input.appointmentId,
+      p_studio_id: studioId,
+      p_actor_user_id: actorUserId,
+      p_notes: notes,
+    });
+    if (error) return { ok: false, error: GENERIC_FAILURE };
+    return mapSentinel(data, NOTES_MESSAGES);
   });
-  if (error) return { ok: false, error: GENERIC_FAILURE };
-
-  const result = mapSentinel(data, NOTES_MESSAGES);
   if (result.ok) {
     revalidatePath(`/calendar/${input.appointmentId}`);
   }

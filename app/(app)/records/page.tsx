@@ -406,6 +406,23 @@ async function SterileItemsSection({
   timezone: string;
 }) {
   const domain = startPerfSpan("records.domain");
+  const trace = !adding && lotSearch
+    ? await recoverRecordsRead("records", "sterile_lot_search", () =>
+        getLotTraceability(studioId, lotSearch),
+      )
+    : null;
+  const stockQuery = stock === "current" || stock === "used_up" || stock === "discarded" ? `&stock=${stock}` : "";
+  if (trace?.ok && trace.value) {
+    domain.end();
+    return (
+      <section className="space-y-3">
+        <PendingLink href={`/records?section=sterile${stockQuery}`} className="inline-flex min-h-11 items-center text-sm font-medium text-fg-muted hover:underline">
+          ← Back to purchase log
+        </PendingLink>
+        <LotTraceabilityPanel trace={trace.value} />
+      </section>
+    );
+  }
   const records = await getSterileItemRecords(studioId, adding ? "copy-last" : "log");
   if (adding) {
     domain.end();
@@ -434,27 +451,10 @@ async function SterileItemsSection({
   const visible = records.filter((r) => stockMatches(isSupplyDiscarded(r.date_discarded), stock, r.used_up_on != null));
   const today = todayInTz(timezone);
   const expirySummary = summarizeSupplyExpiry(records, today);
-  const trace = lotSearch
-    ? await recoverRecordsRead("records", "sterile_lot_search", () =>
-        getLotTraceability(studioId, lotSearch),
-      )
-    : null;
-  const stockQuery = stock === "current" || stock === "used_up" || stock === "discarded" ? `&stock=${stock}` : "";
-  if (trace?.ok && trace.value) {
-    domain.end();
-    return (
-      <section className="space-y-3">
-        <PendingLink href={`/records?section=sterile${stockQuery}`} className="inline-flex min-h-11 items-center text-sm font-medium text-fg-muted hover:underline">
-          ← Back to purchase log
-        </PendingLink>
-        <LotTraceabilityPanel trace={trace.value} />
-      </section>
-    );
-  }
   const audit = await getAuditEventsByRecord(
     studioId,
     "sterile_item",
-    records.map((r) => r.id),
+    visible.length ? records.map((r) => r.id) : [],
   );
   domain.end();
   return (
@@ -620,11 +620,6 @@ async function DisinfectantsSection({
           await getDisinfectantRecordForNotice(studioId, focusRecordId),
         )
       : newest;
-  const audit = await getAuditEventsByRecord(
-    studioId,
-    "disinfectant",
-    records.map((r) => r.id),
-  );
   const today = todayInTz(timezone);
   const focusId = resolveFocusedDisinfectantId(
     focusRecordId,
@@ -632,6 +627,11 @@ async function DisinfectantsSection({
   );
   const activeFilter = focusId || stock === "used_up" ? undefined : stock;
   const visible = records.filter((r) => stockMatches(Boolean(r.date_discarded), activeFilter));
+  const audit = await getAuditEventsByRecord(
+    studioId,
+    "disinfectant",
+    visible.length ? records.map((r) => r.id) : [],
+  );
   const nextDue = records.filter((r) => isDisinfectantAlert(disinfectantDueStatus(r, today)))
     .sort((a, b) => a.discard_due_date!.localeCompare(b.discard_due_date!))[0];
   domain.end();
@@ -722,9 +722,10 @@ async function ExposureIncidentsSection({
     );
   }
 
-  const [clientRows, practitionerRows] = await Promise.all([
+  const [clientRows, practitionerRows, audit] = await Promise.all([
     getClientsForStudio(studioId),
     getPractitionersForStudio(studioId),
+    getAuditEventsByRecord(studioId, "exposure_incident", records.map((r) => r.id)),
   ]);
   const clients = clientRows.map((c) => ({
     id: c.id,
@@ -752,11 +753,6 @@ async function ExposureIncidentsSection({
     );
   }
 
-  const audit = await getAuditEventsByRecord(
-    studioId,
-    "exposure_incident",
-    records.map((r) => r.id),
-  );
   domain.end();
   return (
     <section className="flex flex-col gap-3">

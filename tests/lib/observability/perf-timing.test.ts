@@ -204,6 +204,28 @@ describe("nested and concurrent spans", () => {
     const child = byName.get("shell.memberships") as number;
     expect(parent).toBeGreaterThanOrEqual(child);
   });
+  it("keeps declined writes out of confirmed durations without exposing the result", async () => {
+    const row = { ok: false, message: CLINICAL_NOTE };
+    const write = vi.fn(async () => row);
+    expect(await timed("calendar.notes-confirmation", write)).toBe(row);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(onlySpan(emitted()[0]).outcome).toBe("unconfirmed");
+    expect(emitted()[0].line).not.toContain(CLINICAL_NOTE);
+  });
+  it("a broken result getter cannot change or repeat a committed write", async () => {
+    const row = { get ok() { throw new Error(CLIENT_EMAIL); } };
+    const write = vi.fn(async () => row);
+    expect(await timed("calendar.block-confirmation", write)).toBe(row);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(onlySpan(emitted()[0]).outcome).toBe("unconfirmed");
+    expect(emitted()[0].line).not.toContain(CLIENT_EMAIL);
+  });
+  it("accepts only explicit success for confirmed results", async () => {
+    await timed("calendar.block-confirmation", async () => ({ ok: true }));
+    expect(onlySpan(emitted()[0]).outcome).toBe("ok");
+    await timed("calendar.block-confirmation", async () => ({ ok: "yes" }));
+    expect(onlySpan(emitted()[1]).outcome).toBe("unconfirmed");
+  });
   it("does not let a failing span corrupt a sibling that succeeds", async () => {
     const results = await Promise.allSettled([
       timed("clients.identity", async () => {
