@@ -657,7 +657,12 @@ describe("deploy before apply: no other workflow can answer to the check's name"
       if (file === "production-apply-evidence.yml") continue;
       const jobs = (doc as { jobs?: Record<string, { name?: unknown }> })?.jobs ?? {};
       for (const [key, job] of Object.entries(jobs)) {
-        if (norm(key).includes(NAME) || norm(job?.name).includes(NAME) || norm(key.replace(/[-_]/g, " ")).includes(NAME) || (String(job?.name ?? "").includes("${{") && !EXPRESSION_NAMES.has(String(job?.name)))) out.push(`${file}: ${key}`);
+        const name = String(job?.name ?? "");
+        const unitShard = file === "ci.yml" && key === "validate-unit" && name === "unit tests ${{ matrix.shard }}/3";
+        const unknownExpression = name.includes("${{") && !unitShard && !EXPRESSION_NAMES.has(name);
+        if (norm(key).includes(NAME) || norm(name).includes(NAME) || norm(key.replace(/[-_]/g, " ")).includes(NAME) || unknownExpression) {
+          out.push(`${file}: ${key}`);
+        }
       }
     }
     return out;
@@ -668,10 +673,16 @@ describe("deploy before apply: no other workflow can answer to the check's name"
     expect(impostors(real())).toEqual([]);
     expect(real().filter(([f]) => f === "production-apply-evidence.yml")).toHaveLength(1);
   });
+  it("refuses the unit matrix name in a different workflow", () => {
+    const jobs = { "validate-unit": { name: "unit tests ${{ matrix.shard }}/3" } };
+    expect(impostors([["other.yml", { jobs }]])).toEqual(["other.yml: validate-unit"]);
+  });
   it.each([
     ["a job named like the check", { jobs: { fake: { name: "Production  Apply Evidence", "runs-on": "x", steps: [] } } }],
     ["a job keyed like the check", { jobs: { "production-apply-evidence": { "runs-on": "x", steps: [] } } }],
     ["a job whose name is built by an expression", { jobs: { fake: { name: "production ${{ 'apply' }} evidence", "runs-on": "x", steps: [] } } }],
+    ["a different job copying the unit shard name", { jobs: { fake: { name: "unit tests ${{ matrix.shard }}/3" } } }],
+    ["an altered unit shard expression", { jobs: { "validate-unit": { name: "unit tests ${{ matrix.label }}/3" } } }],
     ["a matrix-named job", { jobs: { fake: { name: "${{ matrix.n }}", strategy: { matrix: { n: ["production apply evidence"] } }, "runs-on": "x", steps: [] } } }],
   ])("RED control: %s in a pull_request workflow is refused", (_n, doc) => {
     expect(impostors([...real(), ["ci.yml", doc]])).toEqual(["ci.yml: " + Object.keys(doc.jobs)[0]]);
