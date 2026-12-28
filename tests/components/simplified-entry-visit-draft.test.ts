@@ -103,7 +103,7 @@ describe("the add-pass form reports the machine it inherits from the saved block
   it("a live saved unit: the model's display label, with the block's frequency as stored", async () => {
     add.load.mockResolvedValue(ctx());
     await mount({ ...BLOCK, studio_machine_id: "room-9", machine_profile_id: "fixture:mounted", machine_frequency: "27.12 MHz" });
-    expect(out().dataset.m).toBe("Fixture Mounted \u00b7 27.12 MHz");
+    expect(out().dataset.m).toBe("Fixture Mounted 27.12 MHz");
   });
   it("a retired saved unit: its name, as no longer available", async () => {
     add.load.mockResolvedValue(ctx({ devices: [{ ...DEVICE, retiredAt: "2026-01-01T00:00:00.000Z" }] }));
