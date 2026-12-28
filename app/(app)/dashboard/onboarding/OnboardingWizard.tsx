@@ -3,6 +3,7 @@
 import {
   useEffect,
   useId,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -26,7 +27,8 @@ import { Celebration } from "./Celebration";
 import { ContentSwap } from "@/components/motion/content-swap";
 import { CopyButton } from "@/components/copy-button";
 import { StudioTimezoneSelect } from "@/components/studio-timezone-select";
-import { timezoneLabel, timezoneOptions } from "@/lib/studios/timezone-labels";
+import zoneLabels from "@/lib/onboarding/zone-labels.json";
+import { timezoneLabel, timezoneOptionsFromLabels } from "@/lib/studios/timezone-labels";
 import {
   acknowledgeWelcomeAction,
   confirmStudioTimezoneAction,
@@ -130,6 +132,11 @@ export function OnboardingWizard({
   const timezoneFormId = useId();
 
   const active = model.steps.find((s) => s.key === activeStep) ?? model.steps[0];
+  const needsOptions = open && active.key === "timezone" && active.status !== "done";
+  const options = useMemo(
+    () => needsOptions ? timezoneOptionsFromLabels(model.timezone.choices, zoneLabels) : [],
+    [needsOptions, model.timezone.choices],
+  );
   const activeIndex = ONBOARDING_STEP_ORDER.indexOf(active.key);
   const stepNumber = activeIndex + 1;
   const previousStep = useRef(active.key);
@@ -348,7 +355,7 @@ export function OnboardingWizard({
             <StudioTimezoneSelect
               id={`${timezoneFormId}-select`}
               name="timezone"
-              options={timezoneOptions(model.timezone.choices)}
+              options={options}
               current={null}
               className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
             />
@@ -381,20 +388,25 @@ export function OnboardingWizard({
               }
               const moved = detailsAddress.trim() !== studioAddress.trim();
               const changed = moved || studio !== studioName.trim() || owner !== ownerName.trim();
+              if (!changed) {
+                setActiveStep("timezone");
+                startTransition(() => {
+                  acknowledgeWelcomeAction().catch(absorbTransportFailure);
+                });
+                return;
+              }
               startTransition(async () => {
-                if (changed) {
-                  let saved: Awaited<ReturnType<typeof saveStudioDetailsAction>>;
-                  try {
-                    saved = await saveStudioDetailsAction(studio, owner, ...(moved ? [detailsAddress] : []));
-                  } catch (error) {
-                    absorbTransportFailure(error);
-                    setDetailsError("We couldn’t save your details. Check your connection and try again.");
-                    return;
-                  }
-                  if (!saved?.ok) {
-                    setDetailsError("Enter your studio name and your name (up to 100 characters each), then try again.");
-                    return;
-                  }
+                let saved: Awaited<ReturnType<typeof saveStudioDetailsAction>>;
+                try {
+                  saved = await saveStudioDetailsAction(studio, owner, ...(moved ? [detailsAddress] : []));
+                } catch (error) {
+                  absorbTransportFailure(error);
+                  setDetailsError("We couldn’t save your details. Check your connection and try again.");
+                  return;
+                }
+                if (!saved?.ok) {
+                  setDetailsError("Enter your studio name and your name (up to 100 characters each), then try again.");
+                  return;
                 }
                 acknowledgeWelcomeAction().catch(absorbTransportFailure);
                 setActiveStep("timezone");
