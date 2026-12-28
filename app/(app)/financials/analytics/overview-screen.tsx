@@ -261,7 +261,6 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
             <div><dt className="font-medium">First-time</dt><dd className="text-fg-muted">{FIRST_TIME_NOTE}</dd></div>
             <div><dt className="font-medium">Visit interval</dt><dd className="text-fg-muted">{INTERVAL_NOTE}</dd></div>
             <div><dt className="font-medium">Beyond their usual visit interval</dt><dd className="text-fg-muted">{beyondUsualNote(DEFAULT_BEYOND_USUAL_FACTOR)} {BEYOND_USUAL_FILTER_NOTE}</dd></div>
-            <div><dt className="font-medium">Who sees this page</dt><dd className="text-fg-muted">{ANALYTICS_ACCESS_NOTE}</dd></div>
           </dl>
         </details>
       </header>
@@ -569,7 +568,7 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
       </section>
 
       <footer className="flex flex-wrap items-start justify-between gap-2 border-t border-line pt-3 text-xs text-fg-muted" data-print-footer={print ? "" : undefined}>
-        <span>{view.currency ? view.currency.toUpperCase() : "Currency not set"} &middot; {view.timezone}</span>
+        <span>{view.currency ? view.currency.toUpperCase() : "Currency not set"}</span><span>{view.timezone}</span>
         <span>{ANALYTICS_ACCESS_NOTE}</span>
       </footer>
     </div>

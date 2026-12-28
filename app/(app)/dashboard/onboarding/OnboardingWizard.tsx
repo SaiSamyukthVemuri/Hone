@@ -23,7 +23,7 @@ import {
 } from "@/lib/onboarding/celebration-machine";
 import { absorbTransportFailure } from "@/lib/reliability/server-action-transport";
 import { OnboardingModal } from "./OnboardingModal";
-import { Celebration } from "./Celebration";
+import { SuccessCheck } from "@/components/ui/success-check";
 import { ContentSwap } from "@/components/motion/content-swap";
 import { CopyButton } from "@/components/copy-button";
 import { StudioTimezoneSelect } from "@/components/studio-timezone-select";
@@ -77,24 +77,6 @@ const TIMEZONE_ERRORS: Record<string, string> = {
 
 function CopyLinkButton({ url }: { url: string }) {
   return <CopyButton value={url} label="Copy link" copiedLabel="Copied" revealOnFail />;
-}
-
-function StatusChip({ status }: { status: OnboardingStepState["status"] }) {
-  if (status === "done") {
-    return (
-      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-        ✓ Done
-      </span>
-    );
-  }
-  if (status === "skipped") {
-    return (
-      <span className="inline-flex items-center rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-500 dark:bg-neutral-900 dark:text-neutral-400">
-        Skipped
-      </span>
-    );
-  }
-  return null;
 }
 
 export function OnboardingWizard({
@@ -157,7 +139,7 @@ export function OnboardingWizard({
     dispatch({ type: "SERVER_MODEL_ARRIVED", model });
   }
 
-  const showConfetti =
+  const animateCompletion =
     active.key === "done" &&
     model.shouldCelebrate &&
     !isCelebrationSpent(celebration);
@@ -169,7 +151,7 @@ export function OnboardingWizard({
   }, [open]);
 
   useEffect(() => {
-    if (!(open && showConfetti)) return;
+    if (!(open && animateCompletion)) return;
     const showing = (showings.current += 1);
     dispatch({ type: "CELEBRATION_SHOWN", showing });
     dispatch({ type: "STAMP_STARTED", showing });
@@ -185,7 +167,7 @@ export function OnboardingWizard({
         dispatch({ type: "STAMP_REFUSED_OR_FAILED", showing });
       }
     });
-  }, [open, showConfetti]);
+  }, [open, animateCompletion]);
 
   function goTo(step: OnboardingStepKey) {
     setActiveStep(step);
@@ -208,13 +190,11 @@ export function OnboardingWizard({
       describedById={descId}
     >
       <div className="relative">
-        {showConfetti && <Celebration />}
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1">
             <ProgressBar steps={model.steps} activeIndex={activeIndex} />
             <p id={positionId} className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
               Step {stepNumber} of {total}
-              {active.key === "welcome" ? " · about 5 minutes" : ""}
             </p>
           </div>
           <button
@@ -239,7 +219,15 @@ export function OnboardingWizard({
           >
             {active.title}
           </h2>
-          <StatusChip status={active.status} />
+          {active.key === "done" && model.shouldCelebrate ? (
+            <span data-setup-complete={animateCompletion ? "new" : "seen"}>
+              <SuccessCheck size="lg" still={!animateCompletion} />
+            </span>
+          ) : active.status === "skipped" ? (
+            <span className="text-sm text-fg-muted">Skipped</span>
+          ) : active.status === "done" ? (
+            <span className="text-sm text-fg-muted">Done</span>
+          ) : null}
         </div>
         <p
           id={descId}
@@ -249,23 +237,6 @@ export function OnboardingWizard({
         </p>
 
         {active.key === "welcome" && (
-          <ul className="mt-4 grid gap-2 text-sm text-neutral-600 dark:text-neutral-300">
-            {[
-              "Bookings and a public booking page",
-              "Client history and treatment memory",
-              "Session notes and treatment photos",
-            ].map((line) => (
-              <li key={line} className="flex items-start gap-2">
-                <span className="mt-0.5 text-neutral-400" aria-hidden>
-                  ·
-                </span>
-                {line}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {active.key === "welcome" && (
           <div className="mt-4 grid gap-3 text-sm">
             <label className="grid gap-1">
               Studio name
@@ -273,7 +244,6 @@ export function OnboardingWizard({
                 className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
                 maxLength={100}
                 autoComplete="organization"
-                placeholder="For example, My Electrolysis Studio"
                 value={detailsStudio}
                 onChange={(e) => setDetailsStudio(e.target.value)}
               />
@@ -284,24 +254,19 @@ export function OnboardingWizard({
                 className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
                 maxLength={100}
                 autoComplete="name"
-                placeholder="First and last name"
                 value={detailsOwner}
                 onChange={(e) => setDetailsOwner(e.target.value)}
               />
             </label>
             <label className="grid gap-1">
-              Studio address (optional)
+              Public studio address (optional)
               <input
                 className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
                 maxLength={300}
                 autoComplete="street-address"
-                placeholder="123 Main St, City"
                 value={detailsAddress}
                 onChange={(e) => setDetailsAddress(e.target.value)}
               />
-              <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                Clients see it on your booking page and in appointment emails. Leave it blank if you work from home.
-              </span>
             </label>
             {detailsError && <p role="alert">{detailsError}</p>}
           </div>
@@ -309,7 +274,7 @@ export function OnboardingWizard({
 
         {active.key === "timezone" && active.status === "done" && model.timezone.current && (
           <p className="mt-4 text-sm text-neutral-700 dark:text-neutral-200">
-            Confirmed: {timezoneLabel(model.timezone.current)} ({model.timezone.current})
+            Confirmed: {timezoneLabel(model.timezone.current)}
           </p>
         )}
 
@@ -349,7 +314,7 @@ export function OnboardingWizard({
             </label>
             {model.timezone.current && (
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Currently set to {timezoneLabel(model.timezone.current)} ({model.timezone.current}).
+                Current timezone: {timezoneLabel(model.timezone.current)}.
               </p>
             )}
             <StudioTimezoneSelect
@@ -413,7 +378,7 @@ export function OnboardingWizard({
               });
             }}
           >
-            Get started
+            Choose timezone
           </button>
         )}
 

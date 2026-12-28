@@ -1,3 +1,4 @@
+import { PeriodInspector } from "./period-inspector";
 import { CHART_MARK, cx } from "@/components/ui/control-base";
 import { areaPathD, drawnValues, isolatedPoints, lineLayout, linePathD, niceAxis, segmentShares, truncateLabel } from "@/lib/business-analytics/chart-geometry";
 
@@ -66,33 +67,48 @@ export function LineChart({
           </li>
         ) : null}
       </ul>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby={`${titleId} ${descId}`} className="h-auto w-full max-w-full">
-        <title id={titleId}>{title}</title>
-        <desc id={descId}>{caption}</desc>
-        <g transform={`translate(${left} ${PAD.top})`}>
-          {axis.ticks.map((t) => {
-            const y = plotH - (t / axis.max) * plotH;
-            return (
-              <g key={t}>
-                <line x1={0} x2={plotW} y1={y} y2={y} stroke={GRID} strokeWidth={1} />
-                <text x={-8} y={y + 4} textAnchor="end" fontSize={11} fill={AXIS_TEXT}>{formatTick(t)}</text>
-              </g>
-            );
-          })}
-          <path d={areaPathD(cur, plotH)} data-area="current" fill={INK} fillOpacity={0.06} stroke="none" />
-          {previous ? <path d={linePathD(prev)} fill="none" stroke={INK_SOFT} strokeWidth={2} strokeDasharray="5 3" strokeLinejoin="round" strokeLinecap="round" /> : null}
-          <path d={linePathD(cur)} fill="none" stroke={INK} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
-          {previous ? isolatedPoints(prev).map((p, i) => <circle key={`pp${i}`} data-isolated="previous" cx={p.x} cy={p.y} r={3.5} fill={INK_SOFT} />) : null}
-          {isolatedPoints(cur).map((p, i) => <circle key={`cp${i}`} data-isolated="current" cx={p.x} cy={p.y} r={3.5} fill={INK} />)}
-          {points.map((p, i) =>
-            (i % every === 0 && (i === slots - 1 || slots - 1 - i >= Math.ceil(every / 2) + 1 || every === 1)) || i === slots - 1 ? (
-              <text key={p.key} x={slots === 1 ? plotW / 2 : (i * plotW) / (slots - 1)} y={plotH + 18} textAnchor={slots === 1 ? "middle" : i === 0 ? "start" : i === slots - 1 ? "end" : "middle"} fontSize={11} fill={AXIS_TEXT}>
-                {truncateLabel(p.label, maxLabelChars)}
-              </text>
-            ) : null,
-          )}
-        </g>
-      </svg>
+      <div className="relative">
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby={`${titleId} ${descId}`} className="h-auto w-full max-w-full">
+          <title id={titleId}>{title}</title>
+          <desc id={descId}>{caption}</desc>
+          <g transform={`translate(${left} ${PAD.top})`}>
+            {axis.ticks.map((t) => {
+              const y = plotH - (t / axis.max) * plotH;
+              return (
+                <g key={t}>
+                  <line x1={0} x2={plotW} y1={y} y2={y} stroke={GRID} strokeWidth={1} />
+                  <text x={-8} y={y + 4} textAnchor="end" fontSize={11} fill={AXIS_TEXT}>{formatTick(t)}</text>
+                </g>
+              );
+            })}
+            <path d={areaPathD(cur, plotH)} data-area="current" fill={INK} fillOpacity={0.06} stroke="none" />
+            {previous ? <path d={linePathD(prev)} fill="none" stroke={INK_SOFT} strokeWidth={2} strokeDasharray="5 3" strokeLinejoin="miter" strokeLinecap="butt" /> : null}
+            <path d={linePathD(cur)} fill="none" stroke={INK} strokeWidth={2.5} strokeLinejoin="miter" strokeLinecap="butt" />
+            {previous ? isolatedPoints(prev).map((p, i) => <rect key={`pp${i}`} data-isolated="previous" x={p.x - 3.5} y={p.y - 3.5} width={7} height={7} fill={INK_SOFT} />) : null}
+            {isolatedPoints(cur).map((p, i) => <rect key={`cp${i}`} data-isolated="current" x={p.x - 3.5} y={p.y - 3.5} width={7} height={7} fill={INK} />)}
+            {points.map((p, i) =>
+              (i % every === 0 && (i === slots - 1 || slots - 1 - i >= Math.ceil(every / 2) + 1 || every === 1)) || i === slots - 1 ? (
+                <text key={p.key} x={slots === 1 ? plotW / 2 : (i * plotW) / (slots - 1)} y={plotH + 18} textAnchor={slots === 1 ? "middle" : i === 0 ? "start" : i === slots - 1 ? "end" : "middle"} fontSize={11} fill={AXIS_TEXT}>
+                  {truncateLabel(p.label, maxLabelChars)}
+                </text>
+              ) : null,
+            )}
+          </g>
+        </svg>
+      {!openData && (
+        <PeriodInspector
+          key={JSON.stringify([title, currentName, previousName, points.length])}
+          title={title}
+          left={`${left / W * 100}%`} right={`${PAD.right / W * 100}%`}
+          top={`${PAD.top / H * 100}%`} bottom={`${PAD.bottom / H * 100}%`}
+          periods={points.map((point, i) => ({
+            label: point.label,
+            current: formatValue(point.value),
+            previous: previous && i < previous.length ? formatValue(previous[i]) : undefined,
+          }))}
+        />
+      )}
+      </div>
       <details open={openData} className="text-sm" data-chart-data="">
         <summary className="cursor-pointer text-xs text-fg-muted underline">View chart data</summary>
         <table className="mt-2 w-full text-left text-sm">
@@ -145,7 +161,7 @@ export function Donut({ idPrefix, title, centre, parts }: { idPrefix: string; ti
       <ul className="space-y-1 text-sm text-fg">
         {parts.map((p) => (
           <li key={p.key} className="flex items-center gap-2">
-            <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: p.tone === "ink" ? INK : INK_SOFT }} />
+            <span aria-hidden="true" className="inline-block h-2.5 w-2.5" style={{ background: p.tone === "ink" ? INK : INK_SOFT }} />
             {p.value} {p.label}
           </li>
         ))}
@@ -161,10 +177,10 @@ export function HBars({ rows, formatValue }: { rows: ReadonlyArray<{ key: string
       {rows.map((r) => (
         <li key={r.key} className="grid grid-cols-[minmax(0,7rem)_1fr_auto] items-center gap-3 text-sm">
           <span className="truncate text-fg" title={r.label}>{r.label}</span>
-          <span aria-hidden="true" className="h-2.5 overflow-hidden rounded-full bg-[#e3e5e8]">
+          <span aria-hidden="true" className="h-2.5 overflow-hidden bg-[#e3e5e8]">
             <span
-              className={cx("block h-full rounded-full bg-[#1f2328]", CHART_MARK)}
-              style={{ clipPath: `inset(0 ${max > 0 && r.value > 0 ? 100 - Math.max(2, (r.value / max) * 100) : 100}% 0 0 round 999px)` }}
+              className={cx("block h-full bg-[#1f2328]", CHART_MARK)}
+              style={{ clipPath: `inset(0 ${max > 0 && r.value > 0 ? 100 - Math.max(2, (r.value / max) * 100) : 100}% 0 0)` }}
             />
           </span>
           <span className="tabular-nums text-fg">{formatValue(r.value)}</span>

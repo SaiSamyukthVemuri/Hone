@@ -38,9 +38,9 @@ export type OnboardingStepDef = {
 export const ONBOARDING_STEPS: Record<OnboardingStepKey, OnboardingStepDef> = {
   welcome: {
     key: "welcome",
-    title: "Welcome to Hone",
+    title: "Studio details",
     blurb:
-      "Bookings, client history, treatment memory, photos and notes in one place. Let's get your studio ready to take its first booking, about five minutes.",
+      "Your address appears on your booking page and in appointment emails. Leave it blank to keep it private.",
     kind: "intro",
     cta: null,
   },
@@ -48,7 +48,7 @@ export const ONBOARDING_STEPS: Record<OnboardingStepKey, OnboardingStepDef> = {
     key: "timezone",
     title: "Confirm your studio's timezone",
     blurb:
-      "Bookings, reminders and billing deadlines all use your studio's timezone. Choose the one your studio works in.",
+      "Bookings, reminders and billing deadlines use this timezone.",
     kind: "confirm",
     cta: null,
   },
@@ -56,7 +56,7 @@ export const ONBOARDING_STEPS: Record<OnboardingStepKey, OnboardingStepDef> = {
     key: "service",
     title: "Create your first service",
     blurb:
-      "Clients book from your service menu, so a studio with no service can't be booked. Add one to start.",
+      "Clients need a service to book.",
     kind: "data",
     cta: { label: "Create a service", href: "/settings/services" },
   },
@@ -64,7 +64,7 @@ export const ONBOARDING_STEPS: Record<OnboardingStepKey, OnboardingStepDef> = {
     key: "availability",
     title: "Set your availability",
     blurb:
-      "Clients can only book the times you open. Set the days and hours you see clients.",
+      "Choose when clients can book.",
     kind: "data",
     cta: { label: "Configure availability", href: "/settings/availability" },
   },
@@ -72,7 +72,7 @@ export const ONBOARDING_STEPS: Record<OnboardingStepKey, OnboardingStepDef> = {
     key: "booking",
     title: "Your booking page is live",
     blurb:
-      "This is the page your clients use to book. Preview it and copy the link to share.",
+      "Preview your page or copy the booking link.",
     kind: "data",
     cta: { label: "Booking settings", href: "/settings/booking" },
   },
@@ -89,7 +89,7 @@ export const ONBOARDING_STEPS: Record<OnboardingStepKey, OnboardingStepDef> = {
     key: "done",
     title: "You're ready",
     blurb:
-      "Your studio can take its first booking. Share your link, and everything else is on your dashboard when you need it.",
+      "You can now accept bookings.",
     kind: "success",
     cta: null,
   },

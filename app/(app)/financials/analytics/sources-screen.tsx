@@ -125,8 +125,8 @@ export function SourcesScreen({ view, params, notices, practitionerOptions, form
       </section>
 
       <footer className="flex flex-wrap items-start justify-between gap-2 border-t border-line pt-3 text-xs text-fg-muted">
-        <span>{currencyWord ?? "Currency not set"} · {view.timezone}</span>
-        <p className="max-w-3xl">{ANALYTICS_ACCESS_NOTE}</p>
+        <span>{currencyWord ?? "Currency not set"}</span><span>{view.timezone}</span>
+        <p>{ANALYTICS_ACCESS_NOTE}</p>
       </footer>
       <p className="sr-only">
         <PendingLink href={`${OVERVIEW_PATH}${base}`}>Back to the Overview</PendingLink>
