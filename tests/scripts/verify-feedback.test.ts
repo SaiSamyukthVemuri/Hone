@@ -130,3 +130,36 @@ describe("local agent feedback does not stand in for required checks", () => {
     expect(r.stdout).toContain("No focused checks");
   });
 });
+
+describe("early changed-file diagnostics", () => {
+  it("checks the committed diff without rerunning unit tests and reports a real semantic failure", () => {
+    const { git, write } = fixture();
+    const commit = () => {
+      git("add", ".");
+      git("-c", "user.name=Test", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "edit");
+    };
+    const run = () => spawnSync(process.execPath, [script, "--ci-diagnostics", "--base", "HEAD^1"], {
+      cwd: git("rev-parse", "--show-toplevel").trim(), encoding: "utf8",
+    });
+    write("lib/base.ts", "export const base: number = 10;");
+    commit();
+    write("untracked.ts", "export const bad: number = false;");
+    const good = run();
+    expect(good.status, good.stderr).toBe(0);
+    expect(good.stdout).toContain("1 TS, 0 JS");
+    expect(good.stdout).not.toContain("selected");
+    write("untracked.ts", "export {};");
+    write("lib/base.ts", 'export const base: number = "broken";');
+    commit();
+    const broken = run();
+    expect(broken.status).toBe(1);
+    expect(broken.stderr).toMatch(/TS2322/);
+    expect(broken.stdout).not.toContain("selected");
+    write("lib/base.ts", "export const base: number = 11;");
+    write("tools.mjs", "const = ;");
+    commit();
+    const badJs = run();
+    expect(badJs.status).toBe(1);
+    expect(badJs.stderr).toContain("SyntaxError");
+  }, 30000);
+});

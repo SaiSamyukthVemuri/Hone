@@ -241,8 +241,18 @@ run; trigger one (a push, or an edit of the PR description) before merging. Oper
 ## 3. CI is risk-based — expect only the lanes your diff can affect
 
 PR CI classifies the diff against the **merge base** and runs only the relevant
-lanes. Logic: `scripts/classify-changes.mjs`, proved by
-`tests/ci/classify-changes.test.ts`.
+lanes. The path map in `scripts/classify-changes.mjs` feeds an additional
+verification rule. T3 risk, shared infrastructure, any unresolved path and
+release candidates require the entire matrix, including every browser
+spec. A narrower group in the same diff cannot override that rule. These
+requirements take precedence over the ordinary lane map below.
+
+Use `npm run ci:plan -- --release` to preview a release. The workflow
+recognizes branches prefixed with `release/`, `releases/` or `rc/` and a
+`release-candidate` label present when the workflow starts. Adding a label
+alone does not trigger a new run. For a candidate designated after CI
+starts, use the on-demand nightly full matrix before release. Draft
+deferral and the validation and record prerequisites still apply.
 
 | Change | Lanes |
 |---|---|

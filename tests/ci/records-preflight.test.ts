@@ -49,7 +49,11 @@ describe("CI-COST-02 records pre-flight", () => {
   });
   it("is a no-op on push: every step is pull_request-only, so the heavy lanes still run on production", () => {
     expect(pre.steps.length).toBeGreaterThan(0);
-    for (const s of pre.steps) expect(s.if, s.name).toBe("${{ github.event_name == 'pull_request' }}");
+    const early = pre.steps.at(-1)!;
+    expect(early.run).toBe("node scripts/verify-feedback.mjs --ci-diagnostics --base HEAD^1");
+    expect(early.if).toBe("${{ !cancelled() && github.event_name == 'pull_request' && steps.preflight_deps.outcome == 'success' }}");
+    expect(pre.steps.find(s => s.id === "preflight_deps")?.run).toBe("npm ci");
+    for (const s of pre.steps.slice(0, -1)) expect(s.if, s.name).toBe("${{ github.event_name == 'pull_request' }}");
   });
   it("every heavy lane waits for pre-flight and validation, with the original browser dependencies", () => {
     for (const j of HEAVY) {

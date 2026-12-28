@@ -3,6 +3,7 @@
 import { readFileSync, readdirSync, appendFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { selectBrowserGroups, VITEST_TEST_FILE } from "./browser-groups.mjs";
 import { DOCS, isDocsPath } from "./docs-paths.mjs";
 import { scanTestDependencies } from "./test-dependencies.mjs";
 import { dbHelperReach, forwardClosure, reverseClosure } from "./import-graph.mjs";
@@ -328,6 +329,33 @@ function laneSurfaces(list, full, dbDeps) {
   return { storage_photos: storage, webkit_surface: webkit };
 }
 
+export function releaseCandidate(ref, labelled = false) {
+  return labelled || /^(?:release|releases|rc)(?:$|[-_/])/i.test(ref ?? "");
+}
+
+function knownImpact(file) {
+  if (isDocsPath(file) || VITEST_TEST_FILE.test(file)) return true;
+  if (!/^(?:app|components|hooks|lib|e2e)\//.test(file)) return false;
+  if (/(?:^|\/)(?:generated|__generated__)(?:\/|\.)|\.generated\.|\.d\.ts$|\.config\./.test(file)) return false;
+  if (!/\.tsx?$/.test(file)) return false;
+  const result = selectBrowserGroups([file]);
+  return !result.extended && result.groups.length > 0;
+}
+
+export function verificationScope(files, release = false) {
+  const list = files.filter(f => f.length > 0);
+  const raw = classify(list);
+  const reason = release ? "release candidate" :
+    raw.baselineRiskTier === "T3" ? "T3 risk" :
+    raw.full_matrix_required ? "shared infrastructure" :
+    !list.every(knownImpact) ? "unresolved impact" : null;
+  if (!reason) return raw;
+  return {
+    ...raw, docs_only: false, full_matrix_required: true, full_matrix_reason: reason,
+    storage_photos: true, webkit_surface: true,
+  };
+}
+
 function parseArgs(argv) {
   const i = argv.indexOf("--files-from");
   if (i !== -1) return readFileSync(argv[i + 1], "utf8").split("\n");
@@ -337,7 +365,10 @@ function parseArgs(argv) {
 }
 
 if (process.argv[1] && process.argv[1].endsWith("classify-changes.mjs")) {
-  const result = classify(parseArgs(process.argv));
+  const files = parseArgs(process.argv);
+  const release = releaseCandidate(process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME,
+    process.env.HONE_RELEASE_CANDIDATE === "true" || process.argv.includes("--release"));
+  const result = process.argv.includes("--verification") ? verificationScope(files, release) : classify(files);
   const render = (v) => (Array.isArray(v) ? v.join("; ") : String(v)).replace(/\n/g, " ");
   const lines = Object.entries(result).map(([k, v]) => `${k}=${render(v)}`);
   if (process.argv.includes("--github-output") && process.env.GITHUB_OUTPUT) {

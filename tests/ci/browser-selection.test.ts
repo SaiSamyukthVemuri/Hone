@@ -333,7 +333,8 @@ describe("browser selection is UNCHANGED by the timeout-margin fix", () => {
     // a contributor the targeted lane runs when CI runs the other one.
     const p = plan("vitest.config.ts");
     expect(p.full_matrix_required).toBe(true);
-    expect(p.browser.groups).toEqual([]);
+    expect(sel("vitest.config.ts").groups).toEqual([]);
+    expect(p.browser.groups).toEqual([EXTENDED]);
     expect(p.browser.shards).toBe(EXTENDED_SHARDS);
   });
 });
@@ -352,13 +353,12 @@ describe("acceptance case 1 — docs-only", () => {
 
 describe("acceptance case 2 — migration-only", () => {
   const p = plan("supabase/migrations/0166_x.sql", "tests/migrations/0166-x.test.ts");
-  it("runs validation + DB/security only", () => {
-    expect(laneRuns(p, "typecheck")).toBe(true);
-    expect(laneRuns(p, "db integration")).toBe(true);
-    expect(laneRuns(p, "browser e2e")).toBe(false);
-    expect(laneRuns(p, "payment browser")).toBe(false);
-    expect(laneRuns(p, "google browser")).toBe(false);
-    expect(laneRuns(p, "mobile completion")).toBe(false);
+  it("runs validation, DB and all integration checks for a T3 migration", () => {
+    expect(p.full_matrix_required).toBe(true);
+    expect(p.browser.groups).toEqual([EXTENDED]);
+    for (const lane of ["typecheck", "db integration", "browser e2e", "payment browser", "google browser", "mobile completion"]) {
+      expect(laneRuns(p, lane), lane).toBe(true);
+    }
   });
 });
 
@@ -395,9 +395,11 @@ describe("acceptance case 5 — payment only", () => {
   it("runs the payment lane", () => {
     expect(laneRuns(p, "payment browser")).toBe(true);
   });
-  it("does not run Google or mobile", () => {
-    expect(laneRuns(p, "google browser")).toBe(false);
-    expect(laneRuns(p, "mobile completion")).toBe(false);
+  it("includes Google and mobile for T3 payment authority", () => {
+    expect(p.classification.baselineRiskTier).toBe("T3");
+    expect(p.browser.extended).toBe(true);
+    expect(laneRuns(p, "google browser")).toBe(true);
+    expect(laneRuns(p, "mobile completion")).toBe(true);
   });
 });
 
@@ -429,7 +431,7 @@ describe("acceptance case 7 — shared browser fixture", () => {
   it("docs-only and migration-only still select NO browser job", () => {
     expect(sel("docs/production/migration-ledger.md").groups).toEqual([]);
     expect(sel("supabase/migrations/0166_x.sql").groups).toEqual([]);
-    expect(plan("supabase/migrations/0166_x.sql").browser.groups).toEqual([]);
+    expect(plan("supabase/migrations/0166_x.sql").browser.groups).toEqual([EXTENDED]);
   });
 });
 

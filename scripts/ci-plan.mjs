@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process";
-import { classify } from "./classify-changes.mjs";
+import { releaseCandidate, verificationScope } from "./classify-changes.mjs";
 import { resolveProductionBranch } from "./lib/production-branch.mjs";
-import { selectBrowserGroups, specsForGroups, browserShardTotal, BROWSER_GROUPS, BROWSER_WORKERS, EXTENDED } from "./browser-groups.mjs";
+import { selectBrowserGroups, specsForGroups, browserShardTotal, BROWSER_WORKERS } from "./browser-groups.mjs";
 
 function remoteBranchExists(name) {
   try {
@@ -33,9 +33,16 @@ export function changedFiles() {
   }
 }
 
-export function buildPlan(files) {
-  const c = classify(files);
-  const b = selectBrowserGroups(files);
+export function localRelease() {
+  if (process.argv.includes("--release") || process.env.HONE_RELEASE_CANDIDATE === "true") return true;
+  const ref = process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME ||
+    execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim();
+  return releaseCandidate(ref);
+}
+
+export function buildPlan(files, release = false) {
+  const c = verificationScope(files, release);
+  const b = selectBrowserGroups(files, { full: c.full_matrix_required });
 
   const lanes = [];
 
@@ -98,7 +105,7 @@ export function buildPlan(files) {
 
 if (process.argv[1] && process.argv[1].endsWith("ci-plan.mjs")) {
   const files = changedFiles();
-  const plan = buildPlan(files);
+  const plan = buildPlan(files, localRelease());
   if (process.argv.includes("--json")) {
     console.log(JSON.stringify(plan, null, 2));
   } else {
