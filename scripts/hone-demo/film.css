@@ -1,0 +1,11 @@
+@font-face { font-family: Inter; font-weight: 100 900; src: url("../../app/_fonts/inter-latin.woff2"); }
+@font-face { font-family: Fraunces; font-weight: 100 900; src: url("../../app/_fonts/fraunces-latin.woff2"); }
+:root { --font-inter: Inter; --font-fraunces: Fraunces; }
+#film { display: grid; grid-template-columns: 390px 1fr; min-height: 720px; }
+#film aside { position: relative; display: grid; align-items: center; padding: 42px; background: #eef1ed; }
+#film strong { position: absolute; top: 38px; left: 42px; font: 650 32px Fraunces; letter-spacing: -.05em; }
+#instruction { font: 480 48px/1.1 Fraunces; text-wrap: balance; letter-spacing: -.042em; }
+#film section { padding: 55px 48px 0; }
+#film h2 { font: 600 25px Inter; margin-bottom: 32px; letter-spacing: -.03em; }
+#pointer { position: fixed; inset: -2px auto auto -2px; z-index: 50; pointer-events: none; transform: translate(-100px, 0); }
+[data-scene="areas"] #film section { padding-top: 154px; }
