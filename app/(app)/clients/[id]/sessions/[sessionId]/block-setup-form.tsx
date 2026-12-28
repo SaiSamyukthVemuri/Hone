@@ -65,7 +65,8 @@ import type {
 import {
   isChipSelected,
   toggleFindingChip,
-  resolveDisplayChips,
+  normalizeChips,
+  recordedFindings,
   mergeReactionIntoChips,
   MERGED_OBSERVATION_CHIPS,
   findingRows,
@@ -273,7 +274,7 @@ function initialDraft(
     };
   }
   const hydrated = (() => {
-    const r = resolveDisplayChips(firstEntry?.observation_chips, firstEntry?.comments);
+    const r = recordedFindings(firstEntry?.observation_chips, firstEntry?.comments);
     return { chips: r.chips, freeText: r.note };
   })();
   return {
@@ -335,14 +336,18 @@ function initialDraft(
   };
 }
 
-// Constraint: findings read out of an older note are a view; only a change by the practitioner stores them.
+// Constraint: A skin response can be shown as selected without being an entry observation.
 function findingsToSave(draft: Draft, opened: Draft, entry: ElectrolysisEntry | null | undefined) {
-  const same = draft.comments === opened.comments
-    && draft.observationChips.length === opened.observationChips.length
-    && opened.observationChips.every((c) => isChipSelected(draft.observationChips, c));
-  return entry && same
-    ? { comments: entry.comments ?? "", observationChips: entry.observation_chips ?? [] }
-    : { comments: draft.comments, observationChips: draft.observationChips };
+  if (!entry) return { comments: draft.comments, observationChips: draft.observationChips };
+  const existing = normalizeChips(entry.observation_chips);
+  const changed = draft.observationChips.length !== opened.observationChips.length
+    || opened.observationChips.some((c) => !isChipSelected(draft.observationChips, c));
+  return {
+    comments: draft.comments,
+    observationChips: changed
+      ? draft.observationChips.filter((c) => !isChipSelected(opened.observationChips, c) || isChipSelected(existing, c))
+      : entry.observation_chips ?? [],
+  };
 }
 
 export type NativeReadingsByBlock = Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
@@ -1117,6 +1122,10 @@ export function BlockSetupForm({
       return Promise.resolve({ status: "failed", message });
     };
     setError(null);
+    const recorded = firstEntry?.observation_chips;
+    if (recorded != null && (!Array.isArray(recorded) || normalizeChips(recorded).length !== recorded.length)) {
+      return fail("Some recorded findings could not be loaded. Nothing was saved. Contact support before editing this area.");
+    }
     if (multiplexLoad === "failed" && !labelOnlyIdle) return fail(MULTIPLEX_LOAD_FAILED_MESSAGE);
     if (machineDraft?.blocking) {
       return fail(machineDraft.blocking);

@@ -10,10 +10,8 @@ import { loginAsOwner } from "./helpers/flows";
 // width (Chloe's screenshot context), exercising the REAL forms + REAL server
 // actions with a DATABASE read-back between every save. Two surfaces:
 //
-//   * Test A — block-setup-form EDIT (Chloe's reported surface, Gate 7): a legacy
-//     entry (chips only in `comments`) preloads its observations as SELECTED
-//     controls; add a 4th → save → reload → still selected; remove one → save →
-//     reload → correct final set. DB is the ground truth after each save.
+//   * Test A keeps the original note intact. Select four findings explicitly,
+//     reload, remove one and verify the resulting stored set.
 //   * Test B — SimplifiedEntryForm CREATE ("Add pass", Gate 2): select 3 chips →
 //     save → exactly those three persist (no dupes) → reload → pills render;
 //     a second pass with a select-then-deselect proves deselection + no dupes.
@@ -30,8 +28,7 @@ const B = "Slight swelling (edema)";
 const C = "Lots of anagen";
 const D = "Redness (erythema)";
 // The LEGACY stored spelling of B (a pre-cleanup row). Seeded into `comments`
-// to prove the old value still hydrates to the current canonical chip with no
-// backfill.
+// to verify that the note keeps the original spelling.
 const B_LEGACY = "Slight edema";
 const MOBILE = { width: 390, height: 844 };
 const T = 20_000;
@@ -60,7 +57,7 @@ async function pollStoredChips(
   expect(new Set(stored).size).toBe(stored.length);
 }
 
-test("block-setup-form EDIT: legacy chips preload SELECTED; add + remove persist across reloads (mobile)", async ({
+test("block-setup-form EDIT: legacy notes remain intact; add + remove persist across reloads (mobile)", async ({
   page,
 }) => {
   await page.setViewportSize(MOBILE);
@@ -68,9 +65,7 @@ test("block-setup-form EDIT: legacy chips preload SELECTED; add + remove persist
   const { clientId, sessionId, blockId } =
     await seedE2eDraftSessionWithLegacyChipEntry(
       seed,
-      // Chips A/B/C live in the LEGACY comments; B is stored with its old
-      // pre-cleanup spelling to prove it hydrates to the canonical label.
-      // "tender near jaw" is free text.
+      // Labels in prose, including an old spelling, are not structured choices.
       `${A}, ${B_LEGACY}, tender near jaw, ${C}`,
     );
   await loginAsOwner(page, seed);
@@ -87,35 +82,24 @@ test("block-setup-form EDIT: legacy chips preload SELECTED; add + remove persist
     await expect(page.getByTestId(`edit-area-${blockId}`)).toBeVisible({ timeout: T });
   };
 
-  await test.step("open editor → the 3 legacy chips preload as SELECTED; free text preserved", async () => {
-    await openEditor();
-    for (const c of [A, B, C]) {
-      await expect(chip(page, c)).toHaveAttribute("aria-pressed", "true", { timeout: T });
-    }
-    // The non-chip token stays in the free-text note (not double-shown as a chip).
-    // Charting unification renamed the notes placeholder ("observations" ->
-    // "findings") since the chip box now merges observations + reactions.
-    await expect(
-      page.getByPlaceholder("Add any details not covered by the findings above"),
-    ).toHaveValue(/tender near jaw/);
-    // Chip confidence: the "Selected observations" summary lists the selected
-    // observations (the paired canonical label for the legacy edema value).
-    await expect(page.getByTestId("selected-observations")).toContainText(B);
-  });
+  const checkNote = async () => {
+    await expect(page.getByTestId("additional-notes")).toHaveValue(`${A}, ${B_LEGACY}, tender near jaw, ${C}`);
+    for (const c of [A, B, C]) await expect(chip(page, c)).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("selected-observations")).not.toContainText(B);
+  };
 
-  await test.step("save without a change → the stored note stays as it is, no finding is written", async () => {
+  await test.step("the original note remains intact on an unrelated save", async () => {
+    await openEditor();
+    await checkNote();
     await save();
     await pollStoredChips(sessionId, "first", []);
   });
 
-  await test.step("reload → reopen → all three still selected (still read from the note)", async () => {
+  await test.step("after reload explicitly select four findings and verify all four", async () => {
     await openEditor();
-    for (const c of [A, B, C]) {
-      await expect(chip(page, c)).toHaveAttribute("aria-pressed", "true", { timeout: T });
-    }
-  });
-
-  await test.step("add a 4th chip → save (now stores the findings) → DB holds all four", async () => {
+    await checkNote();
+    for (const c of [A, B, C]) await chip(page, c).click();
+    await expect(page.getByTestId("selected-observations")).toContainText(B);
     await chip(page, D).click();
     await expect(chip(page, D)).toHaveAttribute("aria-pressed", "true");
     await save();

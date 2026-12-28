@@ -145,3 +145,20 @@ describe("controls: the edges and blanks save", () => {
     expect((await create({}, {})).ok).toBe(true);
   });
 });
+
+describe("existing treatment comments", () => {
+  it.each(["  Recorded detail  ", "\nOne line\nAnother line\n", "No redness, slight swelling"])("retains the complete note when updating minutes", async (comments) => {
+    expect((await update({ minutesPerformed: 9 }, { comments, observationChips: [] })).ok).toBe(true);
+    expect(h.rpc).toHaveBeenCalledWith("update_block_with_entry", expect.objectContaining({
+      p_entry_id: "e1", p_comments: comments, p_observation_chips: [],
+    }));
+  });
+
+  it("keeps clearing and new-entry normalization unchanged", async () => {
+    expect((await update({}, { comments: "   " })).ok).toBe(true);
+    expect(h.rpc).toHaveBeenCalledWith("update_block_with_entry", expect.objectContaining({ p_comments: null }));
+    h.rpc.mockReset();
+    expect((await update({ firstEntryId: null }, { comments: "  New  " })).ok).toBe(true);
+    expect(h.rpc).toHaveBeenCalledWith("update_block_with_entry", expect.objectContaining({ p_comments: "New" }));
+  });
+});

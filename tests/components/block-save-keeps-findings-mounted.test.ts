@@ -99,7 +99,7 @@ describe("changing only the minutes", () => {
 
 describe("changing the findings", () => {
   it("stores the findings that the practitioner sees selected", async () => {
-    await open({ comments: "Fine hair, tender near jaw", observation_chips: [] });
+    await open({ comments: "tender near jaw", observation_chips: ["Fine hair"] });
     await act(async () => chip("Coarse hair").click());
     const sent = await save();
     expect(sent.readings.comments).toBe("tender near jaw");
@@ -118,4 +118,54 @@ describe("changing the findings", () => {
     await act(async () => chip("Coarse hair").click());
     expect((await save()).readings).toMatchObject({ comments: NOTE, observationChips: [] });
   });
+});
+
+describe("recorded notes and explicit choices", () => {
+  it.each([NOTE, "  Recorded detail  ", "Detail 0,25", "Step one,\nstep two", "Coarse hair, slight edema"])("keeps the complete note visible and unselected: %s", async comments => {
+    await open({ comments, observation_chips: [] });
+    expect(note().value).toBe(comments);
+    expect(host!.querySelectorAll('[data-testid^="obs-chip-"][aria-pressed=true]')).toHaveLength(0);
+  });
+
+  it("does not turn a negated list into findings on a comment-only change", async () => {
+    await open({ comments: NOTE, observation_chips: [] });
+    await type(note(), "Updated note only");
+    expect((await save()).readings).toMatchObject({ comments: "Updated note only", observationChips: [] });
+  });
+
+  it("keeps explicitly selected findings when changing a note", async () => {
+    await open({ comments: NOTE, observation_chips: ["Fine hair"] });
+    await type(note(), "Updated note only");
+    expect((await save()).readings).toMatchObject({ comments: "Updated note only", observationChips: ["Fine hair"] });
+  });
+
+  it("adds only the selected finding and retains the original note", async () => {
+    await open({ comments: NOTE, observation_chips: [] });
+    await act(async () => chip("Coarse hair").click());
+    expect((await save()).readings).toMatchObject({ comments: NOTE, observationChips: ["Coarse hair"] });
+  });
+
+  it("does not copy a recorded skin response into observations on a note edit", async () => {
+    await open({ comments: NOTE, observation_chips: [] }, { ...BLOCK, reaction_type: "swelling" });
+    await type(note(), "Updated note only");
+    const result = await save();
+    expect(result.reactionType).toBe("swelling");
+    expect(result.readings.observationChips).toEqual([]);
+  });
+});
+
+it("withholds a save that would silently discard an unrecognized recorded finding", async () => {
+  await open({ comments: NOTE, observation_chips: ["Unknown historical finding"] });
+  await type(minutes(), "15");
+  await act(async () => { host!.querySelector<HTMLButtonElement>('[data-testid="save-treatment-area"]')!.click(); });
+  expect(saves.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
+  expect(host!.textContent).toContain("Some recorded findings could not be loaded");
+});
+
+it("retains the recorded response separately when another finding is added", async () => {
+  await open({ comments: NOTE, observation_chips: [] }, { ...BLOCK, reaction_type: "swelling" });
+  await act(async () => chip("Coarse hair").click());
+  const sent = await save();
+  expect(sent.reactionType).toBe("swelling");
+  expect(sent.readings).toMatchObject({ comments: NOTE, observationChips: ["Coarse hair"] });
 });
