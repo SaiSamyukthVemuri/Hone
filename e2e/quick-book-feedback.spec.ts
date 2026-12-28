@@ -73,13 +73,17 @@ async function openDrawer(page: Page): Promise<{ drawer: Locator; clientName: st
   const tz = await getStudioTimezone(seed.studioId);
   const [{ day }] = await sql<{ day: string }>("select to_char((now() at time zone $1)::date + 7, 'YYYY-MM-DD') as day", [tz]);
   await loginAsOwner(page, seed);
-  if ((page.viewportSize()?.width ?? 1280) < 768) {
+  const narrow = (page.viewportSize()?.width ?? 1280) < 768;
+  const drawerSelector = '[role="dialog"][aria-label="New appointment"]';
+  if (narrow) {
     await page.goto(`/calendar?view=week&layout=grid&day=${day}`);
     await page.getByRole("button", { name: "Add appointment or block time" }).click();
-    await page.getByRole("dialog", { name: "Choose action for selected time" }).getByRole("button", { name: "Book appointment" }).click();
+    const book = page.getByRole("dialog", { name: "Choose action for selected time" }).getByRole("button", { name: "Book appointment" });
+    await timeFeedback(page, "calendar.drawer.narrow", drawerSelector, () => book.click());
   } else {
     await page.goto(`/calendar?view=week&layout=grid&week=${day}`);
-    await page.getByRole("button", { name: `Open quick-book draft for ${day}` }).click();
+    const book = page.getByRole("button", { name: `Open quick-book draft for ${day}` });
+    await timeFeedback(page, "calendar.drawer.desktop", drawerSelector, () => book.click());
   }
   const drawer = page.getByRole("dialog", { name: "New appointment" });
   await expect(drawer).toBeVisible({ timeout: T });

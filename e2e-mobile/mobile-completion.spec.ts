@@ -178,7 +178,7 @@ test("iPhone: Checkout completes via accessible dialog → in-place checkout →
 
   // --- Open quick checkout (Card in the one dialog hands over to the card
   //     checkout). The internal note is OPTIONAL now — leave it blank.
-  await checkoutButton.click();
+  await timeFeedback(page, "calendar.reopen-dialog", '[data-testid="confirm-dialog"]', () => checkoutButton.click());
   const oneDialog = page.getByTestId("confirm-dialog");
   await oneDialog.getByRole("button", { name: "Card", exact: true }).click();
   await oneDialog.getByRole("button", { name: "Continue to card · $225.00 CAD", exact: true }).click();
