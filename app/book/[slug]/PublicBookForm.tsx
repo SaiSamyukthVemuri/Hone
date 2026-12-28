@@ -13,7 +13,6 @@ import { UNAVAILABLE_PUBLIC_BOOKING_MESSAGE } from "@/lib/booking/readiness";
 import {
   publicBookFormSurface,
   publicBookingProgress,
-  type PublicBookingProgress,
 } from "@/lib/booking/new-client-admission-surface";
 import { isConsultationService } from "@/lib/booking/consultation";
 import {
@@ -23,7 +22,7 @@ import {
 import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
 import { BookingMarketingConsent } from "@/components/booking/BookingMarketingConsent";
-import { CLIENT_PRIMARY, CLIENT_SECONDARY, DoneMark, StepBar, VisitFact, VisitFacts } from "@/components/booking/client-visit";
+import { CLIENT_PRIMARY, CLIENT_SECONDARY, DoneMark, WithProgress, VisitFact, VisitFacts } from "@/components/booking/client-visit";
 import { FOCUS_RING, INTERACTIVE_CARD, UI_TRANSITION, cx } from "@/components/ui/control-base";
 import { Skeleton } from "@/components/ui/skeleton";
 import { REFERRAL_SOURCE_OPTIONS } from "@/lib/booking/referral-source";
@@ -622,8 +621,8 @@ export function PublicBookForm({
   }
 
   return (
+    <WithProgress progress={progress}>
     <form onSubmit={submit} className="flex flex-col gap-8">
-      {progress && <BookingProgress progress={progress} />}
       <div className="flex items-center justify-between gap-3">
         <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
           Booking as a{" "}
@@ -932,34 +931,7 @@ export function PublicBookForm({
         </span>
       </div>
     </form>
-  );
-}
-
-function BookingProgress({ progress }: { progress: PublicBookingProgress }) {
-  return (
-    <p
-      data-testid="booking-progress"
-      className="flex flex-col gap-2 text-[13px] font-medium text-[#5F5F5A]"
-    >
-      <StepBar step={progress.step} total={progress.total} className="max-w-[320px]" />
-      {`Step ${progress.step} of ${progress.total}: ${progress.label}`}
-    </p>
-  );
-}
-
-function WithProgress({
-  progress,
-  children,
-}: {
-  progress: PublicBookingProgress | null;
-  children: React.ReactNode;
-}) {
-  if (!progress) return <>{children}</>;
-  return (
-    <div className="flex flex-col gap-6">
-      <BookingProgress progress={progress} />
-      {children}
-    </div>
+    </WithProgress>
   );
 }
 

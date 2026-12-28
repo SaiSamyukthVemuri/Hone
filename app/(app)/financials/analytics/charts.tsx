@@ -1,3 +1,4 @@
+import { CHART_MARK, cx } from "@/components/ui/control-base";
 import { areaPathD, drawnValues, isolatedPoints, lineLayout, linePathD, niceAxis, segmentShares, truncateLabel } from "@/lib/business-analytics/chart-geometry";
 
 export type ChartPoint = { key: string; label: string; value: number };
@@ -135,7 +136,7 @@ export function Donut({ idPrefix, title, centre, parts }: { idPrefix: string; ti
         {shares.map((s) => {
           const tone = parts.find((p) => p.key === s.key)?.tone === "ink" ? INK : INK_SOFT;
           const dash = s.fraction * C;
-          const el = <circle key={s.key} cx="70" cy="70" r={R} fill="none" stroke={tone} strokeWidth="14" strokeDasharray={`${dash} ${C - dash}`} strokeDashoffset={-offset} transform="rotate(-90 70 70)" />;
+          const el = <circle key={s.key} className={CHART_MARK} cx="70" cy="70" r={R} fill="none" stroke={tone} strokeWidth="14" strokeDasharray={`${dash} ${C - dash}`} strokeDashoffset={-offset} transform="rotate(-90 70 70)" />;
           offset += dash;
           return el;
         })}
@@ -161,7 +162,10 @@ export function HBars({ rows, formatValue }: { rows: ReadonlyArray<{ key: string
         <li key={r.key} className="grid grid-cols-[minmax(0,7rem)_1fr_auto] items-center gap-3 text-sm">
           <span className="truncate text-fg" title={r.label}>{r.label}</span>
           <span aria-hidden="true" className="h-2.5 overflow-hidden rounded-full bg-[#e3e5e8]">
-            <span className="block h-full rounded-full bg-[#1f2328]" style={{ width: max > 0 && r.value > 0 ? `${Math.max(2, (r.value / max) * 100)}%` : "0%" }} />
+            <span
+              className={cx("block h-full rounded-full bg-[#1f2328]", CHART_MARK)}
+              style={{ clipPath: `inset(0 ${max > 0 && r.value > 0 ? 100 - Math.max(2, (r.value / max) * 100) : 100}% 0 0 round 999px)` }}
+            />
           </span>
           <span className="tabular-nums text-fg">{formatValue(r.value)}</span>
         </li>

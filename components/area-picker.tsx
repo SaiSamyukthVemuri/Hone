@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AREA_REGIONS, OTHER_AREA } from "@/lib/constants";
 import { isCanonicalTreatmentArea } from "@/lib/sessions/area-validation";
 import { CUSTOM_AREA_MAX, canCommitCustomArea } from "@/lib/sessions/area-input";
@@ -19,16 +19,18 @@ function useLineEnds(active: boolean) {
   useLayoutEffect(() => {
     const el = root.current;
     if (!active || !el) return;
+    const chips = [...el.querySelectorAll<HTMLElement>("[data-area-choice]")];
     const read = () => {
-      const chips = [...el.querySelectorAll<HTMLElement>("[data-area-choice]")];
-      const sides = [...el.querySelectorAll<HTMLElement>("[data-area-side]")];
-      for (const side of sides) side.hidden = true;
-      setEnds(chips.filter((chip, i) => chips[i + 1] && chips[i + 1].offsetTop > chip.offsetTop).map((chip) => chip.dataset.areaChoice).join("|"));
-      for (const side of sides) side.hidden = false;
+      const sides = el.querySelectorAll<HTMLElement>("[data-region] [data-area-side]");
+      for (const side of sides) side.style.position = "absolute";
+      const tops = chips.map(chip => chip.offsetTop);
+      for (const side of sides) side.style.removeProperty("position");
+      setEnds(chips.filter((_, i) => tops[i + 1] > tops[i]).map(chip => chip.dataset.areaChoice).join("|"));
     };
     read();
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(read);
+    for (const chip of chips) watch.observe(chip);
     watch.observe(el);
     return () => watch.disconnect();
   }, [active]);
@@ -106,6 +108,8 @@ export function AreaPicker({
 
   const otherChip = (
     <button
+      key="custom"
+      data-custom-area-toggle=""
       type="button"
       onClick={pickOther}
       aria-pressed={showOtherInput}
@@ -129,13 +133,13 @@ export function AreaPicker({
           </span>
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="flex flex-wrap gap-1.5">
-              {group.areas.map((area, i) => {
+              {group.areas.flatMap((area, i) => {
                 const selected = selectedAreas?.includes(area) ?? (!showOtherInput && value === area);
                 const last = i === group.areas.length - 1;
                 const endsLine = inline && (last || ends.has(area));
-                return (
-                  <Fragment key={area}>
+                return [
                   <button
+                    key={area}
                     type="button"
                     data-area-choice={area}
                     onClick={() => pickCanonical(area)}
@@ -149,11 +153,10 @@ export function AreaPicker({
                     }
                   >
                     {area}
-                  </button>
-                  {inline && last && groupIndex === AREA_REGIONS.length - 1 && otherChip}
-                  {endsLine && areasOnLine(group.areas, i, ends).map(renderAreaDetails!)}
-                  </Fragment>
-                );
+                  </button>,
+                  inline && last && groupIndex === AREA_REGIONS.length - 1 && otherChip,
+                  ...(endsLine ? areasOnLine(group.areas, i, ends).map(renderAreaDetails!) : []),
+                ];
               })}
             </div>
           </div>

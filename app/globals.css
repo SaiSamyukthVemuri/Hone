@@ -244,9 +244,15 @@
 
 /* Press feedback is immediate. The press token times the return to rest. */
 :root {
+  --hone-duration-press: 32ms;
+  --hone-duration-ui: 48ms; /* ordinary visual state change */
+  --hone-duration-overlay: 64ms; /* dialogs, sheets and drawers opening */
+}
+
+.marketing-surface {
   --hone-duration-press: 120ms;
-  --hone-duration-ui: 180ms; /* ordinary visual state change */
-  --hone-duration-overlay: 240ms; /* dialogs, sheets and drawers opening */
+  --hone-duration-ui: 180ms;
+  --hone-duration-overlay: 240ms;
 }
 
 /* A dashboard list that moves inside its own panel, on the screens of the "panel" variant.
@@ -310,6 +316,11 @@
 .hone-press-target:is(:disabled, [aria-busy="true"], :has([data-link-pending])) {
   transition-property: color, background-color, border-color, box-shadow, opacity;
 }
+/* Commit the track and thumb colours together. Only the thumb travels. */
+input[role="switch"].hone-transition-press {
+  transition-property: box-shadow, opacity;
+}
+
 /* The ring is a shadow, so it would fade in with the rest. A keyboard user sees
  * it on the first frame (DESIGN.md law 6). */
 .hone-transition-press:focus-visible,

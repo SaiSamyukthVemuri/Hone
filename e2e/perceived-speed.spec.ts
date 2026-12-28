@@ -932,7 +932,8 @@ test.describe("UI-01D Client Profile tabs — desktop", () => {
       // The request is described, never an outcome.
       await expect(liveRegion).toHaveText("Opening Sessions…");
 
-      // Accessible name survives the fade; the tab neither moves nor resizes.
+      await expect(sessions.getByText("Sessions", { exact: true })).toHaveCSS("opacity", "1");
+      await expect(page.getByRole("tabpanel", { name: "Overview", exact: true })).toBeVisible();
       await expect(sessions).toHaveAccessibleName(/Sessions/);
       expect(await sessions.boundingBox()).toEqual(resting);
 
@@ -948,6 +949,7 @@ test.describe("UI-01D Client Profile tabs — desktop", () => {
         timeout: T,
       });
       expect(new URL(page.url()).searchParams.get("tab")).toBe("sessions");
+      await expect(page.getByRole("tabpanel", { name: "Sessions", exact: true })).toBeVisible();
       await expect(overview).not.toHaveAttribute("aria-current", "page");
       await expect(tabRow.locator("[aria-busy]")).toHaveCount(0);
       await expect(liveRegion).toHaveText("");

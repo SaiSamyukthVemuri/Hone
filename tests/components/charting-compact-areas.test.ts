@@ -83,3 +83,48 @@ describe("the side of a chosen area", () => {
     expect(row("Outer ankle"), "an area that is not in the list keeps its own controls").not.toBeNull();
   });
 });
+
+it("moves keyboard focus to the new area's side and back to the same chip when removed", async () => {
+  await mount([]);
+  chip("Chin").focus();
+  await click(chip("Chin"));
+  expect(document.activeElement).toBe(side("Chin", "not_applicable"));
+  const remove = document.querySelector<HTMLButtonElement>('[aria-label="Remove Chin"]')!;
+  remove.focus();
+  await click(remove);
+  expect(document.activeElement).toBe(chip("Chin"));
+});
+
+it("keeps focus on the same side when the chips wrap onto another line", async () => {
+  let measure = () => {};
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(read: () => void) { measure = read; }
+    observe() {}
+    disconnect() {}
+  });
+  try {
+    await mount([{ area: "Chin", laterality: "right" }]);
+    const field = side("Chin", "right");
+    field.focus();
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(0);
+    act(() => measure());
+    expect(follows(chip("Jawline"), row("Chin")!)).toBe(true);
+    expect(document.activeElement).toBe(side("Chin", "right"));
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.areaChoice === "Jawline" ? 40 : 0;
+    });
+    act(() => measure());
+    expect(follows(row("Chin")!, chip("Jawline"))).toBe(true);
+    expect(document.activeElement).toBe(side("Chin", "right"));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("returns focus to the custom area toggle when removing an unlisted area", async () => {
+  await mount([{ area: "Outer ankle", laterality: "right" }]);
+  const remove = document.querySelector<HTMLButtonElement>('[aria-label="Remove Outer ankle"]')!;
+  remove.focus();
+  await click(remove);
+  expect(document.activeElement).toBe(document.querySelector("[data-custom-area-toggle]"));
+});

@@ -206,6 +206,24 @@ describe("closed and open together lose nothing that the row had before", () => 
 });
 
 describe("opening and closing", () => {
+  it("Escape on Details closes just that visit, retaining focus and allowing immediate reopening", async () => {
+    await show();
+    const toggle = opener("later");
+    toggle.focus();
+    act(() => toggle.click());
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => { toggle.dispatchEvent(escape); });
+    expect(escape.defaultPrevented).toBe(true);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(toggle);
+    expect(details("later").open).toBe(false);
+    expect(details("now").open).toBe(true);
+    const again = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => { toggle.dispatchEvent(again); });
+    expect(again.defaultPrevented).toBe(false);
+    act(() => toggle.click());
+    expect(details("later").open).toBe(true);
+  });
   it("starts with my present visit open and marked and every other one closed, already in the first HTML", async () => {
     await show();
     expect(["done", "now", "later"].map((id) => details(id).open)).toEqual([false, true, false]);

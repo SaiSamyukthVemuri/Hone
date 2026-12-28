@@ -22,8 +22,14 @@ it("says which time is chosen, not only by colour", async () => {
       slug: "studio", studioName: "Example Studio", studioAddress: null, defaultDate: "2027-01-18", minDate: "2027-01-12", maxDate: "2027-04-12",
       services: [{ id: "a", name: "Free consultation", modality: "consultation", default_duration_minutes: 30, price_cents: 0, active: true, is_consultation: true }] as never,
     })));
+    const progress = container.querySelector('[data-testid="booking-progress"]');
+    expect(progress?.textContent).toContain("Step 1 of 3");
     await act(async () => button("new client").click());
+    expect(progress?.isConnected).toBe(true);
+    expect(progress?.textContent).toContain("Step 2 of 3");
+    expect(progress?.getAttribute("role")).toBe("status");
     await act(async () => button("11:00 AM").click());
+    expect(progress?.textContent).toContain("Step 2 of 3");
     expect(button("11:00 AM").getAttribute("aria-pressed")).toBe("true");
     expect(button("10:00 AM").getAttribute("aria-pressed")).toBe("false");
   } finally {

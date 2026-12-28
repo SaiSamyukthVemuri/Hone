@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { ContentSwap } from "@/components/motion/content-swap";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { addDays } from "@/lib/booking/tz";
 import type { Slot } from "@/lib/booking/slots";
@@ -187,7 +188,7 @@ export function VisitBooking({
         ) : slots.length === 0 ? (
           <p className="text-sm text-fg-muted">No times this day. Try another day or the next week.</p>
         ) : (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <ContentSwap reveal swapKey={date} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {slots.map((slot) => (
               <button
                 key={slot.start}
@@ -199,10 +200,10 @@ export function VisitBooking({
                 {slot.startLabel}
               </button>
             ))}
-          </div>
+          </ContentSwap>
         )}
         <div className="flex flex-col gap-3 border-t border-line pt-4">
-          <p className="text-sm text-fg-muted">
+          <p role="status" className="text-sm text-fg-muted">
             {service ? `${service.durationMinutes} min · ` : ""}
             {picked ? `${dayParts(date).long} · ${picked.startLabel}` : "Choose a time to continue."}
           </p>

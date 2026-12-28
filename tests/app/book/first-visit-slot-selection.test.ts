@@ -88,6 +88,16 @@ async function switchService() {
   return (id: string) => act(async () => resolve(id));
 }
 
+it("keeps the selection step until confirmation and reveals details without taking focus", async () => {
+  const slot = slotButton()!;
+  slot.focus();
+  await click(slot);
+  expect(document.activeElement).toBe(slot);
+  expect(details()?.closest('[role="region"]')?.getAttribute("aria-labelledby")).toBe(details()?.id);
+  expect(container.querySelector('[data-testid="booking-progress"]')?.textContent).toContain("Step 2 of 3");
+  expect(actions.start).not.toHaveBeenCalled();
+});
+
 it.each(["p2", "p1"])("waits for the new service's practitioner (%s) before requesting times", async (practitionerId) => {
   await click(slotButton());
   expect(details()).not.toBeNull();

@@ -126,6 +126,12 @@ describe("UI-01D: the pending target is represented separately", () => {
     expect(busy[0]?.label).toBe("Sessions");
     expect(liveRegion(html)).toBe("Opening Sessions…");
   });
+  it("keeps the requested label visible and the panel named for the committed tab", () => {
+    const html = render({ pending: true, active: "overview", requested: "sessions" });
+    expect(html).toContain('id="profile-tab-overview" aria-controls="profile-tab-panel"');
+    expect(html).toContain("<span>Sessions</span>");
+    expect(find(html, "Sessions")?.hasMark).toBe(true);
+  });
   it("disables NO tab while a navigation is in flight", () => {
     const html = render({
       pending: true,

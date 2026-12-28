@@ -5,6 +5,9 @@ import FirstVisitCardField from "@/components/booking/FirstVisitCardField";
 import type { FirstVisitCardFieldHandle } from "@/lib/booking/card-slot-contract";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { ContentSwap } from "@/components/motion/content-swap";
+import { WithProgress } from "@/components/booking/client-visit";
+import { publicBookingProgress } from "@/lib/booking/new-client-admission-surface";
 import { BookingConfirmed } from "@/components/booking/BookingConfirmed";
 import { fieldControlClass } from "@/components/ui/field";
 import type { ServiceMenuItem } from "@/lib/booking/format";
@@ -351,8 +354,10 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     });
   }
 
+  const progress = publicBookingProgress("booking_form", booked != null);
   if (booked) {
     return (
+      <WithProgress progress={progress}>
       <BookingConfirmed
         serviceName={booked.serviceName}
         when={booked.when}
@@ -360,12 +365,14 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
         manageUrl={booked.manageUrl}
         portal={portalEnabled ? { kind: "email", email: email.trim(), studioSlug: slug } : null}
       />
+      </WithProgress>
     );
   }
 
   const weekDays = range && view === "week" ? Array.from({ length: range.days }, (_, i) => addDays(range.from, i)) : [];
 
   return (
+    <WithProgress progress={progress}>
     <form onSubmit={submit} className="flex flex-col gap-8" noValidate>
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-[13px] text-fg-muted">Booking your first visit</p>
@@ -484,7 +491,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
       </section>
 
       {picked ? (
-        <section className="flex flex-col gap-4" aria-labelledby="first-visit-details-heading">
+        <ContentSwap reveal swapKey={picked.start} role="region" className="flex flex-col gap-4" aria-labelledby="first-visit-details-heading">
           <h2 id="first-visit-details-heading" className="text-lg font-semibold">Your details</h2>
           <TextField id={fieldId("name")} label="Full name" required autoComplete="name" maxLength={200} value={name}
             error={fieldErrors.name} onChange={(v) => { setName(v); clearError("name"); }} />
@@ -549,9 +556,10 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
           <Button type="submit" variant="primary" pending={pending}>
             {intakeNext ? "Continue to intake" : "Book appointment"}
           </Button>
-        </section>
+        </ContentSwap>
       ) : null}
       <span role="alert" className="text-sm text-danger-fg">{error ?? ""}</span>
     </form>
+    </WithProgress>
   );
 }

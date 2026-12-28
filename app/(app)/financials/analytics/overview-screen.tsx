@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { ContentSwap } from "@/components/motion/content-swap";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { PendingGetForm, PendingSubmit } from "@/components/pending-get-form";
 import { PendingLink } from "@/components/pending-link";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, cx } from "@/components/ui/control-base";
@@ -145,7 +147,7 @@ export function Controls({ params, options, action = OVERVIEW_PATH, hidden = [] 
       {hidden.map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}
-      <PendingSubmit className={BUTTON}>Show</PendingSubmit>
+      <PendingSubmit className={BUTTON} pendingLabel="Applying filters…">Show</PendingSubmit>
       <div className="hidden basis-full flex-wrap items-end justify-end gap-2 group-has-[option[value=custom]:checked]:flex" data-custom-range="">
         <label className="flex flex-col gap-1 text-xs text-fg-muted">
           From
@@ -220,15 +222,7 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
   const currencyWord = view.currency ? view.currency.toUpperCase() : null;
   const prevCount = view.previousSeries.available ? view.previousSeries.value.points.length : null;
   const curCount = view.series.available ? view.series.value.points.length : null;
-  const toggle = (series: "money" | "visits", label: string) => (
-    <PendingLink
-      href={`${OVERVIEW_PATH}${overviewQuery(params, { series })}`}
-      aria-current={(series === "money") === chartIsMoney ? "true" : undefined}
-      className={cx("inline-flex items-center rounded-lg px-3 text-sm", CONTROL_MIN_TOUCH, FOCUS_RING, (series === "money") === chartIsMoney ? "bg-surface font-semibold shadow-[0_1px_3px_#0002]" : "text-fg-muted")}
-    >
-      {label}
-    </PendingLink>
-  );
+  const filterLabel = `${periodLine} ${showing}`;
   return (
     <div className="space-y-8">
       <header className="space-y-5" data-statement-header={print ? "" : undefined}>
@@ -247,10 +241,10 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
             <Controls params={params} options={practitionerOptions} />
           </div>
         )}
-        <div className="space-y-1">
+        <ContentSwap swapKey={filterLabel} className="space-y-1 rounded-lg" role="status" aria-atomic="true">
           <p className="text-sm text-fg-muted">{periodLine}</p>
           <p className="text-sm font-medium text-fg" data-showing="">Showing: {showing}</p>
-        </div>
+        </ContentSwap>
         {notices.length > 0 || pageNotes.length > 0 ? (
           <ul className="space-y-1 text-sm text-fg" role="status">
             {[...notices, ...pageNotes].map((n) => (
@@ -318,17 +312,25 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
         <div className="space-y-3">
           {print ? null : (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xl font-semibold tracking-tight text-fg">{chartIsMoney ? "Collected over time" : "Completed visits over time"}</h2>
-              <div className="inline-flex gap-1 rounded-xl bg-surface-sunken p-1" role="group" aria-label="Chart shows">
-                {toggle("money", "Money")}
-                {toggle("visits", "Visits")}
-              </div>
+              <h2 aria-live="polite" className="text-xl font-semibold tracking-tight text-fg">{chartIsMoney ? "Collected over time" : "Completed visits over time"}</h2>
+              <SegmentedControl
+                kind="links"
+                as="group"
+                label="Chart shows"
+                current={params.series}
+                currentIs="true"
+                pendingLabel="Updating chart…"
+                items={[
+                  { key: "money", label: "Money", href: `${OVERVIEW_PATH}${overviewQuery(params, { series: "money" })}`, scroll: false },
+                  { key: "visits", label: "Visits", href: `${OVERVIEW_PATH}${overviewQuery(params, { series: "visits" })}`, scroll: false },
+                ]}
+              />
             </div>
           )}
           {print ? <h2 className="text-xl font-semibold tracking-tight text-fg">{chartIsMoney ? "Collected over time" : "Completed visits over time"}</h2> : null}
           <Card id="ov-series" title={chartIsMoney ? "Collected by visit date" : "Completed visits by date"} figure={view.series}>
             {(s) => (
-              <div className="space-y-2">
+              <ContentSwap swapKey={`${params.series} ${filterLabel}`} className="space-y-2 rounded-lg">
                 <LineChart
                   idPrefix="ov-series-chart"
                   title={chartIsMoney ? "Collected by visit date" : "Completed visits by date"}
@@ -351,7 +353,7 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
                 ) : (
                   <p className="text-xs text-fg-muted" role="status">{FIGURE_UNAVAILABLE_COPY[(view.previousSeries as { reason: keyof typeof FIGURE_UNAVAILABLE_COPY }).reason]} The previous period is not drawn.</p>
                 )}
-              </div>
+              </ContentSwap>
             )}
           </Card>
         </div>

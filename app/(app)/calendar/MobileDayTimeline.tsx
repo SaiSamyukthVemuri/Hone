@@ -304,7 +304,7 @@ export function MobileDayTimeline({
           if (group.ids.some(id => blocksById.has(id)) && group.ids.length > 1) return (
             <button key={group.ids.join(":")} type="button" style={{ top: group.top, height: group.height }}
               aria-label={`Choose from ${group.ids.length} calendar items`}
-              className="absolute inset-x-1 z-10 min-h-[44px] min-w-[44px] overflow-hidden rounded-lg border-l-4 border-neutral-500 bg-neutral-100 px-2 py-1 text-left text-sm text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100"
+              className="absolute inset-x-1 z-10 min-h-[44px] min-w-[44px] active:outline-2 active:-outline-offset-2 overflow-hidden rounded-lg border-l-4 border-neutral-500 bg-neutral-100 px-2 py-1 text-left text-sm text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100"
               onClick={(event) => { event.stopPropagation(); setOverlapIds(group.ids); }}>
               <span className="block font-semibold">{group.ids.length} calendar items</span>
             </button>
@@ -319,7 +319,7 @@ export function MobileDayTimeline({
           if (members.length > 1) return (
             <button key={group.ids.join(":")} type="button" style={{ top, height }}
               aria-label={`Choose from ${members.length} appointments`}
-              className="@container absolute inset-x-1 z-10 min-h-[44px] min-w-[44px] overflow-hidden rounded-lg border-l-4 border-neutral-500 bg-neutral-100 px-2 py-1 text-left text-sm text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100"
+              className="@container absolute inset-x-1 z-10 min-h-[44px] min-w-[44px] active:outline-2 active:-outline-offset-2 overflow-hidden rounded-lg border-l-4 border-neutral-500 bg-neutral-100 px-2 py-1 text-left text-sm text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100"
               onClick={(event) => { event.stopPropagation(); setOverlapIds(group.ids); }}>
               <OverlapSummaryRows showPractitioner={showPractitioner} members={members} height={height} tz={tz} timeFormat={timeFormat} />
             </button>
@@ -352,7 +352,7 @@ export function MobileDayTimeline({
               href={`/calendar/${a.id}${returnTo}`}
               prefetch={false}
               style={{ top, height }}
-              className={`absolute inset-x-1 z-10 min-h-[44px] min-w-[44px] overflow-hidden rounded-lg border-l-4 ${appointmentCardClasses(a.service)} px-2 py-1 text-[12px] leading-tight shadow-sm transition active:brightness-95 ${terminal ? "saturate-75" : ""} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}
+              className={`absolute inset-x-1 z-10 min-h-[44px] min-w-[44px] active:outline-2 active:-outline-offset-2 overflow-hidden rounded-lg border-l-4 ${appointmentCardClasses(a.service)} px-2 py-1 text-[12px] leading-tight shadow-sm transition active:transition-none active:brightness-95 ${terminal ? "saturate-75" : ""} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}
             >
               <div className="flex min-w-0 items-center gap-1 font-semibold">
                 {noShow && <AppointmentStatusMark status={ds} />}

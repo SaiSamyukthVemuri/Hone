@@ -112,3 +112,37 @@ describe("a visit opened from the overlap chooser", () => {
     expect([...host.querySelectorAll('[role="dialog"]')].map((d) => d.getAttribute("aria-label"))).toEqual(["Appointment preview"]);
   });
 });
+
+describe("selecting a calendar range", () => {
+  const send = (type: string, clientY: number, pointerId = 1) => {
+    const event = Object.assign(new MouseEvent(type, { bubbles: true, clientY }), { pointerId, pointerType: "mouse" });
+    act(() => { button("Open quick-book draft").dispatchEvent(event); });
+  };
+
+  it("marks the start at once, resizes in either direction and commits the displayed range", () => {
+    act(() => root.render(column([])));
+    send("pointerdown", 122);
+    expect(host.textContent).toContain("8:00 AM");
+    send("pointermove", 147);
+    expect(host.textContent).toContain("8:00 AM to 8:30 AM · 30 min");
+    send("pointermove", 80);
+    expect(host.textContent).toContain("7:15 AM to 8:15 AM · 60 min");
+    send("pointerup", 80);
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("7:15 AM to 8:15 AM");
+    expect(host.textContent).not.toContain("60 min");
+  });
+
+  it.each(["pointercancel", "lostpointercapture", "Escape"])("clears the range on %s without booking", (event) => {
+    act(() => root.render(column([])));
+    send("pointerdown", 120);
+    send("pointermove", 179);
+    send("pointercancel", 120, 2);
+    expect(host.textContent).toContain("60 min");
+    if (event === "Escape") {
+      act(() => { button("Open quick-book draft").dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" })); });
+    } else send(event, 179);
+    expect(host.textContent).not.toContain("60 min");
+    send("pointerup", 179);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+  });
+});

@@ -1,8 +1,9 @@
 "use client";
 
 import { displayArea } from "@/lib/sessions/display-area";
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useChartingView } from "@/components/charting-view-context";
+import { ContentSwap } from "@/components/motion/content-swap";
 import { AreaPicker } from "@/components/area-picker";
 import { FOCUS_RING, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { commitAreaToSet } from "@/lib/sessions/area-input";
@@ -29,12 +30,32 @@ export function MultiAreaEditor({
   const [pending, setPending] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const headingId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const focusArea = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    const area = focusArea.current;
+    if (!root.current || area == null) return;
+    focusArea.current = null;
+    if (value.some(item => item.area === area)) {
+      const sides = root.current.querySelectorAll<HTMLElement>("[data-area-side]");
+      const row = [...sides].find(el => el.dataset.areaSide === area);
+      row?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
+    } else {
+      const choices = root.current.querySelectorAll<HTMLButtonElement>("[data-area-choice]");
+      const chip = [...choices].find(button => button.dataset.areaChoice === area);
+      (chip ?? root.current.querySelector<HTMLButtonElement>('[data-custom-area-toggle]'))?.focus();
+    }
+  }, [value]);
 
   function addArea(next: string) {
     setPending("");
     setNotice(null);
     const result = commitAreaToSet(value, next);
-    if (result.status === "added") onChange([...result.value]);
+    if (result.status === "added") {
+      if (newView && document.activeElement?.getAttribute("data-area-choice") === next) focusArea.current = next;
+      onChange([...result.value]);
+    }
   }
 
   function commitCustomArea(raw: string): boolean {
@@ -70,7 +91,7 @@ export function MultiAreaEditor({
   function sideRow(a: BlockArea, i: number) {
     const name = displayArea(a.area);
     return (
-      <div key={`${a.area}-${i}`} data-area-side="" data-testid={`area-row-${a.area}`}>
+      <ContentSwap key={`side-${a.area}`} reveal data-area-side={a.area} data-testid={`area-row-${a.area}`}>
         <span className="min-w-0 break-words text-sm font-medium">{name}</span>
         <div role="group" aria-label={`Side for ${name}`} data-side-options="">
           {SIDE_ORDER.map((lat) => (
@@ -89,13 +110,16 @@ export function MultiAreaEditor({
         </div>
         <button
           type="button"
-          onClick={() => remove(i)}
+          onClick={event => {
+            if (event.currentTarget === document.activeElement) focusArea.current = a.area;
+            remove(i);
+          }}
           aria-label={`Remove ${name}`}
           className={cx("text-xs text-fg-muted", TEXT_LINK_FEEDBACK)}
         >
           Remove
         </button>
-      </div>
+      </ContentSwap>
     );
   }
 
@@ -150,6 +174,7 @@ export function MultiAreaEditor({
 
   return (
     <div
+      ref={root}
       role={newView ? "group" : undefined}
       aria-labelledby={newView ? headingId : undefined}
       data-testid={value.length > 0 ? "selected-areas" : undefined}

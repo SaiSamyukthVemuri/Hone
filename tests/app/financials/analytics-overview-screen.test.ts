@@ -113,6 +113,16 @@ describe("every unavailable figure renders its reason sentence, never a blank, a
 });
 describe("charts are server-rendered with their data in a table", () => {
   const html = render(healthy());
+  it("announces the applied filters and series, even when the chart cannot be drawn", () => {
+    const view = healthy();
+    const unavailable = render({ ...view, series: { available: false, reason: "read_failed" } }, { params: { ...params, series: "visits" } });
+    expect(unavailable).toMatch(/role="status"[^>]*aria-atomic="true"[^>]*><p[^>]*>[^<]+<\/p><p[^>]*>Showing: Everyone/);
+    expect(unavailable).toMatch(/<h2[^>]*aria-live="polite"[^>]*>Completed visits over time<\/h2>/);
+    expect(card(unavailable, "ov-series")).toContain(esc(FIGURE_UNAVAILABLE_COPY.read_failed));
+    expect(card(unavailable, "ov-series")).not.toContain("<svg");
+    expect(html).toMatch(/<h2[^>]*aria-live="polite"[^>]*>Collected over time<\/h2>/);
+    expect(html).not.toContain("data-swap=");
+  });
   it("has SVG with a title and description, no script, and the same rows in a table", () => {
     expect(html).toContain("<svg");
     expect(html).not.toContain("<script");

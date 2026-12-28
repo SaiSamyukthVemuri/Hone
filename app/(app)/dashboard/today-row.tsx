@@ -74,7 +74,17 @@ export function RowToggle({ client, time }: { client: string; time: string }) {
       aria-controls={detailsId}
       aria-label={`Details for ${client} at ${time}`}
       onClick={() => setOpen(!open)}
-      className={buttonClasses({ variant: "quiet", size: "sm", className: "gap-1.5 pr-2 max-sm:gap-1 max-sm:pl-2 max-sm:pr-0" })}
+      onKeyDown={(event) => {
+        if (!open || event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+      }}
+      className={buttonClasses({
+        variant: "quiet",
+        size: "sm",
+        className: "gap-1.5 pr-2 max-sm:gap-1 max-sm:pl-2 max-sm:pr-0 aria-expanded:bg-surface-sunken aria-expanded:text-fg aria-expanded:forced-colors:underline",
+      })}
     >
       Details
       <svg aria-hidden="true" viewBox="0 0 16 16" className={cx("size-4 fill-none stroke-current stroke-2", UI_TRANSITION, open && "rotate-180")}>
