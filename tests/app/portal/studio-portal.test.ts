@@ -3,7 +3,8 @@ import { createElement } from "react";
 import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPortalPresentation, type PortalPresentation } from "@/lib/portal/presentation";
-import { getPortalBookableServices, getPortalBookingReadiness, getPortalBookingWindow, type PortalUpcomingAppointment } from "@/lib/portal/queries";
+import { getPortalBookableServices, getPortalBookingReadiness, getPortalBookingWindow, getPortalUpcomingPreCare, type PortalUpcomingAppointment } from "@/lib/portal/queries";
+import { PortalRebookCard } from "@/app/portal/PortalRebookCard";
 import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
 const studio = { name: "Harbour Studio", timezone: "America/Toronto", postcareContactEmail: "care@example.test" };
 const validIdentity = { studio, client: { firstName: "Alex" } };
@@ -55,7 +56,7 @@ vi.mock("@/app/portal/PortalReplyForm", () => ({ PortalReplyForm: () => createEl
 vi.mock("@/app/portal/consent-actions", () => ({ signConsentFormAction: async () => ({ ok: true }) }));
 vi.mock("@/app/portal/PortalCardOnFileCard", () => ({ PortalCardOnFileCard: () => createElement("button", null, "Replace card") }));
 vi.mock("@/app/portal/PortalPaymentMethodForm", () => ({ PortalPaymentMethodForm: () => createElement("button", null, "Add card on file") }));
-vi.mock("@/app/portal/PortalRebookCard", () => ({ PortalRebookCard: () => createElement("div", null, "Booking form") }));
+vi.mock("@/app/portal/PortalRebookCard", () => ({ PortalRebookCard: vi.fn(() => createElement("div", null, "Booking form")) }));
 vi.mock("@/lib/portal/session", () => ({ requirePortalSessionForAction: async () => data.session === "active"
   ? { ok: true, session: { id: "session", studioId: "s", clientId: "c", expiresAt: "2026-12-07T00:00:00Z" } }
   : { ok: false, code: data.session === "none" ? "session_expired" : "unavailable" } }));
@@ -68,7 +69,7 @@ vi.mock("@/lib/portal/queries", () => ({
   getPortalIntakeStatus: async () => ({ kind: "complete" }),
   getPortalMessagesForClient: async () => data.unread ? [{ id: "message", subject: "Studio message", body: "Please review", published_at: "2026-11-30T14:00:00Z", client_reviewed_at: null }] : [],
   getPortalRepliesForClient: async () => [],
-  getPortalUpcomingPreCare: async () => [],
+  getPortalUpcomingPreCare: vi.fn(async () => []),
   getPortalUpcomingAppointments: async () => data.upcoming,
 }));
 vi.mock("@/lib/consent/queries", () => ({
@@ -229,6 +230,26 @@ describe("production portal renderer", () => {
   it("keeps the existing booking form when the studio's hold flow is off", async () => {
     expect(await show()).toContain('href="/portal?view=booking"');
     expect(await show("booking")).toContain("Booking form");
+  });
+  it.each([true, false])("passes only menu fields in booking order (last service available=%s)", async available => {
+    const first = { id: "first", name: "Consultation", default_duration_minutes: 15 };
+    const last = { id: "service", name: "Prior treatment", default_duration_minutes: 45 };
+    const other = { id: "other", name: "Follow-up", default_duration_minutes: 30 };
+    const menu = available ? [first, last, other] : [first, other];
+    vi.mocked(getPortalBookableServices).mockResolvedValueOnce(menu.map(service => ({
+      ...service, modality: "laser", pre_care_instructions: "Service instructions",
+    })));
+    vi.mocked(PortalRebookCard).mockClear();
+    await show("booking");
+    expect(vi.mocked(PortalRebookCard).mock.lastCall?.[0].services).toStrictEqual(
+      available ? [last, first, other] : [first, other],
+    );
+  });
+  it("shows care instructions for the upcoming appointment", async () => {
+    vi.mocked(getPortalUpcomingPreCare).mockResolvedValueOnce([
+      { serviceName: visit.serviceName, preCareText: "Bring your appointment notes." },
+    ]);
+    expect(await show("care")).toContain("Bring your appointment notes.");
   });
   it("requires the new treatment consent after an earlier version was signed", async () => {
     data.unread = false;

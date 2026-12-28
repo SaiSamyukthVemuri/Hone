@@ -119,9 +119,10 @@ describe("calendar Find time", () => {
     await mount(true);
     await click("Next available");
     expect(find.mock.calls.map(([input]) => input)).toEqual([
-      { serviceId: "long", practitionerId: "maya", fromDate: "2030-03-08", toDate: "2030-03-14" },
-      { serviceId: "long", practitionerId: "maya", fromDate: "2030-03-15", toDate: "2030-03-21" },
+      { serviceId: "long", practitionerId: "maya", fromDate: "2030-03-08", toDate: "2030-03-14", firstOnly: true },
+      { serviceId: "long", practitionerId: "maya", fromDate: "2030-03-15", toDate: "2030-03-21", firstOnly: true },
     ]);
+    expect(button("2:30 PM · Maya")).toBeUndefined();
     expect(onSelect).not.toHaveBeenCalled();
     await click("1:30 PM · Maya");
     expect(onSelect).toHaveBeenCalledExactlyOnceWith(first);
@@ -175,7 +176,9 @@ describe("calendar Find time", () => {
     find.mockResolvedValueOnce({ ok: true, openings: [nextOpening] });
     await click("Continue search");
     expect(find).toHaveBeenCalledTimes(7);
-    expect(find.mock.lastCall?.[0]).toMatchObject({ fromDate: nextStart, toDate: addDays(nextStart, 6) });
+    expect(find.mock.lastCall?.[0]).toEqual({
+      serviceId: "long", practitionerId: "maya", fromDate: nextStart, toDate: addDays(nextStart, 6), firstOnly: true,
+    });
     expect(onSelect).not.toHaveBeenCalled();
   });
 });
