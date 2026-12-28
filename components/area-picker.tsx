@@ -13,15 +13,15 @@ function isCanonicalArea(value: string): boolean {
 }
 
 // Constraint: the side controls open under the wrapped line that holds their area.
-function useLineEnds(active: boolean) {
+function useLineEnds(regions: string) {
   const root = useRef<HTMLDivElement>(null);
   const [ends, setEnds] = useState("");
   useLayoutEffect(() => {
     const el = root.current;
-    if (!active || !el) return;
-    const chips = [...el.querySelectorAll<HTMLElement>("[data-area-choice]")];
+    if (!regions || !el) return;
+    const chips = [...el.querySelectorAll<HTMLElement>("[data-measure-areas] [data-area-choice]")];
     const read = () => {
-      const sides = el.querySelectorAll<HTMLElement>("[data-region] [data-area-side]");
+      const sides = el.querySelectorAll<HTMLElement>("[data-measure-areas] [data-area-side]");
       for (const side of sides) side.style.position = "absolute";
       const tops = chips.map(chip => chip.offsetTop);
       for (const side of sides) side.style.removeProperty("position");
@@ -33,7 +33,7 @@ function useLineEnds(active: boolean) {
     for (const chip of chips) watch.observe(chip);
     watch.observe(el);
     return () => watch.disconnect();
-  }, [active]);
+  }, [regions]);
   return { root, ends: new Set(ends.split("|")) };
 }
 
@@ -104,7 +104,10 @@ export function AreaPicker({
   const showOtherInput = otherSelected || startsAsOther;
   const canCommit = canCommitCustomArea(customValue);
   const inline = Boolean(renderAreaDetails);
-  const { root, ends } = useLineEnds(inline);
+  const measured = inline && selectedAreas?.length
+    ? AREA_REGIONS.filter(group => group.areas.some(area => selectedAreas.includes(area))).map(group => group.region)
+    : [];
+  const { root, ends } = useLineEnds(measured.join("|"));
 
   const otherChip = (
     <button
@@ -127,7 +130,7 @@ export function AreaPicker({
   return (
     <div ref={root} data-regions="" className="flex flex-col gap-2">
       {AREA_REGIONS.map((group, groupIndex) => (
-        <div key={group.region} data-region={group.region} className="flex flex-col gap-1">
+        <div key={group.region} data-region={group.region} data-measure-areas={measured.includes(group.region) || undefined} className="flex flex-col gap-1">
           <span className="text-[10px] uppercase tracking-wider text-neutral-500">
             {group.region}
           </span>

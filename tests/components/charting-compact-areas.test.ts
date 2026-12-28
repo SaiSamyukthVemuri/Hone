@@ -38,6 +38,21 @@ const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b)
 const click = (el: HTMLElement) => act(async () => el.click());
 
 describe("the side of a chosen area", () => {
+  it("skips layout for an empty chart and measures only regions with side controls", async () => {
+    const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get");
+    await mount([]);
+    expect(top).not.toHaveBeenCalled();
+    await click(chip("Chin"));
+    const face = chip("Chin").closest("[data-region]");
+    expect(top.mock.instances.length).toBeGreaterThan(0);
+    expect(top.mock.instances.every(el => el instanceof HTMLElement && el.closest("[data-region]") === face)).toBe(true);
+    await click(chip("Back"));
+    expect(row("Back")).not.toBeNull();
+    expect(row("Chin")).not.toBeNull();
+    expect(chip("Back").closest("[data-region]")).not.toBe(face);
+    expect(document.querySelectorAll("[data-measure-areas]")).toHaveLength(2);
+  });
+
   it("opens under the line that holds the area, before the next line of areas", async () => {
     await mount([]);
     await click(chip("Chin"));
