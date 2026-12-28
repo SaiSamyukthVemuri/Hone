@@ -1262,7 +1262,7 @@ test.describe("NAV-ACK-01 GlobalSearch — 390px", () => {
 
     const result = page.getByRole("link", { name: new RegExp(client.name) }).first();
     await expect(result).toBeVisible({ timeout: T });
-    await result.click();
+    await timeFeedback(page, "search.mobile.pending", "[data-nav-pending]", () => result.click());
 
     // The panel — and the query it held — are gone.
     await expect(field).toHaveCount(0);
@@ -1614,7 +1614,8 @@ test.describe("NAV-ACK-02 primary navigation — desktop", () => {
 
     await tab.focus();
     await expect(tab).toBeFocused();
-    await page.keyboard.press("Enter");
+    await timeFeedback(page, "navigation.keyboard.pending", '[data-testid="nav-clients"] [data-link-pending]',
+      () => page.keyboard.press("Enter"), "keydown");
 
     await expect(tapAcknowledgement(tab)).toBeVisible({ timeout: T });
     expect(gate.held()).toBeGreaterThan(0);
@@ -1765,7 +1766,8 @@ test.describe("NAV-ACK-02 reduced motion — desktop", () => {
     await expect(tab).toBeVisible({ timeout: T });
     const resting = await tab.boundingBox();
 
-    await tab.click();
+    await timeFeedback(page, "navigation.reduced-motion.pending", '[data-testid="nav-calendar"] [data-link-pending]',
+      () => tab.click());
 
     // The state change is a SHAPE, never colour alone and never motion alone:
     // reduced motion drops the rotation and keeps the ring, so the mark is
@@ -1815,7 +1817,8 @@ test("Settings search shows pending feedback until the selected editor opens", a
     await page.getByRole("button", { name: "Find a setting" }).click();
     await dialog.getByRole("searchbox").fill("holiday hours");
     const result = dialog.locator('a[href="/settings/availability#special-hours"]');
-    await result.click();
+    await timeFeedback(page, "settings.pending", 'a[href="/settings/availability#special-hours"] [data-link-pending]',
+      () => result.click());
     await expect.poll(gate.held).toBeGreaterThan(0);
     await expect(tapAcknowledgement(result)).toBeVisible();
     await expect(result.getByRole("status")).toHaveText("Opening…");

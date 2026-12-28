@@ -39,7 +39,7 @@ test.describe("HON-109 Analytics controls acknowledge a press", () => {
     await page.locator(TAB).first().click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { __ack: number | null }).__ack), { timeout: 5000 }).not.toBeNull();
     const tab = await page.evaluate(() => (window as unknown as { __ack: number }).__ack);
-    console.log("HON109", test.info().project.name, "analytics.tab", tab.toFixed(1));
+    console.log("HON109", test.info().project.name, "analytics.tab", tab);
     expect(tab, "tab acknowledgement (ms)").toBeLessThan(BUDGET_MS);
     await expect(page.locator(`${TAB} [data-link-pending="true"]`).first()).toBeVisible();
     await expect(page).toHaveURL(/\/financials\/analytics\/clients/, { timeout: 15_000 });
@@ -49,7 +49,7 @@ test.describe("HON-109 Analytics controls acknowledge a press", () => {
     await page.getByRole("button", { name: "Show", exact: true }).click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { __ack: number | null }).__ack), { timeout: 5000 }).not.toBeNull();
     const show = await page.evaluate(() => (window as unknown as { __ack: number }).__ack);
-    console.log("HON109", test.info().project.name, "analytics.show", show.toFixed(1));
+    console.log("HON109", test.info().project.name, "analytics.show", show);
     expect(show, "period Show acknowledgement (ms)").toBeLessThan(BUDGET_MS);
     const busy = page.locator('button[type="submit"][aria-busy="true"]');
     await expect(busy.locator('[data-pending-mark="true"]')).toBeVisible();

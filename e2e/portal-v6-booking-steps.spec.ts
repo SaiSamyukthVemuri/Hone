@@ -1,3 +1,4 @@
+import { timeFeedback } from "./helpers/interaction-timing";
 import { test, expect, type Page } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { seedE2eCardOnFileCapability, seedE2eStudio, sql } from "./helpers/seed";
@@ -75,7 +76,8 @@ test.describe("Portal V6 booking steps", () => {
       await noSideways(page);
       await page.screenshot({ path: testInfo.outputPath(`visit-${vp.name}.png`), fullPage: true });
 
-      await firstTime.click();
+      await timeFeedback(page, `portal.slot.${vp.name}`, ':scope[aria-pressed="true"]', () => firstTime.click());
+      await expect(firstTime).toHaveAttribute("aria-pressed", "true");
       await page.getByRole("button", { name: "Reserve this time" }).click();
       await expect(page).toHaveURL(/\/visit\/finish\?hold=/, { timeout: 20_000 });
       await expect(page.getByText("Time reserved · Forms pending")).toBeVisible();
