@@ -255,7 +255,7 @@ export function TreatmentImagesManager(props: Props) {
             data-testid="photo-preview-panel"
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-full w-full max-w-2xl flex-col overflow-auto rounded-lg bg-white p-4 dark:bg-neutral-900"
+            className="max-h-full w-full max-w-2xl overflow-auto rounded-lg bg-white p-4 dark:bg-neutral-900"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">

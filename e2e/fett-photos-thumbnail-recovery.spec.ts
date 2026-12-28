@@ -505,6 +505,12 @@ test("grid preview opener keeps focus when note refresh commits after close", as
   await opener.click();
   const dialog = page.getByRole("dialog", { name: "Treatment photo preview" });
   await expect(dialog.getByRole("img", { name: "Treatment photo", exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Mark treatment areas" }).click();
+  const overlay = dialog.getByRole("group", { name: "Treatment area marks" });
+  await overlay.press("Enter");
+  await expect(overlay.locator("svg g")).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Discard marks" }).click();
+  await expect(overlay).toHaveCount(0);
   // Storage tokens include second-resolution issuance. Ensure the refresh
   // actually changes the URLs, otherwise a URL-keyed remount is not exercised.
   const signingSecond = Math.floor(Date.now() / 1000);
@@ -542,7 +548,13 @@ test("grid preview opener keeps focus when note refresh commits after close", as
     await expect(edit).toBeVisible({ timeout: T });
     await edit.click();
     await dialog.getByLabel("Internal notes", { exact: true }).fill(note);
-    await dialog.getByRole("button", { name: "Save details", exact: true }).click();
+    const save = dialog.getByRole("button", { name: "Save details", exact: true });
+    await save.scrollIntoViewIfNeeded();
+    await expect.poll(() => save.evaluate(button => {
+      const box = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }), { timeout: T, message: "The preview image must leave Save details clickable" }).toBe(true);
+    await save.click();
     await expect.poll(() => heldNote, { timeout: T }).toBe(true);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
