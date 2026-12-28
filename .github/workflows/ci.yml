@@ -123,6 +123,7 @@ jobs:
       browser_extended: ${{ steps.browser.outputs.browser_extended }}
       browser_specs: ${{ steps.browser.outputs.browser_specs }}
       browser_shards: ${{ steps.browser.outputs.browser_shards }}
+      browser_allocation: ${{ steps.allocation.outputs.plan }}
       # The DENOMINATOR the targeted run divides by. Declared here because a
       # step output that is not surfaced on the job resolves to an empty string
       # downstream, which would make the flag `--shard=N/` and fail the lane.
@@ -278,6 +279,17 @@ jobs:
               console.log(out);
             })();
           '
+
+      - name: Freeze the extended browser allocation for all shards
+        id: allocation
+        if: ${{ steps.browser.outputs.browser_extended == 'true' && steps.browser.outputs.browser_run == 'true' }}
+        env:
+          WIDTH: ${{ steps.browser.outputs.browser_shard_total }}
+        run: node scripts/ci/browser-allocation.mjs choose "$WIDTH" >> "$GITHUB_OUTPUT"
+
+      - name: Browser allocation ${{ steps.allocation.outputs.plan }}
+        if: ${{ steps.allocation.outputs.plan != '' }}
+        run: "true"
 
       - name: Plan summary
         run: node scripts/ci-plan.mjs --files "$(paste -sd, changed.txt)" || true
@@ -1594,7 +1606,7 @@ jobs:
           if [ "${{ needs.changes.outputs.browser_extended }}" = "true" ]; then
             SPECS=""
             NO_TESTS_OK=""
-            echo "extended coverage: native Playwright shard ${{ matrix.shard }} of ${SHARD_TOTAL}, ${WORKERS} workers"
+            echo "extended coverage: Playwright shard ${{ matrix.shard }} of ${SHARD_TOTAL}, ${WORKERS} workers"
           else
             # SHARDED OVER THE SELECTED SET, not over the whole suite. Playwright
             # partitions exactly the specs it is handed, so the group selection
@@ -1611,7 +1623,15 @@ jobs:
           # share this runner's one Supabase stack. The specs scope what they
           # seed and read to their own run, so parallel workers do not collide.
           PARALLEL_RC=0
-          npx playwright test ${SPECS} --shard=${{ matrix.shard }}/${SHARD_TOTAL} --workers=${WORKERS} --grep-invert @exclusive || PARALLEL_RC=$?
+          if [ "${{ needs.changes.outputs.browser_extended }}" = "true" ] && [ "${BROWSER_ALLOCATION:-native}" != "native" ]; then
+            LIST="$RUNNER_TEMP/ordinary-${{ matrix.shard }}.txt"
+            node scripts/ci/browser-allocation.mjs prepare "$SHARD_TOTAL" "${{ matrix.shard }}" "$LIST" || PARALLEL_RC=$?
+            if [ "$PARALLEL_RC" -eq 0 ]; then
+              npx playwright test --test-list "$LIST" --workers=${WORKERS} --grep-invert @exclusive || PARALLEL_RC=$?
+            fi
+          else
+            npx playwright test ${SPECS} --shard=${{ matrix.shard }}/${SHARD_TOTAL} --workers=${WORKERS} --grep-invert @exclusive || PARALLEL_RC=$?
+          fi
           # PASS B: the @exclusive specs change stack-global state (DAT-002
           # revokes a grant from every signed-in read), so they run ALONE, one
           # worker, after pass A has finished. Exactly once across the matrix:
@@ -1629,6 +1649,7 @@ jobs:
             exit 1
           fi
         env:
+          BROWSER_ALLOCATION: ${{ needs.changes.outputs.browser_allocation }}
           HONE_E2E_REUSE_BUILD: ${{ steps.verified.outputs.reuse }}
           # Enables the guarded fake-Resend transport (success /
           # provider-rejection / provider-exception / retry / in-progress,

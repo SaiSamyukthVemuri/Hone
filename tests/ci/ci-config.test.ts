@@ -3655,7 +3655,7 @@ describe("saturate then shard: workers before shards, one source of truth", () =
   const shardCount = (extended: boolean) => extended ? BG.EXTENDED_SHARDS : BG.TARGETED_SHARD_MAX;
 
   /** Runs the real e2e step with npx stubbed; returns each npx call and the exit code. */
-  function runE2e(o: { extended: boolean; shard: number; rcParallel?: number; rcExclusive?: number }) {
+  function runE2e(o: { extended: boolean; shard: number; rcParallel?: number; rcExclusive?: number; allocation?: string; prepare?: number }) {
     const specs = "e2e/a.spec.ts e2e/dat-002-read-failure-refusal.spec.ts";
     const script = String(e2e.run)
       .replace(/\$\{\{ needs\.changes\.outputs\.browser_reason \}\}/g, "fixture")
@@ -3665,7 +3665,7 @@ describe("saturate then shard: workers before shards, one source of truth", () =
       .replace(/\$\{\{ needs\.changes\.outputs\.browser_specs \}\}/g, specs)
       .replace(/\$\{\{ matrix\.shard \}\}/g, String(o.shard));
     expect(script, "every expression was substituted").not.toContain("${{");
-    const stub = `npx() { echo "CALL reuse=\${HONE_E2E_REUSE_BUILD:-} html=\${PLAYWRIGHT_HTML_OUTPUT_DIR:-} :: $*"; case "$*" in *--grep-invert*) return ${o.rcParallel ?? 0};; *) return ${o.rcExclusive ?? 0};; esac; }`;
+    const stub = `BROWSER_ALLOCATION="${o.allocation ?? "native"}"; RUNNER_TEMP=/tmp; node() { return ${o.prepare ?? 0}; }; npx() { echo "CALL reuse=\${HONE_E2E_REUSE_BUILD:-} html=\${PLAYWRIGHT_HTML_OUTPUT_DIR:-} :: $*"; case "$*" in *--grep-invert*) return ${o.rcParallel ?? 0};; *) return ${o.rcExclusive ?? 0};; esac; }`;
     let code = 0;
     let out = "";
     try {
@@ -3677,6 +3677,27 @@ describe("saturate then shard: workers before shards, one source of truth", () =
     }
     return { code, calls: out.split("\n").filter((l) => l.startsWith("CALL ")) };
   }
+
+  it("the timed allocation only replaces extended pass A, retaining exclusive and failure evidence", () => {
+    expect((e2e.env as Record<string, string>).BROWSER_ALLOCATION).toBe("${{ needs.changes.outputs.browser_allocation }}");
+    expect(CI).toContain("browser_allocation: ${{ steps.allocation.outputs.plan }}");
+    expect(CI).toContain('node scripts/ci/browser-allocation.mjs choose "$WIDTH" >> "$GITHUB_OUTPUT"');
+    for (let shard = 1; shard <= BG.EXTENDED_SHARDS; shard++) {
+      const r = runE2e({ extended: true, shard, allocation: "reviewed" });
+      expect(r.code).toBe(0);
+      expect(r.calls).toHaveLength(shard === 1 ? 2 : 1);
+      expect(r.calls[0]).toContain(`--test-list /tmp/ordinary-${shard}.txt --workers=2 --grep-invert @exclusive`);
+      if (shard === 1) expect(r.calls[1]).toContain("--workers=1 --grep @exclusive");
+    }
+    const targeted = runE2e({ extended: false, shard: 1, allocation: "reviewed" });
+    expect(targeted.calls[0]).toContain("--shard=1/");
+    for (const problem of [{ rcParallel: 1 }, { rcExclusive: 1 }, { prepare: 1 }]) {
+      const r = runE2e({ extended: true, shard: 1, allocation: "reviewed", ...problem });
+      expect(r.code).not.toBe(0);
+      expect(r.calls.at(-1)).toContain("--workers=1 --grep @exclusive");
+      if (problem.prepare) expect(r.calls).toHaveLength(1);
+    }
+  });
 
   it("the parallel pass reads the published worker count and divisor, and skips @exclusive", () => {
     for (const extended of [true, false]) {
@@ -3690,7 +3711,7 @@ describe("saturate then shard: workers before shards, one source of truth", () =
     }
     expect(String(e2e.run)).toContain('WORKERS="${{ needs.changes.outputs.browser_workers }}"');
     // The only literal worker count in the step is the @exclusive pass's 1.
-    expect(String(e2e.run).match(/--workers=\S+/g)).toEqual(["--workers=${WORKERS}", "--workers=1"]);
+    expect(String(e2e.run).match(/--workers=\S+/g)).toEqual(["--workers=${WORKERS}", "--workers=${WORKERS}", "--workers=1"]);
   });
 
   it("the @exclusive pass runs exactly once across the shards, alone, with its own output and report dirs", () => {
