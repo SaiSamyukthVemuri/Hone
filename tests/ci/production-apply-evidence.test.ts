@@ -657,11 +657,20 @@ describe("deploy before apply: no other workflow can answer to the check's name"
       if (file === "production-apply-evidence.yml") continue;
       const jobs = (doc as { jobs?: Record<string, { name?: unknown }> })?.jobs ?? {};
       for (const [key, job] of Object.entries(jobs)) {
+        if (file === "ci.yml" && key === "payment-browser-e2e" && job?.name === "payment browser shard ${{ matrix.shard }} (fake stripe)") continue;
         if (norm(key).includes(NAME) || norm(job?.name).includes(NAME) || norm(key.replace(/[-_]/g, " ")).includes(NAME) || (String(job?.name ?? "").includes("${{") && !EXPRESSION_NAMES.has(String(job?.name)))) out.push(`${file}: ${key}`);
       }
     }
     return out;
   }
+  it("only permits the payment shard expression on the payment job in ci.yml", () => {
+    const name = "payment browser shard ${{ matrix.shard }} (fake stripe)";
+    const payment = (value: string) => ({ jobs: { "payment-browser-e2e": { name: value } } });
+    expect(impostors([["ci.yml", payment(name)]])).toEqual([]);
+    expect(impostors([["other.yml", payment(name)]])).toEqual(["other.yml: payment-browser-e2e"]);
+    expect(impostors([["ci.yml", { jobs: { fake: { name } } }]])).toEqual(["ci.yml: fake"]);
+    expect(impostors([["ci.yml", payment(name.replace("matrix.shard", "matrix.label"))]])).toEqual(["ci.yml: payment-browser-e2e"]);
+  });
   const dir = path.join(ROOT, ".github/workflows");
   const real = (): Array<[string, unknown]> => readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).map((f) => [f, parse(readFileSync(path.join(dir, f), "utf8"))]);
   it("the real workflow directory has the name only in the evidence workflow", () => {
