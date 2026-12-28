@@ -231,6 +231,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
                 )}
                 <LiveTimePill />
                 <AppointmentStatusPill status={appt.status} />
+                {chip === "Charted" && <span className="text-fg-muted">{chip}</span>}
                 {chip && chip !== "Charted" && (
                   <span className="rounded-full bg-warning-surface px-2 py-0.5 font-medium text-warning-fg">
                     {chip}

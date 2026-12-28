@@ -134,7 +134,7 @@ test.describe("onboarding v2 — flag ON", () => {
     await expect(
       wizard.getByRole("heading", { name: "Create your first service" }),
     ).toBeVisible();
-    await expect(wizard.getByText("✓ Done")).toBeVisible();
+    await expect(wizard.getByText("Done", { exact: true })).toBeVisible();
     await wizard.getByRole("button", { name: "Continue" }).click();
 
     await expect(
@@ -696,7 +696,7 @@ test.describe("onboarding v2 — the wizard agrees with the canonical new-client
     await expect(wizard.getByText("Your booking page is live")).toHaveCount(0);
     await expect(wizard.getByText(/not ready for new clients yet/i)).toBeVisible();
     await expect(wizard.getByText("No live treatment consent form.")).toBeVisible();
-    await expect(wizard.getByText("✓ Done")).toHaveCount(0);
+    await expect(wizard.getByText("Done", { exact: true })).toHaveCount(0);
     await expect(wizard.getByRole("link", { name: "Open setup" })).toHaveAttribute("href", "/settings/consent");
     // No way to share a link or move on as if the studio were ready.
     await expect(wizard.getByRole("link", { name: "Open booking page" })).toHaveCount(0);
