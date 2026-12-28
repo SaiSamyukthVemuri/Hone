@@ -8,7 +8,7 @@ export async function timeFeedback(
   action: string,
   signal: string,
   activate: () => Promise<void>,
-  event: "click" | "keydown" = "click",
+  event: "click" | "keydown" | "pointerup" = "click",
 ) {
   const probe = await page.evaluateHandle(({ signal, event }) => {
     const result = new Promise<{ total: number; dispatch: number; visible: number } | string>((resolve) => {

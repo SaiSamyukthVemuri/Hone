@@ -230,7 +230,7 @@ describe("the scrolling tab row keeps its tab semantics", () => {
     expect(html.match(/role="tablist"/g) ?? []).toHaveLength(1);
     const tabsHtml = html.match(/<button[^>]*role="tab"[^>]*>/g) ?? [];
     expect(tabsHtml.length).toBeGreaterThanOrEqual(6);
-    expect(tabsHtml.filter(t => /tabindex="0"/i.test(t))).toEqual([expect.stringContaining('aria-selected="true"')]);
+    expect(tabsHtml.every(tab => !/tabindex="-1"| disabled/i.test(tab))).toBe(true);
     expect(tabsHtml.every(t => t.includes("font-medium") && !t.includes("font-semibold"))).toBe(true);
     expect(tabsHtml.filter((t) => /aria-selected="true"/.test(t))).toHaveLength(1);
     expect(find(html, "Notes")?.ariaCurrent).toBe("page");

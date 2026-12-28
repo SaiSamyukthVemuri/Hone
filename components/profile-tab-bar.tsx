@@ -103,7 +103,6 @@ export function ProfileTabBar({ active, tabs }: Props) {
               id={`profile-tab-${tab.value}`}
               aria-controls="profile-tab-panel"
               aria-selected={isActive}
-              tabIndex={isActive ? 0 : -1}
               onClick={() => pick(tab.value)}
               aria-current={isActive ? "page" : undefined}
               aria-busy={isPendingTarget || undefined}

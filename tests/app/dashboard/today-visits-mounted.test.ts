@@ -103,6 +103,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("keeps Charted visible on the right compact visit without marking an uncharted one", async () => {
+  await show();
+  expect(part("done", "today-row-summary")!.textContent).toContain("Charted");
+  expect(part("later", "today-row-summary")!.textContent).not.toContain("Charted");
+});
+
 describe("a closed visit", () => {
   it("shows time, client, service, practitioner, every warning and every pinned note without a press", async () => {
     await show();
