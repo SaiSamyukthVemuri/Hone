@@ -1,3 +1,4 @@
+import { clientPortraitEnabled } from "@/lib/images/portrait-policy";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { recordOpsAlert } from "@/lib/ops/alerts";
@@ -100,6 +101,52 @@ export async function signTreatmentImagesTogether(
   }
   await Promise.allSettled(alerts);
   return urls;
+}
+
+export async function signVisitPortraits(
+  studioId: string,
+  byClient: ReadonlyMap<string, string>,
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  if (!clientPortraitEnabled() || byClient.size === 0) return result;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("treatment_images")
+      .select("id, studio_id, client_id, storage_bucket, storage_path")
+      .eq("studio_id", studioId)
+      .in("client_id", [...byClient.keys()])
+      .in("id", [...byClient.values()])
+      .is("session_id", null)
+      .is("session_block_id", null)
+      .is("deleted_at", null);
+    if (error || !data) return result;
+    const verified = new Map<string, string>();
+    for (const row of data) {
+      // Security: the two IN filters do not guarantee the original client and portrait pair.
+      if (byClient.get(row.client_id) !== row.id) continue;
+      if (!validateTreatmentImagePath({
+        expectedStudioId: studioId, rowStudioId: row.studio_id, rowClientId: row.client_id,
+        storageBucket: row.storage_bucket, storagePath: row.storage_path,
+      }).ok) continue;
+      verified.set(row.client_id, row.storage_path);
+    }
+    const originals = await signTogether([...verified.values()]);
+    const paths = new Map<string, string>();
+    for (const [client, path] of verified) {
+      if (!originals.has(path)) continue;
+      const thumb = buildTreatmentImageThumbPath(path);
+      if (thumb) paths.set(client, thumb);
+    }
+    const thumbs = await signTogether([...paths.values()]);
+    for (const [client, path] of paths) {
+      const url = thumbs.get(path);
+      if (url) result.set(client, url);
+    }
+  } catch {
+    return new Map();
+  }
+  return result;
 }
 
 export async function signTreatmentImageUrl(

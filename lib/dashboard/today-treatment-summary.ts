@@ -16,5 +16,5 @@ export function compactSummary(memory: AppointmentPrepMemory, timeZone?: string)
   if (memory.modality) parts.push(memory.modality);
   if (memory.areaHeadline) parts.push(memory.areaHeadline);
   if (memory.totalMinutes != null) parts.push(`${memory.totalMinutes} min`);
-  return parts.join(" · ");
+  return parts.join("  ");
 }

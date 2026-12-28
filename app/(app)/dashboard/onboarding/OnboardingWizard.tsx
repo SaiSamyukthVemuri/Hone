@@ -119,6 +119,10 @@ export function OnboardingWizard({
     () => needsOptions ? timezoneOptionsFromLabels(model.timezone.choices, zoneLabels) : [],
     [needsOptions, model.timezone.choices],
   );
+  const currentZone = model.timezone.current;
+  const currentLabel = currentZone && active.key === "timezone"
+    ? options.find(option => option.value === currentZone)?.label ?? timezoneLabel(currentZone)
+    : null;
   const activeIndex = ONBOARDING_STEP_ORDER.indexOf(active.key);
   const stepNumber = activeIndex + 1;
   const previousStep = useRef(active.key);
@@ -203,7 +207,9 @@ export function OnboardingWizard({
             aria-label="Close setup"
             className="-m-2 flex h-11 w-11 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800"
           >
-            ✕
+            <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5 fill-none stroke-current" strokeWidth="1.5">
+              <path d="m5 5 10 10M15 5 5 15" />
+            </svg>
           </button>
         </div>
       </div>
@@ -274,7 +280,7 @@ export function OnboardingWizard({
 
         {active.key === "timezone" && active.status === "done" && model.timezone.current && (
           <p className="mt-4 text-sm text-neutral-700 dark:text-neutral-200">
-            Confirmed: {timezoneLabel(model.timezone.current)}
+            Confirmed: {currentLabel}
           </p>
         )}
 
@@ -314,7 +320,7 @@ export function OnboardingWizard({
             </label>
             {model.timezone.current && (
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Current timezone: {timezoneLabel(model.timezone.current)}.
+                Current timezone: {currentLabel}.
               </p>
             )}
             <StudioTimezoneSelect

@@ -113,7 +113,7 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
         await expect(book).toHaveCount(1);
         await expect(book).toHaveAttribute("href", "/calendar");
         const action = section.getByRole("link", {
-          name: /Review Before Today|Open client|Chart appointment|Continue charting|View session/,
+          name: /Review history|Open client|Chart appointment|Continue charting|View session/,
         });
         await expect(action).toHaveCount(1);
         await expect(section.locator('a[href^="/calendar/"]').first()).toHaveCount(1);

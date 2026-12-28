@@ -11,10 +11,10 @@ const base = {
   hasChartedArea: false,
 };
 describe("resolveNextAction", () => {
-  it("upcoming + returning client: Review Before Today -> client page", () => {
+  it("upcoming + returning client: Review history -> client page", () => {
     expect(
       resolveNextAction({ ...base, status: "confirmed", hasHistory: true }),
-    ).toEqual({ label: "Review Before Today", href: "/clients/c1", chip: null });
+    ).toEqual({ label: "Review history", href: "/clients/c1", chip: null });
   });
   it("upcoming + new client: Open client", () => {
     expect(resolveNextAction({ ...base, status: "confirmed" })).toEqual({

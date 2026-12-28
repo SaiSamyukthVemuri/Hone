@@ -169,7 +169,9 @@ describe("the picker everywhere", () => {
       "Curated name, Toronto (America/Toronto)",
       "Another name, Paris (Europe/Paris)",
     ]);
-    expect(document.body.textContent).toContain("Selected: Another name, Paris (Europe/Paris)");
+    expect(select().selectedOptions[0]?.textContent).toBe("Another name, Paris (Europe/Paris)");
+    expect(document.body.textContent?.match(/Another name, Paris/g)).toHaveLength(1);
+    expect([...select().options].every(option => option.childNodes.length === 1)).toBe(true);
     await type("curated");
     expect(shown()).toEqual(["Europe/Paris", "America/Toronto"]);
   });

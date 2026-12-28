@@ -10,7 +10,6 @@ vi.mock("@/app/(app)/clients/[id]/pinned-notes-actions", () => ({
   editClientPinnedNoteAction: async () => undefined,
 }));
 const { renderToStaticMarkup } = await import("react-dom/server");
-const { TodayRowContext } = await import("@/app/(app)/dashboard/today-context");
 const { VISIT_ACTION_CLASS, VISIT_DUE_CLASS, VisitActionRow, VisitLinks } = await import("@/app/(app)/dashboard/visit-actions");
 const { CheckoutButton } = await import("@/components/checkout-button");
 const { MarkAppointmentCompleteControl } = await import("@/components/appointment/mark-complete-control");
@@ -82,15 +81,9 @@ describe("1. the step due and Chart on the closed visit, every other link in ONE
     const buttons = tags(html, /<(a|button)\b[^>]*>/g).filter(t => /today-|mark-appointment-complete/.test(t));
     expect(buttons).toHaveLength(6);
     for (const tag of buttons) expect(attr(tag, "class"), tag).toContain("pointer-fine:min-h-8");
-    // Chart stands out on the visit that is now or next, Checkout or Finish visit on one that is over. Later visits stay quiet.
     expect(buttons.filter(tag => / bg-accent /.test(attr(tag, "class")))).toEqual([]);
-    for (const moment of [{ isCurrent: true }, { isNext: true }]) {
-      const now = renderToStaticMarkup(createElement(TodayRowContext, { value: { open: false, isCurrent: false, isNext: false, started: true, detailsId: "details", setOpen: () => undefined, ...moment } },
-        createElement(VisitActionRow, { checkout: null, chartHref: "/clients/c1/sessions/s1", finishVisit: null, more: null })));
-      expect(now, JSON.stringify(moment)).toMatch(/data-testid="today-chart"[^>]* bg-accent /);
-    }
-    expect(VISIT_DUE_CLASS).toMatch(/ bg-accent /);
-    expect(closedActions(null, { finishVisit: { href: "/calendar/a1", label: "Finish visit" } })).toMatch(/data-testid="today-next-action"[^>]* bg-accent /);
+    expect(VISIT_DUE_CLASS).toContain("border-warning-fg");
+    expect(closedActions(null, { finishVisit: { href: "/calendar/a1", label: "Finish visit" } })).toMatch(/data-testid="today-next-action"[^>]* border-warning-fg/);
     expect(VISIT_ACTION_CLASS).toMatch(/text-xs/);
     expect(VISIT_ACTION_CLASS).toMatch(/min-h-\[44px\]/);
     expect(VISIT_ACTION_CLASS).toMatch(/pointer-fine:min-h-8/);
@@ -103,11 +96,11 @@ describe("1. the step due and Chart on the closed visit, every other link in ONE
   });
   it("Open client appears once, and only when the next action goes somewhere else", () => {
     const openClient = (html: string) => html.match(/>Open client</g)?.length ?? 0;
-    for (const nextAction of [{ href: "/clients/c1", label: "Open client" }, { href: "/clients/c1", label: "Review Before Today" }]) {
+    for (const nextAction of [{ href: "/clients/c1", label: "Open client" }, { href: "/clients/c1", label: "Review history" }]) {
       const html = openedLinks({ clientHref: "/clients/c1", nextAction });
       expect(html, nextAction.label).not.toContain("today-open-client");
       expect(html, nextAction.label).toContain("today-next-action");
-      expect(openClient(html) + (html.match(/>Review Before Today</g)?.length ?? 0), nextAction.label).toBe(1);
+      expect(openClient(html) + (html.match(/>Review history</g)?.length ?? 0), nextAction.label).toBe(1);
     }
     const toSession = openedLinks({ clientHref: "/clients/c1", nextAction: { href: "/clients/c1/sessions/s1", label: "Finish visit" } });
     expect(toSession).toContain("today-open-client");

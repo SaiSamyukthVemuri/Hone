@@ -67,6 +67,15 @@ describe("current visits at a moment", () => {
     ];
     expect(rowsAt(rows, NOW, true).filter((r) => r.isCurrent).map((r) => r.id)).toEqual(["a", "b", "c"]);
   });
+  it("never opens a current visit on a different selected day, including an overnight visit", () => {
+    const overnight = { ...row("late", "23:30", "23:59", { isMine: true }), endsAt: "2026-11-03T00:30:00.000Z" };
+    const now = Date.parse("2026-11-03T00:10:00.000Z");
+    const active = rowsAt([overnight], now, true);
+    expect(openByClock([], active, () => false)).toEqual(["late"]);
+    const prior = rowsAt(active, now, false);
+    expect(prior[0]).toMatchObject({ started: true, isCurrent: false, isNext: false });
+    expect(openByClock([], prior, () => false)).toEqual([]);
+  });
   it("hands back the same rows when nothing changed, so a clock tick redraws nothing", () => {
     const rows = [row("a", "11:30", "12:30", { isCurrent: true }), row("b", "13:00", "14:00", { isNext: true })];
     expect(rowsAt(rows, NOW, true)).toBe(rows);

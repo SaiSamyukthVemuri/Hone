@@ -6,6 +6,7 @@ import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
 import { NAV_ROW_FOCUS, UI_TRANSITION, cx } from "@/components/ui/control-base";
 import { TodayRowContext, useTodayList, useTodayRow, type TodayRowState } from "./today-context";
+import styles from "./visit-actions.module.css";
 import { ROW_ID } from "./today-position";
 import { CurrentPill, NextPill } from "./today-status-pills";
 
@@ -24,7 +25,7 @@ export function TodayRow({ id, children }: { id: string; children: ReactNode }) 
   );
   return (
     <TodayRowContext value={state}>
-      <li>
+      <li data-mine-now={isCurrent && row?.isMine ? "true" : undefined}>
         <div
           id={`${ROW_ID}${id}`}
           tabIndex={-1}
@@ -33,7 +34,8 @@ export function TodayRow({ id, children }: { id: string; children: ReactNode }) 
           data-open={open}
           data-finished={row && isFinished(row) ? "true" : undefined}
           className={cx(
-            "group/visit scroll-mt-20 min-w-0 max-w-full px-4 py-2.5 page:scroll-mt-40",
+            "group/visit @container/visit relative scroll-mt-20 min-w-0 max-w-full px-4 py-2.5 page:scroll-mt-40",
+            styles.visit,
             NAV_ROW_FOCUS,
             UI_TRANSITION,
             isCurrent
@@ -95,11 +97,11 @@ export function RowToggle({ client, time }: { client: string; time: string }) {
       className={buttonClasses({
         variant: "quiet",
         size: "sm",
-        className: "gap-1.5 pr-2 max-sm:gap-1 max-sm:pl-2 max-sm:pr-0 aria-expanded:bg-surface-sunken aria-expanded:text-fg aria-expanded:forced-colors:underline",
+        className: "size-11 px-0! pointer-fine:size-8 @min-[34rem]/visit:absolute! @min-[34rem]/visit:left-3 @min-[34rem]/visit:top-2.5 aria-expanded:text-fg",
       })}
     >
-      Details
-      <svg aria-hidden="true" viewBox="0 0 16 16" className={cx("size-4 fill-none stroke-current stroke-2", UI_TRANSITION, open && "rotate-180")}>
+      <span className="sr-only">Details</span>
+      <svg aria-hidden="true" viewBox="0 0 16 16" className={cx("size-4 fill-none stroke-current stroke-2", UI_TRANSITION, !open && "-rotate-90")}>
         <path d="m4 6 4 4 4-4" />
       </svg>
     </button>
@@ -107,9 +109,8 @@ export function RowToggle({ client, time }: { client: string; time: string }) {
 }
 
 export function ChartLink({ href }: { href: string }) {
-  const { isCurrent, isNext } = useTodayRow();
   return (
-    <PendingLink href={href} data-testid="today-chart" prefetch={false} pendingLabel="Opening chart…" className={buttonClasses({ variant: isCurrent || isNext ? "primary" : "secondary", size: "sm" })}>
+    <PendingLink href={href} data-testid="today-chart" prefetch={false} pendingLabel="Opening chart…" className={buttonClasses({ variant: "secondary", size: "sm", className: styles.chart })}>
       Chart
     </PendingLink>
   );

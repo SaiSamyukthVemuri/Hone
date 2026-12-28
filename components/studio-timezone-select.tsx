@@ -42,6 +42,10 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
     [chosen, matches],
   );
 
+  const optionRows = useMemo(() => listed.map(({ value, label }) => (
+    <option key={value} value={value}>{`${label} (${value})`}</option>
+  )), [listed]);
+
   const changeNotice = useMemo(
     () => (current && value && value !== current ? describeTimezoneChange(current, value, new Date()) : null),
     [current, value],
@@ -54,7 +58,7 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
         id={`${id}-search`}
         aria-label="Search timezones"
         aria-controls={id}
-        placeholder="Search by city, zone, region or abbreviation"
+        placeholder="Search timezones"
         autoComplete="off"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -77,20 +81,11 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
             {matches.length === options.length ? "Choose a timezone" : `Choose from ${matches.length} matching`}
           </option>
         )}
-        {listed.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label} ({o.value})
-          </option>
-        ))}
+        {optionRows}
       </select>
       <p role="status" aria-live="polite" data-timezone-search-status className="text-xs text-muted-foreground">
         {matches.length === 0 ? `No timezone matches \u201c${query.trim()}\u201d.` : ""}
       </p>
-      {chosen ? (
-        <p className="text-xs text-muted-foreground">
-          Selected: {chosen.label} ({chosen.value})
-        </p>
-      ) : null}
       {suggestion && suggestion.listed !== value ? (
         <Button
           type="button"

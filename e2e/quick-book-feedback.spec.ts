@@ -83,7 +83,7 @@ async function openDrawer(page: Page): Promise<{ drawer: Locator; clientName: st
   } else {
     await page.goto(`/calendar?view=week&layout=grid&week=${day}`);
     const book = page.getByRole("button", { name: `Open quick-book draft for ${day}` });
-    await timeFeedback(page, "calendar.drawer.desktop", drawerSelector, () => book.click());
+    await timeFeedback(page, "calendar.drawer.desktop", drawerSelector, () => book.click(), "pointerup");
   }
   const drawer = page.getByRole("dialog", { name: "New appointment" });
   await expect(drawer).toBeVisible({ timeout: T });

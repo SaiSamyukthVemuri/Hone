@@ -103,6 +103,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("keeps Charted visible on the right compact visit without marking an uncharted one", async () => {
+  await show();
+  expect(part("done", "today-row-summary")!.textContent).toContain("Charted");
+  expect(part("later", "today-row-summary")!.textContent).not.toContain("Charted");
+});
+
 describe("a closed visit", () => {
   it("shows time, client, service, practitioner, every warning and every pinned note without a press", async () => {
     await show();
@@ -122,9 +128,24 @@ describe("a closed visit", () => {
   it("offers Chart and the one step that is due, then the opener", async () => {
     await show();
     const actions = (id: string) => [...part(id, "today-row-actions")!.querySelectorAll("a, button")].map((el) => el.textContent!.trim());
-    expect(actions("now")).toEqual(["Checkout", "Chart", "Details"]);
-    expect(actions("later")).toEqual(["Checkout", "Chart", "Details"]);
+    expect(actions("now")).toEqual(["Chart", "Checkout", "Details"]);
+    expect(actions("later")).toEqual(["Chart", "Checkout", "Details"]);
     expect(actions("done")).toEqual(["Chart", "Details"]);
+  });
+  it("offers a direct call and email on a closed row only for supplied contact details", async () => {
+    const visit = DAY[2]!;
+    const client = { ...visit.appt.client!, phone: "+1 (416) 555-0100", email: "example+tag@example.com" };
+    const withClient = (value: typeof visit.appt.client) => ({ ...visit, appt: { ...visit.appt, client: value } });
+    await show([withClient(client)]);
+    const summary = part("later", "today-row-summary")!;
+    expect(summary.querySelector('[aria-label="Call Client later"]')?.getAttribute("href")).toBe("tel:+14165550100");
+    expect(summary.querySelector('[aria-label="Email Client later"]')?.getAttribute("href")).toBe("mailto:example%2Btag@example.com");
+    expect(summary.querySelector('[aria-hidden="true"].rounded-full')?.textContent).toBe("CL");
+    expect(details("later").open).toBe(false);
+    for (const empty of [{ ...client, phone: "  ", email: " " }, null]) {
+      await show([withClient(empty)]);
+      expect(row("later").querySelector('a[href^="tel:"], a[href^="mailto:"]')).toBeNull();
+    }
   });
   it("names the practitioner only where that says something, and keeps Chart for a colleague's visit in the opened part", async () => {
     const elsewhere = { appt: { ...DAY[2]!.appt, id: "other", practitioner: { id: "sky", display_name: "Sky Example", color: "" } } };
@@ -164,7 +185,7 @@ describe("closed and open together lose nothing that the row had before", () => 
     await show();
     expect([...row("later").querySelectorAll("a")].map((a) => a.getAttribute("href")).sort()).toEqual([
       "/calendar/later", "/calendar/next-later", "/calendar?rebook=later", "/clients/client-later", "/clients/client-later", "/clients/client-later/intake", "/clients/client-later/sessions/new?appointment_id=later",
-      "/clients/client-later?tab=notes",
+      "/clients/client-later?tab=notes", "mailto:client@example.com",
     ].sort());
   });
   it("before the start Checkout stands in its place and waits, and a press says from when, without a window or an amount", async () => {
@@ -346,11 +367,11 @@ describe("the order of the visits", () => {
     await show(BUSY.map((row) => (row === soon ? visit("soon", "20:00", "21:00", "confirmed") : row)));
     expect(order()).toEqual(["paid", "unpaid", "uncharted", "over", "now", "later", "soon", "evening"]);
   });
-  it("Checkout is the loud button of every visit that waits for it, in its place, and Chart where the visit is now or next", async () => {
+  it("keeps due checkouts distinct while reserving the primary chart for the practitioner’s current visit", async () => {
     await show([...BUSY, visit("owes", "07:00", "08:00", "completed", { ...charted, paymentState: "settled_owing" })]);
-    const loud = (selector: string) => [...host.querySelectorAll(`[data-testid="today-row-actions"] ${selector}`)].filter((el) => / bg-accent /.test(el.className)).map((el) => el.closest('[id^="appointment-"]')!.id.slice("appointment-".length));
-    expect(loud('[data-testid="today-row-checkout"] button')).toEqual(["owes", "unpaid", "over"]);
-    expect(loud('[data-testid="today-chart"]')).toEqual(["now", "soon"]);
+    const appointments = (selector: string) => [...host.querySelectorAll(selector)].map(el => el.closest('[id^="appointment-"]')!.id.slice("appointment-".length));
+    expect(appointments('[data-testid="today-row-checkout"] button.border-warning-fg\\!')).toEqual(["owes", "unpaid", "over"]);
+    expect(appointments('[data-mine-now] [data-testid="today-chart"]')).toEqual(["now"]);
     expect(row("over").textContent).toContain("Not finished");
     expect(host.querySelectorAll('[data-testid="today-next-pill"]')).toHaveLength(1);
     expect(part("soon", "today-next-pill")!.textContent).toBe("Next");
@@ -392,6 +413,16 @@ describe("the choice between Compact and Detailed", () => {
     expect(["done", "now", "later"].map((id) => details(id).open)).toEqual([false, true, false]);
     expect(chosen.views).toEqual(["detailed", "compact"]);
     expect(document.cookie, "page script writes no cookie").toBe("");
+  });
+  it("remembers compact pins and dismissals without overriding Detailed", async () => {
+    await show();
+    act(() => opener("now").click());
+    act(() => opener("later").click());
+    act(() => choice("Detailed").click());
+    expect(["now", "later"].map((id) => details(id).open)).toEqual([true, true]);
+    act(() => opener("later").click());
+    act(() => choice("Compact").click());
+    expect(["now", "later"].map((id) => details(id).open)).toEqual([false, true]);
   });
   it("the first HTML already follows the kept choice", async () => {
     jar.view = "detailed";
@@ -443,17 +474,59 @@ describe("a visit that ends while somebody is in it", () => {
     await show(BACK_TO_BACK);
     act(() => part("now", "today-rebook")!.focus());
     await pass(55 * 60_000);
-    expect(opened()).toEqual(["now", "then"]);
+    expect(opened()).toEqual(["now"]);
+    expect(row("then").dataset.current).toBe("true");
     await pressElsewhere();
     expect(opened()).toEqual(["then"]);
   });
+  it("catches up on blur without another click or a clock tick", async () => {
+    await show(BACK_TO_BACK);
+    const link = part("now", "today-rebook")!;
+    act(() => link.focus());
+    await pass(50 * 60_000);
+    expect(opened()).toEqual(["now"]);
+    expect(document.activeElement).toBe(link);
+    act(() => link.blur());
+    await pass(10);
+    expect(opened()).toEqual(["then"]);
+  });
+
+  it("waits for a manually opened visit's editor, then respects that manual choice", async () => {
+    await show([...BACK_TO_BACK, DAY[2]!]);
+    act(() => opener("later").click());
+    act(() => row("later").querySelector<HTMLButtonElement>("[data-add-pin]")!.click());
+    const draft = row("later").querySelector("textarea")!;
+    await pressElsewhere();
+    await pass(50 * 60_000);
+    expect(row("then").dataset.current).toBe("true");
+    expect(details("then").open).toBe(false);
+    expect(draft.isConnected).toBe(true);
+    act(() => [...row("later").querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click());
+    await pressElsewhere();
+    expect(opened()).toEqual(["then"]);
+    expect(details("later").open).toBe(true);
+  });
+
+  it("skips a whole visit that passed while a previous visit was in use", async () => {
+    await show([...BACK_TO_BACK, visit("last", "14:00", "15:00", "confirmed")]);
+    const link = part("now", "today-rebook")!;
+    act(() => link.focus());
+    await pass(110 * 60_000);
+    expect(opened()).toEqual(["now"]);
+    expect(details("last").open).toBe(false);
+    await pressElsewhere();
+    expect(opened()).toEqual([]);
+    expect(details("last").open).toBe(true);
+  });
+
   it("stays open while a pinned note is being written, also without the focus, until the note is put away", async () => {
     await show(BACK_TO_BACK);
     act(() => row("now").querySelector<HTMLButtonElement>("[data-add-pin]")!.click());
     await pressElsewhere();
     await pass(55 * 60_000);
     await pressElsewhere();
-    expect([opened(), !!row("now").querySelector("textarea")]).toEqual([["now", "then"], true]);
+    expect([opened(), !!row("now").querySelector("textarea")]).toEqual([["now"], true]);
+    expect(row("then").dataset.current).toBe("true");
     act(() => [...row("now").querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click());
     await pass(100);
     await pressElsewhere();
@@ -464,7 +537,8 @@ describe("a visit that ends while somebody is in it", () => {
     await show(BACK_TO_BACK);
     act(() => part("now", "dashboard-memory-toggle")!.click());
     await pass(55 * 60_000);
-    expect(opened()).toEqual(["now", "then"]);
+    expect(opened()).toEqual(["now"]);
+    expect(row("then").dataset.current).toBe("true");
     await pressElsewhere();
     expect(opened()).toEqual(["then"]);
   });
@@ -488,6 +562,49 @@ describe("a visit that ends while somebody is in it", () => {
     act(() => void document.body.dispatchEvent(new Event("pointerup", { bubbles: true })));
     await pass(10);
     expect(opened()).toEqual(["then"]);
+  });
+  it("releases an interrupted press when the window loses and regains focus", async () => {
+    await show(BACK_TO_BACK);
+    await pass(49 * 60_000 + 59_000);
+    act(() => void document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 })));
+    act(() => void window.dispatchEvent(new Event("blur")));
+    await pass(2_000);
+    act(() => void window.dispatchEvent(new Event("focus")));
+    await pass(10);
+    expect(opened()).toEqual(["then"]);
+  });
+
+  it("waits for every touch before changing the visible rows", async () => {
+    await show(BACK_TO_BACK);
+    const touch = (type: string, pointerId: number) => {
+      const event = new PointerEvent(type, { bubbles: true, pointerType: "touch", button: 0, pointerId });
+      act(() => { document.body.dispatchEvent(event); });
+    };
+    touch("pointerdown", 1);
+    touch("pointerdown", 2);
+    touch("pointercancel", 2);
+    await pass(50 * 60_000);
+    expect(opened()).toEqual(["now"]);
+    touch("pointerup", 1);
+    await pass(10);
+    expect(opened()).toEqual(["then"]);
+  });
+
+  it("does not wait for an interrupted touch after switching away from the app", async () => {
+    await show(BACK_TO_BACK);
+    act(() => void document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 })));
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      await pass(50 * 60_000);
+      expect(opened()).toEqual(["now"]);
+      visibility.mockReturnValue("visible");
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      await pass(10);
+      expect(opened()).toEqual(["then"]);
+    } finally {
+      visibility.mockRestore();
+    }
   });
   it("a right click, which may never report its end, does not stop the list", async () => {
     await show(BACK_TO_BACK);
