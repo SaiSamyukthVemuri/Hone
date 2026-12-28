@@ -4,6 +4,7 @@ import {
   MAX_STORED_BLOCK_DRAFT_CHARS,
   clearBlockDraft,
   draftStillCurrent,
+  editDraftBase,
   readBlockDraft,
   readUnsavedBlockDraft,
   writeBlockDraft,
@@ -128,6 +129,31 @@ describe("the tab's settings-block draft store (HON-263)", () => {
     expect(writeBlockDraft(A, stored())).toBe(false);
     expect(readBlockDraft(A)).toBeNull();
     expect(() => { clearBlockDraft(A); enterBlockDraftScope(A.scope); endBlockDrafts(); }).not.toThrow();
+  });
+
+  it.each([null, "a"])("binds saved-area edits to the exact original first pass %s and block revision", (firstPassId) => {
+    const base = editDraftBase("v1", firstPassId);
+    const saved = [{ version: "v1", firstPassId }];
+    expect(draftStillCurrent({ base }, saved)).toBe(true);
+    expect(draftStillCurrent({ base }, [{ version: "v2", firstPassId }])).toBe(false);
+    expect(draftStillCurrent({ base }, [{ version: "v1", firstPassId: "b" }])).toBe(false);
+    expect(draftStillCurrent({ base }, [{ version: "v1", firstPassId: firstPassId ? null : "a" }])).toBe(false);
+    expect(draftStillCurrent({ base: ["v1"] }, saved)).toBe(false);
+    expect(draftStillCurrent({ base: [...base, "v1"] }, saved)).toBe(false);
+    expect(draftStillCurrent({ base: editDraftBase(null, firstPassId) }, [{ version: "", firstPassId }])).toBe(false);
+    expect(draftStillCurrent({ base: editDraftBase("v1", "") }, [{ version: "v1", firstPassId: "" }])).toBe(false);
+    expect(base).not.toContain("v1");
+  });
+
+  it("does not dismiss a draft merely because a different pass has identical content", () => {
+    const edit = stored({ noteFormat: "literal", base: editDraftBase("v1", "a") });
+    expect(writeBlockDraft(A, edit)).toBe(true);
+    const identical = { version: "v2", fields: edit.fields };
+    expect(readUnsavedBlockDraft(A, [{ ...identical, firstPassId: "b" }])).toEqual(edit);
+    expect(readUnsavedBlockDraft(A, [{ ...identical, firstPassId: null }])).toEqual(edit);
+    expect(readUnsavedBlockDraft(A, [{ ...identical, firstPassId: "a", version: "" }])).toEqual(edit);
+    expect(readUnsavedBlockDraft(A, [{ ...identical, firstPassId: "a" }])).toBeNull();
+    expect(readBlockDraft(A)).toBeNull();
   });
 
   it("is current only while nothing was saved since", () => {

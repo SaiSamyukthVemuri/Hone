@@ -95,7 +95,7 @@ import {
   syncAreaOperationParam,
 } from "@/lib/machines/area-operation";
 import { useBlockDraft } from "@/lib/sessions/use-block-draft";
-import { draftNeedsNoteReview, draftStillCurrent, type SavedArea } from "@/lib/sessions/block-draft-store";
+import { draftNeedsNoteReview, draftStillCurrent, editDraftBase, type SavedArea } from "@/lib/sessions/block-draft-store";
 import { KeptBlockDraft } from "@/components/kept-block-draft";
 import { KeptReadingsContext, type KeptReadingsApi, type OpenReadings } from "@/components/machines/kept-readings";
 import type { KeptReadingsFit } from "@/lib/machines/kept-readings";
@@ -367,9 +367,14 @@ export type NativeReadingsByBlock = Record<string, { readings: RecordedReading[]
 const recordedOf = (blockId: string, native: NativeReadingsByBlock = {}) =>
   native[blockId]?.unavailable ? undefined : (native[blockId]?.readings ?? []);
 
-export function savedAreaOf(b: SessionBlockWithEntries, native?: NativeReadingsByBlock): SavedArea {
+export function savedAreaOf(b: SessionBlockWithEntries, native?: NativeReadingsByBlock, editing = false): SavedArea {
   const areas = resolveBlockAreas(b.structured_areas ?? [], { primary_area: b.primary_area, side: b.side });
-  return { version: b.id, fields: initialDraft(b, firstLiveEntry(b.electrolysis_entries), null, null, areas), recorded: recordedOf(b.id, native) };
+  const first = firstLiveEntry(b.electrolysis_entries);
+  return {
+    ...(editing ? { version: b.updated_at ?? "", firstPassId: first ? first.id || "" : null } : { version: b.id }),
+    fields: initialDraft(b, first, null, null, areas),
+    recorded: recordedOf(b.id, native),
+  };
 }
 
 type LotStatus = ProbeLotAutofillResult["kind"] | "manual" | "copied" | null;
@@ -751,11 +756,13 @@ export function BlockSetupForm({
   useReportDraft({ draft: createAttemptOpen, unresolved: false }, draftRegistry.api);
   const [heldVersion, setHeldVersion] = useHeldBlockVersion(block?.updated_at ?? null);
   const blockVersion = block ? heldVersion : null;
+  const [openedPass] = useState(firstEntry ?? null);
   // Constraint: after a lost answer the new area may exist, so its text must not restore beside it.
   const savedAreaIds = useRef<string[]>([]);
   if (!saveUnresolved && !pending) savedAreaIds.current = (savedBlocks ?? []).map((b) => b.id);
   const savedAreas: SavedArea[] = block
-    ? [{ version: blockVersion ?? "", fields: initialDraft(block, firstEntry, null, null, initialAreas), recorded: recordedOf(block.id, nativeReadings) }]
+    ? [{ version: block.updated_at ?? "", firstPassId: firstEntry ? firstEntry.id || "" : null,
+      fields: initialDraft(block, firstEntry, null, null, initialAreas), recorded: recordedOf(block.id, nativeReadings) }]
     : (savedBlocks ?? []).map((b) => savedAreaOf(b, nativeReadings));
   const typed = JSON.stringify(draft) !== initialDraftJson.current;
   const dirty = reuse !== null || typed || draftRegistry.view.anyDraft;
@@ -769,7 +776,7 @@ export function BlockSetupForm({
   const kept = useBlockDraft({
     key: draftScope ? { scope: draftScope, clientId, sessionId, blockId: block?.id ?? null } : null,
     saved: savedAreas,
-    base: block ? [blockVersion ?? ""] : savedAreaIds.current,
+    base: block ? editDraftBase(blockVersion, openedPass ? openedPass.id || "" : null) : savedAreaIds.current,
     fields: draft,
     machineKind,
     typed: typed || reuse !== null,
@@ -781,8 +788,10 @@ export function BlockSetupForm({
     [offeredReadings],
   );
   const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
-  const draftCurrent = kept.offer !== null && draftStillCurrent(kept.offer, savedAreas);
-  const reviewNote = kept.offer !== null && draftNeedsNoteReview(kept.offer, firstEntry);
+  const draftCurrent = kept.offer !== null && draftStillCurrent(kept.offer, savedAreas)
+    && (!block || (blockVersion === block.updated_at && samePass(openedPass, firstEntry ?? null)));
+  const reviewNote = kept.offer !== null && (draftNeedsNoteReview(kept.offer, firstEntry)
+    || (!!block && kept.offer.noteFormat !== "literal"));
   function restoreKept(withReadings: boolean) {
     if (!kept.offer || !draftCurrent || reviewNote) return;
     const { fields, machineKind: keptKind, readings } = kept.offer;
@@ -1081,7 +1090,6 @@ export function BlockSetupForm({
   });
 
   const [heldPassIds] = useState(livePassIds);
-  const [openedPass] = useState(firstEntry ?? null);
   const saveBlocked =
     pending ||
     multiplexLoad === "loading" ||

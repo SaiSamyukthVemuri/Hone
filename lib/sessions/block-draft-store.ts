@@ -113,10 +113,30 @@ export function writeBlockDraft(key: BlockDraftKey, value: StoredBlockDraft): bo
   }
 }
 
-export type SavedArea = { version: string; fields: BlockDraft; recorded?: readonly RecordedReading[] };
+export type SavedArea = { version: string; fields: BlockDraft; recorded?: readonly RecordedReading[]; firstPassId?: string | null };
+type SavedTarget = Pick<SavedArea, "version" | "firstPassId">;
 
-export function draftStillCurrent(stored: Pick<StoredBlockDraft, "base">, saved: readonly Pick<SavedArea, "version">[]): boolean {
-  return saved.every((s) => stored.base.includes(s.version));
+// Constraint: deleting a pass leaves the block revision intact, so older tabs must not see a matching timestamp.
+const editVersion = (version: string | null) => `block:${version ?? ""}`;
+const editPass = (id: string | null) => id === null ? "no-pass" : `pass:${id}`;
+
+export function editDraftBase(version: string | null, firstPassId: string | null): string[] {
+  return [editVersion(version), editPass(firstPassId)];
+}
+
+function sameDraftTarget(base: readonly string[], area: SavedTarget): boolean {
+  if (area.firstPassId === undefined) return true;
+  return !!area.version && base.length === 2 && base[0].startsWith("block:") && base[0] !== "block:"
+    && area.firstPassId !== "" && base[1] === editPass(area.firstPassId);
+}
+
+function hasDraftVersion(base: readonly string[], area: SavedTarget): boolean {
+  if (area.firstPassId === undefined) return base.includes(area.version);
+  return !!area.version && base[0] === editVersion(area.version);
+}
+
+export function draftStillCurrent(stored: Pick<StoredBlockDraft, "base">, saved: readonly SavedTarget[]): boolean {
+  return saved.every((s) => sameDraftTarget(stored.base, s) && hasDraftVersion(stored.base, s));
 }
 
 // Constraint: the server derives the first three from areas and observations; the last two compare unordered.
@@ -145,7 +165,8 @@ export function readUnsavedBlockDraft(key: BlockDraftKey, saved: readonly SavedA
   const stored = readBlockDraft(key);
   if (!stored) return null;
   const { readings } = stored;
-  const alreadySaved = saved.some((s) => !stored.base.includes(s.version) && draftMatchesSaved(stored.fields, s.fields)
+  const alreadySaved = saved.some((s) => sameDraftTarget(stored.base, s) && !hasDraftVersion(stored.base, s)
+    && draftMatchesSaved(stored.fields, s.fields)
     && (!readings || (s.recorded !== undefined && readingsReachedChart(readings, s.recorded))));
   if (alreadySaved) clearBlockDraft(key);
   return alreadySaved ? null : stored;
