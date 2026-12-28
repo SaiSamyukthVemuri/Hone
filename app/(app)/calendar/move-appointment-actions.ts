@@ -316,7 +316,7 @@ export async function moveAppointmentAction(input: {
     }
   }
 
-  const { row, error } = await timed("calendar.move-confirmation", async () => {
+  const { row, failureCode } = await timed("calendar.move-confirmation", async () => {
     const { data: rows, error } = await admin.rpc("move_or_reassign_appointment", {
       p_appointment_id: appointmentId,
       p_studio_id: studio.id,
@@ -330,17 +330,17 @@ export async function moveAppointmentAction(input: {
     const row = (Array.isArray(rows) ? rows[0] : rows) as
       | { result: string; new_starts_at: string; new_ends_at: string }
       | undefined;
-    return { ok: !error && row?.result === "moved", row, error };
+    return { ok: !error && row?.result === "moved", row, failureCode: error ? dbErrorCode(error) : null };
   });
 
-  if (error) {
-    if ((error as { code?: string }).code === "23P01") {
+  if (failureCode) {
+    if (failureCode === "23P01") {
       return { ok: false, code: "conflict", error: "This time overlaps another appointment or a block. Choose a different time." };
     }
-    if ((error as { code?: string }).code === "HB001") {
+    if (failureCode === "HB001") {
       return { ok: false, code: "conflict", error: "That time is no longer available. Choose another time." };
     }
-    console.error(JSON.stringify({ event: "move_appointment_rpc_error", code: dbErrorCode(error) }));
+    console.error(JSON.stringify({ event: "move_appointment_rpc_error", code: failureCode }));
     return { ok: false, error: "We couldn't move the appointment. Please try again." };
   }
 
