@@ -1,0 +1,8 @@
+li:nth-child(1 of [data-mine-now="true"]:has(.chart)) .chart {
+  background-color: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
+}
+li:nth-child(1 of [data-mine-now="true"]:has(.chart)) .chart:hover {
+  background-color: var(--color-accent-hover);
+}

@@ -49,8 +49,8 @@ export function rowsAt<Row extends TodayRow>(rows: readonly Row[], nowMs: number
   const next = Math.min(...coming.map((row) => Date.parse(row.startsAt)));
   let changed = false;
   const at = rows.map((row) => {
-    const isCurrent = isCurrentAppointment({ id: row.id, starts_at: row.startsAt, ends_at: row.endsAt, status: row.status }, nowMs);
-    const isNext = coming.includes(row) && Date.parse(row.startsAt) === next;
+    const isCurrent = isToday && isCurrentAppointment({ id: row.id, starts_at: row.startsAt, ends_at: row.endsAt, status: row.status }, nowMs);
+    const isNext = Number.isFinite(next) && !isFinished(row) && Date.parse(row.startsAt) === next;
     const started = hasStarted(row, nowMs);
     if (isCurrent === row.isCurrent && isNext === row.isNext && started === row.started) return row;
     changed = true;

@@ -11,7 +11,7 @@ export function RowPinnedNotes<Pin extends RowPin>({ pinnedNotes, renderNote, ad
   const hasNotes = !!pinnedNotes?.length;
   if (!hasNotes && !addNote) return null;
   return (
-    <section aria-label={hasNotes ? "Pinned notes" : undefined} className={hasNotes ? "mt-1 min-w-0 rounded-md border border-amber-200 border-l-2 border-l-amber-300 bg-amber-50 px-2.5 sm:group-data-[open=false]/visit:flex sm:group-data-[open=false]/visit:items-baseline sm:group-data-[open=false]/visit:gap-3 dark:border-amber-800 dark:bg-amber-950/30" : undefined}>
+    <section aria-label={hasNotes ? "Pinned notes" : undefined} className={hasNotes ? "mt-1 min-w-0 rounded-md bg-amber-50 px-2.5 sm:group-data-[open=false]/visit:flex sm:group-data-[open=false]/visit:items-baseline sm:group-data-[open=false]/visit:gap-3 dark:bg-amber-950/30" : undefined}>
       <div className={hasNotes ? "flex flex-wrap items-center justify-between gap-x-2" : undefined}>
         {hasNotes && <span className="whitespace-nowrap text-xs font-semibold text-amber-900 dark:text-amber-200">Pinned notes</span>}
         {addNote}

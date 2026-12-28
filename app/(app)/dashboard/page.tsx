@@ -9,7 +9,6 @@ import { computeTimeInsights, formatInsightHours, insightPeriod } from "@/lib/ca
 import { getBoundaryCrossingAppointments } from "@/lib/calendar/boundary-appointments";
 import Link from "next/link";
 import { buttonClasses } from "@/components/ui/button";
-import { cx } from "@/components/ui/control-base";
 import { PendingLink } from "@/components/pending-link";
 import { createClient } from "@/lib/supabase/server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
@@ -144,6 +143,8 @@ import type {
   ClientIntakeForm,
   Service,
 } from "@/lib/types/database";
+import { clientPortraitEnabled } from "@/lib/images/portrait-policy";
+import { signVisitPortraits } from "../clients/[id]/images/sign-treatment-image";
 import type { TodayAppointment } from "./appointment-row";
 import { Overview, OverviewPart, OverviewToggle } from "./overview";
 import { AttentionPanel, DashboardPanels } from "./attention-collapse";
@@ -153,10 +154,6 @@ import { TodaySection } from "./today-section";
 import { DashboardGreeting } from "./DashboardGreeting";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-function truncate(text: string, max: number): string {
-  if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
-}
 
 const DAY_NAV_GROUP =
   "inline-flex items-stretch overflow-hidden rounded-md border border-neutral-300 dark:border-neutral-700";
@@ -327,11 +324,12 @@ export default async function DashboardPage({
     ? null
     : timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(() => null);
 
+  const portraitsEnabled = (isOwner || practitioner.role === "practitioner") && clientPortraitEnabled();
   const { data: apptRows, error: apptErr } = await timed("dashboard.roster", () => readWithPreferredName((includePreferred) =>
     supabase
       .from("appointments")
       .select(
-        `id, starts_at, ends_at, duration_minutes, status, client_id, client:clients(id, name, ${preferredNameColumn(includePreferred)}allergies, pronouns, email), service:services(id, name, modality), practitioner:practitioners!appointments_practitioner_same_studio_fk(id, display_name, color)`,
+        `id, starts_at, ends_at, duration_minutes, status, client_id, client:clients(id, name, ${preferredNameColumn(includePreferred)}allergies, pronouns, email, phone${portraitsEnabled ? ", portrait_image_id" : ""}), service:services(id, name, modality), practitioner:practitioners!appointments_practitioner_same_studio_fk(id, display_name, color)`,
       )
       .eq("studio_id", studio.id)
       .gte("starts_at", startUtc.toISOString())
@@ -350,8 +348,8 @@ export default async function DashboardPage({
     status: AppointmentStatus;
     client_id: string;
     client:
-      | (Pick<Client, "id" | "name" | "allergies" | "pronouns" | "email"> & { preferred_name?: string | null })
-      | (Pick<Client, "id" | "name" | "allergies" | "pronouns" | "email"> & { preferred_name?: string | null })[]
+      | (Pick<Client, "id" | "name" | "allergies" | "pronouns" | "email" | "phone"> & { preferred_name?: string | null; portrait_image_id?: string | null })
+      | (Pick<Client, "id" | "name" | "allergies" | "pronouns" | "email" | "phone"> & { preferred_name?: string | null; portrait_image_id?: string | null })[]
       | null;
     service:
       | Pick<Service, "id" | "name" | "modality">
@@ -379,6 +377,21 @@ export default async function DashboardPage({
   }));
 
   const visibleAppointments = rosterVisits(dayAppointments, rosterScope, practitioner.id);
+
+  if (portraitsEnabled) {
+    const ids = new Map<string, string>();
+    for (const { client, client_id } of visibleAppointments) {
+      if (client?.portrait_image_id && client.id === client_id) ids.set(client.id, client.portrait_image_id);
+    }
+    if (ids.size) {
+      const portraits = signVisitPortraits(studio.id, ids);
+      for (const { client, client_id } of visibleAppointments) {
+        if (client && client.id === client_id && ids.has(client.id)) {
+          client.portrait = portraits.then(urls => urls.get(client_id) ?? null);
+        }
+      }
+    }
+  }
 
   const selectedDayClientIds = Array.from(
     new Set(visibleAppointments.map((a) => a.client_id)),

@@ -261,6 +261,7 @@
  * the row being read in place, so the browser must not correct the same change twice. */
 @media (width >= 64rem), ((width >= 40rem) and (height >= 40rem)) {
   .panel-scroll {
+    scrollbar-gutter: stable;
     overflow-y: auto;
     overflow-anchor: none;
     scroll-padding-block: 0.75rem;

@@ -114,7 +114,7 @@ export function DashboardTreatmentMemory({
             ) : result.status === "loaded" ? (
               <>
                 <p className="mb-2 text-xs text-fg-muted">
-                  <span className="font-medium">Last treatment</span>{" · "}
+                  <span className="mr-2 font-medium">Last treatment</span>
                   {compactSummary({ ...result.memory, areaHeadline: null, totalMinutes: null }, timeZone)}
                 </p>
                 <AppointmentPrepMemoryCard

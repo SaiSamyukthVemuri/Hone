@@ -78,6 +78,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
   const [place] = useState(() => (openedByClient ? readTodayPlace(tabStorage(), placeKey, cameBackHere()) : null));
   const [view, setView] = useState<TodayView>(savedView);
   const [open, setOpen] = useState<OpenRows>(() => (place ? openAsLeft(rows, place, view) : openingRows(rows, view)));
+  const compactChoices = useRef<OpenRows>({});
   const [byClock, setByClock] = useState(() => openByClock([], rows, () => false));
   const [target, setTarget] = useState<Target | null>(place && targetOf(place));
   const [nowInView, setNowInView] = useState(true);
@@ -88,7 +89,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
   const positioned = useRef(false);
 
   const lastPressed = useRef<string | null>(null);
-  const pressing = useRef(false);
+  const pressing = useRef(new Set<number>());
 
   const latest = useRef({ rows, view, open, byClock });
   useLayoutEffect(() => {
@@ -98,12 +99,25 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
   // Constraint: nothing opens or closes under a finger, behind a window, or while a visit is in use.
   const follow = useCallback(() => {
     const box = list.current;
-    if (!box || pressing.current || windowIsOpen()) return;
-    const before = latest.current.byClock;
-    const after = openByClock(before, latest.current.rows, (id) => rowInUse(id, lastPressed.current));
+    if (!box || pressing.current.size || document.visibilityState !== "visible" || windowIsOpen()) return;
+    const { byClock: before, rows, view, open } = latest.current;
+    const inUse = (id: string) => rowInUse(id, lastPressed.current);
+    const after = openByClock(before, rows, inUse);
     if (after === before) return;
-    keepPlaceWithoutBrowser();
     const changed = [...before, ...after].filter((id) => before.includes(id) !== after.includes(id));
+    if (view === "compact") {
+      const opening = changed.filter((id) => after.includes(id) && open[id] === undefined);
+      if (opening.length) {
+        const focused = rowOf(document.activeElement);
+        const busy = rows.some((row) =>
+          (opening.length > 1 || row.id !== opening[0]) &&
+          (row.id === focused || isRowOpen(row, view, open, before)) &&
+          inUse(row.id)
+        );
+        if (busy) return;
+      }
+    }
+    keepPlaceWithoutBrowser();
     if (changed.some((id) => !startsInSight(box, id))) openWithoutMotion(box);
     setByClock(after);
   }, []);
@@ -115,22 +129,33 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
       timer = window.setTimeout(follow);
     };
     const down = (event: PointerEvent) => {
-      if (event.button === 0) pressing.current = true;
+      if (event.button === 0) pressing.current.add(event.pointerId);
     };
-    const up = () => {
-      pressing.current = false;
-      soon();
+    const up = (event: PointerEvent) => {
+      pressing.current.delete(event.pointerId);
+      if (!pressing.current.size) soon();
     };
-    const quiet = ["click", "keyup"] as const;
+    const interrupted = () => { pressing.current.clear(); };
+    const visibility = () => {
+      if (document.visibilityState === "hidden") interrupted();
+      else soon();
+    };
+    const quiet = ["click", "keyup", "focusout"] as const;
     const ends = ["pointerup", "pointercancel"] as const;
-    document.addEventListener("pointerdown", down);
+    window.addEventListener("blur", interrupted);
+    window.addEventListener("focus", soon);
+    document.addEventListener("visibilitychange", visibility);
+    document.addEventListener("pointerdown", down, true);
     for (const event of quiet) document.addEventListener(event, soon);
-    for (const event of ends) document.addEventListener(event, up);
+    for (const event of ends) document.addEventListener(event, up, true);
     return () => {
       window.clearTimeout(timer);
-      document.removeEventListener("pointerdown", down);
+      window.removeEventListener("blur", interrupted);
+      window.removeEventListener("focus", soon);
+      document.removeEventListener("visibilitychange", visibility);
+      document.removeEventListener("pointerdown", down, true);
       for (const event of quiet) document.removeEventListener(event, soon);
-      for (const event of ends) document.removeEventListener(event, up);
+      for (const event of ends) document.removeEventListener(event, up, true);
     };
   }, [follow]);
 
@@ -283,8 +308,9 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
         const box = list.current;
         const spot = box && firstVisibleRow(box);
         if (box) openWithoutMotion(box);
+        if (view === "compact") compactChoices.current = open;
         setView(next);
-        setOpen(openingRows(rows, next));
+        setOpen(next === "compact" ? compactChoices.current : openingRows(rows, next));
         if (spot) setTarget({ row: spot.row, offset: Math.max(spot.offset, 0), pageTop: null, opening: false });
       },
       row: (id) => byId.get(id),
