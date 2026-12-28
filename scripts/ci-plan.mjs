@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { releaseCandidate, verificationScope } from "./classify-changes.mjs";
 import { resolveProductionBranch } from "./lib/production-branch.mjs";
 import { selectBrowserGroups, specsForGroups, browserShardTotal, BROWSER_WORKERS } from "./browser-groups.mjs";
@@ -35,9 +35,11 @@ export function changedFiles() {
 
 export function localRelease() {
   if (process.argv.includes("--release") || process.env.HONE_RELEASE_CANDIDATE === "true") return true;
-  const ref = process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME ||
-    execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim();
-  return releaseCandidate(ref);
+  const ref = process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME;
+  if (ref) return releaseCandidate(ref);
+  if (process.argv.includes("--files")) return false;
+  const branch = spawnSync("git", ["branch", "--show-current"], { encoding: "utf8" });
+  return branch.status !== 0 || !branch.stdout.trim() || releaseCandidate(branch.stdout.trim());
 }
 
 export function buildPlan(files, release = false) {
