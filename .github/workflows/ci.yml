@@ -301,6 +301,76 @@ jobs:
         run: "true"
 
 
+  bundle-browser:
+    name: build browser E2E app
+    needs: changes
+    if: ${{ github.run_attempt == '1' && github.event.pull_request.draft != true && needs.changes.outputs.docs_only != 'true' && (needs.changes.outputs.full_matrix_required == 'true' || (needs.changes.outputs.browser_run == 'true' && needs.changes.outputs.browser_shard_total != '1')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.22.1"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Build guarded browser application
+        id: build
+        run: node scripts/ci/e2e-bundle.mjs produce browser
+      - name: Upload browser application
+        id: upload
+        if: success()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: app-browser-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/app-browser.tgz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  bundle-payment:
+    name: build payment E2E app
+    needs: changes
+    if: ${{ github.run_attempt == '1' && github.event.pull_request.draft != true && needs.changes.outputs.docs_only != 'true' && (needs.changes.outputs.full_matrix_required == 'true' || needs.changes.outputs.payment == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.22.1"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Build guarded payment application
+        id: build
+        run: node scripts/ci/e2e-bundle.mjs produce payment
+      - name: Upload payment application
+        id: upload
+        if: success()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: app-payment-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/app-payment.tgz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
   # These workers run from source. Keep the 25 min failure ceiling on each
   # to cover slow installs (7.1 min on e77b83cd) and slow test runners.
   validate-checks:
@@ -1170,7 +1240,7 @@ jobs:
     # Dynamic name: branch protection must NOT depend on it. The stable
     # required check is the `browser-e2e` aggregator at the end of this file.
     name: browser shard ${{ matrix.shard }} (${{ needs.changes.outputs.browser_extended == 'true' && 'extended' || 'targeted' }})
-    needs: [changes, records-preflight, validate]
+    needs: [changes, records-preflight, validate, bundle-browser]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success') && github.event.pull_request.draft != true && ( needs.changes.outputs.browser_run == 'true' || needs.changes.outputs.full_matrix_required == 'true' ) }}
     runs-on: ubuntu-24.04
     # D7b: read-only package scope for the authenticated ghcr.io image pull only.
@@ -1481,6 +1551,21 @@ jobs:
           path: ~/apt-debs
           key: pw-debs-${{ steps.img.outputs.id }}-${{ steps.pw.outputs.version }}
 
+      - name: Download same-run browser application
+        if: ${{ github.run_attempt == '1' && needs.bundle-browser.result == 'success' && needs.bundle-browser.outputs.artifact_id != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.bundle-browser.outputs.artifact_id }}
+          path: ${{ runner.temp }}
+          merge-multiple: true
+
+      - name: Verify browser application and checkout
+        if: ${{ github.run_attempt == '1' && needs.bundle-browser.result != 'skipped' }}
+        id: verified
+        env:
+          EXPECTED_DIGEST: ${{ needs.bundle-browser.outputs.digest }}
+        run: node scripts/ci/e2e-bundle.mjs restore browser
+
       - name: Record setup duration
         id: setup_done
         run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
@@ -1533,6 +1618,7 @@ jobs:
             exit 1
           fi
         env:
+          HONE_E2E_REUSE_BUILD: ${{ steps.verified.outputs.reuse }}
           # Enables the guarded fake-Resend transport (success /
           # provider-rejection / provider-exception / retry / in-progress,
           # selected per-recipient by the recipient's local-part prefix).
@@ -1889,7 +1975,7 @@ jobs:
   # Keep one worker per ledger. No Vercel markers, sk_test_dummy only.
   payment-browser-e2e:
     name: payment browser shard ${{ matrix.shard }} (fake stripe)
-    needs: [changes, records-preflight, validate]
+    needs: [changes, records-preflight, validate, bundle-payment]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success') && github.event.pull_request.draft != true && ( needs.changes.outputs.payment == 'true' || needs.changes.outputs.full_matrix_required == 'true' ) }}
     strategy:
       fail-fast: false
@@ -2148,8 +2234,25 @@ jobs:
           path: ~/apt-debs
           key: pw-debs-${{ steps.img.outputs.id }}-${{ steps.pw.outputs.version }}
 
+      - name: Download same-run payment application
+        if: ${{ github.run_attempt == '1' && needs.bundle-payment.result == 'success' && needs.bundle-payment.outputs.artifact_id != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.bundle-payment.outputs.artifact_id }}
+          path: ${{ runner.temp }}
+          merge-multiple: true
+
+      - name: Verify payment application and checkout
+        if: ${{ github.run_attempt == '1' && needs.bundle-payment.result != 'skipped' }}
+        id: verified
+        env:
+          EXPECTED_DIGEST: ${{ needs.bundle-payment.outputs.digest }}
+        run: node scripts/ci/e2e-bundle.mjs restore payment
+
       - name: Payment browser E2E (quick checkout, guarded fake Stripe)
         id: payment
+        env:
+          HONE_E2E_REUSE_BUILD: ${{ steps.verified.outputs.reuse }}
         run: |
           npm run test:e2e:payment -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=1
           echo "shard_${{ matrix.shard }}=passed" >> "$GITHUB_OUTPUT"
@@ -2178,7 +2281,7 @@ jobs:
 
   payment-browser-result:
     name: payment browser e2e (fake stripe)
-    needs: [changes, records-preflight, validate, payment-browser-e2e]
+    needs: [changes, records-preflight, validate, bundle-payment, payment-browser-e2e]
     if: ${{ always() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success') && github.event.pull_request.draft != true && ( needs.changes.outputs.payment == 'true' || needs.changes.outputs.full_matrix_required == 'true' ) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -2209,7 +2312,7 @@ jobs:
   # Separate job (own runner) → no port collision with the other browser lanes.
   mobile-completion-e2e:
     name: mobile completion e2e (chromium iphone-profile)
-    needs: [changes, records-preflight, validate]
+    needs: [changes, records-preflight, validate, bundle-payment]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success') && github.event.pull_request.draft != true && ( needs.changes.outputs.mobile == 'true' || needs.changes.outputs.full_matrix_required == 'true' ) }}
     runs-on: ubuntu-24.04
     # D7b: read-only package scope for the authenticated ghcr.io image pull only.
@@ -2446,7 +2549,25 @@ jobs:
           path: ~/apt-debs
           key: pw-debs-${{ steps.img.outputs.id }}-${{ steps.pw.outputs.version }}
 
+      - name: Download same-run payment application
+        if: ${{ github.run_attempt == '1' && needs.bundle-payment.result == 'success' && needs.bundle-payment.outputs.artifact_id != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.bundle-payment.outputs.artifact_id }}
+          path: ${{ runner.temp }}
+          merge-multiple: true
+
+      - name: Verify payment application and checkout
+        if: ${{ github.run_attempt == '1' && needs.bundle-payment.result != 'skipped' }}
+        id: verified
+        env:
+          EXPECTED_DIGEST: ${{ needs.bundle-payment.outputs.digest }}
+        run: node scripts/ci/e2e-bundle.mjs restore mobile
+
       - name: Mobile completion browser E2E (chromium iphone-profile + control)
+        id: mobile
+        env:
+          HONE_E2E_REUSE_BUILD: ${{ steps.verified.outputs.reuse }}
         run: npm run test:e2e:mobile
 
       - name: Clean run-scoped fake ledger temp files
@@ -2783,7 +2904,7 @@ jobs:
   # still gets both lanes; that is where "any application change" is now checked.
   storage-photos:
     name: storage photos (not required)
-    needs: [changes, records-preflight, validate]
+    needs: [changes, records-preflight, validate, bundle-browser]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success') && github.event.pull_request.draft != true && ( needs.changes.outputs.full_matrix_required == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.browser_run == 'true' && needs.changes.outputs.browser_extended == 'true') || needs.changes.outputs.storage_photos == 'true' || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photos-thumbnail-recovery.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/treatment-image-upload-formats.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-client-portrait.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-labels.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-privacy.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-upload-retry.spec.ts') ) }}
     runs-on: ubuntu-24.04
     # D7b: read-only package scope for the authenticated ghcr.io image pull only.
@@ -3002,14 +3123,31 @@ jobs:
       # 4368722781). Each of the two test steps runs when the preflight passed,
       # whatever the other one did (the mirror rule); the browser step also
       # needs its system packages, whose success implies the earlier prep.
+      - name: Download same-run browser application
+        if: ${{ github.run_attempt == '1' && needs.bundle-browser.result == 'success' && needs.bundle-browser.outputs.artifact_id != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.bundle-browser.outputs.artifact_id }}
+          path: ${{ runner.temp }}
+          merge-multiple: true
+
+      - name: Verify browser application and checkout
+        if: ${{ github.run_attempt == '1' && needs.bundle-browser.result != 'skipped' }}
+        id: verified
+        env:
+          EXPECTED_DIGEST: ${{ needs.bundle-browser.outputs.digest }}
+        run: node scripts/ci/e2e-bundle.mjs restore browser
+
       - name: Signed-URL route DB cases (storage-dependent)
         if: ${{ !cancelled() && steps.storage_up.outcome == 'success' }}
         run: npx vitest run --config vitest.db.config.ts tests/db/treatment-image-signed-url-route.db.test.ts
 
       - name: Storage photo E2E (CLN-005 + ENG-002)
+        id: photos
         if: ${{ !cancelled() && steps.storage_up.outcome == 'success' && steps.pw_sys.outcome == 'success' }}
         run: npx playwright test e2e/fett-photos-thumbnail-recovery.spec.ts e2e/treatment-image-upload-formats.spec.ts e2e/fett-client-portrait.spec.ts e2e/fett-photo-labels.spec.ts e2e/fett-photo-privacy.spec.ts e2e/fett-photo-upload-retry.spec.ts --project=chromium
         env:
+          HONE_E2E_REUSE_BUILD: ${{ steps.verified.outputs.reuse }}
           HONE_E2E_FAKE_RESEND: "1"
 
       - name: Upload Playwright traces on failure

@@ -75,7 +75,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm run e2e:payment-server",
+    command: process.env.HONE_E2E_REUSE_BUILD === "1" ? "npm run start" : "npm run e2e:payment-server",
     url: PAYMENT_E2E_APP_ORIGIN,
     env: PAYMENT_WEB_SERVER_ENV,
     // TEST-PORT-01: Hone evidence never reuses a running server, so an occupied

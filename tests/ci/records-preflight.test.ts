@@ -52,7 +52,11 @@ describe("CI-COST-02 records pre-flight", () => {
     for (const s of pre.steps) expect(s.if, s.name).toBe("${{ github.event_name == 'pull_request' }}");
   });
   it("every heavy lane waits for pre-flight and validation, with the original browser dependencies", () => {
-    for (const j of HEAVY) expect(jobs[j].needs, j).toEqual(["changes", "records-preflight", "validate"]);
+    for (const j of HEAVY) {
+      const producers = ["browser-e2e-shard", "storage-photos"].includes(j) ? ["bundle-browser"] :
+        ["payment-browser-e2e", "mobile-completion-e2e"].includes(j) ? ["bundle-payment"] : [];
+      expect(jobs[j].needs, j).toEqual(["changes", "records-preflight", "validate", ...producers]);
+    }
     expect(jobs["canonical-record"].needs).toBe("changes");
     expect(jobs["browser-e2e"].needs).toEqual(["changes", "browser-e2e-shard", "canonical-record"]);
     for (const j of HEAVY) {
