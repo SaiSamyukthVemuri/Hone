@@ -14,6 +14,8 @@ vi.mock("@/lib/supabase/server", () => ({
     rpc: async () => ({ data: { eligible: true, source_session_id: "src", source_fingerprint: "fp", source_started_at: "2026-11-01T00:00:00Z" }, error: null }),
     from(table: string) {
       let counting = false;
+      let embedded = false;
+      const passOrder: string[] = [];
       const filters: Array<(r: Row) => boolean> = [];
       const order: string[] = [];
       const readRows = () => {
@@ -27,27 +29,65 @@ vi.mock("@/lib/supabase/server", () => ({
             return 0;
           });
         }
-        return rows.slice(0, API_ROWS);
+        return rows;
       };
       const answer = () => h.failing.has(table)
         ? { data: null, error: { code: "57014" } }
         : h.missing.has(table) ? { data: null, error: null }
-        : { data: readRows(), count: counting ? h.totals[table] : null, error: null };
+        : { data: readRows().slice(0, API_ROWS), count: counting ? h.totals[table] ?? readRows().length : null, error: null };
       const q: Record<string, unknown> = {};
       q.limit = () => q;
       q.eq = (column: string, value: unknown) => {
         filters.push(r => !(column in r) || r[column] === value);
         return q;
       };
-      q.select = (_: string, options?: { count: string }) => { counting = options?.count === "exact"; return q; };
-      q.order = (column: string, options: { ascending: boolean }) => { if (options.ascending) order.push(column); return q; };
+      q.select = (fields: string, options?: { count: string }) => {
+        counting = options?.count === "exact";
+        embedded = table === "sessions" && fields.includes("blocks:session_blocks(");
+        return q;
+      };
+      q.order = (column: string, options: { ascending?: boolean; referencedTable?: string }) => {
+        if (options.ascending !== false) (options.referencedTable === "passes" ? passOrder : order).push(column);
+        return q;
+      };
       q.is = (column: string, value: null) => { filters.push(r => (r[column] ?? null) === value); return q; };
       q.not = (column: string, op: string, value: null) => {
         if (op === "is") filters.push(r => (r[column] ?? null) !== value);
         return q;
       };
       q.in = (column: string, values: unknown[]) => { filters.push((r) => values.includes(r[column])); return q; };
-      q.maybeSingle = async () => ({ data: h.rows[table]?.[0] ?? null, error: null });
+      q.maybeSingle = async () => {
+        const session = h.rows[table]?.[0];
+        if (!session || !embedded) return { data: session ?? null, error: null };
+        if (["session_blocks", "session_block_areas", "electrolysis_entries"].some(t => h.failing.has(t))) {
+          return { data: null, error: { code: "57014" } };
+        }
+        const active = (table: string) => h.rows[table].filter(r => r.deleted_at == null && (r.session_id ?? session.id) === session.id);
+        const live = active("session_blocks");
+        const entries = active("electrolysis_entries").sort((a, b) => {
+          for (const column of passOrder) {
+            const d = String(a[column]).localeCompare(String(b[column]));
+            if (d) return d;
+          }
+          return 0;
+        });
+        const blocks = live.slice(0, API_ROWS).map((row) => {
+          const linked = h.rows.session_block_areas.filter((area) => area.session_block_id === row.id);
+          return {
+            studio_id: "st1", session_id: session.id, deleted_at: null, ...row,
+            structured_areas: h.missing.has("session_block_areas") ? null : linked.slice(0, API_ROWS),
+            area_total: [{ count: h.totals.session_block_areas ?? linked.length }],
+          };
+        });
+        return { data: {
+          ...session,
+          blocks: h.missing.has("session_blocks") ? null : blocks,
+          block_total: [{ count: h.totals.session_blocks ?? live.length }],
+          passes: h.missing.has("electrolysis_entries") ? null
+            : entries.slice(0, API_ROWS).map(r => ({ session_id: session.id, deleted_at: null, ...r })),
+          pass_total: [{ count: h.totals.electrolysis_entries ?? entries.length }],
+        }, error: null };
+      };
       q.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(answer()).then(resolve, reject);
       return q;
     },
@@ -63,12 +103,14 @@ import { getWholeSessionCopySourceAction } from "@/app/(app)/clients/[id]/sessio
 
 const block = (id: string) => ({ id, sort_order: 1, mode: "thermo", primary_area: "Chin", side: "left", machine_profile_id: null });
 const areas = (id: string, count: number) =>
-  Array.from({ length: count }, (_, i) => ({ session_block_id: id, area: `Area ${i + 1}`, laterality: "left", display_order: i }));
+  Array.from({ length: count }, (_, i) => ({
+    id: `${id}-a${i}`, studio_id: "st1", session_block_id: id, area: `Area ${i + 1}`, laterality: "left", display_order: i,
+  }));
 const copy = () => getWholeSessionCopySourceAction({ clientId: "c1", sessionId: "s1" });
 
 function visit(blocks: number, perBlock: number) {
   const ids = Array.from({ length: blocks }, (_, i) => `b${i + 1}`);
-  h.rows = { sessions: [{ id: "s1", studio_id: "st1" }], session_blocks: ids.map(block), session_block_areas: ids.flatMap((id) => areas(id, perBlock)), electrolysis_entries: [] };
+  h.rows = { sessions: [{ id: "s1", studio_id: "st1", deleted_at: null }], session_blocks: ids.map(block), session_block_areas: ids.flatMap((id) => areas(id, perBlock)), electrolysis_entries: [] };
 }
 
 beforeEach(() => {
@@ -200,5 +242,38 @@ describe("a partial visit is never offered as a complete chart", () => {
     expect(chart?.blocks[0]?.electrolysis_entries).toEqual([]);
     const offered = await copy();
     expect(offered.ok && offered.source.length).toBe(1);
+  });
+});
+
+describe("retaining independent chart checks with embedded areas", () => {
+  it("keeps the 1,000-area ceiling even when every embedded total matches", async () => {
+    visit(50, 20);
+    await expect(getSessionWithBlocks("s1")).rejects.toThrow(/incomplete/i);
+    expect(await copy()).toEqual({ ok: false, error: expect.stringMatching(/try again/i) });
+  });
+
+  it("checks the ceiling again in the next 50-block group", async () => {
+    visit(100, 20);
+    h.rows.session_block_areas = h.rows.session_block_areas.filter((a) => a.session_block_id !== "b1");
+    await expect(getSessionWithBlocks("s1")).rejects.toThrow(/incomplete/i);
+  });
+
+  it("requires a different confirmed removal for every missing block", async () => {
+    const removed = { ...block("b2"), deleted_at: "2026-01-01", studio_id: "st1", session_id: "s1" };
+    h.rows.session_blocks.push(removed, { ...removed });
+    h.rows.electrolysis_entries = [{ id: "p2", block_id: "b2" }, { id: "p3", block_id: "b3" }];
+    await expect(getSessionWithBlocks("s1")).rejects.toThrow(/incomplete/i);
+  });
+
+  it("accounts for every removed block across multiple verification reads", async () => {
+    const ids = Array.from({ length: 51 }, (_, i) => `removed-${i}`);
+    h.rows.session_blocks.push(...ids.map((id) => ({
+      ...block(id), deleted_at: "2026-01-01", studio_id: "st1", session_id: "s1",
+    })));
+    h.rows.electrolysis_entries = ids.map((id) => ({ id: `pass-${id}`, block_id: id }));
+    const chart = await getSessionWithBlocks("s1");
+    expect(chart?.blocks.map((b) => b.id)).toEqual(["b1"]);
+    expect(chart?.blocks[0]?.electrolysis_entries).toEqual([]);
+    expect(chart?.orphan_entries).toEqual([]);
   });
 });

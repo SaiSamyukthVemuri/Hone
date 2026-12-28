@@ -66,6 +66,7 @@ const T = {
 } as const;
 let clientId = "";
 let otherStudioClientId = "";
+let chartOwner: Awaited<ReturnType<typeof seedStudio>>;
 const MISSING_CLIENT_ID = "00000000-0000-4000-8000-000000000000";
 let renderPage: (props: {
   params: Promise<{ id: string }>;
@@ -118,6 +119,7 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
     const seed = await seedStudio(`perf2b-${randomUUID().slice(0, 6)}`);
     clientId = seed.clientId;
+    chartOwner = seed;
     const { blockId } = await seedSession(seed);
     await adminQuery("update public.session_blocks set primary_area = $2, reaction_notes = $3 where id = $1", [
       blockId,
@@ -314,4 +316,40 @@ describe("Client Profile — what each tab shows a practitioner", () => {
       }
     }
   }, 120_000);
+
+  it("opens a practitioner's chart in one read with ordered areas and live passes", async () => {
+    const { getSessionWithBlocks } = await import("@/lib/supabase/queries");
+    const { sessionId, blockId } = await seedSession(chartOwner);
+    const empty = await getSessionWithBlocks(sessionId);
+    expect(empty?.blocks.map(b => b.id)).toEqual([blockId]);
+    expect(empty?.blocks[0].structured_areas).toEqual([]);
+    expect(empty?.blocks[0].electrolysis_entries).toEqual([]);
+
+    const [first, second] = [randomUUID(), randomUUID()].sort();
+    await adminQuery(
+      `insert into public.session_block_areas (session_block_id, studio_id, area, laterality, display_order)
+       values ($1,$2,'Sideburn','right',1), ($1,$2,'Cheek','left',0)`,
+      [blockId, chartOwner.studioId],
+    );
+    await adminQuery(
+      `insert into public.electrolysis_entries (id, session_id, block_id, area, pulse_count, created_at, deleted_at)
+       values ($1,$3,$4,'Cheek',1,now(),null), ($2,$3,$4,'Cheek',1,now(),null),
+              (gen_random_uuid(),$3,$4,'Cheek',1,now(),now())`,
+      [second, first, sessionId, blockId],
+    );
+
+    const cap = captureTables();
+    try {
+      const chart = await getSessionWithBlocks(sessionId);
+      expect(cap.taken).toEqual(["sessions"]);
+      expect(chart?.session.id).toBe(sessionId);
+      expect(chart?.session.studio_id).toBe(chartOwner.studioId);
+      expect(chart?.blocks.map(b => b.id)).toEqual([blockId]);
+      expect(chart?.blocks[0].structured_areas.map(a => a.area)).toEqual(["Cheek", "Sideburn"]);
+      expect(chart?.blocks[0].electrolysis_entries.map(e => e.id)).toEqual([first, second]);
+      expect(chart?.orphan_entries).toEqual([]);
+    } finally {
+      cap.restore();
+    }
+  }, 30_000);
 });
