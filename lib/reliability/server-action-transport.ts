@@ -11,8 +11,7 @@ export function absorbTransportFailure(error: unknown): void {
   if (!isServerActionTransportFailure(error)) throw error;
 }
 
-// Constraint: Only for callers that reconcile a pending save. A broken response
-// can follow a successful write, so it must never trigger an automatic retry.
+// Constraint: A broken response can follow a successful write. Reconcile before retrying.
 export function isUnconfirmedActionResponse(error: unknown): boolean {
   return (
     isServerActionTransportFailure(error) ||
