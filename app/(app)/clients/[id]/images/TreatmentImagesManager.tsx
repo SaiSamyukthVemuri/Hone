@@ -18,6 +18,7 @@ import { useReturnFocus } from "@/components/use-return-focus";
 import { PortraitControl } from "./PortraitControl";
 import { CaptureStageControl } from "./CaptureStageControl";
 import { PhotoUploadForm, usePhotoSessionDateLabel, type SessionAttachOption } from "./PhotoUploadForm";
+import { PhotoMarks } from "./PhotoMarks";
 import { GridPhoto } from "./GridPhoto";
 import { formatStudioDate } from "@/lib/clients/last-visit";
 import { PhotoCardEdit, PhotoDetailsEditor } from "./PhotoDetailsEditor";
@@ -254,7 +255,7 @@ export function TreatmentImagesManager(props: Props) {
             data-testid="photo-preview-panel"
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-full w-full max-w-2xl flex-col overflow-auto rounded-lg bg-white p-4 dark:bg-neutral-900"
+            className="max-h-full w-full max-w-2xl overflow-auto rounded-lg bg-white p-4 dark:bg-neutral-900"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -309,14 +310,15 @@ export function TreatmentImagesManager(props: Props) {
               {modalLoading ? (
                 <p className="text-sm text-neutral-500">Loading preview…</p>
               ) : modalUrl && !modalError ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  key={`${modal.id}:${currentPreview?.generation}`}
-                  src={modalUrl}
-                  alt="Treatment photo"
-                  onError={() => previewRequests.current?.onImageError(modal.id, currentPreview?.generation ?? -1)}
-                  className="max-h-[70vh] w-auto rounded-md object-contain"
-                />
+                <PhotoMarks key={JSON.stringify([clientId, modal.id, currentPreview?.generation])}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={modalUrl}
+                    alt="Treatment photo"
+                    onError={() => previewRequests.current?.onImageError(modal.id, currentPreview?.generation ?? -1)}
+                    className="block max-h-[70vh] w-auto max-w-full rounded-md object-contain"
+                  />
+                </PhotoMarks>
               ) : (
                 <p className="text-sm text-neutral-400">Image not available</p>
               )}

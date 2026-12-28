@@ -22,8 +22,8 @@ function Stat({
 }) {
   return (
     <div className="flex flex-col">
-      <span className="text-[22px] font-semibold leading-tight tracking-tight text-fg tabular-nums [&:has(>span.not-recorded)]:text-sm">{children}</span>
-      <span className="mt-0.5 text-[11px] text-fg-muted">{label}</span>
+      <span className="text-lg font-semibold leading-tight tracking-tight text-fg tabular-nums [&:has(>span.not-recorded)]:text-sm">{children}</span>
+      <span className="mt-0.5 text-xs text-fg-muted">{label}</span>
     </div>
   );
 }
@@ -33,32 +33,30 @@ function num(n: number): string {
 }
 
 function AreaCard({ area, timeZone }: { area: AreaIntelligence; timeZone: string }) {
-  const statsLine = [
+  const stats = [
     `${area.sessions} ${area.sessions === 1 ? "session" : "sessions"}`,
     area.minutes != null ? `${num(area.minutes)} min` : null,
     area.hairs != null ? `${num(area.hairs)} hairs` : null,
     area.hairsPerMinute != null ? `${area.hairsPerMinute} hairs/min` : null,
   ]
-    .filter(Boolean)
-    .join(" · ");
-  const setupLine = [
+    .filter(Boolean);
+  const setup = [
     area.latestFrequency,
     area.latestProbe,
     ...(area.latestMachineSetup
       ? [machineSetupLine(area.latestMachineSetup)]
       : [area.latestModeLabel, area.latestEnergyLevel != null ? `EL ${area.latestEnergyLevel}` : null]),
   ]
-    .filter(Boolean)
-    .join(" · ");
+    .filter(Boolean);
   return (
     <li className="text-sm">
       <details className="group" data-testid="intelligence-area">
         <summary className={cx("-mx-2 flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-2 py-2.5 [&::-webkit-details-marker]:hidden", DISCLOSURE_ROW_FEEDBACK)}>
           <span className="min-w-0">
             <span className="block font-medium">{displayArea(area.name)}</span>
-            <span className="block text-xs text-fg-muted">{statsLine}</span>
+            <span className="flex flex-wrap gap-x-3 text-xs text-fg-muted">{stats.map((stat, i) => <span key={i}>{stat}</span>)}</span>
           </span>
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-fg-muted">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-fg-muted">
             <time dateTime={area.lastTreated}>{formatStudioDate(area.lastTreated, timeZone)}</time>
             <svg aria-hidden="true" viewBox="0 0 24 24" className="size-3.5 fill-none stroke-current stroke-2 transition-transform group-open:rotate-90 [stroke-linecap:round] [stroke-linejoin:round]">
               <path d="m9 18 6-6-6-6" />
@@ -66,12 +64,14 @@ function AreaCard({ area, timeZone }: { area: AreaIntelligence; timeZone: string
           </span>
         </summary>
         <div className="flex flex-col gap-0.5 pb-3">
-          <p className="text-xs text-fg-muted">
-            First <time dateTime={area.firstTreated}>{formatStudioDate(area.firstTreated, timeZone)}</time> · Last{" "}
-            <time dateTime={area.lastTreated}>{formatStudioDate(area.lastTreated, timeZone)}</time>
-          </p>
-          <p className="text-xs text-fg-muted">
-            Latest recorded setup: {setupLine || <NotRecorded />}
+          {area.firstTreated !== area.lastTreated && (
+            <p className="text-xs text-fg-muted">
+              First treated <time dateTime={area.firstTreated}>{formatStudioDate(area.firstTreated, timeZone)}</time>
+            </p>
+          )}
+          <p className="flex flex-wrap gap-x-3 text-xs text-fg-muted">
+            <span>Latest settings</span>
+            {setup.length ? setup.map((value, i) => <span key={i}>{value}</span>) : <NotRecorded />}
           </p>
           <p className="text-xs text-fg-muted">
             Commonly recorded reaction:{" "}
@@ -98,6 +98,8 @@ export function TreatmentIntelligenceCard({
   timeZone: string;
 }) {
   const o = intelligence.overall;
+  const visible = intelligence.areas.filter((area, i) => i < 5 || area.latestWatchNote);
+  const more = intelligence.areas.filter((area, i) => i >= 5 && !area.latestWatchNote);
   return (
     <section data-testid="profile-treatment-intelligence" className={`${PROFILE_PANEL} flex flex-col gap-4`}>
       <div className="-mb-4">
@@ -115,9 +117,8 @@ export function TreatmentIntelligenceCard({
         </p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+          <div className="flex flex-wrap gap-x-6 gap-y-3">
             <Stat label="Charted sessions">{o.chartedSessions}</Stat>
-            <Stat label="Area records">{o.areasCharted}</Stat>
             <Stat label="Minutes">
               {o.minutes != null ? num(o.minutes) : <NotRecorded />}
             </Stat>
@@ -136,7 +137,7 @@ export function TreatmentIntelligenceCard({
             </Stat>
           </div>
 
-          <div data-testid="intelligence-treated-range" className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-3 text-xs text-fg-muted">
+          <div data-testid="intelligence-treated-range" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
             <span>
               First treated{" "}
               <strong className="font-semibold text-fg">
@@ -164,23 +165,31 @@ export function TreatmentIntelligenceCard({
 
           {intelligence.areas.length > 0 && (
             <div>
-              <h3 className="border-t border-line pt-3 text-[13px] font-semibold text-fg">
+              <h3 className="text-sm font-semibold text-fg">
                 Treatment areas
               </h3>
-              <ul className="mt-1 flex flex-col divide-y divide-line">
-                {intelligence.areas.map((a) => (
+              <ul className="mt-1 flex flex-col">
+                {visible.map((a) => (
                   <AreaCard key={a.name.toLowerCase()} area={a} timeZone={timeZone} />
                 ))}
               </ul>
+              {more.length > 0 && (
+                <details>
+                  <summary className="cursor-pointer py-3 text-sm underline underline-offset-4">Show more</summary>
+                  <ul>
+                    {more.map((a) => <AreaCard key={a.name.toLowerCase()} area={a} timeZone={timeZone} />)}
+                  </ul>
+                </details>
+              )}
             </div>
           )}
 
           {(intelligence.latestWatchNote || intelligence.latestPlan) && (
             <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs dark:border-blue-900 dark:bg-blue-950/40">
-              <h3 className="font-medium uppercase tracking-wider text-blue-800 dark:text-blue-300">
+              <h3 className="font-medium text-fg">
                 Notes to remember
               </h3>
-              <div className="mt-1 flex flex-col gap-0.5 text-blue-950 dark:text-blue-100">
+              <div className="mt-1 flex flex-col gap-0.5 text-fg">
                 {intelligence.latestWatchNote && (
                   <p>Watch note: {intelligence.latestWatchNote}</p>
                 )}
