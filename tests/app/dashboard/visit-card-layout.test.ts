@@ -96,11 +96,11 @@ describe("1. the step due and Chart on the closed visit, every other link in ONE
   });
   it("Open client appears once, and only when the next action goes somewhere else", () => {
     const openClient = (html: string) => html.match(/>Open client</g)?.length ?? 0;
-    for (const nextAction of [{ href: "/clients/c1", label: "Open client" }, { href: "/clients/c1", label: "Review Before Today" }]) {
+    for (const nextAction of [{ href: "/clients/c1", label: "Open client" }, { href: "/clients/c1", label: "Review history" }]) {
       const html = openedLinks({ clientHref: "/clients/c1", nextAction });
       expect(html, nextAction.label).not.toContain("today-open-client");
       expect(html, nextAction.label).toContain("today-next-action");
-      expect(openClient(html) + (html.match(/>Review Before Today</g)?.length ?? 0), nextAction.label).toBe(1);
+      expect(openClient(html) + (html.match(/>Review history</g)?.length ?? 0), nextAction.label).toBe(1);
     }
     const toSession = openedLinks({ clientHref: "/clients/c1", nextAction: { href: "/clients/c1/sessions/s1", label: "Finish visit" } });
     expect(toSession).toContain("today-open-client");

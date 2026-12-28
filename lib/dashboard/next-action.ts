@@ -10,7 +10,7 @@ export type NextActionInput = {
 
 export type NextAction = {
   label:
-    | "Review Before Today"
+    | "Review history"
     | "Open client"
     | "Chart appointment"
     | "Continue charting"
@@ -58,7 +58,7 @@ export function resolveNextAction(input: NextActionInput): NextAction {
   }
 
   if (input.hasHistory) {
-    return { label: "Review Before Today", href: clientHref, chip: null };
+    return { label: "Review history", href: clientHref, chip: null };
   }
   return { label: "Open client", href: clientHref, chip: null };
 }

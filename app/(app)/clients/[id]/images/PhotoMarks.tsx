@@ -1,13 +1,9 @@
 "use client";
 
-import { lazy, Suspense, useId, useRef, useState, type PointerEvent, type ReactNode } from "react";
-
-const Marks = lazy(() => import("./PhotoDrawing").catch(() => ({
-  default: () => <p role="alert">Couldn’t open the drawing tools. Reopen this photo to try again.</p>,
-})));
+import { useId, useRef, useState, type PointerEvent, type ReactNode } from "react";
 
 type Point = { x: number; y: number };
-export type Box = Point & { width: number; height: number };
+type Box = Point & { width: number; height: number };
 const clamp = (n: number, max = 1) => Math.max(0, Math.min(max, n));
 
 function position(event: PointerEvent<HTMLDivElement>): Point {
@@ -77,7 +73,15 @@ export function PhotoMarks({ children }: { children?: ReactNode }) {
               setMarks([...marks.slice(0, -1), next]);
             }}
           >
-            <Suspense fallback={null}><Marks boxes={preview ? [...marks, preview] : marks} /></Suspense>
+            <svg aria-hidden="true" viewBox="0 0 1 1" preserveAspectRatio="none" fill="none"
+              className="pointer-events-none absolute inset-0 size-full">
+              {(preview ? [...marks, preview] : marks).map((box, index) => (
+                <g key={index}>
+                  <rect {...box} stroke="black" strokeWidth="4" vectorEffect="non-scaling-stroke" />
+                  <rect {...box} stroke="white" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+                </g>
+              ))}
+            </svg>
           </div>
         )}
       </div>
