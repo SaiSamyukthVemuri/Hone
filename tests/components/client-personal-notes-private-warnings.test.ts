@@ -10,11 +10,11 @@ const SAVED = "SYNTHETIC-WARNING-SAVED";
 const EDITED = "SYNTHETIC-WARNING-EDITED";
 
 type Action = (fd: FormData) => Promise<{ ok: true } | { ok: false; error: string }>;
-const editor = (action: Action, privateWarnings = SAVED) =>
+const editor = (action: Action, privateWarnings = SAVED, checkAction = vi.fn<() => Promise<"matched" | "unchanged" | "conflict" | "unavailable">>()) =>
   createElement(ClientPersonalNotesEditor, {
     clientId: "client-synthetic",
     initial: { personal_notes: "synthetic personal note", private_warnings: privateWarnings },
-    action,
+    action, checkAction,
   });
 
 const mounts: HTMLElement[] = [];
@@ -110,5 +110,73 @@ describe("personal notes read as text until Edit", () => {
       [...h.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
     });
     expect(h.querySelector('textarea[name="personal_notes"]')).toBeNull();
+  });
+});
+
+async function editNotes(h: HTMLElement) {
+  await act(async () => h.querySelector<HTMLButtonElement>('[aria-label="Edit personal notes"]')!.click());
+  const notes = h.querySelector<HTMLTextAreaElement>('textarea[name="personal_notes"]')!;
+  await type(notes, "my new draft");
+  return notes;
+}
+
+describe("lost replies to personal note saves", () => {
+  it.each([
+    new TypeError("Failed to fetch"),
+    new TypeError("network error"),
+    new Error("An unexpected response was received from the server."),
+  ])("keeps the text and checks the original save without replaying it for %s", async error => {
+    const action = vi.fn<Action>().mockRejectedValueOnce(error);
+    const check = vi.fn<() => Promise<"matched">>().mockResolvedValue("matched");
+    const h = render(editor(action, SAVED, check));
+    const notes = await editNotes(h);
+    await setOpen(h, true);
+    await type(warningsField(h)!, EDITED);
+    await setOpen(h, false);
+    await save(h);
+    expect(h.querySelector('[role="alert"]')?.textContent).toMatch(/could not confirm/i);
+    expect(h.innerHTML).not.toContain(EDITED);
+    expect(notes.value).toBe("my new draft");
+    expect(check).not.toHaveBeenCalled();
+    expect(h.querySelector('button[type="submit"]')?.textContent).toBe("Check save");
+    await save(h);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(h.querySelector('[data-testid="personal-notes-text"]')?.textContent).toBe("my new draft");
+    expect(h.textContent).toContain("Saved.");
+    expect(h.innerHTML).not.toContain(EDITED);
+  });
+
+  it("keeps newer edits when a lost save is confirmed, including after another interruption", async () => {
+    const action = vi.fn<Action>().mockRejectedValueOnce(new TypeError("Load failed")).mockResolvedValue({ok:true});
+    const check = vi.fn<() => Promise<"matched">>().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue("matched");
+    const h = render(editor(action, SAVED, check));
+    const notes = await editNotes(h);
+    await save(h);
+    await type(notes, "newer text");
+    await save(h);
+    await save(h);
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(notes.value).toBe("newer text");
+    expect(h.textContent).not.toContain("Saved.");
+    await save(h);
+    expect(action.mock.calls[1]![0].get("personal_notes")).toBe("newer text");
+  });
+
+  it("does not overwrite a concurrent edit and requires a separate Save if unchanged", async () => {
+    const action = vi.fn<Action>().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue({ok:true});
+    const check = vi.fn<() => Promise<"conflict" | "unchanged">>().mockResolvedValueOnce("conflict").mockResolvedValue("unchanged");
+    const h = render(editor(action, SAVED, check));
+    const notes = await editNotes(h);
+    await save(h);
+    await save(h);
+    expect(h.querySelector('[role="alert"]')?.textContent).toMatch(/changed/i);
+    expect(notes.value).toBe("my new draft");
+    await save(h);
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(h.querySelector('button[type="submit"]')?.textContent).toBe("Save");
+    await save(h);
+    expect(action).toHaveBeenCalledTimes(2);
+    expect(h.textContent).toContain("Saved.");
   });
 });

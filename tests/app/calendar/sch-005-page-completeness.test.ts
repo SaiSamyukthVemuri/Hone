@@ -125,6 +125,36 @@ describe("calendar service menus", () => {
   });
 });
 
+describe("calendar month links", () => {
+  it.each([
+    { month: "2026-03", day: "2026-03-18", start: "2026-03-01T05:00:00.000Z", end: "2026-04-01T04:00:00.000Z" },
+    { month: "2026-12", day: "2026-12-31", start: "2026-12-01T05:00:00.000Z", end: "2027-01-01T05:00:00.000Z" },
+    { month: "2028-02-29", day: "2028-02-29", start: "2028-02-01T05:00:00.000Z", end: "2028-03-01T05:00:00.000Z" },
+  ])("loads the local range for $month and preserves the selected day", async ({ month, day, start, end }) => {
+    const tree = elements(await CalendarPage({ searchParams: Promise.resolve({ view: "month", month, day }) }));
+    const anchor = start.slice(0, 10);
+    expect(state.calls).toContainEqual([start, end]);
+    expect(tree.find(el => el.type === MonthView)?.props).toMatchObject({ monthAnchor: anchor, selectedDate: day });
+    expect(tree.find(el => el.props.monthHref)?.props.monthHref).toBe(`/calendar?view=month&month=${anchor}&day=${day}&people=none`);
+  });
+
+  it.each([
+    { month: undefined }, { month: "" }, { month: "2026-3" }, { month: "2026-13" },
+    { month: "2026-02-29" }, { month: "2026-04-31" }, { month: ["2026-03", "2026-12"] },
+  ])("falls back to the studio's current month for $month", async ({ month }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-01T02:00:00Z"));
+      const tree = elements(await CalendarPage({ searchParams: Promise.resolve({ view: "month", month }) }));
+      expect(tree.find(el => el.type === MonthView)?.props).toMatchObject({
+        monthAnchor: "2026-10-01", selectedDate: "2026-10-31",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("SCH-005 the real views receive every loaded appointment", () => {
   it("week view: 1,100 appointments in one week all reach the day columns (none re-capped at 1,000)", async () => {
     // Week of Sunday 2026-10-18; spread over the seven days.
