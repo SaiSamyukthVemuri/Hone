@@ -14,9 +14,9 @@ const run = (id: number, end: number) => ({
   id, created_at: at(0), event: "pull_request", run_attempt: 1, conclusion: "success",
   jobs: required.map(name => job(name, end)),
 });
-function cli(runs: unknown[], args: string[] = [], env = process.env) {
+function cli(runs: unknown[] | ReturnType<typeof run>, args: string[] = [], env = process.env) {
   return spawnSync(process.execPath, ["scripts/eng/ci-budget.mjs", ...args], {
-    input: JSON.stringify({ runs }), encoding: "utf8", env,
+    input: JSON.stringify(Array.isArray(runs) ? { runs } : runs), encoding: "utf8", env,
   });
 }
 
@@ -46,6 +46,60 @@ it("never counts a partial or duplicate extended browser inventory as a full run
     return candidate;
   });
   expect(JSON.parse(cli(examples).stdout).metrics.fullMatrixPR).toMatchObject({ count: 1, p50: 110 });
+});
+
+function matrix(id: number, end: number, width = 3) {
+  const candidate = run(id, end);
+  candidate.jobs.push(...Array.from({ length: width }, (_, i) => job(`browser shard ${i + 1} (extended)`, end)),
+    job("storage photos (not required)", end), job("webkit time inputs (HON-62, not required)", end));
+  return candidate;
+}
+
+it("sums concurrent runner and queue time per pass and compares only matching shapes within each group", () => {
+  const file = join(makeTmpDir("ci-budget-"), "before.json");
+  const baseline = matrix(1, 313);
+  writeFileSync(file, cli(baseline).stdout);
+  const comparable = matrix(2, 313);
+  comparable.jobs[0].completed_at = at(314);
+  comparable.jobs[0].created_at = at(8);
+  const validation = matrix(3, 100);
+  validation.jobs.push(...["typecheck, lint and safety gates", "production build", "unit tests 1/3",
+    "unit tests 2/3", "unit tests 3/3"].map(name => job(name, 100)));
+  const payments = matrix(4, 100);
+  payments.jobs.push(job("payment browser shard 1 (fake stripe)", 100), job("payment browser shard 2 (fake stripe)", 100));
+  const integrated = matrix(5, 100, 6);
+  integrated.jobs.push(...validation.jobs.slice(-5), ...payments.jobs.slice(-2));
+  const result = cli([comparable, validation, payments, integrated], ["--baseline", file]);
+  expect(result.status).toBe(0);
+  const { overall, byShape } = JSON.parse(result.stdout).fullRuns;
+  expect(overall.wall).toMatchObject({ count: 4, p50: 100, p95: 314 });
+  expect(byShape["browser=3,validation=serial,payments=serial"]).toMatchObject({
+    runs: [{ id: 2, wall: 314, runner: 300 * comparable.jobs.length + 1, queue: 3 * comparable.jobs.length + 2, maxQueue: 5 }],
+    wall: { p50: 314, p95Delta: 1 },
+    runner: { p50: 300 * comparable.jobs.length + 1, p95Delta: 1 },
+    queue: { p50: 3 * comparable.jobs.length + 2, p50Delta: 2 },
+    maxQueue: { p50: 5 },
+    overFiveMinutes: [{ runId: 2, name: comparable.jobs[0].name, runner: 301, queue: 5 }],
+  });
+  expect(byShape["browser=3,validation=split,payments=serial"].runs).toMatchObject([{ id: 3 }]);
+  expect(byShape["browser=3,validation=serial,payments=split"].runs).toMatchObject([{ id: 4 }]);
+  expect(byShape["browser=6,validation=split,payments=split"]).toMatchObject({
+    runs: [{ id: 5 }], wall: { p95Delta: null }, runner: { p50Delta: null },
+  });
+});
+
+it("keeps incomplete split inventories out of the cost comparison without changing the historical metric", () => {
+  const missing = matrix(1, 100);
+  missing.jobs.push(job("unit tests 1/3", 100));
+  const duplicate = matrix(2, 100);
+  duplicate.jobs.push(job("payment browser shard 1 (fake stripe)", 100), job("payment browser shard 1 (fake stripe)", 100));
+  const aggregator = matrix(3, 100);
+  aggregator.jobs.find(j => j.name.startsWith("payment browser"))!.steps[0].name = "Require both payment shards";
+  const skipped = matrix(4, 100);
+  skipped.jobs.push({ ...job("browser shard 4 (extended)", 100), conclusion: "skipped" });
+  const report = JSON.parse(cli([missing, duplicate, aggregator, skipped]).stdout);
+  expect(report.metrics.fullMatrixPR.count).toBe(4);
+  expect(report.fullRuns).toMatchObject({ excluded: [1, 2, 3, 4], overall: { wall: { count: 0 } } });
 });
 
 it("excludes deferred, cancelled, incomplete and retried passes without charging copied results", () => {
@@ -105,4 +159,15 @@ esac
   expect(JSON.parse(cli([], ["--github", "1"], env).stdout).metrics.requiredPR.p95).toBe(110);
   stub(jobs.length + 1);
   expect(cli([], ["--github", "1"], env).status).not.toBe(0);
+});
+
+it("charges both build producers and rejects a missing producer", () => {
+  const complete = matrix(42, 100, 6);
+  const partial = matrix(43, 100, 6);
+  complete.jobs.push(job("build browser E2E app", 110), job("build payment E2E app", 120));
+  partial.jobs.push(job("build browser E2E app", 110));
+  const { fullRuns } = JSON.parse(cli([complete, partial]).stdout);
+  expect(fullRuns.excluded).toEqual([43]);
+  const sample = fullRuns.byShape["browser=6,validation=serial,payments=serial,bundles=2"];
+  expect(sample.runs).toMatchObject([{ id: 42, wall: 120, runner: 87 * (complete.jobs.length - 2) + 97 + 107 }]);
 });

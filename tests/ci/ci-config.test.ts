@@ -470,11 +470,9 @@ describe("PR CI — path-aware lane selection", () => {
     ]) {
       expect(jobs, `${job} must still exist`).toContain(job);
     }
-    // Three validation workers, canonical-record, records-preflight and the
-    // push-only shadow proof depend directly on the classifier alone.
-    expect((CI.match(/^ {4}needs: changes$/gm) ?? []).length).toBe(6);
+    expect((CI.match(/^ {4}needs: changes$/gm) ?? []).length).toBe(8);
     expect((CI.match(/^ {4}if: \$\{\{ github\.event_name == 'push' && needs\.changes\.result == 'success' && needs\.changes\.outputs\.docs_only != 'true' \}\}$/gm) ?? []).length).toBe(1);
-    expect((CI.match(/^ {4}needs: \[changes, records-preflight, validate\]$/gm) ?? []).length).toBe(7);
+    expect((CI.match(/^ {4}needs: \[changes, records-preflight, validate(?:, bundle-(?:payment|browser))?\]$/gm) ?? []).length).toBe(7);
     // CI-DRAFT-01: the seven heavy lanes (every Supabase-starting one) are wrapped in
     // the draft gate. Five classifier-gated jobs still run on drafts. The
     // exact wrapping is proved against the base commit in tests/ci/draft-gate.test.ts.
@@ -1602,7 +1600,7 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
       // aggregated either, and validate re-runs its two files.
       // postmerge-proof (HON-73) is push-only and SHADOW: nothing needs it, and
       // tests/ci/postmerge-proof.test.ts pins that no job reads its outputs.
-      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "payment-browser-result", "postmerge-proof", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
+      ["browser-e2e", "browser-e2e-shard", "bundle-browser", "bundle-payment", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "payment-browser-result", "postmerge-proof", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
     );
     for (const [name, def] of Object.entries(jobs)) {
       const needs = ([] as string[]).concat((def as Job).needs ?? []);
@@ -2682,7 +2680,7 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
 
   // Count declarations so removing a checkout cannot silently evade the credential guard.
   it("the checkout count across the workflow directory is the reviewed one", () => {
-    expect(checkoutCount(WORKFLOWS), "13 in ci.yml plus nightly, restore-drill and record refresh").toBe(16);
+    expect(checkoutCount(WORKFLOWS), "15 in ci.yml plus nightly, restore-drill and record refresh").toBe(18);
   });
 
   // -------------------------------------------------------------------------
@@ -3341,17 +3339,16 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
   });
 
 
-  it("reuses the ordinary pass's build only in the native step, and nowhere else", () => {
-    // Only a step that runs AFTER a full `next build` in the same job may skip the build.
+  it("confines build reuse to verified transfers and later passes in the same job", () => {
     const setters = Object.entries(doc.jobs).flatMap(([name, j]) =>
       (j.steps ?? []).filter((step) => (step.env as Record<string, string> | undefined)?.HONE_E2E_REUSE_BUILD !== undefined).map((step) => `${name}/${String(step.id)}`),
     );
-    expect(setters).toEqual(["browser-e2e-shard/native3g"]);
+    expect(setters).toEqual([
+      "browser-e2e-shard/e2e", "browser-e2e-shard/native3g", "payment-browser-e2e/payment",
+      "mobile-completion-e2e/mobile", "storage-photos/photos",
+    ]);
     expect(doc.env?.HONE_E2E_REUSE_BUILD).toBeUndefined();
     expect(job.env?.HONE_E2E_REUSE_BUILD).toBeUndefined();
-    // Saturate then shard: the ONE other reuse is inline, on the @exclusive pass
-    // of the e2e step, which runs strictly AFTER that step's own parallel pass
-    // built the app. Nothing else in ci.yml names the flag.
     const e2e = job.steps.find((step) => step.id === "e2e")!;
     const e2eRun = String(e2e.run);
     const reuseLines = e2eRun.split("\n").filter((l) => l.includes("HONE_E2E_REUSE_BUILD"));
@@ -3359,9 +3356,8 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
     expect(reuseLines[0].trim()).toMatch(/^HONE_E2E_REUSE_BUILD=1 PLAYWRIGHT_HTML_OUTPUT_DIR=\S+ npx playwright test .*--grep @exclusive/);
     expect(e2eRun.indexOf("--grep-invert @exclusive")).toBeGreaterThan(-1);
     expect(e2eRun.indexOf("--grep-invert @exclusive")).toBeLessThan(e2eRun.indexOf(reuseLines[0]));
-    expect(CI.match(/HONE_E2E_REUSE_BUILD/g)?.length).toBe(2);
+    expect(CI.match(/HONE_E2E_REUSE_BUILD/g)?.length).toBe(6);
     expect((native.env as Record<string, string>).HONE_E2E_REUSE_BUILD).toBe("1");
-    // The ordinary pass still compiles: the default command is the production build.
     const config = readFileSync(path.join(process.cwd(), "playwright.config.ts"), "utf8");
     expect(config).toContain('command: process.env.HONE_E2E_REUSE_BUILD === "1" ? "npm run start" : "npm run e2e:server",');
     // The web server env never forwards it, so it cannot change what the server does.

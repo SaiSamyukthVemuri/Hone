@@ -15,6 +15,14 @@
   ],
   "not_required": [
     {
+      "name": "build browser E2E app",
+      "reason": "The required browser shards verify the same-run build before reuse. A scheduled build failure fails those shards."
+    },
+    {
+      "name": "build payment E2E app",
+      "reason": "The required payment shards verify the same-run build before reuse. A scheduled build failure fails those shards."
+    },
+    {
       "name": "typecheck, lint and safety gates",
       "reason": "The required validation check fails unless this worker succeeds."
     },

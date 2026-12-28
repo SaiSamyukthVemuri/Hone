@@ -90,12 +90,52 @@ function recordJob(job, created, attempt, samples, lanes) {
   }
 }
 
-function completeBrowserSet(jobs) {
+function browserWidth(jobs) {
   const numbers = jobs.flatMap(j => {
     const m = /^browser shard (\d+) \(extended\)$/.exec(j.name);
     return m ? [+m[1]] : [];
   }).sort((a, b) => a - b);
-  return [3, 6].includes(numbers.length) && numbers.every((n, i) => n === i + 1);
+  return [3, 6].includes(numbers.length) && numbers.every((n, i) => n === i + 1) ? numbers.length : 0;
+}
+
+const optional = ["storage photos (not required)", "webkit time inputs (HON-62, not required)"];
+const validationWorkers = ["typecheck, lint and safety gates", "production build", "unit tests 1/3", "unit tests 2/3", "unit tests 3/3"];
+const paymentWorkers = ["payment browser shard 1 (fake stripe)", "payment browser shard 2 (fake stripe)"];
+
+function fullShape(jobs, passed, width) {
+  if (browserWidth(jobs) !== width || jobs.filter(j => j.result !== "skipped").length !== passed.length) return null;
+  const names = new Set(jobs.map(j => j.name));
+  if (names.size !== jobs.length) return null;
+  const split = (workers, step) => workers.some(name => names.has(name)) || jobs.some(j => j.steps.some(s => s[0] === step));
+  const validation = split(validationWorkers, "Require every validation result");
+  const payments = split(paymentWorkers, "Require both payment shards");
+  const producers = ["build browser E2E app", "build payment E2E app"];
+  const bundled = producers.some(name => names.has(name));
+  const expected = [
+    ...(bundled ? producers : []),
+    ...required, ...optional, ...Array.from({ length: width }, (_, i) => `browser shard ${i + 1} (extended)`),
+    ...(validation ? validationWorkers : []), ...(payments ? paymentWorkers : []),
+  ];
+  if (passed.length !== expected.length || !expected.every(n => passed.some(j => j.name === n))) return null;
+  return `browser=${width},validation=${validation ? "split" : "serial"},payments=${payments ? "split" : "serial"}${bundled ? ",bundles=2" : ""}`;
+}
+
+function fullComparison(rows, excluded, before) {
+  function summary(group, prior) {
+    return Object.fromEntries(["wall", "runner", "queue", "maxQueue"].map(key => [
+      key, stats(group.map(r => r.timing[key]), key === "wall" ? 600 : undefined, prior?.[key]),
+    ]));
+  }
+  const groups = Object.groupBy(rows, row => row.shape);
+  return {
+    overall: summary(rows, before?.overall),
+    byShape: Object.fromEntries(Object.entries(groups).map(([shape, group]) => [shape, {
+      runs: group.map(r => r.timing),
+      ...summary(group, before?.byShape?.[shape]),
+      overFiveMinutes: group.flatMap(r => r.slow).sort((a, b) => b.runner - a.runner),
+    }])),
+    excluded,
+  };
 }
 
 function report(runs, before) {
@@ -107,6 +147,8 @@ function report(runs, before) {
   };
   const limits = { requiredPR: 600, fullMatrixPR: 600, jobQueue: 5, browserSetup: 15, typecheck: 5, lint: 1, unit: 30 };
   const lanes = new Map();
+  const fullRuns = [];
+  const unmatched = [];
   const skipped = {};
   function exclude(reason) {
     skipped[reason] = (skipped[reason] ?? 0) + 1;
@@ -139,11 +181,29 @@ function report(runs, before) {
       continue;
     }
     samples.requiredPR.push((Math.max(...ran.map(j => j.end)) - created) / 1000);
-    const full = ["storage photos (not required)", "webkit time inputs (HON-62, not required)"];
     const passed = jobs.filter(j => j.result === "success" && j.steps.length);
-    if (ran.length === required.length && completeBrowserSet(passed) && full.every(name => passed.some(j => j.name === name))) {
-      samples.fullMatrixPR.push((Math.max(...passed.map(j => j.end)) - created) / 1000);
+    const width = browserWidth(passed);
+    if (ran.length !== required.length || !width || !optional.every(name => passed.some(j => j.name === name))) continue;
+    const wall = (Math.max(...passed.map(j => j.end)) - created) / 1000;
+    samples.fullMatrixPR.push(wall);
+    const shape = fullShape(jobs, passed, width);
+    if (!shape) {
+      unmatched.push(run.id);
+      continue;
     }
+    const times = passed.map(j => ({
+      runId: run.id, name: j.name, runner: (j.end - j.start) / 1000, queue: (j.start - j.created) / 1000,
+    }));
+    fullRuns.push({
+      shape,
+      timing: {
+        id: run.id, wall,
+        runner: times.reduce((sum, t) => sum + t.runner, 0),
+        queue: times.reduce((sum, t) => sum + t.queue, 0),
+        maxQueue: Math.max(...times.map(t => t.queue)),
+      },
+      slow: times.filter(t => t.runner > 300),
+    });
   }
   const metrics = Object.fromEntries(Object.entries(samples).map(([k, v]) => [k, stats(v, limits[k], before?.metrics?.[k])]));
   const warnings = Object.keys(limits).filter(k => metrics[k].p95 >= limits[k] || !metrics[k].count);
@@ -155,11 +215,13 @@ function report(runs, before) {
     unit: "seconds", runs: runs.length,
     firstInputRun: runs[0].id, lastInputRun: runs.at(-1).id,
     excludedFromRequiredPR: skipped, metrics, warnings, slowerP95, byJob,
+    fullRuns: fullComparison(fullRuns, unmatched, before?.fullRuns),
   };
 }
 
 const { values } = parseArgs({ options: { github: { type: "string" }, baseline: { type: "string" } } });
-const runs = values.github === undefined ? JSON.parse(readFileSync(0, "utf8")).runs : collect(Number(values.github));
+const input = values.github === undefined ? JSON.parse(readFileSync(0, "utf8")) : { runs: collect(Number(values.github)) };
+const runs = input.runs ?? (Array.isArray(input.jobs) ? [input] : undefined);
 const baseline = values.baseline ? JSON.parse(readFileSync(values.baseline, "utf8")) : undefined;
 if (baseline && (baseline.unit !== "seconds" || !baseline.metrics)) throw Error("Expected a previous CI budget report");
 console.log(JSON.stringify(report(runs, baseline), null, 2));

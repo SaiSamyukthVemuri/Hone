@@ -2,7 +2,9 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
-import { relatedUnitTests } from "./import-graph.mjs";
+import { availableParallelism } from "node:os";
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
 import { gitOutput } from "./lib/git-output.mjs";
 import { resolveProductionBranch } from "./lib/production-branch.mjs";
 
@@ -49,13 +51,14 @@ function run(args) {
   return child.status ?? 1;
 }
 
-async function main() {
-  console.log("Preliminary local feedback only. Full CI still required.");
-  const files = diff(process.argv.slice(2));
-  const current = files.filter(file => lstatSync(file, { throwIfNoEntry: false })?.isFile());
-  const typed = current.filter(file => /\.tsx?$/.test(file));
-  const scripts = current.filter(file => /\.[cm]?js$/.test(file));
-  console.log(files.length + " changed paths, " + typed.length + " TypeScript files, " + scripts.length + " JS files.");
+const FOCUS_LIMIT = 40;
+
+function planFeedback(files) {
+  const worker = new Worker(new URL("./feedback-plan.mjs", import.meta.url), { workerData: { files, limit: FOCUS_LIMIT } });
+  return once(worker, "message").then(([plan]) => plan);
+}
+
+async function diagnostics(typed, scripts) {
   let valid = !typed.length || await checkTypes(typed);
   let parsed = 0;
   for (const file of scripts) {
@@ -66,16 +69,43 @@ async function main() {
   if (typed.length || parsed) {
     console.log(`Preliminary diagnostics ${valid ? "passed" : "failed"} at ${(performance.now() / 1000).toFixed(2)}s (${typed.length} TS, ${parsed} JS). No unit tests run yet.`);
   }
+  return valid;
+}
+
+async function main() {
+  console.log("Preliminary local feedback only. Full CI still required.");
+  const files = diff(process.argv.slice(2));
+  const current = files.filter(file => lstatSync(file, { throwIfNoEntry: false })?.isFile());
+  const typed = current.filter(file => /\.tsx?$/.test(file));
+  const scripts = current.filter(file => /\.[cm]?js$/.test(file));
+  console.log(files.length + " changed paths, " + typed.length + " TypeScript files, " + scripts.length + " JS files.");
+  if (!files.length) {
+    console.log("No focused checks available for this diff.");
+    return 2;
+  }
+  const [plan, valid] = await Promise.all([planFeedback(files), diagnostics(typed, scripts)]);
   if (!valid) return 1;
-  const tests = relatedUnitTests(process.cwd(), files);
+  const { tests, unmapped } = plan;
   const changed = new Set(files);
   const directCount = tests.filter(file => changed.has(file)).length;
-  const focused = tests.slice(0, Math.max(40, directCount));
+  const focused = tests.slice(0, Math.max(FOCUS_LIMIT, directCount));
   console.log(`Running ${focused.length} of ${tests.length} statically linked unit test files. ${tests.length - focused.length} deferred to full CI.`);
-  if (focused.length) return run(["node_modules/vitest/vitest.mjs", "run", "--maxWorkers=2", ...focused]);
+  const shared = /^(?:tests\/(?:setup|db|stubs|helpers)\/|e2e[^/]*\/|tsconfig\.)|\.config\.|\.d\.ts$/;
+  const supported = new Set([...typed, ...scripts].filter(file => !shared.test(file)));
+  const uncertain = new Set([...unmapped, ...files.filter(file => !supported.has(file))]);
+  const incomplete = uncertain.size > 0 || focused.length !== tests.length;
+  if (incomplete) {
+    console.log("Incomplete impact analysis. Full verification required.");
+    for (const file of uncertain) console.log("  Unverified: " + file);
+  }
+  if (focused.length) {
+    const workers = Math.min(focused.length, availableParallelism(), 4);
+    const status = run(["node_modules/vitest/vitest.mjs", "run", "--maxWorkers=" + workers, ...focused]);
+    return status || (incomplete ? 2 : 0);
+  }
   if (typed.length || scripts.length) {
     console.log("Static diagnostics only. No linked unit tests found.");
-    return 0;
+    return 2;
   }
   console.log("No focused checks available for this diff.");
   return 2;

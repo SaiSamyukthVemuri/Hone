@@ -68,6 +68,7 @@
     "@vitest/coverage-v8": "^4.1.8",
     "eslint": "^9.18.0",
     "eslint-config-next": "15.5.31",
+    "jiti": "2.7.0",
     "jsdom": "27.4.0",
     "pdfjs-dist": "^4.10.38",
     "pg": "^8.21.0",

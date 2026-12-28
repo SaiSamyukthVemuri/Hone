@@ -720,6 +720,15 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
               name: "sentry-egress-shard-${{ matrix.shard }}", path: "/tmp/hone-e2e-sentry-egress/*.jsonl",
               "if-no-files-found": "ignore", "retention-days": 7,
             });
+          } else if (jobId === "bundle-browser" || jobId === "bundle-payment") {
+            const profile = jobId.slice("bundle-".length);
+            expect(s.if).toBe("success()");
+            expect(s.uses).toBe("actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a");
+            expect(s.with).toEqual({
+              name: "app-" + profile + "-${{ github.run_id }}-${{ github.run_attempt }}",
+              path: "${{ runner.temp }}/app-" + profile + ".tgz",
+              "retention-days": 1, "if-no-files-found": "error", "compression-level": 0,
+            });
           } else if (jobId === "postmerge-proof") {
             // HON-73 post-merge proof (shadow): the fourth retention exception. The record IS the deliverable, a RUN_ALL
             // decision included, so it is always(); the exact pinned action, one file, no env, and a missing file only warns.

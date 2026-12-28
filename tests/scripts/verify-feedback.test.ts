@@ -25,7 +25,10 @@ function fixture() {
   git("-c", "user.name=Test", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "initial");
   write("node_modules/vitest/vitest.mjs", 'console.log("selected", JSON.stringify(process.argv.slice(2))); process.exit(13);');
   const run = (base = "HEAD") => spawnSync(process.execPath, [script, "--base", base], { cwd, encoding: "utf8" });
-  return { git, run, write };
+  function passingTests() {
+    write("node_modules/vitest/vitest.mjs", 'console.log("selected", JSON.stringify(process.argv.slice(2)));');
+  }
+  return { git, run, write, passingTests };
 }
 
 describe("local agent feedback does not stand in for required checks", () => {
@@ -51,6 +54,55 @@ describe("local agent feedback does not stand in for required checks", () => {
     expect(r.stdout).toContain("Running 41 of 42 statically linked unit test files. 1 deferred");
     expect(r.stdout).not.toContain("tests/lib/base.test.ts");
     for (let i = 0; i < 41; i++) expect(r.stdout).toContain(`"tests/test${i}.test.ts"`);
+  });
+  it("still requires full verification after successful focused tests if a consumer was deferred", () => {
+    const { run, write, passingTests } = fixture();
+    passingTests();
+    write("lib/base.ts", "export const base = 2;");
+    for (let i = 0; i < 40; i++) write(`tests/test${i}.test.ts`, "export {};");
+    const r = run();
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stdout).toContain("1 deferred");
+    expect(r.stdout).toContain("Incomplete");
+  });
+  it("reports a shared lockfile, deleted file and unmapped source even alongside successful tests", () => {
+    const { git, run, write, passingTests } = fixture();
+    passingTests();
+    git("rm", "-q", "lib/base.ts");
+    write("package-lock.json", "{}");
+    write("lib/new.ts", "export const value = 2;");
+    write("tests/new.test.ts", "export {};");
+    const r = run();
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stdout).toContain("tests/new.test.ts");
+    expect(r.stdout).toContain("tests/lib/base.test.ts");
+    for (const file of ["package-lock.json", "lib/base.ts", "lib/new.ts"]) expect(r.stdout).toContain(file);
+  });
+  it("finds imported JS aliases and source readers even through a transitive import", () => {
+    const { git, run, write, passingTests } = fixture();
+    passingTests();
+    write("tests/alias.test.ts", 'import { base } from "../lib/reexport.js";');
+    write("tests/reader.test.ts", 'readFileSync(join(root, "lib", "reexport.ts"));');
+    git("add", "tests");
+    git("-c", "user.name=Test", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "consumers");
+    write("lib/base.ts", "export const base = 2;");
+    const r = run();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain('"tests/alias.test.ts"');
+    expect(r.stdout).toContain('"tests/reader.test.ts"');
+    expect(r.stdout).toContain('"tests/lib/base.test.ts"');
+  });
+  it("does not let newly discovered readers displace previously selected importers", () => {
+    const { git, run, write, passingTests } = fixture();
+    passingTests();
+    for (let i = 0; i < 40; i++) write(`tests/read${i}.test.ts`, 'readFileSync("lib/base.ts");');
+    git("add", "tests");
+    git("-c", "user.name=Test", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "readers");
+    write("lib/base.ts", "export const base = 2;");
+    const r = run();
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stdout).toContain("Running 40 of 41");
+    expect(r.stdout).toContain('"tests/lib/base.test.ts"');
   });
   it("reports a semantic error in a new source file with no matching test", () => {
     const { run, write } = fixture();

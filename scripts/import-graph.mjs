@@ -190,3 +190,50 @@ export function relatedUnitTests(root, changed) {
   }
   return tests;
 }
+
+const UNIT_FILE = /^tests\/(?!db\/).*\.test\.ts$/;
+const LOCAL_SUFFIXES = ["", ".ts", ".tsx", ".js", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js"];
+
+function feedbackImports(root, files, changed) {
+  const known = new Set([...files, ...changed]);
+  const consumers = new Map();
+  for (const file of files) {
+    const src = readFileSync(path.join(root, file), "utf8");
+    for (const [, spec] of src.matchAll(EDGE)) {
+      const base = spec.startsWith("@/") ? spec.slice(2) : spec.startsWith(".") ? path.posix.join(path.posix.dirname(file), spec) : null;
+      if (!base) continue;
+      const candidates = LOCAL_SUFFIXES.map(suffix => base + suffix);
+      if (base.endsWith(".js")) candidates.push(base.slice(0, -3) + ".ts", base.slice(0, -3) + ".tsx");
+      for (const target of candidates) {
+        if (!known.has(target)) continue;
+        if (!consumers.has(target)) consumers.set(target, new Set());
+        consumers.get(target).add(file);
+      }
+    }
+  }
+  return consumers;
+}
+
+export function feedbackImpact(root, changed, readers = {}) {
+  const files = [];
+  walkRepo(root, "", files);
+  const sources = new Set(files);
+  const consumers = feedbackImports(root, files, changed);
+  const queue = new Set(changed);
+  const dependencies = new Map();
+  const tests = [];
+  for (const file of queue) {
+    if (sources.has(file) && UNIT_FILE.test(file)) tests.push(file);
+    const next = [...(consumers.get(file) ?? []), ...(Object.hasOwn(readers, file) ? readers[file] : [])];
+    for (const consumer of next) {
+      queue.add(consumer);
+      if (!dependencies.has(consumer)) dependencies.set(consumer, new Set());
+      dependencies.get(consumer).add(file);
+    }
+  }
+  const covered = new Set(tests);
+  for (const file of covered) {
+    for (const source of dependencies.get(file) ?? []) covered.add(source);
+  }
+  return { tests, unmapped: changed.filter(file => !covered.has(file)) };
+}

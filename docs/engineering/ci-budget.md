@@ -19,8 +19,8 @@ node scripts/eng/ci-budget.mjs < before-runs.json > before-report.json
 node scripts/eng/ci-budget.mjs --baseline before-report.json < after-runs.json
 ```
 
-Offline input is a JSON object with a `runs` array. Each entry is a GitHub
-workflow run with a `jobs` array containing the jobs from every attempt.
+Offline input accepts one GitHub workflow run or an object with a `runs`
+array. Each run needs a `jobs` array containing jobs from every attempt.
 The compact audit format also works. Map job `created_at`, `started_at`,
 `completed_at` and `conclusion` to `at`, `start`, `end` and `result`, and
 represent steps as `[name, started_at, completed_at, conclusion]`.
@@ -50,3 +50,26 @@ represent steps as `[name, started_at, completed_at, conclusion]`.
   available. `misses` counts individual observations at or above the limit.
   These warnings never decide merge readiness. The unit budget applies per
   unit step, so a whole-suite job and a shard have different workloads.
+
+## Compare complete PR runs
+
+Use `fullRuns.byShape` to compare like workflows. Each group identifies
+three or six extended browser shards, serial or split validation (static
+checks, build and three unit shards), and serial or two-shard payments.
+The `bundles=2` group charges both shared application producers. A run with only one producer cannot establish a full baseline. Group deltas use only the same shape in the baseline. A missing match gives
+a null delta. `fullRuns.overall` pools shapes so it can show the cost of a
+rollout. Its deltas can also reflect changes in the mix of workflows.
+
+The report computes four times per passing run before taking percentiles.
+`wall` ends at the last successful job, as in `fullMatrixPR`. `runner` adds
+all job execution times, including setup and cleanup. `queue` adds all job
+queue times. `maxQueue` is the longest individual queue. Concurrent jobs
+overlap, so totals can exceed wall time. Runner seconds measure occupancy
+and do not account for billing rates or rounding.
+
+Each group lists its individual timings under `runs`. Find jobs that ran
+longer than 300 seconds in `overFiveMinutes`, longest first.
+`fullRuns.excluded` lists IDs counted in `fullMatrixPR` whose worker
+inventory was incomplete, duplicated or unfamiliar. Inspect these runs
+before using a new workflow shape as a baseline. With one pass, both
+percentiles equal the single observation.
