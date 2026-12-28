@@ -20,4 +20,4 @@ The renderer builds the real area editor and visits chart with Vite and the app'
 
 Playwright clicks the controls and waits for each expected result. It stops on a missing interaction, page error, network attempt or content taller or wider than the frame. FFmpeg encodes silent 1280 × 720 video at 24 frames per second. The cursor speed and reading pauses are scripted. The clips do not measure app latency.
 
-To update a scene, edit the synthetic examples in `scripts/hone-demo/fixture.tsx` and the matching captions and expected outcomes in `scripts/hone-demo/render.mjs`. Run `npm test -- tests/scripts/hone-demo.test.ts`, render to a fresh directory and check the stills and clips before sharing.
+To update a scene, edit the synthetic examples in `tests/fixtures/hone-demo.tsx` and the matching captions and expected outcomes in `scripts/hone-demo/render.mjs`. Run `npm test -- tests/scripts/hone-demo.test.ts`, render to a fresh directory and check the stills and clips before sharing.

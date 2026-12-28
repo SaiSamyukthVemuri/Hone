@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import "@/app/globals.css";
 import "./film.css";
-import { AreaExample, VisitsExample } from "./fixture";
+import { AreaExample, VisitsExample } from "@/tests/fixtures/hone-demo";
 
 const charting = document.body.dataset.scene === "areas";
 
