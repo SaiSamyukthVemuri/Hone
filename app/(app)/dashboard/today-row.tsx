@@ -33,11 +33,12 @@ export function TodayRow({ id, children }: { id: string; children: ReactNode }) 
           data-open={open}
           data-finished={row && isFinished(row) ? "true" : undefined}
           className={cx(
-            "group/visit scroll-mt-20 min-w-0 max-w-full py-2.5 pr-4 page:scroll-mt-40",
+            "group/visit scroll-mt-20 min-w-0 max-w-full px-4 py-2.5 page:scroll-mt-40",
             NAV_ROW_FOCUS,
+            UI_TRANSITION,
             isCurrent
-              ? "border-l-4 border-l-accent bg-surface-sunken pl-3 dark:border-l-blue-400 dark:bg-blue-950/40 dark:hover:bg-blue-950/60"
-              : "pl-4 hover:bg-neutral-50 dark:hover:bg-neutral-900",
+              ? "bg-surface-sunken dark:bg-neutral-800"
+              : "hover:bg-neutral-50 dark:hover:bg-neutral-900",
           )}
         >
           {children}
@@ -54,6 +55,16 @@ export function RowDisclosure({ controlled = false, testId, children }: { contro
       id={controlled && detailsId ? detailsId : undefined}
       data-testid={testId}
       open={open}
+      onKeyDown={(event) => {
+        if (!controlled || !open || event.key !== "Escape" || event.defaultPrevented) return;
+        if (!(event.target instanceof HTMLAnchorElement) || !event.currentTarget.contains(event.target)) return;
+        const trigger = document.getElementById(`${detailsId}-toggle`);
+        if (!trigger) return;
+        event.preventDefault();
+        event.stopPropagation();
+        trigger.focus({ preventScroll: true });
+        setOpen(false);
+      }}
       onToggle={(event) => {
         if (event.target === event.currentTarget && event.currentTarget.open !== open) setOpen(event.currentTarget.open);
       }}
@@ -69,6 +80,7 @@ export function RowToggle({ client, time }: { client: string; time: string }) {
   return (
     <button
       type="button"
+      id={`${detailsId}-toggle`}
       data-testid="today-row-toggle"
       aria-expanded={open}
       aria-controls={detailsId}

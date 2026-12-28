@@ -132,6 +132,15 @@
   }
 }
 
+@media screen and (prefers-reduced-motion: no-preference) {
+  :is(a, button):has(~ [aria-current="page"]) > .hone-tab-line {
+    translate: 0.5rem 0;
+  }
+  [aria-current="page"] ~ * > .hone-tab-line {
+    translate: -0.5rem 0;
+  }
+}
+
 /* SECTIONS. A native disclosure stands at its full height at once and only fades
  * in on the shared UI clock. It must never grow: controls below it would move between a press
  * and its release, and the press would be lost or land on another control.
@@ -179,6 +188,12 @@
   [data-presence="open"]
     :is([data-motion="panel"], [data-motion="menu"], [data-motion="sheet"]) {
     transition-property: opacity;
+  }
+  @media (width < 48rem) {
+    [data-presence="open"] [data-motion="drawer"][data-motion-from="left"] {
+      touch-action: pan-y pinch-zoom;
+      transform: var(--drawer-pull, none);
+    }
   }
   [data-motion="menu"] {
     transform-origin: top;

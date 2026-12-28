@@ -301,7 +301,7 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
       await seedE2eSecondAppointmentToday(seed, clientId, 6);
       await loginAsOwner(page, seed);
       await openDashboard(page);
-      const combined = page.getByText("New client · No charted history yet");
+      const combined = page.getByText("No charted treatments");
       const oldPhrase = page.getByText("No prior treatment history yet");
       await expect(oldPhrase).toHaveCount(0);
       expect(await combined.count()).toBeGreaterThanOrEqual(0);

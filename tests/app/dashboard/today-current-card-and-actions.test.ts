@@ -66,7 +66,8 @@ describe("A — Current", () => {
     expect(SHELL).not.toMatch(/Date\.now|new Date|setInterval/);
     expect(SHELL).toMatch(/data-testid=\{isCurrent \? "today-current-row" : undefined\}/);
     // A stronger treatment than an ordinary row, and dark mode preserved.
-    expect(SHELL).toMatch(/isCurrent[\s\S]{0,200}border-l-4[\s\S]{0,200}dark:bg-blue-950/);
+    expect(SHELL).toMatch(/isCurrent\s*\? "bg-surface-sunken dark:bg-neutral-800"/);
+    expect(SHELL).not.toContain("border-l-");
   });
 
   it("NOW is read ONCE per render and shared by every row", () => {

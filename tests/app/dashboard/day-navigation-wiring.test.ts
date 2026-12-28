@@ -123,7 +123,7 @@ describe("OFF TODAY THE PAGE ASKS NO HISTORY QUESTION — the load-bearing rule"
   });
 
   it("limits relationship claims, caution and record reminders to an actual Today workflow", () => {
-    expect(CODE).toMatch(/\{workflow && !workflow\.unavailable && !workflow\.hasHistory && !prepSummary\.hasTreatment && !prepSummary\.unavailable && \(\s*<span[^>]*>New client · No charted history yet/);
+    expect(CODE).toMatch(/\{workflow && !workflow\.unavailable && !workflow\.hasHistory && !prepSummary\.hasTreatment && !prepSummary\.unavailable && \(\s*<span[^>]*>No charted treatments/);
     expect(CODE).toContain("const readableHistory = ({ workflow }: AppointmentRowProps) => (workflow && !workflow.unavailable && workflow.hasHistory ? workflow : null);");
     expect(CODE).toContain("const history = readableHistory(row);");
     expect(CODE).toContain("caution={history?.caution ?? null}");

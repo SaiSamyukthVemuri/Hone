@@ -786,7 +786,15 @@ function DaySelection({
   function handlePointerMove(e: React.PointerEvent<HTMLButtonElement>) {
     if (!dragState || dragState.pointerId !== e.pointerId) return;
     const y = pointerLocalY(e);
-    updateDrag({ ...dragState, currentY: y });
+    const { startY } = dragState;
+    const currentY = Math.abs(y - startY) < DRAG_THRESHOLD_PX
+      ? startY
+      : y < startY ? snapMinutesFloor(y) : snapMinutesCeil(y);
+    if (currentY === dragState.currentY) {
+      refreshStatusesIfNeeded();
+      return;
+    }
+    updateDrag({ ...dragState, currentY });
   }
 
   function handlePointerUp(e: React.PointerEvent<HTMLButtonElement>) {
@@ -886,11 +894,11 @@ function DaySelection({
         <div
           aria-hidden
           style={{ top: overlay.top, height: overlay.height }}
-          className="pointer-events-none absolute inset-x-1 z-[6] flex items-start rounded-md border border-sky-400/70 leading-tight bg-sky-200/40 px-2 py-1 text-[11px] font-medium text-sky-900 shadow-sm dark:border-sky-500/70 dark:bg-sky-500/20 dark:text-sky-100"
+          className="pointer-events-none absolute inset-x-1 z-[6] flex items-start rounded-sm bg-neutral-200/90 px-1 text-[11px] font-medium leading-[15px] text-fg ring-1 ring-inset ring-fg-muted dark:bg-neutral-800/90"
         >
           <span className="truncate tabular-nums">
             {formatClockLabel(overlay.startLabel, timeFormat)}
-            {overlay.endLabel && <> to {formatClockLabel(overlay.endLabel, timeFormat)} · {overlay.durationMinutes} min</>}
+            {overlay.endLabel && <> to {formatClockLabel(overlay.endLabel, timeFormat)} <span className="ml-1.5">{overlay.durationMinutes} min</span></>}
           </span>
         </div>
       )}

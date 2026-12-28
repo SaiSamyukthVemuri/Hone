@@ -5,6 +5,7 @@ import { DashboardRebookContext, DashboardRebookSummary } from "./dashboard-rebo
 
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useLeftDrawerSwipe } from "@/components/motion/use-left-drawer-swipe";
 import { Presence } from "@/components/motion/presence";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -212,11 +213,14 @@ export function CalendarSidebar({
     drawerWasOpen.current = drawerOpen;
   }, [drawerOpen]);
 
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  useLeftDrawerSwipe(asideRef, drawerOpen && !isDesktop, closeDrawer);
+
   const expanded = isDesktop ? open : drawerOpen;
   const asideClass = [
     "shrink-0",
     drawerOpen
-      ? "fixed inset-y-0 left-0 z-50 block w-72 overflow-y-auto border-r border-neutral-200 bg-white p-4 shadow-xl dark:border-neutral-800 dark:bg-neutral-950"
+      ? "fixed inset-y-0 left-0 z-50 block w-72 overflow-y-auto bg-white p-4 shadow-xl dark:bg-neutral-950"
       : "hidden",
     open
       ? "md:static md:z-auto md:block md:w-60 md:overflow-visible md:border-0 md:bg-transparent md:p-0 md:shadow-none dark:md:bg-transparent"
@@ -243,7 +247,7 @@ export function CalendarSidebar({
           aria-label="Close calendars"
           data-motion="backdrop"
           data-testid="calendar-sidebar-backdrop"
-          onClick={() => setDrawerOpen(false)}
+          onClick={closeDrawer}
           className="fixed inset-0 z-40 bg-black/30 md:hidden"
         />
       </Presence>
@@ -312,11 +316,11 @@ export function CalendarSidebar({
               ))}
             </ul>
           </section>
-          <details open data-testid="calendar-time-insights" className="group rounded-xl border border-line bg-surface">
-            <summary className="cursor-pointer select-none px-3 py-2 text-xs font-medium text-fg-muted">
+          <details open data-testid="calendar-time-insights" className="group">
+            <summary className="min-h-11 cursor-pointer select-none py-3 text-sm font-medium">
               Time insights
             </summary>
-            <div className="flex flex-col gap-1 px-3 pb-3" title={INSIGHTS_RULE}>
+            <div className="flex flex-col gap-1 pb-3" title={INSIGHTS_RULE}>
               <p data-testid="time-insights-label" className="text-xs text-neutral-600 dark:text-neutral-400">
                 {insights.label}
               </p>
@@ -329,10 +333,7 @@ export function CalendarSidebar({
               >
                 {insights.summary}
               </p>
-              <p id="time-insights-rule" className="text-[11px] leading-snug text-neutral-500">
-                Booked time. Cancelled excluded; blocks and breaks never counted.
-              </p>
-              <span className="sr-only">{INSIGHTS_RULE}</span>
+              <span id="time-insights-rule" className="sr-only">{INSIGHTS_RULE}</span>
             </div>
           </details>
           </>}

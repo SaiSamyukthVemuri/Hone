@@ -38,8 +38,8 @@ describe("Today never contradicts itself about the relationship", () => {
     expect(safety).toMatch(/\{unavailable && \(\s*<span[^>]*data-testid="today-row-unavailable"[^>]*>\s*\{CLINICAL_UNAVAILABLE_HEADLINE\}/);
   });
   it("requires affirmative absence from BOTH reads before calling someone a new client", () => {
-    expect(CODE.match(/New client · No charted history yet/g) ?? []).toHaveLength(1);
-    expect(CODE).toMatch(/\{workflow && !workflow\.unavailable && !workflow\.hasHistory && !prepSummary\.hasTreatment && !prepSummary\.unavailable && \(\s*<span[^>]*>New client · No charted history yet<\/span>/);
+    expect(CODE.match(/No charted treatments/g) ?? []).toHaveLength(1);
+    expect(CODE).toMatch(/\{workflow && !workflow\.unavailable && !workflow\.hasHistory && !prepSummary\.hasTreatment && !prepSummary\.unavailable && \(\s*<span[^>]*>No charted treatments<\/span>/);
   });
   it("withholds an unreadable caution and never fills a failed read with a negative clinical finding", () => {
     expect(CODE).toContain("const readableHistory = ({ workflow }: AppointmentRowProps) => (workflow && !workflow.unavailable && workflow.hasHistory ? workflow : null);");

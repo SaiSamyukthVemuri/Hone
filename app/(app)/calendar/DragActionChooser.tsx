@@ -52,11 +52,8 @@ export function DragActionChooser({
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex flex-col gap-1">
-          <h2 className="text-base font-semibold">
-            Choose an action
-          </h2>
-          <p className="text-xs text-neutral-500 tabular-nums">
-            {formatLocalDateLabel(draft.localDate)} ·{" "}
+          <h2 className="text-base font-semibold">{formatLocalDateLabel(draft.localDate)}</h2>
+          <p className="text-sm tabular-nums">
             {formatClockLabel(draft.startLocal, timeFormat)} to{" "}
             {formatClockLabel(draft.endLocal, timeFormat)}
           </p>
@@ -82,7 +79,7 @@ export function DragActionChooser({
         <button
           type="button"
           onClick={onCancel}
-          className="self-end text-xs text-neutral-500 underline"
+          className="min-h-11 self-end px-2 text-sm underline"
         >
           Cancel
         </button>
