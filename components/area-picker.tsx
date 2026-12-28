@@ -133,7 +133,7 @@ export function AreaPicker({
           </span>
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="flex flex-wrap gap-1.5">
-              {group.areas.flatMap((area, i) => {
+              {group.areas.map((area, i) => {
                 const selected = selectedAreas?.includes(area) ?? (!showOtherInput && value === area);
                 const last = i === group.areas.length - 1;
                 const endsLine = inline && (last || ends.has(area));
@@ -157,7 +157,7 @@ export function AreaPicker({
                   inline && last && groupIndex === AREA_REGIONS.length - 1 && otherChip,
                   ...(endsLine ? areasOnLine(group.areas, i, ends).map(renderAreaDetails!) : []),
                 ];
-              })}
+              }).flat()}
             </div>
           </div>
         </div>
