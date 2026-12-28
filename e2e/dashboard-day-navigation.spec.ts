@@ -491,11 +491,11 @@ test.describe("history is not asked, and therefore not answered, off Today", () 
       // no answer in either direction. The Before-Today history model does not
       // run, and none of its vocabulary appears.
       await expect(tomorrowRow.getByText("Before today", { exact: true })).toHaveCount(0);
-      await expect(tomorrowRow.getByText("New client · No charted history yet")).toHaveCount(0);
+      await expect(tomorrowRow.getByText("No charted treatments")).toHaveCount(0);
       await expect(tomorrowRow.getByText(/^Latest setup:/)).toHaveCount(0);
       await expect(tomorrowRow.getByTestId("missing-record-chip")).toHaveCount(0);
       await expect(page.getByText("History unavailable")).toHaveCount(0);
-      await expect(page.getByText("New client · No charted history yet")).toHaveCount(0);
+      await expect(page.getByText("No charted treatments")).toHaveCount(0);
 
       // …and what is NOW expected: appointment-bounded preparation from the
       // prep-memory authority, which is a different loader with a three-state
@@ -531,7 +531,7 @@ test.describe("history is not asked, and therefore not answered, off Today", () 
       // Even though this client really IS new, V1 did not ask, so it does not
       // say. A returning client and a new one are indistinguishable here by
       // design — the alternative is a claim that was never established.
-      await expect(page.getByText("New client · No charted history yet")).toHaveCount(0);
+      await expect(page.getByText("No charted treatments")).toHaveCount(0);
       await openVisit(row(page, brandNew.name));
       await expect(page.getByRole("link", { name: "Open client" }).first()).toBeVisible();
     });

@@ -53,7 +53,7 @@ export const INTERACTIVE_ROW = cx(
 export const DISCLOSURE_CHEVRON = cx("group-open:rotate-180", UI_TRANSITION);
 
 export function tabIndicatorClass(active: boolean): string {
-  return cx(UI_TRANSITION, "origin-center bg-fg", active ? "opacity-100" : "scale-x-50 opacity-0");
+  return cx(UI_TRANSITION, "hone-tab-line origin-center bg-fg", active ? "opacity-100" : "scale-x-50 opacity-0");
 }
 
 export const CHART_MARK = "hone-chart-mark";

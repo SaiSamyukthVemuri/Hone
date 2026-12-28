@@ -151,7 +151,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
         billed={billed}
         refundReviewedNote={refundReviewedNote}
         dashboardStartsAt={startsAt}
-        dashboardVisitLabel={[clientLabel, serviceName, time].filter(Boolean).join(" · ")}
+        dashboardVisitLabel={serviceName ? `${clientLabel} for ${serviceName} at ${time}` : `${clientLabel} at ${time}`}
         dashboardCardOnFile={cardOnFile}
         dashboardChartOpenable={checkoutChartOpenable({ clientId: appt.client_id, practitionerId: appt.practitioner?.id, modality: appt.service?.modality }, viewerId)}
         buttonClassName={checkoutIsDue(row) ? VISIT_DUE_CLASS : VISIT_ACTION_CLASS}
@@ -170,7 +170,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
       <div data-testid="today-row-summary" className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1">
         <div data-testid="today-row-body" className={cx("relative isolate flex min-h-11 min-w-0 flex-wrap gap-x-3 pointer-fine:min-h-0", VISIT_BODY_WIDTH)}>
           <div className={cx("w-20 flex-none text-sm tabular-nums text-neutral-700 dark:text-neutral-300", QUIET_ONCE_FINISHED)}>
-            <span>{time}</span>
+            <span className="underline underline-offset-2">{time}</span>
             <span className="block text-xs font-normal text-neutral-500" data-testid="today-row-end-time">
               {endTime}
             </span>
@@ -215,9 +215,9 @@ export function AppointmentRow(row: AppointmentRowProps) {
               {prepSummary.remember && <NoteForTodayMark />}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm leading-5 text-neutral-600 dark:text-neutral-400">
-              <span className="min-w-0 break-words [overflow-wrap:anywhere]">
-                {[serviceName, modality, lengthUnlessNamed(serviceName, appt.duration_minutes)].filter(Boolean).join(" · ")}
-              </span>
+              {[serviceName, modality, lengthUnlessNamed(serviceName, appt.duration_minutes)].map((detail, position) =>
+                detail && <span key={position} className="min-w-0 break-words [overflow-wrap:anywhere]">{detail}</span>
+              )}
               {!namesPractitioner ? null : performerName ? (
                 <span className="flex items-center gap-1.5">
                   <span
@@ -277,7 +277,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
             {isOwner && <CardOnFilePill status={cardOnFile} />}
             {intakeStatus === "reviewed" && <IntakePill status={intakeStatus} />}
             {workflow && !workflow.unavailable && !workflow.hasHistory && !prepSummary.hasTreatment && !prepSummary.unavailable && (
-              <span className="text-neutral-500">New client · No charted history yet</span>
+              <span className="text-neutral-500">No charted treatments</span>
             )}
             {workflow?.missingRecords.map((record) => (
               <span key={record} data-testid="missing-record-chip" className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">{record}</span>
@@ -295,17 +295,23 @@ export function AppointmentRow(row: AppointmentRowProps) {
               />
             </div>
           )}
-          <div className="text-xs leading-5 text-neutral-600 dark:text-neutral-400">
-            <span className="font-medium">Upcoming session</span>{" · "}
-            {nextVisit === "unavailable" ? "Couldn’t load upcoming sessions" : nextVisit ? (
-              <PendingLink href={`/calendar/${nextVisit.id}`} pendingLabel="Opening appointment…" className="underline-offset-2 hover:underline">
-                {localLongDate(new Date(nextVisit.starts_at), tz)} · {formatTimeForStudio(new Date(nextVisit.starts_at), tz, timeFormat)}
-                <span className="block text-fg-muted">
-                  {[nextVisit.service?.name, lengthUnlessNamed(nextVisit.service?.name, nextVisit.duration_minutes), nextVisit.practitioner?.display_name].filter(Boolean).join(" · ")}
+          {nextVisit === "unavailable" ? (
+            <p className="text-xs text-fg-muted">Couldn’t load upcoming sessions</p>
+          ) : nextVisit && (
+            <div className="flex flex-wrap items-baseline gap-x-2 text-xs leading-5 text-fg-muted">
+              <span className="font-medium">Upcoming session</span>
+              <PendingLink href={`/calendar/${nextVisit.id}`} pendingLabel="Opening appointment…" className="min-w-0 [overflow-wrap:anywhere]">
+                <span className="underline underline-offset-2">
+                  {localLongDate(new Date(nextVisit.starts_at), tz)} at {formatTimeForStudio(new Date(nextVisit.starts_at), tz, timeFormat)}
+                </span>
+                <span className="flex flex-wrap gap-x-2">
+                  {nextVisit.service?.name && <span>{nextVisit.service.name}</span>}
+                  {lengthUnlessNamed(nextVisit.service?.name, nextVisit.duration_minutes)}
+                  {nextVisit.practitioner?.display_name && <span>{nextVisit.practitioner.display_name}</span>}
                 </span>
               </PendingLink>
-            ) : "No upcoming session booked"}
-          </div>
+            </div>
+          )}
           <VisitLinks
             checkout={checkout && <OnceStarted otherwise={checkoutWaits ? null : checkoutFrom(NEVER_READY)}>{null}</OnceStarted>}
             chartHref={chartsInRow ? null : chartHref}

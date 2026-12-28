@@ -103,10 +103,11 @@ export function ProfileTabBar({ active, tabs }: Props) {
               id={`profile-tab-${tab.value}`}
               aria-controls="profile-tab-panel"
               aria-selected={isActive}
+              tabIndex={isActive ? 0 : -1}
               onClick={() => pick(tab.value)}
               aria-current={isActive ? "page" : undefined}
               aria-busy={isPendingTarget || undefined}
-              className={cx("relative min-h-[44px] flex-none rounded-sm pb-2 pt-2 text-[13px]", UI_TRANSITION, NAV_ROW_FOCUS, isActive ? "font-semibold text-fg" : "font-medium text-fg-muted hover:text-fg")}
+              className={cx("relative min-h-[44px] flex-none rounded-sm pb-2 pt-2 text-[13px] font-medium", UI_TRANSITION, NAV_ROW_FOCUS, isActive ? "text-fg" : "text-fg-muted hover:text-fg")}
             >
               <span>{tab.label}</span>
               {isPendingTarget && (
@@ -120,7 +121,7 @@ export function ProfileTabBar({ active, tabs }: Props) {
               )}
               <span
                 aria-hidden
-                className={cx("absolute -bottom-px left-0 right-0 h-0.5 dark:bg-neutral-100", tabIndicatorClass(isActive))}
+                className={cx("absolute bottom-0 left-0 right-0 h-0.5 dark:bg-neutral-100", tabIndicatorClass(isActive))}
               />
             </button>
           );

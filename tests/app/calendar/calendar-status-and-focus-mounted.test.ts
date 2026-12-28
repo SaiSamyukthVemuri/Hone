@@ -124,9 +124,9 @@ describe("selecting a calendar range", () => {
     send("pointerdown", 122);
     expect(host.textContent).toContain("8:00 AM");
     send("pointermove", 147);
-    expect(host.textContent).toContain("8:00 AM to 8:30 AM · 30 min");
+    expect(host.textContent).toContain("8:00 AM to 8:30 AM 30 min");
     send("pointermove", 80);
-    expect(host.textContent).toContain("7:15 AM to 8:15 AM · 60 min");
+    expect(host.textContent).toContain("7:15 AM to 8:15 AM 60 min");
     send("pointerup", 80);
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain("7:15 AM to 8:15 AM");
     expect(host.textContent).not.toContain("60 min");

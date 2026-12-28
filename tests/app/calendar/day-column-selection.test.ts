@@ -66,23 +66,40 @@ describe("creating an appointment in a day column", () => {
     start.mockClear();
     pointer("pointerdown", 30);
     pointer("pointermove", 44);
-    expect(host.textContent).toContain("6:30 AM to 6:45 AM · 15 min");
+    expect(host.textContent).toContain("6:30 AM to 6:45 AM 15 min");
     pointer("pointermove", 61);
-    expect(host.textContent).toContain("6:30 AM to 7:15 AM · 45 min");
+    expect(host.textContent).toContain("6:30 AM to 7:15 AM 45 min");
     expect(start).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(1000);
     pointer("pointermove", 77);
     expect(host.textContent).toContain("Done");
-    expect(host.textContent).toContain("6:30 AM to 7:30 AM · 60 min");
+    expect(host.textContent).toContain("6:30 AM to 7:30 AM 60 min");
     render({ appts: [{ ...visit, status: "no_show" }], timeFormat: "24h" });
     expect(host.textContent).toContain("No-show");
-    expect(host.textContent).toContain("06:30 to 07:30 · 60 min");
+    expect(host.textContent).toContain("06:30 to 07:30 60 min");
     pointer("pointerup", 91);
     expect(dialog()?.textContent).toContain("06:30 to 07:45");
     act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(dialog()).toBeNull();
     expect(draft()).toBeNull();
+  });
+
+  it("keeps the same slot until a boundary changes, including reversing and returning to a click", () => {
+    render({ teamColumn });
+    pointer("pointerdown", 34);
+    pointer("pointermove", 40);
+    expect(host.textContent).toContain("6:30 AM to 6:45 AM 15 min");
+    pointer("pointermove", 45);
+    expect(host.textContent).toContain("6:30 AM to 6:45 AM 15 min");
+    pointer("pointermove", 46);
+    expect(host.textContent).toContain("6:30 AM to 7:00 AM 30 min");
+    pointer("pointermove", 28);
+    expect(host.textContent).toContain("6:15 AM to 6:45 AM 30 min");
+    pointer("pointermove", 33);
+    expect(host.textContent).not.toContain(" min");
+    pointer("pointerup", 35);
+    expect(draft()).toEqual({ localDate: date, localTime: "06:30", preferredPractitionerId: "staff" });
   });
 
   it("refreshes an ended card when the clock moves back and keeps the drag through a visit update", () => {
@@ -103,11 +120,11 @@ describe("creating an appointment in a day column", () => {
     pointer("pointermove", 77);
     expect(host.textContent).toContain("Sample");
     expect(host.textContent).not.toContain("Done");
-    expect(host.textContent).toContain("6:30 AM to 7:30 AM · 60 min");
+    expect(host.textContent).toContain("6:30 AM to 7:30 AM 60 min");
 
     render({ teamColumn, appts: [{ ...visit, status: "no_show" }] });
     expect(host.textContent).toContain("No-show");
-    expect(host.textContent).toContain("6:30 AM to 7:30 AM · 60 min");
+    expect(host.textContent).toContain("6:30 AM to 7:30 AM 60 min");
     expect(draft()).toBeNull();
     pointer("pointerup", 91);
     expect(button.releasePointerCapture).toHaveBeenCalledWith(7);
@@ -124,7 +141,7 @@ describe("creating an appointment in a day column", () => {
     expect(button.setPointerCapture).toHaveBeenCalledWith(7);
     pointer("pointermove", 162);
     pointer("pointerup", 120, { pointerId: 8 });
-    expect(host.textContent).toContain("7:00 AM to 7:45 AM · 45 min");
+    expect(host.textContent).toContain("7:00 AM to 7:45 AM 45 min");
     expect(dialog()).toBeNull();
     pointer("pointerup", 146);
     expect(button.releasePointerCapture).toHaveBeenCalledWith(7);
@@ -178,7 +195,7 @@ describe("creating an appointment in a day column", () => {
     pointer("pointerdown", 30);
     pointer("pointermove", 60);
     expect(button.setPointerCapture).toHaveBeenCalledWith(7);
-    expect(host.textContent).toContain("6:30 AM to 7:00 AM · 30 min");
+    expect(host.textContent).toContain("6:30 AM to 7:00 AM 30 min");
 
     render({ teamColumn: { ...teamColumn, allowCreate: false } });
     expect(host.querySelector("button")).toBeNull();

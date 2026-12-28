@@ -224,6 +224,24 @@ describe("opening and closing", () => {
     act(() => toggle.click());
     expect(details("later").open).toBe(true);
   });
+  it("omits absent next visits while retaining failed reads and real links", async () => {
+    await show([{ ...DAY[0]!, nextVisit: null }, { ...DAY[1]!, nextVisit: "unavailable" }, DAY[2]!]);
+    expect(details("done").textContent).not.toContain("Upcoming session");
+    expect(details("now").textContent).toContain("Couldn’t load upcoming sessions");
+    expect(details("later").querySelector('a[href="/calendar/next-later"]')?.textContent).toContain("Follow-up");
+  });
+  it("returns focus from a visit link on Escape without closing the current appointment", async () => {
+    await show();
+    act(() => opener("later").click());
+    const link = details("later").querySelector<HTMLAnchorElement>("a[href]")!;
+    link.focus();
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => { link.dispatchEvent(escape); });
+    expect(escape.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(opener("later"));
+    expect(details("later").open).toBe(false);
+    expect(details("now").open).toBe(true);
+  });
   it("starts with my present visit open and marked and every other one closed, already in the first HTML", async () => {
     await show();
     expect(["done", "now", "later"].map((id) => details(id).open)).toEqual([false, true, false]);

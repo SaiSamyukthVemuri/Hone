@@ -225,7 +225,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       .filter({ has: page.getByRole("heading", { name: "Today", exact: true }) });
     await openEveryVisit(visitRows(page));
     await expect(
-      todaySection.getByText(/New client · No charted history yet/).first(),
+      todaySection.getByText(/No charted treatments/).first(),
     ).toBeVisible();
     // ONE relationship phrasing, not two.
     await expect(page.getByText(/No prior treatment history yet/)).toHaveCount(0);
@@ -928,17 +928,6 @@ for (const width of CARD_WIDTHS) {
         // The start label is the cell's first span; the end time is a deliberate second line beneath it.
         timeRange.selectNodeContents(timeCell.firstElementChild ?? timeCell);
         const actions = [dueSteps, links].flatMap((group) => [...group.querySelectorAll("a, button")].map((el) => ({ el, groupX: contentX(group) })));
-        // The VISIBLE text edge, not the box edge. A borderless link with
-        // horizontal padding has a box that aligns while its glyphs sit 12px
-        // further in — which is exactly how this card looked wrong while a
-        // box-only assertion passed. A Range reports the glyph run.
-        const textLeft = (el: Element | null) => {
-          if (!el) return null;
-          const r = document.createRange();
-          r.selectNodeContents(el);
-          const rects = [...r.getClientRects()];
-          return rects.length ? +Math.min(...rects.map((q) => q.left)).toFixed(1) : null;
-        };
         return {
           bodyX: textCol.getBoundingClientRect().x,
           dueStepsX: contentX(dueSteps),

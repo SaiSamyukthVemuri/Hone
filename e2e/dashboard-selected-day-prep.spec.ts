@@ -146,7 +146,7 @@ test.describe("preparing a future day", () => {
       // The rule that survives from V1: off Today the page does not ask
       // new-vs-returning, so it must not answer it — in either direction, and
       // for either client.
-      await expect(page.getByText("New client · No charted history yet")).toHaveCount(0);
+      await expect(page.getByText("No charted treatments")).toHaveCount(0);
       await expect(page.getByText("Returning client")).toHaveCount(0);
       await expect(page.getByText("Before today", { exact: true })).toHaveCount(0);
       await expect(page.getByText("Review Before Today")).toHaveCount(0);
@@ -647,7 +647,7 @@ test.describe("Today never says 'no history' beside a proven treatment", () => {
     await test.step("30. the two statements never appear together on one row", async () => {
       const row = page.locator("li").filter({ hasText: "Memory Client" }).first();
       const saysNew = await row
-        .getByText("New client · No charted history yet")
+        .getByText("No charted treatments")
         .count();
       const showsTreatment = await row
         .getByTestId("dashboard-memory-compact")
