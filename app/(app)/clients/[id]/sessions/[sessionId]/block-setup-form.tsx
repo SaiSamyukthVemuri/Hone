@@ -338,15 +338,15 @@ function initialDraft(
 
 // Constraint: A skin response can be shown as selected without being an entry observation.
 function findingsToSave(draft: Draft, opened: Draft, entry: ElectrolysisEntry | null | undefined) {
-  if (!entry) return { comments: draft.comments, observationChips: draft.observationChips };
-  const existing = normalizeChips(entry.observation_chips);
+  if (!entry && !opened.reactionType) return { comments: draft.comments, observationChips: draft.observationChips };
+  const existing = normalizeChips(entry?.observation_chips);
   const changed = draft.observationChips.length !== opened.observationChips.length
     || opened.observationChips.some((c) => !isChipSelected(draft.observationChips, c));
   return {
     comments: draft.comments,
     observationChips: changed
       ? draft.observationChips.filter((c) => !isChipSelected(opened.observationChips, c) || isChipSelected(existing, c))
-      : entry.observation_chips ?? [],
+      : entry?.observation_chips ?? [],
   };
 }
 
