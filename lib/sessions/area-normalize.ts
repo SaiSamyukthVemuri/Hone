@@ -102,6 +102,11 @@ export function normalizedComments(r: { comments?: string | null }): string | nu
     : null;
 }
 
+export function commentsForEntryEdit(r: { comments?: string | null }, updatingEntry: boolean): string | null {
+  if (!updatingEntry) return normalizedComments(r);
+  return typeof r.comments === "string" && r.comments.trim() ? r.comments : null;
+}
+
 export function normalizedChips(r: { observationChips?: string[] | null }): string[] {
   return normalizeChips(r.observationChips);
 }

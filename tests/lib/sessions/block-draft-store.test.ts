@@ -138,10 +138,57 @@ describe("the tab's settings-block draft store (HON-263)", () => {
     expect(draftStillCurrent({ base: [] }, at("a"))).toBe(false);
   });
 
-  it("text that did reach the chart is not called unsaved, but any difference keeps it", () => {
+  it.each([
+    ["comments", "001", "1"],
+    ["comments", ` ${TEXT} `, TEXT],
+    ["comments", "\nFirst line\nSecond line\n", "First line\nSecond line"],
+    ["reactionNotes", "1.0", "1"],
+    ["cautionNote", "  Watch  ", "Watch"],
+    ["numbingNotes", "001", "1"],
+    ["probeLotNumber", "007", "7"],
+    ["customAreaDetail", "01", "1"],
+  ])("keeps a changed %s value of %j for review when chart text differs", (field, typed, saved) => {
+    const draft = stored({ noteFormat: "literal", fields: { ...stored().fields, [field]: typed } });
+    expect(writeBlockDraft(A, draft)).toBe(true);
+    const changed = { version: "v2", fields: { ...draft.fields, [field]: saved } };
+    expect(readUnsavedBlockDraft(A, [changed])).toEqual(draft);
+    expect(readBlockDraft(A)).toEqual(draft);
+  });
+
+  it("preserves a custom area containing the separator between two different saved areas", () => {
+    const draft = stored({ fields: { ...EMPTY_BLOCK_DRAFT,
+      areas: [{ area: "Arm:left|Jaw", laterality: "right" }],
+    } });
+    expect(writeBlockDraft(A, draft)).toBe(true);
+    const saved = { ...draft.fields, areas: [
+      { area: "Arm", laterality: "left" as const },
+      { area: "Jaw", laterality: "right" as const },
+    ] };
+    expect(readUnsavedBlockDraft(A, [{ version: "v2", fields: saved }])).toEqual(draft);
+    expect(readBlockDraft(A)).toEqual(draft);
+  });
+
+  it("clears a draft when the same custom areas are saved in another order", () => {
+    const draft = stored({ fields: { ...EMPTY_BLOCK_DRAFT, areas: [
+      { area: "Arm:left|Jaw", laterality: "right" },
+      { area: "Chin", laterality: "midline" },
+    ] } });
+    expect(writeBlockDraft(A, draft)).toBe(true);
+    const saved = { ...draft.fields, areas: [...draft.fields.areas].reverse() };
+    expect(readUnsavedBlockDraft(A, [{ version: "v2", fields: saved }])).toBeNull();
+    expect(readBlockDraft(A)).toBeNull();
+  });
+
+  it("keeps an older draft when only the note's leading zeros differ", () => {
+    const draft = stored({ fields: { ...EMPTY_BLOCK_DRAFT, comments: "001" } });
+    expect(writeBlockDraft(A, draft)).toBe(true);
+    expect(readUnsavedBlockDraft(A, [{ version: "v2", fields: { ...draft.fields, comments: "1" } }])).toEqual(draft);
+  });
+
+  it("recognizes exact text and equivalent numeric readings in a newer chart version", () => {
     const typed = { ...EMPTY_BLOCK_DRAFT, comments: ` ${TEXT} `, minutes: "05", energyLevel: "12.0", machineFrequency: "27.12 MHz",
       observationChips: ["B", "A"], areas: [{ area: "Chin", laterality: "left" as const }] };
-    const inChart = { ...typed, comments: TEXT, minutes: "5", energyLevel: "12", primaryArea: "Chin", side: "left", observationChips: ["A", "B"] };
+    const inChart = { ...typed, minutes: "5", energyLevel: "12", primaryArea: "Chin", side: "left", observationChips: ["A", "B"] };
     const keepTyped = () => writeBlockDraft(A, stored({ fields: typed }));
     keepTyped();
     expect(readUnsavedBlockDraft(A, [{ version: "v2", fields: inChart }])).toBeNull();

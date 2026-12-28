@@ -773,20 +773,24 @@ export async function getSessionBlockAreasByBlockIds(
     chunks.map(async (chunk) => {
       let query = supabase
         .from("session_block_areas")
-        .select("*")
+        .select("*", { count: "exact" })
         .in("session_block_id", chunk);
       // Security: explicit studio filter as defence in depth alongside RLS.
       if (studioId) query = query.eq("studio_id", studioId);
-      const { data, error } = await query
+      const { data, count, error } = await query
         .order("display_order", { ascending: true })
         .order("created_at", { ascending: true })
         .limit(SESSION_BLOCK_AREA_ROW_LIMIT);
       if (error) throw new Error(`Failed to load block areas: ${dbErrorCode(error)}`);
-      const rows = (data ?? []) as SessionBlockArea[];
+      if (!Array.isArray(data)) throw new Error("Failed to load block areas: response missing");
+      const rows = data as SessionBlockArea[];
       if (rows.length >= SESSION_BLOCK_AREA_ROW_LIMIT) {
         throw new Error(
           `Failed to load block areas: response reached the ${SESSION_BLOCK_AREA_ROW_LIMIT}-row ceiling for ${chunk.length} blocks, so the area set may be incomplete`,
         );
+      }
+      if (count != null && count !== rows.length) {
+        throw new Error("Failed to load block areas: response may be incomplete");
       }
       return rows;
     }),
@@ -816,6 +820,14 @@ export async function attachStructuredAreas<
   return blocks;
 }
 
+function completeVisitRows<T>(read: { data: T[] | null; count: number | null }): T[] {
+  const { data, count } = read;
+  if (!Array.isArray(data) || (count == null ? data.length >= SESSION_BLOCK_AREA_ROW_LIMIT : data.length !== count)) {
+    throw new Error("Failed to load chart: response may be incomplete");
+  }
+  return data;
+}
+
 export async function getSessionWithBlocks(
   sessionId: string,
 ): Promise<SessionWithBlocks | null> {
@@ -830,16 +842,17 @@ export async function getSessionWithBlocks(
       .maybeSingle(),
     supabase
       .from("session_blocks")
-      .select("*")
+      .select("*", { count: "exact" })
       .eq("session_id", sessionId)
       .is("deleted_at", null)
       .order("sort_order", { ascending: true }),
     supabase
       .from("electrolysis_entries")
-      .select("*")
+      .select("*", { count: "exact" })
       .eq("session_id", sessionId)
       .is("deleted_at", null)
-      .order("created_at", { ascending: true }),
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true }),
   ]);
 
   if (sessionRes.error)
@@ -851,26 +864,10 @@ export async function getSessionWithBlocks(
   if (!sessionRes.data) return null;
 
   const session = sessionRes.data as Session;
-  const blocks = (blocksRes.data ?? []) as SessionBlock[];
-  const entries = (entriesRes.data ?? []) as ElectrolysisEntry[];
+  const blocks = completeVisitRows<SessionBlock>(blocksRes);
+  const entries = completeVisitRows<ElectrolysisEntry>(entriesRes);
 
-  const blockIds = blocks.map((b) => b.id);
-  const areasByBlock = new Map<string, SessionBlockArea[]>();
-  if (blockIds.length > 0) {
-    const areasRes = await supabase
-      .from("session_block_areas")
-      .select("*")
-      .in("session_block_id", blockIds)
-      .order("display_order", { ascending: true })
-      .order("created_at", { ascending: true });
-    if (areasRes.error)
-      throw new Error(`Failed to load block areas: ${dbErrorCode(areasRes.error)}`);
-    for (const a of (areasRes.data ?? []) as SessionBlockArea[]) {
-      const bucket = areasByBlock.get(a.session_block_id) ?? [];
-      bucket.push(a);
-      areasByBlock.set(a.session_block_id, bucket);
-    }
-  }
+  const areasByBlock = await getSessionBlockAreasByBlockIds(blocks.map((b) => b.id));
 
   const byBlock = new Map<string, ElectrolysisEntry[]>();
   const orphan: ElectrolysisEntry[] = [];
@@ -881,6 +878,23 @@ export async function getSessionWithBlocks(
       byBlock.set(e.block_id, bucket);
     } else {
       orphan.push(e);
+    }
+  }
+
+  // Constraint: older area removals could leave passes behind. Only a confirmed removal accounts for a missing block.
+  const visible = new Set(blocks.map((b) => b.id));
+  const missing = [...byBlock.keys()].filter((id) => !visible.has(id));
+  for (let i = 0; i < missing.length; i += SESSION_BLOCK_AREA_ID_CHUNK) {
+    const ids = missing.slice(i, i + SESSION_BLOCK_AREA_ID_CHUNK);
+    const removed = await supabase
+      .from("session_blocks")
+      .select("id")
+      .eq("studio_id", session.studio_id)
+      .eq("session_id", sessionId)
+      .in("id", ids)
+      .not("deleted_at", "is", null);
+    if (removed.error || !removed.data || removed.data.length !== ids.length) {
+      throw new Error("Failed to load chart: pass list may be incomplete");
     }
   }
 

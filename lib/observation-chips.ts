@@ -60,6 +60,11 @@ export function normalizeChips(value: unknown): string[] {
   return out;
 }
 
+// Constraint: A word in a note can describe an absent finding.
+export function recordedFindings(observationChips: unknown, comments: string | null | undefined) {
+  return { chips: normalizeChips(observationChips), note: comments ?? "" };
+}
+
 export function resolveDisplayChips(
   observationChips: unknown,
   comments: string | null | undefined,

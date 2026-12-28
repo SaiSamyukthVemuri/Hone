@@ -53,7 +53,7 @@ export function useBlockDraft({ key, saved, base, fields, machineKind, typed, re
     setOffer(readUnsavedBlockDraft(k, savedRef.current));
   }, [keyJson]);
 
-  const current = JSON.stringify({ base, machineKind, fields, ...(readings ? { readings: readings.readings, readingsOnly: !typed } : {}) });
+  const current = JSON.stringify({ base, machineKind, fields, noteFormat: "literal", ...(readings ? { readings: readings.readings, readingsOnly: !typed } : {}) });
   useEffect(() => {
     // Constraint: an offered draft stays as it was until the practitioner restores or discards it.
     written.current = false;

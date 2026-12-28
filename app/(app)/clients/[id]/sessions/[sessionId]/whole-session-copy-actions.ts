@@ -17,6 +17,11 @@ import {
 
 const GENERIC_ERROR = "Couldn't copy right now. Please try again.";
 const LINEAGE_ERROR = "That session couldn't be found.";
+const API_ROW_LIMIT = 1000;
+
+function completeCopyRows<T>(rows: T[] | null, count: number | null): rows is T[] {
+  return Array.isArray(rows) && rows.length < API_ROW_LIMIT && (count == null || rows.length === count);
+}
 
 export type WholeSessionCopySourceResult =
   | {
@@ -70,17 +75,18 @@ export async function getWholeSessionCopySourceAction(input: {
   }
   const sourceSessionId = desc.source_session_id;
 
-  const { data: blocks, error: blockErr } = await supabase
+  const { data: blocks, error: blockErr, count: blockCount } = await supabase
     .from("session_blocks")
     .select(
       "id, sort_order, mode, apilus_modality, energy_level, minutes_performed, machine_frequency, probe_key, probe_brand, probe_material, probe_piece_type, probe_shank, probe_size_value, probe_length, probe_label, primary_area, side, custom_area_detail, machine_profile_id, studio_machine_id, machine_mode_key",
+      { count: "exact" },
     )
     .eq("studio_id", studio.id)
     .eq("session_id", sourceSessionId)
     .is("deleted_at", null)
     .order("sort_order", { ascending: true });
-  if (blockErr) return { ok: false, error: GENERIC_ERROR };
-  const copyable = (blocks ?? []).filter((b) => !isNativeMachineBlock(b as Parameters<typeof isNativeMachineBlock>[0]));
+  if (blockErr || !completeCopyRows(blocks, blockCount)) return { ok: false, error: GENERIC_ERROR };
+  const copyable = blocks.filter((b) => !isNativeMachineBlock(b as Parameters<typeof isNativeMachineBlock>[0]));
   if (copyable.length === 0) {
     return {
       ok: true,
@@ -93,25 +99,33 @@ export async function getWholeSessionCopySourceAction(input: {
   }
 
   const blockIds = copyable.map((b) => b.id as string);
-  const [{ data: areas }, { data: entries }] = await Promise.all([
+  const [
+    { data: areas, error: areasErr, count: areaCount },
+    { data: entries, error: entriesErr, count: entryCount },
+  ] = await Promise.all([
     supabase
       .from("session_block_areas")
-      .select("session_block_id, area, laterality, display_order")
+      .select("session_block_id, area, laterality, display_order", { count: "exact" })
       .in("session_block_id", blockIds)
       .order("display_order", { ascending: true }),
     supabase
       .from("electrolysis_entries")
       .select(
         "block_id, created_at, deleted_at, mode, apilus_modality, energy_level, minutes_performed, machine_frequency, thermolysis_intensity_percent, thermolysis_duration_seconds, galvanic_ma, galvanic_duration_seconds, units_of_lye, pulse_count, pulse_delay_seconds",
+        { count: "exact" },
       )
       .in("block_id", blockIds)
       .is("deleted_at", null)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true }),
   ]);
+  // Constraint: a copy is saved as the new chart, so a failed or cut-off read never becomes a shorter one.
+  if (areasErr || entriesErr || !completeCopyRows(areas, areaCount) || !completeCopyRows(entries, entryCount)) {
+    return { ok: false, error: GENERIC_ERROR };
+  }
 
   const areasByBlock = new Map<string, { area: string; laterality: string }[]>();
-  for (const a of areas ?? []) {
+  for (const a of areas) {
     const id = a.session_block_id as string;
     if (!areasByBlock.has(id)) areasByBlock.set(id, []);
     areasByBlock
@@ -119,7 +133,7 @@ export async function getWholeSessionCopySourceAction(input: {
       .push({ area: a.area as string, laterality: a.laterality as string });
   }
   const firstEntryByBlock = new Map<string, NonNullable<typeof entries>[number]>();
-  for (const e of entries ?? []) {
+  for (const e of entries) {
     const id = e.block_id as string;
     if (!firstEntryByBlock.has(id)) firstEntryByBlock.set(id, e);
   }
