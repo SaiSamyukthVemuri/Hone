@@ -1,5 +1,6 @@
 "use server";
 
+import { getClientPersonalNotes } from "@/lib/clients/personal-notes-queries";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
@@ -74,4 +75,27 @@ export async function updateClientPersonalNotesAction(
 
   revalidatePath(`/clients/${clientId}`);
   return { ok: true };
+}
+
+type NoteSnapshot = { personal_notes: string; private_warnings: string | null };
+
+export async function checkClientPersonalNotesAction(
+  scope: { studioId: string; practitionerId: string; clientId: string },
+  sent: NoteSnapshot,
+  before: NoteSnapshot,
+): Promise<"matched" | "unchanged" | "conflict" | "unavailable"> {
+  const { studio, practitioner } = await getCurrentPractitionerWithStudio();
+  if (scope.studioId !== studio.id || scope.practitionerId !== practitioner.id) return "unavailable";
+  let current;
+  try {
+    current = await getClientPersonalNotes(studio.id, scope.clientId);
+  } catch (error) {
+    if (!(error instanceof Error && error.message.startsWith("Failed to load client personal notes:"))) throw error;
+    return "unavailable";
+  }
+  const matches = (snapshot: NoteSnapshot) =>
+    snapshot.personal_notes === (current?.personal_notes ?? "") &&
+    (sent.private_warnings === null || snapshot.private_warnings === (current?.private_warnings ?? ""));
+  if (current && matches(sent)) return "matched";
+  return matches(before) ? "unchanged" : "conflict";
 }

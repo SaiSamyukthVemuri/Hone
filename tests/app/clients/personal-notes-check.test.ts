@@ -12,7 +12,7 @@ const sent = { personal_notes: "next", private_warnings: "edited" };
 const scope = { studioId: "studio", practitionerId: "actor", clientId: "client" };
 const row = { ...sent, studio_id: "studio", client_id: "client", updated_at: "", created_at: "", updated_by_practitioner_id: "actor", id: "row" };
 
-beforeEach(() => read.mockReset());
+beforeEach(() => { read.mockReset(); });
 
 it("reads only the same staff member's studio and returns no text", async () => {
   for (const change of [{studioId: "other"}, {practitionerId: "other"}]) {
@@ -36,4 +36,9 @@ it("never treats a missing record as proof of a successful save", async () => {
   const empty = { personal_notes: "", private_warnings: "" };
   expect(await checkClientPersonalNotesAction(scope, empty, before)).toBe("conflict");
   expect(await checkClientPersonalNotesAction(scope, sent, empty)).toBe("unchanged");
+});
+
+it("does not enable a retry when the read fails", async () => {
+  read.mockRejectedValueOnce(new Error("Failed to load client personal notes: unknown"));
+  expect(await checkClientPersonalNotesAction(scope, sent, before)).toBe("unavailable");
 });

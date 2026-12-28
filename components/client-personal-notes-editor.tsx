@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
-import { useFormStatus } from "react-dom";
+import { startTransition, useActionState, useRef, useState } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { isServerActionTransportFailure } from "@/lib/reliability/server-action-transport";
 import { PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import {
   insertBullet,
@@ -16,10 +17,14 @@ export type PersonalNotesAction = (
   formData: FormData,
 ) => Promise<PersonalNotesActionState>;
 
+type Snapshot = { personal_notes: string; private_warnings: string | null };
+const INTERRUPTED = "Hone could not confirm this save. Keep this tab open. Check your connection and sign in again in another tab if needed, then check the save.";
+
 export type PersonalNotesActionState =
   | { status: "idle" }
   | { status: "saved"; at: number }
-  | { status: "error"; message: string };
+  | { status: "error"; message: string }
+  | { status: "uncertain"; message: string; sent: Snapshot; before: Snapshot };
 
 const INITIAL_STATE: PersonalNotesActionState = { status: "idle" };
 
@@ -27,12 +32,14 @@ export function ClientPersonalNotesEditor({
   clientId,
   initial,
   action,
+  checkAction,
 }: {
   clientId: string;
   initial: {
     personal_notes: string;
     private_warnings: string;
   };
+  checkAction: (sent: Snapshot, before: Snapshot) => Promise<"matched" | "unchanged" | "conflict" | "unavailable">;
   action: (formData: FormData) => Promise<
     { ok: true } | { ok: false; error: string }
   >;
@@ -48,28 +55,62 @@ export function ClientPersonalNotesEditor({
     setWarningsDraft(value);
   }
 
-  const [state, formAction] = useActionState(
+  const [savedWarnings, setSavedWarnings] = useState<string | null>(null);
+  const shownWarnings = savedWarnings ?? initial.private_warnings;
+  const notesRef = useRef<HTMLTextAreaElement>(null);
+  const [state, formAction, pending] = useActionState(
     async (
-      _prev: PersonalNotesActionState,
+      prev: PersonalNotesActionState,
       formData: FormData,
     ): Promise<PersonalNotesActionState> => {
       const draft = warningsDraftRef.current;
       if (!formData.has("private_warnings") && draft !== null) {
         formData.set("private_warnings", draft);
       }
-      const r = await action(formData);
-      if (!r.ok) return { status: "error", message: r.error };
-      const sent = formData.get("personal_notes");
-      if (typeof sent === "string") setSavedNotes(sent);
+      const checking = prev.status === "uncertain";
+      const sent = checking ? prev.sent : {
+        personal_notes: String(formData.get("personal_notes") ?? ""),
+        private_warnings: formData.has("private_warnings") ? String(formData.get("private_warnings")) : null,
+      };
+      const before = checking ? prev.before : {
+        personal_notes: shownNotes,
+        private_warnings: sent.private_warnings === null ? null : shownWarnings,
+      };
+      try {
+        if (checking) {
+          const result = await checkAction(sent, before);
+          if (result === "unchanged") return { status: "error", message: "Your changes are not on file. Review them and press Save to try again." };
+          if (result === "conflict") return { ...prev, message: "The saved notes changed. Review the client in another tab before making further changes." };
+          if (result !== "matched") return { ...prev, message: INTERRUPTED };
+        } else {
+          const result = await action(formData);
+          if (!result.ok) return { status: "error", message: result.error };
+        }
+      } catch (error) {
+        unstable_rethrow(error);
+        if (!isServerActionTransportFailure(error) &&
+            !(error instanceof TypeError && error.message === "network error") &&
+            !(error instanceof Error && error.message === "An unexpected response was received from the server.")) throw error;
+        return { status: "uncertain", message: INTERRUPTED, sent, before };
+      }
+      setSavedNotes(sent.personal_notes);
+      if (sent.private_warnings !== null) setSavedWarnings(sent.private_warnings);
+      const changedNotes = notesRef.current && notesRef.current.value !== sent.personal_notes;
+      const changedWarnings = warningsDraftRef.current !== null &&
+        warningsDraftRef.current !== (sent.private_warnings ?? shownWarnings);
+      if (!changedWarnings) {
+        warningsDraftRef.current = null;
+        setWarningsDraft(null);
+      }
+      if (changedNotes || changedWarnings) return { status: "error", message: "You have newer edits. Review them and press Save." };
       setEditing(false);
       return { status: "saved", at: Date.now() };
     },
     INITIAL_STATE,
   );
 
-  const hasWarnings = initial.private_warnings.length > 0;
-
-  const notesRef = useRef<HTMLTextAreaElement>(null);
+  const hasWarnings = shownWarnings.length > 0;
+  const checking = state.status === "uncertain";
   function applyEdit(edit: { value: string; cursor: number } | null): boolean {
     const ta = notesRef.current;
     if (!ta || !edit) return false;
@@ -105,6 +146,13 @@ export function ClientPersonalNotesEditor({
   return (
     <form
       action={formAction}
+      onSubmit={event => {
+        // A completed form action resets uncontrolled inputs even when the result is an error.
+        event.preventDefault();
+        if (pending) return;
+        const data = new FormData(event.currentTarget);
+        startTransition(() => formAction(data));
+      }}
       className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]"
     >
       <input type="hidden" name="client_id" value={clientId} />
@@ -193,7 +241,7 @@ export function ClientPersonalNotesEditor({
             </p>
             <textarea
               name="private_warnings"
-              value={warningsDraft ?? initial.private_warnings}
+              value={warningsDraft ?? shownWarnings}
               onChange={(e) => editWarnings(e.target.value)}
               rows={6}
               maxLength={MAX_NOTE_LENGTH}
@@ -207,16 +255,16 @@ export function ClientPersonalNotesEditor({
             )}
           </div>
         )}
-        {!warningsOpen && warningsDraft !== null && warningsDraft !== initial.private_warnings && (
+        {!warningsOpen && warningsDraft !== null && warningsDraft !== shownWarnings && (
           <p className="mt-1 text-[11px] text-neutral-500">
             Unsaved changes. They are kept and saved with Save.
           </p>
         )}
       </details>
 
-      {(editing || warningsOpen || state.status !== "idle" || (warningsDraft !== null && warningsDraft !== initial.private_warnings)) && (
+      {(editing || warningsOpen || state.status !== "idle" || (warningsDraft !== null && warningsDraft !== shownWarnings)) && (
       <footer className="flex items-center justify-end gap-3">
-        {state.status === "error" && (
+        {(state.status === "error" || checking) && (
           <p
             role="alert"
             className="text-xs text-red-700 dark:text-red-400"
@@ -224,32 +272,31 @@ export function ClientPersonalNotesEditor({
             {state.message}
           </p>
         )}
-        {state.status === "saved" && (
+        {state.status === "saved" && !editing && warningsDraft === null && !pending && (
           <p className="text-xs text-emerald-700 dark:text-emerald-400">
             Saved.
           </p>
         )}
         {editing && (
-          <button type="button" onClick={() => setEditing(false)} className="rounded-md px-3 py-2 text-sm font-medium text-fg-muted hover:text-fg">
+          <button type="button" disabled={pending || checking} onClick={() => setEditing(false)} className="rounded-md px-3 py-2 text-sm font-medium text-fg-muted hover:text-fg">
             Cancel
           </button>
         )}
-        {(editing || warningsOpen || (warningsDraft !== null && warningsDraft !== initial.private_warnings)) && <SaveButton />}
+        {(checking || editing || warningsOpen || (warningsDraft !== null && warningsDraft !== shownWarnings)) && <SaveButton checking={checking} pending={pending} />}
       </footer>
       )}
     </form>
   );
 }
 
-function SaveButton() {
-  const { pending } = useFormStatus();
+function SaveButton({ checking, pending }: { checking: boolean; pending: boolean }) {
   return (
     <button
       type="submit"
       disabled={pending}
       className="rounded-md bg-neutral-900 px-5 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
     >
-      {pending ? "Saving…" : "Save"}
+      {checking ? (pending ? "Checking…" : "Check save") : (pending ? "Saving…" : "Save")}
     </button>
   );
 }
