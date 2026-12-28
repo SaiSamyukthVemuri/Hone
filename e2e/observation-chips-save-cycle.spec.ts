@@ -1,8 +1,8 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import {
   seedE2eStudio,
-  seedE2eDraftSessionWithLegacyChipEntry,
-  getEntryObservationChips,
+  seedE2eDraftSessionWithObservations,
+  getSessionObservations,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
@@ -23,23 +23,11 @@ function chip(scope: Page | Locator, label: string): Locator {
   return scope.getByTestId(`obs-chip-${label}`);
 }
 
-function sortedKey(values: string[]): string {
-  return [...values].sort().join("|");
-}
-
-async function pollStoredChips(
-  sessionId: string,
-  which: "first" | "last",
-  expected: string[],
-): Promise<void> {
-  await expect
-    .poll(async () => sortedKey(await getEntryObservationChips(sessionId, which)), {
-      timeout: T,
-    })
-    .toBe(sortedKey(expected));
-  // No duplicates in the raw stored array.
-  const stored = await getEntryObservationChips(sessionId, which);
-  expect(new Set(stored).size).toBe(stored.length);
+async function storedObservations(sessionId: string) {
+  const rows = await getSessionObservations(sessionId);
+  return rows.map(({ id, comments, observation_chips }) => ({
+    id, comments, chips: [...observation_chips].sort(),
+  }));
 }
 
 test("editing minutes, notes and findings independently survives mobile reloads", async ({
@@ -49,8 +37,8 @@ test("editing minutes, notes and findings independently survives mobile reloads"
   const seed = await seedE2eStudio();
   const original = `${A}, ${B_LEGACY}, tender near jaw, ${C}`;
   const revised = `  No ${D}.\n${original}  `;
-  const { clientId, sessionId, blockId } =
-    await seedE2eDraftSessionWithLegacyChipEntry(seed, original);
+  const { clientId, sessionId, blockId, entryId } =
+    await seedE2eDraftSessionWithObservations(seed, original);
   await loginAsOwner(page, seed);
 
   const minutes = page.getByLabel("Minutes performed (optional)");
@@ -67,6 +55,11 @@ test("editing minutes, notes and findings independently survives mobile reloads"
     await expect(page.getByTestId(`edit-area-${blockId}`)).toBeVisible({ timeout: T });
   };
 
+  const checkSaved = async (comments: string, chips: string[]) => {
+    await expect.poll(() => storedObservations(sessionId), { timeout: T })
+      .toEqual([{ id: entryId, comments, chips: [...chips].sort() }]);
+  };
+
   const checkNote = async (text: string) => {
     await expect(note).toHaveValue(text);
     for (const c of [A, B, C, D]) await expect(chip(page, c)).toHaveAttribute("aria-pressed", "false");
@@ -77,7 +70,7 @@ test("editing minutes, notes and findings independently survives mobile reloads"
     await openEditor();
     await checkNote(original);
     await save();
-    await pollStoredChips(sessionId, "first", []);
+    await checkSaved(original, []);
   });
 
   await test.step("changing only minutes leaves the original note intact", async () => {
@@ -85,7 +78,7 @@ test("editing minutes, notes and findings independently survives mobile reloads"
     await checkNote(original);
     await minutes.fill("15");
     await save();
-    await pollStoredChips(sessionId, "first", []);
+    await checkSaved(original, []);
   });
 
   await test.step("editing only the note creates no findings", async () => {
@@ -94,7 +87,7 @@ test("editing minutes, notes and findings independently survives mobile reloads"
     await checkNote(original);
     await note.fill(revised);
     await save();
-    await pollStoredChips(sessionId, "first", []);
+    await checkSaved(revised, []);
   });
 
   await test.step("after reload explicitly select four findings and verify all four", async () => {
@@ -106,7 +99,7 @@ test("editing minutes, notes and findings independently survives mobile reloads"
     await chip(page, D).click();
     await expect(chip(page, D)).toHaveAttribute("aria-pressed", "true");
     await save();
-    await pollStoredChips(sessionId, "first", [A, B, C, D]);
+    await checkSaved(revised, [A, B, C, D]);
   });
 
   await test.step("reload → reopen → all four selected", async () => {
@@ -121,7 +114,7 @@ test("editing minutes, notes and findings independently survives mobile reloads"
     await chip(page, D).click(); // D is selected → this deselects it
     await expect(chip(page, D)).toHaveAttribute("aria-pressed", "false");
     await save();
-    await pollStoredChips(sessionId, "first", [A, B, C]);
+    await checkSaved(revised, [A, B, C]);
   });
 
   await test.step("reload again → final state is exactly A,B,C selected; D not", async () => {
@@ -142,10 +135,16 @@ test("SimplifiedEntryForm CREATE: select 3 → persist (no dupes); reload shows 
   const seed = await seedE2eStudio();
   // The seeded block already exists; SimplifiedEntryForm is the "Add pass"
   // surface inside it. The seed's first entry has no chips (plain note).
-  const { clientId, sessionId, blockId } =
-    await seedE2eDraftSessionWithLegacyChipEntry(seed, "existing note");
+  const { clientId, sessionId, blockId, entryId } =
+    await seedE2eDraftSessionWithObservations(seed, "existing note");
   await loginAsOwner(page, seed);
 
+  const checkPasses = async (...passes: string[][]) => {
+    await expect.poll(() => storedObservations(sessionId), { timeout: T }).toEqual([
+      { id: entryId, comments: "existing note", chips: [] },
+      ...passes.map((chips) => expect.objectContaining({ chips: [...chips].sort() })),
+    ]);
+  };
   const openAddPass = async () => {
     await page.getByTestId(`add-pass-${blockId}`).click();
     return page.getByTestId("add-pass-form");
@@ -165,7 +164,7 @@ test("SimplifiedEntryForm CREATE: select 3 → persist (no dupes); reload shows 
       await expect(form.getByTestId("selected-observations")).toContainText(c);
     }
     await form.getByTestId("add-pass-submit").click();
-    await pollStoredChips(sessionId, "last", [A, B, C]);
+    await checkPasses([A, B, C]);
   });
 
   await test.step("reload → the created pass renders its three observation pills", async () => {
@@ -182,6 +181,6 @@ test("SimplifiedEntryForm CREATE: select 3 → persist (no dupes); reload shows 
     await expect(chip(form, A)).toHaveAttribute("aria-pressed", "false");
     await chip(form, B).click(); // select B
     await form.getByTestId("add-pass-submit").click();
-    await pollStoredChips(sessionId, "last", [B]);
+    await checkPasses([A, B, C], [B]);
   });
 });
