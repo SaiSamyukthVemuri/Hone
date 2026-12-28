@@ -42,7 +42,7 @@ export function CardOnFilePill({ status }: { status: CardOnFileStatus | null }) 
     <span
       data-testid="today-card-status"
       data-card-status={status}
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] leading-4 font-medium ${CARD_ON_FILE_CLASS[status]}`}
+      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs leading-4 font-medium ${CARD_ON_FILE_CLASS[status]}`}
     >
       {CARD_ON_FILE_LABEL[status]}
     </span>

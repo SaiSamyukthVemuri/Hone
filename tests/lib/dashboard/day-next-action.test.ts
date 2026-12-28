@@ -35,7 +35,7 @@ describe("NOT ASKED — the neutral action, never a fabricated absence", () => {
   it("it NEVER claims the returning-client affordance it did not establish", () => {
     for (const status of ["confirmed", "completed", "cancelled", "no_show"]) {
       const out = resolveDayNextAction({ ...base, status, history: { asked: false } });
-      expect(out.label, status).not.toBe("Review Before Today");
+      expect(out.label, status).not.toBe("Review history");
     }
   });
   it("the branches decided BEFORE history are untouched", () => {

@@ -66,7 +66,7 @@ export function RowSafetyLines({
             <span key={line} data-testid="today-row-more-caution" className="mt-0.5 block">Caution: {line}</span>
           ))}
           {cautionSource && (
-            <span data-testid="today-row-caution-source" className="mt-0.5 block text-[11px] text-neutral-500 dark:text-neutral-400">
+            <span data-testid="today-row-caution-source" className="mt-0.5 block text-xs text-neutral-500 dark:text-neutral-400">
               {cautionSource}
             </span>
           )}

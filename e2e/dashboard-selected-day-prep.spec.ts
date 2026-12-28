@@ -149,7 +149,7 @@ test.describe("preparing a future day", () => {
       await expect(page.getByText("No charted treatments")).toHaveCount(0);
       await expect(page.getByText("Returning client")).toHaveCount(0);
       await expect(page.getByText("Before today", { exact: true })).toHaveCount(0);
-      await expect(page.getByText("Review Before Today")).toHaveCount(0);
+      await expect(page.getByText("Review history")).toHaveCount(0);
     });
 
     await test.step("8. the genuinely new client gets no fabricated history", async () => {
@@ -184,7 +184,7 @@ test.describe("preparing a future day", () => {
       await expect(today.getByTestId("dashboard-prep-remember")).toBeVisible();
       await expect(today.getByTestId("dashboard-prep-remember")).toHaveText("From last visit, for this visit Lower the energy one step");
       await expect(today.getByTestId("dashboard-memory-compact")).toBeVisible();
-      await expect(page.getByText("Review Before Today").first()).toBeVisible();
+      await expect(page.getByText("Review history").first()).toBeVisible();
     });
 
     await test.step("10. the plan note is NOT printed twice on Today", async () => {

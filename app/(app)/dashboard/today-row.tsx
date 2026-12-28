@@ -35,6 +35,7 @@ export function TodayRow({ id, children }: { id: string; children: ReactNode }) 
           data-finished={row && isFinished(row) ? "true" : undefined}
           className={cx(
             "group/visit @container/visit relative scroll-mt-20 min-w-0 max-w-full px-4 py-2.5 page:scroll-mt-40",
+            styles.visit,
             NAV_ROW_FOCUS,
             UI_TRANSITION,
             isCurrent

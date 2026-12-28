@@ -310,7 +310,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
               <span className="text-neutral-500">No charted treatments</span>
             )}
             {workflow?.missingRecords.map((record) => (
-              <span key={record} data-testid="missing-record-chip" className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">{record}</span>
+              <span key={record} data-testid="missing-record-chip" className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">{record}</span>
             ))}
           </div>
           {(prepSummary.hasTreatment || prepSummary.unavailable) && (

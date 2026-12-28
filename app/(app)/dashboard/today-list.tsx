@@ -298,8 +298,15 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
     };
   }, [nowId]);
 
+  const setRowOpen = useCallback<TodayListState["setRowOpen"]>((id, next) => {
+    const box = list.current;
+    if (box && !startsAtOrBelowTop(box, id)) openWithoutMotion(box);
+    setOpen((chosen) => ({ ...chosen, [id]: next }));
+  }, []);
+  const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
+  const initialPlacement = useMemo(() => openingScript(TODAY_LIST_ID, placeKey, aroundAtOpening), [placeKey, aroundAtOpening]);
+
   const state = useMemo<TodayListState>(() => {
-    const byId = new Map(rows.map((row) => [row.id, row]));
     return {
       view,
       chooseView(next) {
@@ -318,11 +325,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
         const row = byId.get(id);
         return row !== undefined && isRowOpen(row, view, open, byClock);
       },
-      setRowOpen(id, next) {
-        const box = list.current;
-        if (box && !startsAtOrBelowTop(box, id)) openWithoutMotion(box);
-        setOpen((chosen) => ({ ...chosen, [id]: next }));
-      },
+      setRowOpen,
       now: {
         exists: around !== null,
         inView: nowInView,
@@ -336,9 +339,9 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
       },
       list,
       openedByServer: !openedByClient,
-      openingScript: openingScript(TODAY_LIST_ID, placeKey, aroundAtOpening),
+      openingScript: initialPlacement,
     };
-  }, [rows, view, open, byClock, around, nowInView, openedByClient, placeKey, aroundAtOpening]);
+  }, [rows, view, open, byClock, around, nowInView, openedByClient, initialPlacement, byId, setRowOpen]);
 
   return <TodayListContext value={state}>{children}</TodayListContext>;
 }
