@@ -95,7 +95,7 @@ import {
   syncAreaOperationParam,
 } from "@/lib/machines/area-operation";
 import { useBlockDraft } from "@/lib/sessions/use-block-draft";
-import { draftStillCurrent, type SavedArea } from "@/lib/sessions/block-draft-store";
+import { draftNeedsNoteReview, draftStillCurrent, type SavedArea } from "@/lib/sessions/block-draft-store";
 import { KeptBlockDraft } from "@/components/kept-block-draft";
 import { KeptReadingsContext, type KeptReadingsApi, type OpenReadings } from "@/components/machines/kept-readings";
 import type { KeptReadingsFit } from "@/lib/machines/kept-readings";
@@ -769,8 +769,10 @@ export function BlockSetupForm({
     [offeredReadings],
   );
   const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
+  const draftCurrent = kept.offer !== null && draftStillCurrent(kept.offer, savedAreas);
+  const reviewNote = kept.offer !== null && draftNeedsNoteReview(kept.offer, firstEntry);
   function restoreKept(withReadings: boolean) {
-    if (!kept.offer) return;
+    if (!kept.offer || !draftCurrent || reviewNote) return;
     const { fields, machineKind: keptKind, readings } = kept.offer;
     if (readings && withReadings && !putBackReadings.current?.(readings)) {
       setError("The machine or mode changed, so nothing was restored. Choose the machine and mode named above, then press Restore again.");
@@ -1975,7 +1977,8 @@ export function BlockSetupForm({
       {kept.offer && (
         <KeptBlockDraft
           offer={kept.offer}
-          current={draftStillCurrent(kept.offer, savedAreas)}
+          current={draftCurrent}
+          reviewNote={reviewNote}
           isEdit={isEdit}
           replaces={reuse ? "copied" : typed || (offeredReadings && openReadings?.edited) ? "typed" : null}
           readingsFit={readingsFit}

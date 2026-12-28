@@ -1,3 +1,4 @@
+import { resolveDisplayChips } from "@/lib/observation-chips";
 import { isLaterality, type BlockArea } from "@/lib/sessions/block-areas";
 import { parseKeptReadings, readingsReachedChart, type KeptReadings } from "@/lib/machines/kept-readings";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
@@ -10,7 +11,15 @@ const MACHINE_KINDS = ["none", "legacy", "native"] as const;
 export type BlockMachineKind = (typeof MACHINE_KINDS)[number];
 
 export type BlockDraftKey = { scope: string; clientId: string; sessionId: string; blockId: string | null };
-export type StoredBlockDraft = { base: string[]; savedAt: string; machineKind: BlockMachineKind; fields: BlockDraft; readings?: KeptReadings; readingsOnly?: boolean };
+export type StoredBlockDraft = {
+  base: string[];
+  savedAt: string;
+  machineKind: BlockMachineKind;
+  fields: BlockDraft;
+  noteFormat?: "literal";
+  readings?: KeptReadings;
+  readingsOnly?: boolean;
+};
 
 const storageKey = (k: BlockDraftKey) => `${BLOCK_DRAFT_PREFIX}${k.scope}|${k.clientId}|${k.sessionId}|${k.blockId ?? "new"}`;
 
@@ -52,13 +61,26 @@ function parseStored(raw: string): StoredBlockDraft | null {
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;
-  const { base, savedAt, machineKind, fields, readings: rawReadings, readingsOnly } = parsed as Record<string, unknown>;
+  const { base, savedAt, machineKind, fields, noteFormat, readings: rawReadings, readingsOnly } = parsed as Record<string, unknown>;
   if (!isStrings(base) || typeof savedAt !== "string" || Number.isNaN(Date.parse(savedAt))) return null;
   const kind = MACHINE_KINDS.find((k) => k === machineKind);
   const draft = parseFields(fields);
   const readings = rawReadings === undefined ? undefined : parseKeptReadings(rawReadings);
   if (!kind || !draft || readings === null) return null;
-  return { base, savedAt, machineKind: kind, fields: draft, ...(readings ? { readings, readingsOnly: readingsOnly === true } : {}) };
+  return {
+    base, savedAt, machineKind: kind, fields: draft,
+    ...(noteFormat === "literal" ? { noteFormat } : {}),
+    ...(readings ? { readings, readingsOnly: readingsOnly === true } : {}),
+  };
+}
+
+// Constraint: Old drafts may have split the saved note into findings before anyone typed.
+export function draftNeedsNoteReview(
+  draft: StoredBlockDraft,
+  saved: { comments: string | null; observation_chips: unknown } | null | undefined,
+): boolean {
+  if (draft.noteFormat === "literal" || !saved?.comments) return false;
+  return resolveDisplayChips(saved.observation_chips, saved.comments).note !== saved.comments;
 }
 
 export function readBlockDraft(key: BlockDraftKey): StoredBlockDraft | null {

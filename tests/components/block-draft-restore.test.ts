@@ -92,6 +92,91 @@ beforeEach(() => {
 afterEach(leave);
 
 describe.each(["new", "current"] as const)("unsaved settings-block text in the %s view (HON-263)", (view) => {
+  const literal = "No pus, redness, slight swelling";
+  const findings = ["Redness (erythema)", "Slight swelling (edema)"];
+  const withNote = (comments = literal) => block({
+    electrolysis_entries: [{
+      id: "e1", session_id: "s1", block_id: "b1", deleted_at: null,
+      created_at: block().updated_at, comments, observation_chips: [],
+    }],
+  });
+  const oldDraft = (comments: string, observationChips: string[]) => {
+    enterBlockDraftScope(FIRST);
+    const key = { scope: FIRST, clientId: "c1", sessionId: "s1", blockId: "b1" };
+    expect(writeBlockDraft(key, {
+      base: [block().updated_at], savedAt: "2026-11-06T10:01:00.000Z", machineKind: "none",
+      fields: {
+        ...EMPTY_BLOCK_DRAFT,
+        primaryArea: "Upper lip", areas: [{ area: "Upper lip", laterality: "midline" }],
+        minutes: "15", comments, observationChips,
+      },
+    })).toBe(true);
+  };
+
+  it("keeps a pre-update draft that split a note into findings for review only", async () => {
+    oldDraft("No pus", findings);
+    await open(view, { blocks: [withNote()] });
+    expect(q("kept-block-draft")!.dataset.restorable).toBe("false");
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft")!.textContent).toContain("older draft");
+    const copy = q("kept-block-draft-text")!.textContent;
+    for (const text of ["15", "No pus", "Unconfirmed observations", ...findings]) expect(copy).toContain(text);
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe(literal);
+    await press(q("save-treatment-area"));
+    expect(saves()).toBe(0);
+    expect(kept()).toHaveLength(1);
+    await press(q("kept-block-draft-discard"));
+    await confirmYes();
+    await press(q("save-treatment-area"));
+    expect(blockActions.updateTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
+    expect(blockActions.updateTreatmentAreaWithEntryAction.mock.calls[0][0]).toMatchObject({
+      readings: { comments: literal, observationChips: [] },
+    });
+  });
+
+  it("keeps unsaved wording and removals available even if an old draft contains no findings", async () => {
+    oldDraft("New wording", []);
+    await open(view, { blocks: [withNote()] });
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain("New wording");
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe(literal);
+    await leave();
+    await open(view, { blocks: [withNote()] });
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain("New wording");
+    expect(kept()).toHaveLength(1);
+    expect(saves()).toBe(0);
+  });
+
+  it("restores a pre-update edit when the saved note was already literal", async () => {
+    oldDraft("Practitioner edit", ["Fine hair"]);
+    await open(view, { blocks: [withNote("Plain note")] });
+    await press(q("kept-block-draft-restore"));
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe("Practitioner edit");
+    expect(saves()).toBe(0);
+    await press(q("save-treatment-area"));
+    expect(blockActions.updateTreatmentAreaWithEntryAction.mock.calls[0][0]).toMatchObject({
+      readings: { comments: "Practitioner edit", observationChips: ["Fine hair"] },
+    });
+  });
+
+  it("restores a current draft even when the saved note used to be split into findings", async () => {
+    const blocks = [withNote()];
+    await open(view, { blocks });
+    await press(q("edit-area-b1"));
+    await type("Practitioner edit");
+    await press(q("obs-chip-Fine hair"));
+    await leave();
+    await open(view, { blocks });
+    await press(q("kept-block-draft-restore"));
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe("Practitioner edit");
+    expect(saves()).toBe(0);
+    await press(q("save-treatment-area"));
+    expect(blockActions.updateTreatmentAreaWithEntryAction.mock.calls[0][0]).toMatchObject({
+      readings: { comments: "Practitioner edit", observationChips: ["Fine hair"] },
+    });
+  });
+
   it("a new area's text is offered on return, restored on request and never saved by the restore", async () => {
     await open(view);
     await openNew();
