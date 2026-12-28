@@ -249,12 +249,21 @@ export function ChartActionBar({ states, finish }: { states: VisitStates; finish
   const bar = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!isNew || !bar.current || typeof ResizeObserver === "undefined") return;
-    const root = document.documentElement;
-    const watch = new ResizeObserver(([entry]) => root.style.setProperty("--chart-bar", `${(entry.target as HTMLElement).offsetHeight}px`));
-    watch.observe(bar.current, { box: "border-box" });
+    const element = bar.current;
+    const chart = element.closest<HTMLElement>("[data-charting-view]");
+    if (!chart) return;
+    let lastHeight = -1;
+    const watch = new ResizeObserver(([entry]) => {
+      if (bar.current !== element) return;
+      const height = Math.round(entry.borderBoxSize?.[0]?.blockSize ?? element.offsetHeight);
+      if (height === lastHeight) return;
+      lastHeight = height;
+      chart.style.setProperty("--chart-bar", `${height}px`);
+    });
+    watch.observe(element, { box: "border-box" });
     return () => {
       watch.disconnect();
-      root.style.removeProperty("--chart-bar");
+      chart.style.removeProperty("--chart-bar");
     };
   }, [isNew]);
   if (!isNew) return null;

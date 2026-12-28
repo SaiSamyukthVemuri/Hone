@@ -68,3 +68,41 @@ it("keeps a paid completed appointment independent of the tracked chart and its 
   expect(completed.payment).toEqual(open.payment);
   expect(visitStates({ ...visit, chartUnit: "block" }).chart.label).toBe("Charted · 1 block");
 });
+
+it("sizes only this chart from the toolbar border box without forcing a second layout", async () => {
+  let resize!: (entries: Partial<ResizeObserverEntry>[]) => void;
+  const disconnect = vi.fn();
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(read: typeof resize) { resize = read; }
+    observe() {}
+    disconnect = disconnect;
+  });
+  try {
+    host.setAttribute("data-charting-view", "new");
+    const finish = { sessionId: "s", doneHref: "/clients/c?tab=sessions", aftercareExplained: true };
+    const draw = (view: "new" | "current") => act(async () => root.render(
+      h(ChartingViewContext.Provider, { value: { view, setView: vi.fn(), notice: null } },
+        h(ChartActionBar, { states: BEFORE_CHECKOUT, finish })),
+    ));
+    await draw("new");
+    const bar = host.querySelector<HTMLElement>('[data-testid="chart-action-bar"]')!;
+    const layout = vi.spyOn(bar, "offsetHeight", "get").mockReturnValue(80);
+    const write = vi.spyOn(host.style, "setProperty");
+    const size = { target: bar, borderBoxSize: [{ blockSize: 64.2, inlineSize: 390 }] };
+    resize([size]);
+    resize([size]);
+    expect(layout).not.toHaveBeenCalled();
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(host.style.getPropertyValue("--chart-bar")).toBe("64px");
+    expect(document.documentElement.style.getPropertyValue("--chart-bar")).toBe("");
+    resize([{ target: bar }]);
+    expect(host.style.getPropertyValue("--chart-bar")).toBe("80px");
+    await draw("current");
+    expect(disconnect).toHaveBeenCalled();
+    resize([size]);
+    expect(host.style.getPropertyValue("--chart-bar")).toBe("");
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
