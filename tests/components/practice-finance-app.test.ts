@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Donut } from "@/components/practice-finance/charts";
@@ -12,6 +13,7 @@ import { DEFAULT_CATEGORIES } from "@/lib/practice-finance/categories";
 import type { PracticeExpense } from "@/lib/practice-finance/expense";
 import type { ExternalIncome } from "@/lib/practice-finance/income";
 import { sumEntries } from "@/lib/practice-finance/revenue";
+import { NO_STRIPE_FEES } from "@/lib/practice-finance/stripe-fees";
 import { memoryApi } from "@/preview/financials/memory-api";
 import { syntheticStudio } from "@/preview/financials/synthetic";
 
@@ -131,6 +133,125 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     expect(host!.querySelector("thead")!.textContent).not.toContain("Up to today");
   });
 
+  it("keeps the payment fee file in the export preview only for a complete eligible period", async () => {
+    mount(false, true, (d) => Object.assign(d, { stripeFees: { ...NO_STRIPE_FEES, from: "2026-12-01" } }));
+    await tab("Export for accountant");
+    expect(text()).toContain("Each fee as Stripe recorded it");
+    setValue(host!.querySelector<HTMLSelectElement>("#pf-period")!, "last-month");
+    expect(text()).not.toContain("Each fee as Stripe recorded it");
+  });
+
+  it("does not advertise a fee file if the current period cannot be read", async () => {
+    mount(false, true, (d) => Object.assign(d, {
+      stripeFees: { ...NO_STRIPE_FEES, from: "2026-12-01" }, revenue: { months: [], entries: [] },
+    }));
+    await tab("Export for accountant");
+    expect(text()).toContain("One file for your accountant");
+    expect(text()).not.toContain("Each fee as Stripe recorded it");
+  });
+
+  it("hydrates Export and opens the selected report with the saved category and expense", async () => {
+    const { data, visits } = syntheticStudio({ multi: false, taxKnown: true });
+    const api = memoryApi(data, visits, { expenses: () => [], categories: () => data.categories, income: () => [] }, () => {});
+    const app = createElement(PracticeFinanceApp, { api, data: { ...data, expenses: [] }, initialTab: "export" });
+    host = document.createElement("div");
+    document.body.append(host);
+    host.innerHTML = renderToString(app);
+    expect(text()).toContain("One file for your accountant");
+    const onRecoverableError = vi.fn();
+    await act(async () => { root = hydrateRoot(host!, app, { onRecoverableError }); });
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    await tab("Overview");
+    expect(text()).toContain("Spending$0.00");
+    await tab("Expenses");
+    await click(button("Add expense"));
+    setValue(labelled("Category", dialog()), "admin");
+    setValue(labelled("Paid to", dialog()), "Stationery");
+    setValue(labelled("Total paid", dialog()), "42.00");
+    await submitExpense();
+    expect(text()).toContain("Expense saved.");
+    await tab("Overview");
+    expect(text()).toContain("Spending$42.00");
+    await tab("Expenses");
+    await section("Categories");
+    await click(host.querySelector('[aria-label="Rename Administration"]')!);
+    setValue(host.querySelector<HTMLInputElement>('[aria-label="New name for Administration"]')!, "Office costs");
+    await click(button("Save"));
+    expect(text()).toContain("Renamed.");
+    await tab("Profit and loss");
+    expect(text()).toContain("Office costs");
+    expect(text()).not.toContain("Administration");
+  });
+
+  it("only reads report entries for the final Export period and reuses them on an unchanged return", async () => {
+    let reads = 0;
+    mount(false, true, (d) => {
+      const entries = d.revenue.entries;
+      Object.defineProperty(d.revenue, "entries", { get() { reads++; return entries; } });
+    });
+    expect(reads).toBeGreaterThan(0);
+    reads = 0;
+    await tab("Export for accountant");
+    setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "this-year");
+    setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "last-month");
+    expect(text()).toContain("Nov 1, 2026 to Nov 30, 2026");
+    expect(reads).toBe(0);
+
+    await tab("Overview");
+    expect(text()).toContain("Changes compare Nov 1 to 30, 2026 with Oct 1 to 31, 2026.");
+    expect(reads).toBeGreaterThan(0);
+    reads = 0;
+    await tab("Expenses");
+    await tab("Budgets");
+    await tab("Profitability");
+    expect(text()).toContain("Cancellations and no-shows");
+    await tab("Profit and loss");
+    expect(text()).toContain("Same period last yearNov 1 to 30, 2025");
+    await tab("Overview");
+    expect(reads).toBe(0);
+  });
+
+  it("uses refreshed revenue for totals, drill tax and refusals after leaving Export", async () => {
+    const { data, api } = mount(false, false, (d) => Object.assign(d, { income: [] }));
+    const refresh = (revenue: typeof data.revenue) => act(() => {
+      root!.render(createElement(PracticeFinanceApp, { api, data: { ...data, revenue } }));
+    });
+    await tab("Export for accountant");
+    const entry = { date: "2026-12-10", practitioner: "Avery", grossCollectedCents: 11300, refundsCents: 0, netCollectedCents: 11300, waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 60, taxCollectedCents: 1300 };
+    refresh({ ...data.revenue, entries: [entry] });
+    await tab("Overview");
+    await click(button("Money in$100.00"));
+    expect(dialog().textContent).toContain("1 transaction adding up to $100.00.");
+    await click(button("Close"));
+
+    await tab("Export for accountant");
+    refresh({ months: [], entries: [] });
+    for (const label of ["Profitability", "Profit and loss", "Overview"]) {
+      await tab(label);
+      expect(text()).toContain("Treatment revenue for Dec 2026 isn't available here");
+      expect(text()).not.toContain("$100.00");
+    }
+  });
+
+  it("keeps rejected income out of reports and includes the accepted retry", async () => {
+    const { api } = mount(false, true, (d) => Object.assign(d, { income: [], revenue: { ...d.revenue, entries: [] } }));
+    vi.spyOn(api, "saveIncome").mockRejectedValueOnce(new Error("offline"));
+    const save = async () => {
+      await tab("Expenses");
+      await section("Income outside Hone");
+      setValue(labelled("Amount received"), "123");
+      await click(button("Save income"));
+    };
+    await save();
+    expect(text()).toContain("Could not confirm the save.");
+    await tab("Overview");
+    expect(text()).toContain("Money in$0.00");
+    await save();
+    expect(text()).toContain("Income saved.");
+    await tab("Overview");
+    expect(text()).toContain("Money in$123.00");
+  });
+
   it("keeps Add expense and Add receipt on every tab", async () => {
     mount();
     for (const t of ["Profitability", "Expenses", "Profit and loss", "Budgets", "Export for accountant"]) {
@@ -230,6 +351,7 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     setValue(dialog().querySelector('select[aria-label="Reports as"]') as HTMLSelectElement, "equipment");
     await click(button("Add and choose"));
     expect(labelled("Category", dialog()).value).toBe("custom_magnifier_lamps");
+    expect(host!.querySelector("#pf-cat")!.textContent).toContain("Magnifier lamps");
     setValue(labelled("Paid to", dialog()), "Medline Canada");
     setValue(labelled("Total paid", dialog()), "113.00");
     setValue(labelled("HST on the receipt", dialog()), "13.00");
@@ -273,6 +395,43 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     await click(buttons().find((b) => b.textContent === "Add details")!);
     expect(dialog().textContent).toContain("from your receipt inbox");
     expect(logs.some((l) => l.includes("expense saved"))).toBe(false);
+  });
+
+  it("does not reread unchanged rows when opening and closing expense sheets", async () => {
+    const readCurrency = vi.fn(() => "CAD");
+    mount(false, false, (data) => {
+      const month = data.todayLocal.slice(0, 7);
+      const rent = data.expenses.find((e) => e.incurredOn.startsWith(month) && e.categoryKey === "rent")!;
+      Object.defineProperty(rent, "currency", { get: readCurrency });
+    });
+    readCurrency.mockClear();
+    await tab("Expenses");
+    expect(readCurrency).toHaveBeenCalled();
+    readCurrency.mockClear();
+    const edit = buttons().find((b) => b.textContent?.includes("Toronto Hydro"))!;
+    for (const opener of [edit, button("Add expense")]) {
+      opener.focus();
+      await click(opener);
+      expect(document.activeElement).toBe(button("Close"));
+      await click(button("Close"));
+      expect(document.activeElement).toBe(opener);
+    }
+    expect(readCurrency).not.toHaveBeenCalled();
+  });
+
+  it("keeps the selection on refresh and edits the row returned by the latest API", async () => {
+    const { data, api } = mount();
+    await tab("Expenses");
+    setValue(host!.querySelector<HTMLInputElement>("#pf-search")!, "Toronto Hydro");
+    await click(host!.querySelector('li input[type="checkbox"]')!);
+    setValue(host!.querySelector<HTMLSelectElement>("#pf-bulk")!, "admin");
+    const bulkCategorize = vi.fn(api.bulkCategorize);
+    act(() => root!.render(createElement(PracticeFinanceApp, { data, api: { ...api, bulkCategorize } })));
+    await click(button("Apply"));
+    expect(bulkCategorize).toHaveBeenCalledTimes(1);
+    expect(count()).toBe(1);
+    await click(buttons().find((b) => b.textContent?.includes("Toronto Hydro"))!);
+    expect(labelled("Category", dialog()).value).toBe("admin");
   });
 
   it("filters missing receipts and moves several expenses to a category at once", async () => {
@@ -395,6 +554,8 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     setValue(labelled("Monthly money in"), "15000");
     await click(button("Save budgets"));
     expect(text()).toContain("Budgets saved.");
+    await tab("Overview");
+    expect(text()).toContain("of $15,000.00");
     await tab("Profit and loss");
     expect(text()).toContain("HST collected");
   });
