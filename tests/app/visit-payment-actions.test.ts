@@ -5,6 +5,7 @@ const S = vi.hoisted(() => ({
   enabled: true,
   ledger: { bill: { id: "b", totalCents: 22500, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [], externals: [], refunds: [] } as unknown,
   command: { result: "recorded", id: "p1", state: "confirmed" } as { result: string; id: string | null; state: string | null },
+  replayResult: null as string | null,
   commandCalls: [] as [string, Record<string, unknown>][],
   insertError: null as null | { code: string },
   inserts: [] as unknown[],
@@ -38,7 +39,9 @@ vi.mock("@/lib/billing/visit-payments", () => ({
     return { ok: true, ledger: S.injectAttempt && S.attemptReadable ? { ...l, cards: [...l.cards, { kind: "card", id: "44444444-4444-4444-8444-444444444444", amountCents: 10000, status: "succeeded", at: "t", platformFeeCents: null, test: S.attemptMode !== true }] } : S.ledger };
   },
   readRefundRow: async (studioId: string, id: string) => ({ id, studioId, attemptId: "44444444-4444-4444-8444-444444444444", amountCents: 4000, status: "pending_stripe", source: "hone" }),
-  callCommand: async (fn: string, args: Record<string, unknown>) => { S.commandCalls.push([fn, args]); S.steps.push(fn); return S.command; },
+  callCommand: async (fn: string, args: Record<string, unknown>) => { S.commandCalls.push([fn, args]); S.steps.push(fn);
+    if (S.replayResult && S.commandCalls.length > 1) return { ...S.command, result: S.replayResult };
+    return S.command; },
 }));
 vi.mock("@/lib/billing/payment-partial-refund", () => ({
   refundCardPaymentPartial: async (a: unknown) => { S.refundCalls.push(a); return S.refundOutcome; },
@@ -91,6 +94,7 @@ const SUB = "33333333-3333-4333-8333-333333333333";
 const PAY = "44444444-4444-4444-8444-444444444444";
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 beforeEach(() => {
+  S.replayResult = null;
   S.race = null;
   S.steps = [];
   S.attemptMode = false; S.attemptReadable = true; S.liveDeployment = false; S.injectAttempt = false; S.switchUnreadable = false;
@@ -531,5 +535,46 @@ describe("rollout off: a not-sent card attempt is not charged, a sent one is sti
     S.prior = { id: "a", status: "ready", currency: "cad" };
     await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }));
     expect(S.executeCalls).toBe(1);
+  });
+});
+
+// Exercise the real owner/session and form-to-command paths with independent
+// bodies. The database contention suite verifies the SQL winner/loser contract.
+describe("concurrent payment intent and durable refund identity", () => {
+  const refund = { amount_dollars: "40", kind: "payment_reversal", reason: "correction", submission_id: SUB };
+  const id = "55555555-5555-4555-8555-555555555555";
+  it.each([
+    [6341, startSplitBillAction, { reference_fee_cents: "10000" }, "created", "exists"],
+    [6342, recordExternalPaymentAction, { method: "paid_cash", amount_dollars: "40", submission_id: SUB }, "recorded", "already_recorded"],
+    [6343, confirmTransferAction, { payment_id: PAY }, "confirmed", "already_confirmed"],
+    [6344, voidTransferAction, { payment_id: PAY, reason: "correction" }, "voided", "already_voided"],
+    [6345, cancelSplitCardAttemptAction, { attempt_id: PAY }, "cancelled", "already_cancelled"],
+    [6346, resolveRefundReviewAction, { review_id: id }, "resolved", "already_resolved"],
+    [6347, refundExternalPaymentAction, { ...refund, payment_id: PAY }, "requested", "already_requested"],
+    [6348, refundCardPaymentAction, { ...refund, attempt_id: PAY }, "requested", "already_requested"],
+  ] as const)("[seed %i] the losing command targets the same receipt and stays successful", async (_, action, fields, first, repeated) => {
+    S.injectAttempt = action === refundCardPaymentAction;
+    S.command = { result: first, id, state: null };
+    S.replayResult = repeated;
+    const pair = await replayPair(() => action(form({ appointment_id: APPT, ...fields })));
+    expect(pair.every(r => r.ok)).toBe(true);
+    expect(pair.map(r => r.code).sort()).toEqual([first, repeated].sort());
+    expect(S.commandCalls).toHaveLength(2);
+    expect(S.commandCalls[0]).toEqual(S.commandCalls[1]);
+    if ("submission_id" in fields) expect(S.commandCalls[0][1].p_submission_id).toBe(SUB);
+    if (S.injectAttempt) {
+      expect(S.refundCalls).toMatchObject([{ row: { id } }, { row: { id } }]);
+    } else expect(S.refundCalls).toHaveLength(0);
+  });
+
+  it("[seed 6349] two pending checks use one provider key and a settled check cannot send again", async () => {
+    const row = { id, amountCents: 4000, kind: "payment_reversal", status: "pending_stripe", attemptId: PAY, externalPaymentId: null };
+    S.ledger = { ...S.ledger as object, refunds: [row] };
+    const check = () => recheckCardRefundAction(form({ appointment_id: APPT, refund_id: id }));
+    expect(await replayPair(check)).toMatchObject([{ ok: true, refundId: id }, { ok: true, refundId: id }]);
+    expect(S.refundCalls).toMatchObject([{ row: { id } }, { row: { id } }]);
+    row.status = "succeeded";
+    expect(await check()).toMatchObject({ ok: true, refundId: id });
+    expect(S.refundCalls).toHaveLength(2);
   });
 });

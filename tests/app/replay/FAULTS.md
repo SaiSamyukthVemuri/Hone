@@ -1,8 +1,8 @@
 # Delivery and retry regression seeds
 
-Run all seeded cases with `npm run test:faults`. Run one with
-`npm run test:replay -- -t 'seed 3106'`. Run the surrounding replay tests with
-`npm run test:faults`.
+Run `npm run test:faults` and `npm run test:replay`. Select a case with
+`npm run test:faults -- -t 'seed 3106'`. The SQL cases below use the native
+database suite on an isolated test stack.
 
 Each seed selects a fixed fault schedule and supplies fixture data such as a key,
 identity, or clock value. The numbers stay with the scenarios when the tests move.
@@ -106,12 +106,27 @@ send. The tests do not establish that every recipient received the message.
 | 6501 | Duplicate intake messages, changing expiry and false success after lost settlement | Keep the URL and provider key stable. Settle once, reject recipient changes and flag old ambiguous sends for review. |
 | admin-01 through admin-04 | Duplicate demo and resolution audits, repeat test alerts and sends after a failed claim | One audit per transition and one message per persisted test intent. |
 
+## Visit payments and refunds
+
+[Native regression seeds 6331, 6332 and 6333](../../db/visit-payment-commands.db.test.ts)
+cover changed payment notes, refund types and refund reasons. Each returned a
+success receipt for different input in the previous SQL. An isolated PGlite
+run on seeded records confirmed all three failures, all three conflicts after
+0718, and all three failures again after rollback. Identical retries kept the
+first IDs. The new checks compare the normalized fields and original actor
+inside the existing transaction. No new query or lock is required.
+
+[Seeds 6341 through 6349](../visit-payment-actions.test.ts) exercise paired
+split payment commands and refund checks with scripted database results.
+Both pending refund calls can reach the provider adapter. They must carry
+the same refund ID, and a settled recheck cannot dispatch again.
+
 ## Scope of the evidence
 
 At main b9a2cb4a5c the [census](action-census.test.ts) exercises 399 exports
 twice at frozen time with dependencies unavailable. The [fixture index](action-fixtures.ts)
-maps 352 writes to success tests. Of these, 237 have successful paired fixtures
-and 115 have ordinary success tests alongside the outage pair. There are also
+maps 352 writes to success tests. Of these, 246 have successful paired fixtures
+and 106 have ordinary success tests alongside the outage pair. There are also
 46 reads and one disabled export. The earlier 305 included 260 retained writes,
 39 reads, one disabled export and five removed exports. New exports account for
 the difference. An index entry establishes where to look for a success test.
