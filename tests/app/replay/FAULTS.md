@@ -303,3 +303,14 @@ A warmed local measurement of the actual submissionId helper over seven
 network and database latency. Measure those separately on the release candidate,
 especially the current-account lookup for Stripe account events, the conditional
 onboarding update and the intake reservation before email dispatch.
+
+For a local CPU check, the visit and command fixtures ran in disposable
+PGlite databases. Each batch warmed up for 30 calls before timing 100
+calls with Node 24 thread CPU usage. Over eight batches alternating the old
+and new commands, median CPU per identical payment retry was 0.67 and 0.69 ms.
+Refund retries took 0.73 and 0.72 ms. Over seven batches, a fresh tax save
+went from 0.71 to 1.01 ms. Reserving a photo took 0.88 ms in place of a
+0.61 ms metadata lookup. SHA-256 on a synthetic 1 MiB buffer took 3.58 ms
+per call across seven batches of 50. These are local measurements with
+small tables, synthetic dependencies and no contention. They do not predict
+native database, provider or end-to-end response times.

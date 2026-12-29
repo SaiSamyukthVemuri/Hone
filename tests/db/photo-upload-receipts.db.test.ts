@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, it } from "vitest";
-import { adminQuery, asRole, closePool, seedStudio, userQuery } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, closePool, seedStudio, userQuery } from "./helpers/harness";
 
 afterAll(closePool);
 
@@ -19,7 +19,16 @@ it("[seeds 7310, 7410] two upload workers agree on one file before metadata exis
     await expect(asRole(role, query => query(sql, args()))).rejects.toMatchObject({ code: "42501" });
   }
   const fresh = { bound: true, existing: null };
-  const worker = () => asRole("service_role", async query => (await query(sql, args())).rows[0].receipt);
+  // asRole rolls back permission probes. Both workers must commit their
+  // transactions, with separate connections ready before either reserves.
+  const gate = Promise.withResolvers<void>();
+  let ready = 0;
+  const worker = () => adminTx(async query => {
+    await query("set local role service_role");
+    if (++ready === 2) gate.resolve();
+    await gate.promise;
+    return (await query(sql, args())).rows[0].receipt;
+  }).finally(gate.resolve); // Release the peer if connection setup fails.
   expect(await Promise.all([worker(), worker()])).toEqual([fresh, fresh]);
   await expect(reserve(id, "b")).rejects.toMatchObject({ code: "HN409" });
   await store(id);
