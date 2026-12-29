@@ -5,7 +5,7 @@ import { checkAppointmentSmsPermission, readSmsPermissionFacts, recordSmsConsent
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { send24hReminderSmsToClient, sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { pagedSource, type FakeRow } from "@/tests/lib/sms/helpers/postgrest-pages";
-import { withNoProviderStop } from "@/tests/lib/sms/helpers/twilio-stop-read";
+import { stubEmptyProviderStopHistory, withNoProviderStop } from "@/tests/lib/sms/helpers/twilio-stop-read";
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 
 // (deploy before apply). absentFn is the shape PostgREST 12 returned for each stack function on an owned stack at main's chain
@@ -93,6 +93,8 @@ describe("the permission read", () => {
 });
 
 describe("suppression still runs, unchanged, when the ledger is not applied (waitlist, Verify and appointment scopes)", () => {
+  stubEmptyProviderStopHistory();
+
   for (const scope of [undefined, "appointment"] as const) {
     const label = scope ?? "waitlist and Verify";
     it(`${label}: a Twilio-STOP or practitioner stamp on any row for the phone suppresses; none does not`, async () => {

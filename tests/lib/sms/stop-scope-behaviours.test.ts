@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { stubEmptyProviderStopHistory } from "@/tests/lib/sms/helpers/twilio-stop-read";
 import { readFileSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { smsSendVerdict, type SenderKeywordFacts, type SmsPermissionFacts } from "@/lib/sms/consent-ledger";
@@ -45,6 +46,8 @@ describe("HON-93 STOP/START scope: the seven behaviours", () => {
     for (const sender of [A, B]) expect(verdict(afterStart, sender, STAMP)).toEqual({ ok: false, reason: "stopped" });
   });
   describe("4. waitlist texts follow the per-number STOP (owner decision, 11 Dec 2026); Verify and the consent screens stay phone-wide", () => {
+    stubEmptyProviderStopHistory();
+
     const admin = (keywords: unknown[], optedOutClient: boolean) => {
       const clients = pagedSource(() =>
         optedOutClient ? [{ id: "c-1", studio_id: "studio-b", phone: P, sms_opted_out_at: T0, sms_opt_out_source: "twilio_stop" }] : [],

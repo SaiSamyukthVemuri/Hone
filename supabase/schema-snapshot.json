@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 408,
+    "count": 409,
     "last": "0723_limit_on_numbers_bought.sql",
-    "sha256": "11d9bcbcea1bb7e8872f4d12a068d51584e992efbfc6ecfd2198354c707bd369"
+    "sha256": "e7d43eb9d2128e5ea937e1715d171a64aa7e43db244b2e098ed6c3f7c3d3e06e"
   },
   "public": {
     "tables": [
@@ -1155,6 +1155,7 @@
       "waitlist_answer_erase_by",
       "waitlist_closed_invited_booking_enabled",
       "waitlist_decline_answers_record_cascade_erase",
+      "waitlist_invitation_booking_counts",
       "waitlist_invitation_booking_state",
       "waitlist_prospect_suppression_candidates",
       "waitlist_retention_health",

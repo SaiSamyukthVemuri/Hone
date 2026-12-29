@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { stubEmptyProviderStopHistory } from "@/tests/lib/sms/helpers/twilio-stop-read";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { SUPPRESSION_READ_MAX_PAGES, SUPPRESSION_READ_PAGE_SIZE } from "@/lib/sms/suppression-candidates";
@@ -38,6 +39,8 @@ function fakeAdmin(
   };
   return { admin: admin as unknown as SupabaseClient, clientSource, prospectSource, tables, rpcs };
 }
+stubEmptyProviderStopHistory();
+
 describe("the read", () => {
   it("reads only `clients` and 0202's prospect candidates, and nothing else", async () => {
     const f = fakeAdmin(() => [], () => []);

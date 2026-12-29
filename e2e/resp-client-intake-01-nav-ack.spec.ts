@@ -544,38 +544,48 @@ test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const { seed, clientId } = await seedFixture();
     await loginAsOwner(page, seed);
-    await page.goto(`/clients/${clientId}`);
-
-    const control = page.getByRole("link", { name: "+ Log session" });
-    await expect(control).toBeVisible();
-
     const gate = await holdNavigation(
       page,
       (url) => url.pathname === `/clients/${clientId}/sessions/new`,
       { holdPrefetch: true },
     );
-    await control.click();
-
+    const control = page.getByRole("link", { name: "+ Log session" });
     const mark = ack(control);
-    await expect(mark).toBeVisible({ timeout: 10_000 });
-    expect(gate.held(), "the gate never held a request").toBeGreaterThan(0);
+    const destination = page.getByRole("heading", {
+      name: "Walk-in session",
+      exact: true,
+    });
+    try {
+      await page.goto(`/clients/${clientId}`);
+      await expect(control).toBeVisible();
+      await control.click();
+      await expect(mark).toBeVisible({ timeout: 10_000 });
 
-    // The ring itself is still drawn...
-    const cls = (await mark.getAttribute("class")) ?? "";
-    expect(cls).toContain("rounded-full");
-    expect(cls).toContain("motion-reduce:animate-none");
+      await expect
+        .poll(gate.held, {
+          message: "the gate never held a request",
+          timeout: 5_000,
+        })
+        .toBeGreaterThan(0);
+      expect(gate.documentRequests()).toBe(0);
+      await expect(mark).toBeVisible();
+      await expect(destination).toHaveCount(0);
 
-    // ...and the browser is genuinely honouring reduced motion.
-    expect(
-      await page.evaluate(
-        () => matchMedia("(prefers-reduced-motion: reduce)").matches,
-      ),
-    ).toBe(true);
+      const cls = (await mark.getAttribute("class")) ?? "";
+      expect(cls).toContain("rounded-full");
+      expect(cls).toContain("motion-reduce:animate-none");
+      expect(
+        await page.evaluate(
+          () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+        ),
+      ).toBe(true);
+    } finally {
+      gate.release();
+    }
 
-    gate.release();
-    await expect(
-      page.getByRole("heading", { name: "Walk-in session", exact: true }),
-    ).toBeVisible({ timeout: 20_000 });
+    await expect(destination).toBeVisible({ timeout: 20_000 });
+    expect(gate.documentRequests()).toBe(0);
+    await expect(mark).toHaveCount(0);
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 });

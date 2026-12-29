@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 vi.unmock("@/lib/sms/studio-allowlist");
 vi.unmock("@/lib/sms/studio-country");
@@ -31,7 +31,7 @@ const OLDER = { sid: `AC${"1".repeat(32)}`, key: "a".repeat(32) };
 const PARENT = { sid: `AC${"2".repeat(32)}`, key: "b".repeat(32) };
 const OWN = { sid: `AC${randomBytes(16).toString("hex")}`, key: "c".repeat(32) };
 const OWN_ACCOUNT: TwilioAccount = { owner: "hone", accountSid: OWN.sid };
-const NUMBER = `+1844555${String(randomBytes(2).readUInt16BE() % 10_000).padStart(4, "0")}`;
+const NUMBER = `+1844555${String(randomInt(10_000)).padStart(4, "0")}`;
 const NUMBER_SID = `PN${randomBytes(16).toString("hex")}`;
 const SERVICE_SID = `MG${randomBytes(16).toString("hex")}`;
 const WORDING = "Text me appointment confirmations and reminders.\nMsg & data rates may apply.";

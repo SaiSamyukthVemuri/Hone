@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { stubEmptyProviderStopHistory } from "@/tests/lib/sms/helpers/twilio-stop-read";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { permissionRpc, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
@@ -51,6 +52,8 @@ const stampedEntry = (studio: string, source: "twilio_stop" | "practitioner" | n
 const send = (a: SupabaseClient, sender: string | null, entryStamp: string | null = null) =>
   lookupPhoneWideSuppression(a, PHONE, { scope: "waitlist_send", sender, entryStamp });
 describe("owner decision, 11 Dec 2026: waitlist texts follow the per-number STOP and START", () => {
+  stubEmptyProviderStopHistory();
+
   it("cross-studio: a STOP to studio A's number (which stamped every entry) does not block studio B's number; it blocks A's", async () => {
     const a = admin({ prospects: [stampedEntry("studio-a"), stampedEntry("studio-b")], keywords: [{ sender: A, last_stop_at: AT, last_start_at: null }] });
     expect(await send(a, B, AT)).toEqual({ ok: true, suppressed: false });

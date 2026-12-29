@@ -129,7 +129,7 @@ afterEach(() => {
 
 describe("the shared number never guesses a studio", () => {
   it("HELP gets Hone's own words, a free reply gets no word, and no studio is looked up or told", async () => {
-    expect(await (await text("legacy", SHARED, "HELP")).text()).toContain(OLDER_ACCOUNT_HELP_REPLY.replace("&", "&amp;"));
+    expect(await (await text("legacy", SHARED, "HELP")).text()).toContain(OLDER_ACCOUNT_HELP_REPLY.replaceAll("&", "&amp;"));
     const free = await text("legacy", SHARED, "Can I come at 3 instead?");
     expect(free.status).toBe(200);
     expect(await free.text()).not.toContain("<Message>");
@@ -145,7 +145,7 @@ describe.each([["legacy", SHARED], ["us", TOLL_FREE]] as const)("the %s account,
   });
   it("HELP says today's words on the older account; a studio's own number stays silent until sending is on", async () => {
     const help = async () => (await text(account, number, "HELP")).text();
-    if (account === "legacy") expect(await help()).toContain(OLDER_ACCOUNT_HELP_REPLY.replace("&", "&amp;"));
+    if (account === "legacy") expect(await help()).toContain(OLDER_ACCOUNT_HELP_REPLY.replaceAll("&", "&amp;"));
     else {
       expect(await help()).toBe(SILENT);
       vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", "true");

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubEmptyProviderStopHistory } from "@/tests/lib/sms/helpers/twilio-stop-read";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -130,6 +131,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
+stubEmptyProviderStopHistory();
+
 describe("recording", () => {
   it("calls 0208's command once, with the SESSION's studio and actor and the owner's answers", async () => {
     expect(await record()).toEqual({ ok: true, notice: OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN });

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { stubEmptyProviderStopHistory } from "@/tests/lib/sms/helpers/twilio-stop-read";
 import { passesConsentGate } from "@/lib/sms/consent-gate";
 import {
   currentSmsSender,
@@ -161,6 +162,8 @@ describe("queue", () => {
     expect(verdict(facts({ keywords: [stoppedAt(A, T0, at(1000))] }), "appointment_reminders", A)).toEqual({ ok: true });
   });
   describe("Q3 waitlist lookup after a STOP", () => {
+    stubEmptyProviderStopHistory();
+
     const saved = { from: process.env.TWILIO_FROM_NUMBER, svc: process.env.TWILIO_MESSAGING_SERVICE_SID };
     afterEach(() => {
       for (const [k, v] of [

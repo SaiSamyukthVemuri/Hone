@@ -1,6 +1,58 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { getTreatmentImageSignedUrlAction, uploadTreatmentImageAction } from "@/app/(app)/clients/[id]/images/actions";
+
+const sharpLoaded = vi.hoisted(() => vi.fn());
+vi.mock("sharp", (importOriginal) => {
+  sharpLoaded();
+  return importOriginal<typeof import("sharp")>();
+});
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: vi.fn() }));
+vi.mock("@/lib/supabase/queries", () => ({
+  getCurrentPractitionerWithStudio: async () => ({ studio: { id: "studio" } }),
+}));
+const upload = vi.fn(async () => ({ error: null }));
+const rpc = vi.fn(async () => ({ error: null }));
+vi.mock("@/lib/supabase/admin-server", () => ({
+  createAdminClient: () => ({
+    storage: { from: () => ({ upload, createSignedUrl: async () => ({ data: { signedUrl: "signed" } }) }) },
+  }),
+}));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    rpc,
+    from(table: string) {
+      const data = table === "clients" ? { id: "client" } : {
+        studio_id: "studio",
+        client_id: "client",
+        storage_bucket: "treatment-images",
+        storage_path: "studio/client/photo.jpg",
+      };
+      return {
+        select() { return this; },
+        eq() { return this; },
+        is() { return this; },
+        maybeSingle: async () => ({ data, error: null }),
+      };
+    },
+  }),
+}));
+
+it("signs without loading Sharp and rejects a truncated JPEG before any write", async () => {
+  expect(await getTreatmentImageSignedUrlAction({ imageId: "photo" })).toEqual({ ok: true, url: "signed" });
+  expect(sharpLoaded).not.toHaveBeenCalled();
+
+  const form = new FormData();
+  form.set("clientId", "client");
+  form.set("file", new File([Uint8Array.of(0xff, 0xd8, 0xff)], "photo.jpg", { type: "image/jpeg" }));
+  expect(await uploadTreatmentImageAction(form)).toEqual({ ok: false, error: "Upload a valid JPEG, PNG, or WebP image." });
+  expect(sharpLoaded).toHaveBeenCalledOnce();
+  expect(upload).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+});
+
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -8,8 +60,8 @@ const ACTIONS = read("app/(app)/clients/[id]/images/actions.ts");
 const SANITIZE = read("lib/images/treatment-image-sanitize.ts");
 describe("upload action uses the sanitized output", () => {
   it("calls sanitizeTreatmentImage with the decoded bytes + declared type", () => {
-    expect(ACTIONS).toMatch(/import \{ sanitizeTreatmentImage \} from "@\/lib\/images\/treatment-image-sanitize"/);
-    expect(ACTIONS).toMatch(/sanitizeTreatmentImage\(\{[\s\S]*declaredContentType: valid\.contentType/);
+    expect(ACTIONS).toContain('const { sanitizeTreatmentImage } = await import("@/lib/images/treatment-image-sanitize")');
+    expect(ACTIONS).toMatch(/sanitizeTreatmentImage\(\{\s*bytes: inputBytes,\s*declaredContentType: valid\.contentType/);
   });
   it("rejects an invalid image BEFORE any storage upload", () => {
     expect(ACTIONS).toMatch(/if \(!sanitized\.ok\) return \{ ok: false, error: sanitized\.error \}/);

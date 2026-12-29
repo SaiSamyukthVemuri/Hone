@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { stubEmptyProviderStopHistory } from "@/tests/lib/sms/helpers/twilio-stop-read";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FakeMobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
@@ -60,6 +61,8 @@ beforeEach(() => {
 // phone that ever sent STOP is never sent a Verify code; the texts choice is for a number that never STOPped. OPEN for the owner:
 // whether START-then-verify (7 Dec) should send a code after START to the studio's number.
 describe("Verify after a STOP (phone-wide)", () => {
+  stubEmptyProviderStopHistory();
+
   it("a phone that STOPped the studio gets no code, before or after START to that number", async () => {
     h.keywords = [{ sender: S, last_stop_at: T1, last_start_at: null, stop_stands: true }];
     expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO }, provider)).toEqual({ ok: false, code: "opted_out" });

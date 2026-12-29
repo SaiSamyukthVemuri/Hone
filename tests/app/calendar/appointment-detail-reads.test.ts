@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import AppointmentDetailPage from "@/app/(app)/calendar/[id]/page";
-import type { AppointmentStatus } from "@/lib/types/database";
+import type { AppointmentStatus, IntakeStatus } from "@/lib/types/database";
 
 const requestClient = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/server", () => ({ createClient: requestClient }));
@@ -14,9 +14,10 @@ vi.mock("@/lib/supabase/queries", () => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 
-async function renderAppointment(status: AppointmentStatus) {
+async function renderAppointment(status: AppointmentStatus, intake: IntakeStatus | null = null) {
   const startsAt = "2026-01-02T10:00:00Z";
   const reads: string[] = [];
+  const intakeReads: URLSearchParams[] = [];
   requestClient.mockResolvedValue(createClient("https://studio.example", "test", {
     global: { fetch: async (request) => {
       const url = new URL(String(request));
@@ -28,6 +29,10 @@ async function renderAppointment(status: AppointmentStatus) {
           client: { id: "client", name: "Test client" },
           service: { name: "Consultation", modality: "consultation" },
         }]);
+      }
+      if (table === "client_intake_forms") {
+        intakeReads.push(filters);
+        return Response.json(intake ? [{ status: intake }] : []);
       }
       if (table === "client_pinned_notes") return Response.json([{ id: "pinned", text: "Visible reminder" }]);
       if (table === "sessions" && filters.get("appointment_id") === "eq.visit") {
@@ -48,8 +53,24 @@ async function renderAppointment(status: AppointmentStatus) {
     params: Promise.resolve({ id: "visit" }),
     searchParams: Promise.resolve({}),
   });
-  return { html: renderToStaticMarkup(page), reads: reads.sort() };
+  return { html: renderToStaticMarkup(page), reads: reads.sort(), intakeReads };
 }
+
+it.each([
+  ["submitted", "Awaiting review", true],
+  ["reviewed", "Reviewed", true],
+  ["in_progress", "Intake: started, not yet submitted.", false],
+  [null, "Intake: no form on file.", false],
+] as const)("reads only the latest intake status and shows the right review link for %s", async (status, label, reviewable) => {
+  const { html, intakeReads } = await renderAppointment("confirmed", status);
+  expect(intakeReads.map(params => Object.fromEntries(params))).toEqual([{
+    select: "status", studio_id: "eq.studio", client_id: "eq.client",
+    deleted_at: "is.null", order: "created_at.desc", limit: "1",
+  }]);
+  expect(html).toContain(label);
+  expect(html.includes('href="/clients/client/intake"')).toBe(reviewable);
+  expect(html.includes("Review intake")).toBe(reviewable);
+});
 
 it("skips the hidden session and note reads on a cancelled appointment", async () => {
   const { html, reads } = await renderAppointment("cancelled");

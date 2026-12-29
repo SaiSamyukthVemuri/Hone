@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stubEmptyProviderStopHistory } from "@/tests/lib/sms/helpers/twilio-stop-read";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import {
@@ -78,6 +79,8 @@ const PHONE_WIDE_WAITLIST_STOP = /waitlist texts from every studio|stops waitlis
 const START_NEVER_RESTORES_WAITLIST = /(does not|doesn't|never) turns? waitlist texts back on/i;
 
 describe("the public waitlist STOP and START wording follows the gate that decides each waitlist text", () => {
+  stubEmptyProviderStopHistory();
+
   it("the gate: a STOP to one number blocks only that number's waitlist texts, and a START to it turns them back on", async () => {
     const stopA: Keyword = { sender: A, last_stop_at: STOP_AT, last_start_at: null };
     expect(await waitlistBlocked([stopA], A)).toBe(true);

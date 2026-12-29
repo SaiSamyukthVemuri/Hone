@@ -41,14 +41,13 @@ describe("the earlier versions stay readable, word for word", () => {
     expect(EARLIER_PRIVACY_PATH).toBe("/privacy/" + POLICY_PUBLISHED_ON);
     expect(createHash("sha256").update(wording(EarlierPrivacyPage).replaceAll(policyDates().published.replace(/\s/g, ""), "DAY")).digest("hex")).toBe("ad6bc651229a3f76662171fd780916da65c3cd32a4941ca41e1d58bccead700c");
     expect(html).not.toMatch(/our rule|open these only|permission for a support request|Open client or clinical records/i);
-    const note = html.slice(html.indexOf("<aside"), html.indexOf("</aside>")).replace(/<[^>]+>/g, "").replaceAll("’", "'").replace(/\s+/g, " ");
+    const note = parsed(EarlierPrivacyPage).querySelector("aside")?.textContent.replaceAll("’", "'").replace(/\s+/g, " ");
     expect(note).toContain(`This is an earlier version of Hone's Privacy Policy. It was updated on ${policyDates().published}. If you had a Hone account before ${policyDates(PRIVACY_PUBLISHED_ON).published}, it can still apply to you until the day named in our email about the newer version. The current version is at hone.care/privacy.`);
   });
 
   it("the SMS Terms from before the texting release stay readable, word for word, with a note that names the day", () => {
-    const html = render(EarlierSmsTermsPage);
     expect(createHash("sha256").update(wording(EarlierSmsTermsPage)).digest("hex")).toBe("520c0cc645a78bc9d3fa9a81b499166dc3e19551001605fa98c0f4abb6dfe2f0");
-    const note = html.slice(html.indexOf("<aside"), html.indexOf("</aside>")).replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+    const note = parsed(EarlierSmsTermsPage).querySelector("aside")?.textContent.replace(/\s+/g, " ");
     expect(note).toContain(`This is an earlier version of the SMS Terms. If you had a Hone account before ${policyDates(PRIVACY_PUBLISHED_ON).published}, it can still apply to you until the day named in our email about the newer version. The current version is at hone.care/sms-terms.`);
   });
 

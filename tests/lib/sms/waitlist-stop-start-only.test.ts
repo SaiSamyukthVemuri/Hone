@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { stubEmptyProviderStopHistory } from "@/tests/lib/sms/helpers/twilio-stop-read";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { candidateRows, pagedSource, type FakeRow } from "@/tests/lib/sms/helpers/postgrest-pages";
@@ -41,6 +42,8 @@ const send = (admin: SupabaseClient, sender: string, entryStamp: string | null =
   lookupPhoneWideSuppression(admin, TARGET, { scope: "waitlist_send", sender, entryStamp });
 
 describe("only a real START lifts a waitlist STOP, for the number it was sent to; 0428 lifts none (owner decision, 7 Dec; per number, owner decision, 11 Dec)", () => {
+  stubEmptyProviderStopHistory();
+
   it("a STOP to the studio's number suppresses its waitlist texts until START reaches that number", async () => {
     expect(await send(fakeAdmin({ keywords: [{ sender: X, last_stop_at: T1, last_start_at: null, stop_stands: true }] }), X)).toEqual({
       ok: true,
