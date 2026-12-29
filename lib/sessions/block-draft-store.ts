@@ -99,14 +99,22 @@ export function draftStillCurrent(stored: Pick<StoredBlockDraft, "base">, saved:
 
 // Constraint: the server derives the first three from areas and observations; the last two compare unordered.
 const COMPARED_APART = new Set<string>(["primaryArea", "side", "reactionType", "observationChips", "areas"]);
-const plain = (v: unknown): string => {
+const NUMERIC_FIELDS = new Set<keyof BlockDraft>([
+  "energyLevel", "minutes", "thermolysisIntensityPercent", "thermolysisDurationSeconds",
+  "galvanicMa", "galvanicDurationSeconds", "unitsOfLye", "pulseCount", "pulseDelay",
+  "hairsTreated", "toleranceRating",
+]);
+const normalizedNumber = (v: unknown): string => {
   const s = String(v ?? "").trim();
   return s !== "" && Number.isFinite(Number(s)) ? String(Number(s)) : s;
 };
-const unordered = (list: readonly string[]): string => [...list].sort().join("|");
+const unordered = (list: readonly string[]): string => JSON.stringify([...list].sort());
 
 export function draftMatchesSaved(draft: BlockDraft, saved: BlockDraft): boolean {
-  return (Object.keys(draft) as (keyof BlockDraft)[]).every((k) => COMPARED_APART.has(k) || plain(draft[k]) === plain(saved[k]))
+  return (Object.keys(draft) as (keyof BlockDraft)[]).every((k) =>
+    COMPARED_APART.has(k) || draft[k] === saved[k]
+    || (NUMERIC_FIELDS.has(k) && normalizedNumber(draft[k]) === normalizedNumber(saved[k]))
+  )
     && unordered(draft.observationChips) === unordered(saved.observationChips)
     && unordered(draft.areas.map((a) => `${a.area.trim()}:${a.laterality}`)) === unordered(saved.areas.map((a) => `${a.area.trim()}:${a.laterality}`));
 }
