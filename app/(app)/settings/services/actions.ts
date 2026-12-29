@@ -114,9 +114,8 @@ export async function createServiceAction(formData: FormData): Promise<ActionRes
   if (error?.code === "23505") {
     const submitted = legacy ? values : { ...values, calendar_color };
     const services = supabase.from("services");
-    const lookup = legacy
-      ? services.select("name, description, default_duration_minutes, price_cents, modality, pre_care_instructions")
-      : services.select("name, description, default_duration_minutes, price_cents, modality, pre_care_instructions, calendar_color");
+    const columns = "name, description, default_duration_minutes, price_cents, modality, pre_care_instructions";
+    const lookup = legacy ? services.select(columns) : services.select(`${columns}, calendar_color`);
     const { data, error: lookupError } = await lookup.eq("id", id).eq("studio_id", studioId).maybeSingle();
     if (!lookupError && data && !matchesSubmission(data, submitted)) return SUBMISSION_CONFLICT;
     if (!lookupError && data) return ACTION_OK;

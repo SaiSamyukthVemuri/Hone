@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { useRef, useState, useTransition } from "react";
 import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import {
@@ -81,6 +83,7 @@ export function LogLaserEntryForm({
   const [showSaved, setShowSaved] = useState(false);
   const [pending, startTransition] = useTransition();
 
+  const beginSubmission = useSubmissionId();
   const formRef = useRef<HTMLFormElement>(null);
   const blank = emptyState();
   const unadded = (Object.keys(blank) as (keyof FormState)[]).some((k) => state[k] !== blank[k]);
@@ -118,6 +121,7 @@ export function LogLaserEntryForm({
       return;
     }
     const fd = new FormData();
+    const finishSubmission = beginSubmission(fd);
     fd.set("session_id", sessionId);
     fd.set("client_id", clientId);
     fd.set("zone", state.zone);
@@ -134,6 +138,7 @@ export function LogLaserEntryForm({
           setError(result.error);
           return;
         }
+        finishSubmission();
         setState(emptyState());
         setTreatmentTouched(false);
         setShowSaved(true);

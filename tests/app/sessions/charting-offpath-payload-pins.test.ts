@@ -73,7 +73,7 @@ describe("ADD-PASS (addElectrolysisEntryAction) sends exactly this today", () =>
   const form = (m: Mode, mod: string | null) => {
     const f = new FormData();
     const all: Record<string, string> = {
-      session_id: "s1", client_id: "c1", block_id: "b1", areas: JSON.stringify(["Upper lip"]), observation_chips: "[]", mode: modeValue(m) ?? "", apilus_modality: mod ?? "",
+      submission_id: "synthetic-pass", session_id: "s1", client_id: "c1", block_id: "b1", areas: JSON.stringify(["Upper lip"]), observation_chips: "[]", mode: modeValue(m) ?? "", apilus_modality: mod ?? "",
       energy_level: "9", hairs_treated: "12", thermolysis_intensity_percent: "55", thermolysis_duration_seconds: "1.5", galvanic_ma: "2.5", galvanic_duration_seconds: "30",
       units_of_lye: "4", pulse_count: "7", pulse_delay_seconds: "0.9",
     };

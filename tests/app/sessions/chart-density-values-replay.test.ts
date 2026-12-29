@@ -44,7 +44,7 @@ const form = (o: unknown) => { const f = new FormData(); for (const [k, v] of Ob
 const run: Record<string, (a: unknown[]) => Promise<unknown>> = {
   createTreatmentAreaWithEntryAction: (a) => B.createTreatmentAreaWithEntryAction(a[0] as never),
   updateTreatmentAreaWithEntryAction: (a) => B.updateTreatmentAreaWithEntryAction(a[0] as never),
-  addLaserEntryAction: (a) => A.addLaserEntryAction(form(a[0])),
+  addLaserEntryAction: (a) => A.addLaserEntryAction(form({ ...(a[0] as object), submission_id: "synthetic-laser" })),
 };
 async function stored(sent: Sent[]) {
   h.calls = [];

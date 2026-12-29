@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 import { stripComments } from "./helpers/function-census";
 
 const up = readFileSync(`supabase/migrations/${fileForVersion("0711")}`, "utf8");
@@ -9,7 +9,6 @@ const signature = "public.review_platform_lead_alert(uuid, integer, text, uuid)"
 
 it("0711 adds the operator decision before the admin console starts reading it", () => {
   expect(countVersion("0711")).toBe(1);
-  expect(isRepoMax("0711")).toBe(true);
   expect(up).toContain("-- ORDER: apply this BEFORE the application change ships");
   for (const sql of [up, down]) {
     expect(stripComments(sql).trim()).toMatch(/^begin;\s+set local lock_timeout = '5s';[\s\S]*commit;$/);

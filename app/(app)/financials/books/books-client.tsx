@@ -45,6 +45,7 @@ export function BooksClient({ data, studioId }: { data: PracticeFinanceData; stu
     uploadReceipt: async (file) => {
       const fd = new FormData();
       fd.set("file", file);
+      fd.set("clientRequestId", crypto.randomUUID());
       const r = await uploadReceiptAction(fd);
       return r.ok ? { ...r, previewFile: file.type.startsWith("image/") ? file : null } : r;
     },

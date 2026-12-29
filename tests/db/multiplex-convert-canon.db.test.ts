@@ -420,6 +420,7 @@ describe("the retire never voids a pass another tab ADDED to the earlier area (r
     form.set("thermolysis_intensity_percent", "40");
     form.set("thermolysis_duration_seconds", "3");
     const { addElectrolysisEntryAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/actions");
+    form.set("submission_id", randomUUID());
     await addElectrolysisEntryAction(form);
     const { rows } = await adminQuery(`select id from public.electrolysis_entries where block_id=$1 and hairs_treated=55`, [oldId]);
     expect(rows, "the other tab's pass was added").toHaveLength(1);
@@ -500,6 +501,7 @@ describe("the retirement race: a write landing after the press's last read stays
     const form = new FormData();
     for (const [k, v] of Object.entries({ session_id: sessionId, client_id: studio.clientId, block_id: oldId, areas: JSON.stringify(["Chin"]), mode: "thermo", apilus_modality: "Picoflash", energy_level: "10", machine_frequency: "13.56 MHz", minutes_performed: "15", hairs_treated: "66", thermolysis_intensity_percent: "40", thermolysis_duration_seconds: "3" })) form.set(k, v);
     const { addElectrolysisEntryAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/actions");
+    form.set("submission_id", randomUUID());
     await addElectrolysisEntryAction(form);
     const { rows } = await adminQuery(`select id from public.electrolysis_entries where block_id=$1 and hairs_treated=66 and deleted_at is null`, [oldId]);
     expect(rows, "the other tab's pass was added").toHaveLength(1);
