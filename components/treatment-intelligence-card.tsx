@@ -1,3 +1,4 @@
+import type { AreaTrend } from "@/lib/sessions/area-trends";
 import { displayArea } from "@/lib/sessions/display-area";
 import { PROFILE_PANEL, ProfilePanelHeading } from "@/components/profile-panel";
 import { machineSetupLine } from "@/lib/sessions/machine-setup-line";
@@ -32,7 +33,38 @@ function num(n: number): string {
   return n.toLocaleString("en-CA");
 }
 
-function AreaCard({ area, timeZone }: { area: AreaIntelligence; timeZone: string }) {
+function TrendTable({ trend }: { trend: AreaTrend }) {
+  const { previous, latest } = trend;
+  const rows = [
+    ["Minutes per day", previous.minutes, latest.minutes],
+    ["Hairs per day", previous.hairs, latest.hairs],
+    ["Hairs/min", previous.rate, latest.rate],
+    ["Days apart", previous.gap, latest.gap],
+  ] as const;
+  return (
+    <table className="mt-3 w-full table-fixed break-words text-right text-xs tabular-nums">
+      <caption className="mb-1 text-left font-medium">{trend.label}</caption>
+      <thead className="text-fg-muted">
+        <tr>
+          <th scope="col" className="text-left font-normal">Average</th>
+          <th scope="col" className="font-normal">Prior 3 dates<span className="block">{previous.dates}</span></th>
+          <th scope="col" className="font-normal">Latest 3 dates<span className="block">{latest.dates}</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.filter(([, before, after]) => before !== null || after !== null).map(([label, before, after]) => (
+          <tr key={label} className="border-t border-line">
+            <th scope="row" className="py-1 text-left font-normal">{label}</th>
+            <td>{before === null ? "Unavailable" : num(before)}</td>
+            <td>{after === null ? "Unavailable" : num(after)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function AreaCard({ area, timeZone, trends }: { area: AreaIntelligence; timeZone: string; trends?: AreaTrend[] }) {
   const statsLine = [
     `${area.sessions} ${area.sessions === 1 ? "session" : "sessions"}`,
     area.minutes != null ? `${num(area.minutes)} min` : null,
@@ -77,6 +109,14 @@ function AreaCard({ area, timeZone }: { area: AreaIntelligence; timeZone: string
             Commonly recorded reaction:{" "}
             {area.commonReactionLabel ?? <NotRecorded />}
           </p>
+          {trends?.map((trend) => <TrendTable key={trend.label} trend={trend} />)}
+          {trends && (
+            <p className="mt-1 text-xs text-fg-muted">
+              {trends.length
+                ? "Averages cover treatment dates only. Unfinished charts are excluded where tracked. Shared or missing measurements are omitted."
+                : "Trends need six treatment dates for the same area, side and modality."}
+            </p>
+          )}
         </div>
       </details>
       {area.latestWatchNote && (
@@ -90,10 +130,12 @@ function AreaCard({ area, timeZone }: { area: AreaIntelligence; timeZone: string
 
 export function TreatmentIntelligenceCard({
   intelligence,
+  trends,
   unavailable,
   timeZone,
 }: {
   intelligence: TreatmentIntelligence;
+  trends?: ReadonlyMap<string, AreaTrend[]> | null;
   unavailable: boolean;
   timeZone: string;
 }) {
@@ -169,7 +211,7 @@ export function TreatmentIntelligenceCard({
               </h3>
               <ul className="mt-1 flex flex-col divide-y divide-line">
                 {intelligence.areas.map((a) => (
-                  <AreaCard key={a.name.toLowerCase()} area={a} timeZone={timeZone} />
+                  <AreaCard key={a.name.toLowerCase()} area={a} timeZone={timeZone} trends={trends ? trends.get(a.name.toLowerCase()) ?? [] : undefined} />
                 ))}
               </ul>
             </div>

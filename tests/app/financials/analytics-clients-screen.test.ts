@@ -54,7 +54,7 @@ const NAMES: Record<string, string> = { "client-done-quoted": "Quinn Quoted", "c
 const lookup = (names: Record<string, string> = NAMES) => ({ ok: true as const, names: new Map(Object.entries(names)) });
 const lifetime = (): OverviewInput["clients"] extends infer C ? C extends { lifetimeHistory: infer L } ? L : never : never => ({ ok: true, value: { appointments: [appt("old", "completed", "2026-10-01T15:00:00Z", "pr-1", "client-done-quoted")], money: { ok: true, value: { cardRows: [], settlementRows: [{ appointmentId: "old", method: "paid_cash", amountCents: 7000, currency: "cad", quotedAmountCents: 7000 }], legacyFeeRows: [] } as never } } });
 const view = (c: { sort?: ClientSort; chip?: ClientChip; page?: number; lifetimeHistory?: ReturnType<typeof lifetime> } = {}, over: Partial<OverviewInput> = {}): OverviewView =>
-  buildOverview(input({ names: lookup(), clients: { sort: c.sort ?? "spend", chip: c.chip ?? "all", page: c.page ?? 1, lifetimeHistory: c.lifetimeHistory ?? lifetime() }, ...over }));
+  buildOverview(input({ names: lookup(), clients: { studioId: "studio-test", sort: c.sort ?? "spend", chip: c.chip ?? "all", page: c.page ?? 1, lifetimeHistory: c.lifetimeHistory ?? lifetime() }, ...over }));
 const render = (v: OverviewView, clients = { sort: "spend" as ClientSort, chip: "all" as ClientChip, page: 1 }) =>
   renderToStaticMarkup(createElement(ClientsScreen, { view: v, params, clients, notices: [], practitionerOptions: [{ id: "pr-1", label: "Ada Example" }], format: fmt }));
 const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
@@ -389,5 +389,76 @@ describe("the Clients spreadsheet: exact rows with nonzero values", () => {
     expect(one).not.toMatch(/Ada|pr-1/);
     const none = clientsCsv(view({}, { filter: { kind: "unattributed" } }), { preparedOn: "2026-11-30" });
     expect(row(none, "Team members,")).toBe("Team members,Bookings with no team member (filtered)");
+  });
+});
+
+describe("follow-up review", () => {
+  const prior = (id: string, day: string, clientId: string) => appt(id, "completed", day + "T15:00:00Z", "pr-2", clientId);
+  const past = [
+    ...appointments,
+    prior("qa", "2026-10-30", "client-done-quoted"),
+    prior("qb", "2026-10-30", "client-done-quoted"),
+    prior("oa", "2026-10-23", "client-done-over"),
+  ];
+  it("orders unbooked clients by days beyond their own interval, independent of spend, with one date counted separately", () => {
+    const v = view({}, { followThrough: { ok: true, value: { past, future: [] } } });
+    expect(v.followUpReview).toMatchObject({
+      cohorts: { days0To29: { booked: 0, unbooked: 3 } },
+      total: 2, unbookedWithoutInterval: 1,
+      highlights: [
+        { name: "Quinn Quoted", daysSince: 25, usualDays: 6 },
+        { name: "Olive Over", daysSince: 24, usualDays: 14 },
+      ],
+    });
+    const html = render(v);
+    expect(text(html)).toContain("25 days since last visit · usually 6 days");
+    expect(text(html)).toContain("1 unbooked client has only one visit date");
+    expect(text(html)).toContain("0 of 3 booked");
+    expect(html).not.toMatch(/studio-test|client-done-/);
+    expect(clientsCsv(v, { preparedOn: "2026-11-30" })).not.toMatch(/Quoted|Olive|client-done-/);
+  });
+  it("uses the latest visit even after the selected period and excludes future bookings with another practitioner", () => {
+    const tomorrow = appt("future", "confirmed", "2027-01-01T16:00:00Z", "pr-2", "client-done-over");
+    const after = prior("return", "2026-12-15", "client-done-quoted");
+    const v = view({ chip: "beyond_usual" }, {
+      filter: { kind: "one", practitionerId: "pr-1" },
+      nowIso: "2026-12-16T00:15:00Z",
+      followThrough: { ok: true, value: { past: [...past, after], future: [tomorrow] } },
+    });
+    expect(v.followUpReview).toMatchObject({
+      cohorts: { days0To29: { booked: 0, unbooked: 1 }, days30To59: { booked: 1, unbooked: 0 } },
+      total: 0, highlights: [],
+    });
+    expect(table(v)?.shown).toBe(0);
+  });
+  it("caps highlights at five and opens the full matching list, skipping clients exactly at the threshold", () => {
+    const ids = Array.from({ length: 7 }, (_, i) => `follow-up-${i}`);
+    const recent = ids.map((id) => prior(id, "2026-11-06", id));
+    const before = ids.map((id, i) => prior(`before-${id}`, i === 6 ? "2026-10-21" : "2026-10-30", id));
+    const v = view({ page: 2 }, {
+      current: { ok: true, value: { appointments: recent, money: { ok: false, reason: "read_failed" } } },
+      names: lookup(Object.fromEntries(ids.map((id, i) => [id, `Person ${i}`]))),
+      followThrough: { ok: true, value: { past: [...before, ...recent], future: [] } },
+    });
+    expect(v.followUpReview?.highlights).toHaveLength(5);
+    expect(v.followUpReview?.total).toBe(6);
+    expect(v.followUpReview?.total).toBe(table(v)?.chipCounts.beyondUsual);
+    const html = render(v, { sort: "spend", chip: "all", page: 2 });
+    expect(html).toMatch(/href="[^"]*chip=beyond_usual"[^>]*>(?:<span[^>]*>)?Review all 6 clients/);
+    expect(html).not.toContain("Person 6");
+  });
+  it("omits unlisted clients and never reports an incomplete read as zero follow-ups", () => {
+    const one = view({}, { names: lookup({ "client-done-over": "Olive Over" }), followThrough: { ok: true, value: { past, future: [] } } });
+    expect(one.followUpReview?.total).toBe(1);
+    expect(one.followUpReview?.cohorts.days0To29.unbooked).toBe(1);
+    for (const failed of [
+      view({}, { history: { ok: false, reason: "too_many_appointments" } }),
+      view({}, { followThrough: { ok: false, reason: "read_failed" } }),
+      view({}, { followThrough: { ok: true, value: { past: [], future: [] } } }),
+    ]) {
+      expect(failed.followUpReview).toBeNull();
+      expect(text(render(failed))).toContain("Follow-up review needs complete visit and booking history.");
+      expect(text(render(failed))).not.toContain("Follow-up review (0)");
+    }
   });
 });

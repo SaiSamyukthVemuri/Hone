@@ -9,6 +9,8 @@ import type { WaitlistRead } from "@/lib/business-analytics/server/waitlist-read
 import { WAITLIST_HORIZONS } from "@/lib/business-analytics/waitlist-model";
 import { countText } from "@/lib/waitlist/invitation-booking-summary";
 import type { WindowCapacityResult } from "@/app/(app)/settings/waitlist/window-capacity-actions";
+import type { PlanningRead } from "@/lib/business-analytics/server/planning-read";
+import { PlanningPanel } from "./planning-panel";
 import { BUTTON, PageTitle, Tabs } from "./overview-screen";
 
 const BIG = "text-3xl font-semibold tabular-nums tracking-tight text-fg";
@@ -27,7 +29,7 @@ function Row({ label, value, nested = false }: { label: string; value: string; n
   return <div className="flex items-start justify-between gap-4 border-b border-line py-2 text-sm last:border-b-0"><dt className={cx("text-fg-muted", nested && "pl-4")}>{label}</dt><dd className="text-right font-medium tabular-nums text-fg">{value}</dd></div>;
 }
 
-export function WaitlistScreen({ read, capacity }: { read: Extract<WaitlistRead, { access: "granted" }>; capacity: WindowCapacityResult | null }) {
+export function WaitlistScreen({ read, capacity, plan }: { plan?: PlanningRead | null; read: Extract<WaitlistRead, { access: "granted" }>; capacity: WindowCapacityResult | null }) {
   const { view, params, services } = read;
   const { summary, pool } = view;
   const row = (key: string) => summary.rows.find((r) => r.key === key)?.value ?? null;
@@ -46,6 +48,13 @@ export function WaitlistScreen({ read, capacity }: { read: Extract<WaitlistRead,
       <p className="text-sm font-medium text-fg-muted">Your next move</p><h2 id="wl-next" className="text-2xl font-semibold tracking-tight text-fg">{nextMove}</h2>
       <p className="text-sm text-fg-muted">{available ? `${available.fit} non-overlapping consultation appointments fit the selected dates; ${available.outstanding} outstanding invitations are counted against them. Check each person’s service and availability before inviting.` : "Capacity could not be estimated for the current selection. No invitation count is suggested."}</p>
       <PendingLink href={WAITLIST_PATH} className={BUTTON}>Review waitlist</PendingLink>
+    </section>
+
+    <section id="planning" className="scroll-mt-24 space-y-4">
+      <PendingLink prefetch={false} className={BUTTON} href={`/financials/analytics/waitlist?days=28${params.serviceId ? "&service=" + encodeURIComponent(params.serviceId) : ""}${plan ? "" : "&plan=1"}#planning`}>
+        {plan ? "Close forecast" : "Plan intake and forecast revenue"}
+      </PendingLink>
+      {plan && <PlanningPanel read={plan} capacity={available} waiting={pool?.waiting ?? null} service={service?.name} />}
     </section>
 
     <section aria-labelledby="wl-cohort" className="space-y-3">
@@ -86,8 +95,8 @@ export function WaitlistScreen({ read, capacity }: { read: Extract<WaitlistRead,
         {pool && pool.total > pool.agedCount ? <p className="text-sm text-fg" role="status">{pool.total - pool.agedCount} {pool.total - pool.agedCount === 1 ? "entry has" : "entries have"} no recorded join date and {pool.total - pool.agedCount === 1 ? "is" : "are"} excluded from the wait figures. They are still counted below.</p> : null}<dl><Row label="Waiting" value={pool ? String(pool.waiting) : "Not available"} /><Row label="Claimed for invitation" value={pool ? String(pool.claimed) : "Not available"} /><Row label="Invited" value={pool ? String(pool.invited) : "Not available"} /></dl><p className="text-sm text-fg-muted">Waiting does not mean ready to invite. Matching service, consent, contact details and times still need to be checked.</p>
       </Panel>
       <Panel title="Keeping the studio full">
-        <p className="text-sm font-medium text-fg">Not enough data for a reliable forecast.</p><p className="text-sm text-fg-muted">Consultation openings do not measure all available treatment hours. A studio fill target and the waitlist size needed to sustain it also need service-duration matching, consultation-to-treatment conversion and repeat-visit history.</p>
-        <dl><Row label="People needed to keep the studio full" value="Not available" /><Row label="Decline reasons" value="Not categorised" /><Row label="Booking failures / no matching times" value="Not tracked here" /></dl><p className="text-sm text-fg-muted">Declined invitations are counted above. Personal answers are left in the waitlist workflow and are not interpreted or copied into Analytics.</p>
+        <p className="text-sm font-medium text-fg">Review intake and service forecasts above.</p><p className="text-sm text-fg-muted">Consultation openings do not measure all available treatment hours. An exact waitlist target also depends on matching individual appointment lengths and availability.</p>
+        <dl><Row label="Decline reasons" value="Not categorised" /><Row label="Booking failures / no matching times" value="Not tracked here" /></dl><p className="text-sm text-fg-muted">Declined invitations are counted above. Personal answers are left in the waitlist workflow and are not interpreted or copied into Analytics.</p>
       </Panel>
     </div>
     <details className="rounded-xl border border-line bg-surface p-4"><summary className={cx("cursor-pointer text-sm font-medium text-fg", FOCUS_RING)}>How these figures are counted</summary><div className="mt-4 space-y-3 text-sm text-fg-muted"><p>Invitation figures share one cohort: invitations issued since the stated date. Re-inviting someone creates another invitation; a message retry does not. People invited counts distinct waitlist entries. Booked counts only appointments explicitly linked to their invitation, including bookings later cancelled.</p><p>The conversion rate uses all issued invitations, including pending ones, and is not a mature-cohort forecast. Reads can finish at slightly different times; a cohort that cannot reconcile has no rate. Missing booking support or a failed read is shown as not available, never zero.</p><p>The capacity estimate uses the same consultation slot engine and competing-invitation count as the invitation workflow. It is information for your review, not permission to send and not a prediction that someone will book.</p></div></details>

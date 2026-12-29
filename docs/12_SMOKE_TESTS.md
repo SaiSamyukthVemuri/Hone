@@ -1515,6 +1515,16 @@ When opening a PR, the report MUST explicitly call out which smoke steps were no
 
 The DB/RLS integration lane (PR #220) removed several items from this list: cross-studio RLS isolation, audit-trail immutability and trigger behavior, the clinical delete posture, the double-booking constraint, and the claim RPCs are now exercised on a real local database in CI instead of requiring manual SQL against production. What the DB lane still cannot verify: production-specific state (data drift, policies edited outside migrations: the prod catalog audit recipe in docs/09 remains the check for that), Stripe/Resend/Twilio behavior, and the browser.
 
+## Monthly review
+
+Use a synthetic studio with seven completed months. Follow [Monthly review](./features/monthly-review.md).
+
+1. Open Sources as owner. Verify that the additional history reads begin only after opening Monthly review. Try the direct link and comparison as a practitioner, receptionist and switched studio. Expect no other studio’s figures.
+2. On phone and desktop, choose a closed month. Confirm a new client’s second visit stays with their first source. Try zero, blank and fractional spend and switch windows. Check a partial refund, a missing payment and an immature group.
+3. Check a six-month baseline with steady booking volume and a seventh month with an unusual cancellation rate. A month with nine bookings in the baseline must suppress the comparison.
+4. With the planner export connected, save a forecast, change a list price and use the saved file after day 30. The closed comparison uses the original price. The 90-day comparison waits. Reject duplicate files, a foreign studio and a mismatched currency.
+5. Verify an appointment count mismatch withholds results. Two completed records for one client at the same instant should trigger a review warning. No record, invitation or payment should change.
+
 ## Waitlist Analytics
 
 - As an owner, open Business → Analytics → Waitlist on desktop and mobile.
@@ -1543,3 +1553,13 @@ On an isolated stack, check a prior pilot, a nonmember and a brand new studio wi
 2. Check that a practitioner can change views and reopen a saved MultiPlex treatment under Thermolysis. Verify the receptionist cannot access the chart and unpublished modes stay unavailable.
 3. Confirm the platform admin has no Rollouts link and an old bookmark redirects to the overview. A studio member must be refused.
 4. Compare tax collection states, previous receipts and settings before and after. Rehearse the down script and reapply. Verify that a later emergency Off survives a retry.
+
+## Studio planning
+
+Use a disposable synthetic studio on desktop and phone. Check [model assumptions](./features/studio-planning.md) before comparing figures.
+
+1. Open a client area with six dates of the same side and modality. Compare both groups of three and verify shared measurements are withheld. Change one date to a different side and verify no combined trend appears.
+2. As owner, open Analytics → Clients. Check booked and unbooked totals across the four return intervals. A future confirmed appointment removes a client from follow-up. A one-date client has no interval. Verify names in the panel stay out of print.
+3. Open Waitlist without planning, then choose a consultation and open the forecast. Check the 28-day window. Vary treatment hours and the target percentage. Blank or invalid values produce no suggestion. The round cannot exceed waiting entries, open invitations or funded starts.
+4. Verify sparse samples withhold estimates. For a synthetic studio with a completed one-hour visit every day for 84 days and the same one-hour booking tomorrow, the 30-day typical estimate is 30 hours. Confirmed time is one hour. Check currency, 90-day results and unchanged forecasts when editing intake.
+5. Confirm direct links to both analytics pages refuse a non-owner. Verify no changes to invitations, appointments, records, payments or outbound messages. Review with a second studio to confirm counts stay separate.

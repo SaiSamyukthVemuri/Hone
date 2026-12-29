@@ -139,7 +139,7 @@ describe("the Clients page", () => {
   });
   it("an owner is read in lenient mode with the parsed table options; a bad sort falls back and says so", async () => {
     const tree = await page({ sort: "nope", chip: "no_next_booking", page: "2" });
-    expect(state.loads[0].opts).toEqual({ strict: false, clients: { sort: "spend", chip: "no_next_booking", page: 2 } });
+    expect(state.loads[0].opts).toEqual({ strict: false, clients: { studioId: "studio-1", sort: "spend", chip: "no_next_booking", page: 2 } });
     expect(renderToStaticMarkup(tree as never)).toContain("The sort order in the address was not recognised");
   });
   it("a failed read shows the honest sentence, not a partial table", async () => {

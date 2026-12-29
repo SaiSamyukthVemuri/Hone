@@ -15,6 +15,7 @@ import {
   type ClinicalSummaryBlock,
   type LastSessionSummary,
 } from "@/lib/sessions/clinical-summary";
+import { areaTrends } from "@/lib/sessions/area-trends";
 import { TreatmentIntelligenceCard } from "@/components/treatment-intelligence-card";
 import { LastVisitCard } from "@/components/last-visit-card";
 import { ClinicalCautionBox } from "@/components/clinical-caution-box";
@@ -950,6 +951,14 @@ export default async function ClientCheatSheetPage({
 
             <TreatmentIntelligenceCard
               intelligence={treatmentIntelligence}
+              trends={intelBlockRows && !intelligenceUnavailable ? areaTrends({
+                studioId: studio.id,
+                clientId: client.id,
+                timeZone: studio.timezone,
+                nowMs: visitNowMs,
+                sessions: sessionsByRecency.slice(0, 200),
+                blocks: intelBlockRows,
+              }) : null}
               unavailable={intelligenceUnavailable}
               timeZone={studio.timezone}
             />

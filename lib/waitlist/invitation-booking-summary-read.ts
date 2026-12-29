@@ -6,9 +6,9 @@ const COMMAND = "waitlist_invitation_booking_counts";
 
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
 
-export async function loadCommandCounts(db: SupabaseClient, studioId: string, periodStartIso: string): Promise<CommandCounts | null> {
+export async function loadCommandCounts(db: SupabaseClient, studioId: string, periodStartIso: string, endExclusive?: string): Promise<CommandCounts | null> {
   try {
-    const r = await db.rpc(COMMAND, { p_studio_id: studioId, p_from: periodStartIso });
+    const r = await db.rpc(COMMAND, { p_studio_id: studioId, p_from: periodStartIso, ...(endExclusive ? { p_to: endExclusive } : {}) });
     if (r.error) {
       console.error(JSON.stringify({ event: "waitlist_booking_counts_read_failed", code: r.error.code ?? "unknown", timestamp: new Date().toISOString() }));
       return null;
