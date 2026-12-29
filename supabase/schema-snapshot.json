@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 397,
-    "last": "0726_single_group_receipts.sql",
-    "sha256": "1eac812335266bdaa0ebb20d406feb4e31bffd69c4aa6f36c086d8fdc8d0ac25"
+    "count": 398,
+    "last": "0727_photo_upload_receipts.sql",
+    "sha256": "05421f5d3494b6dad86d9dc5ecda21ba6865565fa8487ef6773225845728543f"
   },
   "public": {
     "tables": [
@@ -861,6 +861,7 @@
       "reserve_client_id_photo_path",
       "reserve_first_visit_card",
       "reserve_intake_resend",
+      "reserve_treatment_image_upload",
       "resolve_active_studio_sms_sender",
       "resolve_delivery_incident",
       "resolve_double_charge_incident",

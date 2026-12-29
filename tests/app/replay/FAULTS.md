@@ -243,8 +243,11 @@ implementation of those outcomes.
 - 7110 previously wrote two photos for a legacy form without an upload ID.
   It now asks for a refresh. 7010 covers a real overlap at the storage call.
   7210 rejects different stored bytes and a different uploader. The comparison
-  adds a download only on recovery. A missing original object has no stored
-  bytes to compare and needs the original retry file.
+  adds a download only on recovery. In 7310 a missing object previously
+  allowed different bytes to replace the original. Migration 0727 binds the
+  sanitized file digest and clinical context before storage. Only the matching
+  file can repair the missing object. Under 7410 an old row without a digest
+  and no object to compare requires operator review.
 - 7101 exercises both retries of a tax notice. 7117 exercises a machine pick.
 
 Seed 7217 replayed the original single-group command twice. PostgreSQL
@@ -266,7 +269,7 @@ It cannot prove database isolation or exactly-once delivery.
 Seed 3106 terminates a Node worker thread with simulated storage and transport.
 [Seed 6506](../../replay-sql/README.md) kills a child process after a committed
 reservation and reopens file-backed PostgreSQL twice to verify settlement. Provider tests use controlled substitutes. Separate disposable PGlite
-0.6.4 checks executed 0711–0719 and 0724–0726 and their rollbacks with synthetic dependencies.
+0.6.4 checks executed 0711–0719 and 0724–0727 and their rollbacks with synthetic dependencies.
 They reproduced the pre-fix portal and tax duplicates and exercised replay,
 conflict and recovery. These checks use a single PostgreSQL session. Before
 release, run the native database tests including concurrent connections and

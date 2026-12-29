@@ -11,6 +11,8 @@ const rows = new Map<string, Row>();
 const objects = new Map<string, Buffer>();
 const removed: string[] = [];
 let uploadRace: ReturnType<typeof commandRace> | undefined;
+const bindings = new Map<string, string>();
+let imageBytes = "sanitized-bytes";
 let insertRaceOnce = false;
 let beforeRemove: (() => Promise<void>) | null = null;
 let beforeInsert: (() => Promise<void>) | null = null;
@@ -96,6 +98,17 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: vi.fn(() => ({
     from: vi.fn((table: string) => chainFor(table)),
+    rpc: async (name: string, args: { p_image: string; p_digest: string }) => {
+      expect(name).toBe("reserve_treatment_image_upload");
+      expect(args.p_digest).toMatch(/^[a-f0-9]{64}$/);
+      const id = args.p_image;
+      const previous = bindings.get(id);
+      const existing = rows.get(id) ?? null;
+      const binding = JSON.stringify(args);
+      if (previous && previous !== binding) return { error: { code: "HN409" }, data: null };
+      if (!existing) bindings.set(id, binding);
+      return { data: { existing, bound: bindings.has(id) }, error: null };
+    },
     storage: {
       from: vi.fn(() => ({
         upload: vi.fn(async (path: string, bytes: Buffer, opts: { upsert?: boolean }) => {
@@ -133,7 +146,7 @@ vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: vi.fn(async () => {}) }));
 vi.mock("@/lib/images/treatment-image-sanitize", () => ({
   sanitizeTreatmentImage: vi.fn(async () => ({
     ok: true,
-    bytes: Buffer.from("sanitized-bytes"),
+    bytes: Buffer.from(imageBytes),
     contentType: "image/jpeg",
   })),
 }));
@@ -151,7 +164,9 @@ function formData(uploadId: string | null = UPLOAD_ID, clientId = CLIENT, stage?
 }
 const EXPECTED_PATH = `${STUDIO}/${CLIENT}/${UPLOAD_ID}.jpg`;
 afterEach(() => {
+  imageBytes = "sanitized-bytes";
   uploadRace = undefined;
+  bindings.clear();
   rows.clear();
   objects.clear();
   removed.length = 0;
@@ -349,4 +364,28 @@ it("[seed 7210] an in-flight or recorded photo is never replaced with other byte
   expect((await uploadTreatmentImageAction(formData())).ok).toBe(false);
   expect(removed).toEqual([]);
   expect(rows.size).toBe(1);
+});
+
+it("[seed 7310] storage loss cannot turn an old upload ID into permission to replace a photo", async () => {
+  expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
+  objects.delete(EXPECTED_PATH);
+  imageBytes = "different-bytes";
+  expect((await uploadTreatmentImageAction(formData())).ok).toBe(false);
+  expect(objects.size).toBe(0);
+  expect(rows.size).toBe(1);
+  imageBytes = "sanitized-bytes";
+  expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
+  expect(objects.get(EXPECTED_PATH)).toEqual(Buffer.from("sanitized-bytes"));
+  expect(rows.size).toBe(1);
+});
+
+it("[seed 7410] missing legacy bytes have to be verified before an operator restores them", async () => {
+  expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
+  bindings.clear();
+  expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
+  objects.clear();
+  expect(await uploadTreatmentImageAction(formData())).toMatchObject({ ok: false, error: expect.stringContaining("support") });
+  expect(objects.size).toBe(0);
+  expect(rows.size).toBe(1);
+  expect(bindings.size).toBe(0);
 });

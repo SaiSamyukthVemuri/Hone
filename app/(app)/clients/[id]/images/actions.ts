@@ -1,5 +1,6 @@
 "use server";
 
+import { hash } from "node:crypto";
 import { SUBMISSION_REQUIRED, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -226,6 +227,12 @@ export async function uploadTreatmentImageAction(
       return labelNotSaved ? { ok: true, labelNotSaved: true } : { ok: true };
     };
     const restoreFailed: UploadCallResult = { ok: false, error: "Could not store the image. Please retry." };
+    const { data: receipt, error: reserveError } = await admin.rpc("reserve_treatment_image_upload", {
+      p_studio: studio.id, p_actor: practitioner.id, p_image: id, p_client: clientId,
+      p_session: sessionId, p_block: sessionBlockId, p_digest: hash("sha256", sanitized.bytes),
+    });
+    if (reserveError?.code === "HN409") return SUBMISSION_CONFLICT;
+    if (reserveError || typeof receipt?.bound !== "boolean" || !("existing" in receipt)) return restoreFailed;
     const matches = (row: ExistingUpload) =>
       row.uploaded_by === practitioner.id && row.storage_path === storagePath &&
       isSameUpload(row, clientId, sessionId, sessionBlockId);
@@ -239,7 +246,10 @@ export async function uploadTreatmentImageAction(
     const ensureObject = async (replay: boolean): Promise<UploadCallResult | null> => {
       const { data: present, error } = await admin.storage.from(TREATMENT_IMAGES_BUCKET).exists(storagePath);
       if (present) return replay ? checkStored() : null;
-      if (error && String(error.status) !== "404") return restoreFailed;
+      if (error && ![400, 404].includes(Number(error.status))) return restoreFailed;
+      if (!receipt.bound) {
+        return { ok: false, error: "The original photo is missing. Ask support to verify the file before restoring it." };
+      }
       const { error: restoreErr } = await admin.storage
         .from(TREATMENT_IMAGES_BUCKET)
         .upload(storagePath, sanitized.bytes, {
@@ -253,8 +263,8 @@ export async function uploadTreatmentImageAction(
       if (!matches(existing)) return SUBMISSION_CONFLICT;
       return (await ensureObject(true)) ?? finish(id, existing);
     };
-    const existing = await findUploadInStudio(admin, studio.id, id);
-    if (existing) return await recover(existing);
+    if (receipt.existing) return await recover(receipt.existing);
+    if (!receipt.bound) return restoreFailed;
 
     const { error: storageError } = await admin.storage
       .from(TREATMENT_IMAGES_BUCKET)
