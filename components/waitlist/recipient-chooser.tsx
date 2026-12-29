@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useReducer } from "react";
+import { useEffect, useMemo, useReducer } from "react";
 import {
   DEFAULT_PAGE_SIZE,
   chooserReducer,
@@ -29,6 +29,16 @@ export function RecipientChooser({
   useEffect(() => {
     onSelectionChange?.(selectedCount);
   }, [selectedCount, onSelectionChange]);
+  const selectedInputs = useMemo(() => {
+    if (state.selected.size === 0) return null;
+    return (
+      <div hidden>
+        {selectedIds(state.selected).map((id) => (
+          <input key={id} type="hidden" name="entryId" value={id} />
+        ))}
+      </div>
+    );
+  }, [state.selected]);
   const filtered = filterCandidates(candidates, state.query);
   const view = pageOf(filtered, state.page, pageSize);
   const pageIds = view.items.map((c) => c.entryId);
@@ -93,9 +103,7 @@ export function RecipientChooser({
           Next
         </button>
       </nav>
-      {selectedIds(state.selected).map((id) => (
-        <input key={id} type="hidden" name="entryId" value={id} />
-      ))}
+      {selectedInputs}
     </fieldset>
   );
 }

@@ -54,7 +54,7 @@ export async function markDemoContactedAction(formData: FormData): Promise<void>
     action: "demo_request_contacted",
     outcome: "succeeded",
   });
-  revalidatePath("/admin");
+  revalidatePath("/admin/leads");
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -103,8 +103,8 @@ export async function retryLeadAlertAction(formData: FormData): Promise<void> {
   if (requeued) {
     schedulePlatformLeadAlert(id);
   }
-  revalidatePath("/admin");
-  redirect(`/admin?leadAlertRetry=${retryNoticeCode(result)}#lead-alerts`);
+  revalidatePath("/admin/leads");
+  redirect(`/admin/leads?leadAlertRetry=${retryNoticeCode(result)}#lead-alerts`);
 }
 
 const RETRY_NOTICE_CODES = ["requeued", "not_failed", "possible_duplicate", "not_found", "invalid_input"] as const;

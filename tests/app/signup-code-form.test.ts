@@ -43,13 +43,13 @@ it("keeps the Studio tier while an owner requests, retries, and submits the emai
     await submit();
     expect(h.start).toHaveBeenCalledWith("studio", "owner@example.test");
     h.confirm.mockResolvedValue({ ok: false, error: "That code expired." });
-    fill(host.querySelector('input[autocomplete="one-time-code"]')!, "123456");
+    fill(host.querySelector('input[autocomplete="one-time-code"]')!, "12345678");
     await submit();
     expect(host.textContent).toContain("That code expired.");
     expect(h.confirm).toHaveBeenCalledWith(
       "studio",
       "owner@example.test",
-      "123456",
+      "12345678",
     );
     expect(host.querySelector("select")).toBeNull();
   } finally {
@@ -60,7 +60,7 @@ it("keeps the Studio tier while an owner requests, retries, and submits the emai
 
 // Sam (6 Dec): Solo or Studio is chosen IN the signup form. "Change plan" changes the selection in place and keeps
 // whatever the owner already typed (email, code), and the plan in force at submit time is the one carried to Checkout.
-async function mount(props: { plan: "solo" | "studio" | null; mode?: "start" | "signin" }) {
+async function mount(props: { plan: "solo" | "studio" | null; mode?: "start" | "signin"; linkRefused?: boolean; botCheckKey?: string }) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
@@ -90,15 +90,15 @@ it("changes the plan in place, keeping the email and the code already entered, a
     h.start.mockResolvedValue({ ok: true });
     f.fill(f.host.querySelector('input[type="email"]')!, "owner@example.test");
     await f.submit();
-    f.fill(f.host.querySelector('input[autocomplete="one-time-code"]')!, "654321");
+    f.fill(f.host.querySelector('input[autocomplete="one-time-code"]')!, "87654321");
     await f.click(f.button("Change plan")!);
     await f.click(f.radio("studio")!);
     expect(f.host.textContent).toContain("$99 USD/month");
     expect(f.host.querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe("owner@example.test");
-    expect(f.host.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!.value).toBe("654321");
+    expect(f.host.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!.value).toBe("87654321");
     h.confirm.mockResolvedValue({ ok: false, error: "That code expired." });
     await f.submit();
-    expect(h.confirm).toHaveBeenCalledWith("studio", "owner@example.test", "654321");
+    expect(h.confirm).toHaveBeenCalledWith("studio", "owner@example.test", "87654321");
   } finally {
     f.done();
   }
@@ -148,4 +148,79 @@ it("sign-in mode shows no plan choice and signs in as a returning owner", async 
   } finally {
     f.done();
   }
+});
+
+it("holds back the next code for a minute, says so, and then lets the buyer ask again", async () => {
+  vi.useFakeTimers();
+  const f = await mount({ plan: "solo" });
+  try {
+    h.start.mockResolvedValue({ ok: true });
+    f.fill(f.host.querySelector('input[type="email"]')!, "owner@example.test");
+    await f.submit();
+    expect(f.host.textContent).toContain("Only the newest code works.");
+    expect(f.host.textContent).toContain("spam folder");
+    expect(f.button("Resend code in 60 s")!.disabled).toBe(true);
+    for (let i = 0; i < 60; i++) await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(f.button("Resend code")!.disabled).toBe(false);
+    await f.click(f.button("Resend code")!);
+    expect(h.start).toHaveBeenCalledTimes(2);
+    expect(f.button("Resend code in 60 s")!.disabled).toBe(true);
+  } finally {
+    f.done();
+    vi.useRealTimers();
+  }
+});
+
+it("a second press while the first request runs sends nothing more", async () => {
+  const f = await mount({ plan: "solo" });
+  try {
+    let answer!: (r: { ok: boolean }) => void;
+    h.start.mockReturnValue(new Promise((r) => { answer = r; }));
+    f.fill(f.host.querySelector('input[type="email"]')!, "owner@example.test");
+    await f.submit();
+    expect(f.button("Send me a code")!.disabled).toBe(true);
+    await f.click(f.button("Send me a code")!);
+    expect(h.start).toHaveBeenCalledTimes(1);
+    await act(async () => answer({ ok: true }));
+  } finally {
+    f.done();
+  }
+});
+
+it("says that an expired or used link needs a new code", async () => {
+  const f = await mount({ plan: null, mode: "start", linkRefused: true });
+  try {
+    expect(f.host.textContent).toContain("That link has expired or was already used.");
+  } finally {
+    f.done();
+  }
+});
+
+it("with the bot check, each request carries its own token; without it nothing is loaded", async () => {
+  const plain = await mount({ plan: "solo" });
+  expect(document.querySelector('script[src*="challenges.cloudflare.com"]')).toBeNull();
+  plain.done();
+  let options: Record<string, (v?: string) => void> = {};
+  const turnstile = {
+    render: vi.fn((_box: HTMLElement, o: Record<string, unknown>) => { options = o as typeof options; options.callback("tok-1"); return "w1"; }),
+    reset: vi.fn(() => options.callback("tok-2")),
+    remove: vi.fn(),
+  };
+  window.turnstile = turnstile;
+  const f = await mount({ plan: "solo", botCheckKey: "0x4AAAAAAAfixturefixture01" });
+  try {
+    h.start.mockResolvedValue({ ok: false, error: "no" });
+    f.fill(f.host.querySelector('input[type="email"]')!, "owner@example.test");
+    await f.submit();
+    await f.submit();
+    expect(h.start.mock.calls.map((c) => c[2])).toEqual(["tok-1", "tok-2"]);
+    await act(async () => options["error-callback"]());
+    expect(f.host.textContent).toContain("The security check did not load.");
+    await f.submit();
+    expect(h.start.mock.calls.length).toBe(3);
+  } finally {
+    f.done();
+    delete window.turnstile;
+  }
+  expect(turnstile.remove).toHaveBeenCalledWith("w1");
 });

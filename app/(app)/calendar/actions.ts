@@ -335,14 +335,7 @@ export async function bookAppointmentForClientAction(
   revalidatePath(`/clients/${clientId}`);
   revalidatePath("/dashboard");
 
-  captureServerEvent({
-    actor: { kind: "user", id: practitioner.id },
-    event: "appointment_booked",
-    properties: {
-      studio_id: studio.id,
-      source: "practitioner_ui",
-    },
-  });
+  captureServerEvent("appointment_booked");
 
   return { ok: true, appointmentId: created.id };
 }

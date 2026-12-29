@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ exchange: vi.fn(), reconcile: vi.fn(), identify: vi.fn(), capture: vi.fn() }));
+const h = vi.hoisted(() => ({ exchange: vi.fn(), reconcile: vi.fn(), capture: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   auth: { exchangeCodeForSession: h.exchange }, rpc: h.reconcile,
 }) }));
-vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: h.identify, captureServerEvent: h.capture }));
+vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: h.capture }));
 import { GET } from "@/app/(auth)/auth/callback/route";
 const ORIGIN = "https://hone.example.test";
 function request(next?: string) {
@@ -27,7 +27,7 @@ describe("successful auth callback redirect boundary", () => {
   });
   it("defaults a missing destination and preserves opaque analytics", async () => {
     expect((await GET(request())).headers.get("location")).toBe(`${ORIGIN}/dashboard`);
-    expect(h.identify).toHaveBeenCalledOnce(); expect(h.capture).toHaveBeenCalledOnce();
+    expect(h.capture).toHaveBeenCalledOnce();
   });
   it.each([["acceptance_required", "/accept-invitation"], ["conflict", "/no-access?reason=invite-conflict"], ["ambiguous", "/accept-invitation"]])("preserves invitation routing %s", async (status, path) => {
     h.reconcile.mockResolvedValue({ data: { status }, error: null });

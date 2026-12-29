@@ -13,7 +13,7 @@
 | Receipts (session-payment receipt email) | **Production — live + test** (PR #175); live receipts have been issued for approved studios. Manual-fee charge notice still not built |
 | Refunds (full-amount, reason-agnostic, `payment_charge_attempts`) | **Production**, test mode (PR #178) |
 | Webhook reconciliation for `payment_charge_attempts` | **Production — live + test** (PR #179). *(Corrected 2026-07-27: "live events hard-ignored at handler entry" is superseded — `shouldIgnoreLiveModeEvent` is now a MODE-MISMATCH guard, ignoring events whose mode differs from the runtime, not all live events. Live webhooks are processed for approved studios.)* |
-| Dispute handling | **Alert-only** (PR #179: `charge.dispute.created` fires a critical ops_alert); no automated response |
+| Dispute handling | **Alert-only** (PR #179: `charge.dispute.created` fires a critical ops_alert); no automated response. A lost one returns Hone's own 0.5% fee in proportion, if the payment carried it (docs/16 §12.7) |
 | Automatic charging | **Not built** |
 | Batch charging | **Not built** |
 | Public booking card-required flow | **Schema present (migration 0032), code dormant** |
@@ -25,7 +25,7 @@ Studios onboard via **Stripe Connect Express**. Each studio gets a connected acc
 
 **Why direct charge instead of platform charges:**
 
-- The pilot is one studio in one country; platform fees / tax handling are out of scope.
+- The pilot is one studio in one country; platform fees / tax handling are out of scope. (Since HON-90 a card treatment payment can carry a 0.5% application fee, switched off: docs/16 §12.7.)
 - The PCI burden stays on Stripe.
 - The Hone side never sees a `customer` or `payment_method` on the platform; every Stripe call carries `{ stripeAccount }` to scope the request to the connected account.
 
@@ -299,7 +299,7 @@ stripe.refunds.create(
 );
 ```
 
-No `application_fee_amount`. No `reverse_transfer`. No PaymentIntent / SetupIntent create. No charge create.
+No `application_fee_amount` on a refund. `refund_application_fee: true` is sent only when the payment carried Hone's fee (docs/16 §12.7). No `reverse_transfer`. No PaymentIntent / SetupIntent create. No charge create.
 
 Outcomes:
 - **succeeded** → `refund_status='succeeded'`, `stripe_refund_id`, `refunded_at`. UI shows "Test refund succeeded".
@@ -312,7 +312,7 @@ What this flow does NOT do (v1):
 - No partial refund. Full amount only (the schema's `<= amount_cents` CHECK leaves room for a future partial-refund PR without migration).
 - No multiple refunds per attempt (partial-unique on `stripe_refund_id`).
 - Webhook handling lives in PR #179 (§4d), not here: full out-of-band Stripe-dashboard refunds ARE reconciled by the `charge.refunded` handler; partial refunds fire a critical ops_alert and leave the row alone.
-- Dispute (`charge.dispute.created`) handling is alert-only via PR #179 (§4d); this refund flow itself does nothing with disputes.
+- Dispute (`charge.dispute.created`) handling is alert-only via PR #179 (§4d); this refund flow itself does nothing with disputes. Hone's own fee on a lost one: docs/16 §12.7.
 - No refund receipt email. (May land later as a reason-agnostic mirror of PR #175.)
 - No SMS.
 - No client-portal refund surface.

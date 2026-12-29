@@ -9,7 +9,7 @@ import { execSync } from "node:child_process";
 // init switches or reintroduce browser identify / inline flush.
 
 const CLIENT = readFileSync(
-  join(process.cwd(), "instrumentation-client.ts"),
+  join(process.cwd(), "lib/analytics/posthog-browser.ts"),
   "utf8",
 );
 const POSTHOG = CLIENT.slice(CLIENT.indexOf("posthog.init("));
@@ -33,7 +33,7 @@ describe("PostHog init posture (explicit, not default-reliant)", () => {
   });
 
   it("before_send is the authoritative browser-event guard", () => {
-    expect(POSTHOG).toMatch(/before_send:\s*guardBrowserEvent/);
+    expect(POSTHOG).toMatch(/before_send: \(event\) => \(browserMayRun\("analytics"\) \? guardBrowserEvent\(event\) : null\)/);
   });
 
   it("autocapture is scoped to the marketing allowlist with PII attrs ignored", () => {

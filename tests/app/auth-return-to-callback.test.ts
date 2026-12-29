@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-const h = vi.hoisted(() => ({ exchange: vi.fn(), reconcile: vi.fn(), identify: vi.fn(), capture: vi.fn() }));
+const h = vi.hoisted(() => ({ exchange: vi.fn(), reconcile: vi.fn(), capture: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { exchangeCodeForSession: h.exchange }, rpc: h.reconcile }) }));
-vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: h.identify, captureServerEvent: h.capture }));
+vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: h.capture }));
 import { GET } from "@/app/(auth)/auth/callback/route";
 const ORIGIN = "https://hone.example.test";
 function request(opts: { next?: string; cookie?: string } = {}) {

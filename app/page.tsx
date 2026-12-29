@@ -28,6 +28,7 @@ import {
   WALKTHROUGH,
   PRICING_PLANS,
   PAYMENT_QUALIFIER,
+  PLUS_TAX,
   ANALYTICS_EVENTS,
 } from "@/lib/marketing/content";
 import { marketingMetadata } from "@/lib/marketing/metadata";
@@ -243,6 +244,7 @@ export default function HomePage() {
                       <span className="text-[0.9375rem] text-muted">{plan.cadence}</span>
                     ) : null}
                   </p>
+                  {plan.priceLabel ? <p className="mt-1 text-[0.875rem] text-muted">{PLUS_TAX}</p> : null}
                   {plan.seats ? (
                     <p className="mt-1 text-[0.875rem] text-muted">For {plan.seats}</p>
                   ) : null}
@@ -253,7 +255,7 @@ export default function HomePage() {
               ))}
             </div>
 
-            <p className="mt-5 max-w-[60ch] text-[0.9375rem] text-muted">{POSITIONING.assuranceLine}</p>
+            <p className="mt-5 max-w-[60ch] text-[0.9375rem] text-muted">{selfServe ? POSITIONING.selfServeAssuranceLine : POSITIONING.assuranceLine}</p>
             <div className="mt-6">
               <CTAButton
                 href="/pricing"

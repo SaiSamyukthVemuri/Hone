@@ -28,17 +28,33 @@ import type {
 
 export async function getSterileItemRecords(
   studioId: string,
+  purpose: "log" | "copy-last" = "log",
 ): Promise<RecordKeepingSterileItem[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("record_keeping_sterile_items")
-    .select("*")
-    .eq("studio_id", studioId)
-    .order("date_purchased", { ascending: false })
-    .order("created_at", { ascending: false })
-    .limit(200);
-  if (error) throw new Error("Failed to load sterile item records");
-  return (data ?? []) as RecordKeepingSterileItem[];
+  async function read(limit: number) {
+    const { data, error } = await supabase
+      .from("record_keeping_sterile_items")
+      .select("*")
+      .eq("studio_id", studioId)
+      .order("date_purchased", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (error) throw new Error("Failed to load sterile item records");
+    return (data ?? []) as RecordKeepingSterileItem[];
+  }
+
+  if (purpose === "copy-last") {
+    const records = await read(2);
+    const [first, second] = records;
+    if (
+      !second ||
+      first.date_purchased !== second.date_purchased ||
+      first.created_at !== second.created_at
+    ) {
+      return records;
+    }
+  }
+  return read(200);
 }
 
 export const EXPIRING_SUPPLIES_LIMIT = 50;
