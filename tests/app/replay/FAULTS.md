@@ -184,7 +184,7 @@ Seed 6505 resumed an open intake without binding the request. A retry after
 submission created a replacement. Both new and resumed assisted requests now
 use the same database command and refuse retries against terminal forms.
 
-The 0730 PGlite exercise checked recipient conflicts, duplicate settlement,
+The 0724 PGlite exercise checked recipient conflicts, duplicate settlement,
 intentional repeats, assisted reuse, refusal after submission and rollback
 without loss of the original forms. The multi-connection cases live in the
 [native owner command suite](../../db/owner-command-receipts.db.test.ts).
@@ -202,7 +202,7 @@ It cannot prove database isolation or exactly-once delivery.
 
 The worker exit test terminates a real child process with simulated storage and
 transport. Provider tests use controlled substitutes. Separate disposable PGlite
-0.6.4 checks executed 0711–0719 and 0730 and their rollbacks with synthetic dependencies.
+0.6.4 checks executed 0711–0719 and 0724 and their rollbacks with synthetic dependencies.
 They reproduced the pre-fix portal and tax duplicates and exercised replay,
 conflict and recovery. These checks use a single PostgreSQL session. Before
 release, run the native database tests including concurrent connections and
@@ -222,7 +222,8 @@ The following open changes overlapped at review time. Recheck after they land.
 - #2421 changes inbound SMS. Keep the check for a lifted stop before iterating
   matched clients and the update result check before emitting effects.
   Reconcile the 0710 and subscription checkout tests, permission registry
-  and derived migration files. Intake uses 0730 to leave 0720–0723 for SMS.
+  and derived migration files. Intake uses 0724 to leave 0720–0723 for SMS.
+  Drop each reservation marker when integrating its corresponding migration.
 - #2670 touches VisitBooking, portal card setup and their tests. Retain the
   submission key across transport retries and keep the new booking validation.
 - Both HON-109 branches (#2685 and #2686) merged cleanly in the dry run.
