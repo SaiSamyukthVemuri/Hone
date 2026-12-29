@@ -103,10 +103,13 @@ export async function deliverStudioWelcome(studioId: string | null, deps: Studio
   if (!deps.transport) {
     return "not_configured";
   }
+  const local = claim.recipient.split("@")[0].toLowerCase();
+  const placeholder = claim.source === "paid" && !claim.invited &&
+    claim.studio_name?.trim().toLowerCase() === local + "'s studio";
   const mail = buildStudioWelcomeEmail({
     studioId: claim.studio,
-    studioName: claim.studio_name ?? "",
-    ownerName: claim.owner_name,
+    studioName: placeholder ? "" : claim.studio_name ?? "",
+    ownerName: placeholder ? null : claim.owner_name,
     plan: parsePlanKey(claim.plan),
     invited: claim.invited,
     paid: claim.source === "paid",

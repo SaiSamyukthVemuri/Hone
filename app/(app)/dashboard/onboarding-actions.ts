@@ -1,5 +1,6 @@
 "use server";
 
+import { isReservedStudioName } from "@/lib/studios/reserved-identity";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
@@ -87,6 +88,7 @@ export async function saveStudioDetailsAction(
   const name = typeof studioName === "string" ? studioName.trim() : "";
   const owner = typeof ownerName === "string" ? ownerName.trim() : "";
   if (!name || name.length > 100 || !owner || owner.length > 100) return { ok: false, error: "invalid" };
+  if (isReservedStudioName(name)) return { ok: false, error: "reserved_name" };
   const place = typeof address === "string" ? address.trim() : undefined;
   if (place && place.length > 300) return { ok: false, error: "address_too_long" };
   const supabase = await createClient();
