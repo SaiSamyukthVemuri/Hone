@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { normalizeSql } from "./helpers/grant-posture";
-import { fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { fileForVersion } from "./helpers/migration-state";
 
 // 0669: source contract. Behaviour is proved in tests/db/platform-fee-notice-0669.db.test.ts.
 const read = (path: string) => normalizeSql(stripComments(readFileSync(path, "utf8")));
@@ -16,8 +16,7 @@ const functionIn = (sql: string, name: string) => {
 };
 
 describe("0669 the notice before the platform fee", () => {
-  it("is the newest migration, and both files run in their own transaction with a lock timeout", () => {
-    expect(isRepoMax("0669")).toBe(true);
+  it("both files run in their own transaction with a lock timeout", () => {
     for (const sql of [UP, DOWN]) expect(sql.trim()).toMatch(/^begin;\s*set local lock_timeout = '5s';[\s\S]*commit;$/);
   });
   it("the worker's claim and the delivery command differ from 0607 only in the kinds, and the way back restores both", () => {
