@@ -246,7 +246,7 @@ describe("recordOpsAlert never-throws (PR #153)", () => {
   });
 });
 const sink = vi.hoisted(() => ({
-  mode: "ok" as "ok" | "error" | "error_bad_code" | "throw" | "dispatch_throw",
+  mode: "ok" as "ok" | "duplicate" | "error" | "error_bad_code" | "throw" | "dispatch_throw",
   inserts: [] as Array<Record<string, unknown>>,
   dispatches: [] as Array<Record<string, unknown>>,
   order: [] as string[],
@@ -256,6 +256,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
     if (table !== "ops_alerts") throw new Error("unexpected table");
     return { insert: async (row: Record<string, unknown>) => {
       sink.order.push("insert"); sink.inserts.push(row);
+      if (sink.mode === "duplicate") return { error: { code: "23505" } };
       if (sink.mode === "throw") throw new Error("PRIVATE insert patient@example.invalid SECRET_TOKEN");
       return { error: (sink.mode === "error" || sink.mode === "error_bad_code") ? { code: sink.mode === "error_bad_code" ? "PRIVATE patient@example.invalid" : "XX000", message: "PRIVATE insert patient@example.invalid SECRET_TOKEN" } : null };
     } };
@@ -303,6 +304,27 @@ describe("MSG-007 real ops alert sink preserves first-party lineage and scrubs e
     sink.mode = mode;
     await expect(recordOpsAlertDurably(input())).resolves.toBe(persisted);
     expect(sink.order).toEqual(["insert", "dispatch"]);
+  });
+  it("distinguishes a duplicate delivery from an insert failure, retaining the critical fallback", async () => {
+    const opts = { dedupeKey: "attempt:reason" };
+    sink.mode = "duplicate";
+    await expect(recordOpsAlertDurably(input(), opts)).resolves.toBe("duplicate");
+    await expect(recordOpsAlertDurably(input(), opts)).resolves.toBe("duplicate");
+    expect(sink.inserts[0].id).toBeTruthy();
+    expect(sink.inserts[1].id).toBe(sink.inserts[0].id);
+    expect(sink.order).toEqual(["insert", "insert"]);
+    sink.mode = "error";
+    await expect(recordOpsAlertDurably(input(), opts)).resolves.toBe(false);
+    expect(sink.order).toHaveLength(4);
+  });
+  it("counts a duplicate key as durable without sending another critical email", async () => {
+    sink.mode = "duplicate";
+    const alert = { ...input(), dedupeKey: "same-attempt-and-reason" };
+    await expect(recordOpsAlertDurably(alert)).resolves.toBe(true);
+    await expect(recordOpsAlertDurably(alert)).resolves.toBe(true);
+    expect(sink.inserts[0].id).toBeTruthy();
+    expect(sink.inserts[1].id).toBe(sink.inserts[0].id);
+    expect(sink.order).toEqual(["insert", "insert"]);
   });
   it("even a throwing console cannot fail persistence or critical dispatch", async () => {
     vi.mocked(console.error).mockImplementation(() => { throw new Error("PRIVATE console"); });
