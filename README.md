@@ -174,6 +174,8 @@ Environment variables: see [`.env.local.example`](./.env.local.example) for the 
 | [CONTRIBUTING.md](./CONTRIBUTING.md) | Contributors | Branching, PR discipline, review expectations |
 | [.github/pull_request_template.md](./.github/pull_request_template.md) | Every PR | Required checklist (PR #147) |
 
+See [local document review](docs/features/document-review.md) for the optional image readers, model preparation and synthetic accuracy checks. The flag is off by default.
+
 ## Warnings
 
 - **Live payments are enabled ONLY for approved studios, supervised.** Supervised live owner-run **session payments** are live for approved studios (Willow + Sam's controlled studio) — live Connect onboarding, charges and webhooks proven (**live refunds have never been exercised in production — `stripe_refunds` = 0 rows**); live/test isolation live. **Do not enable live payments for a new/unapproved studio** outside the supervised onboarding + approval process. Still off/held product-wide: **public booking card collection** (off), **deposits / packages / partial payments** (not built), **live manual no-show / late-cancel fees** (hard-held server-side — only `session_payment` charges live). **Broad self-serve live-payment rollout is not complete.** See [docs/production/current-state.md](./docs/production/current-state.md) for the canonical posture.

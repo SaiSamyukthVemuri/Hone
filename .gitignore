@@ -25,6 +25,10 @@ yarn-error.log*
 
 coverage
 
+# Built offline from verified OCR assets
+/public/document-review/v1/
+/.stage-scan-*/
+
 # Local harness state (not relevant to repo)
 .claude/scheduled_tasks.lock
 .claude/settings.local.json

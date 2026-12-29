@@ -349,6 +349,10 @@ Token storage: the DB only ever holds `hashToken(rawToken)`. A DB compromise doe
 - **`PORTAL_FINGERPRINT_SALT`**; production with no salt makes `hashFingerprint()` return `null` (the diagnostic IP / UA / email-hash columns store null). No constant fallback salt in prod, so a leaked DB yields no usable reverse-lookup table. Portal login does NOT break because fingerprint hashing is diagnostic-only. Dev still has a stable fallback.
 - **`NEXT_PUBLIC_APP_ORIGIN`**; `lib/app-origin.ts:getRequiredAppOrigin()` throws in production if neither this nor `VERCEL_URL` is set. No silent fallback to `https://hone.care`. Resolution order: explicit env → `VERCEL_URL` (Preview) → `localhost:3000` (dev only) → throw.
 
+## Local document review
+
+[Document review](features/document-review.md) processes bounded JPG and PNG inputs in memory. Only the exact reader worker can compile WebAssembly when enabled. The worker loads same-origin code and weights. Keep the optional reader excluded from analytics and session replay. The owner must confirm fields before moving them into existing expense or operator import drafts. Existing server checks apply to all submitted drafts.
+
 ## 8. Known risks and deferred hardening
 
 This is the honest list. Do not hide gaps.

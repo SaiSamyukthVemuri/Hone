@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { DocumentReview } from "@/components/document-review/DocumentReview";
 import { Button } from "@/components/ui/button";
 import { fieldControlClass, FieldLabel } from "@/components/ui/field";
 import { createCategory, incomeChoices, KIND_LABEL, PAYMENT_METHODS, pickableCategories, type CategorySet, type ExpenseKind } from "@/lib/practice-finance/categories";
@@ -11,6 +12,7 @@ import { money, shortDate } from "@/lib/practice-finance/format";
 import { KNOWN_CURRENCIES } from "@/lib/practice-finance/money-text";
 import { reviewFromReceipt } from "@/lib/practice-finance/receipt-capture";
 import { recurringDatesValid, RECURRING_FREQUENCIES } from "@/lib/practice-finance/recurring";
+import { normalizeReceipt } from "@/lib/vendor/freshbos/receipt-normalize";
 
 import type { PracticeFinanceApi } from "./api";
 import { Notice } from "./bits";
@@ -128,7 +130,11 @@ export function ExpenseForm({
   const [scheduleNotice, setScheduleNotice] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  const [scanApplied, setScanApplied] = useState(false);
+  const edited = useRef(new Set<keyof ExpenseFormInput>());
+
   const set = <K extends keyof ExpenseFormInput>(k: K, v: ExpenseFormInput[K]) => {
+    edited.current.add(k);
     setForm((f) => ({ ...f, [k]: v }));
     setReadFields((r) => r.filter((x) => x !== k));
   };
@@ -137,6 +143,42 @@ export function ExpenseForm({
   const [uploading, setUploading] = useState(false);
   const latestForm = useRef(form);
   useLayoutEffect(() => { latestForm.current = form; }, [form]);
+
+  const canScan = process.env.NEXT_PUBLIC_HONE_DOCUMENT_REVIEW === "1" &&
+    !editing && !initialReceipt && !form.receiptId && !busy && !uploading && !dupes && !scanApplied &&
+    !form.refund && !form.foreignCurrency && !form.lines?.length;
+
+  function applyScan(values: Record<string, string>) {
+    if (!canScan || receiptLock.current || scheduleLock.current || latestForm.current !== form) return;
+    const scanned = normalizeReceipt({
+      vendor: values.vendor,
+      date: /^\d{4}-\d{2}-\d{2}$/.test(values.date ?? "") ? values.date : null,
+      currency: values.currency,
+      total: /^\d{1,9}\.\d{2}$/.test(values.total ?? "") ? values.total : null,
+      tax: /^\d{1,9}\.\d{2}$/.test(values.tax ?? "") ? values.tax : null,
+    });
+    const review = reviewFromReceipt(scanned, currency, form);
+    const invalidTax = Boolean(values.tax && !scanned.tax);
+    const moneyReady = !invalidTax && scanned.total && scanned.currency === currency.toUpperCase() &&
+      !edited.current.has("total") && !edited.current.has("tax");
+    const changed = review.readFields.filter(key =>
+      !edited.current.has(key) && (key === "vendor" || key === "incurredOn" || moneyReady));
+    setForm(current => current === form ? {
+      ...current,
+      vendor: changed.includes("vendor") ? review.form.vendor : current.vendor,
+      incurredOn: changed.includes("incurredOn") ? review.form.incurredOn : current.incurredOn,
+      total: changed.includes("total") ? review.form.total : current.total,
+      tax: changed.includes("tax") ? review.form.tax : current.tax,
+    } : current);
+    setReadFields(changed);
+    const amountWarning = invalidTax ? "Check the tax and total against the receipt."
+      : scanned.total && !scanned.currency ? "Enter the amounts in the studio currency." : null;
+    setWarnings(amountWarning ? [...review.warnings, amountWarning] : review.warnings);
+    setScanApplied(changed.length > 0);
+    setReceiptStatus(changed.length
+      ? "Check the highlighted fields. Your edits were kept. The scan didn’t attach the receipt."
+      : "No fields changed. Check your entries and the receipt currency.");
+  }
 
   async function onReceipt(file: File) {
     if (busy || receiptLock.current || scheduleLock.current) return;
@@ -213,6 +255,8 @@ export function ExpenseForm({
   if (scheduleNotice) return <p role="status">{scheduleNotice}</p>;
 
   return (
+    <>
+    {canScan ? <div className="mb-4"><DocumentReview kind="receipt" onApply={applyScan} /></div> : null}
     <form
       className="flex flex-col gap-4"
       onSubmit={(e) => { e.preventDefault(); void save(false); }}
@@ -374,5 +418,6 @@ export function ExpenseForm({
         <Button onClick={onCancel}>Cancel</Button>
       </div>
     </form>
+    </>
   );
 }

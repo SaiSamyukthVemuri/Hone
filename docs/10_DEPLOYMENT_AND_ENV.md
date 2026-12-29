@@ -172,6 +172,10 @@ Authoritative source: [`.env.local.example`](../.env.local.example). The summary
 | `STRIPE_WEBHOOK_SECRET` | Webhook signature verification fails; webhook returns 400. |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Production **build fails** (PR #262 gate `scripts/check-production-env-gates.mjs`, wired into `npm run build`); a misconfigured deploy cannot ship with public rate limiting silently disabled. Runtime still **fails open** on a transient outage (throttled `ratelimit_backend_unavailable` alarm); the gate is a presence check with no bypass. |
 
+## Local document review
+
+Leave `NEXT_PUBLIC_HONE_DOCUMENT_REVIEW` unset unless running an isolated [reader review](features/document-review.md). Run `node scripts/document-review/prepare.mjs` before building with the flag set to `1`. No key or migration is needed. Rebuild without the flag and omit the generated assets to remove the tools.
+
 ## Browser security headers (PR #150)
 
 `next.config.ts` ships a global enforced CSP plus HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, and Permissions-Policy on every route. Token-bearing routes additionally override Referrer-Policy back to `no-referrer` and carry `X-Robots-Tag: noindex, nofollow` (PR #142, preserved).

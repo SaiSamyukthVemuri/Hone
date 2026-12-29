@@ -1,3 +1,4 @@
+import { documentWorkerHeaders } from "./lib/document-review/policy";
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 import { buildGlobalSecurityHeaders, buildTokenRoutePrivacyHeaders } from "./lib/security/headers";
@@ -102,6 +103,7 @@ const nextConfig: NextConfig = {
         source,
         headers: TOKEN_ROUTE_PRIVACY_HEADERS,
       })),
+      ...documentWorkerHeaders(process.env.NEXT_PUBLIC_HONE_DOCUMENT_REVIEW === "1"),
     ];
   },
 };
