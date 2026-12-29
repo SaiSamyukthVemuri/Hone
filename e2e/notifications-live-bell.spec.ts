@@ -65,7 +65,10 @@ const labels = (page: Page) => bells(page).evaluateAll((els) => els.map((e) => e
 
 async function openNotifications(page: Page) {
   await page.locator('[data-testid="nav-notifications"]:visible').click();
-  await page.getByRole("dialog", { name: "Notifications" }).getByRole("link", { name: "View all notifications" }).click();
+  const panel = page.getByRole("dialog", { name: "Notifications" });
+  await panel.getByRole("link", { name: "View all notifications" }).click();
+  // Navigation can expose both mark-all buttons until the bell closes.
+  await expect(panel, "the bell closes on the notifications page").toHaveCount(0);
 }
 
 /** Both bell instances are in the DOM and show the same label. */
