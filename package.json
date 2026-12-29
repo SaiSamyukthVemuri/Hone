@@ -7,7 +7,7 @@
     "build": "node -p \"'build runtime: node ' + process.version\" && node scripts/check-production-env-gates.mjs && next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node scripts/typecheck.mjs",
     "test": "vitest run",
     "test:db": "vitest run --config vitest.db.config.ts",
     "test:e2e": "playwright test",
@@ -85,5 +85,17 @@
     "@sentry/bundler-plugins": {
       "glob": "^14.0.6"
     }
+  },
+  "optionalDependencies": {
+    "@oven/bun-darwin-aarch64": "1.5.0",
+    "@oven/bun-darwin-x64": "1.5.0",
+    "@oven/bun-freebsd-aarch64": "1.5.0",
+    "@oven/bun-freebsd-x64": "1.5.0",
+    "@oven/bun-linux-aarch64": "1.5.0",
+    "@oven/bun-linux-aarch64-musl": "1.5.0",
+    "@oven/bun-linux-x64": "1.5.0",
+    "@oven/bun-linux-x64-musl": "1.5.0",
+    "@oven/bun-windows-aarch64": "1.5.0",
+    "@oven/bun-windows-x64": "1.5.0"
   }
 }

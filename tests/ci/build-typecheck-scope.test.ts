@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { makeTmpDir } from "../helpers/tmp-dir";
 import path from "node:path";
 import ts from "typescript";
 import nextConfig from "../../next.config";
@@ -83,8 +84,42 @@ describe("the full typecheck still covers the whole tree", () => {
     expect(sources.filter((p) => !full.files.has(p)), "not type-checked by npm run typecheck").toEqual([]);
   });
 
-  it("npm run typecheck runs tsc on tsconfig.json, and CI runs it on pull requests and nightly", () => {
-    expect(JSON.parse(read("package.json")).scripts.typecheck).toBe("tsc --noEmit");
+  it("rejects strict errors in every scope and missing stylesheets even with declarations", () => {
+    const cwd = makeTmpDir("hone-typecheck-");
+    const write = (file: string, text: string) => {
+      mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+      writeFileSync(path.join(cwd, file), text);
+    };
+    const check = () => spawnSync(process.execPath, [path.join(ROOT, "scripts/typecheck.mjs")], { cwd, encoding: "utf8" });
+    write("tsconfig.json", read("tsconfig.json"));
+    const styles = ["app/globals.css", "preview/financials/preview.css"];
+    for (const css of styles) {
+      expect(read(css + ".d.ts").trim()).toBe("export {};");
+      write(css + ".d.ts", read(css + ".d.ts"));
+      const missing = check();
+      expect(missing.status).toBe(1);
+      expect(missing.stderr).toContain(css);
+      write(css, "");
+    }
+    write("node_modules/@types/probe/index.d.ts", "declare const count: number;");
+    write("app/page.tsx", 'import "./globals.css"; export const total: number = count;');
+    const clean = check();
+    expect(clean.status, clean.stdout + clean.stderr).toBe(0);
+    const files = ["app/page.tsx", "tests/unit.ts", "scripts/tool.ts", "e2e/browser.ts", ".next/types/routes.ts"];
+    for (const file of files) write(file, "export const total: number = null;");
+    write("preview/financials/index.ts", 'import "./missing.css";');
+    const failed = check();
+    expect(failed.status).toBe(1);
+    const diagnostics = failed.stdout.replaceAll("\\", "/");
+    for (const file of files) expect(diagnostics).toContain(file + "(1,14): error TS2322");
+    expect(diagnostics).toContain("preview/financials/index.ts(1,8): error TS2882");
+  });
+
+  it("runs the same full project on pull requests and nightly", () => {
+    expect(full.options.strict).toBe(true);
+    expect(full.options.noEmit).toBe(true);
+    expect(full.raw.include).toContain(".next/types/**/*.ts");
+    expect(JSON.parse(read("package.json")).scripts.typecheck).toBe("node scripts/typecheck.mjs");
     const ci = read(".github/workflows/ci.yml");
     const validate = ci.slice(ci.indexOf("\n  validate:"), ci.indexOf("\n  records-preflight:"));
     expect(validate).toMatch(/\n {6}- name: Typecheck\n {8}run: npm run typecheck\n/);

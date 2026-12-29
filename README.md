@@ -104,6 +104,11 @@ cp .env.local.example .env.local       # fill in the values
 npm run dev                              # http://localhost:3000
 ```
 
+Keep optional dependencies enabled for `npm ci`. It installs the pinned Bun 1.5.0
+binary for your platform. `npm run typecheck` uses that binary for the whole
+project, including tests and generated Next types when present. The Next build
+and TypeScript API tools still use TypeScript 5.
+
 Required commands before opening a PR:
 
 ```bash
