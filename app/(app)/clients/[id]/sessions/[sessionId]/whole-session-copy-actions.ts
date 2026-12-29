@@ -20,7 +20,7 @@ const LINEAGE_ERROR = "That session couldn't be found.";
 const API_ROW_LIMIT = 1000;
 
 function completeCopyRows<T>(rows: T[] | null, count: number | null): rows is T[] {
-  return Array.isArray(rows) && rows.length < API_ROW_LIMIT && (count == null || rows.length === count);
+  return Array.isArray(rows) && rows.length < API_ROW_LIMIT && rows.length === count;
 }
 
 export type WholeSessionCopySourceResult =
