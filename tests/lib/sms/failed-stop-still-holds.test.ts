@@ -10,7 +10,7 @@ const SID = `SM${"0f".repeat(16)}`;
 const SHARED = "+16475550111";
 const STOPPED_AT = "2026-12-01T10:00:00.000Z";
 const STARTED_AT = "2026-12-01T11:00:00.000Z";
-type Inbound = { sid?: string; direction: string; from: string; body: string | null; num_media?: string };
+type Inbound = { sid?: string; to?: string; direction: string; from: string; body: string | null; num_media?: string };
 const h = {
   clients: [] as FakeRow[],
   prospects: [] as FakeRow[],
@@ -116,7 +116,7 @@ const twilio = async (input: unknown, init?: RequestInit): Promise<Response> => 
 /** The client's phone sends a text: Twilio keeps it, then calls Hone. */
 async function clientTexts(body: string) {
   const sid = `SM${String(h.inbound.length).padStart(32, "0")}`;
-  h.inbound.unshift({ sid, direction: "inbound", from: PHONE, body });
+  h.inbound.unshift({ sid, direction: "inbound", from: PHONE, to: SHARED, body });
   const res = await POST(new Request("https://hone.care/api/twilio/inbound-sms", {
     method: "POST",
     headers: { "x-twilio-signature": "sig" },
@@ -214,6 +214,31 @@ describe("the question to Twilio", () => {
     expect(h.listed).toHaveLength(1);
     expect(h.listed[0].pathname).toBe(`/2010-04-01/Accounts/AC${"1".repeat(32)}/Messages.json`);
     expect(Object.fromEntries(h.listed[0].searchParams)).toEqual({ From: PHONE, PageSize: "1000" });
+  });
+  it.each(["please stop", "REVOKE", "Stop!", "OPTOUT"])("the shared webhook and history agree on %s after a saved STOP and START", async (body) => {
+    expect(await clientTexts(body)).toBe(200);
+    expect(h.receipts.size).toBe(0);
+    expect(await clientTexts("STOP")).toBe(200);
+    expect(await clientTexts("START")).toBe(200);
+    expect(h.receipts.size).toBe(2);
+    // Verification stays blocked after any STOP. A restored appointment is checked per sender.
+    const scope = { scope: "appointment", sender: SHARED } as const;
+    expect(await lookupPhoneWideSuppression(admin(), PHONE, { ...scope, recordedOnly: true })).toEqual({ ok: true, suppressed: false });
+    expect(await lookupPhoneWideSuppression(admin(), PHONE, scope)).toEqual({ ok: true, suppressed: false });
+    expect(await ask()).toEqual({ ok: true, suppressed: true });
+  });
+  it.each(["", "2026-01-01"])("the shared account follows the same six-word rule on both sides of the hold date (%s)", async (day) => {
+    vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", day);
+    for (const body of ["please stop", "REVOKE"]) {
+      expect(await clientTexts(body)).toBe(200);
+      expect(await ask()).toEqual({ ok: true, suppressed: false });
+      expect(await clientTexts("START")).toBe(200);
+      expect(await ask()).toEqual({ ok: true, suppressed: false });
+    }
+  });
+  it("holds a wider opt-out when the receiving number is missing from history", async () => {
+    h.inbound = [{ sid: SID, direction: "inbound", from: PHONE, body: "please stop" }];
+    expect(await ask()).toEqual({ ok: true, suppressed: true });
   });
   it("another person's STOP and an ordinary text change nothing", async () => {
     h.inbound = [{ direction: "inbound", from: "+16475550199", body: "STOP" }, { direction: "inbound", from: PHONE, body: "please don't stop" }];

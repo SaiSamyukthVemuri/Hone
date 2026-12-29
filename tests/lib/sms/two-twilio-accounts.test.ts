@@ -193,6 +193,29 @@ describe("a STOP that Twilio has and Hone's list does not", () => {
     expect(await confirm(id)).toEqual({ ok: false, skipped: true, reason: "suppression_check_failed" });
     expect(twilio.sent).toEqual([]);
   });
+  it.each(["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"])("missing %s holds US texts until the shared hold ends", async (name) => {
+    setEnv({ [name]: "", HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: "" });
+    expect(await confirm(AMERICAN)).toEqual({ ok: false, skipped: true, reason: "suppression_check_failed" });
+    expect(twilio.sent).toEqual([]);
+    setEnv({ HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: "2026-01-01" });
+    await confirm(AMERICAN);
+    expect(twilio.sent.map((t) => t.account)).toEqual(["us"]);
+  });
+  it.each(["please stop", "REVOKE", "Stop!", "OPTOUT"])("while both accounts are read, %s follows the receiving account", async (body) => {
+    setEnv({ HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: "" });
+    const reply = { sid: "SM1", from: PHONE, body, at: "2026-10-01T00:00:00Z" };
+    twilio.inbox.push({ ...reply, account: "legacy", to: SHARED });
+    await confirm(AMERICAN);
+    expect(twilio.sent.map((t) => t.account)).toEqual(["us"]);
+    twilio.inbox.push({ ...reply, sid: "SM2", account: "us", to: TOLL_FREE });
+    expect(await confirm(AMERICAN)).toEqual(HELD);
+    expect(twilio.sent).toHaveLength(1);
+  });
+  it("a legacy message to a number owned by another account still holds a wider opt-out", async () => {
+    twilio.inbox.push({ account: "legacy", sid: "SM1", from: PHONE, to: TOLL_FREE, body: "REVOKE", at: "2026-10-01T00:00:00Z" });
+    expect(await confirm(CANADIAN)).toEqual(HELD);
+    expect(twilio.sent).toEqual([]);
+  });
   it("the older account cannot be read: a US studio sends nothing while the shared number reaches everyone, and sends after that day", async () => {
     setEnv({ HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: "" });
     twilio.goDown("legacy", "error");

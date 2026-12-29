@@ -35,7 +35,7 @@ export type World = {
   received?: Received[];
 };
 // What Twilio's own log keeps of the texts clients sent.
-export type Received = { account: string; sid: string; from: string; body: string };
+export type Received = { account: string; sid: string; from: string; to?: string | null; body: string };
 
 const file = (name: string) => path.join(DIR, name);
 export const saveWorld = (w: World) => writeFileSync(file("world.json"), JSON.stringify(w, null, 1));
@@ -252,7 +252,11 @@ export function fakeProviders(supabaseUrl: string): Provider {
       const itsKey = ({ [CA_ACCOUNT]: AUTH_TOKEN, [US_SUBACCOUNT]: US_SUBACCOUNT_KEY } as Record<string, string>)[account];
       if ((init?.method ?? "GET") === "GET" && url.pathname.endsWith("/Messages.json")) {
         if (user !== account || key !== itsKey) return new Response(JSON.stringify({ code: 20003 }), { status: 401 });
-        const messages = p.received.filter((m) => m.account === account && m.from === url.searchParams.get("From")).map(({ sid, body }) => ({ sid, body, direction: "inbound", num_media: "0" }));
+        // Each simulated account has one number. A deliberately missing destination stays missing.
+        const receiver = account === CA_ACCOUNT ? SHARED_NUMBER : US_NUMBER;
+        const messages = p.received
+          .filter((m) => m.account === account && m.from === url.searchParams.get("From"))
+          .map(({ sid, body, to = receiver }) => ({ sid, body, to, direction: "inbound", num_media: "0" }));
         return new Response(JSON.stringify({ messages, next_page_uri: null }), { status: 200 });
       }
       if ((init?.method ?? "GET") === "GET") {

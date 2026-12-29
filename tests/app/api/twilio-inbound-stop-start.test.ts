@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { waitlistSmsEligibilitySkip } from "@/lib/waitlist/prospect-sms-consent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HONE_OPEN_ENV } from "@/tests/fixtures/twilio-accounts";
+import { HONE_OPEN_ENV, LEGACY_SID } from "@/tests/fixtures/twilio-accounts";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 import { withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 import {
@@ -237,6 +237,7 @@ const say = (Body: string, MessageSid = "SM1") =>
     }) as never,
   );
 beforeEach(() => {
+  vi.stubEnv("TWILIO_ACCOUNT_SID", LEGACY_SID);
   process.env.TWILIO_AUTH_TOKEN = "token";
   for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
   h.newAccount = true;
@@ -803,12 +804,15 @@ describe("before the shared number's set day (no day set)", () => {
     expect(await res.text()).not.toContain("<Message>");
     expect(written()).toEqual([["start", TO, "SM1"]]);
   });
-  it("a START to the shared number that lifts a STOP and brings texts back is answered", async () => {
+  it.each([true, false])("a START promises resumed texts only with access to shared history (configured %s)", async (configured) => {
+    if (!configured) vi.stubEnv("TWILIO_ACCOUNT_SID", "");
     h.keywordAnswer = "restored";
     h.phoneRows = [{ studio_id: "s1", sms_consent_at: "2026-11-01T00:00:00Z", sms_opted_out_at: "2026-12-01T10:00:00Z", sms_opt_out_source: "twilio_stop", archived_at: null }];
     h.keywords = [{ sender: TO, last_stop_at: "2026-12-01T10:00:00Z", last_start_at: "2026-12-05T10:00:00Z" }];
     h.purposesByStudio = { s1: ["appointment_reminders"] };
-    expect(await (await sayTo(TO, "START")).text()).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
+    const xml = await (await sayTo(TO, "START")).text();
+    if (configured) expect(xml).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
+    else expect(xml).not.toContain("<Message>");
   });
   it("a START to the shared number that brings nothing back gets no answer: the kept copy of an old STOP still stands", async () => {
     h.keywordAnswer = "restored";
