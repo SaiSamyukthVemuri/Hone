@@ -616,8 +616,8 @@ export async function createClientForCalendarBookingAction(
   const { data, error } = await supabase
     .from("clients")
     .insert({
-      id,
       studio_id: studio.id,
+      id,
       name,
       email,
       phone,
