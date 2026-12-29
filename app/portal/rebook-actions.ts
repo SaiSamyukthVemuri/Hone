@@ -1,5 +1,7 @@
 "use server";
 
+import { submissionId } from "@/lib/actions/submission";
+
 import { getNewClientAdmissionMode, newClientMayBook } from "@/lib/booking/new-client-admission";
 import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
 import { headers } from "next/headers";
@@ -443,12 +445,14 @@ export async function holdPortalSlotAction(formData: FormData): Promise<PortalHo
   const service = await resolvePortalService(studio.id, clientId, serviceId, resolved.ctx.firstVisit);
   if (!service.ok) return service;
 
-  const { data, error } = await createAdminClient().rpc("create_public_booking_hold", {
+  const requestId = submissionId(formData, "portal-hold", studio.id, clientId);
+  if (!requestId) return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+  const { data, error } = await createAdminClient().rpc("hold_portal_slot_once", {
     p_studio_id: studio.id,
     p_client_id: clientId,
     p_service_id: serviceId,
     p_starts_at: start.toISOString(),
-    p_practitioner_id: null,
+    p_request_id: requestId,
   });
   const row = (Array.isArray(data) ? data[0] : data) as
     | { result: string; hold_id: string | null; starts_at: string | null; expires_at: string | null }

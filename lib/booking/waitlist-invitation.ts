@@ -63,6 +63,7 @@ export type ResolveOutcome =
   | Unavailable;
 
 export type BeginProofOutcome =
+  | { kind: "challenge_pending"; expiresAt: string }
   | {
       kind: "challenge_issued";
       proofChallengeId: string;
@@ -335,17 +336,23 @@ export async function resolveInvitation(rawToken: string): Promise<ResolveOutcom
 export async function beginRecipientProof(
   rawToken: string,
   ttlMinutes = 15,
+  requestId: string | null = null,
 ): Promise<BeginProofOutcome> {
   if (!RAW_SECRET.test(rawToken ?? "")) return { kind: "invalid_token" };
   const admin = createAdminClient();
   try {
-    const { data, error } = await admin.rpc("begin_waitlist_invitation_proof", {
+    const { data, error } = await admin.rpc("begin_waitlist_invitation_proof_once", {
+      p_request_id: requestId,
       p_raw_token: rawToken,
       p_ttl_minutes: ttlMinutes,
     });
     if (error) return { kind: "unavailable" };
     const row = firstRow(data);
     const result = resultOf(row);
+    if (result === "challenge_pending") {
+      const expiresAt = instant(row, "expires_at");
+      return expiresAt ? { kind: "challenge_pending", expiresAt } : { kind: "unavailable" };
+    }
     if (result === "challenge_issued") {
       const deliveryContact = str(row, "delivery_contact");
       const expiresAt = str(row, "expires_at");

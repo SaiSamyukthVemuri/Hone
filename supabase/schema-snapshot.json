@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 388,
-    "last": "0713_books_import_audit_once.sql",
-    "sha256": "f7906c1fd8c14dcce5516f2f74bc39573eb625e3e0deb9f0d0b6dcd932937353"
+    "count": 390,
+    "last": "0715_portal_hold_replay.sql",
+    "sha256": "53c9e21a100330882d3a1d725d0e013aa7cd0d76c28f0d5d2588ec19fc1a3ac9"
   },
   "public": {
     "tables": [
@@ -283,6 +283,7 @@
       "begin_appointment_email_message",
       "begin_appointment_sms_message",
       "begin_waitlist_invitation_proof",
+      "begin_waitlist_invitation_proof_once",
       "bind_hone_checkout",
       "block_holds_legacy_readings",
       "booking_card_eligible",
@@ -525,6 +526,7 @@
       "guard_sterile_item_used_up_writer",
       "guard_treatment_reading_history_immutable",
       "handle_new_user",
+      "hold_portal_slot_once",
       "hone_access_ending",
       "hone_access_endings_guard",
       "hone_add_agreement",

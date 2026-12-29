@@ -69,7 +69,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       const filters: Array<[string, unknown]> = [];
       const settle = () => {
         h.reads.push({ table, filters: [...filters] });
-        if (table === "stripe_account_provisioning_attempts") return h.stamp;
+        if (table === "stripe_account_provisioning_attempts") {
+          const now = new Date().toISOString();
+          return h.stamp.data ? { data: { created_at: now, processing_started_at: now, ...h.stamp.data }, error: null } : h.stamp;
+        }
         return { data: null, error: null };
       };
       const q: Record<string, unknown> = {};
@@ -191,12 +194,13 @@ describe("P1-A: accounts.create uses the claim's stamped payment_country", () =>
     ["no row (another worker re-claimed)", { data: null, error: null }],
     ["a NULL stamp", { data: { payment_country: null }, error: null }],
     ["an unknown country", { data: { payment_country: "GB" }, error: null }],
-  ])("%s: no Stripe call, the attempt is marked failed, and it throws", async (_label, stamp) => {
+  ])("%s: no Stripe call, only a verified first attempt can be failed", async (_label, stamp) => {
     h.stamp = stamp;
     await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toThrow();
     expect(h.createCalls).toEqual([]);
     const mark = rpcCall("mark_stripe_account_provisioning_failed");
-    expect(mark?.args).toMatchObject({
+    if (!stamp.data) expect(mark).toBeUndefined();
+    else expect(mark?.args).toMatchObject({
       p_attempt_id: "attempt-1",
       p_claim_token: "claim-token-1",
       p_error_code: "payment_country_unverified",
@@ -428,13 +432,13 @@ describe("HON-90 (Codex P2): a created US account is bound BEFORE the follow-up 
     expect(retry).toMatchObject({ stripeAccountId: "acct_new", alreadyProvisioned: true });
     expect(h.v2Calls, "no second create call").toHaveLength(1);
   });
-  it("CONTROL: a create that itself fails IS marked failed and binds nothing", async () => {
+  it("CONTROL: an unverified claim preserves the pending key and binds nothing", async () => {
     h.createdAccount = { id: "acct_new", country: "US", default_currency: "usd" };
     const original = h.v2Calls;
     h.rpc = { ...h.rpc };
     h.stamp = { data: null, error: null };
     await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toThrow();
-    expect(rpcNames()).toContain("mark_stripe_account_provisioning_failed");
+    expect(rpcNames()).not.toContain("mark_stripe_account_provisioning_failed");
     expect(rpcNames()).not.toContain("complete_stripe_account_provisioning");
     expect(h.v2Calls).toBe(original);
   });

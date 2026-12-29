@@ -1,5 +1,6 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { requestPortalMagicLinkAction } from "@/app/portal/login/actions";
 import { addDays } from "@/lib/booking/tz";
@@ -197,6 +198,7 @@ export function PublicBookForm({
   const [loadingSlots, startLoading] = useTransition();
   const [submitting, startSubmitting] = useTransition();
   const submitLockRef = useRef(false);
+  const identifySignup = useSubmissionId();
   const keepErrorOnRefetchRef = useRef(false);
   const [findingNext, startFindingNext] = useTransition();
   const [nextSearched, setNextSearched] = useState(false);
@@ -324,7 +326,9 @@ export function PublicBookForm({
     if (verifyFirst) {
       startSubmitting(async () => {
         try {
+          const finish = identifySignup(fd);
           const sent = await requestBookingSignupAction(fd);
+          finish();
           if (sent.ok) setSignupSent(sent.message);
           else setError(sent.error);
         } finally {
@@ -376,6 +380,7 @@ export function PublicBookForm({
       <div role="status" data-testid="booking-signup-sent" className="flex flex-col gap-3">
         <h2 className="text-[22px] font-semibold">Check your email</h2>
         <p className="text-[15px] leading-[1.6]">{signupSent}</p>
+        <button type="button" className="self-start underline" onClick={() => setSignupSent(null)}>Request another link</button>
         <p className="text-[13px] text-[#6B6B6B]">
           The link confirms your email. You then finish your intake and forms before your visit is booked.
         </p>

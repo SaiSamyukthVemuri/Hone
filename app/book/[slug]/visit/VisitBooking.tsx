@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -83,14 +85,18 @@ export function VisitBooking({
     setError(null);
   }
 
+  const identifyHold = useSubmissionId();
+
   function reserve() {
     if (!picked || !service || holding) return;
     setError(null);
     const fd = new FormData();
     fd.set("serviceId", service.id);
     fd.set("startsAt", picked.start);
+    const finish = identifyHold(fd);
     startHolding(async () => {
       const r = await holdPortalSlotAction(fd);
+      finish();
       if (!r.ok) {
         setError(r.error);
         if (r.code === "slot_taken") {

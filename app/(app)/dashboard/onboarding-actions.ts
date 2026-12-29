@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { captureServerEvent } from "@/lib/analytics/server";
 import {
   setCurrentStep,
+  acknowledgeWelcome,
   markStepAdvanced,
   markStepSkipped,
   dismissOnboarding,
@@ -105,9 +106,9 @@ export async function saveStudioDetailsAction(
 export async function acknowledgeWelcomeAction(): Promise<OnboardingActionResult> {
   const ctx = await requireOnboardingOwner();
   if (!ctx) return NOT_ALLOWED;
-  const res = await markStepAdvanced(ctx.studioId, "welcome", "timezone");
-  captureServerEvent("onboarding_wizard_started");
-  return res;
+  const res = await acknowledgeWelcome(ctx.studioId);
+  if (res.transitioned) captureServerEvent("onboarding_wizard_started");
+  return res.ok ? { ok: true } : { ok: false, error: "save_failed" };
 }
 
 // Security: session studio's owner only, before onboarding completes, zone within the payment country.

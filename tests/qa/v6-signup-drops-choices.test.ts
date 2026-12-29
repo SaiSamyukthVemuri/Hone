@@ -23,7 +23,7 @@ const services: Service[] = [{
   created_at: "2026-12-12T10:00:00Z", updated_at: "2026-12-12T10:00:00Z",
 }];
 
-const SIGNUP_LINK_FIELDS = ["slug", "email", "name", "phone", "service_id", "starts_at"];
+const SIGNUP_LINK_FIELDS = ["submission_id", "slug", "email", "name", "phone", "service_id", "starts_at"];
 
 it("the V6 sign-up step asks only for what the sign-up link keeps (QA-P8-02)", async () => {
   calls.signup.mockClear().mockResolvedValue({ ok: true, message: "Check your email" });
@@ -54,6 +54,7 @@ it("the V6 sign-up step asks only for what the sign-up link keeps (QA-P8-02)", a
     await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     expect(calls.signup).toHaveBeenCalledOnce();
     const payload = calls.signup.mock.calls[0][0] as FormData;
+    expect(payload.get("submission_id")).toEqual(expect.any(String));
     const extra = [...payload.keys()].filter((k) => !SIGNUP_LINK_FIELDS.includes(k) && k !== "client_type");
     expect(extra, "fields sent to the sign-up action that it never stores").toEqual([]);
   } finally {
