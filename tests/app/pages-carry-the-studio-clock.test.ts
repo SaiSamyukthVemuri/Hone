@@ -1,4 +1,4 @@
-import { createElement, type ReactElement } from "react";
+import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 import { StudioClockProvider } from "@/components/studio-clock";
 import type { StudioClock } from "@/lib/booking/studio-clock";
@@ -6,6 +6,9 @@ import type { StudioClock } from "@/lib/booking/studio-clock";
 const VANCOUVER = "America/Vancouver";
 const portal = vi.hoisted(() => ({ presentation: null as object | null }));
 
+vi.mock("@/lib/subscriptions/owner-billing", () => ({
+  readOwnerBilling: async () => ({ billing: { status: "paused", deadline: "2026-12-01T00:00:00Z" } }),
+}));
 vi.mock("next/navigation", () => ({
   redirect: () => { throw new Error("redirect"); }, notFound: () => { throw new Error("notFound"); },
   useRouter: vi.fn(), usePathname: vi.fn(), useSearchParams: vi.fn(),
@@ -68,4 +71,33 @@ it("the signed-in layout sends the studio's offsets with every page", async () =
 it.each([null, {}])("the client portal sends the studio's offsets (published look: %s)", async (presentation) => {
   portal.presentation = presentation;
   expect(winterOffset(await PortalPage({}))).toEqual([VANCOUVER, -420]);
+});
+
+function headerFrame(node: ReactNode): string | undefined {
+  if (!isValidElement<{ children?: ReactNode }>(node)) return;
+  const children = Children.toArray(node.props.children);
+  if (node.type === "header") {
+    const frame = children.find((child) => isValidElement<{ className?: string }>(child) && child.props.className);
+    if (isValidElement<{ className: string }>(frame)) return frame.props.className;
+  }
+  for (const child of children) {
+    const found = headerFrame(child);
+    if (found) return found;
+  }
+}
+
+it("aligns the owner's payment warning with the signed-in header at every breakpoint", async () => {
+  const { OwnerBillingNotice } = await import("@/lib/subscriptions/OwnerBillingNotice");
+  const frame = headerFrame(await AppLayout({ children: createElement("p") }));
+  const edges = (classes: string) => classes.split(/\s+/).filter((c) => /(?:^|:)(?:max-w|mx|px|pl|pr)-/.test(c)).sort();
+  expect(frame).toBeTruthy();
+  expect(edges(frame!)).toEqual(expect.arrayContaining([expect.stringMatching(/^max-w-/), expect.stringMatching(/^px-/)]));
+  vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
+  try {
+    const notice = await OwnerBillingNotice({ studioId: "studio", timeZone: VANCOUVER });
+    expect(notice?.props.role).toBe("status");
+    expect(edges(notice!.props.className)).toEqual(edges(frame!));
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

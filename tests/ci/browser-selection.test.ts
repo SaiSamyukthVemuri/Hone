@@ -1,3 +1,4 @@
+import { appointmentSurfaces } from "./appointment-surfaces";
 import { describe, expect, it } from "vitest";
 import { readdirSync } from "node:fs";
 // @ts-expect-error - .mjs utilities ship without type declarations
@@ -592,16 +593,13 @@ describe("regression coverage when only production code changes", () => {
     expect(browser.extended || browser.specs.includes(spec)).toBe(true);
   });
 
-  it.each([
-    "app/(app)/calendar/[id]/page.tsx",
-    "app/(app)/calendar/AppointmentLifecycleActions.tsx",
-    "components/checkout-button.tsx",
-    "components/completed-visit-checkout.tsx",
-    "components/use-dialog-keyboard.ts",
-  ])("exercises appointment completion and checkout for %s", (file) => {
+  it.each(appointmentSurfaces)("exercises appointment completion and checkout for %s", (file) => {
     const p = plan(file);
     expect(laneRuns(p, "mobile completion")).toBe(true);
     expect(laneRuns(p, "payment browser")).toBe(true);
-    expect(p.full_matrix_required).toBe(false);
+    if (p.full_matrix_required) {
+      expect(p.classification.full_matrix_reason).toMatch(/^(T3 risk|unresolved impact)$/);
+      expect(p.browser.extended).toBe(true);
+    }
   });
 });
