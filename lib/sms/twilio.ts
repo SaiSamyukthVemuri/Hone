@@ -344,7 +344,11 @@ export const PROVIDER_STOP_READ_TIMEOUT_MS = 5_000;
 export type ProviderStops = { ok: true; stopSids: string[]; complete: boolean } | { ok: false };
 
 // Constraint: a record that cannot be read in full is never "no STOP"; "complete" is false then.
-export async function readProviderStops(credentials: TwilioCredentials, e164: string): Promise<ProviderStops> {
+export async function readProviderStops(
+  credentials: TwilioCredentials,
+  e164: string,
+  countsAsStop: (body: string, to: string | null) => Promise<boolean>,
+): Promise<ProviderStops> {
   try {
     const query = new URLSearchParams({ From: e164, PageSize: "1000" });
     const res = await fetch(`${TWILIO_API_BASE}/Accounts/${encodeURIComponent(credentials.accountSid)}/Messages.json?${query}`, {
@@ -355,8 +359,12 @@ export async function readProviderStops(credentials: TwilioCredentials, e164: st
     if (!res.ok) return { ok: false };
     const page = (await res.json()) as { messages?: unknown; next_page_uri?: unknown } | null;
     if (!Array.isArray(page?.messages)) return { ok: false };
-    const inbound = (page.messages as Array<{ sid?: unknown; direction?: unknown; body?: unknown; num_media?: unknown }>).filter((m) => m.direction === "inbound");
-    const stops = inbound.filter((m) => typeof m.body === "string" && isStopKeyword(m.body));
+    const inbound = (page.messages as Array<{ sid?: unknown; direction?: unknown; to?: unknown; body?: unknown; num_media?: unknown }>).filter((m) => m.direction === "inbound");
+    const stops = [];
+    for (const m of inbound) {
+      if (typeof m.body !== "string" || !isStopKeyword(m.body)) continue;
+      if (await countsAsStop(m.body, typeof m.to === "string" ? normalizePhoneForSms(m.to) : null)) stops.push(m);
+    }
     const stopSids = stops.map((m) => m.sid).filter((sid): sid is string => typeof sid === "string" && sid !== "");
     const textIsMissing = (m: (typeof inbound)[number]) => typeof m.body !== "string" || (m.body === "" && !(Number(m.num_media) > 0));
     return { ok: true, stopSids, complete: !page.next_page_uri && stopSids.length === stops.length && !inbound.some(textIsMissing) };
