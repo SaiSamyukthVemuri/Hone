@@ -17,7 +17,7 @@ import type { DaysAhead, TodayTile } from "@/lib/dashboard/tile-figures";
 const NOW = new Date("2026-11-19T18:00:00Z");
 const CLOCK = { now: NOW, timezone: "America/Toronto", timeFormat: "12h" as const };
 const DAYS = ["Thu 19", "Fri 20", "Sat 21", "Sun 22", "Mon 23", "Tue 24", "Wed 25"];
-const bars = (...minutes: number[]) => DAYS.map((label, i) => ({ label, minutes: minutes[i] ?? 0 }));
+const bars = (...minutes: number[]) => DAYS.map((label, i) => ({ label, date: `2026-11-${19 + i}`, works: true, minutes: minutes[i] ?? 0 }));
 const today = (over: Partial<TodayTile> = {}): TodayTile => ({ total: 8, completed: 4, remaining: 3, noShows: 1, toFinish: 0, ...over });
 const AHEAD: DaysAhead = {
   today: today(),
@@ -200,5 +200,13 @@ describe("the dashboard never loads the Books figures", () => {
     const files = [...walk("app/(app)/dashboard"), ...walk("lib/dashboard")];
     expect(files.length).toBeGreaterThan(20);
     for (const f of files) expect(readFileSync(f, "utf8"), f).not.toMatch(/loadPracticeFinance|overview-read|loadPeriodTiles/);
+  });
+  it("projected revenue, covered until the owner asks: only its own files reach the amount, and the page only places the row", () => {
+    const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
+    const uses = (pattern: RegExp) => walk("app/(app)/dashboard").filter((f) => pattern.test(readFileSync(f, "utf8"))).map((f) => f.split("/").pop()).sort();
+    expect(uses(/finance\/booked-ahead|projected-revenue\/ahead-card/)).toEqual(["projected-revenue-action.ts", "projected-revenue-row.tsx", "projected-revenue.tsx"]);
+    expect(uses(/\bloadAheadView\b/)).toEqual(["projected-revenue-action.ts"]);
+    expect(uses(/\bshowProjectedRevenueAction\b/)).toEqual(["projected-revenue-action.ts", "projected-revenue.tsx"]);
+    expect(readFileSync("app/(app)/dashboard/page.tsx", "utf8")).toMatch(/\{isOwner && overviewOpen && \(\s*<Suspense key=[^>]*fallback=\{<div [^>]*\/>\}>\s*<ProjectedRevenueRow studio=\{studio\} viewer=\{practitioner\} \/>/);
   });
 });

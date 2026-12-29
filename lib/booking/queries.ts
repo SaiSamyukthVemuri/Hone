@@ -63,6 +63,7 @@ export async function getAllServices(studioId: string): Promise<Service[]> {
 
 export async function getAvailabilityDefaults(
   studioId: string,
+  requireComplete = false,
 ): Promise<StudioAvailabilityDefault[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -72,6 +73,7 @@ export async function getAvailabilityDefaults(
     .order("day_of_week");
   if (error)
     throw new Error(`Failed to load weekly defaults: ${dbErrorCode(error)}`);
+  if (requireComplete && (!Array.isArray(data) || data.length >= 1000)) throw new Error("Incomplete open time");
   return (data ?? []) as StudioAvailabilityDefault[];
 }
 
@@ -79,6 +81,7 @@ export async function getOverridesForRange(
   studioId: string,
   startDate: string,
   endDate: string,
+  requireComplete = false,
 ): Promise<StudioAvailabilityOverride[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -89,10 +92,11 @@ export async function getOverridesForRange(
     .lte("effective_date", endDate)
     .order("effective_date");
   if (error) throw new Error(`Failed to load overrides: ${dbErrorCode(error)}`);
+  if (requireComplete && (!Array.isArray(data) || data.length >= 1000)) throw new Error("Incomplete open time");
   return (data ?? []) as StudioAvailabilityOverride[];
 }
 
-export async function getBlockouts(studioId: string): Promise<StudioBlockout[]> {
+export async function getBlockouts(studioId: string, requireComplete = false): Promise<StudioBlockout[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("studio_blockouts")
@@ -100,6 +104,7 @@ export async function getBlockouts(studioId: string): Promise<StudioBlockout[]> 
     .eq("studio_id", studioId)
     .order("starts_on");
   if (error) throw new Error(`Failed to load blockouts: ${dbErrorCode(error)}`);
+  if (requireComplete && (!Array.isArray(data) || data.length >= 1000)) throw new Error("Incomplete open time");
   return (data ?? []) as StudioBlockout[];
 }
 

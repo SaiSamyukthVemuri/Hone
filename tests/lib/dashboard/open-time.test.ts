@@ -7,9 +7,9 @@ vi.mock("@/lib/supabase/server", () => ({
     db.opened += 1;
     return {
       from: (table: string) => {
-        const answer = async () => (db.failing === table ? { data: null, error: { message: "down" } } : { data: db.tables[table] ?? [], error: null });
+        const answer = async () => (db.failing === "missing-" + table ? { data: null, error: null } : db.failing === table ? { data: null, error: { message: "down" } } : { data: db.tables[table] ?? [], error: null });
         const chain: Record<string, unknown> = { then: (ok: (v: unknown) => unknown, no: (e: unknown) => unknown) => answer().then(ok, no) };
-        for (const m of ["eq", "lt", "gt", "order", "range"]) chain[m] = () => chain;
+        for (const m of ["eq", "lt", "gt", "gte", "lte", "order", "range"]) chain[m] = () => chain;
         chain.select = (columns: string) => {
           db.selects.push(`${table}: ${columns}`);
           return chain;
@@ -98,6 +98,11 @@ describe("open time for the next 7 days", () => {
     expect(r.days[1]!.minutes).toBe(120);
   });
 
+  it("answers for any days asked, and says which ones are closed", () => {
+    const r = known(run({ dates: ["2026-11-27", "2026-11-28", "2026-11-30"], blockouts: [{ starts_on: "2026-11-30", ends_on: "2026-11-30" }], reservations: [held("2026-11-27", "09:00", "17:00")] }));
+    expect(r.days.map((d) => [d.date, d.minutes, d.works])).toEqual([["2026-11-27", 0, true], ["2026-11-28", 0, false], ["2026-11-30", 0, false]]);
+  });
+
   it("a closed day and the weekend have none", () => {
     expect(known(run({ blockouts: [{ starts_on: "2026-11-20", ends_on: "2026-11-23" }] })).days.map((d) => d.minutes)).toEqual([240, 0, 0, 0, 0, 480, 480]);
   });
@@ -165,6 +170,28 @@ describe("reading it", () => {
     expect(await loadOpenTime(owner, capacity, "mine", NOW)).toMatchObject({ known: true, minutes: 2160 });
   });
 
+  it.each(["services", "studio_calendar_reservations", "practitioners"])("a missing %s payload cannot imply unbooked hours", async (table) => {
+    db.failing = "missing-" + table;
+    const capacity = { ...studio, practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: true };
+    await expect(loadOpenTime(owner, capacity, "everyone", NOW)).rejects.toThrow("Failed to load open time");
+  });
+  it("cannot infer a complete schedule from truncated or absent hours and closures", async () => {
+    const q = await vi.importActual<typeof import("@/lib/booking/queries")>("@/lib/booking/queries");
+    const cases = [
+      ["studio_availability_default", () => q.getAvailabilityDefaults(studio.id, true)],
+      ["studio_availability_overrides", () => q.getOverridesForRange(studio.id, "2026-11-18", "2026-11-24", true)],
+      ["studio_blockouts", () => q.getBlockouts(studio.id, true)],
+    ] as const;
+    for (const [table, read] of cases) {
+      db.failing = "missing-" + table;
+      await expect(read()).rejects.toThrow("Incomplete open time");
+      db.failing = "";
+      db.tables[table] = Array.from({ length: 1000 }, (_, id) => ({ id }));
+      await expect(read()).rejects.toThrow("Incomplete open time");
+      db.tables[table] = [];
+      await expect(read()).resolves.toEqual([]);
+    }
+  });
   it.each(["services", "studio_calendar_reservations"])("a failed read of %s is a failure, never an empty or open week", async (table) => {
     db.failing = table;
     await expect(loadOpenTime(owner, studio, "everyone", NOW)).rejects.toThrow("Failed to load open time");

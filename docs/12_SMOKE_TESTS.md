@@ -1553,3 +1553,17 @@ On an isolated stack, check a prior pilot, a nonmember and a brand new studio wi
 2. Check that a practitioner can change views and reopen a saved MultiPlex treatment under Thermolysis. Verify the receptionist cannot access the chart and unpublished modes stay unavailable.
 3. Confirm the platform admin has no Rollouts link and an old bookmark redirects to the overview. A studio member must be refused.
 4. Compare tax collection states, previous receipts and settings before and after. Rehearse the down script and reapply. Verify that a later emergency Off survives a retry.
+
+## Business overview
+
+With a synthetic owner, compare confirmed bookings in the studio's time zone against
+Business → Overview for the rest of this week, next week and the week after.
+Check the week boundary, missing prices, custom prices and available hours.
+Open a day, follow an appointment and return to the same day. Repeat at phone width.
+Check that a failed read gives an unavailable state and that an empty week stays empty.
+
+Open Dashboard with the same account. Verify that only counts and time are initially
+visible. Show and hide the projection, leave the screen and return. Confirm no names
+are present in the dashboard projection. A practitioner must see neither the row nor
+the owner report. Booked amounts are estimates. Check earned value and collections
+separately against Financials and Statements for the corresponding visits.
