@@ -77,16 +77,22 @@ export const KIND_LABEL: Record<ExpenseKind | "income", string> = {
 
 // Constraint: a merged category resolves to its target, so history keeps its key and reports follow the merge.
 export function resolveCategory(key: string, set: CategorySet = DEFAULT_EXPENSE_CATEGORIES): ExpenseCategory {
-  const byKey = new Map(set.map((x) => [x.key, x]));
-  let cur = byKey.get(key);
-  const seen = new Set<string>();
-  while (cur?.mergedInto && !seen.has(cur.key)) {
-    seen.add(cur.key);
-    const next = byKey.get(cur.mergedInto);
-    if (!next) break;
-    cur = next;
+  for (let i = set.length - 1; i >= 0; i--) {
+    let cur = set[i]!;
+    if (cur.key !== key) continue;
+    if (!cur.mergedInto) return cur;
+
+    const byKey = new Map(set.map((x) => [x.key, x]));
+    const seen = new Set<string>();
+    while (cur.mergedInto && !seen.has(cur.key)) {
+      seen.add(cur.key);
+      const next = byKey.get(cur.mergedInto);
+      if (!next) break;
+      cur = next;
+    }
+    return cur;
   }
-  return cur ?? DEFAULT_CATEGORIES.find((x) => x.key === key) ?? { key, label: key, kind: "operating", consumable: false, builtIn: false, archived: false, mergedInto: null };
+  return DEFAULT_CATEGORIES.find((x) => x.key === key) ?? { key, label: key, kind: "operating", consumable: false, builtIn: false, archived: false, mergedInto: null };
 }
 
 export function categoryFor(key: string, set: CategorySet = DEFAULT_EXPENSE_CATEGORIES): ExpenseCategory {

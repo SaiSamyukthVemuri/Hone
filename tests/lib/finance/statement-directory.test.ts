@@ -60,13 +60,50 @@ describe("the Clients tab: one row per client with something on the document", (
     expect(offDocumentMoneyNotice(0)).toBeNull();
     expect(offDocumentMoneyNotice(3)).toMatch(/3 upcoming bookings/);
   });
-  it("a REAL mismatch is distinguishable from the future-booking gap: reconciled is false when clients + off-document differ from the studio", () => {
-    const f = appt("c2", { status: "confirmed", startsAt: "2026-12-20T15:00:00Z" });
-    const x = must(input({ ...rows, appointments: [...rows.appointments, f], cardRows: [...rows.cardRows, card(f.id, { amountCents: 1000 })] }));
-    const r = x.reconciliation;
-    expect(r.clientsSpendCents + r.offDocumentCollectedCents).toBe(r.studioCollectedCents);
-    expect(r.reconciled).toBe(true);
-    expect(r.clientsSpendCents - 1 + r.offDocumentCollectedCents === r.studioCollectedCents).toBe(false);
+  it("keeps the same client totals when payments are split across interleaved visits and fees", () => {
+    const future = { status: "confirmed", startsAt: "2026-11-25T15:00:00Z" };
+    const futureOnly = appt("c4", future), upcoming = appt("c2", future);
+    const missed = appt("c1", { status: "no_show" });
+    const unfinished = appt("c3", { status: "confirmed" });
+    const directory = must(input({
+      appointments: [futureOnly, b1, missed, c1, a2, unfinished, a1, upcoming],
+      clientNames: new Map([["c2", "Alex"], ["c1", "Álex"]]),
+      cardRows: [
+        card(upcoming.id, { amountCents: 900 }),
+        card(missed.id, { chargeReason: "no_show_fee", amountCents: 1500 }),
+        card(futureOnly.id, { amountCents: 1100 }),
+        card(unfinished.id, { amountCents: 2500 }),
+        card(a2.id, { amountCents: 4500 }),
+      ],
+      settlementRows: [{ appointmentId: a1.id, method: "paid_cash", amountCents: 4000, quotedAmountCents: 4000, currency: "cad" }],
+      legacyFeeRows: [{ appointmentId: c1.id, status: "succeeded", amountCents: 2500, currency: "cad", stripeLivemode: true }],
+    }));
+    expect(directory.rows).toEqual([
+      { ...r.rows[0], name: "Álex" },
+      { ...r.rows[1], name: "Alex" },
+      { ...r.rows[2], name: "Client", unconfirmedFeeCount: 1 },
+    ]);
+    expect(directory.totals).toEqual(r.totals);
+    expect(directory.reconciliation).toEqual({
+      clientsSpendCents: 12500, offDocumentWithMoney: 2, offDocumentCollectedCents: 2000, studioCollectedCents: 14500, reconciled: true,
+    });
+  });
+  it("reports a mismatch when studio money has no appointment, even with an upcoming payment", () => {
+    const future = appt("c4", { status: "confirmed", startsAt: "2026-11-25T15:00:00Z" });
+    const directory = must(input({
+      appointments: [...rows.appointments, future],
+      cardRows: [...rows.cardRows, card(future.id, { amountCents: 1000 }), card("missing", { amountCents: 250 })],
+    }));
+    expect(directory.reconciliation).toEqual({
+      clientsSpendCents: 12500, offDocumentWithMoney: 1, offDocumentCollectedCents: 1000, studioCollectedCents: 13750, reconciled: false,
+    });
+  });
+  it("still validates the document when the only appointment is off the statement", () => {
+    const future = appt("c4", { status: "confirmed", startsAt: "2026-11-25T15:00:00Z" });
+    expect(buildDirectory(input({ appointments: [future], studioCurrency: " " }))).toEqual({ ok: false, error: "invalid_currency" });
+  });
+  it("refuses the whole directory when a later client's document has a duplicate appointment", () => {
+    expect(buildDirectory(input({ appointments: [a1, b1, a2, b1] }))).toEqual({ ok: false, error: "duplicate_appointment" });
   });
   it("the month wording is the appointment month, not the payment date", () => {
     expect(DIRECTORY_MONTH_NOTE).toMatch(/^Visits in this month, by appointment date/);
