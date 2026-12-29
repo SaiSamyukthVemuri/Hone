@@ -285,12 +285,15 @@ The following open changes overlapped at review time. Recheck after they land.
   re-reading the winning attempt after a lost insert race.
 - #2421 changes inbound SMS. Keep the check for a lifted stop before iterating
   matched clients and the update result check before emitting effects.
-  Reconcile the 0710 and subscription checkout tests, permission registry
-  and derived migration files. Intake uses 0724 to leave 0720–0723 for SMS.
+  Reconcile the 0710, waitlist, booking review and subscription checkout
+  tests, permission registry and derived migration files. Move the regression
+  from new-studio-texts if SMS retires that file. Intake uses 0724 to leave 0720–0723 for SMS.
   Drop each reservation marker when integrating its corresponding migration.
-- #2670 touches VisitBooking, portal card setup and their tests. Retain the
-  submission key across transport retries and keep the new booking validation.
-- Both HON-109 branches (#2685 and #2686) merged cleanly in the dry run.
+- #2664 and #2670 touch VisitBooking, portal card setup and their tests.
+  Verify the page owner on both actions before using the scoped key. Retain
+  the key across transport retries and keep the new booking validation.
+- The dry merge was clean for #2685 and #2686. The four paths changed by
+  #2682 relative to its own insurance-claims base have no overlap here.
 
 A warmed local measurement of the actual submissionId helper over seven
 20,000-call batches took 7.47 microseconds per call at the median. This excludes
