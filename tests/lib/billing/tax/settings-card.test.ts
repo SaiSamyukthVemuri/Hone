@@ -19,6 +19,7 @@ vi.mock("@/lib/supabase/server", () => ({
       const q: Record<string, unknown> = {
         select: () => q,
         eq: (c: string, v: unknown) => { filters(table, c, v); if (c === "studio_id") studioId = v; return q; },
+        or: (condition: string) => { filters(table, "or", condition); return q; },
         order: (...args: unknown[]) => { order(table, ...args); return q; },
         limit: (n: number) => { limit(table, n); return q; },
         then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(select(table, studioId)).then(resolve, reject),
@@ -122,12 +123,12 @@ describe("loadTaxCardRows services", () => {
     expect(select).toHaveBeenCalledWith("studio_tax_services", "studio-1");
   });
 
-  it("lists only active services, the set set_studio_tax_collection's services_undecided rule checks (review P2)", async () => {
+  it("lists public and enabled staff services, the set set_studio_tax_collection's services_undecided rule checks (review P2)", async () => {
     filters.mockReset();
     rpc.mockResolvedValue({ data: true, error: null });
     select.mockImplementation(async () => ({ data: [], error: null }));
     await loadTaxCardRows({ practitioner: { role: "owner" }, studio: { id: "studio-1", timezone: TORONTO } });
-    expect(filters.mock.calls.filter(([table]) => table === "services")).toEqual([["services", "studio_id", "studio-1"], ["services", "active", true]]);
+    expect(filters.mock.calls.filter(([table]) => table === "services")).toEqual([["services", "studio_id", "studio-1"], ["services", "or", "active.eq.true,staff_booking.eq.enabled"]]);
   });
 
   it("returns nothing when a required read fails", async () => {

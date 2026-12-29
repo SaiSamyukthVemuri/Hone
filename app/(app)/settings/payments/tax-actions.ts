@@ -91,13 +91,14 @@ async function servicesUsingTax(supabase: Awaited<ReturnType<typeof createClient
     const uses = await supabase.from("studio_tax_services").select("service_id").eq("studio_id", studioId).eq("studio_tax_id", taxId);
     const ids = (uses.data ?? []).map((row: { service_id: string }) => row.service_id);
     if (uses.error || ids.length === 0) return null;
-    const services = await supabase.from("services").select("name, active").eq("studio_id", studioId).in("id", ids);
-    const rows = (services.data ?? []) as Array<{ name: string; active: boolean }>;
+    const services = await supabase.from("services").select("name, active, staff_booking").eq("studio_id", studioId).in("id", ids);
+    const rows = (services.data ?? []) as Array<{ name: string; active: boolean; staff_booking: string | null }>;
     if (services.error || rows.length === 0) return null;
-    const names = rows.map((s) => (s.active ? s.name : `${s.name} (hidden from booking)`)).join(", ");
+    const names = rows.map((s) => (s.staff_booking ? `${s.name} (staff only)` : s.active ? s.name : `${s.name} (hidden from booking)`)).join(", ");
     const change = rows.length === 1 ? "Change that service's tax first." : "Change those services' tax first.";
-    const inactive = rows.some((s) => !s.active) ? " To change a hidden service, choose Show in booking in Settings → Services first." : "";
-    return `Still used by ${names}. ${change}${inactive}`;
+    const inactive = rows.some((s) => !s.active && !s.staff_booking) ? " To change a hidden service, choose Show in booking in Settings → Services first." : "";
+    const archived = rows.some((s) => s.staff_booking === "archived") ? " Restore the archived service for staff in Settings → Services first." : "";
+    return `Still used by ${names}. ${change}${inactive}${archived}`;
   } catch {
     return null;
   }

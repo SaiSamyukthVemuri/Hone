@@ -1,5 +1,6 @@
 "use server";
 
+import { STAFF_BOOKABLE } from "@/lib/booking/staff-services";
 import { loadSlotsForAuthorizedDates } from "@/lib/booking/public-slot-range";
 import { INTERNAL_SLOT_PACKING } from "@/lib/booking/slots";
 import { addDays, localDateString, localTimeString } from "@/lib/booking/tz";
@@ -64,7 +65,7 @@ export async function findCalendarOpeningsAction(params: FindTimeInput): Promise
   const activeRoster = roster.eq("studio_id", studio.id).eq("active", true);
   const [service, targets] = await Promise.all([
     supabase.from("services").select("default_duration_minutes")
-      .eq("studio_id", studio.id).eq("id", params.serviceId).eq("active", true).maybeSingle(),
+      .eq("studio_id", studio.id).eq("id", params.serviceId).or(STAFF_BOOKABLE).maybeSingle(),
     targetId ? activeRoster.eq("id", targetId) : activeRoster,
   ]);
   if (service.error || targets.error) return readFailure("service_or_practitioners");

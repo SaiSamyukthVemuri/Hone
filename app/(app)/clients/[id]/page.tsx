@@ -287,7 +287,7 @@ export default async function ClientCheatSheetPage({
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
       : Promise.resolve([] as Awaited<ReturnType<typeof getAppointmentsForClientProfile>>),
-    getActiveServices(studio.id, priceReads),
+    getActiveServices(studio.id, { ...priceReads, forStaffBooking: true }),
     needsFullIntake
       ? getLatestIntakeForClient(studio.id, client.id)
       : Promise.resolve(null),

@@ -3,7 +3,7 @@ import { KNOWN_MODALITIES } from "@/lib/types/database";
 
 export type ServiceMenuItem = Pick<
   Service,
-  "id" | "name" | "modality" | "sort_order" | "default_duration_minutes" | "price_cents"
+  "id" | "name" | "staff_booking" | "modality" | "sort_order" | "default_duration_minutes" | "price_cents"
 >;
 
 export type ServiceModalityGroup = {
@@ -94,6 +94,7 @@ export function formatServiceLabel(s: ServiceMenuItem): string {
   const duration = `${s.default_duration_minutes} min`;
   const price = priceTail(s);
 
+  if (s.staff_booking === "enabled") return `${s.name} · ${duration}${price} · Staff only`;
   if (s.modality === "electrolysis") {
     return `${duration}${price}`;
   }

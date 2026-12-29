@@ -1109,11 +1109,11 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     file: "services.csv",
     csvHeaders: [
       "id","name","description","default_duration_minutes","price_cents","active",
-      "modality","sort_order","pre_care_instructions","calendar_color","created_at","updated_at",
+      "modality","sort_order","pre_care_instructions","calendar_color","created_at","updated_at","staff_booking",
     ],
     includedColumns: [
       "id","name","description","default_duration_minutes","price_cents","active",
-      "modality","sort_order","pre_care_instructions","calendar_color","created_at","updated_at",
+      "modality","sort_order","pre_care_instructions","calendar_color","created_at","updated_at","staff_booking",
     ],
     excludedColumns: [
       { column: "studio_id", reason: "tenant_key" },

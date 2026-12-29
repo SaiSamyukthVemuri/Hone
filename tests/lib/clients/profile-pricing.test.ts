@@ -100,7 +100,7 @@ describe("the profile page wires the ruling", () => {
     expect(PAGE).toMatch(/const isOwner = canViewClientBilling\(practitioner\.role\);/);
     expect(PAGE).toMatch(/const priceReads = \{ includePrices: isOwner \};/);
     expect(PAGE).toContain("getClientById(studio.id, id, priceReads)");
-    expect(PAGE).toContain("getActiveServices(studio.id, priceReads)");
+    expect(PAGE).toContain("getActiveServices(studio.id, { ...priceReads, forStaffBooking: true })");
   });
 });
 describe("pinned notes: Overview AND the notes tab, one source, no second write path", () => {

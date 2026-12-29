@@ -1553,3 +1553,7 @@ On an isolated stack, check a prior pilot, a nonmember and a brand new studio wi
 2. Check that a practitioner can change views and reopen a saved MultiPlex treatment under Thermolysis. Verify the receptionist cannot access the chart and unpublished modes stay unavailable.
 3. Confirm the platform admin has no Rollouts link and an old bookmark redirects to the overview. A studio member must be refused.
 4. Compare tax collection states, previous receipts and settings before and after. Rehearse the down script and reapply. Verify that a later emergency Off survives a retry.
+
+## Staff-only service smoke test
+
+In an isolated studio with fake payments and outbound mail captured locally, create a paid staff-only consultation beside a public one. Verify that the anonymous booking page and portal picker offer only the public service. A direct request for the staff service must fail without creating a client or hold. Book the staff service from the client profile, then archive it. Verify that staff cannot create a second booking and that the original visit still accepts charting and quotes the correct amount. Review the fake charge, restore the service for staff, and recheck the public menu. Never use live cards in this test.

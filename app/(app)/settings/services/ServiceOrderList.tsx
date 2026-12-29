@@ -8,6 +8,7 @@ import {
 } from "@/lib/booking/service-order";
 import { Button } from "@/components/ui/button";
 import type { ServiceColorKey } from "@/lib/calendar/service-colors";
+import type { Service } from "@/lib/types/database";
 import { ServiceColorDot } from "./ServiceFormControls";
 import { moveServiceAction } from "./actions";
 import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
@@ -16,6 +17,7 @@ export type OrderRow = {
   id: string;
   name: string;
   active: boolean;
+  staffBooking?: Service["staff_booking"];
   duration: number;
   price: string;
   colorKey: ServiceColorKey | null;
@@ -25,7 +27,7 @@ export type OrderRow = {
 
 type MenuGroup = { label: string; ids: string[] };
 const CREATE = "new";
-const SavedServiceContext = createContext<{ onSaved: (id: string, name: string) => void; setSaving: (id: string, saving: boolean) => void }>({ onSaved: () => {}, setSaving: () => {} });
+const SavedServiceContext = createContext<{ onSaved: (id: string, name: string, staffOnly: boolean) => void; setSaving: (id: string, saving: boolean) => void }>({ onSaved: () => {}, setSaving: () => {} });
 
 export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, children }: {
   serviceId?: string;
@@ -56,7 +58,7 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
         try {
           const result = await saveAction(data);
           if (isActionFailure(result)) setFailed(result.error);
-          else onSaved(serviceId, String(data.get("name") ?? "").trim());
+          else onSaved(serviceId, String(data.get(creating ? "new_service_name" : "name") ?? "").trim(), data.get("visibility") === "staff_only");
         } catch (err) {
           setFailed(actionFailureMessage(err, "Could not save this service. Your edits are still here. Check your connection and try again."));
         } finally {
@@ -69,7 +71,7 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
       <fieldset disabled={pending} className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
           <div className="min-w-0 flex-1 basis-32">
-            <p className="text-xs text-fg-muted">{creating ? "Booking menu" : "Edit service"}</p>
+            <p className="text-xs text-fg-muted">{creating ? "Services" : "Edit service"}</p>
             <h3 tabIndex={-1} data-service-title className="scroll-mt-24 text-lg font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">{title}</h3>
           </div>
           <Button type="submit" variant="primary" pending={pending} busyLabel={creating ? "Adding…" : "Saving…"}>
@@ -165,13 +167,16 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
   }
 
   const current = selected === CREATE || byId.has(selected) ? selected : first;
-  const hiddenIds = ordered.filter((row) => !row.active).map((row) => row.id);
+  const hidden = ordered.filter((row) => !row.active);
   const menuGroups = reordering
     ? [{ label: "Booking order", ids: visibleIds }]
     : groups;
-  const displayGroups = hiddenIds.length
-    ? [...menuGroups, { label: "Hidden from booking", ids: hiddenIds }]
-    : menuGroups;
+  const otherGroups = [
+    { label: "Staff only", ids: hidden.filter((row) => row.staffBooking === "enabled").map((row) => row.id) },
+    { label: "Archived", ids: hidden.filter((row) => row.staffBooking === "archived").map((row) => row.id) },
+    { label: "Hidden from booking", ids: hidden.filter((row) => !row.staffBooking).map((row) => row.id) },
+  ];
+  const displayGroups = [...menuGroups, ...otherGroups.filter((group) => group.ids.length)];
 
   function selectService(id: string) {
     setSelected(id);
@@ -268,12 +273,13 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
             </div>
           ))}
         </section>
-        <SavedServiceContext.Provider value={{ setSaving: (id, on) => setSavingIds((ids) => (ids[id] === on || (!on && !ids[id]) ? ids : { ...ids, [id]: on })), onSaved: (id, name) => {
+        <SavedServiceContext.Provider value={{ setSaving: (id, on) => setSavingIds((ids) => (ids[id] === on || (!on && !ids[id]) ? ids : { ...ids, [id]: on })), onSaved: (id, name, staffOnly) => {
           const panel = document.getElementById(`service-editor-${id}`);
           const listHidden = !document.getElementById("service-order")?.getClientRects().length;
           const returnFocus = panel && !panel.hidden && listHidden;
           setFormKeys((keys) => ({ ...keys, [id]: (keys[id] ?? 0) + 1 }));
-          setNotice(id === CREATE ? `Added ${name} to your booking menu.` : `Saved changes to ${name}.`);
+          const created = staffOnly ? `Added ${name} for staff only.` : `Added ${name} to your booking menu.`;
+          setNotice(id === CREATE ? created : `Saved changes to ${name}.`);
           setMobileEditor((open) => open === id ? null : open);
           if (returnFocus) focusMenu(id);
         } }}>
@@ -294,7 +300,6 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
                     {row ? row.editor : createEditor}
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
                       {row && <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs text-fg-muted">{row.active ? "Visible in booking" : "Hidden from booking"}</span>
                         {row.visibility}
                       </div>}
                       <Button size="sm" variant="quiet" type="button" disabled={savingIds[id] === true} aria-disabled={savingIds[id] === true} data-testid={`discard-edits-${id}`} title={savingIds[id] ? "Saving… wait for the save to finish" : undefined} onClick={() => {

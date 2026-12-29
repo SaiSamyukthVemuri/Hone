@@ -42,7 +42,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
-      q.select = q.eq = () => q;
+      q.select = q.eq = q.or = () => q;
       q.maybeSingle = async () => ({ data: table === "services" ? { id: "treatment", default_duration_minutes: 45 } : { id: "person", name: "Mo" }, error: null });
       return q;
     },

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { getOwnerPractitionerId, getStudioServiceOrder, seedE2eStudio, seedE2eTiedServices, seedServiceEligibility, sql } from "./helpers/seed";
+import { getOwnerPractitionerId, getStudioServiceOrder, seedClientInStudio, seedE2eStudio, seedE2eTiedServices, seedServiceEligibility, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 const T = 60_000;
 function addDays(dateStr: string, n: number): string {
@@ -78,4 +78,66 @@ test.describe("the public booking page after a staff change", () => {
     await expect(page.getByRole("button", { name: /^\s*11:20\s*AM\s*$/i })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: /^\s*11:(0\d|1\d)\s*AM\s*$/i })).toHaveCount(0);
   });
+});
+
+test("the owner books a staff-only consultation without publishing it, even across archive and restore", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const studio = await seedE2eStudio(undefined, { booking: "legacy" });
+  const { clientId } = await seedClientInStudio(studio.studioId, "Staff service");
+  const name = "Individual consultation";
+  await loginAsOwner(page, studio);
+  await page.goto("/settings/services");
+  await page.getByRole("button", { name: "+ Add service", exact: true }).click();
+  const form = page.getByRole("form", { name: "New service" });
+  await form.getByLabel("Service name").fill(name);
+  await form.getByRole("radio", { name: "Staff only" }).check();
+  await form.locator('input[name="default_duration_minutes"]').fill("30");
+  await form.getByLabel("Price").fill("85");
+  await form.getByLabel("Modality").selectOption("consultation");
+  await form.getByRole("button", { name: "Add service", exact: true }).click();
+  await expect(page.getByText(`Added ${name} for staff only.`, { exact: true })).toBeVisible();
+  const [service] = await sql<{ id: string; active: boolean; staff_booking: string }>(
+    "select id, active, staff_booking from public.services where studio_id=$1 and name=$2", [studio.studioId, name],
+  );
+  expect(service).toMatchObject({ active: false, staff_booking: "enabled" });
+
+  const publicPage = await browser.newPage();
+  async function checkPublicMenu() {
+    const response = await publicPage.request.get(`/book/${studio.slug}?service_id=${service.id}`);
+    expect(response.ok()).toBe(true);
+    const html = await response.text();
+    expect(html).toContain(studio.serviceName);
+    expect(html).not.toContain(name);
+    await publicPage.goto(`/book/${studio.slug}`);
+    const picker = publicPage.getByRole("combobox", { name: /^service\b/i });
+    // The server-rendered button can paint before the form hydrates.
+    const newClient = publicPage.getByRole("button", { name: /new clients · book a consultation/i });
+    await expect(async () => {
+      if (await newClient.isVisible()) await newClient.click({ timeout: 2_000 });
+      await expect(picker).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+    await expect(picker.locator("option").filter({ hasText: studio.serviceName })).toHaveCount(1);
+    await expect(picker.locator(`option[value="${service.id}"]`)).toHaveCount(0);
+  }
+  try {
+    await checkPublicMenu();
+    await page.getByTestId(`service-row-${service.id}`).getByRole("button", { name: `Edit ${name}` }).click();
+    await expect(page.getByRole("button", { name: "Show in booking" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Archive service" }).click();
+    await page.getByRole("button", { name: "Restore for staff" }).click();
+    await expect(page.getByRole("button", { name: "Archive service" })).toBeEnabled();
+    await page.goto(`/clients/${clientId}`);
+    await page.getByRole("button", { name: "Book appointment", exact: true }).click();
+    const servicePicker = page.getByRole("combobox", { name: /^service\b/i });
+    await expect(servicePicker.locator(`option[value="${service.id}"]`)).toContainText("Staff only");
+    await servicePicker.selectOption(service.id);
+    await page.getByRole("button", { name: /^\d{1,2}:\d{2}\s?(AM|PM)$/i }).last().click();
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await page.waitForURL(/\/calendar\//);
+    expect(await sql("select service_id from public.appointments where studio_id=$1 and client_id=$2",
+      [studio.studioId, clientId])).toEqual([{ service_id: service.id }]);
+    await checkPublicMenu();
+  } finally {
+    await publicPage.close();
+  }
 });

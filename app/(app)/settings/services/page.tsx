@@ -42,12 +42,13 @@ export default async function ServicesSettingsPage() {
           id: service.id,
           name: service.name,
           active: service.active,
+          staffBooking: service.staff_booking,
           duration: service.default_duration_minutes,
           price: service.price_cents === null ? "Price not set" : `$${(service.price_cents / 100).toFixed(2)}`,
           colorKey: calendarColorAvailable && isServiceColorKey(service.calendar_color) ? service.calendar_color : null,
           editor: <ServiceForm service={service} calendarColorAvailable={calendarColorAvailable} timeFormat={timeFormat} studioAutoSend={studioAutoSend} />,
           visibility: (
-            <ServiceVisibilityForm action={toggleServiceActiveAction} serviceId={service.id} serviceName={service.name} active={service.active} />
+            <ServiceVisibilityForm action={toggleServiceActiveAction} serviceId={service.id} serviceName={service.name} active={service.active} staffBooking={service.staff_booking} />
           ),
         }))}
         createEditor={<ServiceForm calendarColorAvailable={calendarColorAvailable} timeFormat={timeFormat} />}
@@ -91,8 +92,27 @@ function ServiceForm({ service, calendarColorAvailable, timeFormat, studioAutoSe
         <div className="min-w-0 space-y-4 p-4">
           <SectionLabel as="h4">Service details</SectionLabel>
           <FieldLabel label="Service name" required>
-            <input name="name" defaultValue={name} required placeholder="e.g. Electrolysis 30 min" className={fieldControlClass()} />
+            <input name={service ? "name" : "new_service_name"} defaultValue={name} required placeholder="e.g. Electrolysis 30 min" className={fieldControlClass()} />
           </FieldLabel>
+          {!service && (
+            <fieldset className="min-w-0">
+              <legend><SectionLabel size="caption">Booking visibility</SectionLabel></legend>
+              <div className="flex flex-wrap gap-x-5">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                  <input type="radio" name="visibility" value="public" required className="size-4 accent-fg" />
+                  Public
+                </label>
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                  <input type="radio" name="visibility" value="staff_only" required className="size-4 accent-fg" />
+                  Staff only
+                </label>
+              </div>
+              <p className="text-xs text-fg-muted">
+                Public services appear on your booking page. Staff-only services can never be published.
+                Booked clients can still see their appointment details.
+              </p>
+            </fieldset>
+          )}
           <fieldset className="min-w-0 space-y-1.5">
             <legend><SectionLabel size="caption">Duration</SectionLabel></legend>
             <DurationField name="default_duration_minutes" defaultValue={duration} required />
@@ -135,7 +155,6 @@ function ServiceForm({ service, calendarColorAvailable, timeFormat, studioAutoSe
               )}
             </div>
           </details>
-          {!service && <p className="text-sm text-fg-muted">Adding this service makes it available in your booking menu.</p>}
         </div>
       </div>
     </ServiceSaveForm>

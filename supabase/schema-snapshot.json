@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 385,
-    "last": "0710_notification_text_is_fixed.sql",
-    "sha256": "5053782c147d5983bca4ddd3139ba0e00451c812e9e6bda247b2f57a1c506a97"
+    "count": 386,
+    "last": "0728_staff_only_services.sql",
+    "sha256": "af0db26e3740022281f8efb00bd693599e0af4992b9b53116cf340c3da09d5d0"
   },
   "public": {
     "tables": [
@@ -519,6 +519,7 @@
       "guard_retired_signed_ledger_insert",
       "guard_scoped_recurring_rule_capacity",
       "guard_scoped_source_capacity",
+      "guard_service_booking_scope",
       "guard_service_practitioner_active",
       "guard_snapshot_append_only",
       "guard_sterile_item_used_up_writer",
