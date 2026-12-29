@@ -56,7 +56,7 @@ describe.each(["studio", "visible"] as const)("%s intake completeness", (scope) 
     { n: 1_999, requests: 3, counts: [1, 2, 3] },
     { n: 49_950, requests: 50, counts: [1, 50] },
     { n: 49_951, requests: 51, counts: [1, 50, 51] },
-    { n: 49_999, requests: 51, counts: [1, 51] },
+    { n: 49_999, requests: 51, counts: [1, 50, 51] },
   ])("keeps the last client after a full page boundary at $n", async ({ n, requests, counts }) => {
     const { result, reads } = await trial(scope, n, undefined, false);
     expect(result?.get("tail")).toBe("submitted");
@@ -83,6 +83,7 @@ describe.each(["studio", "visible"] as const)("%s intake completeness", (scope) 
     { n: 300, at: 1, invalid: true },
     { n: 1501, at: 2, omit: true },
     { n: 1501, at: 2, countOffset: -1 },
+    { n: 49_999, at: 50, omit: true },
     { n: 49_999, at: 51, omit: true },
   ])("discards the partial map without a valid ending at $at of $n", async (cut) => {
     const { result, reads } = await trial(scope, cut.n, cut);
@@ -101,7 +102,8 @@ describe.each(["studio", "visible"] as const)("%s intake completeness", (scope) 
     expect(reads).toHaveLength(requests);
     if (n < 50_000) expect(result?.get("tail")).toBe("submitted");
     else expect(result).toBeNull();
-    expect(reads.filter(r => r.exact)).toHaveLength(Math.min(2, requests));
+    const counts = requests === 51 ? [1, 50, 51] : requests === 1 ? [1] : [1, requests];
+    expect(reads.flatMap((read, i) => read.exact ? [i + 1] : [])).toEqual(counts);
     if (requests === 51) expect(reads[50]).toEqual({ start: 49_950, limit: 50, exact: true });
   });
 });

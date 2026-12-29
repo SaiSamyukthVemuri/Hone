@@ -105,8 +105,8 @@ export async function readCurrentIntake(
     const limit = Math.min(BLOCK, remaining);
     const atAbsoluteCutoff = remaining <= BLOCK;
     const start = atAbsoluteCutoff ? cap - limit : offset;
-    // Constraint: a short page alone does not prove that the filtered history is complete.
-    const checkEnd = initialCount === null || atAbsoluteCutoff || cap - remaining + limit >= initialCount;
+    // Constraint: count the last filtered page before the absolute cutoff can hide deletions behind newer inserts.
+    const checkEnd = initialCount === null || remaining <= BLOCK + stride || cap - remaining + limit >= initialCount;
     let q = supabase
       .from("client_intake_forms")
       .select("client_id, status, created_at", checkEnd ? { count: "exact" } : undefined)
@@ -122,6 +122,9 @@ export async function readCurrentIntake(
     if (checkEnd) {
       if (res.count == null || !Number.isSafeInteger(res.count) || res.count < start + res.data.length) return null;
       initialCount ??= res.count;
+      // Constraint: the one-row overlap covers at most one deletion within this timestamp range.
+      const excludedByTimestamp = cap - remaining - start;
+      if (initialCount - excludedByTimestamp - res.count > 1) return null;
     }
     const rows = res.data as Array<{ client_id: string; status: IntakeStatusValue; created_at: string }>;
     for (const r of rows) {

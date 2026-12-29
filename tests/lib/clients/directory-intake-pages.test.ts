@@ -215,3 +215,30 @@ it.each([
   if (count < 50_000) expect(result?.get("tail")).toBe("submitted");
   else expect(result).toBeNull();
 });
+
+it.each([
+  { total: 1_002, scope: "studio" },
+  { total: 1_002, scope: "visible" },
+  { total: 49_999, scope: "studio" },
+  { total: 49_999, scope: "visible" },
+])("rejects a stale reviewed result after two tied deletions at $total forms ($scope)", async ({ total, scope }) => {
+  const submitted = { client_id: "a", status: "submitted", created_at: boundary };
+  const rows: (typeof submitted)[] = [
+    ...Array(1_000).fill(submitted),
+    { ...submitted, client_id: "target" },
+    { client_id: "target", status: "reviewed", created_at: older },
+    ...Array(total - 1_002).fill({ ...submitted, created_at: "2030-01-01T09:00:00Z" }),
+  ];
+  const { db, reads } = directory((params, index) => {
+    if (index === 1) {
+      // The unfiltered count stays constant, but the next offset skips the untouched submission.
+      rows.splice(998, 2);
+      rows.unshift({ ...submitted, created_at: newer }, { ...submitted, created_at: newer });
+    }
+    return pageOf(rows, params);
+  });
+  const result = await readCurrentIntake(db, "s", scope === "visible" ? ["a", "target"] : undefined);
+  expect(reads[1].get("created_at")).toBe(`lte.${boundary}`);
+  expect(reads[1].get("offset")).toBe("999");
+  expect(result).toBeNull();
+});
