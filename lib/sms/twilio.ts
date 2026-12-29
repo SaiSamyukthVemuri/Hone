@@ -347,7 +347,7 @@ export type ProviderStops = { ok: true; stopSids: string[]; complete: boolean } 
 export async function readProviderStops(
   credentials: TwilioCredentials,
   e164: string,
-  countsAsStop: (body: string, to: string | null) => Promise<boolean>,
+  countsAsStop: (text: string, to: string | null) => Promise<boolean>,
 ): Promise<ProviderStops> {
   try {
     const query = new URLSearchParams({ From: e164, PageSize: "1000" });
