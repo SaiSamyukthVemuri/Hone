@@ -14,7 +14,7 @@ import type { ExternalIncome } from "@/lib/practice-finance/income";
 import { parseMoneyText } from "@/lib/practice-finance/money-text";
 import { buildOverview } from "@/lib/practice-finance/overview";
 import { monthEnd, monthStart, periodFor, type PeriodPreset } from "@/lib/practice-finance/period";
-import { buildProfitability, DEFAULT_ASSUMPTIONS, type Assumptions } from "@/lib/practice-finance/profitability";
+import { prepareProfitability, DEFAULT_ASSUMPTIONS, type Assumptions } from "@/lib/practice-finance/profitability";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { hasUnpostedExpenses, type RecurringExpense } from "@/lib/practice-finance/recurring";
 import { revenueForPeriod } from "@/lib/practice-finance/revenue";
@@ -86,14 +86,16 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
 
   const overview = useMemo(() => buildOverview({ ...base, period, asOf: { preset, todayLocal: data.todayLocal }, trendMonths: data.months }), [base, period, preset, data.todayLocal, data.months]);
   const pnl = useMemo(() => buildProfitAndLoss({ ...base, period }), [base, period]);
-  const profitability = useMemo(() => {
+  const { lateCancelHours, reservePercent } = assumptions;
+  const reportForReserve = useMemo(() => {
     const rev = revenueForPeriod(data.revenue, period);
     if (!pnl.ok || !rev.ok) return null;
-    return buildProfitability({
-      period, column: pnl.total, revenue: rev.totals, entries: rev.entries, entriesComplete: rev.entriesComplete, expenses, currency, categories, activity: data.activity, assumptions,
+    return prepareProfitability({
+      period, column: pnl.total, revenue: rev.totals, entries: rev.entries, entriesComplete: rev.entriesComplete, expenses, currency, categories, activity: data.activity,
       sinceFirstEquipment: (start) => { const r = buildProfitAndLoss({ ...base, period: { start, end: period.end } }); return r.ok ? r.total : null; },
-    });
-  }, [data.revenue, data.activity, period, pnl, expenses, currency, categories, assumptions, base]);
+    }, lateCancelHours);
+  }, [data.revenue, data.activity, period, pnl, expenses, currency, categories, lateCancelHours, base]);
+  const profitability = useMemo(() => reportForReserve?.(reservePercent) ?? null, [reportForReserve, reservePercent]);
   const budgetStatus = useMemo(() => (pnl.ok ? budgetView(budgets, pnl.total, period, categories, currency) : ({ ok: false, reason: "partial_month" } as const)), [pnl, budgets, period, categories, currency]);
 
   const onDrill = useCallback((q: DrillQuery, title: string, total: number) => {

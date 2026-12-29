@@ -156,6 +156,53 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     expect(text()).toContain("not what the machine itself earned");
   });
 
+  it("updates the reserve without rereading visits and refreshes it when the period or revenue changes", async () => {
+    let reads = 0;
+    const { data, api } = mount(false, false, (d) => {
+      const entry = (date: string, cents: number) => ({
+        date, practitioner: "Avery", grossCollectedCents: cents, refundsCents: 0, netCollectedCents: cents,
+        waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 60, taxCollectedCents: null,
+      });
+      const entries = [entry("2026-11-10", 10000), entry("2026-12-10", 5005)];
+      if (d.activity.status !== "available") throw new Error("Missing test appointments");
+      const appointments = d.activity.appointments;
+      Object.defineProperty(d.activity, "appointments", { get() { reads++; return appointments; } });
+      Object.assign(d, { income: [], revenue: { ...d.revenue, entries } });
+    });
+    await tab("Profitability");
+    const slider = labelled("Share to set aside");
+    expect(text()).toContain("$7.50 toward");
+    expect(reads).toBeGreaterThan(0);
+    reads = 0;
+    setValue(slider, "10");
+    expect(text()).toContain("$15.01 toward");
+    setValue(slider, "0");
+    expect(text()).toContain("$0.00 toward");
+    expect(reads).toBe(0);
+
+    setValue(slider, "10");
+    expect(reads).toBe(0);
+    setValue(labelled("Count cancellations"), "24");
+    expect(text()).toContain("less than 24 hours before the start");
+    expect(reads).toBeGreaterThan(0);
+    setValue(host!.querySelector<HTMLSelectElement>("#pf-period")!, "last-month");
+    expect(text()).toContain("$10.00 toward");
+    const refresh = (revenue: typeof data.revenue, activity = data.activity) => act(() => {
+      root!.render(createElement(PracticeFinanceApp, { api, data: { ...data, revenue, activity } }));
+    });
+    refresh(data.revenue, { status: "unavailable", reason: "Appointments could not be read." });
+    expect(text()).toContain("Appointments could not be read.");
+    expect(text()).toContain("$10.00 toward");
+    refresh({ ...data.revenue, months: data.revenue.months.filter((m) => m.month !== "2026-04") });
+    setValue(slider, "25");
+    expect(text()).toContain("Set-aside unavailable");
+    expect(text()).not.toMatch(/\$[\d,.]+ toward/);
+    refresh({ ...data.revenue, entries: [] });
+    expect(text()).toContain("$0.00 toward");
+    refresh(data.revenue);
+    expect(text()).toContain("$25.00 toward");
+  });
+
   it("a custom partial period shows dated columns, and a period outside the loaded months is refused", async () => {
     mount();
     setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "custom");

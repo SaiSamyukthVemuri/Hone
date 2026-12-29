@@ -62,7 +62,6 @@ export function ClientPersonalNotesEditor({
   const initial: NoteRead = opened ?? firstRead;
   const currentSave = saved && !laterRead(initial.updated_at, saved.updated_at) ? saved : null;
   const revision = currentSave?.updated_at ?? initial.updated_at;
-  // A notes-only check cannot attest to a hidden warning from a different revision.
   const warningsNeedRefresh = currentSave?.warningUnverified &&
     (initial.warningUnverified || initial.updated_at !== currentSave.updated_at);
   const [warningsOpen, setWarningsOpen] = useState(false);

@@ -816,15 +816,19 @@ async function ClientProcedureRecordsSection({
     timezone,
   );
   const domain = startPerfSpan("records.domain");
-  const clients = await getClientsForStudio(studioId, "procedures");
-  const filteredClient = filter.clientId
-    ? (clients.find((c) => c.id === filter.clientId) ?? null)
-    : null;
-  const records = await getClientProcedureRecords(studioId, {
+  const clientsRead = getClientsForStudio(studioId, "procedures");
+  const recordsRead = getClientProcedureRecords(studioId, {
     clientId: filter.clientId,
     fromUtc,
     toUtcExclusive,
   });
+  // Constraint: observe early record failures without letting them mask a roster failure.
+  recordsRead.catch(() => undefined);
+  const clients = await clientsRead;
+  const filteredClient = filter.clientId
+    ? (clients.find((c) => c.id === filter.clientId) ?? null)
+    : null;
+  const records = await recordsRead;
   const audit = await getProcedureAuditEvents(
     studioId,
     records.map((r) => r.sessionId),
