@@ -74,12 +74,12 @@ export async function setCurrentStep(
 
 export async function acknowledgeWelcome(studioId: string): Promise<{ ok: boolean; transitioned: boolean }> {
   const db = await createClient();
-  const { error: seedError } = await db.from(TABLE).upsert(
+  const { error: seedError } = await db.from("studio_onboarding").upsert(
     { studio_id: studioId },
     { onConflict: "studio_id", ignoreDuplicates: true },
   );
   if (seedError) return { ok: false, transitioned: false };
-  const { data, error } = await db.from(TABLE)
+  const { data, error } = await db.from("studio_onboarding")
     .update({ completed_steps: ["welcome"], current_step: "timezone", status: "in_progress" })
     .eq("studio_id", studioId)
     .eq("completed_steps", "{}")
