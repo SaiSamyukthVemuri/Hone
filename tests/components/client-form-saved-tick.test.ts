@@ -51,3 +51,25 @@ it("does not update an empty conflict panel when the editor mounts", async () =>
   expect(document.querySelector("form")).not.toBeNull();
   expect(commits).toHaveBeenCalledOnce();
 });
+
+it("requires a fresh review of both clipped values when a new conflict arrives", async () => {
+  const middle = "x".repeat(3000);
+  await save({ ok: false, error: "Review these changes.", conflicts: [{
+    key: "allergies", label: "Allergies", current: "first" + middle + "end", yours: "start" + middle + "last",
+  }] });
+  const apply = () => [...document.querySelectorAll("button")].find(b => b.textContent === "Apply my change")!;
+  expect(apply().disabled).toBe(true);
+  const sides = document.querySelectorAll<HTMLDetailsElement>('[data-testid="client-save-conflict"] details');
+  expect(sides).toHaveLength(2);
+  for (const side of sides) {
+    await act(async () => {
+      side.open = true;
+      side.dispatchEvent(new Event("toggle"));
+    });
+  }
+  expect(apply().disabled).toBe(false);
+  await act(async () => {
+    document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(apply().disabled).toBe(true);
+});

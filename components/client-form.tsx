@@ -213,7 +213,7 @@ export function ClientForm({
   const [values, setValues] = useState<ClientFormValues>(initialValues);
   const [error, setError] = useState<string | null>(null);
   const [panelRendered, setPanelRendered] = useState(false);
-  const [openedFull, setOpenedFull] = useState<ReadonlySet<string>>(new Set());
+  const [openedFull, setOpenedFull] = useState<ReadonlySet<string>>(() => new Set());
   const [possibleDuplicates, setPossibleDuplicates] =
     useState<ClientFormActionResult["possibleDuplicates"]>(undefined);
   const [pending, startTransition] = useTransition();
@@ -291,7 +291,7 @@ export function ClientForm({
 
   useEffect(() => {
     setPanelRendered(Boolean(conflicts && conflicts.length > 0));
-    setOpenedFull(new Set());
+    setOpenedFull((opened) => opened.size ? new Set() : opened);
   }, [conflicts]);
 
   function keepCurrent() {
