@@ -12,7 +12,7 @@ export function SelectedObservations({ chips }: { chips: readonly string[] }) {
         aria-live="polite"
         className={
           has
-            ? "text-sm text-neutral-800 dark:text-neutral-200"
+            ? "text-sm [overflow-wrap:anywhere] text-neutral-800 dark:text-neutral-200"
             : "text-sm italic text-neutral-400"
         }
       >

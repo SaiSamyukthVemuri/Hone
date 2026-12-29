@@ -38,8 +38,9 @@ async function seedBufferScenario(): Promise<{
   return { seed, clientId, neighbourId };
 }
 async function submitOverrideBooking(page: Page, clientId: string, localHHMM: string) {
-  await page.goto(`/clients/${clientId}`);
-  await page.getByRole("button", { name: /^Book appointment$/i }).click();
+  await page.goto(`/clients/${clientId}?book=1`);
+  await page.waitForURL((url) => !url.searchParams.has("book"));
+  await expect(page.getByRole("heading", { name: "Book appointment" })).toBeVisible();
   const overrideToggle = page.getByRole("checkbox", {
     name: /Book outside your normal availability/i,
   });
@@ -76,8 +77,9 @@ test("non-owner never sees the override control (owner-only)", async ({ page }) 
   const { seed, clientId } = await seedBufferScenario();
   const member = await seedE2eMember(seed);
   await loginByMagicLink(page, member.email);
-  await page.goto(`/clients/${clientId}`);
-  await page.getByRole("button", { name: /^Book appointment$/i }).click();
+  await page.goto(`/clients/${clientId}?book=1`);
+  await page.waitForURL((url) => !url.searchParams.has("book"));
+  await expect(page.getByRole("heading", { name: "Book appointment" })).toBeVisible();
   await expect(
     page.getByRole("checkbox", { name: /Book outside your normal availability/i }),
   ).toHaveCount(0);

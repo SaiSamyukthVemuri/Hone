@@ -6,6 +6,7 @@ function read(rel: string): string {
 }
 const BASE = "app/(app)/clients/[id]/sessions/[sessionId]";
 const VIEW = read(`${BASE}/session-blocks-view.tsx`);
+const PICKER = read("components/finding-picker.tsx");
 const FORM = read(`${BASE}/block-setup-form.tsx`);
 const SIMPLE = read(`${BASE}/simplified-entry-form.tsx`);
 const LABELS = read("lib/sessions/charting-labels.ts");
@@ -47,18 +48,18 @@ describe("B. one unified observations & skin response box (charting unification)
     expect(FORM).not.toMatch(/\{CLIENT_RESPONSE_HEADING\}/);
     expect(FORM).not.toMatch(/\{TREATMENT_OBSERVATIONS_HELPER\}/);
     expect(FORM).not.toMatch(/\{CLIENT_RESPONSE_HELPER\}/);
-    expect(FORM).toMatch(/observationChipGroups\(MERGED_OBSERVATION_CHIPS\)\.map/);
-    expect(FORM).toMatch(/toggleFindingChip\(draft\.observationChips, c\)/);
-    expect(FORM).toMatch(/isChipSelected\(draft\.observationChips, c\)/);
+    expect(FORM).toMatch(/<FindingPicker\b/);
+    expect(PICKER).toMatch(/toggleFindingChip\(chips, c\)/);
+    expect(PICKER).toMatch(/isChipSelected\(chips, c\)/);
     expect(FORM).not.toMatch(/REACTION_TYPES\.map/);
     expect(FORM).not.toMatch(/update\("reactionType", draft\.reactionType === r \? "" : r\)/);
     expect(FORM).toMatch(/<SelectedObservations chips=\{draft\.observationChips\}/);
   });
   it("(#7) the merged vocabulary is the single chip source (presets + reaction labels), no split lists", () => {
-    expect(FORM.match(/observationChipGroups\(MERGED_OBSERVATION_CHIPS\)\.map/g)?.length).toBe(1);
+    expect(FORM.match(/<FindingPicker\b/g)?.length).toBe(1);
     expect(FORM).not.toMatch(/COMMON_COMMENTS\.map/);
     expect(FORM).not.toMatch(/REACTION_TYPES\.map/);
-    expect(FORM).toMatch(/update\("observationChips", toggleFindingChip\(draft\.observationChips, c\)\)/);
+    expect(FORM).toMatch(/update\("observationChips", chips\)/);
     expect(FORM).not.toMatch(/toggleChip\([^)]*reactionType/);
     expect(FORM).not.toMatch(/update\("reactionType",/);
   });

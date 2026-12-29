@@ -47,6 +47,21 @@ describe("the side of a chosen area", () => {
     expect(follows(chip("Ears"), row("Neck")!), "Ears shares the last line with Neck").toBe(true);
   });
 
+  it("separates the side for one area from the action that changes every area", async () => {
+    await mount([{ area: "Chin", laterality: "left" }]);
+    const all = () => document.querySelector('[data-area-side="all"]');
+    expect(all()).toBeNull();
+    await click(chip("Neck"));
+    for (const area of ["Chin", "Neck"]) {
+      expect(chip(area).getAttribute("aria-pressed")).toBe("true");
+      expect(row(area)!.querySelector(`[role="group"][aria-label="Side for ${area}"]`)).not.toBeNull();
+    }
+    expect(all()!.textContent).toContain("Apply to all 2 areas");
+    await click(row("Neck")!.querySelector<HTMLButtonElement>('[aria-label="Remove Neck"]')!);
+    expect(all()).toBeNull();
+    expect(saved).toEqual([{ area: "Chin", laterality: "left" }]);
+  });
+
   it("a side nobody chose is stored as before and is marked as no side, so it can be shown calmly", async () => {
     await mount([]);
     await click(chip("Chin"));

@@ -48,6 +48,10 @@ export function reactionTypeForLabel(label: string): ReactionType | null {
 }
 
 export const SAFETY_RESPONSE_LABELS: ReadonlyArray<string> = [
+  "Intense redness",
+  "Mild swelling",
+  "Moderate swelling",
+  "Intense swelling",
   "Redness (erythema)",
   "Slight swelling (edema)",
   "Sensitive skin",
@@ -66,6 +70,10 @@ export function isClinicalResponseLabel(label: string): boolean {
 }
 
 const SAFETY_RESPONSE_SEVERITY_PEER: Readonly<Record<string, ReactionType>> = {
+  "intense redness": "moderate_redness",
+  "mild swelling": "swelling",
+  "moderate swelling": "swelling",
+  "intense swelling": "swelling",
   "redness (erythema)": "mild_redness",
   "slight swelling (edema)": "swelling",
   "sensitive skin": "sensitivity",

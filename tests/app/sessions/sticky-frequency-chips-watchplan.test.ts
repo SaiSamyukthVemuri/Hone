@@ -5,6 +5,7 @@ import { pickPreClientWatchPlanSource } from "@/lib/sessions/clinical-summary";
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
+const PICKER = read("components/finding-picker.tsx");
 const FORM = read(
   "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx",
 );
@@ -87,8 +88,8 @@ describe("merged observation & reaction chips render consistently", () => {
     FORM.indexOf("save-treatment-area"),
   );
   it("every merged chip (including reaction labels) renders with a leading + when unselected, except in the New view", () => {
-    expect(box).toMatch(/observationChipGroups\(MERGED_OBSERVATION_CHIPS\)\.map/);
-    expect(box).toMatch(/selected \|\| isNewView \? c : `\+ \$\{c\}`/);
+    expect(box).toMatch(/<FindingPicker\b/);
+    expect(PICKER).toMatch(/isNewView \? label : selected \? c : `\+ \$\{c\}`/);
     expect(FORM).not.toMatch(/\+ \{reactionTypeLabel\(r\)\}/);
   });
   it("no bare reaction chip renders outside the unified multi-select box", () => {
@@ -96,9 +97,9 @@ describe("merged observation & reaction chips render consistently", () => {
     expect(FORM).not.toMatch(/reactionTypeLabel\(r\)/);
   });
   it("selection is a MULTI-select toggle on observationChips (reaction folded in), not single-select on reaction_type", () => {
-    expect(box).toMatch(/aria-pressed=\{selected\}/);
+    expect(PICKER).toMatch(/aria-pressed=\{selected\}/);
     expect(box).toMatch(
-      /update\("observationChips", toggleFindingChip\(draft\.observationChips, c\)\)/,
+      /update\("observationChips", chips\)/,
     );
     expect(FORM).not.toMatch(/aria-pressed=\{draft\.reactionType === r\}/);
     expect(FORM).not.toMatch(

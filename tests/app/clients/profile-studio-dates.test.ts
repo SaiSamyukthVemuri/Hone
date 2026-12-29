@@ -18,7 +18,7 @@ const text = (el: React.ReactElement) => renderToStaticMarkup(el).replace(/<[^>]
 describe("one session shows one date across the profile (studio time zone)", () => {
   it("a session at 03:00 UTC, late evening in a Toronto studio, reads Dec 31, 2025 in the stats and every card", () => {
     const stats = text(createElement(VisitSummary, {
-      clientId: "c", lastVisit: { kind: "session", id: "s", at: AT }, lastChartedAt: AT, lastChartedSessionId: "s",
+      clientId: "c", lastVisit: { kind: "session", id: "s", at: AT },
       next: null, chartedSessions: 1, timezone: TZ, timeFormat: "12h",
     }));
     const card = text(createElement(LastVisitCard, {

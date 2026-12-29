@@ -34,34 +34,46 @@ async function mount(view: "new" | "current" = "new") {
 const group = (name: string) => [...host!.querySelectorAll<HTMLElement>('[role="group"]')].find((el) => el.getAttribute("aria-label") === name) ?? null;
 const chip = (label: string) => host!.querySelector<HTMLButtonElement>(`[data-testid="obs-chip-${label}"]`)!;
 
-describe("the pass form shows redness, swelling and sensitivity as groups of independent choices", () => {
-  it("each group holds its chips", async () => {
-    await mount();
+describe("finding rows in the pass editor", () => {
+  it.each(["new", "current"] as const)("uses the same grouped values in %s", async view => {
+    await mount(view);
     expect(group("Redness")?.contains(chip("Mild redness"))).toBe(true);
-    expect(group("Redness")?.contains(chip("Redness (erythema)"))).toBe(true);
-    expect(group("Swelling")?.contains(chip("Swelling"))).toBe(true);
+    expect(group("Swelling")?.contains(chip("Intense swelling"))).toBe(true);
     expect(group("Sensitivity")?.contains(chip("Sensitive skin"))).toBe(true);
-    expect(group("Hair & follicle")?.contains(chip("Coarse hair"))).toBe(true);
-    expect(group("Growth")?.contains(chip("Lots of anagen"))).toBe(true);
-    expect(group("Other")?.contains(chip("Client tolerated well"))).toBe(true);
-    expect(chip("Coarse hair").textContent).toBe("Coarse hair");
+    expect(group("Hair")?.contains(chip("Coarse hair"))).toBe(true);
+    expect(group("Stage")?.contains(chip("Anagen"))).toBe(true);
+    expect(chip("Coarse hair").textContent).toBe(view === "new" ? "Coarse" : "+ Coarse hair");
+    expect(chip("Lots of anagen").closest("details")).not.toBeNull();
+    expect(chip("Client tolerated well")).toBeTruthy();
   });
 
-  it("the Classic view keeps its four groups and the plus on an open choice", async () => {
-    await mount("current");
-    expect(group("Other observations")?.contains(chip("Coarse hair"))).toBe(true);
-    expect(group("Hair & follicle")).toBeNull();
-    expect(chip("Coarse hair").textContent).toBe("+ Coarse hair");
-  });
-
-  it("two chips in one group are selected independently, and unselecting one leaves the other", async () => {
+  it("uses a separate row for every category in the new view", async () => {
     await mount();
+    for (const [label, choices] of Object.entries({
+      Redness: ["Mild", "Moderate", "Intense"],
+      Swelling: ["Mild", "Moderate", "Intense"],
+      Hair: ["Fine", "Medium", "Coarse"],
+      Density: ["Light", "Medium", "Dense"],
+      "Hair type": ["Vellus", "Accelerated vellus", "Terminal"],
+      Follicle: ["Shallow", "Deep", "Curved", "Well-hydrated", "Dehydrated"],
+      Stage: ["Anagen", "Catagen", "Telogen"],
+      Skin: ["PIE", "PIH", "Acne", "Rosacea"],
+      Clearance: ["Partial", "Almost full", "Full"],
+    })) {
+      expect([...group(label)!.querySelectorAll("button")].map(b => b.textContent)).toEqual(choices);
+    }
     await act(async () => chip("Mild redness").click());
-    await act(async () => chip("Redness (erythema)").click());
-    expect(chip("Mild redness").getAttribute("aria-pressed")).toBe("true");
-    expect(chip("Redness (erythema)").getAttribute("aria-pressed")).toBe("true");
-    await act(async () => chip("Mild redness").click());
+    await act(async () => chip("Moderate redness").click());
     expect(chip("Mild redness").getAttribute("aria-pressed")).toBe("false");
-    expect(chip("Redness (erythema)").getAttribute("aria-pressed")).toBe("true");
+    expect(chip("Moderate redness").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps independent selections in one row", async () => {
+    await mount();
+    for (const c of ["Deep follicles", "Curved follicles", "Deep follicles"]) {
+      await act(async () => chip(c).click());
+    }
+    expect(chip("Deep follicles").getAttribute("aria-pressed")).toBe("false");
+    expect(chip("Curved follicles").getAttribute("aria-pressed")).toBe("true");
   });
 });

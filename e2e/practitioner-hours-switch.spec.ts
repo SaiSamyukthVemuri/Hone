@@ -93,8 +93,9 @@ for (const size of SIZES) {
       const header = page.locator(`[data-testid="team-day-column-header"][data-practitioner-id="${pat.practitionerId}"]`);
       await expect(header).toContainText("10:00 AM – 2:00 PM");
       await shot(page, "calendar-day");
-      await page.goto(`/clients/${clientId}`);
-      await page.getByRole("button", { name: /^Book appointment$/i }).click();
+      await page.goto(`/clients/${clientId}?book=1`);
+      await page.waitForURL((url) => !url.searchParams.has("book"));
+      await expect(page.getByRole("heading", { name: "Book appointment" })).toBeVisible();
       await page.locator('input[type="date"]').fill(day);
       await page.getByLabel("Practitioner", { exact: true }).selectOption({ label: pat.displayName });
       const slots = page.getByRole("button", { name: SLOT });
@@ -109,8 +110,9 @@ for (const size of SIZES) {
         [seed.studioId, owner.id, other, serviceId, day, (randomUUID() + randomUUID()).replace(/-/g, "")],
       );
       expect(res.result).toBe("created");
-      await page.goto(`/clients/${clientId}`);
-      await page.getByRole("button", { name: /^Book appointment$/i }).click();
+      await page.goto(`/clients/${clientId}?book=1`);
+      await page.waitForURL((url) => !url.searchParams.has("book"));
+      await expect(page.getByRole("heading", { name: "Book appointment" })).toBeVisible();
       await page.locator('input[type="date"]').fill(day);
       await page.getByLabel("Practitioner", { exact: true }).selectOption({ label: pat.displayName });
       await expect(slots.first()).toHaveText("10:00 AM", { timeout: 20_000 });

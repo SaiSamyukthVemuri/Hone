@@ -77,11 +77,13 @@ describe("Records page expiry states + banner", () => {
     // Badge text comes from supplyExpiryLabel (one source of truth incl. the
     // PR #317 "Expires today" state) — not hardcoded literals in the page.
     expect(PAGE).toMatch(/supplyExpiryLabel\(expiry\)/);
-    expect(PAGE).toMatch(/<StatusPill tone=\{statusTone\}>\{expiryLabel \?\?/);
-    expect(PAGE).toMatch(/expiry === "expired" \? "danger"/);
-    // "today" and "expiring" share the amber treatment.
-    expect(PAGE).toMatch(/expiry === "today" \|\| expiry === "expiring" \? "warning"/);
-    expect(PAGE).toMatch(/discarded \|\| usedUp \? "neutral" : "success"/);
+    expect(PAGE).toMatch(/<SterileStatusPill status=\{expiry\}/);
+    expect(PAGE).toMatch(/expired: \{ tone: "danger"/);
+    expect(PAGE).toMatch(/today: \{ tone: "warning"/);
+    expect(PAGE).toMatch(/expiring: \{ tone: "warning"/);
+    expect(PAGE).toMatch(/discarded: \{ tone: "danger"/);
+    expect(PAGE).toMatch(/used_up: \{ tone: "info"/);
+    expect(PAGE).toMatch(/neutral: \{ tone: "success"/);
     // The expiry date itself is coloured too, so the row still stands out in a long log.
     expect(PAGE).toMatch(/statusTone === "danger" \? "font-medium text-danger-fg" : statusTone === "warning" \? "font-medium text-warning-fg"/);
   });

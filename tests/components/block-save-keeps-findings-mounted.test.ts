@@ -134,6 +134,25 @@ describe("changing only the minutes", () => {
 });
 
 describe("changing the findings", () => {
+  it("adds a custom chip without submitting the form, reopens it and removes it independently", async () => {
+    await open({ comments: NOTE, observation_chips: ["Fine hair"] });
+    const input = host!.querySelector<HTMLInputElement>('input[aria-label="Custom finding"]')!;
+    await type(input, "  Dry   skin ");
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(saves.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
+    await type(input, "dry skin");
+    expect(host!.textContent).toContain("Already selected.");
+    await type(input, "");
+    const sent = await save();
+    expect(sent.readings).toMatchObject({ comments: NOTE, observationChips: ["Fine hair", "Custom: Dry skin"] });
+    close();
+    await open({ comments: NOTE, observation_chips: sent.readings.observationChips });
+    const custom = host!.querySelector<HTMLButtonElement>('[data-testid="custom-finding"]')!;
+    expect(custom.textContent).toBe("Dry skin");
+    await act(async () => custom.click());
+    expect((await save()).readings).toMatchObject({ comments: NOTE, observationChips: ["Fine hair"] });
+  });
+
   it("stores the findings that the practitioner sees selected", async () => {
     await open({ comments: "tender near jaw", observation_chips: ["Fine hair"] });
     await act(async () => chip("Coarse hair").click());

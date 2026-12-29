@@ -769,11 +769,6 @@ export default async function ClientCheatSheetPage({
   const fitzpatrickSelfReported = selfReportedFitzpatrick
     ? `Type ${selfReportedFitzpatrick.type}, score ${selfReportedFitzpatrick.score}/40`
     : "Not completed";
-  const lastChartedDetail = lastTreatment
-    ? [lastTreatmentSummary?.areas.map((a) => a.name).join(", "), lastTreatment.modality === "laser" ? "Laser" : "Electrolysis"]
-        .filter(Boolean)
-        .join(" · ")
-    : null;
   const firstTreated = treatmentIntelligence.overall.firstTreated;
   const fitzpatrickFields = (
     <div>
@@ -819,13 +814,13 @@ export default async function ClientCheatSheetPage({
                   <StatusPill>Paused</StatusPill>
                 ) : null}
               </div>
-              <p data-testid="client-profile-subline" className="mt-0.5 text-xs text-fg-muted">
-                {client.pronouns && <span>{client.pronouns} · </span>}
-                {client.archived_at ? "Archived client" : client.paused_at ? "Paused client" : "Client profile"}
-                {firstTreated && (
-                  <span> · First treated {formatStudioDate(firstTreated, studio.timezone)}</span>
-                )}
-              </p>
+              {(client.pronouns || firstTreated) && (
+                <p data-testid="client-profile-subline" className="mt-0.5 text-xs text-fg-muted">
+                  {client.pronouns}
+                  {client.pronouns && firstTreated && " · "}
+                  {firstTreated && <span>First treated {formatStudioDate(firstTreated, studio.timezone)}</span>}
+                </p>
+              )}
               {firstVisitMatch && (
                 <p data-testid="client-first-visit-match" className="mt-1 text-xs text-fg-muted">
                   {firstVisitMatch.linked
@@ -858,12 +853,14 @@ export default async function ClientCheatSheetPage({
             <PendingLink
               href={`/clients/${client.id}/sessions/new`}
               pendingLabel="Opening new session…"
+              aria-describedby="client-walk-in-hint"
               className={buttonClasses({ variant: "primary" })}
             >
               + Log session
             </PendingLink>
-            <div data-booking className="has-[>div]:order-last has-[>div]:col-span-2 has-[>div]:basis-full [&>button]:w-full sm:[&>button]:w-auto">
+            <div data-booking className="order-last col-span-2 basis-full empty:hidden">
               <BookAppointment
+                key={client.id}
                 clientId={client.id}
                 initiallyOpen={autoOpenBooking}
                 services={services}
@@ -902,8 +899,8 @@ export default async function ClientCheatSheetPage({
             </PendingLink>
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3">
-          <p className="min-w-0 flex-1 text-[11px] leading-snug text-fg-muted md:text-xs">
+        <div className="flex justify-end">
+          <p id="client-walk-in-hint" className="sr-only">
             Log session is for walk-ins. For booked appointments, chart from the
             appointment row in Sessions.
           </p>
@@ -936,10 +933,6 @@ export default async function ClientCheatSheetPage({
             appointments: overviewVisitAppointments,
             nowMs: visitNowMs,
           })}
-          lastChartedAt={lastTreatment?.started_at ?? null}
-          lastChartedSessionId={lastTreatment?.id ?? null}
-          lastChartedDetail={lastChartedDetail}
-          lastChartedUnavailable={clinicalHistoryUnavailable}
           chartedSessions={treatmentIntelligence.overall.chartedSessions}
           chartedSessionsUnavailable={intelligenceUnavailable}
           next={pickNextAppointment({ appointments: overviewVisitAppointments, nowMs: visitNowMs })}

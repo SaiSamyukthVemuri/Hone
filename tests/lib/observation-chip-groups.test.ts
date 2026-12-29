@@ -1,45 +1,43 @@
 import { describe, expect, it } from "vitest";
-import { MERGED_OBSERVATION_CHIPS, findingRows, normalizeChips, observationChipGroups } from "@/lib/observation-chips";
+import { ADDITIONAL_FINDINGS, MERGED_OBSERVATION_CHIPS, hydrateLegacyChips, normalizeChips, toggleFindingChip, verifyStoredChips } from "@/lib/observation-chips";
+import { customFinding, FINDING_ROWS, FINDING_VALUES } from "@/lib/sessions/finding-options";
+import { notableReactionLabel } from "@/lib/sessions/reaction-unified";
 
-const groups = observationChipGroups(MERGED_OBSERVATION_CHIPS);
-const byKey = Object.fromEntries(groups.map((g) => [g.key, g]));
-
-describe("Sam 18 Dec item 4: redness, swelling and sensitivity are grouped for display only", () => {
-  it("groups the redness, swelling and sensitivity choices, in that order, before everything else", () => {
-    expect(groups.map((g) => g.label)).toEqual(["Redness", "Swelling", "Sensitivity", "Other observations"]);
-    expect(byKey.redness.chips).toEqual(["Redness (erythema)", "Mild redness", "Moderate redness"]);
-    expect(byKey.swelling.chips).toEqual(["Slight swelling (edema)", "Swelling"]);
-    expect(byKey.sensitivity.chips).toEqual(["Sensitive skin", "Sensitivity"]);
+describe("chart findings", () => {
+  it("keeps every stored option available exactly once, including historical labels", () => {
+    const all = [...FINDING_VALUES, ...ADDITIONAL_FINDINGS];
+    expect(all.sort()).toEqual([...MERGED_OBSERVATION_CHIPS].sort());
+    expect(new Set(all).size).toBe(all.length);
+    expect(normalizeChips(all)).toEqual(all);
+    expect(ADDITIONAL_FINDINGS).toEqual(expect.arrayContaining(["Redness (erythema)", "Slight swelling (edema)", "Swelling", "Lots of anagen"]));
   });
 
-  it("every chip appears exactly once with its stored label unchanged; the rest keep their order", () => {
-    const flat = groups.flatMap((g) => g.chips);
-    expect([...flat].sort()).toEqual([...MERGED_OBSERVATION_CHIPS].sort());
-    expect(new Set(flat).size).toBe(flat.length);
-    expect(byKey.more.chips).toEqual(MERGED_OBSERVATION_CHIPS.filter((c) => !["redness", "swelling", "sensitivity"].some((k) => byKey[k].chips.includes(c))));
-  });
-
-  it("chips in one group stay independent values: two of them can be recorded together and round-trip as stored", () => {
+  it("distinguishes short labels in saved findings and preserves independent choices", () => {
+    const stored = FINDING_ROWS.flatMap(row => row.choices.filter(([label]) => label === "Medium").map(([, value]) => value));
+    expect(stored).toEqual(["Medium hair", "Medium density"]);
+    const selected = [...stored, "Deep follicles", "Curved follicles", "PIE", "PIH"];
+    expect(verifyStoredChips(normalizeChips(selected), selected)).toEqual({ ok: true });
     expect(normalizeChips(["Mild redness", "Redness (erythema)", "Sensitive skin", "Sensitivity"])).toEqual(["Mild redness", "Redness (erythema)", "Sensitive skin", "Sensitivity"]);
   });
 
-  it("the New view splits the last group into hair, growth and other, and loses no choice", () => {
-    const rows = groups.flatMap((g) => findingRows(g, true));
-    expect(rows.map((r) => r.label)).toEqual(["Redness", "Swelling", "Sensitivity", "Hair & follicle", "Growth", "Other"]);
-    const flat = rows.flatMap((r) => r.chips);
-    expect([...flat].sort()).toEqual([...MERGED_OBSERVATION_CHIPS].sort());
-    expect(new Set(flat).size).toBe(flat.length);
-    expect(rows.find((r) => r.key === "hair")!.chips).toEqual(["Coarse hair", "Fine hair", "Deep follicles", "Curved follicles", "Shallow follicles", "Dehydrated follicles"]);
-    expect(rows.find((r) => r.key === "growth")!.chips).toEqual(["Lots of anagen", "Lots of catagen", "Lots of telogen"]);
-    expect(groups.flatMap((g) => findingRows(g, false))).toEqual(groups);
+  it("replaces a chosen grade or clearance without changing other findings", () => {
+    const initial = ["Partial clearance", "Mild redness", "Mild swelling", "Anagen"];
+    const changed = ["Intense redness", "Moderate swelling", "Almost full clearance"].reduce(toggleFindingChip, initial);
+    expect(changed).toEqual(["Anagen", "Intense redness", "Moderate swelling", "Almost full clearance"]);
+    expect(toggleFindingChip(changed, "Moderate swelling")).toEqual(["Anagen", "Intense redness", "Almost full clearance"]);
   });
 
-  it("a choice nobody sorted yet lands under Other, never nowhere", () => {
-    const [more] = observationChipGroups(["A new observation"]);
-    expect(findingRows(more, true)).toEqual([{ key: "more", label: "Other", chips: ["A new observation"] }]);
+  it.each(["Intense redness", "Mild swelling", "Moderate swelling", "Intense swelling"])("preserves %s in reaction summaries", label => {
+    expect(toggleFindingChip(["No visible reaction"], label)).toEqual([label]);
+    expect(toggleFindingChip([label, "PIE"], "No visible reaction")).toEqual(["PIE", "No visible reaction"]);
+    expect(notableReactionLabel(null, [[label]])).toBe(label);
   });
 
-  it("an empty group is left out", () => {
-    expect(observationChipGroups(["Coarse hair"]).map((g) => g.key)).toEqual(["more"]);
+  it("never interprets a new finding or custom text in a historical note", () => {
+    const note = "Anagen, PIE, Mild swelling, Custom: Dry skin";
+    expect(hydrateLegacyChips(note)).toEqual({ chips: [], freeText: note });
+    expect(customFinding("  Dry   skin ")).toBe("Custom: Dry skin");
+    expect(normalizeChips(["Custom: Dry skin", "Custom: dry skin", "Custom: ", "Custom: " + "x".repeat(61), "unlisted", "constructor"])).toEqual(["Custom: Dry skin"]);
+    expect(verifyStoredChips(["Custom: Dry skin"], ["Custom: Dry skin"])).toEqual({ ok: true });
   });
 });

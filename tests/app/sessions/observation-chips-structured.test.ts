@@ -16,10 +16,12 @@ const DRAFT = read("lib/sessions/block-draft.ts");
 const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts") + read("lib/sessions/area-normalize.ts");
 const ROW = read("components/entry-row.tsx");
 
+const picker = read("components/finding-picker.tsx");
 describe("block-setup-form — chips are STRUCTURAL state, not derived from text", () => {
   it("chip buttons read/write observationChips via the structured helpers", () => {
-    expect(FORM).toMatch(/isChipSelected\(draft\.observationChips, c\)/);
-    expect(FORM).toMatch(/toggleFindingChip\(draft\.observationChips, c\)/);
+    expect(FORM).toMatch(/<FindingPicker\s+chips=\{draft\.observationChips\}/);
+    expect(picker).toMatch(/isChipSelected\(chips, c\)/);
+    expect(picker).toMatch(/toggleFindingChip\(chips, c\)/);
     // The old string/token approach must be gone from this form.
     expect(FORM).not.toMatch(/isCommentSelected|toggleComment/);
   });

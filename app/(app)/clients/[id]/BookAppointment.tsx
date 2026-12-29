@@ -14,7 +14,6 @@ import {
   fetchEligiblePractitionersAction,
   type EligiblePractitioner,
 } from "./booking-actions";
-import { buttonClasses } from "@/components/ui/button";
 import { bookAppointmentForClientAction } from "../../calendar/actions";
 
 type Slot = { start: string; end: string; startLabel: string };
@@ -147,10 +146,6 @@ export function BookAppointment({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once for the deep link
   }, []);
 
-  function handleOpen() {
-    setOpen(true);
-    if (serviceId && date) loadForService(serviceId, date);
-  }
   function handleClose() {
     if (booking) return;
     askedRef.current = null;
@@ -224,27 +219,13 @@ export function BookAppointment({
     });
   }
 
+  if (!open) return null;
+
   if (services.length === 0) {
     return (
       <div className="rounded-md border border-dashed border-neutral-300 bg-neutral-50 p-3 text-xs text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
         Add services in Settings → Services to enable booking.
       </div>
-    );
-  }
-
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={handleOpen}
-        className={buttonClasses({ variant: "secondary", className: "gap-1.5 whitespace-nowrap max-sm:px-2" })}
-      >
-        <svg aria-hidden="true" data-testid="book-appointment-icon" viewBox="0 0 24 24" className="size-3.5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]">
-          <rect x="3" y="5" width="18" height="16" rx="2" />
-          <path d="M16 3v4M8 3v4M3 10h18" />
-        </svg>
-        Book appointment
-      </button>
     );
   }
 

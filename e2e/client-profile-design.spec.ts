@@ -56,7 +56,11 @@ test.describe("client profile design", () => {
     await expect(page.getByTestId("last-visit-fields").first()).toContainText("Probe");
     await expect(page.getByRole("link", { name: /Open treatment record/ })).toBeVisible();
     await expect(page.getByTestId("intelligence-area").first()).not.toHaveAttribute("open", "");
-    await expect(page.getByTestId("book-appointment-icon")).toBeVisible();
+    await expect(stats.getByRole("heading")).toHaveCount(3);
+    await expect(stats).not.toContainText("Last charted treatment");
+    const header = page.getByTestId("client-profile-header");
+    await expect(header.getByRole("button", { name: "Book appointment" })).toHaveCount(0);
+    await expect(header.getByText(/Log session is for walk-ins/)).toHaveClass(/sr-only/);
     await expect(page.getByTestId("profile-treatment-intelligence")).toBeVisible();
     await expect(page.getByText("Name on file")).toHaveCount(0);
 

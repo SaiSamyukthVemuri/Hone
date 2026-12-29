@@ -5,8 +5,9 @@ import { loginAsOwner } from "./helpers/flows";
 const DAY = "2099-06-15";
 
 async function bookOutOfHours(page: Page, clientId: string, time: string) {
-  await page.goto(`/clients/${clientId}`);
-  await page.getByRole("button", { name: /^Book appointment$/i }).click();
+  await page.goto(`/clients/${clientId}?book=1`);
+  await page.waitForURL((url) => !url.searchParams.has("book"));
+  await expect(page.getByRole("heading", { name: "Book appointment" })).toBeVisible();
   const overrideToggle = page.getByLabel(/Book outside your normal availability/i);
   await expect(overrideToggle).toBeVisible({ timeout: 20_000 });
   await overrideToggle.check();

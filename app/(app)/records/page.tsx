@@ -38,8 +38,9 @@ import {
   summarizeSupplyExpiry,
   supplyExpiryLabel,
   supplyExpiryState,
+  type SupplyExpiryState,
 } from "@/lib/record-keeping/expiry";
-import type { RecordKeepingAuditEvent } from "@/lib/types/database";
+import type { RecordKeepingAuditEvent, RecordKeepingSterileItem } from "@/lib/types/database";
 import {
   addDisinfectantRecordAction,
   addExposureIncidentRecordAction,
@@ -395,6 +396,36 @@ function stockMatches(discarded: boolean, stock?: string, usedUp = false) {
   return true;
 }
 
+type SterileStatus = SupplyExpiryState | "discarded" | "used_up";
+
+function sterileStatus(r: RecordKeepingSterileItem, today: string): SterileStatus {
+  if (isSupplyDiscarded(r.date_discarded)) return "discarded";
+  if (r.used_up_on != null) return "used_up";
+  return supplyExpiryState(r.expiry_date, today);
+}
+
+const STOCK_BADGES: Record<SterileStatus, { tone: StatusTone; icon: string }> = {
+  neutral: { tone: "success", icon: "M3 8l3 3 7-7" },
+  used_up: { tone: "info", icon: "M14 8a6 6 0 1 1-12 0 6 6 0 1 1 12 0M5 8h6" },
+  discarded: { tone: "danger", icon: "M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4" },
+  expired: { tone: "danger", icon: "M8 1.5 15 14H1ZM8 6v3M8 11.5h.01" },
+  today: { tone: "warning", icon: "M14 8a6 6 0 1 1-12 0 6 6 0 1 1 12 0M8 4v4l3 1.5" },
+  expiring: { tone: "warning", icon: "M3 3h10v11H3zM3 6h10M5 1v4M11 1v4" },
+};
+
+function SterileStatusPill({ status: expiry }: { status: SterileStatus }) {
+  const { tone, icon } = STOCK_BADGES[expiry];
+  const expiryLabel = expiry === "discarded" ? "Discarded" : expiry === "used_up" ? "Used up" : supplyExpiryLabel(expiry) ?? "In stock";
+  return (
+    <StatusPill tone={tone} className="max-w-full gap-1 py-1 text-xs!">
+      <svg aria-hidden="true" className="size-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path d={icon} />
+      </svg>
+      <span>{expiryLabel}</span>
+    </StatusPill>
+  );
+}
+
 const sterileColumns = "lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.85fr)]";
 const batchColumns = "lg:grid-cols-[minmax(0,1.45fr)_minmax(0,.95fr)_minmax(0,1fr)_minmax(0,.95fr)_minmax(0,1.1fr)_minmax(0,.65fr)]";
 
@@ -461,7 +492,7 @@ async function SterileItemsSection({
         <PendingLink href={`/records?section=sterile${stockQuery}`} className="inline-flex min-h-11 items-center text-sm font-medium text-fg-muted hover:underline">
           ← Back to purchase log
         </PendingLink>
-        <LotTraceabilityPanel trace={trace.value} />
+        <LotTraceabilityPanel trace={trace.value} today={today} />
       </section>
     );
   }
@@ -541,13 +572,9 @@ async function SterileItemsSection({
             <RegisterColumns columns={sterileColumns} labels={["Item / manufacturer", "Lot number", "Purchased", "Expiry", "Status", ""]} />
             <ul className="divide-y divide-line">
               {visible.map((r) => {
-                const discarded = isSupplyDiscarded(r.date_discarded);
-                const usedUp = r.used_up_on != null;
-                const expiry = discarded || usedUp ? "neutral" : supplyExpiryState(r.expiry_date, today);
-                const expiryLabel = supplyExpiryLabel(expiry);
-                const statusTone: StatusTone = expiry === "expired" ? "danger"
-                  : expiry === "today" || expiry === "expiring" ? "warning"
-                  : discarded || usedUp ? "neutral" : "success";
+                const expiry = sterileStatus(r, today);
+                const discarded = expiry === "discarded";
+                const statusTone = discarded || expiry === "used_up" ? "neutral" : STOCK_BADGES[expiry].tone;
                 return (
                   <li key={r.id}>
                     <details className="group">
@@ -559,9 +586,7 @@ async function SterileItemsSection({
                         <span><span className="text-fg-muted lg:sr-only">Lot #: </span><span className="font-mono">{r.lot_number || "Not recorded"}</span></span>
                         <span><span className="text-fg-muted lg:sr-only">Purchased: </span>{dateOnly(r.date_purchased)}</span>
                         <span><span className="text-fg-muted lg:sr-only">Expiry: </span><span className={statusTone === "danger" ? "font-medium text-danger-fg" : statusTone === "warning" ? "font-medium text-warning-fg" : undefined}>{dateOnly(r.expiry_date) ?? "Not recorded"}</span></span>
-                        <span>
-                          <StatusPill tone={statusTone}>{expiryLabel ?? (discarded ? "Discarded" : usedUp ? "Used up" : "In stock")}</StatusPill>
-                        </span>
+                        <span><SterileStatusPill status={expiry} /></span>
                         <span className="flex flex-col items-start gap-1 text-xs font-medium">
                           {r.lot_number && (
                             <Link href={`/records?section=sterile&lot=${encodeURIComponent(r.lot_number)}${stockQuery}`} className={cx("inline-flex min-h-11 items-center underline decoration-1 underline-offset-4 hover:decoration-2 pointer-fine:min-h-8", TEXT_LINK_FEEDBACK)}>Trace usage</Link>
@@ -1072,7 +1097,9 @@ async function ClientProcedureRecordsSection({
 
 function LotTraceabilityPanel({
   trace,
+  today,
 }: {
+  today: string;
   trace: import("@/lib/record-keeping/queries").LotTraceability;
 }) {
   return (
@@ -1088,7 +1115,7 @@ function LotTraceabilityPanel({
               <li key={r.id} className="space-y-4 p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-base font-semibold">{r.item_description}</span>
-                  <StatusPill tone={r.date_discarded ? "neutral" : "success"}>{r.date_discarded ? "Discarded" : "In stock"}</StatusPill>
+                  <SterileStatusPill status={sterileStatus(r, today)} />
                 </div>
                 <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   {[

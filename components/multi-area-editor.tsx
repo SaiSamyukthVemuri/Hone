@@ -70,8 +70,22 @@ export function MultiAreaEditor({
   function sideRow(a: BlockArea, i: number) {
     const name = displayArea(a.area);
     return (
-      <div key={`${a.area}-${i}`} data-area-side="" data-testid={`area-row-${a.area}`}>
-        <span className="min-w-0 break-words text-sm font-medium">{name}</span>
+      <div key={`${a.area}-${i}`} data-area-side="selected" data-testid={`area-row-${a.area}`}>
+        <span className="flex min-w-0 items-center gap-1.5 break-words text-sm font-semibold text-info-fg">
+          <svg
+            aria-hidden="true"
+            className="size-4 shrink-0"
+            fill="none"
+            viewBox="0 0 16 16"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m3 8 3 3 7-7" />
+          </svg>
+          {name}
+        </span>
         <div role="group" aria-label={`Side for ${name}`} data-side-options="">
           {SIDE_ORDER.map((lat) => (
             <button
@@ -220,8 +234,8 @@ export function MultiAreaEditor({
       </div>
 
       {newView && value.length > 1 && (
-        <div data-area-side="">
-          <span className="text-xs text-fg-muted">Apply this side to all:</span>
+        <div data-area-side="all">
+          <span className="text-sm font-medium">Apply to all {value.length} areas</span>
           <div role="group" aria-label="Side for all areas" data-side-options="">
             {SIDE_ORDER.map((lat) => (
               <button key={lat} type="button" data-testid={`apply-all-${lat}`} onClick={() => applyToAll(lat)} className={cx("text-xs font-medium", FOCUS_RING)}>

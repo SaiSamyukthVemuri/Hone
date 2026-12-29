@@ -7,10 +7,6 @@ import type { LastVisit, NextAppointment } from "@/lib/clients/profile-visits";
 type Props = {
   clientId: string;
   lastVisit: LastVisit | null;
-  lastChartedAt: string | null;
-  lastChartedSessionId: string | null;
-  lastChartedDetail?: string | null;
-  lastChartedUnavailable?: boolean;
   next: NextAppointment | null;
   chartedSessions: number;
   chartedSessionsUnavailable?: boolean;
@@ -40,10 +36,6 @@ function Label({ children }: { children: string }) {
 export function VisitSummary({
   clientId,
   lastVisit,
-  lastChartedAt,
-  lastChartedSessionId,
-  lastChartedDetail = null,
-  lastChartedUnavailable = false,
   next,
   chartedSessions,
   chartedSessionsUnavailable = false,
@@ -59,7 +51,7 @@ export function VisitSummary({
     <section
       aria-label="Visits"
       data-testid="profile-visit-stats"
-      className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4"
+      className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:gap-3"
     >
       <div data-testid="profile-next-appointment" className={next ? OPENS : CELL}>
         <Label>Next appointment</Label>
@@ -71,10 +63,7 @@ export function VisitSummary({
             <p className={SUB}>{time(next.at, timezone, timeFormat)}</p>
           </>
         ) : (
-          <>
-            <p className={EMPTY}>Not booked</p>
-            <p className={SUB}>No upcoming appointment</p>
-          </>
+          <p className={EMPTY}>Not booked</p>
         )}
       </div>
       <div data-testid="profile-last-visit" className={lastVisitHref ? OPENS : CELL}>
@@ -87,43 +76,16 @@ export function VisitSummary({
             <p className={SUB}>{time(lastVisit.at, timezone, timeFormat)}</p>
           </>
         ) : (
-          <>
-            <p className={EMPTY}>No visits</p>
-            <p className={SUB}>No visit recorded in Hone</p>
-          </>
+          <p className={EMPTY}>No visits</p>
         )}
       </div>
-      <div data-testid="profile-last-charted-treatment" className={lastChartedAt && lastChartedSessionId ? OPENS : CELL}>
-        <Label>Last charted treatment</Label>
-        {lastChartedAt && lastChartedSessionId ? (
-          <>
-            <PendingLink href={`/clients/${clientId}/sessions/${lastChartedSessionId}`} className={LINKED}>
-              {day(lastChartedAt, timezone)}
-            </PendingLink>
-            <p className={SUB}>{lastChartedDetail || time(lastChartedAt, timezone, timeFormat)}</p>
-          </>
-        ) : lastChartedUnavailable ? (
-          <>
-            <p className={EMPTY} data-testid="profile-last-charted-unavailable">
-              Unavailable
-            </p>
-            <p className={SUB}>Treatment history could not be read</p>
-          </>
-        ) : (
-          <>
-            <p className={EMPTY}>Not charted</p>
-            <p className={SUB}>No charted treatment yet</p>
-          </>
-        )}
-      </div>
-      <div data-testid="profile-charted-sessions" className={CELL}>
+      <div data-testid="profile-charted-sessions" className={cx(CELL, "max-sm:col-span-2 max-sm:flex-row max-sm:items-center max-sm:justify-between")}>
         <Label>Charted sessions</Label>
         {chartedSessionsUnavailable ? (
           <p className={EMPTY}>Unavailable</p>
         ) : (
           <p className={`${VALUE} tabular-nums`}>{chartedSessions}</p>
         )}
-        <p className={SUB}>Recorded history</p>
       </div>
     </section>
   );

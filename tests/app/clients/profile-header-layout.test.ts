@@ -7,10 +7,11 @@ describe("profile header (HON-69 phase 1)", () => {
     expect(HEADER).toMatch(/data-testid="client-profile-avatar"[\s\S]{0,400}\{clientAvatarInitials\(clientDisplay\)\}/);
     expect(HEADER).not.toMatch(/<img\b|<Image\b|portrait|signedUrl|images\//i);
   });
-  it("actions in reference order: Log session, Book appointment, owner-only View statement, Edit client", () => {
-    const order = ["+ Log session", "<BookAppointment", "View statement", 'aria-label="Edit client"'].map((m) => HEADER.indexOf(m));
+  it("preserves the owner-only statement action and the existing booking deep link", () => {
+    expect(HEADER).toContain("initiallyOpen={autoOpenBooking}");
+    const order = ["+ Log session", "View statement", 'aria-label="Edit client"'].map((m) => HEADER.indexOf(m));
     for (let i = 0; i < order.length; i++) expect(order[i], String(i)).toBeGreaterThan(i === 0 ? -1 : order[i - 1]!);
-    expect(HEADER.slice(HEADER.indexOf("<BookAppointment"), HEADER.indexOf("View statement"))).toMatch(/\{isOwner && \(/);
+    expect(HEADER.slice(HEADER.indexOf("+ Log session"), HEADER.indexOf("View statement"))).toMatch(/\{isOwner && \(/);
   });
   it("links to the existing archive or restore controls without submitting a change", () => {
     const editor = readFileSync("app/(app)/clients/[id]/edit/page.tsx", "utf8");
@@ -18,9 +19,13 @@ describe("profile header (HON-69 phase 1)", () => {
     expect(HEADER).toContain('client.archived_at ? "Unarchive client" : "Archive client"');
     expect(editor).toMatch(/<section id="client-archive"[\s\S]*?<UnarchiveClientForm[\s\S]*?<ArchiveClientControl/);
   });
-  it("the subline says Client profile, Paused client or Archived client, after any pronouns", () => {
-    expect(HEADER).toMatch(/\{client\.pronouns && <span>\{client\.pronouns\} · <\/span>\}/);
-    expect(HEADER).toMatch(/client\.archived_at \? "Archived client" : client\.paused_at \? "Paused client" : "Client profile"/);
+  it("keeps pronouns and archived status without repeating the profile heading", () => {
+    expect(HEADER).toContain("{client.pronouns}");
+    expect(HEADER).toContain("<StatusPill>Archived</StatusPill>");
+    expect(HEADER).toContain("<StatusPill>Paused</StatusPill>");
+    expect(HEADER).not.toContain('"Client profile"');
+    expect(HEADER).toContain('aria-describedby="client-walk-in-hint"');
+    expect(HEADER).toContain('id="client-walk-in-hint" className="sr-only"');
   });
 });
 describe("overview shape", () => {

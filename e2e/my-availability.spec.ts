@@ -146,8 +146,9 @@ for (const size of SIZES) {
       await expect(header(pat.practitionerId)).toContainText("10:00 AM – 2:00 PM");
       await expect(header(cole.practitionerId)).toContainText("12:00 PM – 4:00 PM");
       await shot(page, "calendar-day");
-      await page.goto(`/clients/${clientId}`);
-      await page.getByRole("button", { name: /^Book appointment$/i }).click();
+      await page.goto(`/clients/${clientId}?book=1`);
+      await page.waitForURL((url) => !url.searchParams.has("book"));
+      await expect(page.getByRole("heading", { name: "Book appointment" })).toBeVisible();
       await page.locator('input[type="date"]').fill(day);
       for (const [p, first, last] of [
         [pat, "10:00 AM", "1:30 PM"],

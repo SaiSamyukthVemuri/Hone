@@ -64,14 +64,11 @@ import type {
 } from "@/lib/types/database";
 import {
   isChipSelected,
-  toggleFindingChip,
   normalizeChips,
   recordedFindings,
   mergeReactionIntoChips,
-  MERGED_OBSERVATION_CHIPS,
-  findingRows,
-  observationChipGroups,
 } from "@/lib/observation-chips";
+import { FindingPicker } from "@/components/finding-picker";
 import { SelectedObservations } from "@/components/selected-observations";
 import { ReadingName } from "./reading-name";
 import {
@@ -1746,36 +1743,11 @@ export function BlockSetupForm({
           {OBSERVATIONS_RESPONSE_HELPER}
         </p>
       </div>
-      <div data-finding-groups="" className="flex flex-col gap-3">
-        {observationChipGroups(MERGED_OBSERVATION_CHIPS).map((group) => findingRows(group, isNewView).map((g) => (
-          <div key={g.key} role="group" aria-label={g.label} data-testid={`obs-group-${g.key}`} data-finding-row={g.key} className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-neutral-500">{g.label}</span>
-            <div className="flex flex-wrap gap-2">
-              {g.chips.map((c) => {
-                const selected = isChipSelected(draft.observationChips, c);
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    data-testid={`obs-chip-${c}`}
-                    aria-pressed={selected}
-                    onClick={() =>
-                      update("observationChips", toggleFindingChip(draft.observationChips, c))
-                    }
-                    className={
-                      selected
-                        ? "min-h-11 pointer-fine:min-h-0 rounded-full bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-white dark:text-neutral-900"
-                        : "min-h-11 pointer-fine:min-h-0 rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900"
-                    }
-                  >
-                    {selected || isNewView ? c : `+ ${c}`}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )))}
-      </div>
+      <FindingPicker
+        chips={draft.observationChips}
+        onChange={chips => update("observationChips", chips)}
+        isNewView={isNewView}
+      />
       <div className={isNewView ? "sr-only" : "contents"}>
         <SelectedObservations chips={draft.observationChips} />
       </div>
@@ -2172,7 +2144,7 @@ export function BlockSetupForm({
       )}
 
       <div data-cell="probe" className="flex flex-col gap-2">
-        <span className="text-sm font-medium">Probe</span>
+        {isNewView ? <h4 className="text-sm font-semibold">Probe</h4> : <span className="text-sm font-medium">Probe</span>}
         <span data-field-help="" className="text-xs text-neutral-500">
           Optional. Used for accurate electrolysis charting.
         </span>
@@ -2304,7 +2276,7 @@ export function BlockSetupForm({
       <div data-readings="" className="contents">
       <section aria-label={isNewView ? "Machine readings" : "Treatment readings"} className="flex flex-col gap-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         {isNewView ? (
-          <span data-field-help="" className="text-sm font-medium">Machine readings</span>
+          <h4 className="text-sm font-semibold">Machine readings</h4>
         ) : (
           <span className="text-sm font-medium">Treatment readings</span>
         )}
@@ -2355,9 +2327,7 @@ export function BlockSetupForm({
       </label>
       </div>
 
-      {isNewView ? <NewViewStep n={3} title="Response & observations" optional /> : null}
-
-      <div data-finding-row="numbing" className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+      <div data-finding-row="numbing" className="flex flex-col gap-2 rounded-xl border border-line bg-surface-sunken p-3">
         <span className="text-sm font-medium">Numbing</span>
         <div role="group" aria-label="Numbing" className="flex flex-wrap gap-2">
           {NUMBING_OPTIONS.map((opt) => {
@@ -2402,6 +2372,8 @@ export function BlockSetupForm({
           </label>
         )}
       </div>
+
+      {isNewView ? <NewViewStep n={3} title="Response & observations" optional /> : null}
 
       {isNewView ? [observationsSection, toleranceSection, notesSection] : [toleranceSection, observationsSection, notesSection]}
 

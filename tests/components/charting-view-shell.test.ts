@@ -881,7 +881,13 @@ describe("block editing in New view", () => {
     expect(before(step(1)!, areasEl())).toBe(true);
     expect(before(areasEl(), step(2)!)).toBe(true);
     expect(before(step(2)!, machineOpenEl())).toBe(true);
-    expect(before(machineOpenEl(), step(3)!)).toBe(true);
+    const probe = host!.querySelector<HTMLElement>('[data-cell="probe"] h4')!;
+    const readings = host!.querySelector<HTMLElement>("[data-readings] h4")!;
+    expect(probe.textContent).toBe("Probe");
+    expect(readings.textContent).toBe("Machine readings");
+    expect(before(machineOpenEl(), probe)).toBe(true);
+    expect(before(probe, readings)).toBe(true);
+    expect(before(readings, step(3)!)).toBe(true);
     expect(before(step(3)!, notes())).toBe(true);
   });
   it("New view only: how many areas are chosen stands beside step 1; Current view has no such line", async () => {
@@ -920,7 +926,7 @@ describe("block editing in New view", () => {
     expect(saveCalls()).toBe(callsBefore);
   });
   it("the editor's controls are the same in both views (same save and cancel controls)", async () => {
-    const onlyInNew = ["modality-waits", "obs-group-growth", "obs-group-hair"];
+    const onlyInNew = ["modality-waits"];
     await mount();
     const idsCurrent = Array.from(host!.querySelectorAll("[data-testid]"))
       .map((e) => e.getAttribute("data-testid"))

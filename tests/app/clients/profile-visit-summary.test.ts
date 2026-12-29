@@ -12,8 +12,6 @@ type Props = Parameters<typeof VisitSummary>[0];
 const base: Props = {
   clientId: "c1",
   lastVisit: null,
-  lastChartedAt: null,
-  lastChartedSessionId: null,
   next: null,
   chartedSessions: 0,
   timezone: "America/Toronto",
@@ -21,21 +19,21 @@ const base: Props = {
 };
 const html = (over: Partial<Props> = {}) => renderToStaticMarkup(createElement(VisitSummary, { ...base, ...over }));
 const cell = (out: string, id: string) => out.split(`data-testid="${id}"`)[1]!.split("</div>")[0]!;
-describe("three distinct values, none replacing another", () => {
-  it("shows Last visit, Last charted treatment and Next appointment as separate, labelled values", () => {
+describe("the compact profile summary", () => {
+  it("keeps visit dates and a chart count without displaying the treatment detail twice", () => {
     const out = html({
       lastVisit: { kind: "appointment", id: "a9", at: "2026-10-30T15:00:00Z" },
-      lastChartedAt: "2026-10-20T15:00:00Z",
-      lastChartedSessionId: "s1",
       next: { id: "a10", at: "2026-11-12T15:00:00Z" },
     });
     expect(cell(out, "profile-last-visit")).toContain("Oct 30, 2026");
-    expect(cell(out, "profile-last-charted-treatment")).toContain("Oct 20, 2026");
+    expect(out).not.toContain("Last charted treatment");
+    expect(out).not.toContain("Recorded history");
+    expect(out).toContain("Charted sessions");
     expect(cell(out, "profile-next-appointment")).toContain("Nov 12, 2026");
-    expect(cell(out, "profile-last-visit")).not.toContain("Oct 20");
+    expect(cell(out, "profile-last-visit")).not.toContain("Nov 12");
   });
 });
-describe("the next visit reads first, and a tile that opens somewhere is one target", () => {
+describe("a tile that opens somewhere is one target", () => {
   const out = html({ lastVisit: { kind: "appointment", id: "a9", at: "2026-10-30T15:00:00Z" }, next: { id: "a10", at: "2026-11-12T15:00:00Z" }, chartedSessions: 2 });
   const classes = (id: string) => out.match(new RegExp(`data-testid="${id}" class="([^"]*)"`))![1]!;
   it("puts Next appointment before Last visit", () => {
@@ -46,10 +44,8 @@ describe("the next visit reads first, and a tile that opens somewhere is one tar
       expect(cell(out, id)).toContain("after:inset-0");
       expect(classes(id)).toContain("cursor-pointer");
     }
-    for (const id of ["profile-last-charted-treatment", "profile-charted-sessions"]) {
-      expect(cell(out, id)).not.toContain("<a ");
-      expect(classes(id)).not.toContain("cursor-pointer");
-    }
+    expect(cell(out, "profile-charted-sessions")).not.toContain("<a ");
+    expect(classes("profile-charted-sessions")).not.toContain("cursor-pointer");
   });
   it("links each tile to the visit it names, with the date alone as the link's name", () => {
     expect(cell(out, "profile-next-appointment")).toContain('href="/calendar/a10"');
@@ -57,7 +53,7 @@ describe("the next visit reads first, and a tile that opens somewhere is one tar
     expect(cell(out, "profile-last-visit").match(/<a [^>]*>(.*?)<\/a>/)![1]!.replace(/<[^>]*>/g, "")).toBe("Oct 30, 2026");
   });
 });
-describe("the fourth cell counts charted sessions", () => {
+describe("charted sessions", () => {
   it("shows the count from treatment intelligence", () => {
     expect(cell(html({ chartedSessions: 13 }), "profile-charted-sessions")).toContain(">13<");
   });
@@ -72,17 +68,20 @@ describe("the fourth cell counts charted sessions", () => {
     expect(page).toMatch(/chartedSessionsUnavailable=\{intelligenceUnavailable\}/);
   });
 });
-describe("an unavailable charted-treatment read is not an empty one", () => {
-  it("failed read: Last charted treatment says Unavailable, never Not recorded; the other values are unaffected", () => {
-    const out = html({ lastChartedUnavailable: true, next: { id: "a10", at: "2026-11-12T15:00:00Z" } });
-    expect(cell(out, "profile-last-charted-treatment")).toContain("Unavailable");
-    expect(cell(out, "profile-last-charted-treatment")).not.toContain("Not recorded");
-    expect(out.split('data-testid="profile-last-visit"')[1]!.split("profile-last-charted")[0]).toContain("No visit recorded in Hone");
-    expect(cell(out, "profile-next-appointment")).toContain("Nov 12, 2026");
+describe("visible history", () => {
+  it("keeps the session link on Last visit when a chart is the most recent visit", () => {
+    const out = html({ lastVisit: { kind: "session", id: "s1", at: "2026-10-30T15:00:00Z" } });
+    expect(cell(out, "profile-last-visit")).toContain('href="/clients/c1/sessions/s1"');
   });
-  it("the page passes the clinical-history flag", () => {
+  it("keeps the history warning on the detailed Overview record", () => {
     const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
-    expect(page).toMatch(/lastChartedUnavailable=\{clinicalHistoryUnavailable\}/);
+    expect(page).toMatch(/<LastVisitCard[\s\S]*?unavailable=\{clinicalHistoryUnavailable\}/);
+  });
+  it("shows concise, non-interactive empty states", () => {
+    const out = html();
+    expect(cell(out, "profile-last-visit")).toContain("No visits");
+    expect(cell(out, "profile-next-appointment")).toContain("Not booked");
+    expect(out).not.toContain("<a ");
   });
 });
 describe("dates are STUDIO time, not the viewer's clock", () => {
@@ -91,7 +90,7 @@ describe("dates are STUDIO time, not the viewer's clock", () => {
     const toronto = html({ lastVisit: { kind: "session", id: "s1", at }, timezone: "America/Toronto" });
     const tokyo = html({ lastVisit: { kind: "session", id: "s1", at }, timezone: "Asia/Tokyo" });
     expect(cell(toronto, "profile-last-visit")).toContain("Oct 30, 2026");
-    expect(toronto.split('data-testid="profile-last-visit"')[1]!.split("profile-last-charted")[0]).toContain("11:30 PM");
+    expect(cell(toronto, "profile-last-visit")).toContain("11:30 PM");
     expect(cell(tokyo, "profile-last-visit")).toContain("Oct 31, 2026");
   });
 });

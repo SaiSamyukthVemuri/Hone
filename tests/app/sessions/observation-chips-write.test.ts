@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
+const picker = read("components/finding-picker.tsx");
 describe("addElectrolysisEntryAction persists + verifies structured chips", () => {
   const src = read("app/(app)/clients/[id]/sessions/[sessionId]/actions.ts");
   it("parses the chip payload via the strict contract (malformed → invalid_input, no insert)", () => {
@@ -23,9 +24,10 @@ describe("addElectrolysisEntryAction persists + verifies structured chips", () =
 describe("SimplifiedEntryForm uses STRUCTURED chips, not legacy append-to-comments", () => {
   const src = read("app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form.tsx");
   it("toggles structured chips (selectable + deselectable) instead of appendComment", () => {
-    expect(src).toMatch(/toggleFindingChip\(draft\.observationChips/);
-    expect(src).toMatch(/isChipSelected\(draft\.observationChips/);
-    expect(src).toMatch(/aria-pressed=\{selected\}/);
+    expect(picker).toMatch(/toggleFindingChip\(chips/);
+    expect(src).toMatch(/<FindingPicker\s+chips=\{draft\.observationChips\}/);
+    expect(picker).toMatch(/isChipSelected\(chips/);
+    expect(picker).toMatch(/aria-pressed=\{selected\}/);
     expect(src).not.toMatch(/appendComment/);
   });
   it("sends observation_chips as JSON, separate from the free-text notes", () => {
@@ -47,9 +49,10 @@ describe("block-setup-form preloads recorded chips as selected controls when edi
     expect(src).toMatch(/comments: hydrated\.freeText/);
   });
   it("renders each chip as a toggle that reflects selection (aria-pressed) + persists on save", () => {
-    expect(src).toMatch(/isChipSelected\(draft\.observationChips/);
-    expect(src).toMatch(/toggleFindingChip\(draft\.observationChips/);
-    expect(src).toMatch(/aria-pressed=\{selected\}/);
+    expect(src).toMatch(/<FindingPicker\s+chips=\{draft\.observationChips\}/);
+    expect(picker).toMatch(/isChipSelected\(chips/);
+    expect(picker).toMatch(/toggleFindingChip\(chips/);
+    expect(picker).toMatch(/aria-pressed=\{selected\}/);
     expect(src).toMatch(/observationChips: draft\.observationChips/);
   });
 });

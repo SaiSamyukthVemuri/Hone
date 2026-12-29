@@ -23,6 +23,12 @@ function chip(scope: Page | Locator, label: string): Locator {
   return scope.getByTestId(`obs-chip-${label}`);
 }
 
+async function showAdditionalFindings(scope: Page | Locator) {
+  const summary = scope.getByText("More observations", { exact: true });
+  await expect(summary).toBeVisible({ timeout: T });
+  if (!(await chip(scope, B).isVisible())) await summary.click();
+}
+
 async function storedObservations(sessionId: string) {
   const rows = await getSessionObservations(sessionId);
   return rows.map(({ id, comments, observation_chips }) => ({
@@ -94,6 +100,7 @@ test("editing minutes, notes and findings independently survives mobile reloads"
     await openEditor();
     await expect(minutes).toHaveValue("15");
     await checkNote(revised);
+    await showAdditionalFindings(page);
     for (const c of [A, B, C]) await chip(page, c).click();
     await expect(page.getByTestId("selected-observations")).toContainText(B);
     await chip(page, D).click();
@@ -126,6 +133,22 @@ test("editing minutes, notes and findings independently survives mobile reloads"
     }
     await expect(chip(page, D)).toHaveAttribute("aria-pressed", "false");
   });
+  await test.step("changing grades and adding a custom finding keeps the existing note and older selections", async () => {
+    await chip(page, "Mild redness").click();
+    await chip(page, "Intense redness").click();
+    const custom = page.getByRole("textbox", { name: "Custom finding", exact: true });
+    await custom.fill("Dry skin");
+    await custom.press("Enter");
+    await expect(page.getByTestId("custom-finding")).toHaveText("Dry skin");
+    await save();
+    await checkSaved(revised, [A, B, C, "Intense redness", "Custom: Dry skin"]);
+    await openEditor();
+    await expect(note).toHaveValue(revised);
+    await expect(chip(page, "Intense redness")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("custom-finding").click();
+    await save();
+    await checkSaved(revised, [A, B, C, "Intense redness"]);
+  });
 });
 
 test("SimplifiedEntryForm CREATE: select 3 → persist (no dupes); reload shows pills; deselect honored (mobile)", async ({
@@ -147,7 +170,9 @@ test("SimplifiedEntryForm CREATE: select 3 → persist (no dupes); reload shows 
   };
   const openAddPass = async () => {
     await page.getByTestId(`add-pass-${blockId}`).click();
-    return page.getByTestId("add-pass-form");
+    const form = page.getByTestId("add-pass-form");
+    await showAdditionalFindings(form);
+    return form;
   };
 
   await test.step("add a pass with 3 chips → exactly those three persist (no dupes)", async () => {

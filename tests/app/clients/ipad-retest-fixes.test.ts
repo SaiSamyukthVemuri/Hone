@@ -5,6 +5,7 @@ const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const TAB = read("components/profile-tab.ts");
 const PAGE = read("app/(app)/clients/[id]/page.tsx");
+const PICKER = read("components/finding-picker.tsx");
 const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
 const INFO = read("components/session-performer-line.tsx");
 const SUM = read("components/last-session-summary.tsx");
@@ -44,9 +45,9 @@ describe("3. charting order + chips", () => {
     expect(FORM).toMatch(/\{OBSERVATIONS_RESPONSE_HEADING\}/);
     expect(FORM).not.toMatch(/\{CLIENT_RESPONSE_HEADING\}/);
     const box = FORM.slice(FORM.indexOf("{OBSERVATIONS_RESPONSE_HEADING}"));
-    expect(box).toMatch(/observationChipGroups\(MERGED_OBSERVATION_CHIPS\)\.map/);
-    expect(box).toMatch(/isChipSelected\(draft\.observationChips, c\)/);
-    expect(box).toMatch(/toggleFindingChip\(draft\.observationChips, c\)/);
+    expect(box).toMatch(/<FindingPicker\b/);
+    expect(PICKER).toMatch(/isChipSelected\(chips, c\)/);
+    expect(PICKER).toMatch(/toggleFindingChip\(chips, c\)/);
     expect(FORM).not.toMatch(/REACTION_TYPES\.map/);
     expect(FORM).toMatch(
       /isChipSelected\([\s\S]{0,60}reactionTypeLabel\(draft\.reactionType as ReactionType\)/,

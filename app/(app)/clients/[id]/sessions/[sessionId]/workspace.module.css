@@ -92,10 +92,14 @@
 [data-charting-view="new"] .editor [data-regions] { display: grid; gap: .5rem; }
 [data-charting-view="new"] .page div:has(> span + [data-regions]) { display: contents; }
 [data-charting-view="new"] .page span:has(+ [data-regions]) { display: none; }
-[data-charting-view="new"] .editor [data-region] > span { font-size: .6875rem; font-weight: 500; }
 [data-charting-view="new"] .editor [data-region] button { min-height: 2rem; border-radius: .5rem; font-weight: 400; letter-spacing: -.008em; }
 [data-charting-view="new"] .editor [data-region] [data-area-choice][aria-pressed] { padding-inline: .625rem; }
-[data-charting-view="new"] .editor [data-region] [data-area-choice][aria-pressed="true"] { background: var(--color-accent) linear-gradient(currentColor, currentColor) center bottom / calc(100% - 1.125rem) 3px no-repeat; }
+[data-charting-view="new"] .editor [data-focus-editor] [data-region] [data-area-choice][aria-pressed="true"],
+[data-charting-view="new"] .editor [data-side-options] button[aria-pressed="true"] {
+  background: var(--color-info-fg) linear-gradient(currentColor, currentColor) center bottom / calc(100% - 1.125rem) 3px no-repeat;
+  border-color: var(--color-info-fg);
+  color: var(--color-surface);
+}
 /* Fields only changed the colour of their edge, which is hard to see. */
 [data-charting-view="new"] .page :is(button, summary, select, input, textarea):focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 /* The browser's own ring is one pixel and dark, so it cannot be seen around a dark choice. */
@@ -110,6 +114,15 @@
   gap: .125rem .625rem;
   min-width: 0;
 }
+[data-charting-view="new"] .editor [data-area-side="selected"] {
+  background: var(--color-info-surface);
+  border-radius: .625rem;
+  padding: .375rem .5rem;
+}
+[data-charting-view="new"] .editor [data-area-side="all"] {
+  border-top: 1px solid var(--color-line);
+  padding-top: .5rem;
+}
 [data-charting-view="new"] .editor [data-area-side] > span { overflow-wrap: anywhere; }
 [data-charting-view="new"] .editor [data-area-side] > button { grid-area: 1 / 2; }
 [data-charting-view="new"] .editor [data-area-side][hidden] { display: none; }
@@ -118,25 +131,25 @@
 [data-charting-view="new"] .editor [data-side-options] button + button { border-left: 1px solid var(--color-line-strong); }
 [data-charting-view="new"] .editor [data-side-options] button:first-child { border-radius: .4375rem 0 0 .4375rem; }
 [data-charting-view="new"] .editor [data-side-options] button:last-child { border-radius: 0 .4375rem .4375rem 0; }
-[data-charting-view="new"] .editor [data-side-options] button[aria-pressed="true"] { background: var(--color-accent) linear-gradient(currentColor, currentColor) center bottom / calc(100% - 1.125rem) 3px no-repeat; color: var(--color-surface); }
 /* N/A means that no side was chosen, so it does not look like a choice. */
 [data-charting-view="new"] .editor [data-side-options] button[data-side-none][aria-pressed="true"] { background: var(--color-surface-sunken); color: var(--color-fg-muted); }
-[data-charting-view="new"] .editor [data-area-side] > button { min-height: 2rem; padding-inline: .375rem; }
+[data-charting-view="new"] .editor [data-area-side] > button { min-height: 2rem; padding-inline: .375rem; color: var(--color-info-fg); text-decoration: underline; text-underline-offset: .1875rem; }
 @media (hover: hover) and (pointer: fine) {
   [data-charting-view="new"] .editor [data-side-options] button:not([aria-pressed="true"]):hover { background: var(--color-surface-sunken); }
 }
 @media (pointer: coarse) {
   [data-charting-view="new"] .editor [data-region] button,
+  [data-charting-view="new"] .editor :is([data-pass-picker], [data-pass-area]) button,
   [data-charting-view="new"] .editor [data-side-options] button,
   [data-charting-view="new"] .editor [data-testid$="-area-custom-add"],
   [data-charting-view="new"] .editor [data-area-side] > button { min-height: 2.75rem; }
 }
 @media (min-width: 640px) {
   [data-charting-view="new"] .editor [data-area-side] button { font-size: .875rem; }
-  [data-charting-view="new"] .editor :is([data-regions], [data-testid="selected-areas"]) > [data-area-side] { padding-inline-start: 6.25rem; }
+  [data-charting-view="new"] .editor :is([data-regions], [data-testid="selected-areas"]) > [data-area-side] { margin-inline-start: 6.25rem; }
   /* An iPad of 1024 leaves 36.75rem here. */
   @container chart-areas (min-width: 36.5rem) {
-    [data-charting-view="new"] .editor [data-area-side] { grid-template-columns: 7.25rem max-content max-content; column-gap: .5rem; }
+    [data-charting-view="new"] .editor [data-area-side] { grid-template-columns: minmax(0, 7.25rem) max-content minmax(4.5rem, max-content); column-gap: .5rem; padding-inline: .5rem; }
     [data-charting-view="new"] .editor [data-area-side] > button { grid-area: auto; }
     [data-charting-view="new"] .editor [data-side-options] { grid-column: 2; }
     [data-charting-view="new"] .editor [data-side-options] button { min-width: 2.75rem; padding-inline: .625rem; }
@@ -263,7 +276,7 @@
   background: var(--color-fg, #171717); color: var(--color-surface, #fff);
 }
 .primaryAction:disabled { cursor: not-allowed; opacity: .5; }
-[data-charting-view="new"] .editor [data-region] > span { text-transform: none; letter-spacing: 0; font-size: .8125rem; font-weight: 500; color: var(--color-fg-muted, #525252); }
+[data-charting-view="new"] .editor [data-region] > span { text-transform: none; letter-spacing: 0; font-size: .8125rem; font-weight: 600; color: var(--color-fg); }
 @media (min-width: 640px) {
   [data-charting-view="new"] .editor [data-region] { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: start; gap: .75rem; }
   [data-charting-view="new"] .editor [data-region] > span { padding-top: .4rem; }
@@ -294,7 +307,7 @@
 @media (min-width: 521px) { [data-charting-view="new"] .editor [data-focus-editor] [data-finding-row] button[data-unset][aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)) { padding-inline: .6875rem; } }
 
 /* Compact editor (New view): settings in rows, one label column, help text left to Classic. */
-[data-charting-view="new"] .editor [data-focus-editor] { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-flow: row dense; align-items: start; gap: .625rem .875rem; padding: .75rem 1rem 1rem; }
+[data-charting-view="new"] .editor [data-focus-editor] { --editor-gutter: 1rem; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-flow: row dense; align-items: start; gap: .625rem .875rem; padding: .75rem 1rem 1rem; }
 [data-charting-view="new"] .editor [data-focus-editor] > * { grid-column: 1 / -1; min-width: 0; margin: 0; border-top: 0; padding-top: 0; }
 [data-charting-view="new"] .editor [data-focus-editor] [data-field-help] { display: none; }
 [data-charting-view="new"] .editor [data-focus-editor] > [data-editor-title] { margin: -.75rem -1rem 0; border-bottom: 1px solid var(--color-line); padding: .625rem 1rem; }
@@ -309,7 +322,15 @@
 [data-charting-view="new"] .editor [data-focus-editor] > label:has([data-grow]) > :first-child { font-size: .875rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: inherit; }
 [data-charting-view="new"] .editor [data-focus-editor] [data-testid^="new-view-step-"] { margin: 0; border: 0; padding: 0; font-size: .9375rem; letter-spacing: -.01em; }
 [data-charting-view="new"] .editor [data-focus-editor] > [data-step-row] ~ [data-step-row],
-[data-charting-view="new"] .editor [data-focus-editor] > [data-testid="new-view-step-3"] { margin-inline: -1rem; border-top: 1px solid var(--color-line); padding: .75rem 1rem 0; }
+[data-charting-view="new"] .editor [data-focus-editor] > [data-testid="new-view-step-3"] { margin-inline: calc(-1 * var(--editor-gutter)); border-top: 1px solid var(--color-line); padding: .75rem var(--editor-gutter) 0; }
+[data-charting-view="new"] .editor [data-focus-editor] > [data-step-row]:has(> [data-testid="new-view-step-2"]) {
+  margin-inline: calc(-1 * var(--editor-gutter));
+  padding: .625rem var(--editor-gutter);
+  background: var(--color-info-surface);
+  color: var(--color-info-fg);
+  border-top: 0;
+  overflow-wrap: anywhere;
+}
 [data-charting-view="new"] .editor [data-focus-editor] input:not([type="checkbox"]), [data-charting-view="new"] .editor [data-focus-editor] select { width: 100%; max-width: none; min-height: 2.25rem; padding-block: .375rem; }
 [data-charting-view="new"] .editor [data-focus-editor] :is([data-cell], [data-readings]) :is(label, [data-pulse]) > span:first-child { line-height: 1.25; }
 
@@ -327,7 +348,14 @@
 [data-charting-view="new"] .editor [data-focus-editor] [data-testid="machine-prior-setup"] { flex-flow: row wrap; align-items: baseline; gap: .125rem .75rem; }
 [data-charting-view="new"] .editor [data-focus-editor] [data-testid="machine-prior-setup"] > :is(div, [data-testid="prior-setup-reference-note"]) { flex: 1 1 100%; }
 
-[data-charting-view="new"] .editor [data-cell="probe"] { display: grid; gap: .375rem .875rem; align-items: start; }
+[data-charting-view="new"] .editor [data-focus-editor] > [data-cell="probe"] {
+  display: grid;
+  gap: .375rem .875rem;
+  align-items: start;
+  background: var(--color-surface-sunken);
+  padding: .75rem var(--editor-gutter);
+  margin-inline: calc(-1 * var(--editor-gutter));
+}
 [data-charting-view="new"] .editor [data-cell="probe"] > div:has(> div > div > button[aria-pressed]):not([data-probe-lot], [data-probe-confirm]) { gap: .375rem; border: 0; padding: 0; box-shadow: none; }
 [data-charting-view="new"] .editor [data-cell="probe"] > div > div:has(> div > button[aria-pressed]) { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr); align-items: baseline; gap: .5rem; }
 [data-charting-view="new"] .editor [data-cell="probe"] > div > div > span:first-child:not([class*="rounded"]) { text-transform: none; letter-spacing: 0; }
@@ -337,6 +365,7 @@
 [data-charting-view="new"] .editor [data-cell="probe"] > [data-probe-confirm] { max-width: 9rem; }
 
 [data-charting-view="new"] .editor [data-readings] { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem .875rem; }
+[data-charting-view="new"] .editor [data-readings] > section > h4 { flex-basis: 100%; grid-column: 1 / -1; }
 [data-charting-view="new"] .editor [data-reading-group], [data-charting-view="new"] .editor [data-reading-group] > :global(.grid) { display: contents; }
 [data-charting-view="new"] .editor [data-readings] [data-native-readings] { flex: 1 1 100%; }
 /* Blend: one line for each current, then level, hairs and minutes. Each field names its current. */
@@ -357,7 +386,9 @@
 
 [data-charting-view="new"] .editor [data-finding-row], [data-charting-view="new"] .editor [data-findings] { display: grid; gap: .25rem .75rem; }
 [data-charting-view="new"] .editor [data-findings] { gap: .5rem .875rem; }
-[data-charting-view="new"] .editor [data-finding-groups] { display: grid; gap: .5rem .875rem; }
+[data-charting-view="new"] .editor [data-finding-groups] { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+[data-charting-view="new"] .editor [data-finding-groups] > [data-finding-row]:is([data-finding-row="hair"], [data-finding-row="skin"], [data-finding-row="custom"]) { border-top: 1px solid var(--color-line); padding-top: .5rem; }
+[data-charting-view="new"] .editor [data-finding-groups] > [data-finding-row] > span:first-child { color: var(--color-fg); font-weight: 600; }
 [data-charting-view="new"] .editor [data-finding-row] > :first-child, [data-charting-view="new"] .editor [data-finding-row] > div:first-child > span { font-size: .8125rem; font-weight: 500; color: var(--color-fg-muted); }
 [data-charting-view="new"] .editor [data-finding-row] > label > span:first-child { font-size: .8125rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
 [data-charting-view="new"] .editor [data-finding-row] button { min-height: 2rem; padding: .25rem .6875rem; border-radius: 999px; letter-spacing: -.008em; }
@@ -372,6 +403,7 @@
 [data-charting-view="new"] .page [data-grow] > textarea { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; resize: none; overflow: hidden; padding: .625rem .75rem; font-size: 1rem; line-height: 1.5; }
 
 /* A pass takes the area of its treatment. Another one can be chosen, and is asked for when the treatment has several. */
+[data-charting-view="new"] .editor [data-focus-editor] [data-pass-picker] button[aria-pressed="true"] { background-color: var(--color-info-fg); border-color: var(--color-info-fg); }
 [data-charting-view="new"] .editor [data-pass-area] button { margin-block: -.375rem; }
 [data-charting-view="new"] .editor [data-focus-editor] [data-step-row] > span { font-size: .8125rem; }
 
@@ -436,7 +468,7 @@
 .cardMore > div > :not(button, div:has(> button)) { flex: 1 1 100%; }
 [data-charting-view="new"] .page [data-recorded-card] [data-recorded-probe] { font-size: .8125rem; }
 .chips { display: flex; flex-wrap: wrap; gap: .25rem .375rem; padding-block: .125rem; }
-.chips > span { border-radius: .375rem; background: var(--color-surface-sunken); padding: .125rem .5rem; font-size: .8125rem; color: var(--color-fg); }
+.chips > span { max-width: 100%; overflow-wrap: anywhere; border-radius: .375rem; background: var(--color-surface-sunken); padding: .125rem .5rem; font-size: .8125rem; color: var(--color-fg); }
 [data-charting-view="new"] .page [data-recorded-card] ul { display: flex; flex-direction: column; gap: .375rem; }
 .passHead { display: flex; align-items: center; justify-content: space-between; gap: .75rem; font-weight: 500; }
 [data-charting-view="new"] .page [data-recorded-card] li > .passHead { color: var(--color-fg); }
@@ -523,9 +555,6 @@
   [data-charting-view="new"] .editor [data-readings] :is(label, [role="group"][aria-labelledby]) { min-width: min-content; }
   [data-charting-view="new"] .editor [data-readings] [role="group"][aria-labelledby] > :global(.grid) { grid-auto-columns: minmax(min-content, 1fr); }
   [data-charting-view="new"] .editor [data-readings] label > span:first-child { white-space: nowrap; }
-  [data-charting-view="new"] .editor [data-finding-groups] { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 1rem; }
-  [data-charting-view="new"] .editor [data-finding-groups] > :not([data-finding-row="swelling"], [data-finding-row="sensitivity"]) { grid-column: 1 / -1; }
-  [data-charting-view="new"] .editor [data-finding-groups] > [data-finding-row="sensitivity"] { grid-template-columns: auto minmax(0, 1fr); }
 }
 @media (min-width: 640px) and (max-width: 799px), (min-width: 1024px) and (max-width: 1279px) {
   [data-charting-view="new"] .editor [data-readings]:has([data-pulse]):not(:has([data-reading-group="thermolysis"])) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
@@ -543,7 +572,7 @@
   [data-charting-view="new"] .editor [data-cell="probe"] > div > div:has(> div > button[aria-pressed]) { display: flex; flex-flow: row wrap; align-items: center; gap: .375rem; }
   [data-charting-view="new"] .editor [data-cell="probe"] > div > div:has(> div > button[aria-pressed]) > div { display: contents; }
   [data-charting-view="new"] .editor [data-cell="probe"] > div > div > div > button[aria-pressed="false"] { padding-inline: .5rem; }
-  [data-charting-view="new"] .editor [data-focus-editor] { padding: .625rem .75rem .875rem; }
+  [data-charting-view="new"] .editor [data-focus-editor] { --editor-gutter: .75rem; padding: .625rem .75rem .875rem; }
   [data-charting-view="new"] .editor [data-readings] { gap: .5rem .625rem; }
   [data-charting-view="new"] .editor [data-readings]:has([data-reading-group="thermolysis"]) :is(label, [data-pulse]) { grid-column: span 3; }
   [data-charting-view="new"] .editor [data-readings]:has([data-reading-group="thermolysis"]) [data-pulse]:has([data-pulse-delay]) { grid-column: 1 / -1; }

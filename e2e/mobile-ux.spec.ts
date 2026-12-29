@@ -394,7 +394,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Book appointment", exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(0);
 
     // The approved profile design: one tab row at every width; on phones it
     // scrolls inside itself (never the page), and the selected tab is in view.

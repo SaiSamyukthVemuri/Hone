@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 
 const CHART = "app/(app)/clients/[id]/sessions/[sessionId]";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
-const FLOOR = /min-h-11 pointer-fine:min-h-0/g;
 
 type Rule = { media: string; selector: string; declarations: Record<string, string> };
 const rules: Rule[] = [];
@@ -24,9 +23,11 @@ describe("the chart's chips and probe actions are 44 px for a finger", () => {
 
   it.each(["simplified-entry-form.tsx", "block-setup-form.tsx"])("the finding chips in %s, chosen or not", (file) => {
     const src = read(`${CHART}/${file}`);
-    const from = src.indexOf("data-testid={`obs-chip-${c}`}");
-    expect(from).toBeGreaterThan(0);
-    expect(src.slice(from, src.indexOf("</button>", from)).match(FLOOR)).toHaveLength(2);
+    expect(src).toContain("<FindingPicker");
+    const picker = read("components/finding-picker.tsx");
+    expect(picker).toContain("onChange(toggleFindingChip(chips, c))");
+    expect(picker).toContain('${CHIP_BASE} min-w-11');
+    expect(picker).toContain("${selected ? CHIP_ON : CHIP_OFF}");
   });
 
   it.each(["Change", "Clear", "Done"])("probe %s", (label) => {

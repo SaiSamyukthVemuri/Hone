@@ -47,8 +47,9 @@ const SLOT = /^\d{1,2}:\d{2}\s?(AM|PM)$/i;
 
 test("owner books for B: B is emailed, the owner is not, and the detail page names B", async ({ page }) => {
   await loginByMagicLink(page, seed.ownerEmail);
-  await page.goto(`/clients/${clientId}`);
-  await page.getByRole("button", { name: /^Book appointment$/i }).click();
+  await page.goto(`/clients/${clientId}?book=1`);
+  await page.waitForURL((url) => !url.searchParams.has("book"));
+  await expect(page.getByRole("heading", { name: "Book appointment" })).toBeVisible();
 
   const selector = page.getByLabel("Practitioner");
   await expect(selector).toBeVisible({ timeout: 20_000 });
