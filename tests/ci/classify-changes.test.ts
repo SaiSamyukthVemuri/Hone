@@ -438,7 +438,6 @@ type Deps = {
   docWildcard?: string[];
 };
 const EMPTY = { db: {}, dbDirs: {}, dbRootWalkers: {}, docReaders: {}, docReaderDirs: {}, docWildcard: [] };
-// The live scan of this checkout: exactly what classify() uses by default.
 const scanned = dependenciesFor() as Deps;
 const scan = (root: string) => scanTestDependencies(root, isDocsPath) as Deps;
 
@@ -453,6 +452,60 @@ const tree = (files: Record<string, string>) => {
   }
   return root;
 };
+
+describe("dependency scan scope", () => {
+  it("reads only relevant tests, propagates read errors and keeps partial scans out of the full map", async () => {
+    const db = "tests/db/helper.ts";
+    const unit = "tests/app/reader.spec.ts";
+    const root = tree({ [db]: 'import "@/lib/keep";', [unit]: 'readFileSync("docs/README.md");' });
+    const reads = new Set<string>();
+    let unreadable = db;
+    vi.resetModules();
+    vi.doMock("node:fs", async (original) => ({
+      ...await original<typeof import("node:fs")>(),
+      readdirSync: (dir: string) => readdirSync(path.join(root, path.relative(REPO_ROOT, dir)), { withFileTypes: true }),
+      readFileSync(file: string) {
+        const rel = path.relative(REPO_ROOT, file).split(path.sep).join("/");
+        if (rel === unreadable) throw new Error("unreadable test");
+        reads.add(rel);
+        return readFileSync(path.join(root, rel), "utf8");
+      },
+    }));
+    try {
+      // @ts-expect-error - .mjs utility ships without type declarations
+      const fresh = await import("../../scripts/classify-changes.mjs");
+      expect(fresh.classify([" "]).full_matrix_required).toBe(true);
+      expect(fresh.classify(["package.json"], null).docs_reader_tests).toEqual([]);
+      expect(reads.size).toBe(0);
+      expect(fresh.classify([" docs/README.md "]).docs_reader_tests).toContain(unit);
+      expect(reads).toEqual(new Set([unit]));
+      expect(() => fresh.classify(["package.json"])).toThrow("unreadable test");
+      reads.clear();
+      unreadable = unit;
+      fresh.classify(["package.json"]);
+      expect(reads).toEqual(new Set([db]));
+      unreadable = "";
+      expect(fresh.classify(["package.json", "docs/README.md"]).docs_reader_tests).toContain(unit);
+      expect(fresh.dependenciesFor().db["lib/keep.ts"]).toEqual([db]);
+      expect(fresh.dependenciesFor().docReaders["docs/README.md"]).toEqual([unit]);
+    } finally {
+      vi.doUnmock("node:fs");
+      vi.resetModules();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("honours custom document predicates and injected readers on non-doc paths", () => {
+    const unit = "tests/app/reader.test.ts";
+    const root = tree({ [unit]: 'readFileSync("lib/keep.ts");' });
+    try {
+      const deps = scanTestDependencies(root, (file: string) => file === "lib/keep.ts", "docs");
+      expect(classify(["lib/keep.ts"], deps).docs_reader_tests).toEqual([unit]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("dependency map — computed from the checkout being classified, never committed (#1053 round 4)", () => {
   // A committed map went stale whenever ANY other PR added a reading test:
