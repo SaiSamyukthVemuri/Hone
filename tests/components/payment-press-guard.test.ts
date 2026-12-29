@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadCheckoutControls } from "@/components/load-checkout-controls";
 import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
 import { DashboardCheckoutEntry } from "@/components/dashboard-checkout-entry";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
@@ -44,6 +45,7 @@ vi.mock("@/app/(app)/calendar/[id]/manual-fee-actions", () => ({
 
 let host: HTMLDivElement;
 let root: Root;
+beforeAll(async () => { await loadCheckoutControls(); });
 beforeEach(() => {
   vi.useFakeTimers();
   vi.resetAllMocks();

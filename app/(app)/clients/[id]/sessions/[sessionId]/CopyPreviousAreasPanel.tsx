@@ -8,7 +8,7 @@ import {
   type CopyAreaDraft,
 } from "@/lib/sessions/whole-session-copy";
 import { fastChartUrl, landingBlockId } from "@/lib/sessions/fast-chart-start";
-import { CopyDraftCard } from "@/components/copy-draft-card";
+import { loadPreviewEditor, prefetchPreviewEditor } from "./load-preview-editor";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { buttonClasses } from "@/components/ui/button";
 import {
@@ -24,7 +24,7 @@ function VisitDate({ iso }: { iso: string | null }) {
   return <FormattedDateTime iso={iso ?? ""} format="date" />;
 }
 
-type Phase = "idle" | "preview";
+type Phase = "idle" | typeof import("@/components/copy-draft-card");
 
 const NOTHING_TO_COPY = "There's nothing from a previous visit to copy here.";
 const NO_AREAS = "Last session has no areas to copy.";
@@ -175,9 +175,15 @@ export function CopyPreviousAreasPanel({
   function buildPreview() {
     setError(null);
     startLoad(async () => {
+      const editor = loadPreviewEditor();
       const loaded = await loadSource();
       if (!loaded.ok) {
         setError(loaded.error);
+        return;
+      }
+      const preview = await editor;
+      if (!preview) {
+        setError("Could not load the preview. Try again.");
         return;
       }
       setDrafts(loaded.drafts);
@@ -185,7 +191,7 @@ export function CopyPreviousAreasPanel({
       setSourceFingerprint(loaded.sourceFingerprint);
       setSourceStartedAt(loaded.sourceStartedAt);
       setIdempotencyKey(crypto.randomUUID());
-      setPhase("preview");
+      setPhase(preview);
     });
   }
 
@@ -272,6 +278,9 @@ export function CopyPreviousAreasPanel({
           </button>
           <button
             type="button"
+            onMouseEnter={prefetchPreviewEditor}
+            onFocus={prefetchPreviewEditor}
+            onTouchStart={prefetchPreviewEditor}
             onClick={buildPreview}
             disabled={busy || ambiguous}
             data-testid="copy-previous-preview"
@@ -306,6 +315,7 @@ export function CopyPreviousAreasPanel({
     );
   }
 
+  const { CopyDraftCard } = phase;
   return (
     <div
       data-testid="copy-previous-preview-panel"
