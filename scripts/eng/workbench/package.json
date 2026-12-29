@@ -1,0 +1,12 @@
+{
+  "name": "hone-ops-workbench",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "^22.13.0 || ^24.0.0" },
+  "devDependencies": {
+    "@ast-grep/cli": "0.51.4",
+    "dependency-cruiser": "18.9.1",
+    "oxlint": "1.81.0",
+    "oxlint-plugin-react-doctor": "0.9.23"
+  }
+}
