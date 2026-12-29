@@ -19,6 +19,32 @@ vi.mock("@/lib/ops/alerts", () => ({
 }));
 const { sweepStuckFeeAttempts, STUCK_FEE_SWEEP_READ_FAILED_EVENT, STUCK_FEE_AFTER_MINUTES, STUCK_FEE_EVENT, STUCK_FEE_REASON_NO_PI, STUCK_FEE_REASON_PI_UNRECONCILED, STUCK_FEE_BATCH_LIMIT, STUCK_FEE_MAX_PAGES } = await import("@/lib/billing/stuck-fee-sweep");
 type Call = { table: string; op: string; filters: Array<[string, unknown]> };
+// Match the complete PostgREST continuation, including both halves of a timestamp tie.
+function pageFilter(expr: string) {
+  const match = /^and\(or\((.*)\),or\(updated_at\.gt\.([^,]+),and\(updated_at\.eq\.([^,]+),id\.gt\.([0-9a-f-]+)\)\)\)$/.exec(expr);
+  if (!match) return { cutoff: expr, after: null };
+  expect(match[2]).toBe(match[3]);
+  return { cutoff: match[1], after: { updated_at: match[2], id: match[4] } };
+}
+
+function remaining<T extends { updated_at: string; id: string }>(rows: T[], expr: string) {
+  const { after } = pageFilter(expr);
+  return after ? rows.filter((r) =>
+    r.updated_at > after.updated_at || (r.updated_at === after.updated_at && r.id > after.id),
+  ) : rows;
+}
+
+function requestPage<T extends { updated_at: string; id: string }>(url: URL, rows: T[]) {
+  expect(url.searchParams.get("offset")).toBe("0");
+  expect(url.searchParams.get("limit")).toBe(String(STUCK_FEE_BATCH_LIMIT));
+  expect(url.searchParams.get("order")).toBe("updated_at.asc,id.asc");
+  expect(url.searchParams.getAll("or")).toHaveLength(1);
+  const expr = url.searchParams.get("or")!.slice(1, -1);
+  const cutoff = new Date(NOW.getTime() - STUCK_FEE_AFTER_MINUTES * 60_000).toISOString();
+  expect(pageFilter(expr).cutoff).toBe(`claimed_at.lt.${cutoff},and(claimed_at.is.null,updated_at.lt.${cutoff})`);
+  return remaining(rows, expr);
+}
+
 function fakeAdmin(opts: {
   attempts: unknown;
   attemptsError?: boolean;
@@ -43,10 +69,10 @@ function fakeAdmin(opts: {
           if (table === "payment_charge_attempts") {
             if (opts.attemptsError) return resolve({ data: null, error: { code: "57014" } });
             const orArg = String((filters.find(([c]) => c === "or")?.[1] as unknown[] | undefined)?.[0] ?? "");
-            const m = /^claimed_at\.lt\.([^,]+),and\(claimed_at\.is\.null,updated_at\.lt\.([^)]+)\)$/.exec(orArg);
-            const rows = (opts.attempts as Array<{ claimed_at?: string | null; updated_at: string }>) ?? [];
+            const m = /^claimed_at\.lt\.([^,]+),and\(claimed_at\.is\.null,updated_at\.lt\.([^)]+)\)$/.exec(pageFilter(orArg).cutoff);
+            const rows = (opts.attempts as Array<{ id: string; claimed_at?: string | null; updated_at: string }>) ?? [];
             const rg = (filters.find(([c]) => c === "range")?.[1] as [number, number] | undefined) ?? [0, rows.length];
-            const slice = (xs: typeof rows) => xs.slice(rg[0], rg[1] + 1);
+            const slice = (xs: typeof rows) => remaining(xs, orArg).slice(rg[0], rg[1] + 1);
             if (!m || m[1] !== m[2]) return resolve({ data: slice(rows), error: null });
             const cutoff = m[1];
             return resolve({ data: slice(rows.filter((r) => (r.claimed_at ?? r.updated_at) < cutoff)), error: null });
@@ -186,7 +212,7 @@ describe("stuck fee sweep: once per attempt (dedupe)", () => {
       global: { fetch: async (input) => {
         const url = new URL(String(input));
         if (url.pathname.endsWith("/payment_charge_attempts")) return Response.json(
-          Number(url.searchParams.get("offset")) === 0 ? [row(A1, null), row(A2, null)] : [],
+          requestPage(url, [row(A1, null), row(A2, null)]),
         );
         urls.push(url);
         if (!url.searchParams.has("id")) {
@@ -249,15 +275,66 @@ describe("stuck fee sweep: a full page of already-alerted rows does not hide a n
         if (url.pathname.endsWith("/ops_alerts")) {
           return Response.json([], { headers: { "Content-Range": "*/0" } });
         }
-        const offset = Number(url.searchParams.get("offset"));
-        seen.push(offset);
-        return Response.json(rows.slice(offset, offset + cap));
+        const pending = requestPage(url, rows);
+        seen.push(rows.length - pending.length);
+        return Response.json(pending.slice(0, cap));
       } },
     });
     const result = await sweepStuckFeeAttempts({ admin, now: NOW });
     expect(result).toMatchObject({ scanned: rows.length, alerted: rows.length, truncated: false, alert_failed: 0 });
     expect(seen).toEqual([0, cap, 2 * cap, rows.length]);
     expect(h.alerts.map((a) => (a.safeDetails as { attempt_id: string }).attempt_id)).toEqual(rows.map((r) => r.id));
+  });
+  it.each([1, 2, 200])("keeps all later pending attempts if %i earlier ones leave the result", async (exits) => {
+    const rows = Array.from({ length: 201 }, (_, i) => old(i + 1));
+    let calls = 0;
+    const admin = createClient("https://test.invalid", "synthetic", {
+      global: { fetch: async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/ops_alerts")) {
+          return Response.json([], { headers: { "Content-Range": "*/0" } });
+        }
+        const pending = calls++ === 0 ? rows : rows.slice(exits);
+        return Response.json(requestPage(url, pending).slice(0, 200));
+      } },
+    });
+    const result = await sweepStuckFeeAttempts({ admin, now: NOW });
+    expect(result).toMatchObject({ scanned: 201, alerted: 201, truncated: false, read_failed: false });
+    expect(calls).toBe(3);
+    expect(h.alerts.map((a) => (a.safeDetails as { attempt_id: string }).attempt_id)).toEqual(rows.map((r) => r.id));
+  });
+  it("uses the database microseconds before comparing UUIDs", async () => {
+    const rows = [
+      { ...old(3), updated_at: "2026-11-15T10:00:00.123454+00:00" },
+      { ...old(1), updated_at: "2026-11-15T10:00:00.123455+00:00" },
+      { ...old(2), updated_at: "2026-11-15T10:00:00.123455+00:00" },
+    ];
+    const admin = createClient("https://test.invalid", "synthetic", {
+      global: { fetch: async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/ops_alerts")) {
+          return Response.json([], { headers: { "Content-Range": "*/0" } });
+        }
+        return Response.json(requestPage(url, rows).slice(0, 1));
+      } },
+    });
+    const result = await sweepStuckFeeAttempts({ admin, now: NOW });
+    expect(result).toMatchObject({ scanned: 3, alerted: 3, truncated: false, read_failed: false });
+    expect(h.alerts.map((a) => (a.safeDetails as { attempt_id: string }).attempt_id)).toEqual(rows.map((r) => r.id));
+  });
+  it.each(["id", "updated_at", "stalled"])("reports a failed read for a broken cursor (%s)", async (field) => {
+    const first = old(1);
+    let calls = 0;
+    const admin = createClient("https://test.invalid", "synthetic", {
+      global: { fetch: async () => {
+        calls++;
+        return Response.json([field === "stalled" ? first : { ...first, [field]: "unknown" }]);
+      } },
+    });
+    const result = await sweepStuckFeeAttempts({ admin, now: NOW });
+    expect(result).toMatchObject({ read_failed: true, alerted: 0, scanned: 0 });
+    expect(calls).toBe(field === "stalled" ? 2 : 1);
+    expect(h.alerts).toEqual([expect.objectContaining({ event: STUCK_FEE_SWEEP_READ_FAILED_EVENT })]);
   });
   it.each([999, 1000, 1001, 1999, 2000])("reports the boundary accurately for %i attempts", async (n) => {
     const cap = n <= 1001 ? 100 : 200;
@@ -269,12 +346,12 @@ describe("stuck fee sweep: a full page of already-alerted rows does not hide a n
         if (url.pathname.endsWith("/ops_alerts")) {
           return Response.json([], { headers: { "Content-Range": "*/0" } });
         }
-        const offset = Number(url.searchParams.get("offset"));
-        const data = rows.slice(offset, offset + cap);
+        const pending = requestPage(url, rows);
+        const data = pending.slice(0, cap);
         const headers = new Headers();
         if (new Headers(init?.headers).get("prefer")?.includes("count=exact")) {
-          totals.push(offset);
-          headers.set("Content-Range", offset + "-" + (offset + data.length - 1) + "/" + n);
+          totals.push(n - pending.length);
+          headers.set("Content-Range", "0-" + (data.length - 1) + "/" + pending.length);
         }
         return Response.json(data, { headers });
       } },
@@ -302,7 +379,9 @@ describe("stuck fee sweep: writes NOTHING itself", () => {
     expect(f.calls.every((c) => c.op === "select")).toBe(true);
     expect(f.calls.map((c) => c.table)).toEqual(["payment_charge_attempts", "payment_charge_attempts", "ops_alerts"]);
     expect(f.calls[0].filters).toContainEqual(["range", [0, STUCK_FEE_BATCH_LIMIT - 1]]);
-    expect(f.calls[1].filters).toContainEqual(["range", [2, STUCK_FEE_BATCH_LIMIT + 1]]);
+    expect(f.calls[1].filters).toContainEqual(["range", [0, STUCK_FEE_BATCH_LIMIT - 1]]);
+    expect(f.calls[1].filters).toContainEqual(["or", [expect.stringContaining(`id.gt.${A2}`)]]);
+    expect(f.calls[1].filters).toContainEqual(["or", [expect.stringContaining("updated_at.gt.2026-11-15T10:00:00.000Z")]]);
     expect(f.calls[2].filters).toContainEqual(["in", ["safe_details->>attempt_id", [A1, A2]]]);
   });
   it("source: no write verbs, no Stripe, no charge or refund module", () => {

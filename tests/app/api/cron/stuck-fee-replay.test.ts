@@ -22,6 +22,7 @@ it("simultaneous stuck fee sweeps persist and email once per attempt and reason"
     studio_id: "11111111-1111-4111-8111-111111111111",
     charge_reason: "no_show_fee",
     claimed_at: "2020-01-01T00:00:00Z",
+    updated_at: "2020-01-01T00:00:00Z",
     stripe_payment_intent_id: null as string | null,
   };
   const alerts = new Set<string>();
@@ -29,10 +30,11 @@ it("simultaneous stuck fee sweeps persist and email once per attempt and reason"
   admin.mockReturnValue({
     from(table: string) {
       if (table === "payment_charge_attempts") {
+        let next = false;
         return {
           select() { return this; }, in() { return this; }, eq() { return this; },
-          or() { return this; }, order() { return this; },
-          async range(from: number) { return { data: from ? [] : [attempt], error: null }; },
+          or(expr: string) { next = expr.includes(`id.gt.${attempt.id}`); return this; }, order() { return this; },
+          async range(from: number) { expect(from).toBe(0); return { data: next ? [] : [attempt], error: null }; },
         };
       }
       if (table !== "ops_alerts") throw new Error(table);

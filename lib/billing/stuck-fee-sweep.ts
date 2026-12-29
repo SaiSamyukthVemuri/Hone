@@ -61,16 +61,25 @@ async function existingFeeAlerts(args: { admin: Admin }, ids: string[]): Promise
   }
 }
 
+function pendingAfter(eligible: string, last: AttemptRow | undefined): string | null {
+  if (!last) return null;
+  const { updated_at: timestamp, id } = last;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp)) return null;
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return null;
+  return `and(or(${eligible}),or(updated_at.gt.${timestamp},and(updated_at.eq.${timestamp},id.gt.${id})))`;
+}
+
 export async function sweepStuckFeeAttempts(args: { admin: Admin; now?: Date }): Promise<StuckFeeSweepSummary> {
   const now = args.now ?? new Date();
   const cutoff = new Date(now.getTime() - STUCK_FEE_AFTER_MINUTES * 60_000).toISOString();
   const summary: StuckFeeSweepSummary = { scanned: 0, stuck: 0, alerted: 0, already_alerted: 0, alert_failed: 0, read_failed: false, truncated: false };
 
   const rows: AttemptRow[] = [];
+  const eligible = `claimed_at.lt.${cutoff},and(claimed_at.is.null,updated_at.lt.${cutoff})`;
+  let filter = eligible;
   let data: unknown = null;
   let error: unknown = null;
   for (let page = 0; page < STUCK_FEE_MAX_PAGES; page++) {
-    const from = rows.length;
     const lastPage = page === STUCK_FEE_MAX_PAGES - 1;
     const res = await args.admin
       .from("payment_charge_attempts")
@@ -80,16 +89,25 @@ export async function sweepStuckFeeAttempts(args: { admin: Admin; now?: Date }):
       )
       .in("charge_reason", ["no_show_fee", "late_cancellation_fee"])
       .eq("status", "pending_stripe")
-      .or(`claimed_at.lt.${cutoff},and(claimed_at.is.null,updated_at.lt.${cutoff})`)
+      .or(filter)
       .order("updated_at", { ascending: true })
       .order("id", { ascending: true })
-      .range(from, from + STUCK_FEE_BATCH_LIMIT - 1);
+      .range(0, STUCK_FEE_BATCH_LIMIT - 1);
     data = res.data;
     error = res.error;
     if (error || !Array.isArray(data)) break;
     rows.push(...(data as AttemptRow[]));
     if (data.length === 0) break;
-    if (lastPage) summary.truncated = data.length >= STUCK_FEE_BATCH_LIMIT || res.count !== rows.length;
+    if (lastPage) {
+      summary.truncated = data.length >= STUCK_FEE_BATCH_LIMIT || res.count !== data.length;
+      break;
+    }
+    const next = pendingAfter(eligible, rows.at(-1));
+    if (!next || filter === next) {
+      error = true;
+      break;
+    }
+    filter = next;
   }
   if (error || !Array.isArray(data)) {
     summary.read_failed = true;
