@@ -43,18 +43,40 @@ export type SearchableClient = {
   phone?: string | null;
 };
 
-export function nameMatchesQuery(name: string | null | undefined, rawQuery: string): boolean {
-  const queryTokens = searchTokens(rawQuery);
-  if (queryTokens.length === 0) return false;
-  const nameTokens = searchTokens(name);
-  if (nameTokens.length === 0) return false;
-  if (queryTokens.every((q) => nameTokens.some((n) => n.startsWith(q)))) return true;
-  return nameTokens.join("").includes(queryTokens.join(""));
+function searchTerms(value: string | null | undefined) {
+  const words = searchTokens(value);
+  return { words, joined: words.join("") };
 }
 
-export function matchesClientSearch(client: SearchableClient, rawQuery: string): boolean {
+type SearchTerms = ReturnType<typeof searchTerms>;
+export type ClientNameCache = Map<string, SearchTerms>;
+
+function matchesTerms(name: SearchTerms, query: SearchTerms): boolean {
+  if (!query.words.length || !name.words.length) return false;
+  return name.joined.includes(query.joined) ||
+    query.words.every((q) => name.words.some((n) => n.startsWith(q)));
+}
+
+export function nameMatchesQuery(name: string | null | undefined, rawQuery: string): boolean {
+  return matchesTerms(searchTerms(name), searchTerms(rawQuery));
+}
+
+export function prepareClientQuery(rawQuery: string) {
   const query = rawQuery.trim();
-  if (query.length === 0) return true;
+  return {
+    lower: query.toLowerCase(),
+    terms: searchTerms(query),
+    phone: isPhoneShaped(query) ? { digits: digitsOf(query), national: nationalDigits(query) } : null,
+  };
+}
+
+export function matchesClientSearch(
+  client: SearchableClient,
+  query: string | ReturnType<typeof prepareClientQuery>,
+  names?: ClientNameCache,
+): boolean {
+  const { lower, terms, phone } = typeof query === "string" ? prepareClientQuery(query) : query;
+  if (!lower) return true;
   const allNames = [
     client.name,
     client.preferred_name,
@@ -64,15 +86,19 @@ export function matchesClientSearch(client: SearchableClient, rawQuery: string):
   ]
     .filter((part): part is string => typeof part === "string" && part.length > 0)
     .join(" ");
-  if (nameMatchesQuery(allNames, query)) return true;
+  let name = names?.get(allNames);
+  if (!name) {
+    name = searchTerms(allNames);
+    names?.set(allNames, name);
+  }
+  if (matchesTerms(name, terms)) return true;
 
-  const lower = query.toLowerCase();
   if ((client.email ?? "").toLowerCase().includes(lower)) return true;
   if ((client.phone ?? "").toLowerCase().includes(lower)) return true;
-  if (!isPhoneShaped(query)) return false;
+  if (!phone) return false;
   return (
-    digitsOf(client.phone).includes(digitsOf(query)) ||
-    nationalDigits(client.phone).includes(nationalDigits(query))
+    digitsOf(client.phone).includes(phone.digits) ||
+    nationalDigits(client.phone).includes(phone.national)
   );
 }
 

@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QuickBookDrawer } from "@/app/(app)/calendar/QuickBookDrawer";
+import { QuickBookDrawer, type QuickBookClient } from "@/app/(app)/calendar/QuickBookDrawer";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/calendar/actions", () => ({
@@ -20,10 +20,10 @@ let host: HTMLDivElement;
 let opener: HTMLButtonElement;
 const close = vi.fn();
 
-async function render(open: boolean) {
+async function render(open: boolean, clients: QuickBookClient[] = []) {
   await act(async () =>
     root.render(createElement(QuickBookDrawer, {
-      open, draft: { localDate: "2040-02-05", localTime: "10:00" }, clients: [], services: [],
+      open, draft: { localDate: "2040-02-05", localTime: "10:00" }, clients, services: [],
       studioTimezone: "America/Toronto", timeFormat: "24h", practitionerCapacityEnabled: false,
       isOwner: true, currentPractitionerId: "owner", currentPractitionerName: "Owner", onClose: close,
     })),
@@ -54,6 +54,24 @@ afterEach(() => {
 });
 
 describe("Quick Book keeps keyboard focus", () => {
+  it("keeps the active search and uses refreshed clients even when their ids stay the same", async () => {
+    const client = { id: "1", name: "Alex", preferred_name: "Zoë", email: null, phone: null, pronouns: null };
+    await render(true, [client]);
+    const field = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    field.focus();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "zoe");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(host.querySelector("ul")?.textContent).toContain("Zoë");
+    await render(true, [{ ...client, preferred_name: "Sam" }]);
+    expect(host.textContent).toContain("No clients match.");
+    await render(true, [{ ...client, name: "Zoë Lake", preferred_name: null }]);
+    expect(host.querySelector("ul")?.textContent).toContain("Zoë Lake");
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe("zoe");
+  });
+
   it("moves it into the panel on open and back to the opener on close", async () => {
     opener.focus();
     await render(true);
