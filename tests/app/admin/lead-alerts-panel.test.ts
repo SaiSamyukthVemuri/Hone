@@ -24,7 +24,10 @@ const row = (i: number, over: Partial<LeadAlertRow> = {}): LeadAlertRow => ({
   demo_request_id: `10000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
   waitlist_id: null,
   status: "failed",
-  attempt_count: 5,
+  send_generation: 3,
+  attempt_count: 1,
+  operator_received_at: null,
+  last_provider_error: null,
   next_attempt_at: "2026-12-01T00:00:00Z",
   accepted_at: null,
   failed_at: "2026-12-01T00:00:00Z",
@@ -78,6 +81,8 @@ describe("LeadAlertsCard: Retry", () => {
     expect(html).toContain(">Retry<");
     expect(html).toContain(`value="${a.id}"`);
     expect(html).not.toContain("confirm_possible_duplicate");
+    expect(html).toMatch(/<button(?=[^>]*name="decision")(?=[^>]*value="retry")/);
+    expect(html).toContain('name="send_generation" value="3"');
   });
 
   it.each(["provider_timeout", "provider_unavailable", "provider_exception", "lease_expired"])(
@@ -85,10 +90,30 @@ describe("LeadAlertsCard: Retry", () => {
     (code) => {
       const html = card(view({ counts: { pending: 0, sending: 0, accepted: 0, failed: 1 }, failed: [row(1, { last_error_code: code })] }));
       expect(html).toContain("may already have reached the operator inbox");
-      expect(html).toContain('name="confirm_possible_duplicate" value="yes"');
+      expect(html).not.toContain("confirm_possible_duplicate");
+      expect(html).toContain('value="received"');
+      expect(html).toContain('value="verified_unsent"');
+      expect(html).not.toContain('value="retry"');
+      expect(html).not.toMatch(/<input[^>]*checked/);
+      expect(html).toMatch(/type="radio"[^>]*required/);
       expect(html).not.toContain(">Retry<");
     },
   );
+
+  it("an old refusal after another attempt or a key conflict still needs review", () => {
+    for (const a of [row(1, { attempt_count: 2 }), row(2, { last_provider_error: "invalid_idempotent_request" })]) {
+      const html = card(view({ counts: { pending: 0, sending: 0, accepted: 0, failed: 1 }, failed: [a] }));
+      expect(html).toContain('value="received"');
+      expect(html).not.toContain('value="retry"');
+    }
+  });
+
+  it("an operator receipt is distinct from a provider-only acceptance", () => {
+    const alert = row(1, { status: "accepted", operator_received_at: "2026-12-01T00:00:00Z" });
+    const html = renderToStaticMarkup(createElement(LeadAlertCell, { alert, loadError: false }));
+    expect(html).toContain("Receipt confirmed");
+    expect(html).not.toContain("Inbox delivery is not confirmed");
+  });
 
   it("each failed alert names its lead, so the operator can check the inbox for it", () => {
     const a = row(1);
@@ -199,6 +224,8 @@ describe("LeadAlertsCard: retry feedback and paging edges (HON-84 review P3)", (
   it.each([
     ["requeued", "Retry queued"],
     ["not_failed", "this alert is no longer failed"],
+    ["received", "Receipt confirmed"],
+    ["stale_generation", "changed since"],
     ["possible_duplicate", "may already have reached the operator inbox"],
     ["not_found", "that alert no longer exists"],
     ["invalid_input", "the retry request was not valid"],
