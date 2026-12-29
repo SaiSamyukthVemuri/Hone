@@ -3,6 +3,9 @@ import { replayPair } from "@/tests/helpers/replay";
 import { GET } from "@/app/api/cron/stuck-fee-sweep/route";
 
 const { admin, notify } = vi.hoisted(() => ({ admin: vi.fn(), notify: vi.fn() }));
+vi.mock("@/lib/billing/platform-fee-settlement", () => ({
+  checkPlatformFees: async () => ({ failed: 0 }), checkLostDisputes: async () => ({ failed: 0 }),
+}));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: admin }));
 vi.mock("@/lib/ops/alert-email", () => ({ notifyCriticalOpsAlert: notify }));
 vi.mock("@/lib/logging/safe-log", () => ({ safeLog: { error: vi.fn() } }));

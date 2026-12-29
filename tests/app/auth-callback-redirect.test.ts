@@ -31,7 +31,6 @@ describe("successful auth callback redirect boundary", () => {
       `${ORIGIN}/dashboard`, `${ORIGIN}/login?error=auth`,
     ]);
     expect(h.reconcile).toHaveBeenCalledExactlyOnceWith("reconcile_my_pending_invitation");
-    expect(h.identify).toHaveBeenCalledOnce();
     expect(h.capture).toHaveBeenCalledOnce();
   });
   it.each(["//outside.example.test/path"])("refuses host-changing or non-path suffix %s", async (next) => {

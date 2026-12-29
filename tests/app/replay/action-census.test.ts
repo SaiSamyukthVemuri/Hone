@@ -81,7 +81,7 @@ function argumentsFor(parameters: readonly ts.ParameterDeclaration[]): unknown[]
     displayName: "Test", name: "Test", email, date, fromDate: date, toDate: date, localDate: date,
     localTime: "09:00", slug: "demo", token: id, step: 1, responses: {}, expectedRevision: 0,
     idempotencyKey: id, groups: [], channels: [], drafts: [], practitionerIds: [id], query: "Test",
-    reason: "Remove duplicate", note: "Test", move: "up", expectedPosition: 1, key: {}, fields: {}, windowDays: 7,
+    reason: "Remove duplicate", note: "Test", move: "up", expectedPosition: 1, key: {}, fields: {}, started: {}, details: { title: "Test" }, windowDays: 7,
   };
   return parameters.map(param => {
     const key = param.name.getText();
@@ -132,6 +132,11 @@ it.each(actions)("$name behaves consistently on concurrent retry with unavailabl
 });
 
 const routeSuites: Record<string, string[]> = {
+  "app/replay/additional-routes": [
+    "api/cron/books-stripe-fees", "api/cron/drain-profile-photo-deletions", "api/cron/subscription-changes",
+    "api/cron/subscription-compare", "api/cron/subscription-emails", "api/cron/subscription-retention", "(auth)/open-studio",
+  ],
+  "lib/subscriptions/taxed-invoice-webhook": ["api/billing/webhook"],
   "app/api/cron/job-replay": [
     "api/cron/calendar-reconcile", "api/cron/calendar-sync", "api/cron/lead-alerts",
     "api/cron/materialize-recurring-breaks", "api/cron/no-show-check", "api/cron/sweep-note-drafts",
@@ -154,15 +159,20 @@ it("requires a replay suite or an explicit read-only decision for each HTTP hand
     "(app)/dashboard/prep-memory", "(app)/financials/analytics/clients/export.csv",
     "(app)/financials/analytics/export.csv", "(app)/financials/statements/[clientId]/export.csv",
     "api/admin/runtime", "api/calendar/change-fingerprint", "api/notifications/summary",
+    "(app)/clients/[id]/receipts/[attemptId]/download", "(app)/clients/[id]/receipts/recorded/[source]/[paymentId]/download",
+    "(app)/financials/analytics/sources/export.csv", "(app)/financials/books/export.zip", "(app)/financials/statement/export.csv",
+    "admin/studios/[id]/support/[session]/state", "api/getting-started/status", "api/notifications/recent",
+    "api/sounds/treating", "portal/documents/[kind]/[id]", "portal/profile-photo",
     "calendar-feed/[token]", "ingest/[...path]",
   ].map(path => `app/${path}/route.ts#GET`);
+  handlers.push("app/(app)/clients/[id]/receipts/download/route.ts#POST");
   handlers.push("app/ingest/[...path]/route.ts#HEAD");
   for (const [suite, paths] of Object.entries(routeSuites)) {
     const source = readFileSync(`tests/${suite}.test.ts`, "utf8");
     expect(source, suite).toContain("replayPair(");
     for (const path of paths) {
       expect(source, suite).toContain(`@/app/${path}/route`);
-      const method = /^(api\/(stripe|twilio)\/|ingest\/|monitoring$)/.test(path) ? "POST" : "GET";
+      const method = /^(api\/(stripe|twilio|billing)\/|ingest\/|monitoring$)/.test(path) ? "POST" : "GET";
       handlers.push(`app/${path}/route.ts#${method}`);
     }
   }

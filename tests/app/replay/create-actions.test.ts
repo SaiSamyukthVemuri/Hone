@@ -30,6 +30,7 @@ vi.mock("@/lib/portal/access-events", () => ({ logPortalAccessEvent: () => acces
 vi.mock("@/lib/portal/queries", () => ({
   findActiveClientsForPortalLogin: async () => [{ clientId: "client", studioId: studio.id }],
 }));
+vi.mock("next/server", () => ({ after: (fn: () => void) => fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(url); } }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: () => capture() }));
