@@ -117,6 +117,67 @@ describe("merge queue full suite", () => {
     expect([...gate.needs].sort()).toEqual(Object.keys(jobs).filter((id) => !outside.includes(id)).sort());
   });
 
+  it("requires passing cases in every tracked file and reports from every invocation", () => {
+    const dir = makeTmpDir("queue-junit-");
+    git(dir, "init", "-q");
+    const report = (file: string, body = "", host = "chromium", skipped = 0) =>
+      `<testsuites tests="1" failures="0" errors="0"><testsuite name="${file}" hostname="${host}" tests="1" skipped="${skipped}" failures="0" errors="0">` +
+      `<testcase classname="${file}" name="example">${body}</testcase></testsuite></testsuites>`;
+    const db = "tests/db/a.db.test.ts";
+    const unit = "tests/a.test.ts";
+    const spec = "a.spec.ts";
+    const native = "machine-create-mode-journey.spec.ts";
+    const payment = "quick-checkout-payment.spec.ts";
+    for (const file of [db, unit, `e2e/${spec}`, `e2e/${native}`, `e2e-payment/${payment}`, `e2e-google/${spec}`, `e2e-mobile/${spec}`]) {
+      write(dir, file, "");
+    }
+    git(dir, "add", ".");
+    git(dir, "commit", "-qm", "candidate");
+    const reports = {
+      "vitest-unit/vitest-unit.xml": report(unit),
+      "vitest-db/vitest-db.xml": report(db),
+      "playwright-storage-photos/vitest-db.xml": report(db),
+      "playwright-storage-photos/playwright-1.xml": report(spec),
+      "playwright-payment/playwright-1.xml": report(payment),
+      "playwright-google/playwright-1.xml": report(spec),
+      "playwright-mobile/playwright-1.xml": report(spec),
+      "playwright-webkit/playwright-1.xml": report(spec, "", "webkit-hon-62"),
+      "playwright-webkit/playwright-2.xml": report(payment, "", "webkit-cln-006-payment"),
+      "playwright-shard-1/playwright-1.xml": report(spec),
+      "playwright-shard-1/playwright-2.xml": report(spec),
+      "playwright-shard-1/playwright-native-3g-shard-1.xml": report(native),
+    };
+    const runProof = () => spawnSync("python3", ["-I", path.join(ROOT, "scripts/check-queue-junit.py"), "reports", "1"], {
+      cwd: dir, encoding: "utf8",
+    });
+    mkdirSync(path.join(dir, "reports"));
+    expect(runProof().stderr).toContain("Missing or unexpected JUnit artifact");
+    for (const [file, xml] of Object.entries(reports)) write(dir, "reports/junit-" + file, xml);
+    expect(runProof().status).toBe(0);
+    for (const [file, xml] of Object.entries(reports)) {
+      rmSync(path.join(dir, "reports/junit-" + file));
+      expect(runProof().status, file).toBe(1);
+      write(dir, "reports/junit-" + file, xml);
+    }
+    for (const xml of [
+      "", "<testsuites/>", "<broken", "<!DOCTYPE testsuites>" + report(spec),
+      report(spec, "<failure/>"), report(spec, "<error/>"), report(spec, "<skipped/>", "chromium", 1),
+      report(spec, "<skipped/>"), report(spec, "", "chromium", 1),
+      report(spec).replace("<testcase ", '<testcase status="skipped" '),
+      report(spec).replace('tests="1"', 'tests="2"'), report(spec).replace('failures="0"', 'failures="1"'),
+    ]) {
+      write(dir, "reports/junit-playwright-storage-photos/playwright-1.xml", xml);
+      expect(runProof().status, xml).toBe(1);
+    }
+    write(dir, "reports/junit-playwright-storage-photos/playwright-1.xml", report(spec));
+    write(dir, "tests/unreported.test.mts", "");
+    git(dir, "add", "tests");
+    git(dir, "commit", "-qm", "add an undiscovered test");
+    const missing = runProof();
+    expect(missing.status).toBe(1);
+    expect(missing.stdout).toContain("tests/unreported.test.mts");
+  });
+
   it("ignores a valid diff base and rejects a plan hiding an application change, even with green jobs", () => {
     const { dir, before, sha } = repoWithMerge();
     expect(git(dir, "diff", "--name-only", before, sha)).toContain("app/ingest/route.ts");
