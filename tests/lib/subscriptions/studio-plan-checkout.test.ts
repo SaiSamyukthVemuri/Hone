@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ENV_ON, fakeBilling, price, SOLO_PRICE, STUDIO_PRICE } from "./helpers/fake-billing-client";
@@ -118,4 +119,20 @@ describe("a plan for the studio the owner has", () => {
     hooks.rpc.mockResolvedValueOnce({ data: attempt({ country: "US", url }) });
     await expect(beginAnotherStudioCheckout(form({ confirm_another: "yes", country: "US" }))).rejects.toThrow("redirect /signup?plan=studio&reason=checkout-open");
   });
+});
+
+it("[seed 6352] both studio plan tabs target one checkout generation", async () => {
+  const active = attempt();
+  let leases = 0;
+  hooks.rpc.mockImplementation(async (name: string) => {
+    if (name === "claim_hone_studio_plan") return { data: active };
+    if (name === "claim_hone_checkout_generation") return { data: ++leases === 1 ? 1 : null };
+    if (name === "bind_hone_checkout") return { data: true };
+    throw new Error("Unexpected command");
+  });
+  const result = await replayPair(() => choose().catch((error: Error) => error.message));
+  expect(result).toContain("redirect " + url);
+  expect(result).toContainEqual(expect.stringContaining("confirming-payment"));
+  expect(stripe.calls.createCheckoutSession).toMatchObject([{ attemptId: active.id, generation: 1 }]);
+  expect(hooks.rpc.mock.calls.filter(([name]) => name === "bind_hone_checkout")).toHaveLength(1);
 });

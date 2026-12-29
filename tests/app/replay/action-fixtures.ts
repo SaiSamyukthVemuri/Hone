@@ -142,6 +142,9 @@ export const concurrentWrites = {
     "noTimesWorkAction", "requestInvitationProofAction", "submitInvitationProofAction",
     "timesDontWorkAction",
   ],
+  "app/settings/subscription-cancel-period-end": [
+    "changeSubscription",
+  ],
   "app/settings/tax-actions": [
     "createStudioTaxAction",
   ],
@@ -162,6 +165,18 @@ export const concurrentWrites = {
   ],
   "lib/portal/profile": [
     "changeProfilePhoto",
+  ],
+  "lib/subscriptions/another-studio-checkout": [
+    "beginAnotherStudioCheckout", "beginStudioCheckout",
+  ],
+  "lib/subscriptions/owner-billing-settings": [
+    "openOwnerBilling", "updateBillingCard",
+  ],
+  "lib/subscriptions/restart-action": [
+    "restartSubscription",
+  ],
+  "lib/subscriptions/studio-plan-checkout": [
+    "beginStudioPlanCheckout",
   ],
 } as const;
 
@@ -315,9 +330,6 @@ export const successfulWrites = {
   "app/settings/platform-fee-acceptance": [
     "acceptPlatformFeeAction",
   ],
-  "app/settings/subscription-cancel-period-end": [
-    "changeSubscription",
-  ],
   "app/signup-sign-in-limits": [
     "confirmOwnerCode", "startOwnerSignIn",
   ],
@@ -338,18 +350,6 @@ export const successfulWrites = {
   ],
   "lib/staff-welcome": [
     "completeStaffWelcome",
-  ],
-  "lib/subscriptions/another-studio-checkout": [
-    "beginAnotherStudioCheckout", "beginStudioCheckout",
-  ],
-  "lib/subscriptions/owner-billing-settings": [
-    "openOwnerBilling", "payOutstandingInvoice", "updateBillingCard",
-  ],
-  "lib/subscriptions/restart-action": [
-    "restartSubscription",
-  ],
-  "lib/subscriptions/studio-plan-checkout": [
-    "beginStudioPlanCheckout",
   ],
 } as const;
 
@@ -396,6 +396,7 @@ export const readOnlyActions = [
   "loadPortalVisitWeekAction",
   "lookupAreaCreateClaimAction",
   "pageStudioStatusAction",
+  "payOutstandingInvoice",
   "portalEntryForManageToken",
   "previewImportAction",
   "readingsForBlockAction",

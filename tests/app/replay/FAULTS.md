@@ -121,6 +121,14 @@ split payment commands and refund checks with scripted database results.
 Both pending refund calls can reach the provider adapter. They must carry
 the same refund ID, and a settled recheck cannot dispatch again.
 
+Seeds 6351–6352 race first, additional and existing studio checkouts against a
+simulated generation lease. One caller binds the checkout and one gets the
+pending notice. Seed 6353 verifies that both restart calls derive the same
+provider key from the restart ID and expiry. Seed 6354 permits independent
+billing portal sessions and checks that opening a hosted invoice only reads
+it. This invoice redirect is classified as a read. Seed 6355 checks that
+concurrent period-end cancellations process one change.
+
 ## Public leads and independent browser sessions
 
 Seed 6601 produced two leads and two alerts from the same demo request in the
@@ -149,9 +157,9 @@ fixtures supply the database responses for a winner and a replay.
 
 At main b9a2cb4a5c the [census](action-census.test.ts) exercises 399 exports
 twice at frozen time with dependencies unavailable. The [fixture index](action-fixtures.ts)
-maps 352 writes to success tests. Of these, 263 have successful paired fixtures
-and 89 have ordinary success tests alongside the outage pair. There are also
-46 reads and one disabled export. The earlier 305 included 260 retained writes (213 paired),
+maps 351 writes to success tests. Of these, 270 have successful paired fixtures
+and 81 have ordinary success tests alongside the outage pair. There are also
+47 reads and one disabled export. The earlier 305 included 260 retained writes (213 paired),
 39 reads, one disabled export and five removed exports. New exports account for
 the difference. An index entry establishes where to look for a success test.
 It cannot prove database isolation or exactly-once delivery.
