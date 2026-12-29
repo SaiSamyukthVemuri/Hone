@@ -107,6 +107,15 @@ function walkRepo(root, dir, out) {
   }
 }
 
+function* repoTargets(root, file) {
+  let src;
+  try { src = readFileSync(path.join(root, file), "utf8"); } catch { return; }
+  for (const m of src.matchAll(EDGE)) {
+    const target = resolve(root, file, m[1]);
+    if (target) yield target;
+  }
+}
+
 const repoGraphs = new Map();
 function repoImporters(root) {
   if (repoGraphs.has(root)) return repoGraphs.get(root);
@@ -114,11 +123,7 @@ function repoImporters(root) {
   walkRepo(root, "", files);
   const importedBy = new Map();
   for (const f of files) {
-    let src;
-    try { src = readFileSync(path.join(root, f), "utf8"); } catch { continue; }
-    for (const m of src.matchAll(EDGE)) {
-      const t = resolve(root, f, m[1]);
-      if (!t) continue;
+    for (const t of repoTargets(root, f)) {
       if (!importedBy.has(t)) importedBy.set(t, new Set());
       importedBy.get(t).add(f);
     }
@@ -152,14 +157,33 @@ export function dbHelperReach(root, file) {
 }
 
 export function forwardClosure(root, seeds) {
-  const g = repoImporters(root);
-  const imports = new Map();
-  for (const [target, who] of g.importedBy) for (const f of who) (imports.get(f) ?? imports.set(f, new Set()).get(f)).add(target);
-  const seen = new Set();
-  const stack = seeds.filter((f) => g.files.has(f));
-  for (const f of stack) seen.add(f);
+  const dirs = new Map();
+  function isRepoSource(file) {
+    if (typeof file !== "string" || !ALL_SOURCE.test(file)) return false;
+    const parts = file.split("/");
+    let dir = path.join(root, "");
+    for (const [i, name] of parts.entries()) {
+      if (SKIP_DIRS.has(name)) return false;
+      if (!dirs.has(dir)) {
+        const entries = readdirSync(dir, { withFileTypes: true });
+        dirs.set(dir, new Map(entries.map((e) => [e.name, e])));
+      }
+      const entry = dirs.get(dir).get(name);
+      const needsDirectory = i < parts.length - 1;
+      if (!entry || entry.isDirectory() !== needsDirectory) return false;
+      dir = path.join(dir, name);
+    }
+    return true;
+  }
+
+  const seen = new Set(seeds.filter(isRepoSource));
+  const stack = [...seen];
   while (stack.length) {
-    for (const t of imports.get(stack.pop()) ?? []) if (!seen.has(t)) { seen.add(t); stack.push(t); }
+    for (const target of repoTargets(root, stack.pop())) {
+      if (seen.has(target)) continue;
+      seen.add(target);
+      if (isRepoSource(target)) stack.push(target);
+    }
   }
   return seen;
 }
