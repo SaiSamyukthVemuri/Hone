@@ -416,9 +416,44 @@ jobs:
           node-version: "24.22.1"
           cache: "npm"
 
+      - name: Resolve installed dependency key
+        id: modules_key
+        run: &modules_key node scripts/ci/node-modules-key.mjs >> "$GITHUB_OUTPUT"
+
+      - name: Restore installed dependencies (lookup only on push)
+        id: modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: &modules_restore
+          path: node_modules
+          key: ${{ steps.modules_key.outputs.key }}
+          lookup-only: ${{ github.event_name != 'pull_request' }}
+
       - name: Install dependencies
         id: deps
-        run: npm ci
+        env: &modules_env
+          CACHE_HIT: ${{ steps.modules.outputs.cache-hit }}
+          REUSABLE: ${{ steps.modules_key.outputs.reusable }}
+        run: &modules_install |
+          stamp=node_modules/.hone-digest
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$REUSABLE" == true && "$CACHE_HIT" == true && -f "$stamp" ]] &&
+             actual=$(node scripts/ci/node-modules-digest.mjs) && [[ "$actual" == "$(<"$stamp")" ]]; then
+            npm rebuild
+            # As with npm ci, report advisories without failing on their severity.
+            npm audit --audit-level=none
+          else
+            npm ci
+            if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$REUSABLE" == true && "$CACHE_HIT" != true ]]; then
+              node scripts/ci/node-modules-digest.mjs > "$stamp"
+              echo "seed=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Save clean main dependencies
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.seed == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: ${{ steps.modules_key.outputs.key }}
 
       - name: Typecheck
         run: npm run typecheck
@@ -577,9 +612,22 @@ jobs:
           node-version: "24.22.1"
           cache: "npm"
 
+      - name: Resolve installed dependency key
+        if: ${{ github.event_name == 'pull_request' }}
+        id: modules_key
+        run: *modules_key
+
+      - name: Restore installed dependencies
+        if: ${{ github.event_name == 'pull_request' }}
+        id: modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *modules_restore
+
       - name: Install dependencies
         if: ${{ github.event_name == 'pull_request' }}
-        run: npm ci
+        id: deps
+        env: *modules_env
+        run: *modules_install
 
       - name: Ledger and release-receipt suites
         if: ${{ github.event_name == 'pull_request' }}
