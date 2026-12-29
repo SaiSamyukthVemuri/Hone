@@ -167,7 +167,7 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
   }
 
   const current = selected === CREATE || byId.has(selected) ? selected : first;
-  const hidden = ordered.filter((row) => !row.active);
+  const hidden = rows.filter((row) => !row.active);
   const menuGroups = reordering
     ? [{ label: "Booking order", ids: visibleIds }]
     : groups;

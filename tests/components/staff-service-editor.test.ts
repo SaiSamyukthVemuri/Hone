@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { act, createElement } from "react";
+import { act, createElement, startTransition, Suspense } from "react";
+import { flushSync } from "react-dom";
+import { ServiceOrderList, type OrderRow } from "@/app/(app)/settings/services/ServiceOrderList";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { UnsavedChangesProvider } from "@/components/settings/unsaved-changes";
@@ -84,4 +86,29 @@ it("keeps staff-only actions distinct from ordinary show and hide controls", asy
     expect(data.get("active")).toBe(operation);
     expect(data.get("id")).toBe(id);
   }
+});
+
+it("keeps a newly saved staff service in the menu after an interrupted refresh", async () => {
+  const original: OrderRow = {
+    id: "original", name: "Standard", active: true, duration: 30,
+    price: "$50", colorKey: null, editor: null, visibility: null,
+  };
+  const added: OrderRow = {
+    ...original, id: "added", name: "Individual", active: false, staffBooking: "enabled",
+  };
+  const waiting = new Promise<never>(() => {});
+  function Pause(): never { throw waiting; }
+  const renderMenu = (rows: OrderRow[], paused = false) => createElement(
+    Suspense, { fallback: "Loading" },
+    createElement(ServiceOrderList, {
+      rows, groups: [{ label: "Public", ids: [original.id] }], createEditor: null,
+    }),
+    paused ? createElement(Pause) : null,
+  );
+  await act(async () => root.render(renderMenu([original])));
+  await act(async () => startTransition(() => root.render(renderMenu([original, added], true))));
+  expect(host.querySelector("#service-select-added")).toBeNull();
+  await act(async () => flushSync(() => root.render(renderMenu([original, added]))));
+  expect(host.querySelector("#service-select-added")?.getAttribute("aria-label")).toBe("Edit Individual");
+  expect(host.querySelector("#service-order")?.textContent).toContain("1 visible in booking");
 });
