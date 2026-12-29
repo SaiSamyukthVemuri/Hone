@@ -282,6 +282,7 @@ describe("a replay refused before Stripe's idempotency layer must not free the s
       await firstSendChargesButResponseIsLost();
 
       h.preIdempotencyRefusal = refusal;
+      h.alerts = [];
       const replay = await run();
 
       expect(h.createKeys, "the replay re-sent the same key").toEqual([KEY, KEY]);
@@ -290,6 +291,7 @@ describe("a replay refused before Stripe's idempotency layer must not free the s
       expect.soft(SLOT_HOLDING.has(attempt().status as string), `slot freed: attempt status is ${String(attempt().status)}`).toBe(true);
       expect.soft(h.updates.some((u) => u.status === "failed"), "a terminal failed write was made").toBe(false);
       expect.soft(replay.outcome, "a refusal of the replay proves nothing about the first send").not.toBe("failed");
+      expect(h.alerts).toContainEqual({ severity: "critical", event: "session_payment_needs_manual_review" });
     });
   }
 });
@@ -303,6 +305,18 @@ describe("CONTROLS (green on main): the fake follows Stripe's idempotency", () =
     expect(replay).toMatchObject({ ok: true, outcome: "succeeded", stripePaymentIntentId: "pi_synthetic_1" });
     expect(h.intentsCreated).toEqual(["pi_synthetic_1"]);
     expect(attempt()).toMatchObject({ status: "succeeded", stripe_payment_intent_id: "pi_synthetic_1" });
+  });
+
+  it("recovers the original charge after its card was replaced while the response was missing", async () => {
+    await firstSendChargesButResponseIsLost();
+    Object.assign(h.rows.client_payment_methods, { status: "removed", removed_at: new Date().toISOString() });
+
+    const replay = await run();
+
+    expect(replay).toMatchObject({ ok: true, outcome: "succeeded", stripePaymentIntentId: "pi_synthetic_1" });
+    expect(h.createKeys).toEqual([KEY, KEY]);
+    expect(h.intentsCreated).toEqual(["pi_synthetic_1"]);
+    expect(attempt().status).toBe("succeeded");
   });
 
   it("a 409 for a key still executing maps to StripeAPIError, which is not definitive: the row stays pending_stripe", async () => {

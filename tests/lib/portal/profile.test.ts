@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { createClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { requirePortalSessionForAction } from "@/lib/portal/session";
-import { photoCommand, validPhotoPath } from "@/lib/portal/profile-photo";
+import { drainProfilePhotos, photoCommand, validPhotoPath } from "@/lib/portal/profile-photo";
 import { encodeProfileImage } from "@/lib/portal/profile-image";
 import { profileRevision } from "@/lib/portal/profile-server";
 import { saveProfile } from "@/app/portal/profile-actions";
@@ -92,6 +92,15 @@ describe("portal profile", () => {
     const path = `${studio}/${client}/${crypto.randomUUID()}.webp`;
     expect(validPhotoPath(path, studio,client)).toBe(true);
     expect(validPhotoPath(path, client,studio)).toBe(false);
+  });
+  it("distinguishes an empty deletion queue from an unavailable queue without touching storage", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json({ message: "unavailable" }, { status: 500 }));
+    vi.mocked(createAdminClient).mockReturnValue(createClient("https://unit.invalid", "example", { global: { fetch } }));
+    await expect(drainProfilePhotos()).resolves.toEqual({ ok: true, deleted: 0, failed: 0 });
+    await expect(drainProfilePhotos()).resolves.toEqual({ ok: false });
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
   it("only emits a square, metadata-free derivative of a raster image", async () => {
     const png = await sharp({ create:{width:640,height:480,channels:3,background:"white"} }).png().withMetadata().toBuffer();

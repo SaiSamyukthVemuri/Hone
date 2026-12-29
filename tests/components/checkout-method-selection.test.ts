@@ -68,6 +68,10 @@ async function enter(id: string, value: string) {
   });
 }
 describe("checkout method selection in the actual session payment card", () => {
+  it("identifies the saved card once while preparing the charge", async () => {
+    await show(eligible, "stripe");
+    expect(host.textContent?.match(/4242/g)).toHaveLength(1);
+  });
   it("shows the pre-tax fee and updated Stripe total before preparing a charge", async () => {
     await show(eligible, "stripe", { saleTax: { kind: "taxed", label: "HST", rateMilliPct: 13000 } });
     expect(control("final-charge-input").getAttribute("aria-label")).toBe("Fee before tax in Canadian dollars");

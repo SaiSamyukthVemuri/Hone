@@ -100,6 +100,10 @@ function appReferenceFaults(
 }
 describe("the export registry's application claims hold against application source", () => {
   const sources = appSources();
+  it("accounts for every public table, including tables the app never reads", () => {
+    const registered = Object.keys(EXPORT_RESOURCE_REGISTRY).filter((name) => !name.startsWith(STORAGE_RESOURCE_PREFIX));
+    expect(registered.sort()).toEqual([...SNAPSHOT.public.tables].sort());
+  });
   it("every claim holds", () => {
     expect(appReferenceFaults(EXPORT_RESOURCE_REGISTRY, SNAPSHOT, sources, existsSync)).toEqual([]);
   });

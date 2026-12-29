@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   EXPORT_RESOURCE_REGISTRY,
   auditEmissionContract,
@@ -27,6 +25,10 @@ function sound(overrides: Partial<ExportedDisposition> = {}): RegistryEntry<Expo
   };
 }
 describe("the real registry satisfies every invariant", () => {
+  it.each(["email_provider_events", "stripe_events", "hone_billing_events"])(
+    "keeps raw provider receipts out of studio exports and pending review (%s)",
+    (table) => expect(EXPORT_RESOURCE_REGISTRY[table].kind).toBe("excluded"),
+  );
   it("emission contract: included means emitted, and no header is unexplained", () => {
     const audit = auditEmissionContract();
     expect(audit.problems, JSON.stringify(audit.problems, null, 2)).toEqual([]);

@@ -122,6 +122,19 @@ describe("dispatchBookingConversion — gates", () => {
     expect(state.rpc[0].name).toBe("claim_conversion_delivery");
     expect(state.updates.at(-1)!.patch.status).toBe("sent");
   });
+  it("removes the studio slug, query and fragment from the address sent to an adapter", async () => {
+    const buildPayload = vi.fn(fakeAdapter().buildPayload);
+    await dispatchBookingConversion(params({ eventSourceUrl: "https://hone.care/book/river?ref=summer#details" }), {
+      admin: makeAdmin(mkState([enabledRow], [true])),
+      adapters: { meta: fakeAdapter({ buildPayload }) },
+      decrypt: okDecrypt,
+    });
+    expect(buildPayload).toHaveBeenCalledWith(
+      expect.objectContaining({ eventSourceUrl: "https://hone.care/book" }),
+      expect.anything(),
+    );
+  });
+
   it("dedup: claim lost (already delivered) → sends nothing", async () => {
     const a = fakeAdapter();
     const state = mkState([enabledRow], [false]);
