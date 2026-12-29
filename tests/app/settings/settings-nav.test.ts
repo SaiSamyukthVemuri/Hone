@@ -10,7 +10,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/waitlist/operator-queue-presence", () => ({
   hasActiveWaitlistEntries: async () => false,
 }));
-import { resolveSettingsNav, type SettingsNavEntry } from "@/lib/settings/nav";
+import { resolveSettingsNav, resolveSettingsNavWithReachable, type SettingsNavEntry } from "@/lib/settings/nav";
 import { buildSettingsOverview } from "@/lib/settings/overview";
 import { SETTINGS_NAV } from "@/lib/settings/nav-registry";
 import { NAV_ENTRIES, isNavEntryVisible, matchNavEntries } from "@/lib/search/navigation-registry";
@@ -169,6 +169,54 @@ describe("resolveSettingsNav", () => {
     roles: ["owner", "practitioner"],
     order: 1,
     ...over,
+  });
+  it("checks independent links once while a parent is pending, then keeps registry order on ties", async () => {
+    const parent = Promise.withResolvers<boolean>();
+    const checkParent = vi.fn(() => parent.promise);
+    const checkChild = vi.fn(() => true);
+    const checkOther = vi.fn(async () => true);
+    const checkTaxes = vi.fn(async () => true);
+    const pending = resolveSettingsNav([
+      entry({ id: "first", visibleWhen: checkParent, children: [
+        { id: "child", label: "Child", href: "/first/child", visibleWhen: checkChild },
+      ] }),
+      entry({ id: "other", visibleWhen: checkOther }),
+      entry({ id: "payments", children: [
+        { id: "taxes", label: "Taxes", href: "/payments/taxes", visibleWhen: checkTaxes },
+      ] }),
+    ], { role: "owner", studio });
+
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(checkOther).toHaveBeenCalledOnce();
+    expect(checkTaxes).toHaveBeenCalledOnce();
+    expect(checkChild).not.toHaveBeenCalled();
+    parent.resolve(true);
+    expect((await pending).map((item) => item.id)).toEqual(["first", "other", "payments"]);
+    for (const check of [checkParent, checkChild, checkOther, checkTaxes]) expect(check).toHaveBeenCalledOnce();
+  });
+  it("isolates failed checks, skips ineligible children and keeps only reachable hidden pages", async () => {
+    const excluded = vi.fn(() => true);
+    const reject = async () => { throw new Error("offline"); };
+    const child = { id: "child", label: "Child", href: "/child", visibleWhen: excluded };
+    const { items, reachable } = await resolveSettingsNavWithReachable([
+      entry({ id: "hidden", order: 2, visibleWhen: reject }),
+      entry({ id: "disabled", visibleWhen: reject, reachableWhenHidden: false }),
+      entry({ id: "closed", visibleWhen: reject, children: [child] }),
+      entry({ id: "excluded", roles: ["practitioner"], children: [child] }),
+      entry({ id: "empty", children: [{ ...child, roles: ["practitioner"] }] }),
+      entry({ id: "second", order: 1, visibleWhen: () => false }),
+      entry({ id: "group", href: "/group", children: [
+        { ...child, visibleWhen: reject },
+        { id: "one", label: "One", href: "/group/one", visibleWhen: async () => true },
+        { id: "two", label: "Two", href: "/group/two" },
+      ] }),
+    ], { role: "owner", studio });
+
+    expect(excluded).not.toHaveBeenCalled();
+    expect(reachable.map((item) => item.id)).toEqual(["hidden", "second"]);
+    expect(items).toMatchObject([{
+      id: "group", base: "/group", href: "/group/one", children: [{ id: "one" }, { id: "two" }],
+    }]);
   });
   it("a visibleWhen that throws hides the entry (fails closed)", async () => {
     const out = await resolveSettingsNav(

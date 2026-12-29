@@ -908,19 +908,20 @@ export async function studioHasLegacyMachineHistory(
   legacyProfileId: string,
 ): Promise<boolean> {
   const supabase = await createClient();
-  const { count, error } = await supabase
-    .from("session_blocks")
-    .select("id", { count: "exact", head: true })
-    .eq("studio_id", studioId)
-    .is("deleted_at", null)
-    .or(`mode.not.is.null,machine_profile_id.eq.${legacyProfileId}`);
-  if (!error) return (count ?? 0) > 0;
-  const legacy = await supabase
-    .from("session_blocks")
-    .select("id", { count: "exact", head: true })
-    .eq("studio_id", studioId)
-    .is("deleted_at", null)
-    .not("mode", "is", null);
-  if (legacy.error) return true;
-  return (legacy.count ?? 0) > 0;
+  const liveBlock = () =>
+    supabase
+      .from("session_blocks")
+      .select("studio_id")
+      .eq("studio_id", studioId)
+      .is("deleted_at", null)
+      .limit(1);
+
+  const current = await liveBlock().or(`mode.not.is.null,machine_profile_id.eq.${legacyProfileId}`);
+  const matched = ({ data, error, status }: typeof current): boolean | null => {
+    // Constraint: a 404 or malformed success without a count must not introduce a machine choice.
+    if (status === 404 || (status === 0 && error?.message?.startsWith("SyntaxError:"))) return false;
+    if (error) return null;
+    return Array.isArray(data) && data.length === 1 && data[0]?.studio_id === studioId;
+  };
+  return matched(current) ?? matched(await liveBlock().not("mode", "is", null)) ?? true;
 }
