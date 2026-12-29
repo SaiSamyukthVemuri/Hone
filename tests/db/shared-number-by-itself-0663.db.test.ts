@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.unmock("@/lib/sms/studio-allowlist");
+import { agreementFromRow, studioClass } from "@/lib/commercial/agreement";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { TURN_ON_TEXTS, turnOnSharedTexting } from "@/lib/sms/shared-texting";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
@@ -85,6 +86,15 @@ const ownNumber = (q: UserQuery, s: Studio, number: string, status: "active" | "
 };
 
 describe("0663: the opening", () => {
+  it("Admin can read the accepted plan used by the shared texting journeys", () => onReleaseDay(async (q) => {
+    const s = await make(q);
+    await plan(q, s);
+    const { rows } = await q("select * from public.hone_studio_agreements where studio_id = $1 and state = 'accepted'", [s.studioId]);
+    expect(rows).toHaveLength(1);
+    const inForce = agreementFromRow(rows[0]!);
+    expect(studioClass({ paidPlan: null, inForce, open: null, ending: null }).key).toBe("complimentary");
+  }));
+
   it("before it nobody texts; opening starts no studio that is here today, and the first moment never changes", () => onReleaseDay(async (q) => {
     const here = await make(q, { before: true });
     await plan(q, here);
