@@ -22,14 +22,34 @@ describe("a window over the cap makes only that figure unavailable", () => {
     for (const r of ["too_many_appointments", "read_failed", "currency_unknown", "not_reconciled", "no_evidence_read"] as const) expect(FIGURE_UNAVAILABLE_COPY[r].length).toBeGreaterThan(10);
   });
 });
-const MODULES = ["chart-geometry.ts", "clients-csv.ts", "clients-params.ts", "clients-table.ts", "copy.ts", "figure.ts", "money-format.ts", "money-metrics.ts", "named-clients.ts", "overview-csv.ts", "overview-model.ts", "overview-params.ts", "period.ts", "reconcile.ts", "reconciliation-line.ts", "service-value.ts", "sources-csv.ts", "sources-model.ts", "visit-metrics.ts", "waitlist-model.ts"];
+const MODULES = ["chart-geometry.ts", "clients-csv.ts", "clients-params.ts", "clients-table.ts", "copy.ts", "figure.ts", "money-format.ts", "money-metrics.ts", "named-clients.ts", "overview-csv.ts", "overview-model.ts", "overview-params.ts", "period.ts", "reconcile.ts", "reconciliation-line.ts", "service-scenarios.ts", "service-value.ts", "sources-csv.ts", "sources-model.ts", "visit-metrics.ts", "waitlist-model.ts"];
 describe("the analytics server folder is the only place that reads", () => {
-  it("holds the one loader, which is owner-gated first and never writes or uses a service role", () => {
+  it("allows only known readers and checks the overview owner gate", () => {
     const dir = path.resolve(__dirname, "../../../lib/business-analytics/server");
-    expect(readdirSync(dir).sort()).toEqual(["client-names-read.ts", "overview-read.ts", "referral-sources-read.ts", "waitlist-read.ts"]);
+    expect(readdirSync(dir).sort()).toEqual(["client-names-read.ts", "monthly-review.ts", "overview-read.ts", "referral-sources-read.ts", "service-forecast.ts", "waitlist-read.ts"]);
     const code = readFileSync(path.join(dir, "overview-read.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     expect(code).toMatch(/if \(practitioner\.role !== "owner"\) return \{ access: "refused" \};\n  const supabase/);
     expect(code).not.toMatch(/service_role|createServiceClient|admin|\.(insert|update|upsert|delete|rpc)\(|appointment_payments|price_cents/);
+  });
+});
+describe("monthly review boundaries", () => {
+  const dir = path.resolve(__dirname, "../../../lib/business-analytics");
+  it("reads through the owner session without a privileged client or writes", () => {
+    const code = readFileSync(path.join(dir, "server/monthly-review.ts"), "utf8");
+    expect(code).not.toMatch(/service_role|createServiceClient|admin|\.(insert|update|upsert|delete|rpc)\(/);
+  });
+  it("keeps service scenarios behind the studio owner check with no write access", () => {
+    const code = readFileSync(path.join(dir, "server/service-forecast.ts"), "utf8");
+    expect(code).toMatch(/if \(!practitioner\.active \|\| practitioner\.role !== "owner" \|\| !studio\.id \|\| practitioner\.studio_id !== studio\.id\) return \{ ok: false \};/);
+    expect(code).not.toMatch(/service_role|createServiceClient|admin|\.(insert|update|upsert|delete|rpc)\(/);
+  });
+  it("keeps review calculations separate from application and database code", () => {
+    const review = path.join(dir, "review");
+    const files = readdirSync(review).sort();
+    expect(files).toEqual(["anomalies.ts", "cohorts.ts", "forecast.ts", "history.ts", "report.ts"]);
+    for (const file of files) {
+      expect(readFileSync(path.join(review, file), "utf8")).not.toMatch(/server-only|@\/lib\/supabase|from "next|from "react|createClient|fetch\(|process\.env|Date\.now|new Date\(\)/);
+    }
   });
 });
 describe("the analytics modules stay pure (no I/O, no routes, no UI, no studio ids)", () => {

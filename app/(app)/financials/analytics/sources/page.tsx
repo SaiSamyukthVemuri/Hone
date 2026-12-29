@@ -1,3 +1,5 @@
+import { PendingLink } from "@/components/pending-link";
+import { buttonClasses } from "@/components/ui/button";
 import { type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { formatExact } from "@/lib/business-analytics/money-format";
@@ -34,5 +36,10 @@ export default async function AnalyticsSourcesPage({ searchParams }: { searchPar
       </section>
     );
   }
-  return <SourcesScreen view={read.view} params={read.params} notices={read.notices} practitionerOptions={read.practitionerOptions} format={formatExact} />;
+  return <div className="space-y-6">
+    <SourcesScreen view={read.view} params={read.params} notices={read.notices} practitionerOptions={read.practitionerOptions} format={formatExact} />
+    <PendingLink href="/financials/analytics/review" prefetch={false} className={buttonClasses({ className: "inline-flex items-center" })}>
+      Monthly review
+    </PendingLink>
+  </div>;
 }
