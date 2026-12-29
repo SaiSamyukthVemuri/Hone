@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -205,4 +206,45 @@ describe("callback route — validation order + safety (source)", () => {
     expect(CALLBACK).not.toMatch(/searchParams\.get\("next"\)/);
     expect(CALLBACK).not.toMatch(/searchParams\.get\("redirect"\)/);
   });
+});
+
+it("[seed 6810] independent connect requests receive distinct challenges for the same studio", async () => {
+  for (const suffix of ["one", "two"]) {
+    vi.mocked(createOAuthState).mockResolvedValueOnce({ ok: true, state: suffix, nonce: suffix, codeChallenge: suffix });
+  }
+  const pair = await replayPair(() => startGoogleCalendarConnectAction());
+  expect(pair.every(r => r.ok)).toBe(true);
+  expect(jar.set.mock.calls.map(([cookie]) => cookie.value).sort()).toEqual(["one", "two"]);
+  expect(vi.mocked(buildAuthorizationUrl).mock.calls.map(([args]) => args.state).sort()).toEqual(["one", "two"]);
+  for (const [args] of vi.mocked(createOAuthState).mock.calls) {
+    expect(args).toMatchObject({ studioId: STUDIO, practitionerId: PRAC, userId: USER });
+  }
+});
+
+it("[seed 6811] simultaneous disconnects converge after Google has already revoked the same token", async () => {
+  const local = new Set([STUDIO + PRAC]);
+  const remote = new Set(["refresh-token"]);
+  vi.mocked(revokeToken).mockImplementation(async token => {
+    remote.delete(token);
+    return { ok: true };
+  });
+  vi.mocked(disconnectConnection).mockImplementation(async (studio, practitioner) => {
+    local.delete(studio + practitioner);
+  });
+  const pair = await replayPair(() => disconnectGoogleCalendarAction());
+  expect(pair.every(r => r.ok)).toBe(true);
+  expect([local.size, remote.size]).toEqual([0, 0]);
+});
+
+it("[seed 6812] identical calendar writes and designations have a single target", async () => {
+  vi.mocked(getOwnConnectionMetadata).mockResolvedValue({ connectionStatus: "connected" } as never);
+  const owners = await replayPair(() => designateSelfAsCalendarOwnerAction());
+  const writes = await replayPair(() => {
+    const fd = new FormData();
+    fd.set("calendar_id", "primary");
+    return selectWriteCalendarAction(fd);
+  });
+  expect([...owners, ...writes].every(r => r.ok)).toBe(true);
+  expect(vi.mocked(setWriteCalendar).mock.calls).toEqual(Array(2).fill([STUDIO, PRAC, "primary"]));
+  expect(vi.mocked(designateStudioCalendarOwner).mock.calls).toEqual(Array(2).fill([STUDIO, PRAC]));
 });

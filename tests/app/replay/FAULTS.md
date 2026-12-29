@@ -201,13 +201,29 @@ database and provider substitutes model the outcomes of a winning claim,
 a refused claim or an identical assignment. Assertions cover the action
 responses, retained state or messages sent for those outcomes.
 
+## Google Calendar provisioning
+
+Seeds 6801–6803 exposed two calendar creates for concurrent owners of the
+same attempt, a second create after a lost response and delayed listing,
+and an unnecessary claim after a failed preflight. Only a fresh claim can
+create. An existing claim can adopt a uniquely matching calendar. Check
+again after a delayed response. If the calendar stays missing, support must
+verify the provider outcome before any reset. A crash after claiming but
+before the provider saw the request has the same ambiguity.
+
+Seeds 6804–6809 cover definite rejection, destination assignment races,
+stale release, a match on a later page and a repeated page token.
+Seeds 6810–6813 cover sign-in challenges, disconnect and owner selections.
+Independent authorization starts deliberately issue independent challenges.
+All Google requests in these tests are simulated.
+
 ## Scope of the evidence
 
 At main b9a2cb4a5c the [census](action-census.test.ts) exercises 399 exports
 twice at frozen time with dependencies unavailable. The [fixture index](action-fixtures.ts)
-maps 351 writes to success tests. Of these, 305 have successful paired fixtures
-and 46 have ordinary success tests alongside the outage pair. There are also
-47 reads and one disabled export. The earlier 305 included 260 retained writes (228 paired),
+maps 351 writes to success tests. Of these, 313 have successful paired fixtures
+and 38 have ordinary success tests alongside the outage pair. There are also
+47 reads and one disabled export. The earlier 305 included 260 retained writes (236 paired),
 39 reads, one disabled export and five removed exports. New exports account for
 the difference. An index entry establishes where to look for a success test.
 It cannot prove database isolation or exactly-once delivery.

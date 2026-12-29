@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const jar = { set: vi.fn(), get: vi.fn(), delete: vi.fn() };
 vi.mock("next/headers", () => ({ cookies: vi.fn(async () => jar) }));
@@ -32,6 +33,7 @@ vi.mock("@/lib/google-calendar/connection", () => ({
   setOwnedCalendarDestination: vi.fn(),
   setDedicatedCalendarDestination: vi.fn(),
   beginDedicatedProvisioningAttempt: vi.fn(),
+  releaseRefusedCalendarAttempt: vi.fn(),
   markDedicatedProvisioningAmbiguous: vi.fn(),
 }));
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -52,6 +54,7 @@ import {
   setOwnedCalendarDestination,
   setDedicatedCalendarDestination,
   beginDedicatedProvisioningAttempt,
+  releaseRefusedCalendarAttempt,
   markDedicatedProvisioningAmbiguous,
 } from "@/lib/google-calendar/connection";
 import {
@@ -384,4 +387,70 @@ describe("authorization — destination actions are owner-gated + flag-gated", (
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/owner/i);
   });
+});
+
+it("[seed 6801] a losing provisioning worker cannot create another Google calendar", async () => {
+  let claimed: string | null = null;
+  vi.mocked(getOwnConnectionMetadata).mockImplementation(async () => dedicatedConn({ provisioningAttemptToken: claimed }));
+  vi.mocked(beginDedicatedProvisioningAttempt).mockImplementation(async (_studio, _actor, token) => {
+    if (claimed) return { ok: false, reason: "begin_provisioning_failed" };
+    claimed = token;
+    return { ok: true, connectionId: "c1", attemptToken: token };
+  });
+  const results = await replayPair(() => provisionDedicatedCalendarAction());
+  expect(results.some(result => result.ok)).toBe(true);
+  expect(createSecondaryCalendar).toHaveBeenCalledTimes(1);
+  expect(setDedicatedCalendarDestination).toHaveBeenCalledTimes(1);
+  expect(markDedicatedProvisioningAmbiguous).not.toHaveBeenCalled();
+});
+
+it("[seed 6802] a lost Google answer and delayed listing recover the original calendar an hour later", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.mocked(getOwnConnectionMetadata).mockResolvedValue(dedicatedConn());
+    vi.mocked(createSecondaryCalendar).mockResolvedValueOnce({ ok: false, reason: "calendar_create_network_error" });
+    expect((await provisionDedicatedCalendarAction()).ok).toBe(false);
+    vi.mocked(getOwnConnectionMetadata).mockResolvedValue(dedicatedConn({ provisioningAttemptToken: TOKEN }));
+    expect((await provisionDedicatedCalendarAction()).ok).toBe(false);
+    expect(setDedicatedCalendarDestination).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(3_600_000);
+    vi.mocked(findCalendarsByDescriptionToken).mockResolvedValue({ ok: true, calendarIds: ["original"] });
+    expect(await provisionDedicatedCalendarAction()).toEqual({ ok: true });
+    expect(createSecondaryCalendar).toHaveBeenCalledTimes(1);
+    expect(setDedicatedCalendarDestination).toHaveBeenCalledWith(STUDIO, PRAC, expect.objectContaining({ calendarId: "original" }));
+  } finally { vi.useRealTimers(); }
+});
+
+it("[seed 6803] a failed preflight can retry without consuming the right to create", async () => {
+  vi.mocked(getOwnConnectionMetadata).mockResolvedValue(dedicatedConn());
+  vi.mocked(findCalendarsByDescriptionToken).mockResolvedValueOnce({ ok: false, reason: "reconcile_network_error" });
+  expect((await provisionDedicatedCalendarAction()).ok).toBe(false);
+  expect(beginDedicatedProvisioningAttempt).not.toHaveBeenCalled();
+  expect(await provisionDedicatedCalendarAction()).toEqual({ ok: true });
+  expect(createSecondaryCalendar).toHaveBeenCalledTimes(1);
+});
+
+it("[seed 6804] only a definite refusal releases the winning claim", async () => {
+  vi.mocked(getOwnConnectionMetadata).mockResolvedValue(dedicatedConn());
+  vi.mocked(createSecondaryCalendar).mockResolvedValueOnce({ ok: false, reason: "calendar_create_http_503" });
+  expect((await provisionDedicatedCalendarAction()).ok).toBe(false);
+  expect(releaseRefusedCalendarAttempt).not.toHaveBeenCalled();
+  vi.mocked(createSecondaryCalendar).mockResolvedValueOnce({ ok: false, reason: "calendar_create_http_403" });
+  vi.mocked(releaseRefusedCalendarAttempt).mockResolvedValueOnce(true);
+  expect((await provisionDedicatedCalendarAction()).ok).toBe(false);
+  expect(releaseRefusedCalendarAttempt).toHaveBeenCalledWith(STUDIO, PRAC, TOKEN);
+});
+
+it("[seed 6805] choosing the same owned destination twice sets one target and creates no calendars", async () => {
+  vi.mocked(fetchCalendarList).mockResolvedValue({
+    ok: true, calendars: [{ id: "cal-own", summary: "Mine", accessRole: "owner", primary: false }],
+  } as never);
+  const modes = await replayPair(() => chooseDestinationModeAction("existing_owned"));
+  const destinations = await replayPair(() => selectOwnedCalendarAction("cal-own"));
+  expect([...modes, ...destinations].every(result => result.ok)).toBe(true);
+  expect(setDestinationMode).toHaveBeenCalledWith(STUDIO, PRAC, "existing_owned");
+  expect(vi.mocked(setOwnedCalendarDestination).mock.calls).toEqual(Array(2).fill([
+    STUDIO, PRAC, { calendarId: "cal-own", displayName: "Mine" },
+  ]));
+  expect(createSecondaryCalendar).not.toHaveBeenCalled();
 });

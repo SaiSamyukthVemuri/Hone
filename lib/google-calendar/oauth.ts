@@ -261,24 +261,28 @@ export async function findCalendarsByDescriptionToken(
     return { ok: false, reason: "reconcile_token_invalid" };
   }
   try {
-    const res = await googleFetch(
-      `${GOOGLE_CALENDAR_LIST_ENDPOINT}?minAccessRole=owner&maxResults=250&showHidden=true`,
-      { headers: { Authorization: `Bearer ${accessToken}` } },
-    );
-    if (!res.ok) return { ok: false, reason: `reconcile_http_${res.status}` };
-    const body = (await res.json()) as {
-      items?: Array<{ id?: string; description?: string }>;
-    };
-    const calendarIds = (body.items ?? [])
-      .filter(
-        (c) =>
-          typeof c.id === "string" &&
-          c.id.length > 0 &&
-          typeof c.description === "string" &&
-          c.description.includes(attemptToken),
-      )
-      .map((c) => c.id as string);
-    return { ok: true, calendarIds };
+    const calendarIds = new Set<string>();
+    const pages = new Set<string>();
+    const url = new URL(GOOGLE_CALENDAR_LIST_ENDPOINT);
+    url.search = "minAccessRole=owner&maxResults=250&showHidden=true";
+    for (;;) {
+      const res = await googleFetch(url.toString(), { headers: { Authorization: `Bearer ${accessToken}` } });
+      if (!res.ok) return { ok: false, reason: `reconcile_http_${res.status}` };
+      const body = (await res.json()) as {
+        items?: Array<{ id?: string; description?: string }>;
+        nextPageToken?: string;
+      };
+      for (const item of body.items ?? []) {
+        if (typeof item.id === "string" && item.id && item.description?.includes(`[hone-provisioning-attempt:${attemptToken}]`)) {
+          calendarIds.add(item.id);
+        }
+      }
+      const next = body.nextPageToken;
+      if (!next || calendarIds.size > 1) return { ok: true, calendarIds: [...calendarIds] };
+      if (pages.has(next) || pages.size >= 99) return { ok: false, reason: "reconcile_incomplete" };
+      pages.add(next);
+      url.searchParams.set("pageToken", next);
+    }
   } catch {
     return { ok: false, reason: "reconcile_network_error" };
   }
