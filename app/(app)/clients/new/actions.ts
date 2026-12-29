@@ -182,8 +182,8 @@ export async function createClientAction(
   const { data, error } = await supabase
     .from("clients")
     .insert({
-      id,
       studio_id: studio.id,
+      id,
       created_by: practitioner.id,
       ...values,
     })
