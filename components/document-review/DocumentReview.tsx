@@ -2,6 +2,7 @@
 
 import { lazy, Suspense, useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
+import type { SelectedMachine } from "@/lib/document-review/supported";
 import type { ScanKind } from "@/lib/document-review/types";
 
 const Reader = lazy(() => import("./Reader"));
@@ -15,6 +16,7 @@ const titles = {
 
 export type ReviewProps = {
   kind: ScanKind;
+  selected?: SelectedMachine;
   onApply?: (values: Record<string, string>) => void;
 };
 

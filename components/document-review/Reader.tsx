@@ -26,7 +26,7 @@ const cardLabels = ["Client", "Area", "Last visit", "Probe", "Modality", "Reacti
 type Stage = "empty" | "loading" | "ready" | "reading";
 type Check = { review: Review; confirmed: boolean };
 
-export default function Reader({ kind, onApply, close }: ReviewProps & { close: () => void }) {
+export default function Reader({ kind, selected, onApply, close }: ReviewProps & { close: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const job = useRef<AbortController | null>(null);
   const [stage, setStage] = useState<Stage>("empty");
@@ -91,7 +91,7 @@ export default function Reader({ kind, onApply, close }: ReviewProps & { close: 
       const next = line ? [text.trim(), line + ": " + result.replace(/[\r\n]+/g, " ")].filter(Boolean).join("\n") : result;
       if (next.length > 24000) throw new Error();
       change(next);
-      setCheck({ review: reviewText(kind, next), confirmed: false });
+      setCheck({ review: reviewText(kind, next, selected), confirmed: false });
     } catch {
       if (!control.signal.aborted) setError("Couldn’t read this image. Try a clearer crop or enter the text below.");
     } finally {
@@ -154,7 +154,7 @@ export default function Reader({ kind, onApply, close }: ReviewProps & { close: 
           className={fieldControlClass({ className: "font-normal" })} placeholder={example[kind]} onChange={e => change(e.target.value)} />
       </label>
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || !text.trim()} onClick={() => setCheck({ review: reviewText(kind, text), confirmed: false })}>Check fields</Button>
+        <Button disabled={busy || !text.trim()} onClick={() => setCheck({ review: reviewText(kind, text, selected), confirmed: false })}>Check fields</Button>
         <Button variant="quiet" onClick={reset}>Clear</Button>
       </div>
       {check && (

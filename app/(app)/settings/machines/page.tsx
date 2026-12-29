@@ -1,4 +1,3 @@
-import { DocumentReview } from "@/components/document-review/DocumentReview";
 import { machineModelLabel } from "@/lib/machines/display-name";
 import { createClient } from "@/lib/supabase/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
@@ -30,9 +29,6 @@ export default async function MachineSettingsPage() {
         <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">Turn machines on or off for new treatments and choose your studio default. Treatments already charted keep the machine they were charted with.</p>
       </section>
 
-      {process.env.NEXT_PUBLIC_HONE_DOCUMENT_REVIEW === "1" && switches.kind === "on" && (
-        <DocumentReview key={studio.id} kind="machine" />
-      )}
       {switches.kind === "on" ? (
         <StudioMachinesForm
           models={await studioMachineRows(studio.id)}

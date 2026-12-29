@@ -26,6 +26,16 @@ describe("Machine screen transcription", () => {
     expect(readMachine(text.replace("Junior", "Senior")).fields).toEqual([]);
   });
 
+  it("withholds results for a different selected model, version or mode", () => {
+    const chosen = { profileId: "dectro-apilus:senior-3g", version: 3, modeKey: "flash" };
+    expect(readMachine(flash, chosen).fields).toHaveLength(5);
+    for (const mismatch of [{ profileId: "dectro-apilus:junior-3g" }, { version: 1 }, { modeKey: "microflash" }]) {
+      const result = readMachine(flash, { ...chosen, ...mismatch });
+      expect(result.fields).toEqual([]);
+      expect(result.warnings.join(" ")).toMatch(/does not match/);
+    }
+  });
+
   it("retains trailing zeroes and does not round or convert units", () => {
     expect(values(micro).hf_pulse_time).toBe("0.040");
     expect(values(electrolysis)).toEqual({

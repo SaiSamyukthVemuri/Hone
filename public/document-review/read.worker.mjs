@@ -4,7 +4,7 @@ function local(path, init) {
   if (url.origin !== self.location.origin || !url.pathname.startsWith(base) || url.search || url.hash) {
     throw new Error("Unexpected asset");
   }
-  return fetch(url, { ...init, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" });
+  return fetch(url, { ...init, method: "GET", body: undefined, credentials: "same-origin", redirect: "error", referrerPolicy: "no-referrer" });
 }
 async function bytes(name) {
   const response = await local(base + name);

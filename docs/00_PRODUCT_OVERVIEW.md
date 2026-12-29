@@ -55,7 +55,7 @@ Hone collapses that into one practice surface where the calendar is informed by 
 
 ## Optional document review
 
-A [review build](features/document-review.md) adds operator-assisted paper card drafts, owner previews of labelled machine readings and insurance documents, and expense draft suggestions. No clinical record, subscription or claim is created by a scan.
+A [review build](features/document-review.md) adds operator-assisted paper card drafts, read-only previews beside machine readings, owner previews of insurance documents, and expense draft suggestions. No clinical record, subscription or claim is created by a scan.
 
 ## Current product moat
 

@@ -2,11 +2,7 @@ import { APILUS_3G_TEXT_PROFILES } from "@/lib/machines/apilus-3g";
 import { modeFields, type MachineField } from "@/lib/machines/profile-contract";
 import { validateReading } from "@/lib/machines/validate-reading";
 import type { Candidate, Review } from "./types";
-
-const supported: Readonly<Record<string, readonly string[]>> = {
-  "dectro-apilus:senior-3g": ["flash", "microflash", "multiplex", "electrolysis"],
-  "dectro-apilus:junior-3g": ["flash", "thermolysis"],
-};
+import { supportsDisplay, type SelectedMachine } from "./supported";
 
 function refuse(reason: string): Review {
   return { fields: [], warnings: [reason] };
@@ -29,7 +25,7 @@ function readLine(source: string, field: MachineField): string | undefined {
   return digits;
 }
 
-export function readMachine(text: string): Review {
+export function readMachine(text: string, selected?: SelectedMachine): Review {
   if (text.length > 1024) return refuse("Crop the image to one machine screen.");
   const [model, modeName, ...lines] = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   if (!model || !modeName) return refuse("Include the machine model and mode on separate lines.");
@@ -37,9 +33,13 @@ export function readMachine(text: string): Review {
   const name = label(model).replace(/^dectro /, "").replace(/^apilus /, "");
   const profile = APILUS_3G_TEXT_PROFILES.find(p => label(p.model) === name);
   const mode = profile?.modes.find(m => label(m.nativeLabel) === label(modeName));
-  if (!profile || !mode || !supported[profile.profileId]?.includes(mode.key) ||
+  if (!profile || !mode || !supportsDisplay(profile.profileId, profile.version, mode.key) ||
       profile.availability !== "active" || mode.availability !== "active" || mode.captureHold) {
     return refuse("Check the model and mode. Hone could not match this screen.");
+  }
+
+  if (selected && (selected.profileId !== profile.profileId || selected.version !== profile.version || selected.modeKey !== mode.key)) {
+    return refuse("This screen does not match the selected machine and mode.");
   }
 
   const required = modeFields(mode).filter(({ field }) => !field.optional);
