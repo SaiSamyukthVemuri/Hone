@@ -575,7 +575,9 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
     // badge inside an individual row streams independently of both regions.
     const dashboard = PAGE_CODE.slice(0, PAGE_CODE.indexOf("async function BirthdayTodayBadge"));
     // Needs attention and its count, the overview below it, and the setup reminders that stay outside the overview.
-    expect(dashboard.match(/<Suspense\b/g)).toHaveLength(4);
+    // Kappa also streams the owner-only revenue row independently.
+    expect(dashboard.match(/<Suspense\b/g)).toHaveLength(5);
+    expect(dashboard).toMatch(/isOwner && overviewOpen && \(\s*<Suspense key=\{.revenue:[^\n]+\n\s*<ProjectedRevenueRow\b/);
     expect(dashboard).toMatch(/<Suspense[^>]*>[\s\S]*?<SetupReminders[\s\S]*?bookingReadiness=\{bookingReadinessPromise\}/);
     expect(existsSync(join(process.cwd(), "app/(app)/error.tsx"))).toBe(true);
   });

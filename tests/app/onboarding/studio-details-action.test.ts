@@ -80,6 +80,12 @@ describe("saveStudioDetailsAction", () => {
     expect(S.updates).toEqual([]);
   });
 
+  it("rejects a reserved name before either write", async () => {
+    expect(await saveStudioDetailsAction("  HoNe Support ", "Robin")).toEqual({ ok: false, error: "reserved_name" });
+    expect(S.updates).toEqual([]);
+    expect(S.rpcs).toEqual([]);
+  });
+
   it("reports a failed write as not saved", async () => {
     S.failUpdate = true;
     expect((await saveStudioDetailsAction("A", "B")).ok).toBe(false);
