@@ -188,6 +188,7 @@ export function GlobalSearch({
     : { ok: true, results: setupComplete ? shortcuts.filter((r) => r.href !== "/getting-started") : shortcuts };
   const { results = [], clientsTruncated, referenceTruncated } = current?.ok ? current : {};
   const groups = groupResults(results);
+  const firstResult = groups[0]?.results[0];
   const panel = (
     <Presence returnFocus={variant === "mobile"}>
       {open && (
@@ -257,6 +258,9 @@ export function GlobalSearch({
                     <Link
                       key={result.id}
                       href={result.href}
+                      {...(term && (result === firstResult || result.type === "page")
+                        ? {}
+                        : { prefetch: false })}
                       onClick={(e) => navigate(e, result.href, result.title)}
                       className="flex min-h-[44px] flex-col justify-center rounded-md px-3 py-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-900"
                     >

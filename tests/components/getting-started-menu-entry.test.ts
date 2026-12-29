@@ -36,8 +36,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/link", async () => {
   const { createElement } = await import("react");
   return {
-    default: ({ href, children, ...rest }: Record<string, unknown>) =>
-      createElement("a", { href, ...rest }, children as never),
+    default: ({ href, children, prefetch, ...rest }: Record<string, unknown>) =>
+      createElement("a", { href, ...rest, "data-prefetch": prefetch ?? "auto" }, children as never),
   };
 });
 
@@ -255,6 +255,7 @@ describe("HON-108 Getting Started search shortcut", () => {
     await openSearch(h);
     expect(completeAction).toHaveBeenCalledTimes(1);
     expect(entry(h)).not.toBeNull();
+    expect(entry(h)?.getAttribute("data-prefetch")).toBe("false");
   });
 
   it("drops the shortcut once setup is complete, but a typed search still finds the page", async () => {
@@ -265,6 +266,7 @@ describe("HON-108 Getting Started search shortcut", () => {
     expect(entry(h)).toBeNull();
     await type(h, "getting");
     expect(entry(h)).not.toBeNull();
+    expect(entry(h)?.getAttribute("data-prefetch")).toBe("auto");
     expect(completeAction).toHaveBeenCalledTimes(1);
   });
 

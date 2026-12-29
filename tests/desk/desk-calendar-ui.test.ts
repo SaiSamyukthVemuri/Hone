@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeskCalendar } from "@/app/(desk)/desk/DeskCalendar";
 import type { DeskScheduleRow } from "@/lib/desk/read";
+import { adoptStudioClock } from "@/lib/booking/studio-clock";
 const { contact, push } = vi.hoisted(() => ({ contact: vi.fn(), push: vi.fn() }));
 vi.mock("@/app/(desk)/desk/contact-actions", () => ({ getDeskAppointmentContactAction: contact }));
 vi.mock("@/app/(desk)/desk/booking-actions", () => ({
@@ -62,5 +63,60 @@ describe("receptionist calendar interactions", () => {
     render("day", [{ ...visit, practitionerId:"former", practitionerName:"Former practitioner" }]);
     expect(buttons().some(b => b.title.includes("Former practitioner"))).toBe(true);
     expect(buttons().some(b => b.getAttribute("aria-label")?.startsWith("Find an opening with Former"))).toBe(false);
+  });
+
+  it("uses the latest studio clock for both the month counts and the selected agenda", () => {
+    const timezone = "Etc/GMT+1";
+    const rows = [{ ...visit, studioTimezone: timezone, startsAt: "2099-06-16T00:45:00Z", endsAt: "2099-06-16T01:00:00Z" }];
+    const changeOffset = (minutes: number) => adoptStudioClock({
+      timeZone: timezone, until: Date.UTC(2100, 0), offsets: [[Date.UTC(2099, 0), minutes]],
+    });
+    changeOffset(-60);
+    act(() => root.render(createElement(DeskCalendar, {
+      studioId: "studio", today: date, date, view: "month", timezone, booking: { ...booking, timezone }, rows,
+    })));
+    const today = el.querySelector<HTMLButtonElement>('button[aria-current="date"]')!;
+    const tomorrow = buttons().find(b => b.getAttribute("aria-label")?.includes("June 16, 2099"))!;
+    expect(today.getAttribute("aria-label")).toContain("1 visit, Maya 1, Chloe 0");
+    expect(tomorrow.getAttribute("aria-label")).toContain("0 visits, Maya 0, Chloe 0");
+    expect(el.textContent).toContain(visit.clientName);
+
+    changeOffset(0);
+    act(() => tomorrow.click());
+    expect(today.getAttribute("aria-pressed")).toBe("false");
+    expect(today.getAttribute("aria-label")).toContain("0 visits, Maya 0, Chloe 0");
+    expect(tomorrow.getAttribute("aria-pressed")).toBe("true");
+    expect(tomorrow.getAttribute("aria-label")).toContain("1 visit, Maya 1, Chloe 0");
+    expect(buttons().find(b => b.title.includes(visit.clientName))?.title).toContain("12:45 AM");
+    expect(contact).not.toHaveBeenCalled();
+  });
+
+  it("keeps the selection and hidden staff when a refresh changes appointments and the active roster", () => {
+    const tomorrow = { ...visit, startsAt: "2099-06-16T14:00:00Z", endsAt: "2099-06-16T14:15:00Z" };
+    const other = { ...tomorrow, appointmentId: "other", clientName: "Other", practitionerId: chloe.id, practitionerName: chloe.name };
+    render("month", [tomorrow, other]);
+    act(() => el.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1].click());
+    const cell = buttons().find(b => b.getAttribute("aria-label")?.includes("June 16, 2099"))!;
+    act(() => cell.click());
+    expect(cell.getAttribute("aria-label")).toBe("Tuesday, June 16, 2099, 1 visit, Maya 1");
+    expect(el.textContent).toContain(visit.clientName);
+    expect(el.textContent).not.toContain(other.clientName);
+    const rows = [{ ...tomorrow, status: "cancelled" as const }, other];
+    render("month", rows);
+    expect(cell.getAttribute("aria-label")).toContain("0 visits, Maya 0");
+    expect(el.textContent).toContain("No appointments on this day.");
+    expect(buttons().some(b => b.textContent === "Find an opening")).toBe(true);
+
+    act(() => root.render(createElement(DeskCalendar, {
+      studioId: "studio", today: date, date, view: "month", timezone: booking.timezone,
+      booking: { ...booking, practitioners: [chloe] }, rows,
+    })));
+    expect(cell.getAttribute("aria-pressed")).toBe("true");
+    expect(cell.getAttribute("aria-label")).toBe("Tuesday, June 16, 2099, 0 visits, Maya 0");
+    expect(buttons().some(b => b.textContent === "Find an opening")).toBe(false);
+    act(() => el.querySelector<HTMLInputElement>('input[type="checkbox"]:not(:checked)')!.click());
+    expect(cell.getAttribute("aria-label")).toContain("1 visit, Chloe 1, Maya 0");
+    expect(el.textContent).toContain(other.clientName);
+    expect(buttons().some(b => b.textContent === "Find an opening")).toBe(true);
   });
 });

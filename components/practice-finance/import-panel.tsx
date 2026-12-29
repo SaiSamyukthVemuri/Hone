@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ import { money, shortDate } from "@/lib/practice-finance/format";
 import type { ExternalIncome } from "@/lib/practice-finance/income";
 import type { TaxPolicy } from "@/lib/practice-finance/expense";
 import { currencyLabel } from "@/lib/practice-finance/money-text";
-import { COLUMN_LABEL, columnsReady, guessCategoryMap, guessColumns, incomeSourceCategories, parseSourceDate, planImport, REQUIRED_COLUMNS, sourceCategories, type CategoryMap, type ColumnKey, type ColumnMap } from "@/lib/practice-finance/notion-import";
+import { COLUMN_LABEL, columnsReady, guessCategoryMap, guessColumns, incomeSourceCategories, parseSourceDate, planImport, REQUIRED_COLUMNS, sourceCategories, type CategoryMap, type ColumnKey, type ColumnMap, type PlannedRow } from "@/lib/practice-finance/notion-import";
 import { parseCsv } from "@/lib/vendor/freshbos/csv";
 
 import type { PracticeFinanceApi } from "./api";
@@ -22,6 +22,46 @@ import { Notice } from "./bits";
 
 const STATUS_TEXT = { ready: "Will import", duplicate: "Already there", covered_by_hone: "In Hone Statements", needs_bank_amount: "Needs bank amount", skipped: "Skipped", error: "Needs fixing" } as const;
 const STATUS_TONE = { ready: "success", duplicate: "neutral", covered_by_hone: "info", needs_bank_amount: "warning", skipped: "neutral", error: "danger" } as const;
+
+type ImportReviewRowProps = Pick<PlannedRow, "line" | "date" | "sourceCategory" | "status" | "reason"> & {
+  displayCents: number;
+  originalCurrency: string | undefined;
+  currency: string;
+  bankAmount: string;
+  onBankAmountChange: (line: number, value: string) => void;
+};
+
+const ImportReviewRow = memo(function ImportReviewRow({
+  line, date, sourceCategory, status, reason, displayCents, originalCurrency, currency, bankAmount, onBankAmountChange,
+}: ImportReviewRowProps) {
+  return (
+    <tr className="border-t border-line">
+      <td className="px-3 py-1.5 tabular-nums text-fg-muted">{line}</td>
+      <td className="px-3 py-1.5 tabular-nums">{date ?? "?"}</td>
+      <td className="px-3 py-1.5">{sourceCategory || "None"}</td>
+      <td className="px-3 py-1.5 text-right tabular-nums">
+        {originalCurrency !== undefined ? (
+          <>
+            <span className="block text-xs text-fg-muted">{displayCents < 0 ? "-" : ""}{currencyLabel(originalCurrency)}{(Math.abs(displayCents) / 100).toFixed(2)}</span>
+            <label className="flex items-center justify-end gap-1 text-xs">{currency}
+              <input
+                aria-label={`Bank amount in ${currency} for row ${line}`}
+                inputMode="decimal"
+                value={bankAmount}
+                onChange={(e) => onBankAmountChange(line, e.target.value)}
+                className={cx(fieldControlClass(), "w-24 text-right")}
+              />
+            </label>
+          </>
+        ) : money(displayCents, currency)}
+      </td>
+      <td className="px-3 py-1.5">
+        <StatusPill tone={STATUS_TONE[status]}>{STATUS_TEXT[status]}</StatusPill>
+        {reason ? <span className="block text-xs text-fg-muted">{reason}</span> : null}
+      </td>
+    </tr>
+  );
+});
 
 export function ImportPanel({ api, categories, currency, todayLocal, honeRevenueFrom, expenses, income, batches, onImported, onReversed, taxPolicy }: {
   api: PracticeFinanceApi; categories: CategorySet; currency: string; todayLocal: string; honeRevenueFrom: string | null; taxPolicy?: TaxPolicy;
@@ -37,6 +77,9 @@ export function ImportPanel({ api, categories, currency, todayLocal, honeRevenue
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState<ImportBatch | null>(null);
   const [bank, setBank] = useState<Record<number, string>>({});
+  const updateBankAmount = useCallback((line: number, value: string) => {
+    setBank((current) => ({ ...current, [line]: value }));
+  }, []);
   const request = useRef(crypto.randomUUID());
   const headers = rows?.[0] ? Object.keys(rows[0]) : [];
   const names = useMemo(() => (rows ? sourceCategories(rows, columns) : []), [rows, columns]);
@@ -150,20 +193,19 @@ export function ImportPanel({ api, categories, currency, todayLocal, honeRevenue
                   <thead className="sticky top-0 bg-surface-sunken"><tr className="text-left"><th className="px-3 py-2">Row</th><th className="px-3 py-2">Date</th><th className="px-3 py-2">Category</th><th className="px-3 py-2 text-right">Amount</th><th className="px-3 py-2">Result</th></tr></thead>
                   <tbody>
                     {plan.rows.map((r) => (
-                      <tr key={r.line} className="border-t border-line">
-                        <td className="px-3 py-1.5 tabular-nums text-fg-muted">{r.line}</td>
-                        <td className="px-3 py-1.5 tabular-nums">{r.date ?? "?"}</td>
-                        <td className="px-3 py-1.5">{r.sourceCategory || "None"}</td>
-                        <td className="px-3 py-1.5 text-right tabular-nums">
-                          {r.original ? <span className="block text-xs text-fg-muted">{r.original.cents < 0 ? "-" : ""}{currencyLabel(r.original.currency)}{(Math.abs(r.original.cents) / 100).toFixed(2)}</span> : null}
-                          {r.original ? (
-                            <label className="flex items-center justify-end gap-1 text-xs">{currency}
-                              <input aria-label={`Bank amount in ${currency} for row ${r.line}`} inputMode="decimal" value={bank[r.line] ?? ""} onChange={(e) => setBank({ ...bank, [r.line]: e.target.value })} className={cx(fieldControlClass(), "w-24 text-right")} />
-                            </label>
-                          ) : m(r.cents)}
-                        </td>
-                        <td className="px-3 py-1.5"><StatusPill tone={STATUS_TONE[r.status]}>{STATUS_TEXT[r.status]}</StatusPill>{r.reason ? <span className="block text-xs text-fg-muted">{r.reason}</span> : null}</td>
-                      </tr>
+                      <ImportReviewRow
+                        key={r.line}
+                        line={r.line}
+                        date={r.date}
+                        sourceCategory={r.sourceCategory}
+                        status={r.status}
+                        reason={r.reason}
+                        displayCents={r.original?.cents ?? r.cents}
+                        originalCurrency={r.original?.currency}
+                        currency={currency}
+                        bankAmount={bank[r.line] ?? ""}
+                        onBankAmountChange={updateBankAmount}
+                      />
                     ))}
                   </tbody>
                 </table>
