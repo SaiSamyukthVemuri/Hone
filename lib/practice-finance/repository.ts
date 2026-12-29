@@ -99,8 +99,8 @@ function bookRows<T extends { id: string }>(page: PageFactory<T>, maxPages = 100
 function importRows<T extends { id: string }>(page: PageFactory<T>) {
   return bookRows<T>(async (from, to) => {
     const { data, error } = await page(from, to);
-    if (!Array.isArray(data)) return { data: null, error: error ?? { message: "Missing import history." } };
-    return { data, error };
+    if (error || !Array.isArray(data)) return { data: null, error: { message: "Import history unavailable." } };
+    return { data, error: null };
   });
 }
 
