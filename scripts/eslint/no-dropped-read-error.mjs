@@ -3,33 +3,41 @@ import path from "node:path";
 const READ_METHODS = new Set(["from", "rpc", "schema"]);
 const RESULT_KEYS = new Set(["data", "count"]);
 
-const keyName = (property) => {
-  if (property.type !== "Property") return null;
-  if (property.key.type === "Identifier" && !property.computed) return property.key.name;
-  if (property.key.type === "Literal") return String(property.key.value);
+const keyName = (node) => {
+  const key = node.type === "MemberExpression" ? node.property : node.key;
+  if (key?.type === "Identifier" && !node.computed) return key.name;
+  if (key?.type === "Literal") return String(key.value);
   return null;
 };
 
-function supabaseReadCall(node) {
-  let at = node;
+const WRAPPERS = new Set(["ChainExpression", "TSNonNullExpression", "TSAsExpression", "TSTypeAssertion", "TSSatisfiesExpression"]);
+
+function unwrap(node) {
+  while (node && WRAPPERS.has(node.type)) node = node.expression;
+  return node;
+}
+
+function awaitedQuery(node, { direct = false } = {}) {
+  const result = unwrap(node);
+  if (result?.type !== "AwaitExpression") return null;
+  let at = unwrap(result.argument);
   let read = null;
+  let deletion = false;
   while (at) {
-    if (at.type === "ChainExpression" || at.type === "TSNonNullExpression" || at.type === "TSAsExpression") {
-      at = at.expression;
-    } else if (at.type === "CallExpression") {
-      const callee = at.callee.type === "ChainExpression" ? at.callee.expression : at.callee;
-      if (callee.type === "MemberExpression" && !callee.computed) {
-        if (callee.property.name === "throwOnError") return null;
-        if (READ_METHODS.has(callee.property.name)) read = at;
-      }
-      at = callee.type === "MemberExpression" ? callee.object : null;
-    } else if (at.type === "MemberExpression") {
-      at = at.object;
-    } else {
-      break;
+    if (at.type === "CallExpression") {
+      const callee = unwrap(at.callee);
+      if (callee.type !== "MemberExpression") break;
+      const method = keyName(callee);
+      if (method === "throwOnError") return null;
+      if (direct && method === "then" && at.arguments.length) return null;
+      if (method === "delete") deletion = true;
+      if (READ_METHODS.has(method)) read = at;
+      at = callee;
     }
+    if (at.type !== "MemberExpression") break;
+    at = unwrap(at.object);
   }
-  return read;
+  return read && { read, deletion };
 }
 
 function enclosingFunctionName(node) {
@@ -47,7 +55,7 @@ function enclosingFunctionName(node) {
 }
 
 function siteOf(node, readCall, sourceCode) {
-  const method = readCall.callee.type === "ChainExpression" ? readCall.callee.expression.property.name : readCall.callee.property.name;
+  const method = keyName(unwrap(readCall.callee));
   const first = readCall.arguments[0];
   const target = first?.type === "Literal" ? JSON.stringify(first.value) : "?";
   const pattern = sourceCode.getText(node.id).replace(/\s+/g, " ");
@@ -67,6 +75,10 @@ export const noDroppedReadError = {
     messages: {
       dropped:
         "Destructure `error` from this Supabase read and branch on it before trusting `{{key}}`. A failed read resolves to `{{key}}: null`, which reads as \"none\" (c2d586578). Site: {{site}}",
+      projected:
+        "Check the Supabase result's `error` before reading `{{key}}`, or call `throwOnError()` on the query.",
+      discardedDelete:
+        "Check the Supabase delete result's `error` or call `throwOnError()`. Awaiting a failed delete alone can still report success.",
       stale:
         "The read-error record lists a site this file no longer has. Delete it from scripts/eslint/no-dropped-read-error.baseline.json. Site: {{site}}",
     },
@@ -76,9 +88,17 @@ export const noDroppedReadError = {
     const file = path.relative(context.cwd ?? process.cwd(), context.filename ?? context.getFilename()).split(path.sep).join("/");
     const unspent = [...(context.options[0]?.recorded?.[file] ?? [])];
     return {
+      MemberExpression(node) {
+        const key = keyName(node);
+        if (!RESULT_KEYS.has(key) || !awaitedQuery(node.object, { direct: true })) return;
+        context.report({ node: node.property, messageId: "projected", data: { key } });
+      },
+      ExpressionStatement(node) {
+        if (awaitedQuery(node.expression, { direct: true })?.deletion) context.report({ node, messageId: "discardedDelete" });
+      },
       VariableDeclarator(node) {
-        if (node.id.type !== "ObjectPattern" || node.init?.type !== "AwaitExpression") return;
-        const readCall = supabaseReadCall(node.init.argument);
+        if (node.id.type !== "ObjectPattern") return;
+        const readCall = awaitedQuery(node.init)?.read;
         if (!readCall) return;
         const keys = node.id.properties.map(keyName);
         if (node.id.properties.some((p) => p.type === "RestElement") || keys.includes("error")) return;

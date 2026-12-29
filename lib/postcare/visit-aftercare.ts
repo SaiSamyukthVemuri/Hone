@@ -1,3 +1,4 @@
+import type { Appointment } from "@/lib/types/database";
 import { isMissingColumnError } from "@/lib/db/missing-column";
 
 export type AftercareOverrides = {
@@ -66,7 +67,7 @@ async function readAftercareOverrides(admin: AdminLike, appointmentId: string, s
     | { postcare_aftercare_text?: unknown; postcare_auto_send?: unknown }
     | null
     | undefined;
-  const row = data as { postcare_override_text?: unknown; postcare_skipped_at?: unknown };
+  const row = data as Partial<Pick<Appointment, "postcare_override_text" | "postcare_skipped_at">>;
   return {
     ok: true,
     available: true,

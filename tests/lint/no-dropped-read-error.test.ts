@@ -31,8 +31,40 @@ tester.run("no-dropped-read-error", noDroppedReadError, {
     `async function f(s) { const { data } = await s.from("t").select("*").throwOnError(); }`,
     `async function f(stripe) { const { data } = await stripe.customers.list(); }`,
     `async function f(s) { const result = await s.from("t").select("*"); }`,
+    `async function f(s) { return (await s.from("t").select("*").throwOnError()).data; }`,
+    `async function f(stripe) { return (await stripe.invoices.list()).data; }`,
+    `async function f(s) { return (await s.rpc("x")).error; }`,
+    `async function f(s, data) { return (await s.rpc("x"))[data]; }`,
+    `async function f(s) { await s.from("t").delete().eq("id", 1).throwOnError(); }`,
+    `async function f(s) { const { error } = await s.from("t").delete().eq("id", 1); if (error) throw error; }`,
+    `async function f(cache) { await cache.delete("key"); }`,
+    `async function f(s) { await s.from("t").delete().then(({ error }) => { if (error) throw error; }); }`,
   ],
   invalid: [
+    {
+      name: "683b4247a5: disconnect must not report success when the secret delete failed",
+      code: `async function f(admin, id) {
+        await admin.from("calendar_connection_secrets").delete().eq("connection_id", id);
+      }`,
+      errors: [{ messageId: "discardedDelete" }],
+    },
+    {
+      name: "asserting a type around a read cannot hide dropped errors",
+      code: `async function f(s) { const { data } = (await s["from"]("t").select("*")) as Result; }`,
+      errors: [{ messageId: "dropped", data: { key: "data", site: 'f { data } from("t")' } }],
+    },
+    {
+      name: "0398df2168: a failed override read must not fall through to default hours",
+      code: `async function f(s, defaults) {
+        return (await s.from("studio_availability_overrides").select("*").maybeSingle()).data ?? defaults;
+      }`,
+      errors: [{ messageId: "projected", data: { key: "data" } }],
+    },
+    {
+      name: "an optional, type-asserted count projection",
+      code: `async function f(s) { return (await s.rpc("x") as Result)?.["count"] ?? 0; }`,
+      errors: [{ messageId: "projected", data: { key: "count" } }],
+    },
     {
       name: "c2d586578: a failed session_blocks read became 'No recorded visits yet'",
       code: `async function f(supabase, id) {
