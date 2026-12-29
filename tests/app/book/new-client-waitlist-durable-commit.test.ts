@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -213,7 +214,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       if (scenario.commandThrows) throw new Error(`transport exploded ${CANARY_EMAIL}`);
       if (scenario.commandError) return { data: null, error: scenario.commandError };
       return {
-        data: [{ result: scenario.commandResult, entry_id: scenario.entryId }],
+        data: [{ result: racing && rpcCalls.length > 1 ? "already_waiting" : scenario.commandResult, entry_id: scenario.entryId }],
         error: null,
       };
     },
@@ -273,6 +274,7 @@ afterEach(() => {
   setEnv(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, ORIGINAL_DURABLE);
 });
 
+let racing = false;
 describe("the database is the commit point", () => {
   it("`created` -> joined, and the command ran BEFORE any email", async () => {
     const result = await submitNewClientBookingWaitlistAction(form());
@@ -1180,4 +1182,14 @@ describe("SMS-04 — the join text is asked for once, and only for a new Yes", (
       expect(line).not.toContain(CANARY_NAME);
     }
   });
+});
+
+it("[seed 7004] the losing waitlist join sends no second acknowledgement", async () => {
+  racing = true;
+  try {
+    expect(await replayPair(() => submitNewClientBookingWaitlistAction(form()))).toEqual([{ ok: true }, { ok: true }]);
+    await flushPostResponse();
+    expect(rpcCalls).toHaveLength(2);
+    expect(trace.filter(step => step.startsWith("send:"))).toEqual(["send:studio", "send:client"]);
+  } finally { racing = false; }
 });

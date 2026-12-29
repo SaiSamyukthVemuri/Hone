@@ -67,6 +67,7 @@ function ServiceForm({ service, calendarColorAvailable, timeFormat, studioAutoSe
   return (
     <ServiceSaveForm
       serviceId={service?.id}
+      initialSubmissionId={service ? undefined : crypto.randomUUID()}
       title={service?.name ?? "Add a service"}
       saveAction={service ? updateServiceAction : createServiceAction}
     >

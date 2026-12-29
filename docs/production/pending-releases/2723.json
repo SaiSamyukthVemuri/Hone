@@ -1,0 +1,10 @@
+{
+  "pr": 2723,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0727_photo_upload_receipts.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Apply 0727 after 0716 before runtime so uploads can bind a file fingerprint before dispatch.",
+  "release_receipt": "01-ops/2723-release-receipt.json"
+}

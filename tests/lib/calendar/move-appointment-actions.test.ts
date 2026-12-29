@@ -1,3 +1,5 @@
+import { afterEach } from "vitest";
+import { commandRace, replayPair } from "../../helpers/replay";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
 const TZ = "America/Toronto";
@@ -17,6 +19,7 @@ type St = {
   slots: Array<{ start: string; end: string; startLabel: string }>;
   rpcResult: unknown;
   rpcError: { code?: string } | null;
+  racing: boolean;
   rpcCalls: Array<{ name: string; args: Record<string, unknown> }>;
 };
 const state: St = {
@@ -26,6 +29,7 @@ const state: St = {
   slots: [],
   rpcResult: [{ result: "moved", new_starts_at: localISO("10:00"), new_ends_at: localISO("11:00") }],
   rpcError: null,
+  racing: false,
   rpcCalls: [],
 };
 const h = vi.hoisted(() => ({ getAvailableSlots: vi.fn(), notify: vi.fn() }));
@@ -44,7 +48,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     return {
       from: () => chain,
       rpc: async (name: string, args: Record<string, unknown>) => {
+        await gate?.arrive();
         state.rpcCalls.push({ name, args });
+        if (state.rpcCalls.length > 1 && state.racing) return { data: [{ result: "stale_appointment" }], error: null };
         return state.rpcError ? { data: null, error: state.rpcError } : { data: state.rpcResult, error: null };
       },
     };
@@ -85,6 +91,7 @@ beforeEach(() => {
   state.rpcResult = [{ result: "moved", new_starts_at: localISO("03:00"), new_ends_at: localISO("04:00") }];
   state.rpcError = null;
   state.rpcCalls = [];
+  state.racing = false;
   h.getAvailableSlots.mockImplementation(async () => state.slots);
   h.notify.mockImplementation(async () => "sent");
 });
@@ -256,4 +263,17 @@ describe("loadMoveSlotsAction — canUseCustomTime is server-derived", () => {
     const res = await loadMoveSlotsAction({ appointmentId: APPT_ID, localDate: DAY });
     expect(res.ok && res.canUseCustomTime).toBe(false);
   });
+});
+
+let gate: ReturnType<typeof commandRace> | undefined;
+afterEach(() => { gate = undefined; });
+it("[seed 7029] the stale move loses after the original appointment moved", async () => {
+  const race = gate = commandRace();
+  state.racing = true;
+  const results = await replayPair(() => race.invoke(() => moveAppointmentAction(baseMove())));
+  expect(state.rpcCalls).toHaveLength(2);
+  expect(state.rpcCalls[0]).toEqual(state.rpcCalls[1]);
+  expect(results).toContainEqual(expect.objectContaining({ ok: true, appointmentId: APPT_ID }));
+  expect(results).toContainEqual(expect.objectContaining({ ok: false, code: "stale" }));
+  expect(h.notify.mock.calls.length).toBeLessThanOrEqual(1);
 });

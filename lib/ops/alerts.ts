@@ -61,11 +61,31 @@ export async function recordOpsAlert(
 }
 
 type AlertOptions = { signal?: AbortSignal | null };
-export function recordOpsAlertDurably(input: OpsAlertInput, opts: AlertOptions & { dedupeKey: string }): Promise<boolean | "duplicate">;
+type AlertKey = string | { after: "resolution"; expiredBefore?: string };
+
+async function alertId(
+  admin: ReturnType<typeof createAdminClient>,
+  input: OpsAlertInput,
+  key: AlertKey,
+): Promise<string | undefined> {
+  if (typeof key === "string") return stableUuidV8("ops-alert", input.event, key);
+  // Constraint: a competing insert is still open and must not start a new incident.
+  const closed = key.expiredBefore
+    ? `resolved_at.not.is.null,created_at.lt.${key.expiredBefore}`
+    : "resolved_at.not.is.null";
+  const { data, error } = await admin.from("ops_alerts").select("id")
+    .eq("event", input.event).or(closed)
+    .order("created_at", { ascending: false }).order("id", { ascending: false })
+    .limit(1).maybeSingle();
+  if (error) return undefined;
+  return stableUuidV8("ops-alert", input.event, `${input.severity}:after:${data?.id ?? "initial"}`);
+}
+
+export function recordOpsAlertDurably(input: OpsAlertInput, opts: AlertOptions & { dedupeKey: AlertKey }): Promise<boolean | "duplicate">;
 export function recordOpsAlertDurably(input: OpsAlertInput, opts?: AlertOptions): Promise<boolean>;
 export async function recordOpsAlertDurably(
   input: OpsAlertInput,
-  opts: AlertOptions & { dedupeKey?: string } = {},
+  opts: AlertOptions & { dedupeKey?: AlertKey } = {},
 ): Promise<boolean | "duplicate"> {
   if (input.dedupeKey && opts.dedupeKey) return false;
   const result = await persistAndNotify(input, { ...opts, signal: opts.signal ?? null, once: false });
@@ -83,7 +103,7 @@ export async function claimOpsAlertOnce(input: OpsAlertInput): Promise<OpsAlertC
 
 async function persistAndNotify(
   input: OpsAlertInput,
-  opts: { signal: AbortSignal | null; once: boolean; dedupeKey?: string },
+  opts: { signal: AbortSignal | null; once: boolean; dedupeKey?: AlertKey },
 ): Promise<"persisted" | "duplicate" | "failed"> {
   const signal = opts.signal;
   let persisted = false;
@@ -113,7 +133,7 @@ async function persistAndNotify(
   try {
     const admin = createAdminClient();
     const routed = routeOperatorOnly({ ...input, safeDetails: redacted });
-    const id = opts.dedupeKey ? stableUuidV8("ops-alert", input.event, opts.dedupeKey) : undefined;
+    const id = opts.dedupeKey ? await alertId(admin, input, opts.dedupeKey) : undefined;
     const insert = admin.from("ops_alerts").insert({
       ...(input.dedupeKey ? { id: dedupedAlertId(input.event, input.dedupeKey) } : {}),
       ...(id ? { id } : {}),

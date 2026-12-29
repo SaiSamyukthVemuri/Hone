@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { ISSUED_QUESTIONNAIRE, questionnaireForRow } from "@/lib/intake/questionnaire";
@@ -87,4 +88,22 @@ describe("studio questionnaire issue and history", () => {
     expect(table.eq).toHaveBeenCalledWith("studio_id", "studio-a");
     expect(table.eq).toHaveBeenCalledWith("revision", version);
   });
+});
+
+it("seed 6406 preserves the winning intake question revision on a stale simultaneous save", async () => {
+  mocks.getCurrentPractitionerWithStudio.mockResolvedValue({ practitioner: { role: "owner", active: true }, studio: { id: "studio-a" } });
+  const rows = new Map<string, { revision: string; questions: unknown[] }>();
+  mocks.createAdminClient.mockReturnValue({ from: () => ({
+    insert: (row: { studio_id: string; revision: string; questions: unknown[] }) => ({
+      select: () => ({ maybeSingle: async () => {
+        if (rows.has(row.studio_id)) return { error: { code: "23505" } };
+        rows.set(row.studio_id, row);
+        return { data: row };
+      } }),
+    }),
+  }) });
+  const results = await replayPair(() => saveStudioQuestions([question], null));
+  expect(rows.get("studio-a")?.questions).toEqual([question]);
+  expect(results).toContainEqual({ revision: rows.get("studio-a")?.revision });
+  expect(results.filter(result => result.error)).toHaveLength(1);
 });

@@ -1,5 +1,6 @@
 "use server";
 
+import { submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 import { STALE_BLOCK_MESSAGE, readExpectedBlockVersion } from "@/lib/booking/timed-block-version";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
@@ -981,10 +982,13 @@ export async function createRecurringBreakRuleAction(
 
   const scope = resolveSubmittedScope(formData, undefined);
   const horizonEnd = horizonEndDateInStudioTz(studio.timezone);
+  const requestId = submissionId(formData, "recurring-break", studio.id, practitioner.id);
+  if (!requestId) return SUBMISSION_REQUIRED;
   const admin = createAdminClient();
-  const { error } = await admin.rpc(
-    "create_recurring_break_rule_and_materialize",
+  const { data, error } = await admin.rpc(
+    "create_recurring_break_rule_once",
     {
+      p_request_id: requestId,
       p_studio_id: studio.id,
       p_label: label,
       p_days_of_week: days,
@@ -996,6 +1000,7 @@ export async function createRecurringBreakRuleAction(
       p_practitioner_id: scope,
     },
   );
+  if (error?.code === "HN409") return SUBMISSION_CONFLICT;
   if (error) {
     if (error.code === "23P01") {
       const message = await describeRecurringConflict(admin, {
@@ -1015,6 +1020,7 @@ export async function createRecurringBreakRuleAction(
     logAvailabilityDbError("create_recurring", "rpc", dbErrorCode(error));
     return { ok: false, error: "Could not add this recurring break. Please try again." };
   }
+  if (data !== "created" && data !== "replayed") return { ok: false, error: "Could not confirm the recurring break. Check the list before trying again." };
   revalidatePath("/settings/availability");
   revalidatePath("/calendar");
   return { ok: true };

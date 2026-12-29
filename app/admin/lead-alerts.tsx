@@ -18,6 +18,9 @@ export type LeadAlertRow = {
   waitlist_id: string | null;
   status: LeadAlertStatus;
   attempt_count: number;
+  send_generation: number;
+  operator_received_at: string | null;
+  last_provider_error: string | null;
   next_attempt_at: string;
   accepted_at: string | null;
   failed_at: string | null;
@@ -27,7 +30,7 @@ export type LeadAlertRow = {
 };
 
 const ALERT_COLUMNS =
-  "id, lead_kind, demo_request_id, waitlist_id, status, attempt_count, next_attempt_at, accepted_at, failed_at, last_error_code, last_error_at, created_at";
+  "id, lead_kind, demo_request_id, waitlist_id, status, attempt_count, send_generation, operator_received_at, last_provider_error, next_attempt_at, accepted_at, failed_at, last_error_code, last_error_at, created_at";
 
 export const FAILED_PAGE_SIZE = 10;
 
@@ -44,7 +47,9 @@ const RETRY_NOTICES: Record<string, LeadAlertRetryNotice> = Object.fromEntries(
     [
       ["requeued", "Retry queued. The alert will be sent again shortly."],
       ["not_failed", "Nothing was sent: this alert is no longer failed. It was already retried or sent."],
-      ["possible_duplicate", "Nothing was sent: this alert may already have reached the operator inbox. Check the inbox, then use Send again anyway."],
+      ["possible_duplicate", "This alert may already have reached the operator inbox. Check the inbox and provider records before deciding."],
+      ["received", "Receipt confirmed. No new email was sent."],
+      ["stale_generation", "This alert changed since you opened the page. Check its current status before deciding again."],
       ["not_found", "Nothing was sent: that alert no longer exists."],
       ["invalid_input", "Nothing was sent: the retry request was not valid."],
       ["refused", "Nothing was sent: the database refused the retry."],
@@ -200,6 +205,7 @@ export function LeadAlertCell({
       ? {
           status: alert.status,
           attempt_count: alert.attempt_count,
+          operator_received_at: alert.operator_received_at,
           last_error_code: alert.last_error_code,
         }
       : null,
@@ -280,7 +286,7 @@ export function LeadAlertsCard({
         </p>
       )}
       <p className="mt-2 text-xs opacity-80">
-        Accepted means the email provider accepted the message. It does not
+        Accepted includes alerts confirmed by an operator. Provider acceptance alone does not
         confirm that it reached the inbox.
       </p>
       {!view.loadError && view.counts.failed > 0 && (
@@ -301,25 +307,35 @@ export function LeadAlertsCard({
                     {leadAlertReason(a.last_error_code) ?? "Failed."} ({a.attempt_count} of{" "}
                     {LEAD_ALERT_MAX_ATTEMPTS} attempts)
                   </span>
-                  {leadAlertMayHaveBeenSent(a.last_error_code, a.attempt_count) ? (
-                    <form action={retryLeadAlertAction} className="flex flex-wrap items-center gap-2">
-                      <input type="hidden" name="id" value={a.id} />
-                      <input type="hidden" name="confirm_possible_duplicate" value="yes" />
-                      <span className="text-xs">
-                        This alert may already have reached the operator inbox. Check it first; sending again may deliver a duplicate.
-                      </span>
-                      <button type="submit" className={BUTTON}>
-                        Send again anyway
-                      </button>
-                    </form>
-                  ) : (
-                    <form action={retryLeadAlertAction}>
-                      <input type="hidden" name="id" value={a.id} />
-                      <button type="submit" className={BUTTON}>
+                  <form action={retryLeadAlertAction}>
+                    <input type="hidden" name="id" value={a.id} />
+                    <input type="hidden" name="send_generation" value={a.send_generation} />
+                    {leadAlertMayHaveBeenSent(a.last_error_code, a.attempt_count, a.last_provider_error) ? (
+                      <fieldset className="flex flex-col items-start gap-2 text-sm">
+                        <legend className="font-medium">Check delivery before sending again</legend>
+                        <p className="max-w-prose text-xs">
+                          This alert may already have reached the operator inbox. Check all operator inboxes
+                          and provider records. If delivery is uncertain, leave this alert open.
+                        </p>
+                        {a.last_error_at && (
+                          <span className="text-xs">Last error <FormattedDateTime iso={a.last_error_at} /></span>
+                        )}
+                        <label>
+                          <input type="radio" name="decision" value="received" required />{" "}
+                          I found this alert in an operator inbox. Close it without sending.
+                        </label>
+                        <label>
+                          <input type="radio" name="decision" value="verified_unsent" required />{" "}
+                          I verified the provider accepted no copies. Queue one new alert.
+                        </label>
+                        <button type="submit" className={BUTTON}>Save decision</button>
+                      </fieldset>
+                    ) : (
+                      <button type="submit" name="decision" value="retry" className={BUTTON}>
                         Retry
                       </button>
-                    </form>
-                  )}
+                    )}
+                  </form>
                 </li>
               );
             })}

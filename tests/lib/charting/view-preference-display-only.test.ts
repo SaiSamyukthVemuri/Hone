@@ -32,6 +32,7 @@ const READER_USERS = new Set([
   "tests/app/sessions/charting-view-page-wiring.test.ts",
 ]);
 const TESTS_MAY_NAME_IT = new Set([
+  "tests/app/replay/preferences.test.ts",
   "e2e/helpers/seed.ts",
   "e2e/charting-new-view.spec.ts",
   "e2e-payment/charting-new-view-payment.spec.ts",

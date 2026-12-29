@@ -7,7 +7,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     from: () => {
       const q: Record<string, unknown> = {};
       q.select = (cols?: string) => {
-        if (cols === "version") return { eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { version: state.currentVersion } }) }) }) };
+        if (cols === "version, title, description, body, form_type") return { eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { version: state.currentVersion } }) }) }) };
         return Promise.resolve({ data: state.updateMatches ? [{ id: "t1" }] : [], error: state.dbError });
       };
       q.update = (patch: Record<string, unknown>) => {

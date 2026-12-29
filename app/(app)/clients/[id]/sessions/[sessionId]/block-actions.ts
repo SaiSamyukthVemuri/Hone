@@ -1,5 +1,8 @@
 "use server";
 
+import { stableUuidV8 } from "@/lib/db/stable-uuid";
+import { SUBMISSION_REQUIRED } from "@/lib/actions/submission";
+
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -168,6 +171,7 @@ function hasSetupReceipt(setup: unknown): boolean {
 }
 
 export type CreateBlockInput = {
+  submissionId: string;
   clientId: string;
   sessionId: string;
   blockName?: string | null;
@@ -223,7 +227,12 @@ export async function createSessionBlockAction(
 
   const supabase = await createClient();
 
-  const { data: created, error } = await supabase.rpc("create_block_with_entry", {
+  if (typeof input.submissionId !== "string" || !input.submissionId.trim()) return SUBMISSION_REQUIRED;
+  const { data: created, error } = await supabase.rpc("create_block_with_initial_setup", {
+    p_setup_idempotency_key: stableUuidV8("session-block", studio.id, practitioner.id, input.submissionId),
+    p_setup_mode_key: null,
+    p_setup_groups: [],
+    p_studio_machine_id: null,
     p_session_id: input.sessionId,
     p_client_id: input.clientId,
     p_block: {

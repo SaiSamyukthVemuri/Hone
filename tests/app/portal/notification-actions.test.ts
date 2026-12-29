@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { replayPair } from "../../helpers/replay";
 import { saveReminderChoice } from "@/app/portal/notification-actions";
 import { loadReminderChoices } from "@/lib/portal/reminder-preferences";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -38,6 +39,16 @@ describe("portal reminder preferences", () => {
     fake.suppression.mockResolvedValue({ ok: true, suppressed: false });
     fake.client.sms_opted_out_at = null;
     fake.upsert.mockClear();
+  });
+
+  it("[seed 6204] paired preferences converge and a delayed retry after STOP cannot restore SMS", async () => {
+    const enable = () => saveReminderChoice("c", "sms_24h", true);
+    expect(await replayPair(enable)).toEqual([{ ok: true }, { ok: true }]);
+    expect(fake.upsert).toHaveBeenCalledTimes(2);
+    expect(fake.upsert.mock.calls[0]).toEqual(fake.upsert.mock.calls[1]);
+    fake.client.sms_opted_out_at = "2026-12-03";
+    expect((await enable()).ok).toBe(false);
+    expect(fake.upsert).toHaveBeenCalledTimes(2);
   });
 
   it("writes only the authenticated client's selected reminder", async () => {

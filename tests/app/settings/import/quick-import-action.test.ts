@@ -20,6 +20,7 @@ function codeOnly(src: string): string {
     .join("\n");
 }
 
+const IMPORT_SQL = read("supabase/migrations/0725_atomic_quick_import.sql");
 const ACTIONS = read("app/(app)/settings/import/actions.ts");
 const ACTIONS_CODE = codeOnly(ACTIONS);
 const PAGE = read("app/(app)/settings/import/page.tsx");
@@ -95,12 +96,14 @@ describe("owner-gated, RLS-backed (no service role)", () => {
   it("the owner gate runs before any write", () => {
     expect(ACTIONS_CODE).toMatch(/practitioner\.role !== "owner"/);
     const gateIdx = ACTIONS_CODE.indexOf('!== "owner"');
-    const firstInsert = ACTIONS_CODE.indexOf(".insert(");
+    const firstInsert = ACTIONS_CODE.indexOf('.rpc("commit_quick_import_once"');
     expect(gateIdx).toBeGreaterThan(-1);
     expect(firstInsert).toBeGreaterThan(gateIdx);
   });
 
   it("uses the RLS-backed authenticated client, never the service-role admin client", () => {
+    expect(IMPORT_SQL).toMatch(/security invoker/i);
+    expect(IMPORT_SQL).not.toMatch(/security definer/i);
     expect(ACTIONS).toMatch(/from "@\/lib\/supabase\/server"/);
     expect(ACTIONS_CODE).not.toMatch(/admin-server|createAdminClient|service_role|SERVICE_ROLE/);
   });
@@ -115,9 +118,9 @@ describe("owner-gated, RLS-backed (no service role)", () => {
 
 describe("writes ONLY import tables + clients; never clinical/booking/payment", () => {
   it("inserts only import_batches, clients, imported_treatment_memories", () => {
-    const inserts = Array.from(
-      ACTIONS_CODE.matchAll(/\.from\("([a-z_]+)"\)\s*\n?\s*\.insert/g),
-    ).map((m) => m[1]);
+    expect(ACTIONS_CODE).not.toMatch(/\.(insert|update|upsert|delete)\(/);
+    const inserts = Array.from(IMPORT_SQL.matchAll(/insert into public\.([a-z_]+)/gi), m => m[1]);
+    expect(Array.from(IMPORT_SQL.matchAll(/update public\.([a-z_]+)/gi), m => m[1])).toEqual(["import_batches"]);
     expect(new Set(inserts)).toEqual(
       new Set(["import_batches", "clients", "imported_treatment_memories"]),
     );
@@ -131,7 +134,8 @@ describe("writes ONLY import tables + clients; never clinical/booking/payment", 
 
   it("never hard-deletes (correction is soft-void only)", () => {
     expect(ACTIONS_CODE).not.toMatch(/\.delete\(\)/);
-    expect(ACTIONS_CODE).toMatch(/voided_at/);
+    expect(IMPORT_SQL).not.toMatch(/delete from|truncate/i);
+    expect(IMPORT_SQL).toMatch(/voided_at/);
   });
 });
 
@@ -163,8 +167,10 @@ describe("honest failure handling + safe matching", () => {
     expect(ACTIONS_CODE).not.toMatch(/re-run to add the history/i);
   });
 
-  it("matches inserted clients via the single-source clientIdentityKey", () => {
-    expect(ACTIONS).toMatch(/clientIdentityKey/);
+  it("links history to its planned client and refuses unmatched references", () => {
+    expect(ACTIONS).toMatch(/buildImportPlan\(parsed, existing\)/);
+    expect(ACTIONS).toMatch(/client_id: id/);
+    expect(IMPORT_SQL).toContain("Unmatched import history");
   });
 });
 
@@ -186,11 +192,11 @@ describe("IMPORT-01: execution is gated on the server, before any write", () => 
 
   it("the gate runs BEFORE the first statement of either action", () => {
     const gateIdx = ACTIONS_CODE.indexOf("isImportOperator()");
-    const firstInsert = ACTIONS_CODE.indexOf(".insert(");
-    const firstUpdate = ACTIONS_CODE.indexOf(".update(");
+    const firstInsert = ACTIONS_CODE.indexOf('.rpc("commit_quick_import_once"');
+
     expect(gateIdx).toBeGreaterThan(-1);
     expect(firstInsert).toBeGreaterThan(gateIdx);
-    expect(firstUpdate).toBeGreaterThan(gateIdx);
+    expect(ACTIONS_CODE).not.toMatch(/\.(?:insert|update|upsert|delete)\(/);
   });
 
   it("BOTH actions route through the one gated helper — no second entry point", () => {
@@ -230,7 +236,7 @@ describe("IMPORT-01: execution is gated on the server, before any write", () => 
     expect(preview).toContain("toPreview(plan)");
     expect(preview).not.toContain("import_batches");
     expect(preview).not.toContain("softVoidBatch");
-    expect(confirm).toContain("import_batches");
+    expect(confirm).toContain("commit_quick_import_once");
     expect(confirm).not.toContain("toPreview(plan)");
     expect(gate).toContain("isImportOperator()");
     expect(gate).not.toContain("buildImportPlan(parsed");
@@ -279,7 +285,8 @@ describe("IMPORT-01: execution is gated on the server, before any write", () => 
     expect(
       writeIdxs.length,
       "confirmImportAction has no writes at all — this pin would be vacuous",
-    ).toBeGreaterThanOrEqual(2);
+    ).toBe(1);
+    expect(confirm.match(/\.rpc\(/g)).toHaveLength(1);
 
     for (const verb of WRITE_VERBS) {
       const idx = confirm.indexOf(verb);
@@ -375,7 +382,7 @@ describe("IMPORT-01: the implementation is preserved for the root fix", () => {
     );
   });
 
-  it("the mitigation adds no migration and no schema change", () => {
+  it("the operator gate and action contain no inline DDL", () => {
     expect(GATE_CODE).not.toMatch(/create table|alter table|create policy/i);
     expect(ACTIONS_CODE).not.toMatch(/create table|alter table|create policy/i);
   });

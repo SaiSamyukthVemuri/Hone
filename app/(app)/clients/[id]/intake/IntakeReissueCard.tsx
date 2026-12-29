@@ -1,6 +1,7 @@
 "use client";
 
 import { copyText } from "@/lib/clipboard/copy-text";
+import { useSubmissionId } from "@/components/use-submission-id";
 import { useState, useTransition } from "react";
 import { requestIntakeUpdateAction } from "./actions";
 
@@ -18,19 +19,24 @@ export function IntakeReissueCard({ clientId, clientHasEmail }: Props) {
     intakeUrl: string;
     emailSent: boolean;
   } | null>(null);
+  const begin = useSubmissionId();
   const [isPending, startTransition] = useTransition();
 
   function submit() {
     const fd = new FormData();
     fd.set("client_id", clientId);
+    const confirmed = begin(fd);
     fd.set("send_email", sendEmail && clientHasEmail ? "true" : "false");
     setError(null);
     startTransition(async () => {
-      const res = await requestIntakeUpdateAction(fd);
+      const res = await requestIntakeUpdateAction(fd).catch(() => ({
+        ok: false as const, error: "We couldn’t confirm the request. Retry here with the same details.",
+      }));
       if (!res.ok) {
         setError(res.error);
         return;
       }
+      confirmed();
       setResult({ intakeUrl: res.intakeUrl, emailSent: res.emailSent });
       setStage("done");
     });

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { replayPair } from "@/tests/helpers/replay";
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const OTHER_STUDIO = "99999999-9999-9999-9999-999999999999";
 const CLIENT = "22222222-2222-2222-2222-222222222222";
@@ -97,6 +98,15 @@ beforeEach(() => {
   alerts.calls.length = 0;
 });
 describe("positive controls", () => {
+  it("issues each simultaneous request its own authorized URL without alerts", async () => {
+    const responses = await replayPair(() => call(CLIENT, IMG, "original"));
+    for (const { status, text } of responses) {
+      expect(status).toBe(200);
+      expect(JSON.parse(text)).toEqual({ url: `https://storage.test/sign/${PATH}?token=t` });
+    }
+    expect(signed).toEqual([PATH, PATH]);
+    expect(alerts.calls).toEqual([]);
+  });
   it("the owner gets a fresh DERIVATIVE URL for their own client's photo", async () => {
     const { status, text } = await call(CLIENT, IMG, "thumb");
     expect(status).toBe(200);

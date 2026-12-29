@@ -1,5 +1,6 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
 import { copyText } from "@/lib/clipboard/copy-text";
 import { formatStudioDate, formatStudioDateTime } from "@/lib/clients/last-visit";
 import { useState, useTransition } from "react";
@@ -45,18 +46,22 @@ export function IntakeResendCard({
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
+  const beginResend = useSubmissionId();
+
   function resend() {
     const fd = new FormData();
     fd.set("client_id", clientId);
     fd.set("intake_id", intakeId);
     setError(null);
     setSent(false);
+    const complete = beginResend(fd);
     startTransition(async () => {
       const res = await resendIntakeEmailAction(fd);
       if (!res.ok) {
-        setError("Could not send the intake link. Please try again.");
+        setError(res.error || "Could not send the intake link. Please try again.");
         return;
       }
+      complete();
       setSent(true);
       setTimeout(() => setSent(false), 3000);
     });

@@ -1,3 +1,4 @@
+import { replayPair } from "../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // AUD1878-02/03. /signup's email code and code check reuse /login's practitioner limiters (#2076), and the answer never
@@ -10,7 +11,7 @@ const S = vi.hoisted(() => ({
   otpErrors: [] as Array<null | { message: string; status?: number; code?: string }>,
   enforced: true,
   verifyError: null as null | { message: string },
-  verifyCalls: 0,
+  verifyCalls: 0, useOnce: false,
   link: { allowed: true } as { allowed: boolean; retryAfterSeconds?: number },
   code: { allowed: true } as { allowed: boolean; retryAfterSeconds?: number },
   linkArgs: [] as Array<{ email: string; browserId?: string | null; refuseWhenDown?: boolean }>,
@@ -71,6 +72,7 @@ vi.mock("@/lib/supabase/server", () => ({
       },
       verifyOtp: async () => {
         S.verifyCalls += 1;
+        if (S.useOnce && S.verifyCalls > 1) return { data: { user: null, session: null }, error: { message: "Invalid code" } };
         return S.verifyError
           ? { data: { user: null, session: null }, error: S.verifyError }
           : { data: { user: { id: "u1", email: "owner@example.test" } }, error: null };
@@ -209,10 +211,10 @@ describe("/signup email code: a mail server that refuses, and two requests at on
     logs.mockRestore();
   });
 
-  it("two requests at once both say a code is on its way, though Supabase sends one", async () => {
+  it("[seed 6714] two requests at once both say a code is on its way, though Supabase sends one", async () => {
     S.otpErrors = [null, { message: "For security purposes, you can only request this after 60 seconds.", status: 429, code: "over_email_send_rate_limit" }];
     const { startOwnerSignIn } = await actions();
-    expect(await Promise.all([startOwnerSignIn("solo", "buyer@example.test"), startOwnerSignIn("solo", "buyer@example.test")])).toEqual([{ ok: true }, { ok: true }]);
+    expect(await replayPair(() => startOwnerSignIn("solo", "buyer@example.test"))).toEqual([{ ok: true }, { ok: true }]);
     expect(S.otpCalls).toBe(2);
     expect(S.alerts).toEqual([]);
   });
@@ -348,4 +350,17 @@ describe("/signup trusted browser: the same signed cookie and own bucket as /log
     expect(S.codeArgs[0].browserId ?? null).toBeNull();
     expect(S.set.filter((cookie) => cookie.name === SIGN_IN_BROWSER_COOKIE)).toEqual([]);
   });
+});
+
+it("[seed 6715] only the winning code verification issues the sign-in cookie", async () => {
+  vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", SECRET);
+  const { SIGN_IN_BROWSER_COOKIE } = await import("@/lib/auth/sign-in-browser");
+  const { confirmOwnerCode } = await actions();
+  S.useOnce = true;
+  try {
+    const results = await replayPair(() => confirmOwnerCode("signin", "owner@example.test", "12345678"));
+    expect(results.filter(result => result.ok)).toHaveLength(1);
+    expect(S.verifyCalls).toBe(2);
+    expect(S.set.filter(cookie => cookie.name === SIGN_IN_BROWSER_COOKIE)).toHaveLength(1);
+  } finally { S.useOnce = false; }
 });

@@ -48,14 +48,14 @@ describe("validation and refusals are returned sentences, and reach no write", (
 describe("the clinical laser write is unchanged: a database failure is a sentence, a success is the same single call", () => {
   it("failure returns a sentence without a code; success returns ok after exactly one create_laser_entry", async () => {
     state.rpcError = { code: "42501", message: "permission denied for function create_laser_entry secret" };
-    const bad = await addLaserEntryAction(form({ session_id: "s1", client_id: "c1", zone: "Upper lip", fluence: "12" }));
+    const bad = await addLaserEntryAction(form({ session_id: "s1", client_id: "c1", zone: "Upper lip", fluence: "12", submission_id: "synthetic-laser" }));
     expect(sentence(bad)).toMatch(/permission to add the entry/);
     expect(state.rpcCalls.filter((c) => c.name === "create_laser_entry")).toHaveLength(1);
     state.rpcError = null; state.rpcCalls = [];
-    expect(await addLaserEntryAction(form({ session_id: "s1", client_id: "c1", zone: "Upper lip", fluence: "12" }))).toEqual({ ok: true });
+    expect(await addLaserEntryAction(form({ session_id: "s1", client_id: "c1", zone: "Upper lip", fluence: "12", submission_id: "synthetic-laser" }))).toEqual({ ok: true });
     const calls = state.rpcCalls.filter((c) => c.name === "create_laser_entry");
     expect(calls).toHaveLength(1);
-    expect((calls[0].args as { p_equipment_params: unknown }).p_equipment_params).toEqual({ fluence: "12" });
+    expect((calls[0].args as { p_equipment_params: unknown }).p_equipment_params).toEqual({ fluence: "12", _submission_id: expect.any(String) });
   });
 });
 describe("the components show only the sentence and keep what was typed", () => {

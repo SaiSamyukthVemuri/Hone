@@ -46,6 +46,7 @@ it("signs without loading Sharp and rejects a truncated JPEG before any write", 
 
   const form = new FormData();
   form.set("clientId", "client");
+  form.set("uploadId", "a6e2dde4-1903-43ae-8ada-5c53eb2c1029");
   form.set("file", new File([Uint8Array.of(0xff, 0xd8, 0xff)], "photo.jpg", { type: "image/jpeg" }));
   expect(await uploadTreatmentImageAction(form)).toEqual({ ok: false, error: "Upload a valid JPEG, PNG, or WebP image." });
   expect(sharpLoaded).toHaveBeenCalledOnce();

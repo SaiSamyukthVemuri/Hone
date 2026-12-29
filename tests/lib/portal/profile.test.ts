@@ -1,3 +1,5 @@
+import { replayPair } from "../../helpers/replay";
+import { photoScope } from "@/lib/portal/profile-photo";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { createClient } from "@supabase/supabase-js";
@@ -23,7 +25,7 @@ function form() {
   return data;
 }
 
-function active(outcome = "saved") {
+function active(outcome: string | (() => string) = "saved") {
   vi.mocked(requirePortalSessionForAction).mockResolvedValue({ ok:true, session });
   const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     if (String(url).includes("rpc/")) {
@@ -31,7 +33,7 @@ function active(outcome = "saved") {
         p_client:"c", p_session:"s", p_studio:"org", p_expected:edits,
         p_values:{ ...edits, preferred_name:"Lee Anne" },
       });
-      return Response.json(outcome);
+      return Response.json(typeof outcome === "string" ? outcome : outcome());
     }
     expect(String(url)).toContain("studio_id=eq.org");
     expect(String(url)).toContain("id=eq.c");
@@ -102,4 +104,39 @@ describe("portal profile", () => {
     expect(meta.exif).toBeUndefined();
     expect(await encodeProfileImage(new File(["<svg/>"],"image.png"))).toBeNull();
   });
+});
+
+it("seed 6405 converges on a withdrawn profile photo for the signed-in client", async () => {
+  vi.stubEnv("HONE_PORTAL_ID_PHOTO_ENABLED", "true");
+  active();
+  const photos = new Set([session.clientId, "other"]);
+  const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url).endsWith("pending_client_id_photo_object_deletions")) return Response.json([]);
+    const command = JSON.parse(String(init?.body));
+    expect(command).toMatchObject({ p_session: session.id, p_studio: session.studioId, p_operation: "withdraw" });
+    photos.delete(command.p_client);
+    return Response.json({ ok: true });
+  });
+  vi.mocked(createAdminClient).mockReturnValue(createClient("https://unit.invalid", "example", { global: { fetch } }));
+  const pair = await replayPair(() => {
+    const fd = new FormData();
+    fd.set("scope", photoScope(session));
+    fd.set("operation", "withdraw");
+    return changeProfilePhoto(fd);
+  });
+  expect(pair).toEqual([{ error: null }, { error: null }]);
+  expect([...photos]).toEqual(["other"]);
+});
+
+it("[seed 7030] two profile edits against one revision save once and surface the stale result", async () => {
+  let commits = 0;
+  const fetch = active(() => commits++ === 0 ? "saved" : "stale");
+  const results = await replayPair(() => {
+    const data = form();
+    data.set("preferred_name", "Lee Anne");
+    return saveProfile(revision, data);
+  });
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(results.filter(r => r.error === null)).toHaveLength(1);
+  expect(results.find(r => r.error)?.error).toContain("Reload");
 });

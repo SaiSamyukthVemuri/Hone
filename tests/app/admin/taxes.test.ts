@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { replayPair } from "../../helpers/replay";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -735,4 +736,32 @@ it("reads and changes nothing of another mode than the key's", async () => {
   S.registrations = [{ ...registration("US-TX", "active", 1), livemode: true }];
   expect((await page()).text).toContain("Where Hone collects is unknown right now.");
   expect(await start()).toEqual({ status: "unread" });
+});
+
+it("[seed 7001] simultaneous tax starts and stops send identical Stripe keys and parameters", async () => {
+  const results = await replayPair(() => start());
+  expect(results).toEqual([{ status: "done" }, { status: "done" }]);
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[0]).toEqual(create.mock.calls[1]);
+  expect(create.mock.calls[0][1].idempotencyKey).toContain(REQUEST);
+  S.registrations = [registration("US-TX", "active", at("2026-11-02T06:00:00Z"))];
+  expect(await replayPair(() => end())).toEqual([{ status: "done" }, { status: "done" }]);
+  expect(update).toHaveBeenCalledTimes(2);
+  expect(update.mock.calls[0]).toEqual(update.mock.calls[1]);
+  expect(update.mock.calls[0][2].idempotencyKey).toContain(REQUEST);
+  expect(update.mock.calls[0][2].idempotencyKey).not.toBe(create.mock.calls[0][1].idempotencyKey);
+});
+
+it("[seed 7101] two owner notice retries address the same invoice and tax", async () => {
+  S.previewTax = 323;
+  S.subs = [subscriber("US", "TX", { renews: at("2026-12-28T00:00:00Z") })];
+  S.down = ["notices"];
+  expect(await start()).toEqual({ status: "unannounced" });
+  S.down = [];
+  S.rpc = [];
+  const pair = await replayPair(() => emailOwnersAction({ request: REQUEST, place: "US-TX" }));
+  expect(pair.every(r => r.status === "done")).toBe(true);
+  const claims = S.rpc.filter(([name]) => name === "owe_hone_tax_start");
+  expect(claims).toHaveLength(2);
+  expect(claims[0]).toEqual(claims[1]);
 });

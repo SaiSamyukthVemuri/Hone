@@ -36,7 +36,7 @@ describe("services: every refusal is a returned sentence, and a refusal writes n
     expect(sentence(await toggleServiceActiveAction(form({ id: "x", active: "false" })))).toMatch(/permission to hide the service/);
     state.dbError = null;
     expect(await updateServiceAction(form({ id: "x", name: "Cut", default_duration_minutes: "30" }))).toEqual({ ok: true });
-    expect(await createServiceAction(form({ name: "Cut", default_duration_minutes: "30" }))).toEqual({ ok: true });
+    expect(await createServiceAction(form({ submission_id: crypto.randomUUID(), name: "Cut", default_duration_minutes: "30" }))).toEqual({ ok: true });
     expect(await toggleServiceActiveAction(form({ id: "x", active: "false" }))).toEqual({ ok: true });
   });
 });

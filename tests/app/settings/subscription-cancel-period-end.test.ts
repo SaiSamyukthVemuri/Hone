@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Studio } from "@/lib/types/database";
@@ -237,4 +238,20 @@ describe("a written-off renewal invoice", () => {
     expect(html).toContain("Pay your overdue invoices to resume new bookings and chart entries.");
     expect(html).not.toContain("closed without payment");
   });
+});
+
+it("[seed 6355] racing period-end cancellations process the winning change once", async () => {
+  h.process.mockImplementation(async () => "scheduled");
+  h.rpc.mockImplementation(async (fn: string, args: unknown) => {
+    if (fn === "my_hone_billing_status") return { data: status, error: null };
+    if (fn !== "request_hone_subscription_change") throw new Error("Unexpected command");
+    requests.push(args);
+    return { data: requests.length === 1 ? decision : { result: "scheduled" }, error: null };
+  });
+  await replayPair(() => expect(changeSubscription(studio.id, "chg-1", form({
+    target: "cancel", confirm: "cancel-at-period-end",
+  }))).rejects.toThrow("?notice=cancel"));
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toEqual(requests[1]);
+  expect(h.process.mock.calls).toEqual([["chg-2"]]);
 });

@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useSubmissionId } from "@/components/use-submission-id";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useReturnFocus } from "@/components/use-return-focus";
 import type { ClientTag } from "@/lib/types/database";
-import { actionFailureMessage, isActionFailure, type ActionResult, type DataResult } from "@/lib/actions/action-result";
+import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 
 type Props = {
   clientId: string;
@@ -19,6 +20,7 @@ export function ClientTagsCard({ clientId, tags, addAction, removeAction }: Prop
   const [label, setLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const beginSubmission = useSubmissionId();
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
 
   const { anchorRef: headingRef, arm: armHeadingFocus } =
@@ -30,6 +32,7 @@ export function ClientTagsCard({ clientId, tags, addAction, removeAction }: Prop
     const fd = new FormData();
     fd.set("client_id", clientId);
     fd.set("label", trimmed);
+    const finishSubmission = beginSubmission(fd);
     setError(null);
     startTransition(async () => {
       try {
@@ -38,6 +41,7 @@ export function ClientTagsCard({ clientId, tags, addAction, removeAction }: Prop
           setError(result.error);
           return;
         }
+        finishSubmission();
         setLabel("");
         setAdding(false);
       } catch (err) {

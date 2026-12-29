@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { finishBookingAction } from "@/app/book/[slug]/visit/finish/actions";
 import { generateIntakeToken, verifyIntakeToken } from "@/lib/intake/tokens";
@@ -123,4 +124,17 @@ describe("the one final signature", () => {
     expect(state.sign).not.toHaveBeenCalled();
     expect(state.book).not.toHaveBeenCalled();
   });
+});
+
+it("[seed 7019] only the caller that submitted the displayed revision can consume the hold", async () => {
+  state.submit.mockImplementation(async () => {
+    if (state.saved) return { ok: false, error: "The intake revision no longer matches." };
+    state.saved = true;
+    return { ok: true };
+  });
+  const pair = await replayPair(() => finishBookingAction(submittedForm("intake-1")));
+  expect(pair.some(result => result.ok)).toBe(true);
+  expect(state.saved).toBe(true);
+  expect(state.issue).not.toHaveBeenCalled();
+  expect(state.book).toHaveBeenCalledTimes(1);
 });

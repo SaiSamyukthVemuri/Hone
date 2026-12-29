@@ -30,7 +30,7 @@ function form(fields: Record<string, string>) {
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
 }
-const base = { client_id: C, kind: "consultation", body: "SECRET CLINICAL TEXT", areas: "[]" };
+const base = { submission_id: "synthetic-save", client_id: C, kind: "consultation", body: "SECRET CLINICAL TEXT", areas: "[]" };
 beforeEach(() => {
   rpc.mockReset();
   logs.length = 0;
@@ -50,6 +50,7 @@ describe("the add and revise actions call the command with exactly this shape", 
       p_occurred_at: null,
       p_supersedes_note_id: null,
       p_generation: G,
+      p_submission_id: expect.any(String),
     });
     expect(Object.keys(rpc.mock.calls[0][1]).join(",")).not.toMatch(/studio|practitioner/);
   });

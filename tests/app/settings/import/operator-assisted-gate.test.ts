@@ -42,7 +42,7 @@ vi.mock("@/lib/supabase/queries", () => ({
 
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
-type Op = { table: string; verb: "insert" | "update"; rows: number };
+type Op = { table: string; verb: "insert" | "update" | "rpc"; rows: number };
 const ops: Op[] = [];
 
 vi.mock("@/lib/supabase/server", () => {
@@ -107,6 +107,11 @@ vi.mock("@/lib/supabase/server", () => {
   return {
     createClient: async () => ({
       from: (t: string) => builder(t),
+      rpc: async (fn: string, args: { p_clients: { position: number }[]; p_memories: unknown[]; p_warnings: number }) => {
+        ops.push({ table: fn, verb: "rpc", rows: args.p_clients.length });
+        expect(fn).toBe("commit_quick_import_once");
+        return { data: { positions: args.p_clients.map(row => row.position), memories: args.p_memories.length, warnings: args.p_warnings }, error: null };
+      },
       auth: { getUser: async () => ({ data: { user: authUser } }) },
     }),
   };
@@ -150,14 +155,14 @@ function writes(): Op[] {
 
 describe("an ordinary studio owner cannot execute the import", () => {
   it("confirm is refused, and refused with the operator-assisted wording", async () => {
-    const res = await confirmImportAction(TSV, "paper_card");
+    const res = await confirmImportAction(TSV, "paper_card", "operator-paste");
     expect(res.ok).toBe(false);
     expect(!res.ok && res.error).toBe(IMPORT_OPERATOR_ASSISTED_DENIAL);
     expect(!res.ok && res.error).toMatch(/operator-assisted/i);
   });
 
   it("confirm writes NOTHING — not the batch, not the clients, not anywhere", async () => {
-    await confirmImportAction(TSV, "paper_card");
+    await confirmImportAction(TSV, "paper_card", "operator-paste");
     expect(writes()).toEqual([]);
   });
 
@@ -173,14 +178,11 @@ describe("an ordinary studio owner cannot execute the import", () => {
     // completion. Without this, "zero writes" could just mean the fixture was
     // never importable in the first place.
     authUser.email = OPERATOR;
-    const res = await confirmImportAction(TSV, "paper_card");
+    const res = await confirmImportAction(TSV, "paper_card", "operator-paste");
     expect(res.ok).toBe(true);
     expect(res.ok && res.summary.clientsCreated).toBe(2);
-    expect(
-      writes()
-        .filter((o) => o.verb === "insert")
-        .map((o) => o.table),
-    ).toEqual(["import_batches", "clients", "imported_treatment_memories"]);
+    expect(writes()).toEqual([{ table: "commit_quick_import_once", verb: "rpc", rows: 2 }]);
+    expect(res.ok && res.summary.memoriesCreated).toBeGreaterThan(0);
   });
 });
 
@@ -193,7 +195,7 @@ describe("direct server-action invocation cannot get around it", () => {
     // Every test in this file already bypasses the page: the action is
     // imported and called as the HTTP endpoint it is. Stated explicitly here
     // because it is the claim the mitigation lives or dies on.
-    const res = await confirmImportAction(TSV, "spreadsheet");
+    const res = await confirmImportAction(TSV, "spreadsheet", "operator-paste");
     expect(res.ok).toBe(false);
     expect(writes()).toEqual([]);
   });
@@ -211,7 +213,7 @@ describe("direct server-action invocation cannot get around it", () => {
       "../../etc",
     ]) {
       ops.length = 0;
-      const res = await confirmImportAction(TSV, source);
+      const res = await confirmImportAction(TSV, source, "operator-paste");
       expect(res.ok, `source_type "${source}" passed the gate`).toBe(false);
       expect(writes(), `source_type "${source}" wrote`).toEqual([]);
     }
@@ -227,7 +229,7 @@ describe("direct server-action invocation cannot get around it", () => {
     ].join("\n");
     for (const text of ["", "   ", "client_name\nOnly Header", TSV, huge]) {
       ops.length = 0;
-      const res = await confirmImportAction(text, "paper_card");
+      const res = await confirmImportAction(text, "paper_card", "operator-paste");
       expect(res.ok).toBe(false);
       expect(writes()).toEqual([]);
     }
@@ -238,7 +240,7 @@ describe("direct server-action invocation cannot get around it", () => {
     // operator standing; only the verified auth user counts.
     practitioner.email = OPERATOR;
     authUser.email = ORDINARY_OWNER;
-    const res = await confirmImportAction(TSV, "paper_card");
+    const res = await confirmImportAction(TSV, "paper_card", "operator-paste");
     expect(res.ok).toBe(false);
     expect(writes()).toEqual([]);
     practitioner.email = "practitioner-row@example.com";
@@ -253,7 +255,7 @@ describe("the operator check is additional to ownership, never instead of it", (
   it("a non-owner is still refused first, with the owner message", async () => {
     practitioner.role = "practitioner";
     authUser.email = OPERATOR;
-    const res = await confirmImportAction(TSV, "paper_card");
+    const res = await confirmImportAction(TSV, "paper_card", "operator-paste");
     expect(res.ok).toBe(false);
     expect(!res.ok && res.error).toMatch(/only studio owners can import/i);
     expect(writes()).toEqual([]);
@@ -262,14 +264,14 @@ describe("the operator check is additional to ownership, never instead of it", (
   it("an INACTIVE owner is refused even with operator standing", async () => {
     practitioner.active = false;
     authUser.email = OPERATOR;
-    const res = await confirmImportAction(TSV, "paper_card");
+    const res = await confirmImportAction(TSV, "paper_card", "operator-paste");
     expect(res.ok).toBe(false);
     expect(writes()).toEqual([]);
   });
 
   it("an anonymous caller (no auth user) cannot be an operator", async () => {
     authUser.email = null;
-    const res = await confirmImportAction(TSV, "paper_card");
+    const res = await confirmImportAction(TSV, "paper_card", "operator-paste");
     expect(res.ok).toBe(false);
     expect(writes()).toEqual([]);
   });
@@ -282,7 +284,7 @@ describe("the operator check is additional to ownership, never instead of it", (
     for (const email of [OPERATOR, ORDINARY_OWNER, "former-dev-fallback@example.com"]) {
       ops.length = 0;
       authUser.email = email;
-      const res = await confirmImportAction(TSV, "paper_card");
+      const res = await confirmImportAction(TSV, "paper_card", "operator-paste");
       expect(res.ok, `${email} executed with no ADMIN_EMAILS in production`).toBe(
         false,
       );
@@ -293,7 +295,7 @@ describe("the operator check is additional to ownership, never instead of it", (
   it("allowlist matching is case-insensitive but not prefix-loose", async () => {
     vi.stubEnv("ADMIN_EMAILS", OPERATOR);
     authUser.email = "OPERATOR@HONE.CARE";
-    expect((await confirmImportAction(TSV, "paper_card")).ok).toBe(true);
+    expect((await confirmImportAction(TSV, "paper_card", "operator-paste")).ok).toBe(true);
 
     for (const nearMiss of [
       "operator@hone.care.attacker.example",
@@ -303,7 +305,7 @@ describe("the operator check is additional to ownership, never instead of it", (
     ]) {
       ops.length = 0;
       authUser.email = nearMiss;
-      const res = await confirmImportAction(TSV, "paper_card");
+      const res = await confirmImportAction(TSV, "paper_card", "operator-paste");
       expect(res.ok, `${nearMiss} passed the allowlist`).toBe(false);
       expect(writes()).toEqual([]);
     }

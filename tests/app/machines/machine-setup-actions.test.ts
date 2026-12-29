@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -550,6 +551,38 @@ describe("a 3G first-slice mode is offered, and saved, only once its contract is
 });
 
 describe("recordSetupSubmissionAction sends ONE call for the whole save", () => {
+  it("[seed 7217] concurrent group saves reuse a request without fabricating a full submission", async () => {
+    synthDevice();
+    DB.rpcResult = 1;
+    const save = (idempotencyKey?: string) => actions.recordReadingsAction({
+      ...ROUTE, blockId: "block-1", machineId: "dev-1", modeKey: "galvanic", idempotencyKey,
+      groupKey: null, newGroupRef: "local", channels: [1, 2], readings: [READING(120)],
+    });
+    const pair = await replayPair(() => save("single-group-7217"));
+    expect(pair).toEqual([{ ok: true, written: 1 }, { ok: true, written: 1 }]);
+    const commands = () => DB.calls.filter(c => c.fn.startsWith("record_"));
+    expect(commands()).toHaveLength(2);
+    expect(commands()[0].fn).toBe("record_treatment_setup_group_once");
+    expect(commands()[0].args.p_request).toEqual(expect.any(String));
+    expect(commands()[1]).toEqual(commands()[0]);
+    expect((await save()).ok).toBe(false);
+    expect(commands()).toHaveLength(2);
+    expect((await save("single-group-7218")).ok).toBe(true);
+    expect(commands()[2].args.p_request).not.toBe(commands()[0].args.p_request);
+  });
+  it("[seed 7017] two setup saves send the same group, reading and submission identity", async () => {
+    synthDevice();
+    DB.rpcResult = { submission_id: "sub-1", groups: 1, readings: 1, reused: false };
+    const pair = await replayPair(() => actions.recordSetupSubmissionAction({
+      ...ROUTE, blockId: "block-1", machineId: "dev-1", modeKey: "galvanic",
+      idempotencyKey: "save-key-0001",
+      groups: [{ groupKey: "g1", newGroupRef: null, channels: [1, 2], readings: [READING(120)] }],
+    }));
+    expect(pair.every(r => r.ok)).toBe(true);
+    const calls = DB.calls.filter(c => c.fn === "record_setup_submission_with_identity");
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual(calls[1]);
+  });
   it("sends every group, with its own channels, in one RPC", async () => {
     synthDevice();
     DB.rpcResult = {
@@ -2084,6 +2117,15 @@ describe("recordBlockMachineIdentityAction checks the choice against the unit's 
     DB.rpcResult = RECEIPT("v2");
   });
 
+  it("[seed 7117] concurrent machine picks agree on one command and receipt", async () => {
+    arrangeUnit();
+    const pair = await replayPair(() => actions.recordBlockMachineIdentityAction(base));
+    expect(pair[0].ok).toBe(true);
+    expect(pair[1]).toEqual(pair[0]);
+    const commands = DB.calls.filter(c => c.fn === "record_block_machine_identity");
+    expect(commands).toHaveLength(2);
+    expect(commands[0]).toEqual(commands[1]);
+  });
   it("CONTROL: a supported mode on a registered unit is saved, and the command is called once with it", async () => {
     arrangeUnit();
     const out = await actions.recordBlockMachineIdentityAction(base);
@@ -3031,8 +3073,8 @@ describe("the rollout is re-read at write time by every path that assigns an xCe
     },
     {
       name: "the single group save",
-      rpc: "record_treatment_setup_group",
-      run: (u, m) => actions.recordReadingsAction({ ...ROUTE_ARGS, machineId: u, modeKey: m, ...GROUP }) as never,
+      rpc: "record_treatment_setup_group_once",
+      run: (u, m) => actions.recordReadingsAction({ ...ROUTE_ARGS, idempotencyKey: "reading-key-001", machineId: u, modeKey: m, ...GROUP }) as never,
     },
     {
       name: "the whole-setup submission (also add-pass)",

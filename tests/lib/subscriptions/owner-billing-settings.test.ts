@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import Stripe from "stripe";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -359,4 +360,17 @@ it("keeps working for a paid studio after the list is unset while the billing ru
   await expect(page()).rejects.toThrow("404");
   await expect(openOwnerBilling(studio.id)).rejects.toThrow("redirect /settings");
   expect(h.portal).not.toHaveBeenCalled();
+});
+
+it("[seed 6354] portal access is per session and does not issue a payment", async () => {
+  for (const [action, flow] of [[updateBillingCard, { subscription: billing.subscription }], [openOwnerBilling, undefined]] as const) {
+    h.portal.mockClear();
+    h.portal.mockResolvedValueOnce("https://billing.stripe.com/p/session/a").mockResolvedValueOnce("https://billing.stripe.com/p/session/b");
+    const pages = await replayPair(() => action(studio.id).catch((error: Error) => error.message));
+    expect(pages.sort()).toEqual(["redirect https://billing.stripe.com/p/session/a", "redirect https://billing.stripe.com/p/session/b"]);
+    expect(h.portal.mock.calls).toEqual(Array(2).fill([billing.customer, "https://hone.example.test" + path, "bpc_test", flow]));
+  }
+  expect(h.invoice).not.toHaveBeenCalled();
+  await replayPair(() => expect(payOutstandingInvoice(studio.id)).rejects.toThrow("redirect " + invoice.hostedUrl));
+  expect(h.invoice.mock.calls).toEqual([[billing.invoice], [billing.invoice]]);
 });

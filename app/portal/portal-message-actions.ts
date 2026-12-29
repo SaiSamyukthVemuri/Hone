@@ -1,5 +1,7 @@
 "use server";
 
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
+
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -125,9 +127,12 @@ export async function createPortalMessageReplyAction(
     return { ok: false, error: "This conversation is no longer available." };
   }
 
+  const id = submissionId(formData, "portal-reply", session.studioId, session.clientId);
+  if (!id) return SUBMISSION_REQUIRED;
   const { data: created, error: insertErr } = await admin
     .from("client_portal_message_replies")
     .insert({
+      id,
       studio_id: session.studioId,
       client_id: session.clientId,
       message_id: parent.id,
@@ -136,6 +141,13 @@ export async function createPortalMessageReplyAction(
     })
     .select("id")
     .single();
+  if (insertErr?.code === "23505") {
+    const { data: existing, error: lookupError } = await admin.from("client_portal_message_replies")
+      .select("id, notification_email_sent_at, body").eq("id", id).eq("studio_id", session.studioId)
+      .eq("client_id", session.clientId).eq("message_id", parent.id).maybeSingle();
+    if (!lookupError && existing && !matchesSubmission(existing, { body })) return SUBMISSION_CONFLICT;
+    if (!lookupError && existing) return { ok: true, replyId: existing.id, emailSent: Boolean(existing.notification_email_sent_at) };
+  }
   if (insertErr || !created) {
     console.error(
       JSON.stringify({

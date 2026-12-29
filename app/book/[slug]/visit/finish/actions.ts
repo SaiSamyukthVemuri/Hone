@@ -1,5 +1,6 @@
 "use server";
 
+import { stableUuidV8 } from "@/lib/db/stable-uuid";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { requireBookingAccessForAction } from "@/lib/booking/booking-access";
@@ -83,6 +84,7 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
       sign: async (owed) => {
         for (const template of owed) {
           const signed = await recordConsentSignature({
+            signatureId: stableUuidV8("booking-consent", studioId, clientId, holdId, template.id, template.templateHash),
             admin,
             identity: { studioId, clientId },
             interaction: {

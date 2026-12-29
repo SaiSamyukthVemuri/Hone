@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { renderToReadableStream } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,7 +11,7 @@ const h = vi.hoisted(() => ({
   log: vi.fn(async () => true),
 }));
 const STUDIO = "11111111-1111-4111-8111-111111111111", SESSION = "22222222-2222-4222-8222-222222222222";
-const rpc = (by: string) => async (fn: string, args: Args) => { h.calls.push({ by, fn, args }); if (h.answers[fn]?.error === "lost") throw new Error("lost"); return { error: null, ...(h.answers[fn] ?? { data: null }) }; };
+const rpc = (by: string) => async (fn: string, args: Args) => { h.calls.push({ by, fn, args }); if (fn === "request_support_access" && h.calls.length > 1 && (h.answers[fn]?.data as Args)?.status === "asked") return { error: null, data: { status: "already" } }; if (h.answers[fn]?.error === "lost") throw new Error("lost"); return { error: null, ...(h.answers[fn] ?? { data: null }) }; };
 // The real one writes the time only in the browser.
 vi.mock("@/components/formatted-date-time", () => ({ FormattedDateTime: ({ iso }: { iso: string }) => iso }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -210,4 +211,13 @@ it("the line above every page appears only for a request or open access", async 
   expect(await html(OwnerSupportNotice({ studioId: "c", timeZone: "UTC" }))).toBe("");
   h.answers.my_support_notice = { data: null, error: "lost" };
   expect(await html(OwnerSupportNotice({ studioId: "d", timeZone: "UTC" }))).toBe("");
+});
+
+it("[seed 7027] a second operator request cannot replace the waiting support request", async () => {
+  h.answers.request_support_access = { data: { status: "asked", id: SESSION } };
+  const pair = await replayPair(() => request());
+  expect(pair.filter(r => r.ok)).toHaveLength(1);
+  expect(pair).toContainEqual({ ok: false, error: expect.stringContaining("already") });
+  expect(h.calls).toHaveLength(2);
+  expect(h.calls[0]).toEqual(h.calls[1]);
 });

@@ -1,5 +1,7 @@
 "use server";
 
+import { submissionId } from "@/lib/actions/submission";
+
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { limitPractitionerClientEmail } from "@/lib/rate-limit/public";
@@ -56,6 +58,7 @@ export async function sendPortalLinkAction(
   }
 
   const result = await issuePortalMagicLink(admin, {
+    submissionId: submissionId(formData, "portal-link", studio.id, practitioner.id),
     studioId: studio.id,
     clientId: client.id,
     email: client.email,

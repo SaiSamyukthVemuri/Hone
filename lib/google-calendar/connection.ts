@@ -330,7 +330,7 @@ export async function setDestinationMode(
   if (current === mode) return { ok: true, connectionId };
   if (current !== null) return { ok: false, reason: "destination_switching_unsupported" };
 
-  const { error } = await admin
+  const { data: saved, error } = await admin
     .from("calendar_connections")
     .update({
       destination_mode: mode,
@@ -344,8 +344,18 @@ export async function setDestinationMode(
       destination_provisioning_ambiguous_at: null,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", connectionId);
+    .eq("id", connectionId)
+    .eq("connection_status", "connected")
+    .is("destination_mode", null)
+    .select("id")
+    .maybeSingle();
   if (error) return { ok: false, reason: "destination_mode_update_failed" };
+  if (!saved) {
+    const winner = await getOwnConnectionMetadata(studioId, practitionerId);
+    if (winner?.id !== connectionId || winner.connectionStatus !== "connected" || winner.destinationMode !== mode) {
+      return { ok: false, reason: "destination_mode_update_failed" };
+    }
+  }
   return { ok: true, connectionId };
 }
 
@@ -370,6 +380,7 @@ export async function beginDedicatedProvisioningAttempt(
     .eq("studio_id", studioId)
     .eq("practitioner_id", practitionerId)
     .eq("destination_mode", "dedicated_app_created")
+    .eq("connection_status", "connected")
     .is("app_created_calendar_id", null)
     .is("destination_provisioning_ambiguous_at", null)
     .is("destination_provisioning_attempt_token", null)
@@ -377,6 +388,29 @@ export async function beginDedicatedProvisioningAttempt(
     .maybeSingle();
   if (error || !conn) return { ok: false, reason: "begin_provisioning_failed" };
   return { ok: true, connectionId: conn.id as string, attemptToken };
+}
+
+export async function releaseRefusedCalendarAttempt(
+  studioId: string,
+  practitionerId: string,
+  attemptToken: string,
+): Promise<boolean> {
+  const admin = createAdminClient();
+  const { data, error } = await admin.from("calendar_connections")
+    .update({
+      destination_provisioning_attempt_token: null,
+      destination_provisioning_started_at: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("studio_id", studioId)
+    .eq("practitioner_id", practitionerId)
+    .eq("destination_mode", "dedicated_app_created")
+    .eq("destination_provisioning_attempt_token", attemptToken)
+    .is("app_created_calendar_id", null)
+    .is("destination_provisioning_ambiguous_at", null)
+    .select("id")
+    .maybeSingle();
+  return !error && Boolean(data);
 }
 
 export async function setDedicatedCalendarDestination(
@@ -394,12 +428,13 @@ export async function setDedicatedCalendarDestination(
       selected_calendar_display_name: input.displayName,
       destination_ownership_validated_at: null,
       destination_configured_at: nowIso,
-      destination_provisioning_ambiguous_at: null,
       updated_at: nowIso,
     })
     .eq("studio_id", studioId)
     .eq("practitioner_id", practitionerId)
     .eq("destination_mode", "dedicated_app_created")
+    .eq("connection_status", "connected")
+    .is("destination_provisioning_ambiguous_at", null)
     .select("id")
     .maybeSingle();
   if (error || !conn) return { ok: false, reason: "dedicated_destination_update_failed" };

@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown>;
@@ -44,6 +45,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       if (fn !== "write_intake_revision") throw new Error("unexpected writer");
       const row = db.client_intake_forms.find((r) => r.id === args.p_intake_id && r.client_id === args.p_client_id);
       if (!row) return { data: [{ outcome: "not_available", new_revision: null }], error: null };
+      if (row.status === "submitted") return { data: [{ outcome: "not_available", new_revision: null }], error: null };
       row.responses = args.p_responses;
       row.revision = Number(row.revision) + 1;
       if (args.p_operation === "submit") row.status = "submitted";
@@ -134,4 +136,11 @@ describe("intake finished inside booking honours each consent's booking requirem
     expect(await submitBookingIntakeAction(payload())).toMatchObject({ ok: false });
     expect(row().status).toBe("in_progress");
   });
+});
+
+it("[seed 7012] booking intake submitted twice reaches one terminal revision", async () => {
+  const pair = await replayPair(() => submitBookingIntakeAction(payload()));
+  expect(pair.some(result => result.ok)).toBe(true);
+  expect(row()).toMatchObject({ status: "submitted", revision: 1 });
+  expect(db.client_intake_forms).toHaveLength(1);
 });

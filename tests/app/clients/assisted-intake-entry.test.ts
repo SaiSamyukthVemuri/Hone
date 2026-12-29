@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Practitioner-assisted intake entry — behavioural proof.
@@ -706,4 +707,16 @@ describe("0246 assisted snapshot authority", () => {
     expect(JSON.stringify(currentIntake())).toBe(before);
     expect(generateIntakeLinkUrl).not.toHaveBeenCalled();
   });
+});
+
+it("[seed 7009] competing assisted saves and handoffs each advance one revision without submitting", async () => {
+  const saved = await replayPair(() => save({ responses: { legal_name: "Synthetic" } }));
+  expect(saved.filter(result => result.ok)).toHaveLength(1);
+  expect(state.updates).toHaveLength(1);
+  expect(storedResponses().legal_name).toBe("Synthetic");
+  const handoffs = await replayPair(() => handOffAssistedIntakeAction(handoffFd()));
+  expect(handoffs.filter(result => result.ok)).toHaveLength(1);
+  expect(state.updates).toHaveLength(2);
+  expect(currentIntake()).toMatchObject({ status: "in_progress", current_step: TOTAL_STEPS });
+  expect(provenance()?.handoff_by).toMatchObject({ practitioner_id: PRAC_A });
 });

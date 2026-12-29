@@ -83,17 +83,31 @@ export async function saveRecurringAction(input: SaveRecurringInput): Promise<{ 
   if (v.draft.originalCurrency || v.draft.totalCents < 0) return { ok: false, message: "A repeating expense is in your studio's currency and can't be a refund." };
   const d = v.draft;
   const supabase = await createClient();
-  const { data, error } = await supabase.from("practice_recurring_expenses").insert({
+  const schedule = {
     id: input.clientRequestId, studio_id: who.studio.id, first_receipt_id: d.receiptId, frequency: input.frequency, next_date: input.firstDate, anchor_day: Number(input.firstDate.slice(8, 10)),
     end_date: input.endDate, vendor: d.vendor, category_key: d.categoryKey, total_cents: d.totalCents, tax_cents: d.taxCents,
     tax_recoverable: d.taxRecoverable, business_use_percent: d.businessUsePercent, currency: d.currency, payment_method: d.paymentMethod,
     notes: d.notes, created_by: who.practitioner.id,
-  }).select("id").single();
+  };
+  let { data, error } = await supabase.from("practice_recurring_expenses").insert(schedule).select("id").single();
   const incomplete = { ok: false, saved: true, message: "Schedule saved. Refresh Books to finish loading recurring expenses." } as const;
   if (error?.code === "23505") {
-    const prior = await supabase.from("practice_recurring_expenses").select("id")
+    const prior = await supabase.from("practice_recurring_expenses").select("*")
       .eq("studio_id", who.studio.id).eq("created_by", who.practitioner.id).eq("id", input.clientRequestId).maybeSingle();
-    if (!prior.error && prior.data) return incomplete;
+    if (prior.error || !prior.data) return REFUSED;
+    const original = { ...prior.data };
+    if (original.occurrences > 0) {
+      const first = await supabase.from("practice_expenses").select("recurring_date, receipt_id")
+        .eq("studio_id", who.studio.id).eq("recurring_template_id", schedule.id).order("recurring_date").limit(1).maybeSingle();
+      if (first.error || !first.data) return REFUSED;
+      original.next_date = first.data.recurring_date;
+      original.first_receipt_id = first.data.receipt_id;
+    }
+    if (Object.entries(schedule).some(([field, value]) => original[field] !== value)) {
+      return { ok: false, message: "This request was already used for a different schedule. Refresh Books." };
+    }
+    data = { id: schedule.id };
+    error = null;
   }
   if (error || !data) return { ok: false, message: "The repeating expense couldn't be saved. Try again." };
   try {
@@ -122,14 +136,31 @@ export async function uploadReceiptAction(fd: FormData): Promise<UploadReceiptRe
   const bytes = new Uint8Array(await file.arrayBuffer());
   const check = checkReceiptUpload(bytes, file.name);
   if (!check.ok) return { ok: false, message: check.reason === "too_large" ? "That file is over 10 MB." : "Use a photo (JPEG, PNG, HEIC) or a PDF." };
-  const id = crypto.randomUUID();
   const sha256 = await sha256Hex(bytes);
+  const key = fd.get("clientRequestId");
+  if (key !== null && (typeof key !== "string" || !UUID.test(key))) return REFUSED;
+  const id = await requestUuid(JSON.stringify(["receipt", who.studio.id, who.practitioner.id, key ?? [sha256, check.fileName]]));
   const supabase = await createClient();
   const path = receiptStorageKey(who.studio.id, id, check.extension);
   const up = await supabase.storage.from("practice-receipts").upload(path, bytes, { contentType: check.mediaType, upsert: false });
-  if (up.error) return { ok: false, message: "The receipt couldn't be saved. Try again." };
+  const failed = { ok: false, message: "The receipt couldn't be saved. Try again." } as const;
+  if (up.error) {
+    const stored = await supabase.storage.from("practice-receipts").download(path);
+    if (stored.error || !stored.data || stored.data.size !== bytes.byteLength ||
+      await sha256Hex(new Uint8Array(await stored.data.arrayBuffer())) !== sha256) return failed;
+  }
   const { error } = await supabase.from("practice_expense_receipts").insert({ id, studio_id: who.studio.id, storage_path: path, media_type: check.mediaType, byte_size: bytes.byteLength, sha256, original_name: check.fileName, uploaded_by: who.practitioner.id });
-  if (error) return { ok: false, message: "The receipt couldn't be saved. Try again." };
+  if (error) {
+    if (error.code !== "23505") return failed;
+    const prior = await supabase.from("practice_expense_receipts").select("storage_path, sha256, original_name, discarded_at")
+      .eq("studio_id", who.studio.id).eq("uploaded_by", who.practitioner.id).eq("id", id).maybeSingle();
+    if (prior.error || !prior.data) return failed;
+    if (prior.data.discarded_at || prior.data.storage_path !== path) {
+      if (!up.error) await supabase.storage.from("practice-receipts").remove([path]);
+      return failed;
+    }
+    if (prior.data.sha256 !== sha256 || prior.data.original_name !== check.fileName) return failed;
+  }
   // Security: only the disabled reader is wired; no receipt bytes leave Hone.
   const read = await disabledReceiptReader.read({ bytes, mediaType: check.mediaType });
   return { ok: true, receiptId: id, sha256, read };
@@ -150,9 +181,9 @@ export async function bulkCategorizeAction(ids: string[], categoryKey: string): 
   const supabase = await createClient();
   const set = await readCategories(supabase, who.studio.id);
   if (!set || !isCategoryKey(categoryKey, set)) return { ok: false, message: "Choose a current category." };
-  const { data, error } = await supabase.from("practice_expenses").update({ category_key: categoryKey }).eq("studio_id", who.studio.id).in("id", ids).is("voided_at", null).is("lines", null).select("id");
+  const { data, error } = await supabase.from("practice_expenses").update({ category_key: categoryKey }).eq("studio_id", who.studio.id).in("id", ids).is("voided_at", null).is("lines", null).neq("category_key", categoryKey).select("id");
   if (error) return { ok: false, message: "The expenses couldn't be updated. Try again." };
-  await audit(supabase, who, "expense", null, "bulk_categorize", { ids: (data ?? []).map((r: { id: string }) => r.id), categoryKey });
+  if (data?.length) await audit(supabase, who, "expense", null, "bulk_categorize", { ids: (data ?? []).map((r: { id: string }) => r.id), categoryKey });
   const all = (await readExpenses(supabase, who.studio.id, "2000-01-01", who.today)) ?? [];
   const changed = new Set((data ?? []).map((r: { id: string }) => r.id));
   revalidatePath("/financials/books");
@@ -231,7 +262,15 @@ export async function saveIncomeAction(input: { clientRequestId: string; form: E
   const row = { studio_id: who.studio.id, client_request_id: input.clientRequestId, received_on: v.draft.receivedOn, category_key: v.draft.categoryKey, amount_cents: v.draft.amountCents, tax_cents: v.draft.taxCents, currency: v.draft.currency, original_currency: v.draft.originalCurrency ?? null, original_amount_cents: v.draft.originalAmountCents ?? null, description: v.draft.description, created_by: who.practitioner.id };
   const cols = INCOME_COLS;
   let { data, error } = await supabase.from("practice_external_income").insert(row).select(cols).single();
-  if (error?.code === "23505") ({ data, error } = await supabase.from("practice_external_income").select(cols).eq("studio_id", who.studio.id).eq("client_request_id", input.clientRequestId).single());
+  if (error?.code === "23505") {
+    const prior = await supabase.from("practice_external_income").select(cols).eq("studio_id", who.studio.id)
+      .eq("created_by", who.practitioner.id).eq("client_request_id", input.clientRequestId).is("voided_at", null).is("import_batch_id", null).single();
+    if (prior.error || !prior.data || Object.entries(prior.data).some(([field, value]) => field in row && row[field as keyof typeof row] !== value)) {
+      return { ok: false, message: "This request could not be matched to the income. Refresh Books." };
+    }
+    data = prior.data;
+    error = null;
+  }
   if (error || !data) return { ok: false, message: "The income couldn't be saved. Try again." };
   revalidatePath("/financials/books");
   return { ok: true, income: incomeFrom(data as Record<string, unknown>) };
@@ -313,10 +352,10 @@ export async function importBatchAction(input: ImportInput): Promise<{ ok: true;
   const fingerprint = await sha256Hex(new TextEncoder().encode(JSON.stringify({ currency: who.currency, drafts, incomes })));
   const batchCols = "id, created_at, source, expense_count, income_count, reversed_at, fingerprint";
   let batch = await supabase.from("practice_import_batches").insert({ id: input.clientRequestId, studio_id: who.studio.id, source, expense_count: drafts.length, income_count: incomes.length, fingerprint, created_by: who.practitioner.id }).select(batchCols).single();
-  if (batch.error?.code === "23505") batch = await supabase.from("practice_import_batches").select(batchCols).eq("studio_id", who.studio.id).eq("id", input.clientRequestId).single();
+  if (batch.error?.code === "23505") batch = await supabase.from("practice_import_batches").select(batchCols).eq("studio_id", who.studio.id).eq("id", input.clientRequestId).eq("created_by", who.practitioner.id).single();
   if (batch.error || !batch.data) return { ok: false, message: "The import couldn't start. Try again." };
   if (batch.data.reversed_at) return { ok: false, message: "This import was already undone. Choose the file again to start a new import." };
-  if (batch.data.fingerprint !== fingerprint) return { ok: false, message: "This import was started with different rows. Undo it under Past imports, then choose the file again." };
+  if (batch.data.fingerprint !== fingerprint || batch.data.source !== source) return { ok: false, message: "This import was started with different rows. Undo it under Past imports, then choose the file again." };
   const created: PracticeExpense[] = [];
   for (const [i, d] of drafts.entries()) {
     const e = await insertExpense(supabase, who, d, await requestUuid(`${input.clientRequestId}:e:${i}:${fingerprint}`), input.clientRequestId);
@@ -328,7 +367,7 @@ export async function importBatchAction(input: ImportInput): Promise<{ ok: true;
   for (const [i, d] of incomes.entries()) {
     const crid = await requestUuid(`${input.clientRequestId}:i:${i}:${fingerprint}`);
     let r = await supabase.from("practice_external_income").insert({ studio_id: who.studio.id, client_request_id: crid, import_batch_id: input.clientRequestId, received_on: d.receivedOn, category_key: d.categoryKey, amount_cents: d.amountCents, tax_cents: d.taxCents, currency: d.currency, original_currency: d.originalCurrency ?? null, original_amount_cents: d.originalAmountCents ?? null, description: d.description, created_by: who.practitioner.id }).select(cols).single();
-    if (r.error?.code === "23505") r = await supabase.from("practice_external_income").select(cols).eq("studio_id", who.studio.id).eq("client_request_id", crid).single();
+    if (r.error?.code === "23505") r = await supabase.from("practice_external_income").select(cols).eq("studio_id", who.studio.id).eq("client_request_id", crid).eq("created_by", who.practitioner.id).eq("import_batch_id", input.clientRequestId).single();
     if (r.error || !r.data) return { ok: false, incomplete: true, message: "Some rows may have been saved. Reload Books and review Past imports before retrying." };
     createdIncome.push(incomeFrom(r.data as Record<string, unknown>));
   }

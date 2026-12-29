@@ -477,6 +477,7 @@ export async function loadInvitationAction(
 
 export async function requestInvitationProofAction(
   rawToken: string,
+  requestId?: string,
 ): Promise<InvitationViewState> {
   const gate = await limitPublicSlots({
     headers: await headers(),
@@ -505,7 +506,11 @@ export async function requestInvitationProofAction(
     });
   }
 
-  const begun = await beginRecipientProof(rawToken);
+  if (requestId !== undefined && (typeof requestId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId))) {
+    return offerState(rawToken, ctx.resolve, ctx.studio, { kind: "unavailable", retryable: true });
+  }
+  const begun = await beginRecipientProof(rawToken, 15, requestId ?? null);
 
   if (begun.kind !== "challenge_issued") {
     return offerState(rawToken, ctx.resolve, ctx.studio, proofStageFromBegin(begun));

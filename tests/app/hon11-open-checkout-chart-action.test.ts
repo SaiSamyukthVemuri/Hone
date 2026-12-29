@@ -1,3 +1,4 @@
+import { replayPair } from "../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ ensure: vi.fn(), states: vi.fn(), cards: vi.fn(), guard: vi.fn(), role: "owner", appt: {} as Record<string, unknown> }));
 vi.mock("server-only", () => ({}));
@@ -83,4 +84,13 @@ describe("HON-255: checkout never opens a chart for a visit that already holds c
       expect(m.guard).toHaveBeenCalledWith(expect.objectContaining({ studioId: "studio", appointmentId: "visit", countPrepared: true }));
     },
   );
+});
+
+it("[seed 7011] two checkout opens converge on the first chart for the same visit", async () => {
+  m.states.mockResolvedValue(new Map([["visit", "no_session"]]));
+  m.ensure.mockResolvedValueOnce({ ok: true, sessionId: "chart", created: true });
+  const results = await replayPair(() => openCheckoutChartAction("visit"));
+  expect(results.filter(result => result.ok && result.created)).toHaveLength(1);
+  expect(results.every(result => result.ok && result.sessionId === "chart")).toBe(true);
+  expect(m.ensure.mock.calls[0]).toEqual(m.ensure.mock.calls[1]);
 });

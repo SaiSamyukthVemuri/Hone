@@ -1,5 +1,6 @@
 const cardGate = vi.hoisted(() => ({ mode: null as "test" | null, verify: vi.fn() }));
 vi.mock("@/lib/booking/verify-saved-card", () => ({ verifySavedBookingCard: cardGate.verify }));
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
@@ -522,6 +523,8 @@ vi.mock("@/lib/notifications/practitioner-notifications", () => ({
 }));
 const {
   bookAnotherAppointmentAction,
+  holdPortalSlotAction,
+  releasePortalHoldAction,
   loadPortalRebookSlotsAction,
   loadPortalRebookNextAvailableAction,
   loadPortalVisitWeekAction,
@@ -1529,4 +1532,51 @@ describe("returning booking after card enrollment", () => {
     expect(cardGate.verify.mock.calls).toEqual(Array(2).fill([SESSION_STUDIO, SESSION_CLIENT, "test"]));
     expect(commits()).toHaveLength(1);
   });
+});
+
+it("seed 6401 returns the original active hold and releases it only once", async () => {
+  scenario.policyFlags = { booking_steps_v6_enabled: true };
+  const ids = new Set<string>();
+  let released = 0;
+  const rpc = vi.spyOn(admin, "rpc").mockImplementation(async (op, args) => {
+    expect(args.p_client_id).toBe(SESSION_CLIENT);
+    if (op === "release_public_booking_hold") {
+      expect(args.p_hold_id).toBe(HOLD_ID);
+      const active = released === 0;
+      if (active) released++;
+      return { data: active, error: null } as never;
+    }
+    expect(op).toBe("hold_portal_slot_once");
+    expect(args.p_studio_id).toBe(SESSION_STUDIO);
+    expect(args.p_request_id).toEqual(expect.any(String));
+    ids.add(String(args.p_request_id));
+    return { data: [{ result: "created", hold_id: HOLD_ID, starts_at: START_ISO, expires_at: START_ISO }], error: null } as never;
+  });
+  try {
+    const pair = await replayPair(() => holdPortalSlotAction(form({ submission_id: "test" })));
+    expect(pair[0]).toMatchObject({ ok: true, holdId: HOLD_ID });
+    expect(pair[1]).toEqual(pair[0]);
+    expect(ids.size).toBe(1);
+    const releasedPair = await replayPair(() => releasePortalHoldAction(form({ holdId: HOLD_ID })));
+    expect(releasedPair.filter(r => r.ok)).toHaveLength(1);
+    expect(released).toBe(1);
+  } finally {
+    rpc.mockRestore();
+  }
+});
+
+it("[seed 6703] two portal bookings for the final opening send one client confirmation", async () => {
+  const command = admin.rpc;
+  let bookings = 0;
+  const spy = vi.spyOn(admin, "rpc").mockImplementation(async (fn, args) => {
+    if (fn === "create_public_appointment" && bookings++ > 0) scenario.commandResult = "time_unavailable";
+    return command(fn, args);
+  });
+  try {
+    const results = await replayPair(() => bookAnotherAppointmentAction(form()));
+    expect(results).toContainEqual(expect.objectContaining({ ok: true, appointmentId: APPOINTMENT_ID }));
+    expect(results).toContainEqual(expect.objectContaining({ ok: false, code: "slot_taken" }));
+    expect(bookings).toBe(2);
+    expect(confirmationPayloads).toHaveLength(1);
+  } finally { spy.mockRestore(); }
 });

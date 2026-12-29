@@ -3,6 +3,7 @@ import { phonePassesSmsReadPattern } from "@/lib/cron/sms-reminder-eligibility";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { matchesPostgrestOr } from "../../../fixtures/postgrest-or-filter";
+import { replayPair } from "@/tests/helpers/replay";
 
 // PR #189. The email reminder pass previously did select -> send ->
 // record with no reservation between the select and the send, so two
@@ -497,6 +498,15 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.heartbeat).not.toHaveBeenCalled();
   });
 
+  it("same-ms reminder runs send once without paging operators for normal contention", async () => {
+    const pair = await replayPair(() => GET(new Request("https://example.invalid/api/cron/appointment-reminders")));
+    expect(race.send).toHaveBeenCalledTimes(1);
+    expect(race.record).toHaveBeenCalledTimes(1);
+    expect(race.heartbeat).toHaveBeenCalledTimes(1);
+    expect(pair.map((r) => r.status).sort()).toEqual([200, 202]);
+    expect(race.alerts).not.toHaveBeenCalled();
+  });
+
   it("#995 overlapping GET cannot read candidates or dispatch while the first lease is held", async () => {
     let entered!: () => void; let release!: () => void;
     const gate = new Promise<void>((resolve) => { entered = resolve; });
@@ -505,7 +515,8 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     await gate;
     const pages = race.pages.length;
     const second = await GET(new Request("https://example.invalid"));
-    expect(second.status).toBe(500);
+    expect(second.status).toBe(202);
+    expect(await second.json()).toEqual({ outcome: "skipped_held" });
     expect(race.pages).toHaveLength(pages);
     expect(race.send).toHaveBeenCalledTimes(1);
     expect(race.heartbeat).not.toHaveBeenCalled();

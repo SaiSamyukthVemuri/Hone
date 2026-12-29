@@ -1,3 +1,4 @@
+import { replayPair } from "../helpers/replay";
 import { describe, expect, it } from "vitest";
 import {
   staffWelcomeKey,
@@ -48,6 +49,16 @@ describe("finish a staff introduction", () => {
     vi.stubEnv("HONE_STAFF_ONBOARDING_ENABLED", "true");
   });
   afterEach(() => vi.unstubAllEnvs());
+  it("[seed 7031] both sessions mark only the same membership complete", async () => {
+    h.desk.mockResolvedValue({ receptionistId: "desk-1" });
+    const data = {};
+    h.update.mockImplementation(async patch => {
+      Object.assign(data, patch.data);
+      return { error: null };
+    });
+    expect(await replayPair(() => completeStaffWelcome("receptionist", "desk-1"))).toEqual([true, true]);
+    expect(data).toEqual({ "hone_welcome_receptionist_desk-1": true });
+  });
   it("checks the active receptionist membership before saving the preference", async () => {
     h.desk.mockResolvedValue({ receptionistId: "desk-1" });
     h.update.mockResolvedValue({ error: null });

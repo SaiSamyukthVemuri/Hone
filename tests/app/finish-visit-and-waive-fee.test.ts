@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { replayPair } from "../helpers/replay";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const { whoami, client, status, quote, loadSettlement, paymentStates, isBilledVisit, complete, rpc } = vi.hoisted(() => ({
   whoami: vi.fn(), client: vi.fn(), status: vi.fn(), quote: vi.fn(), loadSettlement: vi.fn(),
@@ -157,4 +158,39 @@ describe("finish visit and waive fee in one action", () => {
     loadSettlement.mockResolvedValue({ ok: false });
     expect(await finishVisitAndWaiveFeeAction(form())).toMatchObject({ ok: false, completed: true });
   });
+});
+
+it.each([
+  [6717, waiveAppointmentFeeAction],
+  [6718, finishVisitAndWaiveFeeAction],
+] as const)("[seed %i] concurrent waivers converge on one completed visit and one matching waiver", async (_seed, run) => {
+  const states = await vi.importActual<typeof import("@/lib/billing/appointment-payment-state")>("@/lib/billing/appointment-payment-state");
+  const calendar = await vi.importActual<typeof import("@/app/(app)/calendar/actions")>("@/app/(app)/calendar/actions");
+  const stateRead = vi.spyOn(states, "getAppointmentPaymentStates").mockImplementation(paymentStates);
+  const billed = vi.spyOn(states, "isBilledVisit").mockImplementation(isBilledVisit);
+  const finish = vi.spyOn(calendar, "markAppointmentCompleteAction").mockImplementation(complete);
+  onTestFinished(() => { stateRead.mockRestore(); billed.mockRestore(); finish.mockRestore(); });
+  let completed = run === waiveAppointmentFeeAction;
+  let transitions = 0;
+  let recorded = 0;
+  status.mockImplementation(async () => ({ data: { status: completed ? "completed" : "confirmed" }, error: null }));
+  complete.mockImplementation(async () => {
+    if (completed) return { ok: false, error: "Only confirmed appointments can be marked complete." };
+    completed = true;
+    transitions++;
+    return { ok: true };
+  });
+  rpc.mockImplementation(async (_fn, args) => {
+    expect(completed).toBe(true);
+    expect(args).toMatchObject({ p_method: "waived", p_appointment_id: APPT, p_amount_cents: 9000 });
+    const result = recorded ? "already_settled" : "recorded";
+    if (!recorded) recorded++;
+    return { data: [{ result, settlement_id: SETTLEMENT }], error: null };
+  });
+  loadSettlement.mockResolvedValue(readback("waived"));
+  const pair = await replayPair(async () => await run(form()));
+  for (const result of pair) expect(result).toMatchObject({ ok: true });
+  expect(recorded).toBe(1);
+  expect(transitions).toBe(run === waiveAppointmentFeeAction ? 0 : 1);
+  expect(loadSettlement).toHaveBeenCalledTimes(1);
 });

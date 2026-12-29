@@ -1,3 +1,4 @@
+import { replayPair } from "../../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -144,6 +145,14 @@ describe("guard 3: the archive and the registry agree, both ways", () => {
   beforeEach(() => {
     auditInsert = null;
     failingTables = new Set();
+  });
+  it("[seed 7024] separate authorised downloads both receive a complete archive", async () => {
+    const archives = await replayPair(() => buildArchive());
+    for (const archive of archives) {
+      expect(csvNames(archive)).toEqual([...expectedCsvFiles()].sort());
+      expect(archive.files["manifest.json"]).toBeDefined();
+    }
+    expect(auditInsert).toMatchObject({ studio_id: "studio-1", actor_id: "prac-1" });
   });
   it("the two sets are equal, and the archive also carries the manifest and README", async () => {
     const zip = await buildArchive();

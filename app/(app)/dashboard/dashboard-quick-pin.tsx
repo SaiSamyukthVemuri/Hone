@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { useRef, useState, useTransition } from "react";
 import { PinnedNoteDeleteButton, PinnedNoteField, pinnedNotePermissions } from "@/components/client-pinned-notes-card";
 import type { ClientPinnedNote } from "@/lib/types/database";
@@ -99,6 +101,7 @@ export function DashboardQuickPin({ clientId, clientName, pinnedNotes, viewer }:
 }
 
 function DashboardPinEditor({ clientId, clientName, note, onSaved, onRemove }: Client & { note?: DashboardPin; onSaved: (pin: DashboardPin) => void; onRemove?: () => void }) {
+  const beginSubmission = useSubmissionId();
   const [originalText, setOriginalText] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -125,6 +128,7 @@ function DashboardPinEditor({ clientId, clientName, note, onSaved, onRemove }: C
     if (!value || originalText === null || saving.current) return;
     const data = new FormData();
     data.set("client_id", clientId);
+    const completeSubmission = note ? null : beginSubmission(data);
     data.set("text", value);
     if (note) {
       data.set("note_id", note.id);
@@ -139,6 +143,7 @@ function DashboardPinEditor({ clientId, clientName, note, onSaved, onRemove }: C
           setError(result.error);
           return;
         }
+        completeSubmission?.();
         const saved = (result as { data?: unknown } | null | undefined)?.data ?? result;
         if (isSavedPin(saved)) onSaved({ id: saved.id, text: saved.text, created_by_practitioner_id: saved.created_by_practitioner_id ?? null });
         close();

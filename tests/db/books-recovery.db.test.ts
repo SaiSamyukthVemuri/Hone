@@ -21,6 +21,8 @@ it("refuses a populated Books downgrade and rehearses both directions without pe
   const up2 = sql("migrations/0570_practice_books_v2.sql");
   const down3 = sql("rollbacks/0598_books_stripe_fees.down.sql");
   const up3 = sql("migrations/0598_books_stripe_fees.sql");
+  const down4 = sql("rollbacks/0713_books_import_audit_once.down.sql");
+  const up4 = sql("migrations/0713_books_import_audit_once.sql");
   const owner = await seedStudio("books-rehearsal");
   const category = "select label from public.practice_expense_categories where studio_id=$1 and key='retail'";
   await asUser(owner.userId, q => q(
@@ -50,6 +52,7 @@ it("refuses a populated Books downgrade and rehearses both directions without pe
     expect(initial.commands).toHaveLength(2);
     expect(initial.published).toBe(false);
     expect(initial.policies).toHaveLength(3);
+    await client.query(down4);
     await client.query("savepoint stripe_refusal");
     await expect(client.query(down3)).rejects.toMatchObject({
       code: "23514", message: expect.stringContaining("books_stripe_fees rollback: data exists"),
@@ -78,10 +81,28 @@ it("refuses a populated Books downgrade and rehearses both directions without pe
     await client.query(up2);
     expect(await state()).toEqual(withoutStripeFees);
     await client.query(up3);
+    await client.query(up4);
     expect(await state()).toEqual(initial);
     await client.query("rollback");
     expect((await client.query(category, [owner.studioId])).rows).toEqual([{ label: "Retail" }]);
   } finally {
     try { await client.query("rollback"); } finally { await client.end(); }
   }
+});
+
+it("books-04 records one completion across competing transactions and preserves later reversals", async () => {
+  const { studioId, userId, practitionerId } = await seedStudio("books-audit-replay");
+  const batch = crypto.randomUUID();
+  const write = (action: string) => asUser(userId, q => q(
+    "insert into public.practice_finance_audit(studio_id,actor_id,entity,entity_id,action) values($1,$2,'import_batch',$3,$4) returning id",
+    [studioId, practitionerId, batch, action],
+  ));
+  const results = await Promise.all([write("import"), write("import")]);
+  expect(results.flatMap(result => result.rows)).toHaveLength(1);
+  expect((await write("import")).rows).toHaveLength(0);
+  expect((await write("reverse")).rows).toHaveLength(1);
+  const history = await asUser(userId, q => q(
+    "select action from public.practice_finance_audit where studio_id=$1 and entity_id=$2 order by id", [studioId, batch],
+  ));
+  expect(history.rows).toEqual([{ action: "import" }, { action: "reverse" }]);
 });

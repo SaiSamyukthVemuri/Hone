@@ -289,6 +289,7 @@ export type ReadingInputRow = {
 export async function recordSetupGroup(
   db: MachineDb,
   input: {
+    requestId?: string;
     blockId: string;
     machineId: string;
     modeKey: string;
@@ -296,8 +297,8 @@ export async function recordSetupGroup(
     newGroupRef: string | null;
     channels: number[];
     readings: ReadingInputRow[];
-  sessionId: string;
-  clientId: string;
+    sessionId: string;
+    clientId: string;
   },
 ): Promise<MachineOutcome<number>> {
   const payload = input.readings.map((r) => ({
@@ -311,7 +312,7 @@ export async function recordSetupGroup(
     observation_source: r.observationSource,
   }));
 
-  const { data, error } = await db.rpc("record_treatment_setup_group", {
+  const args = {
     p_block_id: input.blockId,
     p_studio_machine_id: input.machineId,
     p_mode_key: input.modeKey,
@@ -321,7 +322,11 @@ export async function recordSetupGroup(
     p_readings: payload,
     p_session_id: input.sessionId,
     p_client_id: input.clientId,
-  });
+  };
+  const { data, error } = input.requestId
+    ? await db.rpc("record_treatment_setup_group_once", { ...args, p_request: input.requestId })
+    : await db.rpc("record_treatment_setup_group", args);
+  if (error?.code === "HN409") return { ok: false, error: "This save already recorded different readings. Reload the chart." };
   if (error) {
     return { ok: false, error: fail(error, "Could not save those settings.") };
   }

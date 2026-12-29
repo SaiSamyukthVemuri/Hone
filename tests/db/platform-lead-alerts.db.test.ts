@@ -273,6 +273,7 @@ describe("privileges: service_role only", () => {
     "select public.expire_platform_lead_alerts()",
     "select public.record_platform_lead_alerts_unconfigured('recipient_not_configured', null)",
     "select public.requeue_platform_lead_alert(gen_random_uuid())",
+    "select public.review_platform_lead_alert(gen_random_uuid(), 1, 'received', gen_random_uuid())",
   ];
   for (const role of ["anon", "authenticated"] as const) {
     it(`${role} can neither read, write nor forge an alert`, async () => {
@@ -1041,5 +1042,72 @@ describe("the operator's retry never silently risks a duplicate", () => {
     const id = await failWith("provider_timeout");
     expect((await adminQuery("select public.requeue_platform_lead_alert($1, null) r", [id])).rows[0].r).toBe("invalid_input");
     expect((await alertRow(id)).status).toBe("failed");
+  });
+});
+
+describe("0711 operator review of ambiguous delivery", () => {
+  const review = "select public.review_platform_lead_alert($1, $2, $3, $4) as result";
+  async function failed() {
+    const id = (await recordDemo()).alert_id!;
+    const lease = await claim(id);
+    expect(await settle(id, lease.claim_token, "fail", "provider_timeout")).toBe("failed");
+    return id;
+  }
+  async function audits(id: string) {
+    return (await adminQuery(
+      "select actor_user_id, action, metadata from public.admin_action_events where target_type='platform_lead_alert' and target_id=$1",
+      [id],
+    )).rows;
+  }
+
+  it("records verified receipt once without minting a new send or fabricating a provider id", async () => {
+    const id = await failed();
+    const actor = randomUUID();
+    const decide = async (choice: string) => (await adminQuery(review, [id, 1, choice, actor])).rows[0].result;
+    expect(await decide("retry")).toBe("possible_duplicate");
+    expect(await decide("received")).toBe("received");
+    expect(await decide("received")).toBe("not_failed");
+    expect(await decide("verified_unsent")).toBe("not_failed");
+    expect(await alertRow(id)).toMatchObject({
+      status: "accepted", send_generation: 1, operator_received_at: expect.any(Date),
+      failed_at: null, provider_message_id: null, claim_token: null,
+    });
+    expect((await claim(id)).result).toBe("none");
+    expect(await audits(id)).toMatchObject([{
+      actor_user_id: actor, action: "platform_lead_alert_received",
+      metadata: { generation: 1, decision: "received", last_error_code: "provider_timeout" },
+    }]);
+  });
+
+  it("[seed 3107] two reviewers get one new generation and a stale decision cannot resend after another failure", async () => {
+    const id = await failed();
+    const first = new Client({ connectionString: resolveLocalDbUrl() });
+    const second = new Client({ connectionString: resolveLocalDbUrl() });
+    await Promise.all([first.connect(), second.connect()]);
+    const actor = randomUUID();
+    try {
+      const pid = (await second.query("select pg_backend_pid() as pid")).rows[0].pid;
+      await first.query("begin");
+      expect((await first.query(review, [id, 1, "verified_unsent", actor])).rows[0].result).toBe("requeued");
+      const competing = second.query(review, [id, 1, "verified_unsent", randomUUID()]);
+      await parkedOrSettled(pid, competing);
+      await first.query("commit");
+      expect((await competing).rows[0].result).toBe("stale_generation");
+    } finally {
+      await Promise.all([first.end(), second.end()]);
+    }
+    const next = await claim(id);
+    expect(next.idempotency_key).toBe(`lead-alert/${id}/2`);
+    expect(await settle(id, next.claim_token, "fail", "provider_rejected", "invalid_idempotent_request")).toBe("failed");
+    const decide = async (generation: number, decision: string) =>
+      (await adminQuery(review, [id, generation, decision, actor])).rows[0].result;
+    expect(await decide(1, "verified_unsent")).toBe("stale_generation");
+    expect(await decide(1, "received")).toBe("stale_generation");
+    expect(await decide(2, "retry")).toBe("possible_duplicate");
+    expect(await alertRow(id)).toMatchObject({ status: "failed", send_generation: 2, claim_token: null });
+    expect(await audits(id)).toMatchObject([{
+      actor_user_id: actor, action: "platform_lead_alert_retried",
+      metadata: { generation: 1, decision: "verified_unsent", result: "requeued" },
+    }]);
   });
 });

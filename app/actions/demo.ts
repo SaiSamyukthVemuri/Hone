@@ -1,5 +1,6 @@
 "use server";
 
+import { SUBMISSION_REQUIRED, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
@@ -18,6 +19,7 @@ type PracticeType = (typeof PRACTICE_TYPES)[number];
 type PractitionerCount = (typeof PRACTITIONER_COUNTS)[number];
 
 export type DemoPayload = {
+  submissionId?: string;
   name: string;
   email: string;
   practice_name: string;
@@ -63,11 +65,16 @@ export async function submitDemoRequest(
     return { ok: false, error: RATE_LIMIT_MESSAGE };
   }
 
+  if (typeof payload.submissionId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.submissionId)) {
+    return SUBMISSION_REQUIRED;
+  }
   let data: unknown = null;
   let error: unknown = null;
   try {
     const admin = createAdminClient();
     ({ data, error } = await admin.rpc("record_platform_demo_request", {
+      p_request_id: payload.submissionId,
       p_name: name,
       p_email: email,
       p_practice_name: emptyToNull(payload.practice_name),
@@ -87,6 +94,8 @@ export async function submitDemoRequest(
     | { result: string; alert_id: string | null }
     | null;
 
+  if ((error as { code?: string } | null)?.code === "HN409") return SUBMISSION_CONFLICT;
+  if (!error && saved?.result === "duplicate") return { ok: true };
   if (error || saved?.result !== "recorded" || !saved.alert_id) {
     return {
       ok: false,

@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { hairsTreatedApplies } from "@/lib/machines/hairs-field";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
@@ -106,6 +108,7 @@ export function SimplifiedEntryForm({
   const [recovery, setRecovery] = useState<string | null>(null);
   const [savedLabel, setSavedLabel] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const beginSubmission = useSubmissionId();
   const answerLost = useRef(false);
   const rootRef = useRef<HTMLFormElement>(null);
   const hasMachine = Boolean(block.studio_machine_id || block.machine_profile_id);
@@ -200,6 +203,7 @@ export function SimplifiedEntryForm({
     }
 
     const fd = new FormData();
+    const finishSubmission = beginSubmission(fd);
     fd.set("session_id", sessionId);
     fd.set("client_id", clientId);
     fd.set("block_id", block.id);
@@ -230,6 +234,7 @@ export function SimplifiedEntryForm({
         const res = await addElectrolysisEntryAction(fd);
         answerLost.current = false;
         if (res.ok) {
+          finishSubmission();
           setDraft(blank);
           if (isNewView && onClose) {
             onClose();

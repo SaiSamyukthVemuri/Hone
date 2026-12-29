@@ -710,6 +710,9 @@ export async function GET(req: Request) {
         };
       },
     });
+    if (batch.kind === "held") {
+      return NextResponse.json({ outcome: "skipped_held" }, { status: 202 });
+    }
     if (batch.readRetry?.recovered && batch.kind === "complete" && !batch.coverageUnconfirmed) {
       try {
         await recordOpsAlert({

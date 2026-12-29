@@ -48,7 +48,12 @@ describe("every staff identity writer takes its studio from the session, never f
     for (const f of ["app/(app)/clients/new/actions.ts", "app/(app)/calendar/actions.ts"]) {
       expect(code(read(f))).toMatch(/\.insert\(\{\s*studio_id: studio\.id/);
     }
-    expect(code(read("app/(app)/settings/import/actions.ts"))).toMatch(/studio_id: ctx\.studioId/);
+    const quickImport = code(read("app/(app)/settings/import/actions.ts"));
+    expect(quickImport).toMatch(/studioId:\s*studio\.id/);
+    expect(quickImport).toMatch(/\.rpc\("commit_quick_import_once",\s*\{\s*p_studio:\s*ctx\.studioId,\s*p_practitioner:\s*ctx\.practitionerId/);
+    const command = read("supabase/migrations/0725_atomic_quick_import.sql");
+    expect(command).toMatch(/where id = p_practitioner and user_id = actor\s+and studio_id = p_studio and active and role = 'owner'/);
+    expect(command).toMatch(/insert into public\.clients \(id, studio_id, created_by,[^)]*\)\s*select c\.id,p_studio,p_practitioner,/);
   });
 });
 

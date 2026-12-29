@@ -105,6 +105,22 @@ describe("0394 splitting one visit: $100 card, $50 cash, $75 transfer", () => {
     expect((await pay(s, "paid_cash", 5000, sub)).result).toBe("already_recorded");
     expect((await pay(s, "paid_cash", 6000, sub)).result).toBe("submission_reused");
   });
+  it("[seed 6331] a different cash note cannot reuse the first payment, but another purchase can", async () => {
+    const s = await visit();
+    await ensure(s);
+    const key = randomUUID();
+    const cash = (id: string, note: string) => asOwner(s, q => q(
+      "select * from public.record_visit_external_payment($1,$2,'paid_cash',5000,$3,$4)",
+      [s.studioId, s.appointmentId, id, note],
+    )).then(r => r.rows[0]);
+    const first = await cash(key, "original");
+    expect(first.result).toBe("recorded");
+    expect(await cash(key, " original ")).toMatchObject({ result: "already_recorded", payment_id: first.payment_id });
+    expect(await cash(key, "changed")).toMatchObject({ result: "submission_reused", payment_id: null });
+    expect((await position(s)).outstanding_cents).toBe(17500);
+    expect((await cash(randomUUID(), "original")).result).toBe("recorded");
+    expect((await position(s)).outstanding_cents).toBe(12500);
+  });
   it("the whole split: card $100 + cash $50 + a pending $75 transfer reserves the rest; confirming settles it; $225 collected, never more", async () => {
     const s = await visit();
     await ensure(s);
@@ -340,6 +356,26 @@ describe("0394 refunds against a selected payment", () => {
     expect(after.outstanding_cents).toBe(before.outstanding_cents);
     const bills = (await adminQuery(`select total_cents, superseded_at is not null as old from public.visit_bills where studio_id=$1 order by created_at`, [s.studioId])).rows;
     expect(bills).toEqual([{ total_cents: 22500, old: true }, { total_cents: 19500, old: false }]);
+  });
+  it.each([
+    [6332, "price_reduction", "synthetic refund"],
+    [6333, "payment_reversal", "different reason"],
+  ] as const)("[seed %i] a changed refund cannot claim an earlier receipt", async (_, kind, reason) => {
+    const s = await visit();
+    await ensure(s);
+    const cash = (await pay(s, "paid_cash", 10000)).payment_id;
+    const key = randomUUID();
+    const original = await refund(s, { external: cash }, 2500, "payment_reversal", key);
+    expect(original.result).toBe("requested");
+    const before = await position(s);
+    const changed = await asOwner(s, q => q(
+      "select * from public.request_payment_refund($1,$2,null,$3,2500,$4,$5,$6)",
+      [s.studioId, s.appointmentId, cash, kind, reason, key],
+    ));
+    expect(changed.rows).toEqual([{ result: "submission_reused", refund_id: null, status: null, bill_id: null }]);
+    expect(await position(s)).toEqual(before);
+    expect((await adminQuery("select id, kind, reason from public.payment_refunds where studio_id=$1", [s.studioId])).rows)
+      .toEqual([{ id: original.refund_id, kind: "payment_reversal", reason: "synthetic refund" }]);
   });
   it("a retried refund submission returns the first refund and changes nothing", async () => {
     const s = await visit();

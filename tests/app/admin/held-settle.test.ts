@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       h.calls.push([fn, args]);
       const answer = fn === "resolve_held_hone_signup" ? h.resolved : h.recorded;
+      if (answer === "bound_existing") h.resolved = "refused";
       return answer instanceof Error ? { data: null, error: answer } : { data: answer, error: null };
     },
     from: (table: string) => {
@@ -156,4 +158,18 @@ describe("settling a payment on hold from Admin", () => {
     expect(await studiosToLink(admin as never, held)).toEqual([STUDIO]);
     expect(asked).toEqual(["b\\_yer@example.test", "b\\_yer@example.test"]);
   });
+});
+
+it("[seed 6727] only the successful binding records a cancellation schedule", async () => {
+  h.resolved = "bound_existing";
+  const pair = await replayPair(() => ask());
+  expect(pair.map(result => result.status).sort()).toEqual(["linked", "refused"]);
+  expect(commands().filter(name => name === "record_hone_cancel_schedule")).toHaveLength(1);
+});
+
+it("[seed 6728] concurrent schedule repair targets the same purchase without another binding", async () => {
+  const pair = await replayPair(() => recordHeldAgainAction(ATTEMPT));
+  expect(pair.map(result => result.status)).toEqual(["recorded", "recorded"]);
+  expect(commands()).toEqual(["record_hone_cancel_schedule", "record_hone_cancel_schedule"]);
+  expect(h.calls[0]).toEqual(h.calls[1]);
 });

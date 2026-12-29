@@ -181,8 +181,20 @@ export async function createIntakeRequestForClient(params: {
   clientId: string;
   requestedBy: string | null;
   appOrigin: string;
-}): Promise<{ id: string; url: string } | null> {
+  request?: { id: string; assisted: boolean; email: string | null };
+}): Promise<{ id: string; url: string; conflict?: never } | { conflict: true; id?: never; url?: never } | null> {
   const admin = createAdminClient();
+  if (params.request) {
+    const { id, assisted, email } = params.request;
+    const { data, error } = await admin.rpc("issue_staff_intake_once", {
+      p_studio_id: params.studioId, p_actor_id: params.requestedBy, p_client_id: params.clientId,
+      p_request_id: id, p_assisted: assisted,
+      p_email_digest: email === null ? null : createHash("sha256").update(email).digest("hex"),
+    });
+    if (error?.code === "HN409") return { conflict: true };
+    if (error || !data?.id || !Number.isFinite(Date.parse(data.issued_at))) return null;
+    return { id: data.id, url: generateIntakeLinkUrl(data.id, params.appOrigin, Date.parse(data.issued_at)) };
+  }
   const { data: created, error: insertErr } = await admin
     .from("client_intake_forms")
     .insert({
@@ -224,8 +236,9 @@ export async function getIntakeHistoryForClient(
 export function generateIntakeLinkUrl(
   intakeId: string,
   appOrigin: string,
+  issuedAt = Date.now(),
 ): string {
-  const expires = new Date(Date.now() + INTAKE_LINK_TTL_DAYS * 24 * 60 * 60 * 1000);
+  const expires = new Date(issuedAt + INTAKE_LINK_TTL_DAYS * 24 * 60 * 60 * 1000);
   const token = generateIntakeToken(intakeId, expires);
   return `${appOrigin}/intake/${token}`;
 }

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { replayPair } from "../../helpers/replay";
 import { readdirSync, readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -40,6 +41,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       record_platform_fee_notice: () => ({ status: h.record, told_on: "2027-02-01" }),
       claim_studio_message: ({ p_message }) => {
         const row = rows.find((r) => r.id === p_message && r.state === "pending") as (Row & { payload: object }) | undefined;
+        if (row) row.state = "sending";
         return row ? { id: row.id, lease: "lease", payload: row.payload } : null;
       },
       finish_studio_message: ({ p_message, p_outcome, p_provider_id }) => { Object.assign(rows.find((r) => r.id === p_message)!, { state: p_outcome, provider_id: p_provider_id }); return p_outcome; },
@@ -226,4 +228,20 @@ describe("what an operator sees", () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("Nothing was sent");
     expect(h.sent).toEqual([]);
   });
+});
+
+it("[seed 6730] two operators queue one notice per owner and finish both leases", async () => {
+  const outcomes = await settle(replayPair(() => sendPlatformFeeNoticeAction({ ...input })));
+  expect(outcomes.some(result => result.status === "done")).toBe(true);
+  expect(h.sent.map(message => message.to).sort()).toEqual(["ana@studio.ca", "bea@studio.ca"]);
+  expect((h.rows as Row[]).map(row => row.state)).toEqual(["sent", "sent"]);
+});
+
+it("[seed 6731] observing the same deliveries cannot create another notice", async () => {
+  await send();
+  h.event = "delivered";
+  const outcomes = await settle(replayPair(() => recordPlatformFeeNoticeAction({ studioId: STUDIO, lookedUp: false })));
+  expect(outcomes.map(result => result.status)).toEqual(["recorded", "recorded"]);
+  expect(h.sent).toHaveLength(2);
+  expect((h.rows as Row[]).map(row => row.state)).toEqual(["delivered", "delivered"]);
 });

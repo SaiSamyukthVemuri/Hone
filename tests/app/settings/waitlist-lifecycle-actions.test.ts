@@ -149,9 +149,10 @@ describe("each action calls EXACTLY its own command, once", () => {
     arrangeRpc({ data: [{ result: "claimed", entry_id: ENTRY }] });
     const fd = new FormData();
     fd.set("count", "3");
+    fd.set("submission_id", crypto.randomUUID());
     await claimNextWaitlistEntriesAction(fd);
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.name).toBe("claim_new_client_waitlist_entries");
+    expect(calls[0]!.name).toBe("claim_new_client_waitlist_entries_once");
     expect(calls[0]!.args.p_count).toBe(3);
     // No id list is sent — "the next 3" is the database's queue order.
     expect(JSON.stringify(calls[0]!.args)).not.toContain(ENTRY);
@@ -202,6 +203,7 @@ describe("owner-only, and re-derived even so", () => {
     arrangeRpc({ data: [] });
     const fd = new FormData();
     fd.set("count", "3");
+    fd.set("submission_id", crypto.randomUUID());
     await expect(claimNextWaitlistEntriesAction(fd)).rejects.toThrow(/Only studio owners/);
     expect(calls).toHaveLength(0);
   });
@@ -342,6 +344,7 @@ describe("claim next N", () => {
     arrangeRpc({ data: [] });
     const fd = new FormData();
     fd.set("count", "5");
+    fd.set("submission_id", crypto.randomUUID());
     await expect(claimNextWaitlistEntriesAction(fd)).resolves.toBeUndefined();
     expect(vi.mocked(revalidatePath)).toHaveBeenCalledWith("/waitlist");
   });
@@ -350,6 +353,7 @@ describe("claim next N", () => {
     arrangeRpc({ data: [{ result: "claimed" }, { result: "invalid_count" }] });
     const fd = new FormData();
     fd.set("count", "5");
+    fd.set("submission_id", crypto.randomUUID());
     await expect(claimNextWaitlistEntriesAction(fd)).rejects.toThrow(/Choose between/);
   });
 
@@ -395,7 +399,7 @@ describe("source contract", () => {
       new Set([
         "remove_new_client_waitlist_entry",
         "claim_new_client_waitlist_entry",
-        "claim_new_client_waitlist_entries",
+        "claim_new_client_waitlist_entries_once",
         "release_new_client_waitlist_entry",
         "expire_new_client_waitlist_invitation",
         "requeue_new_client_waitlist_entry",

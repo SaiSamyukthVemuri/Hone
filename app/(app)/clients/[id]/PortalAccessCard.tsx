@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { copyText } from "@/lib/clipboard/copy-text";
 import { useState, useTransition } from "react";
 import { sendPortalLinkAction } from "./portal-link-actions";
@@ -43,6 +45,7 @@ export function PortalAccessCard({
   recentEvents?: RecentPortalEvent[];
   portalEnabled?: boolean;
 }) {
+  const beginSubmission = useSubmissionId();
   const [pending, startTransition] = useTransition();
   const [hint, setHint] = useState<
     | { kind: "idle" }
@@ -56,8 +59,10 @@ export function PortalAccessCard({
     setHint({ kind: "idle" });
     const fd = new FormData();
     fd.set("client_id", clientId);
+    const completeSubmission = beginSubmission(fd);
     startTransition(async () => {
       const r = await sendPortalLinkAction(fd);
+      completeSubmission();
       setHint(r.ok ? { kind: "sent" } : { kind: "error", message: r.error });
     });
   }

@@ -1,0 +1,10 @@
+{
+  "pr": 2714,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0719_demo_request_replay.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Apply 0719 after 0716 before deploying the demo form. The action sends a request ID to the new command overload.",
+  "release_receipt": "01-ops/2714-release-receipt.json"
+}

@@ -81,14 +81,14 @@ describe("mark resolved", () => {
   });
 });
 describe("PR #195: app-path smoke action", () => {
-  it("the test-alert action re-checks isAdmin and calls the REAL recordOpsAlert", () => {
+  it("the test-alert action re-checks isAdmin and uses the alert writer that only sends after a successful claim", () => {
     const body = ACTIONS_CODE.slice(
       ACTIONS_CODE.indexOf("export async function sendTestCriticalAlertAction"),
       ACTIONS_CODE.indexOf("export async function resolveOpsAlertAction"),
     );
     expect(body).toMatch(/if \(!user \|\| !isAdmin\(user\)\)/);
-    expect(body).toMatch(/await recordOpsAlert\(\{/);
-    expect(ACTIONS).toMatch(/import \{ recordOpsAlert \} from "@\/lib\/ops\/alerts"/);
+    expect(body).toMatch(/await claimOpsAlertOnce\(\{/);
+    expect(ACTIONS).toMatch(/import \{ claimOpsAlertOnce \} from "@\/lib\/ops\/alerts"/);
   });
   it("the payload is exactly the agreed smoke shape", () => {
     expect(ACTIONS_CODE).toMatch(/severity: "critical",/);
@@ -103,6 +103,8 @@ describe("PR #195: app-path smoke action", () => {
   it("the button renders on the admin page bound to the action", () => {
     expect(PAGE).toMatch(/action=\{sendTestCriticalAlertAction\}/);
     expect(PAGE).toMatch(/Send test critical alert/);
+    expect(PAGE).toContain('name="submission_id" value={randomUUID()}');
+    expect(ACTIONS_CODE).toContain('submissionId(formData, "test-critical-alert", "platform", user.id)');
   });
   it("the smoke touches no Stripe/payment/client surface", () => {
     expect(ACTIONS_CODE).not.toMatch(

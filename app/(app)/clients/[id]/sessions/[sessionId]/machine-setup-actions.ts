@@ -1,5 +1,6 @@
 "use server";
 
+import { stableUuidV8 } from "@/lib/db/stable-uuid";
 import { revalidatePath } from "next/cache";
 import { readClientLastMachine } from "@/lib/sessions/client-last-machine";
 import { validateClientLastMachine } from "@/lib/machines/client-last-machine";
@@ -486,6 +487,7 @@ export async function retireMachineAction(
 }
 
 export async function recordReadingsAction(input: {
+  idempotencyKey?: string;
   blockId: string;
   machineId: string;
   modeKey: string;
@@ -549,7 +551,11 @@ export async function recordReadingsAction(input: {
   }
   const rows = checkedRows.rows;
 
+  if (!isCanonicalRetryKey(input.idempotencyKey)) {
+    return { ok: false, code: "rejected", error: NON_CANONICAL_KEY_MESSAGE };
+  }
   const written = await recordSetupGroup(db, {
+    requestId: stableUuidV8("machine-readings", input.idempotencyKey),
     blockId: input.blockId,
     machineId: input.machineId,
     modeKey: input.modeKey,

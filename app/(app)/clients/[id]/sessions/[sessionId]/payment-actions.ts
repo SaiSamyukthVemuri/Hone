@@ -523,7 +523,7 @@ export async function executeSessionPaymentChargeAction(
   }
 
   if (result.ok) {
-    captureServerEvent("payment_charge_executed");
+    if (result.committedNow) captureServerEvent("payment_charge_executed");
 
     const receipt = await autoSendReceiptAfterCharge({
       charge: result,

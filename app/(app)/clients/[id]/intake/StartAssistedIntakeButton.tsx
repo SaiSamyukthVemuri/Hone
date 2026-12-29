@@ -1,5 +1,6 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { startAssistedIntakeAction } from "./actions";
@@ -10,6 +11,7 @@ const UNEXPECTED_FAILURE =
 export function StartAssistedIntakeButton({ clientId }: { clientId: string }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const begin = useSubmissionId();
   const [isPending, startTransition] = useTransition();
   const inFlight = useRef(false);
 
@@ -19,6 +21,7 @@ export function StartAssistedIntakeButton({ clientId }: { clientId: string }) {
     setError(null);
     const fd = new FormData();
     fd.set("client_id", clientId);
+    const confirmed = begin(fd);
     startTransition(async () => {
       let navigating = false;
       try {
@@ -27,6 +30,7 @@ export function StartAssistedIntakeButton({ clientId }: { clientId: string }) {
           setError(res.error);
           return;
         }
+        confirmed();
         navigating = true;
         router.push(`/clients/${clientId}/intake/assist?intake=${res.intakeId}`);
       } catch {

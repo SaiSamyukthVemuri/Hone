@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 const S = vi.hoisted(() => ({ user: null as null | { id: string; email: string | null }, admins: ["op@example.invalid"], calls: [] as unknown[][] }));
@@ -103,4 +104,23 @@ describe("gates and render path", () => {
     expect(page.replace(/\/\/.*$/gm, '')).not.toMatch(/owner_email|studio_machines|from\(\"clients\"\)|>\s*\{(p|s)\.(studio_)?id\}|\{p\.studio_id\} </);
     expect(page).toMatch(/\.select\("id, name"\)/);
   });
+});
+
+it("[seed 6605] concurrent pilot commands distinguish winners from unchanged state", async () => {
+  const commands = await import("@/lib/rollouts/admin-commands");
+  const input = () => form({ key: "front_desk", mode: "pilot", studioId: STUDIO });
+  for (const [action, command, changed, repeated, feedback] of [
+    [setRolloutModeAction, commands.setRolloutMode, "changed", "unchanged", "Already set."],
+    [addPilotStudioAction, commands.addPilotStudio, "added", "exists", "Already in the pilot."],
+    [removePilotStudioAction, commands.removePilotStudio, "removed", "absent", "It was not in the pilot."],
+  ] as const) {
+    const mock = vi.mocked(command);
+    mock.mockClear();
+    mock.mockResolvedValueOnce({ kind: "ok", value: changed }).mockResolvedValueOnce({ kind: "ok", value: repeated });
+    const results = await replayPair(() => action(input()));
+    expect(results.every(result => result.ok)).toBe(true);
+    expect(results.filter(result => result.message === feedback)).toHaveLength(1);
+    expect(mock).toHaveBeenCalledTimes(2);
+    expect(mock.mock.calls[0]).toEqual(mock.mock.calls[1]);
+  }
 });

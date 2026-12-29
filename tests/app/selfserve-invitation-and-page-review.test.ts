@@ -1,3 +1,4 @@
+import { replayPair } from "../helpers/replay";
 import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { chargeConsentValue } from "@/lib/subscriptions/charge-consent";
@@ -80,7 +81,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           S.updates.push(u);
           return q;
         },
-        then: (resolve: (v: unknown) => void) => resolve({ data: S.updatedRows, error: null }),
+        then: (resolve: (v: unknown) => void) => resolve({ data: S.updatedRows.splice(0), error: null }),
       };
       return q;
     },
@@ -176,6 +177,13 @@ describe("the operator marks a booking page reviewed", () => {
     f.set("studio_id", "studio-1");
     await markBookingPageReviewedAction(f);
   }
+
+  it("[seed 7021] two reviews only record one successful transition", async () => {
+    await replayPair(mark);
+    expect(S.updates).toHaveLength(2);
+    expect(S.updates[0]).toEqual(S.updates[1]);
+    expect(S.audits.filter(event => event.outcome === "succeeded")).toHaveLength(1);
+  });
 
   it("records who and when on the studio's unreviewed row, and audits it", async () => {
     await mark();

@@ -34,6 +34,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 import { createPortalMessageAction } from "@/app/(app)/clients/[id]/portal-messages-actions";
 function form() {
   const f = new FormData();
+  f.set("submission_id", crypto.randomUUID());
   f.set("client_id", "c1");
   f.set("subject", "Hello");
   f.set("body", "A message");

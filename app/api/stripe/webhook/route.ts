@@ -262,9 +262,6 @@ async function handleStripeEvent(
         };
       }
       const accountObject = await resolveAccountFromEvent(event, ctx.stripeAccountId);
-      if (!accountObject) {
-        return { eventType: event.type, accountResolutionFailed: true };
-      }
       const snapshot = accountToStatusSnapshot(accountObject);
 
       const admin = createAdminClient();
@@ -571,22 +568,21 @@ async function handleSetupIntentSucceeded(
 async function resolveAccountFromEvent(
   event: Stripe.Event,
   stripeAccountId: string,
-): Promise<Stripe.Account | null> {
-  const obj = event.data.object as Stripe.Account | Stripe.Capability;
-  if (event.type === "account.updated") {
-    return obj as Stripe.Account;
+): Promise<Stripe.Account> {
+  if (event.type === "account.updated" && event.data.object.id !== stripeAccountId) {
+    throw new Error("account_updated_account_identity_unverified");
   }
+  // Constraint: Stripe can redeliver older snapshots after the account has been restricted or re-enabled.
+  const failure = event.type === "account.updated"
+    ? "account_updated_account_retrieve_failed"
+    : "capability_updated_account_retrieve_failed";
   try {
     const stripe = webhookStripe();
     const account = await stripe.accounts.retrieve(stripeAccountId);
-    if (account?.id !== stripeAccountId) {
-      throw new Error("capability_updated_account_identity_unverified");
-    }
+    if (account?.id !== stripeAccountId) throw new Error(failure);
     return account;
   } catch {
-    logInternal("capability_updated_account_retrieve_failed", {
-      stripeAccountId,
-    });
-    throw new Error("capability_updated_account_retrieve_failed");
+    logInternal(failure, { stripeAccountId });
+    throw new Error(failure);
   }
 }

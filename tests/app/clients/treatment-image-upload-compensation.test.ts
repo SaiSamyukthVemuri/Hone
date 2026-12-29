@@ -64,8 +64,14 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: vi.fn(() => ({
+    rpc: async () => ({ data: { existing: null, bound: true }, error: null }),
+    from: () => {
+      const query = { select: () => query, eq: () => query, maybeSingle: async () => ({ data: null, error: null }) };
+      return query;
+    },
     storage: {
       from: vi.fn(() => ({
+        exists: async () => ({ data: true, error: null }),
         upload: vi.fn(async () => {
           order.push("upload");
           return { error: uploadError };
@@ -96,6 +102,7 @@ import { uploadTreatmentImageAction } from "@/app/(app)/clients/[id]/images/acti
 
 function formData(): FormData {
   const fd = new FormData();
+  fd.set("uploadId", "a6e2dde4-1903-43ae-8ada-5c53eb2c1029");
   fd.set("clientId", CLIENT);
   fd.set(
     "file",

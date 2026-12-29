@@ -1,3 +1,5 @@
+import { afterEach } from "vitest";
+import { commandRace, replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -88,6 +90,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       return chain;
     },
     rpc: async (_name: string, args: Record<string, unknown>) => {
+      await gate?.arrive();
       ctx.rpc.push(args);
       return { data: [{ result: ctx.rpcResult }], error: null };
     },
@@ -249,4 +252,15 @@ describe("navigation: an owner-only link, hidden for others, and independent of 
     expect(page.match(/reviewAssignmentsHref=\{await reviewAssignmentsHref\}/g) ?? []).toHaveLength(3);
     expect(page).not.toMatch(/reviewAssignmentsHref=\{[^}]*"\/calendar\/check-practitioner"/);
   });
+});
+
+let gate: ReturnType<typeof commandRace> | undefined;
+afterEach(() => { gate = undefined; });
+it("[seed 7006] duplicate reassignments preserve the same target, appointment and expected time", async () => {
+  const race = gate = commandRace();
+  const results = await replayPair(() => race.invoke(() => reassignOpenAppointmentAction(form({ appointment_id: A, target_practitioner_id: T1 }))));
+  expect(results).toEqual([{ ok: true }, { ok: true }]);
+  expect(ctx.rpc).toHaveLength(2);
+  expect(ctx.rpc[0]).toEqual(ctx.rpc[1]);
+  expect(ctx.rpc[0]).toMatchObject({ p_studio_id: "studio-1", p_appointment_id: A, p_target_practitioner_id: T1 });
 });

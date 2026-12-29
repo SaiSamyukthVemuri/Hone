@@ -1,5 +1,6 @@
 "use server";
 
+import { stableUuidV8 } from "@/lib/db/stable-uuid";
 import { getNewClientAdmissionMode, newClientMayBook } from "@/lib/booking/new-client-admission";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -210,6 +211,7 @@ export async function startFirstVisitBookingAction(formData: FormData): Promise<
 
   for (const template of signing.forms) {
     const signed = await recordConsentSignature({
+      signatureId: stableUuidV8("booking-consent", studio.id, row.client_id, row.hold_id, template.id, template.templateHash),
       admin,
       identity: { studioId: studio.id, clientId: row.client_id },
       interaction: {

@@ -1,3 +1,4 @@
+import { replayPair } from "@/tests/helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BillingEvent } from "@/lib/subscriptions/billing-client";
 import { ENV_ON, SOLO_PRICE, STUDIO_PRICE, subscription, taxed, taxOff, untaxed } from "./helpers/fake-billing-client";
@@ -233,4 +234,12 @@ describe("tax that needs an operator never costs the customer the studio", () =>
     expect(S.applied).toHaveLength(1);
     expect(S.rows).toEqual([]);
   });
+});
+
+it("a pair of paid deliveries and a delayed retry preserve the same invoice identity", async () => {
+  expect(await replayPair(() => deliver("evt_replayed"))).toEqual([200, 200]);
+  expect(await deliver("evt_replayed")).toBe(200);
+  expect(S.applied).toHaveLength(3);
+  for (const command of S.applied) expect(command).toMatchObject({ p_kind: "renewal_paid", p_invoice: "in_a" });
+  expect(S.rows).toEqual([]);
 });

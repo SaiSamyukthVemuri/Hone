@@ -622,6 +622,7 @@ function renderProofStage(
         </section>
       );
 
+    case "requested":
     case "sent":
     case "failed": {
       const failure = stage.kind === "failed" ? PROOF_FAILURE_COPY[stage.reason] : null;
@@ -635,7 +636,9 @@ function renderProofStage(
           }}
         >
           <label className="flex flex-col gap-1 text-sm text-[#0A0A0A]" htmlFor="proof-code">
-            Enter the code we sent to {stage.maskedContact}
+            {stage.kind === "requested"
+              ? "Enter the code if it arrived, or send a new one."
+              : <>Enter the code we sent to {stage.maskedContact}</>}
           </label>
           <input
             id="proof-code"

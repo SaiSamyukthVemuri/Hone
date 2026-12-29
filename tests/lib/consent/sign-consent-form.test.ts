@@ -110,6 +110,7 @@ function call(over: Record<string, unknown> = {}) {
   // object with the partial override and quietly change what each case tests.
   const { interaction: interactionOver, ...rest } = over;
   return recordConsentSignature({
+    signatureId: "sig-1",
     admin,
     identity: { studioId: STUDIO_ID, clientId: CLIENT_ID },
     ipHash: null,

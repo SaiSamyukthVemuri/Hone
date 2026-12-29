@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
@@ -1012,6 +1013,15 @@ describe("recovery after an interrupted Save: the replacement's version token", 
 describe("finishMultiplexSwitchAction (retire-only)", () => {
   const FIN = { clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"] };
   beforeEach(() => { h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }]; });
+  it("[seed 6707] concurrent finishes keep the replacement and retire only the legacy area", async () => {
+    const results = await replayPair(() => finishMultiplexSwitchAction(FIN));
+    expect(results.some(result => result.ok)).toBe(true);
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.blocks[OLD.id]!.deleted_at).not.toBeNull();
+    expect(h.blocks["new-1"]!.deleted_at).toBeNull();
+    expect(h.entries.filter(entry => entry.deleted_at === null)).toHaveLength(0);
+    expect(h.retireBlock).toHaveBeenCalledTimes(1);
+  });
   it("retires ONLY the legacy area, photo-safe, and NEVER creates", async () => {
     await expect(finishMultiplexSwitchAction(FIN)).resolves.toEqual({ ok: true });
     expect(h.create, "a look-alike with no switch started must never get a third area").not.toHaveBeenCalled();
@@ -1186,4 +1196,13 @@ describe("HON-8: the switch keeps the area's name, detail, notes and readings", 
     expect(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never })).toEqual({ ok: true, newBlockId: "new-1" });
     expect(h.blocks["new-1"]).toMatchObject({ custom_area_detail: null, block_name: null, block_notes: null });
   });
+});
+
+it("[seed 6706] identical switches leave one live replacement and no legacy passes", async () => {
+  const results = await replayPair(() => convertAreaToMultiplexAction(INPUT));
+  expect(results.some(result => result.ok)).toBe(true);
+  expect(h.claims).toHaveLength(1);
+  expect(h.blocks["new-1"]!.deleted_at).toBeNull();
+  expect(h.blocks[OLD.id]!.deleted_at).not.toBeNull();
+  expect(h.entries.filter(entry => entry.deleted_at === null)).toHaveLength(0);
 });

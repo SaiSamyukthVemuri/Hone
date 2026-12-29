@@ -64,6 +64,7 @@ export type LeadAlertSummary = {
   status: LeadAlertStatus;
   attempt_count: number;
   last_error_code: string | null;
+  operator_received_at?: string | null;
 };
 
 export type LeadAlertBadge = {
@@ -83,6 +84,9 @@ export function describeLeadAlert(alert: LeadAlertSummary | null): LeadAlertBadg
   const reason = leadAlertReason(alert.last_error_code);
   switch (alert.status) {
     case "accepted":
+      if (alert.operator_received_at) {
+        return { tone: "ok", label: "Receipt confirmed", detail: "An operator confirmed receipt. No new email was sent." };
+      }
       return {
         tone: "ok",
         label: "Alert accepted",
@@ -113,7 +117,8 @@ export function describeLeadAlert(alert: LeadAlertSummary | null): LeadAlertBadg
 
 export const LEAD_ALERT_KNOWN_UNSENT_CODES = ["provider_rejected", "recipient_changed", "render_failed"] as const;
 
-export function leadAlertMayHaveBeenSent(code: string | null | undefined, attempts: number): boolean {
+export function leadAlertMayHaveBeenSent(code: string | null | undefined, attempts: number, providerError?: string | null): boolean {
+  if (attempts > 1 || providerError === "invalid_idempotent_request") return true;
   if (code && (LEAD_ALERT_KNOWN_UNSENT_CODES as readonly string[]).includes(code)) return false;
   if (code === "expired" && attempts === 0) return false;
   return true;

@@ -121,7 +121,9 @@ describe("Twilio inbound STOP webhook", () => {
         if (table === "audit_logs") return { insert: () => Promise.resolve({ error: state.auditError }) };
         return {
           select: () => hold.clientSource.query(),
-          update: () => ({ eq: () => ({ is: () => Promise.resolve({ error: state.updateError }) }) }),
+          update: () => ({ eq: () => ({ is: () => ({
+            select: async () => ({ data: state.updateError ? null : [{ id: row.id }], error: state.updateError }),
+          }) }) }),
         };
       },
       rpc: (fn: string) =>

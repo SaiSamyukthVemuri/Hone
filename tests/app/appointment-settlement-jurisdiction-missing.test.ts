@@ -1,3 +1,4 @@
+import { replayPair } from "../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -191,4 +192,19 @@ describe("e-transfer refused for a US studio", () => {
     rpc.mockResolvedValue({ data: null, error: { code: "P0001", message: `wrapped: ${NOT_FOR_US.message}` } });
     expect(await RUNS[0][1]()).toEqual({ ok: false, code: "unavailable", message: NOT_AUTHORIZED });
   });
+});
+
+it("[seed 6716] simultaneous cash entries return one settlement identifier", async () => {
+  const saved = new Map<string, string>();
+  rpc.mockImplementation(async (_fn, args) => {
+    const result = saved.has(args.p_appointment_id) ? "already_settled" : "recorded";
+    saved.set(args.p_appointment_id, SETTLEMENT);
+    return { data: [{ result, settlement_id: SETTLEMENT }], error: null };
+  });
+  const results = await replayPair(() => recordAppointmentSettlementAction(
+    form({ appointment_id: APPT, method: "paid_cash", amount_cents: "4500" }),
+  ));
+  expect(results.map(r => r.code).sort()).toEqual(["already_settled", "recorded"]);
+  for (const result of results) expect(result).toMatchObject({ ok: true, settlementId: SETTLEMENT });
+  expect([...saved.entries()]).toEqual([[APPT, SETTLEMENT]]);
 });

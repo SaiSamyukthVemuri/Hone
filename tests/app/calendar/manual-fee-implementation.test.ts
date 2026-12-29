@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
@@ -13,6 +14,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: async () => {} }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 const inserted: Array<Record<string, unknown>> = [];
+let checkActive: ((row: Record<string, unknown>) => { code: string } | null) | undefined;
 let insertError: { code: string } | null = null;
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
@@ -22,6 +24,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       q.maybeSingle = async () => ({ data: { id: "cpm-1", stripe_account_id: "acct_1", stripe_customer_id: "cus_1", stripe_payment_method_id: "pm_1" }, error: null });
       q.insert = (row: Record<string, unknown>) => {
         inserted.push(row);
+        const refusal = checkActive?.(row);
+        if (refusal) return { select: () => ({ single: async () => ({ data: null, error: refusal }) }) };
         return { select: () => ({ single: async () => (insertError ? { data: null, error: insertError } : { data: { id: "att-1" }, error: null }) }) };
       };
       return q;
@@ -218,4 +222,21 @@ describe("the dashboard unpaid list does not turn a fee into a debt or a payment
     expect(code).toContain('.eq("charge_reason", "session_payment")');
     expect(code).not.toMatch(/no_show_fee|late_cancellation_fee|manual_fee/);
   });
+});
+
+it("[seed 6705] a prepared appointment has one active fee even when both eligibility reads are clear", async () => {
+  const accepted = new Map<string, unknown>();
+  const uniqueness = (row: Record<string, unknown>) => {
+    const appointment = String(row.appointment_id);
+    if (accepted.has(appointment)) return { code: "23505" };
+    accepted.set(appointment, row);
+    return null;
+  };
+  checkActive = uniqueness;
+  try {
+    const results = await replayPair(() => prepareManualFeeChargeAction(prepareForm()));
+    expect(results.filter(result => result.ok)).toHaveLength(1);
+    expect(results).toContainEqual({ ok: false, error: "A fee charge is already prepared for this appointment." });
+    expect([...accepted.values()]).toEqual([expect.objectContaining({ appointment_id: "appt-1", amount_cents: 5000 })]);
+  } finally { checkActive = undefined; }
 });
