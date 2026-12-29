@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { replayPair } from "../../helpers/replay";
 import { useSubmissionId } from "@/components/use-submission-id";
 import { submissionId } from "@/lib/actions/submission";
-import { ServiceSaveForm } from "@/app/(app)/settings/services/ServiceOrderList";
+import { ServiceOrderList, ServiceSaveForm } from "@/app/(app)/settings/services/ServiceOrderList";
 
 vi.mock("@/app/(app)/settings/services/actions", () => ({ moveServiceAction: vi.fn() }));
 
@@ -129,6 +129,59 @@ it("native service creation and a hydrated retry share one key until a confirmed
     expect(keys[2][0]).not.toBe(key);
   } finally {
     await act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("rotates the service editor key across menu resets but reuses it after a lost response", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const key = crypto.randomUUID();
+  const calls: string[] = [];
+  const saved = new Map<string, string>();
+  const props: ComponentProps<typeof ServiceSaveForm> = {
+    initialSubmissionId: key,
+    title: "Add a service",
+    children: createElement("input", { name: "name" }),
+    saveAction: async data => {
+      const id = String(data.get("submission_id"));
+      const name = String(data.get("name"));
+      calls.push(id);
+      if (saved.has(id) && saved.get(id) !== name) return { ok: false as const, error: "Already used" };
+      saved.set(id, name);
+      if (calls.length === 2) throw new Error("Lost response");
+      return { ok: true as const };
+    },
+  };
+  const editor = createElement(ServiceSaveForm, props);
+  const form = () => host.querySelector("form")!;
+  const current = () => new FormData(form()).get("submission_id");
+  const submit = (name: string) => act(async () => {
+    form().querySelector<HTMLInputElement>('[name="name"]')!.value = name;
+    form().requestSubmit();
+  });
+  try {
+    await act(() => root.render(createElement(ServiceOrderList, { rows: [], groups: [], createEditor: editor })));
+    expect(current()).toBe(key);
+    await submit("Consultation");
+    const next = current();
+    expect(next).toEqual(expect.any(String));
+    expect(next).not.toBe(key);
+    await submit("Treatment");
+    expect(current()).toBe(next);
+    await submit("Treatment");
+    expect(calls).toEqual([key, next, next]);
+    expect([...saved.values()]).toEqual(["Consultation", "Treatment"]);
+    expect(host.querySelector('[data-testid="service-menu-notice"]')?.textContent).toBe("Added Treatment to your booking menu.");
+    const third = current();
+    expect(third).not.toBe(next);
+    await act(() => host.querySelector<HTMLButtonElement>('[data-testid="discard-edits-new"]')!.click());
+    expect(current()).not.toBe(third);
+  } finally {
+    await act(() => root.unmount());
+    host.remove();
     vi.unstubAllGlobals();
   }
 });
