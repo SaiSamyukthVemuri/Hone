@@ -77,6 +77,7 @@ import {
   getTreatmentGoal,
 } from "@/lib/treatment-time/queries";
 import { upsertTreatmentGoalAction } from "./treatment-time-actions";
+import { ContentSwap } from "@/components/motion/content-swap";
 import { ProfileTabBar } from "@/components/profile-tab-bar";
 import { sanitizeAppointmentReturnTo } from "@/lib/nav/appointment-return";
 import { BookAppointment } from "./BookAppointment";
@@ -916,7 +917,9 @@ export default async function ClientCheatSheetPage({
       <div aria-hidden="true" className="h-[15px] md:h-5" />
       <ProfileTabBar active={activeTab} tabs={profileTabsFor({ isOwner })} />
 
-      <div data-testid="profile-tab-content" className="mt-[17px] flex min-w-0 flex-col gap-5 md:mt-[23px]">
+      <div data-testid="profile-tab-content" id="profile-tab-panel" role="tabpanel"
+        aria-labelledby={`profile-tab-${activeTab}`} className="mt-[17px] min-w-0 md:mt-[23px]">
+        <ContentSwap swapKey={activeTab} className="flex min-w-0 flex-col gap-5">
 
       {activeTab === "overview" && (
         <div data-testid="profile-overview-grid" className={cx("grid gap-[15px] lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:items-start lg:gap-[22px]", client.allergies && "lg:grid-rows-[auto_auto_1fr]")}>
@@ -1273,6 +1276,7 @@ export default async function ClientCheatSheetPage({
           </div>
         </>
       )}
+        </ContentSwap>
       </div>
     </div>
   );

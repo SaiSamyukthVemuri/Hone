@@ -749,6 +749,7 @@ function ReadyPanel({
   if (executeSuccess) {
     return (
       <PaymentSummaryCard
+        justConfirmed
         summary={{
           kind: "paid",
           headline: "Paid",

@@ -2,12 +2,12 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type KeyboardEvent } from "react";
-import { NAV_ROW_FOCUS, PRESS_TRANSITION, UI_TRANSITION, cx, tabIndicatorClass } from "./ui/control-base";
+import { NAV_ROW_FOCUS, UI_TRANSITION, cx, tabIndicatorClass } from "./ui/control-base";
 import { useAppHeaderHeight } from "./use-app-header-height";
 import type { ProfileTab } from "./profile-tab";
 
 const PENDING_MARK =
-  "size-4 animate-spin rounded-full border-2 border-current border-t-transparent " +
+  "size-2.5 animate-spin rounded-full border-2 border-current border-t-transparent " +
   "motion-reduce:animate-none motion-reduce:border-t-current";
 
 type Props = {
@@ -100,22 +100,20 @@ export function ProfileTabBar({ active, tabs }: Props) {
               key={tab.value}
               type="button"
               role="tab"
+              id={`profile-tab-${tab.value}`}
+              aria-controls="profile-tab-panel"
               aria-selected={isActive}
               onClick={() => pick(tab.value)}
               aria-current={isActive ? "page" : undefined}
               aria-busy={isPendingTarget || undefined}
               className={cx("relative min-h-[44px] flex-none rounded-sm pb-2 pt-2 text-[13px]", UI_TRANSITION, NAV_ROW_FOCUS, isActive ? "font-semibold text-fg" : "font-medium text-fg-muted hover:text-fg")}
             >
-              <span
-                className={cx(PRESS_TRANSITION, isPendingTarget && "opacity-0")}
-              >
-                {tab.label}
-              </span>
+              <span>{tab.label}</span>
               {isPendingTarget && (
                 <span
                   aria-hidden="true"
                   className={cx(
-                    "pointer-events-none absolute inset-0 m-auto",
+                    "pointer-events-none absolute inset-x-0 bottom-0.5 mx-auto",
                     PENDING_MARK,
                   )}
                 />

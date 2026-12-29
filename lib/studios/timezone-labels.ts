@@ -177,15 +177,18 @@ function labelOf(tz: string): string {
 function optionFor(tz: string): TimezoneOption {
   const hit = cache.get(tz);
   if (hit) return hit;
-  const label = labelOf(tz);
-  const option: TimezoneOption = {
+  const option = makeOption(tz, labelOf(tz));
+  cache.set(tz, option);
+  return option;
+}
+
+function makeOption(tz: string, label: string): TimezoneOption {
+  return {
     value: tz,
     label,
     words: words([label, tz.replace(/[/_]/g, " "), tz].join(" ")),
     abbreviations: [...abbreviationsOf(tz)],
   };
-  cache.set(tz, option);
-  return option;
 }
 
 function words(text: string): string[] {
@@ -198,6 +201,11 @@ export function timezoneLabel(tz: string): string {
 
 export function timezoneOptions(zones: readonly string[]): TimezoneOption[] {
   return zones.map((tz) => ({ ...optionFor(tz) }));
+}
+
+// Constraint: Only supplied zones are selectable. The display labels never populate the runtime formatter cache.
+export function timezoneOptionsFromLabels(zones: readonly string[], labels: Readonly<Record<string, string>>): TimezoneOption[] {
+  return zones.map(tz => Object.hasOwn(labels, tz) ? makeOption(tz, labels[tz]) : { ...optionFor(tz) });
 }
 
 function termScore(option: TimezoneOption, term: string): number {

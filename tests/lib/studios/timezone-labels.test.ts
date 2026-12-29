@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import zoneLabels from "@/lib/onboarding/zone-labels.json";
+import { describe, expect, it, vi } from "vitest";
 import {
   ZONES_BY_ABBREVIATION,
   filterTimezoneOptions,
   filterTimezones,
   timezoneLabel,
   timezoneOptions,
+  timezoneOptionsFromLabels,
 } from "@/lib/studios/timezone-labels";
 import { studioTimezoneOptions } from "@/lib/studios/studio-timezone";
 
@@ -161,5 +163,31 @@ describe("searching timezones", () => {
     } finally {
       Intl.DateTimeFormat = before;
     }
+  });
+});
+
+describe("setup timezone labels", () => {
+  it("uses the supplied choices in order with no per-zone Intl work on the known list", () => {
+    const zones = Object.keys(zoneLabels);
+    expect(zones.length).toBeGreaterThan(400);
+    const formatter = vi.spyOn(Intl, "DateTimeFormat");
+    try {
+      const options = timezoneOptionsFromLabels(zones, zoneLabels);
+      expect(formatter).not.toHaveBeenCalled();
+      expect(options.map(o => o.value)).toEqual(zones);
+      expect(filterTimezoneOptions(options, "EDT Toronto").map(o => o.value)).toEqual(["America/Toronto"]);
+      expect(filterTimezoneOptions(options, "Pacific Vancouver").map(o => o.value)).toEqual(["America/Vancouver"]);
+    } finally {
+      formatter.mockRestore();
+    }
+  });
+
+  it("does not widen a country list and retains live formatting for unlisted zones", () => {
+    const zones = ["America/Vancouver", "America/Toronto"];
+    const options = timezoneOptionsFromLabels(zones, { "America/Vancouver": "Example", "Europe/London": "Ignored" });
+    expect(options.map(o => o.value)).toEqual(zones);
+    expect(options[0].label).toBe("Example");
+    expect(options[1]).toEqual(timezoneOptions(["America/Toronto"])[0]);
+    expect(timezoneLabel("America/Vancouver")).not.toBe("Example");
   });
 });

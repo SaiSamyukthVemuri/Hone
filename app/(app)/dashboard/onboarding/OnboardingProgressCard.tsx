@@ -63,7 +63,7 @@ export function OnboardingProgressCard({
         <button
           type="button"
           onClick={onContinue}
-          className="inline-flex min-h-[40px] items-center justify-center rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+          className="inline-flex min-h-11 items-center justify-center rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
         >
           {model.doneCount > 0 ? "Continue setup" : "Start setup"}
         </button>
@@ -73,13 +73,14 @@ export function OnboardingProgressCard({
         className="mt-4 h-2 w-full overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-800"
         role="progressbar"
         aria-valuenow={pct}
+        aria-valuetext={`${model.doneCount} of ${model.totalCount} complete`}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-label="Setup completion"
       >
         <div
-          className="h-full rounded-full bg-neutral-900 transition-[width] dark:bg-white"
-          style={{ width: `${pct}%` }}
+          className="h-full origin-left rounded-full bg-neutral-900 transition-transform motion-reduce:transition-none dark:bg-white"
+          style={{ transform: `scaleX(${pct / 100})` }}
         />
       </div>
 

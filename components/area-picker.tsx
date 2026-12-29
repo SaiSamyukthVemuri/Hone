@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AREA_REGIONS, OTHER_AREA } from "@/lib/constants";
 import { isCanonicalTreatmentArea } from "@/lib/sessions/area-validation";
 import { CUSTOM_AREA_MAX, canCommitCustomArea } from "@/lib/sessions/area-input";
@@ -13,25 +13,27 @@ function isCanonicalArea(value: string): boolean {
 }
 
 // Constraint: the side controls open under the wrapped line that holds their area.
-function useLineEnds(active: boolean) {
+function useLineEnds(regions: string) {
   const root = useRef<HTMLDivElement>(null);
   const [ends, setEnds] = useState("");
   useLayoutEffect(() => {
     const el = root.current;
-    if (!active || !el) return;
+    if (!regions || !el) return;
+    const chips = [...el.querySelectorAll<HTMLElement>("[data-measure-areas] [data-area-choice]")];
     const read = () => {
-      const chips = [...el.querySelectorAll<HTMLElement>("[data-area-choice]")];
-      const sides = [...el.querySelectorAll<HTMLElement>("[data-area-side]")];
-      for (const side of sides) side.hidden = true;
-      setEnds(chips.filter((chip, i) => chips[i + 1] && chips[i + 1].offsetTop > chip.offsetTop).map((chip) => chip.dataset.areaChoice).join("|"));
-      for (const side of sides) side.hidden = false;
+      const sides = el.querySelectorAll<HTMLElement>("[data-measure-areas] [data-area-side]");
+      for (const side of sides) side.style.position = "absolute";
+      const tops = chips.map(chip => chip.offsetTop);
+      for (const side of sides) side.style.removeProperty("position");
+      setEnds(chips.filter((_, i) => tops[i + 1] > tops[i]).map(chip => chip.dataset.areaChoice).join("|"));
     };
     read();
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(read);
+    for (const chip of chips) watch.observe(chip);
     watch.observe(el);
     return () => watch.disconnect();
-  }, [active]);
+  }, [regions]);
   return { root, ends: new Set(ends.split("|")) };
 }
 
@@ -102,10 +104,15 @@ export function AreaPicker({
   const showOtherInput = otherSelected || startsAsOther;
   const canCommit = canCommitCustomArea(customValue);
   const inline = Boolean(renderAreaDetails);
-  const { root, ends } = useLineEnds(inline);
+  const measured = inline && selectedAreas?.length
+    ? AREA_REGIONS.filter(group => group.areas.some(area => selectedAreas.includes(area))).map(group => group.region)
+    : [];
+  const { root, ends } = useLineEnds(measured.join("|"));
 
   const otherChip = (
     <button
+      key="custom"
+      data-custom-area-toggle=""
       type="button"
       onClick={pickOther}
       aria-pressed={showOtherInput}
@@ -123,7 +130,7 @@ export function AreaPicker({
   return (
     <div ref={root} data-regions="" className="flex flex-col gap-2">
       {AREA_REGIONS.map((group, groupIndex) => (
-        <div key={group.region} data-region={group.region} className="flex flex-col gap-1">
+        <div key={group.region} data-region={group.region} data-measure-areas={measured.includes(group.region) || undefined} className="flex flex-col gap-1">
           <span className="text-[10px] uppercase tracking-wider text-neutral-500">
             {group.region}
           </span>
@@ -133,9 +140,9 @@ export function AreaPicker({
                 const selected = selectedAreas?.includes(area) ?? (!showOtherInput && value === area);
                 const last = i === group.areas.length - 1;
                 const endsLine = inline && (last || ends.has(area));
-                return (
-                  <Fragment key={area}>
+                return [
                   <button
+                    key={area}
                     type="button"
                     data-area-choice={area}
                     onClick={() => pickCanonical(area)}
@@ -149,12 +156,11 @@ export function AreaPicker({
                     }
                   >
                     {area}
-                  </button>
-                  {inline && last && groupIndex === AREA_REGIONS.length - 1 && otherChip}
-                  {endsLine && areasOnLine(group.areas, i, ends).map(renderAreaDetails!)}
-                  </Fragment>
-                );
-              })}
+                  </button>,
+                  inline && last && groupIndex === AREA_REGIONS.length - 1 && otherChip,
+                  ...(endsLine ? areasOnLine(group.areas, i, ends).map(renderAreaDetails!) : []),
+                ];
+              }).flat()}
             </div>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { timeFeedback } from "./helpers/interaction-timing";
 import { test, expect } from "@playwright/test";
 import {
   seedE2eDashboardMemoryClient,
@@ -51,7 +52,7 @@ test("closed row: pinned notes in full, allergies, caution, intake and the note 
     await expect(row.getByTestId("dashboard-prep-remember")).toBeHidden();
     await expect(row.getByRole("link", { name: "Chart", exact: true })).toBeVisible();
   });
-  await openVisit(row, T);
+  await timeFeedback(page, "dashboard.details", ':scope[aria-expanded="true"]', () => openVisit(row, T));
   await test.step("one press shows the Last treatment line, without opening the last visit's details", async () => {
     await expect(row.getByTestId("dashboard-memory-compact")).toBeVisible({ timeout: T });
     await expect(row.getByTestId("dashboard-memory-compact")).toContainText("Last treatment:");

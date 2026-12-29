@@ -10,7 +10,7 @@ type Phase = "idle" | "loading" | "done";
 
 const SAFETY_MS = 12_000;
 // Constraint: LAW 14; BAR_UI_MS equals --hone-duration-ui. The fade ends at 1.5x it, so the reset waits 2x.
-export const BAR_UI_MS = 180;
+export const BAR_UI_MS = 48;
 export const BAR_RESET_MS = BAR_UI_MS * 2;
 const UI = "var(--hone-duration-ui)";
 

@@ -1,8 +1,8 @@
+import { SuccessCheck } from "@/components/ui/success-check";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import type { PaymentSummary } from "@/lib/payments/payment-summary-presenter";
 
-const TONE_DOT: Record<PaymentSummary["tone"], string> = {
-  paid: "bg-emerald-500",
+const TONE_DOT: Record<Exclude<PaymentSummary["tone"], "paid">, string> = {
   ready: "bg-blue-500",
   processing: "bg-amber-500",
   issue: "bg-red-500",
@@ -11,12 +11,14 @@ const TONE_DOT: Record<PaymentSummary["tone"], string> = {
 
 export function PaymentSummaryCard({
   summary,
+  justConfirmed = false,
   heading = "Payment",
   subLine,
   receiptHref = null,
   children,
 }: {
   summary: PaymentSummary;
+  justConfirmed?: boolean;
   heading?: string;
   subLine?: React.ReactNode;
   receiptHref?: string | null;
@@ -31,13 +33,15 @@ export function PaymentSummaryCard({
           {headlineText}
         </h3>
         <p
+          role="status"
           data-testid={`payment-summary-${summary.kind}`}
           className="flex items-center gap-2 text-base font-semibold"
         >
-          <span
-            aria-hidden
-            className={`inline-block h-2 w-2 shrink-0 rounded-full ${TONE_DOT[summary.tone]}`}
-          />
+          {summary.tone === "paid" ? (
+            <SuccessCheck still={!justConfirmed} />
+          ) : (
+            <span aria-hidden className={`inline-block h-2 w-2 shrink-0 rounded-full ${TONE_DOT[summary.tone]}`} />
+          )}
           <span>
             {summary.headline}
             {amount ? ` · ${amount}` : ""}

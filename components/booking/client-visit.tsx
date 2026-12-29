@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { ContentSwap } from "@/components/motion/content-swap";
+import type { PublicBookingProgress } from "@/lib/booking/new-client-admission-surface";
 import { FOCUS_RING, PRESS_TRANSITION, cx } from "@/components/ui/control-base";
 import { SuccessCheck } from "@/components/ui/success-check";
 
@@ -34,8 +36,27 @@ export function StepBar({ step, total, className }: { step: number; total: numbe
   return (
     <span aria-hidden="true" className={cx("flex gap-1.5", className)}>
       {Array.from({ length: total }, (_, index) => (
-        <span key={index} className={cx("h-1.5 flex-1 rounded-full", index < step ? "bg-[#0A0A0A]" : "bg-[#dedfd8]")} />
+        <span key={index} className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#dedfd8]">
+          <span className={cx("block h-full origin-left bg-[#0A0A0A] transition-transform motion-reduce:transition-none", index < step ? "scale-x-100" : "scale-x-0")} />
+        </span>
       ))}
     </span>
+  );
+}
+
+export function WithProgress({ progress, children }: {
+  progress: PublicBookingProgress | null;
+  children: ReactNode;
+}) {
+  if (!progress) return <>{children}</>;
+  return (
+    <div className="flex flex-col gap-6">
+      <p role="status" aria-atomic="true" data-testid="booking-progress"
+        className="flex flex-col gap-2 text-[13px] font-medium text-[#5F5F5A]">
+        <StepBar step={progress.step} total={progress.total} className="max-w-[320px]" />
+        {`Step ${progress.step} of ${progress.total}: ${progress.label}`}
+      </p>
+      <ContentSwap reveal swapKey={progress.step}>{children}</ContentSwap>
+    </div>
   );
 }

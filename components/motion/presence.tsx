@@ -4,8 +4,8 @@ import { createContext, useContext, useInsertionEffect, useLayoutEffect, useRef,
 import { flushSync } from "react-dom";
 import { useMountedByClient } from "./mounted-by-client";
 
-// Constraint: --hone-duration-ui (180ms) plus one frame, so the last painted step is never cut off.
-export const PRESENCE_EXIT_MS = 200;
+// Constraint: --hone-duration-ui (48ms) plus one frame, so the last painted step is never cut off.
+export const PRESENCE_EXIT_MS = 68;
 
 type Phase = "static" | "open" | "closing" | "closed";
 

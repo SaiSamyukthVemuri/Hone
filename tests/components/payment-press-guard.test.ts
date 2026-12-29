@@ -398,3 +398,32 @@ describe("split payments", () => {
     expect(api.prepareSplit).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("card confirmation feedback", () => {
+  it.each([false, true])("announces processing until the action answers (success %s)", async ok => {
+    const charge = held();
+    api.execute.mockReturnValue(charge.reply);
+    await show(chartCard({ ...WITH_CARD, eligible: false, blockingReasons: ["prepared"], existingAttempts: [attempt("ready")] }));
+    await act(async () => { find(/^Run charge$/)!.click(); });
+    await pass(750);
+    const confirm = byId("ready-confirm-charge")!;
+    await PRESSES.finger(confirm);
+    expect(confirm.disabled).toBe(true);
+    expect(confirm.getAttribute("aria-busy")).toBe("true");
+    expect(said()).toContain("Running charge...");
+    expect(host.querySelector(".hone-check-draw")).toBeNull();
+    await charge.answer(ok
+      ? { ok, stripePaymentIntentId: "pi_test", stripeChargeId: "ch_test" }
+      : { ok, outcome: "blocked", error: "Charge blocked" });
+    expect(api.execute).toHaveBeenCalledTimes(1);
+    expect(host.querySelectorAll(".hone-check-draw")).toHaveLength(ok ? 1 : 0);
+    expect(host.textContent).toContain(ok ? "Paid" : "Charge blocked");
+    expect(said()).not.toContain("Running charge...");
+  });
+
+  it("does not replay the confirmation when reopening a paid visit", async () => {
+    await show(chartCard({ ...WITH_CARD, eligible: false, blockingReasons: ["paid"], existingAttempts: [attempt("succeeded")] }));
+    expect(said()).toContain("Paid");
+    expect(host.querySelector(".hone-check-draw")).toBeNull();
+  });
+});

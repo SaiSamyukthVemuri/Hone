@@ -1,6 +1,6 @@
 /* The shared motion layer.
  *
- * Three durations only (globals.css): press 120ms, ui 180ms, overlay 240ms. Under
+ * Three durations only (globals.css): press 32ms, ui 48ms, overlay 64ms. Under
  * reduced motion those three tokens become 1ms, so everything here still changes
  * state and nothing moves. Print output and the public website are left alone. */
 @theme {
@@ -133,7 +133,7 @@
 }
 
 /* SECTIONS. A native disclosure stands at its full height at once and only fades
- * in, in 180ms. It must never grow: controls below it would move between a press
+ * in on the shared UI clock. It must never grow: controls below it would move between a press
  * and its release, and the press would be lost or land on another control.
  * Closing is immediate. There is no @starting-style, so a section that is open
  * on first render just appears. */

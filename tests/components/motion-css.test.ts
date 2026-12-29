@@ -43,9 +43,9 @@ const value = (r: Rule, prop: string) => flat(r.nodes.find((n): n is Declaration
 const controls = () => rule((r) => r.selector.includes("a[href]") && r.selector.includes("summary"));
 
 describe("one scale", () => {
-  it("three durations, and every bare transition utility resolves to the 180ms one", () => {
+  it("three durations, and every bare transition utility resolves to the UI duration", () => {
     const token = (n: string) => declared(`--hone-duration-${n}`).find((d) => d.at === "")!.value;
-    expect([token("press"), token("ui"), token("overlay")]).toEqual(["120ms", "180ms", "240ms"]);
+    expect([token("press"), token("ui"), token("overlay")]).toEqual(["32ms", "48ms", "64ms"]);
     expect(declared("--default-transition-duration")[0]!.value).toBe("var(--hone-duration-ui)");
     expect(declared("--default-transition-timing-function")[0]!.value).toBe("ease-out");
     const util = rule((r) => r.selector === ".transition");
@@ -58,6 +58,7 @@ describe("one scale", () => {
   });
   it("the public website keeps Tailwind's own defaults", () => {
     const at = (prop: string) => declared(prop).find((d) => d.selector === ".marketing-surface")!.value;
+    expect([at("--hone-duration-press"), at("--hone-duration-ui"), at("--hone-duration-overlay")]).toEqual(["120ms", "180ms", "240ms"]);
     expect(at("--default-transition-duration")).toBe("150ms");
     expect(at("--default-transition-timing-function")).toBe("cubic-bezier(0.4, 0, 0.2, 1)");
   });
@@ -265,7 +266,7 @@ describe("a choice that turns from dark on light to light on dark", () => {
     ["the button that was current, which has no attribute left", '<nav><button aria-current="page">x</button><button data-t>y</button></nav>'],
     ["a day in a calendar grid", '<button data-t role="gridcell" aria-selected="false">1</button>'],
     ["a radio tile", '<label data-t><input type="radio">x</label>'],
-    ["a toggle with the shared 180ms class", '<button data-t aria-pressed="true" class="hone-transition-ui">x</button>'],
+    ["a toggle with the shared UI class", '<button data-t aria-pressed="true" class="hone-transition-ui">x</button>'],
     ["a toggle with the shared press class", '<button data-t aria-pressed="false" class="hone-transition-press">x</button>'],
     ["a toggle with a Tailwind transition", '<button data-t aria-pressed="false" class="transition">x</button>'],
     ["the same, colours only", '<button data-t aria-pressed="true" class="transition-colors">x</button>'],

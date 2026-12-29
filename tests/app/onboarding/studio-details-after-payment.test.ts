@@ -113,6 +113,22 @@ describe("the welcome step collects the studio details after payment", () => {
     expect(w.host.textContent).toContain(TIMEZONE_TITLE);
   });
 
+  it("offers an unselected timezone while welcome acknowledgement is still outstanding", async () => {
+    let finish!: () => void;
+    A.ack.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ ok: true }); }));
+    const w = await mount();
+    await w.start();
+    try {
+      expect(A.ack).toHaveBeenCalledTimes(1);
+      const select = w.host.querySelector<HTMLSelectElement>("select[name=timezone]")!;
+      expect(select.value).toBe("");
+      expect([...select.options].map(option => option.value)).toEqual(["", ...signals.timezoneChoices]);
+      expect(A.confirm).not.toHaveBeenCalled();
+    } finally {
+      finish();
+    }
+  });
+
   it("moves on locally when the acknowledgement is lost in transit, with no unhandled rejection", async () => {
     A.ack.mockImplementationOnce(async () => {
       throw new TypeError("Failed to fetch");

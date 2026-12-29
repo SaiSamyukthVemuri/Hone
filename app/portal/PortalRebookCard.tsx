@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { ContentSwap } from "@/components/motion/content-swap";
 import { useRouter } from "next/navigation";
 import {
   buildBookingConfirmationCopy,
@@ -221,7 +222,7 @@ export function PortalRebookCard({
       selfService: { ...done.selfService, manageLink: true },
     });
     return (
-      <div data-testid="portal-rebook-confirmed" className="flex flex-col gap-3">
+      <ContentSwap reveal data-testid="portal-rebook-confirmed" className="flex flex-col gap-3">
         <h3 className="text-[15px] font-medium text-[#0A0A0A]">
           You&rsquo;re booked.
         </h3>
@@ -254,7 +255,7 @@ export function PortalRebookCard({
             ? "Reload the page to see it with your upcoming appointments."
             : "It is now listed with your upcoming appointments."}
         </p>
-      </div>
+      </ContentSwap>
     );
   }
 
@@ -335,7 +336,7 @@ export function PortalRebookCard({
       )}
 
       {loadingSlots ? (
-        <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
+        <p role="status" className="text-[13px]" style={{ color: "#6B6B6B" }}>
           Loading times…
         </p>
       ) : dayWasRead ? (
@@ -348,7 +349,7 @@ export function PortalRebookCard({
           No times are available on that date. Please choose another date.
         </p>
       ) : (
-        <div className="flex flex-wrap gap-2" data-testid="portal-rebook-slots">
+        <ContentSwap reveal swapKey={date} className="flex flex-wrap gap-2" data-testid="portal-rebook-slots">
           {slots.map((s) => {
             const selected = picked?.start === s.start;
             return (
@@ -360,7 +361,7 @@ export function PortalRebookCard({
                 aria-pressed={selected}
                 disabled={inFlight}
                 onClick={() => setPicked(s)}
-                className="border border-neutral-900 px-4 py-2 text-[13px]"
+                className="min-h-11 border border-neutral-900 px-4 py-2 text-[13px]"
                 style={{
                   backgroundColor: selected ? "#0A0A0A" : "transparent",
                   color: selected ? "#FAFAF7" : "#0A0A0A",
@@ -370,7 +371,7 @@ export function PortalRebookCard({
               </button>
             );
           })}
-        </div>
+        </ContentSwap>
           )
       ) : null}
 

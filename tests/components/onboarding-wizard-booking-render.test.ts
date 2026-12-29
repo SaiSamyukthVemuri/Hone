@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { buildOnboardingModel, type OnboardingPersisted, type OnboardingSignals } from "@/lib/onboarding/steps";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined, push: () => undefined }) }));
 vi.mock("@/app/(app)/dashboard/onboarding-actions", () => ({
@@ -77,4 +79,31 @@ describe("the final step offers the page link only when the studio is really rea
     expect(html).not.toContain("Copy link");
     expect(html).not.toContain(URL_);
   });
+});
+
+it("moves keyboard focus and describes the new step on Continue and Back", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const model = buildOnboardingModel(signals({}), {
+    currentStep: "service", completedSteps: ["welcome", "timezone"], skippedSteps: [],
+    dismissedAt: null, completedAt: null, celebratedAt: null,
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(OnboardingWizard, {
+      initialStep: "service", model, open: true, onDismiss: () => {}, onComplete: () => {},
+    })));
+    for (const [label, position] of [["Continue", "Step 4 of 7"], ["Back", "Step 3 of 7"]] as const) {
+      const control = [...host.querySelectorAll("button")].find((b) => b.textContent === label)!;
+      control.focus();
+      await act(async () => control.click());
+      const title = host.querySelector("h2")!;
+      expect(document.activeElement).toBe(title);
+      expect(document.getElementById(title.getAttribute("aria-describedby")!)?.textContent).toBe(position);
+    }
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
 });

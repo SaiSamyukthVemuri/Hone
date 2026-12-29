@@ -1,3 +1,4 @@
+import { timeFeedback } from "./helpers/interaction-timing";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   seedE2eClientWithPreviousAreas,
@@ -907,7 +908,8 @@ test.describe("UI-01D Client Profile tabs — desktop", () => {
     // Activate from the KEYBOARD, so the focus assertion below is about a real
     // keyboard journey rather than a synthetic click.
     await sessions.focus();
-    await page.keyboard.press("Enter");
+    await timeFeedback(page, "profile.pending", '[data-testid="profile-tab-row"] [aria-busy="true"]', () =>
+      page.keyboard.press("Enter"), "keydown");
 
     await test.step("pending: the target is busy, the current tab is still current", async () => {
       await expect(sessions).toHaveAttribute("aria-busy", "true");
@@ -932,7 +934,8 @@ test.describe("UI-01D Client Profile tabs — desktop", () => {
       // The request is described, never an outcome.
       await expect(liveRegion).toHaveText("Opening Sessions…");
 
-      // Accessible name survives the fade; the tab neither moves nor resizes.
+      await expect(sessions.getByText("Sessions", { exact: true })).toHaveCSS("opacity", "1");
+      await expect(page.getByRole("tabpanel", { name: "Overview", exact: true })).toBeVisible();
       await expect(sessions).toHaveAccessibleName(/Sessions/);
       expect(await sessions.boundingBox()).toEqual(resting);
 
@@ -948,6 +951,7 @@ test.describe("UI-01D Client Profile tabs — desktop", () => {
         timeout: T,
       });
       expect(new URL(page.url()).searchParams.get("tab")).toBe("sessions");
+      await expect(page.getByRole("tabpanel", { name: "Sessions", exact: true })).toBeVisible();
       await expect(overview).not.toHaveAttribute("aria-current", "page");
       await expect(tabRow.locator("[aria-busy]")).toHaveCount(0);
       await expect(liveRegion).toHaveText("");

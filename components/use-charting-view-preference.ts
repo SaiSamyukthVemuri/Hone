@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   NOT_REMEMBERED_MESSAGE,
   strictChartingView,
@@ -31,5 +31,5 @@ export function useChartingViewPreference(initial: ChartingView, save: Save) {
     },
     [save],
   );
-  return { view, setView, notice };
+  return useMemo(() => ({ view, setView, notice }), [view, setView, notice]);
 }

@@ -169,7 +169,7 @@ beside them.
 | 5 | `components/ui/field.tsx` | LAW 4, 6 |
 | 6 | `components/ui/skeleton.tsx` | LAW 4, 13 |
 | 7 | `components/confirm-dialog.tsx` — `ConfirmDialog` | LAW 4, 7 |
-| 8 | `app/globals.css` duration scale — `--hone-duration-press: 120ms`, `--hone-duration-ui: 180ms`, `--hone-duration-overlay: 240ms` | LAW 14 |
+| 8 | `app/globals.css` duration scale — `--hone-duration-press: 32ms`, `--hone-duration-ui: 48ms`, `--hone-duration-overlay: 64ms` | LAW 14 |
 | 8b | **Ordinary state change is expressed in CSS transitions**, and no animation library is installed. This is the current mechanism for LAW 12, not the law itself | LAW 12 |
 | 9 | `pointer-fine:` for density; `focus-visible:` not `focus:`; `outline-hidden` not `outline-none` | LAW 3, 6 |
 | 10 | `dark:` is remapped to a `.dark` class that is never applied — automatic dark mode is **off by pilot decision** | LAW 16 |

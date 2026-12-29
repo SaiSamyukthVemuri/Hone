@@ -1,3 +1,4 @@
+import { timeFeedback } from "../e2e/helpers/interaction-timing";
 import { test, expect, type Page, type Request } from "@playwright/test";
 import { loginAsOwner } from "../e2e/helpers/flows";
 import {
@@ -149,7 +150,7 @@ test("iPhone: Checkout completes via accessible dialog → in-place checkout →
 
   // --- Clicking opens the ACCESSIBLE in-DOM dialog — NOT native window.confirm
   //     (which WebKit can suppress). This is the core iPhone fix.
-  await openCheckout.click();
+  await timeFeedback(page, "calendar.checkout-dialog", '[data-testid="confirm-dialog"]', () => openCheckout.click());
   const dialog = page.getByTestId("confirm-dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("role", "alertdialog");

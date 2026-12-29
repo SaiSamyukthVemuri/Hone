@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { ContentSwap } from "@/components/motion/content-swap";
 import { Button } from "@/components/ui/button";
 import { FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
@@ -35,14 +35,28 @@ type CalendarProps = {
   studioId: string; today: string; date: string; view: DeskView; timezone: string;
   rows: DeskScheduleRow[]; booking: DeskBookingOptions | null;
 };
-export function DeskCalendar(props: CalendarProps) {
-  const [hidden, setHidden] = useState<string[]>([]);
-  return <CalendarPeriod {...props} hidden={hidden} setHidden={setHidden} />;
+
+function isVisible(row: DeskScheduleRow, hidden: string[]) {
+  return row.status !== "cancelled" && !hidden.includes(row.practitionerId ?? UNASSIGNED);
 }
 
-function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, hidden, setHidden }: CalendarProps & {
+export function DeskCalendar(props: CalendarProps) {
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [visitId, setVisit] = useState<string | null>(null);
+  const selectedVisit = visitId === null ? null : props.rows.find(row => row.appointmentId === visitId && isVisible(row, hidden));
+
+  return <div className="space-y-4">
+    <CalendarPeriod calendar={props} hidden={hidden} setHidden={setHidden} setVisit={setVisit} />
+    {selectedVisit && <DeskVisitDetails key={selectedVisit.appointmentId} visit={selectedVisit} studioId={props.studioId} timezone={props.timezone} onClose={() => setVisit(null)} />}
+  </div>;
+}
+
+const CalendarPeriod = memo(function CalendarPeriod({ calendar, hidden, setHidden, setVisit }: {
+  calendar: CalendarProps;
   hidden: string[]; setHidden: (ids: string[]) => void;
+  setVisit: (id: string) => void;
 }) {
+  const { studioId, today, date, view, timezone, rows, booking } = calendar;
   const router = useRouter();
   const period = date + view;
   const [dayChoice, setDayChoice] = useState({ period, date });
@@ -60,7 +74,6 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
     if (day !== selectedDate) setDayEpoch(n => n + 1);
     setDayChoice({ period, date: day });
   }
-  const [visitId, setVisit] = useState<string | null>(null);
   const [bookingStart, setBookingStart] = useState<{ p: string; time: string; sequence: number } | null>(null);
   const agenda = useRef<HTMLElement>(null);
   const selectedCell = useRef<HTMLButtonElement>(null);
@@ -70,7 +83,7 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
   const people = roster.filter(p => !hidden.includes(p.id));
   const personById = new Map(people.map(person => [person.id, person]));
   const bookableIds = (booking?.practitioners ?? []).filter(p => !hidden.includes(p.id)).map(p => p.id);
-  const visible = rows.filter(r => r.status !== "cancelled" && !hidden.includes(r.practitionerId ?? UNASSIGNED));
+  const visible = rows.filter(row => isVisible(row, hidden));
   const byDate = new Map<string, DeskScheduleRow[]>();
   for (const row of visible) {
     const from = localDateString(new Date(row.startsAt), timezone);
@@ -81,7 +94,6 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
     }
   }
   const picked = byDate.get(selectedDate) ?? [];
-  const selectedVisit = visible.find(r => r.appointmentId === visitId);
   const label = view === "month" ? monthYearLabel(date) : view === "week" ? `${shortDate(days[0])} – ${shortDate(days[6])}, ${days[6].slice(0, 4)}` : fullDate(date);
   function chooseDate(day: string) {
     setDate(day); setBookingStart(null);
@@ -126,7 +138,7 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
       {!picked.length && <p className="p-3 text-sm text-fg-muted">No appointments on this day.</p>}</div>
   </section>;
 
-  return <div className="space-y-4">
+  return <>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h1 className="text-2xl font-semibold tracking-tight">{label}</h1><p className="mt-1 text-sm text-fg-muted">{people.length} of {roster.length} practitioners · {timezone}</p></div>
       <nav aria-label="Calendar view" className={SEGMENT_TRACK}>{(["day","week","month"] as const).map(v => <Link key={v} prefetch={false}
@@ -191,6 +203,5 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
           <b className="block text-sm">{Number(d.slice(-2))}</b></button>)}</div>{agendaList}</div>
       </>}
     </ContentSwap>}
-    {selectedVisit && <DeskVisitDetails key={selectedVisit.appointmentId} visit={selectedVisit} studioId={studioId} timezone={timezone} onClose={() => setVisit(null)} />}
-  </div>;
-}
+  </>;
+});

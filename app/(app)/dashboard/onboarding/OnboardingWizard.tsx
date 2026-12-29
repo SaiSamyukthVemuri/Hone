@@ -3,6 +3,7 @@
 import {
   useEffect,
   useId,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -23,9 +24,11 @@ import {
 import { absorbTransportFailure } from "@/lib/reliability/server-action-transport";
 import { OnboardingModal } from "./OnboardingModal";
 import { Celebration } from "./Celebration";
+import { ContentSwap } from "@/components/motion/content-swap";
 import { CopyButton } from "@/components/copy-button";
 import { StudioTimezoneSelect } from "@/components/studio-timezone-select";
-import { timezoneLabel, timezoneOptions } from "@/lib/studios/timezone-labels";
+import zoneLabels from "@/lib/onboarding/zone-labels.json";
+import { timezoneLabel, timezoneOptionsFromLabels } from "@/lib/studios/timezone-labels";
 import {
   acknowledgeWelcomeAction,
   confirmStudioTimezoneAction,
@@ -48,18 +51,15 @@ function ProgressBar({
   activeIndex: number;
 }) {
   return (
-    <ol className="grid grid-cols-7 gap-1.5" aria-label="Setup progress">
+    <ol className="grid grid-cols-7 gap-1.5" aria-hidden="true">
       {steps.map((s, i) => {
-        const filled = s.status === "done" || i <= activeIndex;
+        const filled = s.status === "done" || i === activeIndex;
         return (
-          <li key={s.key}>
+          <li key={s.key} className="h-1.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
             <div
-              className={`h-1.5 w-full rounded-full ${
-                filled
-                  ? "bg-neutral-900 dark:bg-white"
-                  : "bg-neutral-200 dark:bg-neutral-800"
+              className={`h-full origin-left bg-neutral-900 transition-transform motion-reduce:transition-none dark:bg-white ${
+                filled ? "scale-x-100" : "scale-x-0"
               }`}
-              aria-hidden
             />
           </li>
         );
@@ -126,12 +126,24 @@ export function OnboardingWizard({
   const [detailsError, setDetailsError] = useState("");
   const [timezoneError, setTimezoneError] = useState("");
   const titleId = useId();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const positionId = useId();
   const descId = useId();
   const timezoneFormId = useId();
 
   const active = model.steps.find((s) => s.key === activeStep) ?? model.steps[0];
+  const needsOptions = open && active.key === "timezone" && active.status !== "done";
+  const options = useMemo(
+    () => needsOptions ? timezoneOptionsFromLabels(model.timezone.choices, zoneLabels) : [],
+    [needsOptions, model.timezone.choices],
+  );
   const activeIndex = ONBOARDING_STEP_ORDER.indexOf(active.key);
   const stepNumber = activeIndex + 1;
+  const previousStep = useRef(active.key);
+  useEffect(() => {
+    if (open && previousStep.current !== active.key) titleRef.current?.focus();
+    previousStep.current = active.key;
+  }, [open, active.key]);
   const total = model.totalCount;
   const nextKey = ONBOARDING_STEP_ORDER[activeIndex + 1];
   const prevKey = ONBOARDING_STEP_ORDER[activeIndex - 1];
@@ -200,7 +212,7 @@ export function OnboardingWizard({
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1">
             <ProgressBar steps={model.steps} activeIndex={activeIndex} />
-            <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+            <p id={positionId} className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
               Step {stepNumber} of {total}
               {active.key === "welcome" ? " · about 5 minutes" : ""}
             </p>
@@ -216,10 +228,13 @@ export function OnboardingWizard({
         </div>
       </div>
 
-      <div className="mt-5">
+      <ContentSwap swapKey={active.key} className="mt-5">
         <div className="flex items-center gap-3">
           <h2
             id={titleId}
+            ref={titleRef}
+            tabIndex={-1}
+            aria-describedby={positionId}
             className="font-[var(--font-fraunces)] text-2xl font-bold tracking-tight text-neutral-900 dark:text-neutral-50"
           >
             {active.title}
@@ -340,7 +355,7 @@ export function OnboardingWizard({
             <StudioTimezoneSelect
               id={`${timezoneFormId}-select`}
               name="timezone"
-              options={timezoneOptions(model.timezone.choices)}
+              options={options}
               current={null}
               className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
             />
@@ -355,7 +370,7 @@ export function OnboardingWizard({
             </span>
           </div>
         )}
-      </div>
+      </ContentSwap>
 
       <div className="mt-6 flex flex-wrap items-center gap-2">
         {active.key === "welcome" && (
@@ -373,20 +388,25 @@ export function OnboardingWizard({
               }
               const moved = detailsAddress.trim() !== studioAddress.trim();
               const changed = moved || studio !== studioName.trim() || owner !== ownerName.trim();
+              if (!changed) {
+                setActiveStep("timezone");
+                startTransition(() => {
+                  acknowledgeWelcomeAction().catch(absorbTransportFailure);
+                });
+                return;
+              }
               startTransition(async () => {
-                if (changed) {
-                  let saved: Awaited<ReturnType<typeof saveStudioDetailsAction>>;
-                  try {
-                    saved = await saveStudioDetailsAction(studio, owner, ...(moved ? [detailsAddress] : []));
-                  } catch (error) {
-                    absorbTransportFailure(error);
-                    setDetailsError("We couldn’t save your details. Check your connection and try again.");
-                    return;
-                  }
-                  if (!saved?.ok) {
-                    setDetailsError("Enter your studio name and your name (up to 100 characters each), then try again.");
-                    return;
-                  }
+                let saved: Awaited<ReturnType<typeof saveStudioDetailsAction>>;
+                try {
+                  saved = await saveStudioDetailsAction(studio, owner, ...(moved ? [detailsAddress] : []));
+                } catch (error) {
+                  absorbTransportFailure(error);
+                  setDetailsError("We couldn’t save your details. Check your connection and try again.");
+                  return;
+                }
+                if (!saved?.ok) {
+                  setDetailsError("Enter your studio name and your name (up to 100 characters each), then try again.");
+                  return;
                 }
                 acknowledgeWelcomeAction().catch(absorbTransportFailure);
                 setActiveStep("timezone");
