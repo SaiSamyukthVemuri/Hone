@@ -56,12 +56,15 @@ export function ClientPersonalNotesEditor({
   >;
 }) {
   // Constraint: a route refresh must not advance the version under an open draft.
-  const [opened, setOpened] = useState<typeof firstRead | null>(null);
-  const [saved, setSaved] = useState<(typeof firstRead & { updated_at: string }) | null>(null);
-  const initial = opened ?? firstRead;
+  type NoteRead = typeof firstRead & { warningUnverified?: boolean };
+  const [opened, setOpened] = useState<NoteRead | null>(null);
+  const [saved, setSaved] = useState<(NoteRead & { updated_at: string }) | null>(null);
+  const initial: NoteRead = opened ?? firstRead;
   const currentSave = saved && !laterRead(initial.updated_at, saved.updated_at) ? saved : null;
   const revision = currentSave?.updated_at ?? initial.updated_at;
-  const warningsNeedRefresh = useRef(false);
+  // A notes-only check cannot attest to a hidden warning from a different revision.
+  const warningsNeedRefresh = currentSave?.warningUnverified &&
+    (initial.warningUnverified || initial.updated_at !== currentSave.updated_at);
   const [warningsOpen, setWarningsOpen] = useState(false);
   const warningsPanel = useRef<HTMLDetailsElement>(null);
   const [editing, setEditing] = useState(false);
@@ -74,7 +77,8 @@ export function ClientPersonalNotesEditor({
     setWarningsDraft(value);
   }
 
-  const shownWarnings = currentSave?.private_warnings ?? initial.private_warnings;
+  const shownWarnings = warningsNeedRefresh ? "" :
+    currentSave && !currentSave.warningUnverified ? currentSave.private_warnings : initial.private_warnings;
   const [notesChanged, setNotesChanged] = useState(false);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const [state, formAction, pending] = useActionState(
@@ -102,11 +106,9 @@ export function ClientPersonalNotesEditor({
           if (result === "unchanged") return { status: "error", message: "Your changes are not on file. Review them and press Save to try again." };
           if (result === "conflict") return { ...prev, message: "The saved notes changed. Review the client in another tab before making further changes." };
           if (result === "unavailable") return { ...prev, message: INTERRUPTED };
-          // Constraint: an omitted warning was never compared. Do not write a stale copy after a lost response.
-          if (sent.private_warnings === null && result.matched !== revision) warningsNeedRefresh.current = true;
           confirmed = result.matched;
         } else {
-          if (sent.private_warnings !== null && warningsNeedRefresh.current) {
+          if (sent.private_warnings !== null && warningsNeedRefresh) {
             return { status: "error", message: "Open the client in another tab to review and edit private warnings. Keep this tab open for your edits." };
           }
           if (revision) formData.set("notes_revision", revision);
@@ -119,10 +121,13 @@ export function ClientPersonalNotesEditor({
         if (!isUnconfirmedActionResponse(error)) throw error;
         return { status: "uncertain", message: INTERRUPTED, sent, before };
       }
+      const warningUnverified = sent.private_warnings === null &&
+        (warningsNeedRefresh || (checking && confirmed !== revision));
       const snapshot = {
         updated_at: confirmed,
         personal_notes: sent.personal_notes,
-        private_warnings: sent.private_warnings ?? shownWarnings,
+        private_warnings: warningUnverified ? "" : (sent.private_warnings ?? shownWarnings),
+        warningUnverified,
       };
       setSaved(snapshot);
       const changedNotes = notesRef.current && notesRef.current.value !== sent.personal_notes;
@@ -290,15 +295,21 @@ export function ClientPersonalNotesEditor({
               Sensitive practitioner-only notes. Keep this closed when a
               client can see your screen.
             </p>
-            <textarea
-              name="private_warnings"
-              value={warningsDraft ?? shownWarnings}
-              onChange={(e) => editWarnings(e.target.value)}
-              rows={6}
-              maxLength={MAX_NOTE_LENGTH}
-              placeholder="Repeated lateness, ignored aftercare, uncomfortable interaction, boundaries, safety notes…"
-              className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
-            />
+            {warningsNeedRefresh && warningsDraft === null ? (
+              <p role="alert" className="text-xs text-neutral-600 dark:text-neutral-400">
+                Open the client in another tab to review and edit private warnings.
+              </p>
+            ) : (
+              <textarea
+                name="private_warnings"
+                value={warningsDraft ?? shownWarnings}
+                onChange={(e) => editWarnings(e.target.value)}
+                rows={6}
+                maxLength={MAX_NOTE_LENGTH}
+                placeholder="Repeated lateness, ignored aftercare, uncomfortable interaction, boundaries, safety notes…"
+                className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
+              />
+            )}
             {hasWarnings && (
               <p className="text-[11px] text-neutral-500">
                 Existing private warnings are saved on this client.

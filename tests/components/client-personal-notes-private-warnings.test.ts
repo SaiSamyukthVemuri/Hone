@@ -351,3 +351,43 @@ it.each([true, false])("uses the current warning disclosure when save resolves w
     }
   } finally { act(() => root.unmount()); }
 });
+
+it.each([2, 3])("only trusts refreshed warnings on or after the checked revision (read %s)", async n => {
+  const stamp = (i: number) => `2026-12-28T04:30:00.00100${i}+00:00`;
+  const action = vi.fn<Action>().mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockResolvedValueOnce({ ok: true, revision: stamp(4) });
+  const checkAction = vi.fn().mockResolvedValue({ matched: stamp(2) });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const show = (version: number) => act(async () => {
+    root.render(createElement(ClientPersonalNotesEditor, {
+      clientId: "client-synthetic",
+      initial: {
+        updated_at: stamp(version), personal_notes: version === 1 ? "original" : "my new draft",
+        private_warnings: "flag " + version,
+      },
+      action, checkAction,
+    }));
+  });
+  try {
+    await show(1);
+    await editNotes(host);
+    await save(host);
+    await save(host);
+    expect(checkAction).toHaveBeenCalledTimes(1);
+    expect(action).toHaveBeenCalledTimes(1);
+    await setOpen(host, true);
+    expect(warningsField(host)?.value).not.toBe("flag 1");
+    expect(host.textContent).toContain("another tab");
+    await setOpen(host, false);
+    await show(n);
+    expect(host.textContent).not.toContain("flag " + n);
+    await setOpen(host, true);
+    expect(warningsField(host)?.value).toBe("flag " + n);
+    await type(warningsField(host)!, EDITED);
+    await save(host);
+    expect(action).toHaveBeenCalledTimes(2);
+    expect(action.mock.calls[1]![0].get("notes_revision")).toBe(stamp(n));
+    expect(action.mock.calls[1]![0].get("private_warnings")).toBe(EDITED);
+  } finally { act(() => root.unmount()); }
+});
