@@ -1603,7 +1603,22 @@ describe("HON-62: the WebKit time-input job gates only merge groups", () => {
     const gate = jobs["merge-group-suite"];
     expect(gate.name).toBe("merge queue full suite");
     expect(gate.if).toBe("${{ always() && github.event_name == 'merge_group' }}");
-    expect(gate.steps).toHaveLength(1);
+    expect(gate.steps).toHaveLength(4);
+    expect(gate.steps.slice(1)).toEqual([
+      {
+        uses: expect.stringMatching(/^actions\/checkout@[a-f0-9]{40}$/),
+        with: { "persist-credentials": false, "sparse-checkout": "scripts/check-queue-junit.py", "sparse-checkout-cone-mode": false },
+      },
+      {
+        uses: expect.stringMatching(/^actions\/download-artifact@[a-f0-9]{40}$/),
+        with: { pattern: "junit-*", path: "${{ runner.temp }}/queue-junit" },
+      },
+      {
+        name: "Require every tracked test file to run without skips",
+        env: { SHARDS: "${{ needs.changes.outputs.browser_shard_total }}" },
+        run: 'python3 -I scripts/check-queue-junit.py "$RUNNER_TEMP/queue-junit" "$SHARDS"',
+      },
+    ]);
     expect(gate.steps[0].if).toBeUndefined();
     expect(gate.steps[0].env).toEqual({ CHECKS: "${{ toJSON(needs) }}" });
   });
@@ -2640,8 +2655,8 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   it("the checkout count across the workflow directory is the reviewed one", () => {
     expect(
       checkoutCount(WORKFLOWS),
-      "9 in ci.yml (the aggregator has none; canonical-record added by #825 6215529089; storage-photos by E-GAPS; webkit-hon-62 by HON-62; records-preflight by CI-COST-02) + 1 in nightly.yml + 1 in restore-drill.yml (DR-01A) + 1 in production-record-refresh.yml (automated record refresh)",
-    ).toBe(14);
+      "12 in ci.yml including merge-group-suite, plus nightly, restore-drill and production-record-refresh",
+    ).toBe(15);
   });
 
   // -------------------------------------------------------------------------
