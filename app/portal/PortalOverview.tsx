@@ -70,16 +70,13 @@ function TaskRow({ task, icon, title, detail, action }: { task: string; icon: Po
   );
 }
 
-function VisitTime({ appointment, timezone }: { appointment: PortalUpcomingAppointment; timezone: string }) {
-  return (
-    <time dateTime={appointment.startsAt}>
-      {new Intl.DateTimeFormat("en", {
-        dateStyle: "full", timeZone: timezone,
-      }).format(new Date(appointment.startsAt))} · {new Intl.DateTimeFormat("en", {
-        hour: "numeric", minute: "2-digit", timeZoneName: "short", timeZone: timezone,
-      }).format(new Date(appointment.startsAt))}
-    </time>
-  );
+function VisitTime({ startsAt, date, time }: {
+  startsAt: string;
+  date: Intl.DateTimeFormat;
+  time: Intl.DateTimeFormat;
+}) {
+  const start = new Date(startsAt);
+  return <time dateTime={startsAt}>{date.format(start)} · {time.format(start)}</time>;
 }
 
 function CalendarDownload({ appointment, studioName }: { appointment: PortalUpcomingAppointment; studioName: string }) {
@@ -101,6 +98,12 @@ export function PortalAppointments({ upcoming, studioName, timezone, title, desc
   preview?: boolean;
 }) {
   const next = upcoming?.[0];
+  const formatters = next && {
+    date: new Intl.DateTimeFormat("en", { dateStyle: "full", timeZone: timezone }),
+    time: new Intl.DateTimeFormat("en", {
+      hour: "numeric", minute: "2-digit", timeZoneName: "short", timeZone: timezone,
+    }),
+  };
   return (
     <section className={styles.appointments} aria-label={title}>
       <div className={styles.cardHead}>
@@ -110,7 +113,7 @@ export function PortalAppointments({ upcoming, studioName, timezone, title, desc
       {description && <p className={styles.cardNote}>{description}</p>}
       {upcoming === null ? (
         <div className={styles.cardBody}><AppointmentReadFailure /></div>
-      ) : !next ? (
+      ) : !next || !formatters ? (
         <div className={styles.cardBody}><p>No upcoming appointments</p></div>
       ) : (
         <>
@@ -121,7 +124,7 @@ export function PortalAppointments({ upcoming, studioName, timezone, title, desc
             </div>
             <div>
               <h3>{next.serviceName}</h3>
-              <p><VisitTime appointment={next} timezone={timezone} /></p>
+              <p><VisitTime startsAt={next.startsAt} {...formatters} /></p>
               <p>{next.durationMinutes} min · {studioName}</p>
             </div>
           </div>
@@ -136,7 +139,7 @@ export function PortalAppointments({ upcoming, studioName, timezone, title, desc
               <summary>{upcoming.length - 1} more upcoming {upcoming.length === 2 ? "appointment" : "appointments"}</summary>
               <ul>{upcoming.slice(1).map(appointment => (
                 <li key={appointment.id} data-portal-appointment-id={appointment.id}>
-                  <div><strong>{appointment.serviceName}</strong><p><VisitTime appointment={appointment} timezone={timezone} /> · {appointment.durationMinutes} min</p></div>
+                  <div><strong>{appointment.serviceName}</strong><p><VisitTime startsAt={appointment.startsAt} {...formatters} /> · {appointment.durationMinutes} min</p></div>
                   {!preview && <CalendarDownload appointment={appointment} studioName={studioName} />}
                   {appointment.manageToken && !preview && <Link prefetch={false} className={styles.actionLink} href={`/manage/${appointment.manageToken}`}>Manage</Link>}
                 </li>

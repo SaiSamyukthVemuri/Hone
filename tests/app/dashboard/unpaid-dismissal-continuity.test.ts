@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { IntakeAwaitingReview } from "@/lib/dashboard/intakes-awaiting-review";
 import { openedAttention } from "./helpers/opened-attention";
 
 const h = vi.hoisted(() => ({
@@ -26,7 +28,7 @@ vi.mock("@/lib/dashboard/attention-dismissal-store", () => ({
   restoreResolvedDismissals: vi.fn(async () => undefined),
 }));
 
-const { NeedsAttentionSection } = await import("@/app/(app)/dashboard/secondary-stack");
+const { NeedsAttentionSection, loadAttentionCount } = await import("@/app/(app)/dashboard/secondary-stack");
 const { dismissAttentionAction } = await import("@/app/(app)/dashboard/attention-actions");
 
 const owes = (outstandingCents: number) => ({
@@ -38,9 +40,8 @@ const owes = (outstandingCents: number) => ({
 });
 const NOTHING_OWED = { ok: true, items: [], windowDays: null, notReturned: 0, unlisted: 0 };
 
-async function dashboard(outstandingCents: number): Promise<{ html: string; props: string; listed: boolean }> {
-  h.loader.mockResolvedValue(owes(outstandingCents));
-  const el = (await NeedsAttentionSection({
+function dashboardProps(intakes: IntakeAwaitingReview[] = []): Parameters<typeof NeedsAttentionSection>[0] {
+  return {
     isOwner: true,
     todayLocal: "2026-11-02",
     studioId: "studio-1",
@@ -48,14 +49,19 @@ async function dashboard(outstandingCents: number): Promise<{ html: string; prop
     practitionerId: null,
     unpaidAll: false,
     unpaidHrefs: { all: "?unpaid=all", recent: "?" },
-    attentionSources: Promise.resolve([[], 1, null, []]),
+    attentionSources: Promise.resolve([intakes, 1, null] as const),
     staffManaged: Promise.resolve(false),
     procedureActions: Promise.resolve({ reviewedSessions: 0, incompleteRecords: 0, missingProbeLots: 0, aftercareNotMarked: 0, recordsMissingDetails: 0, detailGaps: [] }),
     upcomingVisitClients: Promise.resolve(new Set<string>()),
     followUpAssistant: Promise.resolve({ items: [], hasItems: false, totalFound: 0 }),
     expiringSupplies: Promise.resolve([]),
-  } as never)) as { props: unknown };
-  const html = openedAttention(el as never);
+  };
+}
+
+async function dashboard(outstandingCents: number): Promise<{ html: string; props: string; listed: boolean }> {
+  h.loader.mockResolvedValue(owes(outstandingCents));
+  const el = await NeedsAttentionSection(dashboardProps());
+  const html = openedAttention(el);
   return { html, props: JSON.stringify(el.props), listed: html.includes('data-attention-issue="unpaid"') };
 }
 
@@ -71,6 +77,38 @@ beforeEach(() => {
 
 describe("a reminder dismissed before this change, stored as the owed cents", () => {
   beforeEach(() => { h.stored = [{ itemKey: "unpaid:a1", instanceToken: "c5000" }]; });
+
+  it("sends only the panel fields and keeps every visible card and the dismissed visit available on expansion", async () => {
+    h.loader.mockResolvedValue(owes(5000));
+    const props = dashboardProps(Array.from({ length: 5 }, (_, i) => ({
+      clientId: `review-${i}`, clientName: `Client ${i}`, submittedAt: "2026-11-01T10:00:00Z",
+    })));
+    const panel = await NeedsAttentionSection(props);
+    expect(Object.keys(panel.props.needs).sort()).toEqual([
+      "clients", "detailsWindow", "notReturnedCount", "studioItems", "unavailableChecks",
+    ]);
+    expect(await loadAttentionCount(props)).toEqual({ clients: 5, items: 5 });
+
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const click = (id: string) => act(async () => host.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!.click());
+    try {
+      act(() => root.render(panel));
+      expect(host.querySelectorAll("[data-attention-client]")).toHaveLength(4);
+      await click("needs-attention-toggle");
+      expect(host.querySelectorAll("[data-attention-client]")).toHaveLength(5);
+      expect(host.querySelector('a[href="/clients/review-4/intake"]')).not.toBeNull();
+      expect(host.querySelector('[data-attention-issue="unpaid"]')).toBeNull();
+      await click("attention-dismissed-toggle");
+      expect(host.querySelector('a[href="/calendar/a1"]')).not.toBeNull();
+      await click("attention-restore");
+      expect(h.rpc).toHaveBeenCalledWith("restore_attention_item", { p_studio: "studio-1", p_item_key: "unpaid:a1" });
+    } finally {
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  });
 
   it.each([5000, 4999, 1])("stays dismissed while %i cents are owed", async (cents) => {
     const d = await dashboard(cents);

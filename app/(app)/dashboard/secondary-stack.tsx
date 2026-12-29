@@ -352,7 +352,13 @@ export async function NeedsAttentionSection(props: OwnerNeedsInputs) {
   const v = await resolveVisibleNeeds(props);
   return (
     <NeedsAttentionPanel
-      needs={v.shown}
+      needs={{
+        clients: v.shown.clients,
+        studioItems: v.shown.studioItems,
+        unavailableChecks: v.shown.unavailableChecks,
+        detailsWindow: v.shown.detailsWindow,
+        notReturnedCount: v.shown.notReturnedCount,
+      }}
       dismissed={v.dismissed}
       isOwner={props.isOwner}
       dismissalsEnabled={v.dismissalsEnabled}
