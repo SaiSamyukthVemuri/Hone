@@ -21,6 +21,18 @@ npm run dev                                # http://localhost:3000
 
 Required environment variables are documented in [docs/10_DEPLOYMENT_AND_ENV.md](./docs/10_DEPLOYMENT_AND_ENV.md). Missing variables fail loudly in production but tolerate sensible defaults in dev.
 
+### Optional Git hooks
+
+Use a dedicated clone. Linked worktrees share Git hooks. After `npm ci`, put
+hk 2.19.0, Pkl 0.33.2, and Bun 1.5.0 on your `PATH`. Run `hk install` in the
+clone root. Run `hk uninstall` there to remove the hooks.
+
+On commit, hk formats the staged JavaScript and TypeScript files
+with `bun fmt`. It restages the results and runs the project's ESLint rules.
+On push, hk runs `npm run verify:prepush` without hiding uncommitted changes.
+If it passes, hk runs the full CI typecheck with an 8 GiB Node heap limit.
+Allow several minutes for a cold typecheck.
+
 ## Branching
 
 - Branch off the default branch `claude/build-hone-saas-hOex7`.

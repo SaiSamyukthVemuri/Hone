@@ -1,0 +1,32 @@
+amends "hk:/Config.pkl"
+
+min_hk_version = "2.19.0"
+
+local sourceFiles = List("*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs")
+
+steps {
+  ["format"] {
+    glob = sourceFiles
+    check = "bun fmt --check -- {{files}}"
+    fix = "bun fmt -- {{files}}"
+  }
+  ["lint"] {
+    glob = sourceFiles
+    depends = List("format")
+    check = "node_modules/.bin/eslint -- {{files}}"
+  }
+}
+
+hooks {
+  ["pre-push"] {
+    stash = "none"
+    steps {
+      ["verify"] { check = "npm run verify:prepush" }
+      ["typecheck"] {
+        depends = List("verify")
+        env { ["NODE_OPTIONS"] = "--max-old-space-size=8192" }
+        check = "npm run typecheck"
+      }
+    }
+  }
+}

@@ -321,6 +321,8 @@ describe("plan: what a deterministic refresh refuses to paper over", () => {
 
   it("the runtime decision is the guard's own: a production build script ships, an operator script does not", () => {
     expect(mergeChanges(["scripts/check-production-env-gates.mjs"]).runtime).toBe(true);
+    expect(mergeChanges(["hk.pkl"]).runtime).toBe(false);
+    expect(mergeChanges(["public/hk.pkl"]).runtime).toBe(true);
     expect(mergeChanges(["scripts/ci-plan.mjs", "tests/a.test.ts", "e2e/a.spec.ts", ".github/workflows/ci.yml", "docs/a.md"]).runtime).toBe(false);
     expect(mergeChanges(["components/a.tsx"]).runtime).toBe(true);
   });
