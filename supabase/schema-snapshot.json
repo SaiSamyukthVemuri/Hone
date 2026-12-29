@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 395,
-    "last": "0724_intake_request_receipts.sql",
-    "sha256": "cbcf812ae15723b9c31c6a1c85f9bffe262e00276bce5f193d6a1cada3ed02ff"
+    "count": 396,
+    "last": "0725_atomic_quick_import.sql",
+    "sha256": "783edce10cb0682a19474e90cb6de9d7d4c191c31a4a8ee8d61c0c7cef6652c2"
   },
   "public": {
     "tables": [
@@ -384,6 +384,7 @@
       "close_delivery_concern",
       "close_new_client_waitlist_admission_round",
       "close_unbooked_new_client_waitlist_invitation",
+      "commit_quick_import_once",
       "complete_session_chart",
       "complete_stripe_account_provisioning",
       "complete_stripe_customer_provisioning",

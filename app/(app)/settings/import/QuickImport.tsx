@@ -2,7 +2,7 @@
 
 import { displayArea } from "@/lib/sessions/display-area";
 import { copyText } from "@/lib/clipboard/copy-text";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 import Link from "next/link";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -25,6 +25,7 @@ const SOURCE_OPTIONS: { value: string; label: string }[] = [
 
 export function QuickImport({ template }: { template: string }) {
   const [text, setText] = useState("");
+  const request = useRef<string | null>(null);
   const [sourceType, setSourceType] = useState("paper_card");
   const [preview, setPreview] = useState<PreviewSummary | null>(null);
   const [summary, setSummary] = useState<ConfirmSummary | null>(null);
@@ -35,6 +36,7 @@ export function QuickImport({ template }: { template: string }) {
   useUnsavedChangesGuard("quick-import", text.trim() !== "" && summary === null);
 
   function reset() {
+    request.current = null;
     setText("");
     setPreview(null);
     setSummary(null);
@@ -46,8 +48,10 @@ export function QuickImport({ template }: { template: string }) {
     setSummary(null);
     startTransition(async () => {
       const res = await previewImportAction(text);
-      if (res.ok) setPreview(res.preview);
-      else {
+      if (res.ok) {
+        request.current = crypto.randomUUID();
+        setPreview(res.preview);
+      } else {
         setPreview(null);
         setFailure(res);
       }
@@ -57,8 +61,14 @@ export function QuickImport({ template }: { template: string }) {
   function onConfirm() {
     setFailure(null);
     startTransition(async () => {
-      const res = await confirmImportAction(text, sourceType);
+      const key = request.current;
+      if (!key) return;
+      const res = await confirmImportAction(text, sourceType, key).catch((): ImportFailure => ({
+        ok: false, error: "We couldn’t confirm the import. Retry here with the same details.",
+      }));
+      if (request.current !== key) return;
       if (res.ok) {
+        request.current = null;
         setSummary(res.summary);
         setPreview(null);
       } else {
@@ -93,7 +103,13 @@ export function QuickImport({ template }: { template: string }) {
           <span className="text-neutral-600 dark:text-neutral-400">Source</span>
           <select
             value={sourceType}
-            onChange={(e) => setSourceType(e.target.value)}
+            disabled={isPending}
+            onChange={(e) => {
+              setSourceType(e.target.value);
+              request.current = null;
+              setPreview(null);
+              setFailure(null);
+            }}
             className={fieldControlClass({ fullWidth: false })}
           >
             {SOURCE_OPTIONS.map((o) => (
@@ -126,6 +142,7 @@ export function QuickImport({ template }: { template: string }) {
           id="import-text"
           value={text}
           onChange={(e) => {
+            request.current = null;
             setText(e.target.value);
             setPreview(null);
             setFailure(null);

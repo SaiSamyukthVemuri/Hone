@@ -198,6 +198,9 @@ export const concurrentWrites = {
   "app/settings/google-calendar-scope-upgrade": [
     "startGoogleCalendarEventScopeUpgradeAction",
   ],
+  "app/settings/import/import-partial-failure-characterization": [
+    "confirmImportAction",
+  ],
   "app/settings/new-studio-texts": [
     "setWaitlistTextsAction",
   ],
@@ -317,9 +320,6 @@ export const successfulWrites = {
   ],
   "app/settings/data/export-emission-parity": [
     "exportStudioDataAction",
-  ],
-  "app/settings/import/operator-assisted-gate": [
-    "confirmImportAction",
   ],
   "app/settings/machine-switch-actions": [
     "saveStudioMachinesAction",

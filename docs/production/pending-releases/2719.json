@@ -1,0 +1,10 @@
+{
+  "pr": 2719,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0725_atomic_quick_import.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Apply 0725 before runtime so the authenticated import transaction is available.",
+  "release_receipt": "01-ops/2719-release-receipt.json"
+}
