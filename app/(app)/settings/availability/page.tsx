@@ -120,6 +120,7 @@ export default async function AvailabilitySettingsPage({
           defaults={defaults}
           overrides={overrides}
           blockouts={blockouts}
+          todayLocal={today}
         />
         <RecurringBreaksSection
           rules={recurringRules}
@@ -170,6 +171,7 @@ export default async function AvailabilitySettingsPage({
           defaults={defaults}
           overrides={overrides}
           blockouts={blockouts}
+          todayLocal={today}
         />
         <RecurringBreaksSection
           rules={recurringRules}

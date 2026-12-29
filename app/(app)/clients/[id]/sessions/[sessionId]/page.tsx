@@ -213,8 +213,9 @@ export default async function SessionDetailPage({
       p_studio_id: studio.id,
       p_target_session_id: session.id,
     });
-  const readElectrolysisContext = () =>
-    Promise.all([
+  const readElectrolysisContext = () => {
+    const todayLocal = todayInTz(studio.timezone);
+    return Promise.all([
       readBlockChain(),
       createClient().then((db) => loadMultiplexOffer(db as unknown as MachineDb, studio.id)),
       createClient().then(async (db) => {
@@ -226,13 +227,14 @@ export default async function SessionDetailPage({
         switches: read.kind === "on" ? read.settings : null,
         soleMachine: read.kind === "off" && !session.chart_completed_at ? await readSoleMachine((await createClient()) as unknown as MachineDb, studio.id) : null,
       })),
-      getProbeLotSuggestions(studio.id),
-      getProbeLotInventory(studio.id),
+      getProbeLotSuggestions(studio.id, todayLocal),
+      getProbeLotInventory(studio.id, todayLocal),
       getSessionNumberForClient(studio.id, id, session.id),
       getPriorLaserSessionCount(studio.id, id, session.started_at),
     ]).then(([blockChain, multiplexOffer, convertRead, { switches: machineSwitches, soleMachine }, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
       blockChain, multiplexOffer, convertRead, machineSwitches, soleMachine, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
     }));
+  };
 
   const [
     sessionPhotos,

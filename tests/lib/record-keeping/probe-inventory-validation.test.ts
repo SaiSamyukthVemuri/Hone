@@ -43,6 +43,7 @@ function fakeSupabase(row: Record<string, unknown> | null, error = false) {
 }
 
 const base = {
+  studioTimezone: "America/Toronto",
   probeInventoryItemId: ITEM,
   probeKey: F3,
   manualLotNumber: null,
@@ -52,6 +53,7 @@ const base = {
 describe("manual path (#11)", () => {
   it("no inventory id → manual: id null, trimmed text snapshot, not linked", async () => {
     const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO, {
+      studioTimezone: "America/Toronto",
       probeInventoryItemId: null,
       probeKey: F3,
       manualLotNumber: "  ABC-123  ",
@@ -66,6 +68,7 @@ describe("manual path (#11)", () => {
   });
   it("blank manual → null snapshot", async () => {
     const r = await resolveProbeInventorySelection(fakeSupabase(null), STUDIO, {
+      studioTimezone: "America/Toronto",
       probeInventoryItemId: "   ",
       probeKey: F3,
       manualLotNumber: "   ",

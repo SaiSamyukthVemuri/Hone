@@ -91,9 +91,9 @@ export async function getExpiringSterileItems(
 
 export async function getProbeLotInventory(
   studioId: string,
+  todayLocal: string,
 ): Promise<ProbeLotOption[]> {
   const supabase = await createClient();
-  const today = new Date().toISOString().slice(0, 10);
   const { data } = await supabase
     .from("record_keeping_sterile_items")
     .select(
@@ -124,7 +124,7 @@ export async function getProbeLotInventory(
     dateDiscarded: r.date_discarded,
     usedUpOn: r.used_up_on,
   }));
-  return buildProbeLotOptions(rows, today);
+  return buildProbeLotOptions(rows, todayLocal);
 }
 
 export async function getLatestProbeLotByProbeKey(
@@ -154,6 +154,7 @@ export async function getLatestProbeLotByProbeKey(
 
 export async function getProbeLotSuggestions(
   studioId: string,
+  todayLocal: string,
 ): Promise<ProbeLotSuggestions> {
   const supabase = await createClient();
   const { data } = await supabase
@@ -248,13 +249,12 @@ export async function getProbeLotSuggestions(
     .map((s) => s.lastChartedInventoryItemId)
     .filter((id): id is string => !!id);
   if (chartedIds.length > 0) {
-    const today = new Date().toISOString().slice(0, 10);
     const lifecycle = await getInventoryLifecycleByIds(studioId, chartedIds);
     for (const s of [...Object.values(byKey), ...Object.values(byLabel)]) {
       const id = s.lastChartedInventoryItemId;
       if (!id) continue;
       s.lastChartedLifecycle = lifecycle.ok
-        ? chartedLifecycleStatus(lifecycle.byId.get(id), today)
+        ? chartedLifecycleStatus(lifecycle.byId.get(id), todayLocal)
         : "unknown";
     }
   }

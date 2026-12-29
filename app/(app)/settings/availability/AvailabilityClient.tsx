@@ -213,6 +213,7 @@ type Props = {
   defaults: StudioAvailabilityDefault[];
   overrides: StudioAvailabilityOverride[];
   blockouts: StudioBlockout[];
+  todayLocal: string;
 };
 
 export function AvailabilityClient({
@@ -221,6 +222,7 @@ export function AvailabilityClient({
   defaults,
   overrides,
   blockouts,
+  todayLocal,
 }: Props) {
   const initialDays = useMemo(() => daysFromDefaults(defaults), [defaults]);
 
@@ -404,7 +406,6 @@ export function AvailabilityClient({
   }, [days, editingDow]);
 
   const upcomingChanges = useMemo(() => {
-    const todayIso = new Date().toISOString().slice(0, 10);
     type Item =
       | {
           kind: "override";
@@ -420,7 +421,7 @@ export function AvailabilityClient({
         };
     const items: Item[] = [];
     for (const o of overrides) {
-      if (o.effective_date < todayIso) continue;
+      if (o.effective_date < todayLocal) continue;
       items.push({
         kind: "override",
         when: o.effective_date,
@@ -431,7 +432,7 @@ export function AvailabilityClient({
       });
     }
     for (const b of blockouts) {
-      if (b.ends_on < todayIso) continue;
+      if (b.ends_on < todayLocal) continue;
       items.push({
         kind: "blockout",
         when: b.starts_on,
@@ -441,7 +442,7 @@ export function AvailabilityClient({
     }
     items.sort((a, b) => a.when.localeCompare(b.when));
     return items.slice(0, 5);
-  }, [overrides, blockouts]);
+  }, [overrides, blockouts, todayLocal]);
 
   return (
     <div className="flex flex-col gap-10">

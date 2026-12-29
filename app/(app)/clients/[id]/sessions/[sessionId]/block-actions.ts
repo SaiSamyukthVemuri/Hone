@@ -650,6 +650,7 @@ export async function createTreatmentAreaWithEntryAction(
   const supabase = await createClient();
 
   const inv = await resolveProbeInventorySelection(supabase, studio.id, {
+    studioTimezone: studio.timezone,
     probeInventoryItemId: input.probeInventoryItemId ?? null,
     probeKey: probeCheck.columns.probe_key,
     manualLotNumber: input.probeLotNumber ?? null,
@@ -1020,6 +1021,7 @@ export async function updateTreatmentAreaWithEntryAction(
   }
 
   const inv = await resolveProbeInventorySelection(supabase, studio.id, {
+    studioTimezone: studio.timezone,
     probeInventoryItemId: input.probeInventoryItemId ?? null,
     probeKey: probeCheck.columns.probe_key,
     manualLotNumber: input.probeLotNumber ?? null,
