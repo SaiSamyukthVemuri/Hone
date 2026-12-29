@@ -11,6 +11,8 @@ import {
   RESCHEDULE_NUDGE_REASONS,
   type CancellationReasonValue,
 } from "@/lib/booking/cancellation-reasons";
+import { useEarlyAnswer } from "@/lib/forms/early-answers";
+import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 
 const FIELD = cx("min-h-12 w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px]", FOCUS_RING, UI_TRANSITION);
 
@@ -38,6 +40,8 @@ export function CancelForm({
   const [note, setNote] = useState("");
   const [followUpAllowed, setFollowUpAllowed] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const earlyReason = useEarlyAnswer<HTMLSelectElement>((box) => setReason(box.value as typeof reason));
+  const earlyNote = useEarlyAnswer<HTMLTextAreaElement>((box) => setNote(box.value));
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<"cancelled" | null>(null);
@@ -120,6 +124,7 @@ export function CancelForm({
             <span className="lowercase italic">optional</span>
           </span>
           <select
+            ref={earlyReason}
             value={reason}
             onChange={(e) =>
               setReason(
@@ -155,6 +160,7 @@ export function CancelForm({
             <span className="lowercase italic">optional</span>
           </span>
           <textarea
+            ref={earlyNote}
             rows={3}
             value={note}
             onChange={(e) => setNote(e.target.value)}
@@ -169,27 +175,32 @@ export function CancelForm({
           </span>
         </label>
 
+        <OnlyOnceStarted>
         <label
           className="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-[15px] leading-[1.5]"
           style={{ color: "#0A0A0A" }}
         >
           <input
             type="checkbox"
+            autoComplete="off"
             checked={followUpAllowed}
             onChange={(e) => setFollowUpAllowed(e.target.checked)}
             className="mt-0.5 size-5 flex-none accent-[#0A0A0A]"
           />
           <span>The studio may contact me about this cancellation.</span>
         </label>
+        </OnlyOnceStarted>
       </section>
 
       {requiresAcknowledgement && (
+        <OnlyOnceStarted>
         <label
           className="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-[15px] leading-[1.5]"
           style={{ color: "#0A0A0A" }}
         >
           <input
             type="checkbox"
+            autoComplete="off"
             checked={acknowledged}
             onChange={(e) => setAcknowledged(e.target.checked)}
             className="mt-0.5 size-5 flex-none accent-[#0A0A0A]"
@@ -199,6 +210,7 @@ export function CancelForm({
             policies.
           </span>
         </label>
+        </OnlyOnceStarted>
       )}
 
       <div className="flex flex-wrap items-center gap-4">

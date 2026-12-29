@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { PendingGetForm } from "@/components/pending-get-form";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { buttonClasses } from "@/components/ui/button";
 import { COVER_LINK, INTERACTIVE_ROW, cx } from "@/components/ui/control-base";
@@ -54,7 +55,7 @@ export default async function StudiosPage({ searchParams }: { searchParams?: Pro
 
 function Search({ query, filtered }: { query: DirectoryQuery; filtered: boolean }) {
   return (
-    <form action="/admin/studios" role="search" className="grid grid-cols-2 items-end gap-3 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto]">
+    <PendingGetForm native action="/admin/studios" role="search" className="grid grid-cols-2 items-end gap-3 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto]">
       <FieldLabel label="Search" className="col-span-2 lg:col-span-1">
         <input type="search" name="q" defaultValue={query.q} maxLength={100} placeholder="Studio, owner or email" className={fieldControlClass()} />
       </FieldLabel>
@@ -65,7 +66,7 @@ function Search({ query, filtered }: { query: DirectoryQuery; filtered: boolean 
         <button type="submit" className={buttonClasses()}>Search</button>
         {filtered ? <Link href="/admin/studios" className={buttonClasses({ variant: "quiet" })}>Clear</Link> : null}
       </div>
-    </form>
+    </PendingGetForm>
   );
 }
 

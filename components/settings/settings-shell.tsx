@@ -154,7 +154,7 @@ export function SettingsShell({ sections, reachable = [], studioName, roleLabel,
           const groups = sections.filter(group => (scope === "Personal settings") === (group.name === "My profile"));
           return groups.length ? <div key={scope} role="group" aria-labelledby={dialogId + location + scope.replace(" ", "-")}>
             <p id={dialogId + location + scope.replace(" ", "-")} className="px-2.5 pt-4 pb-1.5 text-xs font-medium text-fg-muted">{scope}</p>
-            {groups.map(group => <PendingLink pendingLabel="Loading settings…" key={group.name} href={group.links[0].href}
+            {groups.map(group => <PendingLink pendingLabel="Loading settings…" key={group.name} href={group.links[0].href} prefetch={false}
               aria-current={section === group ? "location" : undefined}
               className={navItem + (section === group ? " " + selected : "")}>
               <span className="flex items-center gap-2.5"><SettingIcon name={group.name} />{group.name}</span>

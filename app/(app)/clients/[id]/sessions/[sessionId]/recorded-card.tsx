@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { displayArea } from "@/lib/sessions/display-area";
 import { numbingDisplay, isReactionType, reactionTypeLabel, toleranceLabel } from "@/lib/sessions/clinical-response";
 import { reactionLabelsFromChips } from "@/lib/sessions/reaction-unified";
-import { resolveDisplayChips } from "@/lib/observation-chips";
+import { recordedFindings } from "@/lib/observation-chips";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import type { SessionBlockWithEntries } from "@/lib/supabase/queries";
@@ -55,7 +55,7 @@ function Pass({ entry, block, label, sources, onReuse, probe = null, blockChips 
     ...(shown?.readings ?? []),
     entry.hairs_treated != null ? `${entry.hairs_treated} hairs` : null,
   ].filter(Boolean).join(" · ");
-  const { chips: found, note } = resolveDisplayChips(entry.observation_chips, entry.comments);
+  const { chips: found, note } = recordedFindings(entry.observation_chips, entry.comments);
   const chips = [...found, ...blockChips];
   const source = label ? sources.find((s) => s.key === `${block.id}:${entry.id}`) : null;
   const empty = !native && !readings && found.length === 0 && !note;

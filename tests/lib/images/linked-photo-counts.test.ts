@@ -135,8 +135,9 @@ describe("the print page (source)", () => {
     .replace(/^\s*\/\/.*$/gm, "");
   const lib = readFileSync("lib/images/linked-photo-counts.ts", "utf8");
   it("loads counts only for a per-client pull", () => {
+    expect(code.match(/\bloadLinkedPhotoCounts\s*\(/g)).toHaveLength(1);
     expect(code).toMatch(
-      /const photoCounts = filter\.clientId\s*\?\s*await loadLinkedPhotoCounts\(\s*studioId,\s*filter\.clientId,/,
+      /filter\.clientId\s*\?\s*loadLinkedPhotoCounts\(\s*studioId,\s*filter\.clientId,\s*sessionIds\s*\)\s*:\s*null/,
     );
   });
   it("puts no image, signed URL, storage path or filename into the print", () => {

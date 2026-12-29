@@ -156,6 +156,53 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     expect(text()).toContain("not what the machine itself earned");
   });
 
+  it("updates the reserve without rereading visits and refreshes it when the period or revenue changes", async () => {
+    let reads = 0;
+    const { data, api } = mount(false, false, (d) => {
+      const entry = (date: string, cents: number) => ({
+        date, practitioner: "Avery", grossCollectedCents: cents, refundsCents: 0, netCollectedCents: cents,
+        waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 60, taxCollectedCents: null,
+      });
+      const entries = [entry("2026-11-10", 10000), entry("2026-12-10", 5005)];
+      if (d.activity.status !== "available") throw new Error("Missing test appointments");
+      const appointments = d.activity.appointments;
+      Object.defineProperty(d.activity, "appointments", { get() { reads++; return appointments; } });
+      Object.assign(d, { income: [], revenue: { ...d.revenue, entries } });
+    });
+    await tab("Profitability");
+    const slider = labelled("Share to set aside");
+    expect(text()).toContain("$7.50 toward");
+    expect(reads).toBeGreaterThan(0);
+    reads = 0;
+    setValue(slider, "10");
+    expect(text()).toContain("$15.01 toward");
+    setValue(slider, "0");
+    expect(text()).toContain("$0.00 toward");
+    expect(reads).toBe(0);
+
+    setValue(slider, "10");
+    expect(reads).toBe(0);
+    setValue(labelled("Count cancellations"), "24");
+    expect(text()).toContain("less than 24 hours before the start");
+    expect(reads).toBeGreaterThan(0);
+    setValue(host!.querySelector<HTMLSelectElement>("#pf-period")!, "last-month");
+    expect(text()).toContain("$10.00 toward");
+    const refresh = (revenue: typeof data.revenue, activity = data.activity) => act(() => {
+      root!.render(createElement(PracticeFinanceApp, { api, data: { ...data, revenue, activity } }));
+    });
+    refresh(data.revenue, { status: "unavailable", reason: "Appointments could not be read." });
+    expect(text()).toContain("Appointments could not be read.");
+    expect(text()).toContain("$10.00 toward");
+    refresh({ ...data.revenue, months: data.revenue.months.filter((m) => m.month !== "2026-04") });
+    setValue(slider, "25");
+    expect(text()).toContain("Set-aside unavailable");
+    expect(text()).not.toMatch(/\$[\d,.]+ toward/);
+    refresh({ ...data.revenue, entries: [] });
+    expect(text()).toContain("$0.00 toward");
+    refresh(data.revenue);
+    expect(text()).toContain("$25.00 toward");
+  });
+
   it("a custom partial period shows dated columns, and a period outside the loaded months is refused", async () => {
     mount();
     setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "custom");
@@ -239,6 +286,67 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     expect(text()).toMatch(/Moved \d expenses? to Administration/);
   });
 
+  it("leaves category rows alone while typing and includes intervening changes on save", async () => {
+    const readLabel = vi.fn(() => "Networking");
+    const { api } = mount(false, false, (data) => {
+      const categories = data.categories.map((c) => c.key === "networking" ? { ...c, get label() { return readLabel(); } } : c);
+      Object.assign(data, { categories });
+    });
+    const save = vi.spyOn(api, "saveCategories");
+    await tab("Expenses");
+    readLabel.mockClear();
+    await section("Categories");
+    expect(readLabel).toHaveBeenCalled();
+    readLabel.mockClear();
+    setValue(labelled("New category"), "Travel");
+    setValue(labelled("New category"), "  Travel costs  ");
+    setValue(labelled("Reports as"), "deposit");
+    expect(readLabel).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+
+    await click(buttons().find((b) => b.getAttribute("aria-label") === "Archive Networking")!);
+    expect(labelled("New category").value).toBe("  Travel costs  ");
+    await click(button("Add category"));
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1]![0]).toEqual([
+      ...save.mock.calls[0]![0],
+      { key: "custom_travel_costs", label: "Travel costs", kind: "deposit", consumable: false, builtIn: false, archived: false, mergedInto: null },
+    ]);
+    expect(text()).toContain("Added Travel costs.");
+    expect(labelled("New category").value).toBe("");
+    expect(labelled("Reports as").value).toBe("deposit");
+  });
+
+  it("keeps edits made during a failed category save and retries with the new draft", async () => {
+    const { api } = mount();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const save = vi.spyOn(api, "saveCategories").mockImplementationOnce(async () => {
+      await pending;
+      return { ok: false, message: "Categories couldn't be saved. Try again." };
+    });
+    await tab("Expenses");
+    await section("Categories");
+    setValue(labelled("New category"), "Travel");
+    await click(button("Add category"));
+    expect(button("Add category").disabled).toBe(true);
+    expect(button("Add category").getAttribute("aria-busy")).toBe("true");
+    setValue(labelled("New category"), "Teaching");
+    setValue(labelled("Reports as"), "income");
+    await act(async () => { finish(); });
+
+    expect(text()).toContain("Categories couldn't be saved. Try again.");
+    expect(labelled("New category").value).toBe("Teaching");
+    expect(labelled("Reports as").value).toBe("income");
+    expect(button("Add category").disabled).toBe(false);
+    await click(button("Add category"));
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[0]![0].at(-1)).toMatchObject({ label: "Travel", kind: "operating" });
+    expect(save.mock.calls[1]![0].at(-1)).toMatchObject({ label: "Teaching", kind: "income" });
+    expect(text()).toContain("Added Teaching.");
+    expect(labelled("New category").value).toBe("");
+  });
+
   it("manages categories: archive and a confirmed merge", async () => {
     mount();
     await tab("Expenses");
@@ -319,6 +427,51 @@ describe("Books V7.1 corrections, mounted", () => {
     expect(text()).not.toContain("Not in CAD");
     await click(buttons().find((b) => b.textContent === "Import 7 rows")!);
     expect(text()).toMatch(/Imported 5 expenses and 2 income rows/);
+  });
+
+  it("keeps bank edits focused and updates later duplicate rows before importing", async () => {
+    const { api } = mount();
+    const save = vi.spyOn(api, "importBatch").mockResolvedValue({ ok: false, message: "Import refused." });
+    await tab("Expenses");
+    await section("Import from Notion");
+    const csv = [
+      "Date,Amount,Category,Vendor",
+      "2026-01-03,USD 9.00,Supplies,Sample supplier",
+      "2026-01-03,USD 10.00,Supplies,Sample supplier",
+    ].join("\n");
+    const file = host!.querySelector<HTMLInputElement>('input[accept*="csv"]')!;
+    Object.defineProperty(file, "files", { value: [Object.assign(new File([csv], "bank.csv"), { text: async () => csv })] });
+    await act(async () => { file.dispatchEvent(new Event("change", { bubbles: true })); });
+
+    const first = host!.querySelector<HTMLInputElement>('[aria-label="Bank amount in CAD for row 2"]')!;
+    const second = host!.querySelector<HTMLInputElement>('[aria-label="Bank amount in CAD for row 3"]')!;
+    expect(button("Import 0 rows").disabled).toBe(true);
+    setValue(first, "12.50");
+    second.focus();
+    setValue(second, "12.50");
+    expect(document.activeElement).toBe(second);
+    expect(second.closest("tr")!.textContent).toContain("Repeats an earlier row in this file.");
+    expect(text()).toContain("Already there1 · $12.50");
+
+    first.focus();
+    setValue(first, "");
+    expect(first.closest("tr")!.textContent).toContain("Recorded as US$9.00");
+    expect(second.closest("tr")!.textContent).toContain("Will import");
+    expect(text()).toContain("Not in CAD: US$9.00");
+    setValue(first, "0");
+    expect(first.closest("tr")!.textContent).toContain("Enter the bank amount in CAD");
+    setValue(first, "13.75");
+    expect(document.activeElement).toBe(first);
+    expect(second.value).toBe("12.50");
+    expect(text()).toContain("Will import2 · $26.25");
+    await click(button("Import 2 rows"));
+    expect(save.mock.calls[0]?.[0].expenses).toMatchObject([
+      { total: "13.75", foreignAmount: "9.00" },
+      { total: "12.50", foreignAmount: "10.00" },
+    ]);
+    expect(text()).toContain("Import refused.");
+    expect(first.isConnected).toBe(true);
+    expect(first.value).toBe("13.75");
   });
 
   it("pauses reports while a record is in another currency, then resumes once its CAD amount is entered", async () => {

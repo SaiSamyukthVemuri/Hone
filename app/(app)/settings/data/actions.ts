@@ -154,8 +154,9 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
       supabase
         .from("electrolysis_entries")
         .select(
-          "id, session_id, area, areas, probe_size, probe_lot_id, mode, intensity, duration_seconds, pulse_count, pulse_delay_seconds, comments, observation_chips, created_at, block_id, energy_level, apilus_modality, machine_frequency, minutes_performed, probe_type, hairs_treated, galvanic_ma, galvanic_duration_seconds, galvanic_intensity_percent, thermolysis_intensity_percent, thermolysis_duration_seconds, units_of_lye, deleted_at",
+          "id, session_id, area, areas, probe_size, probe_lot_id, mode, intensity, duration_seconds, pulse_count, pulse_delay_seconds, comments, observation_chips, created_at, block_id, energy_level, apilus_modality, machine_frequency, minutes_performed, probe_type, hairs_treated, galvanic_ma, galvanic_duration_seconds, galvanic_intensity_percent, thermolysis_intensity_percent, thermolysis_duration_seconds, units_of_lye, deleted_at, sessions!inner()",
         )
+        .eq("sessions.studio_id", studio.id)
         .order("created_at", { ascending: false })
         .order("id", { ascending: true })
         .range(from, to),
@@ -164,8 +165,9 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
       supabase
         .from("laser_entries")
         .select(
-          "id, session_id, zone, session_number, equipment_params, observation_notes, created_at, ejection_results, deleted_at",
+          "id, session_id, zone, session_number, equipment_params, observation_notes, created_at, ejection_results, deleted_at, sessions!inner()",
         )
+        .eq("sessions.studio_id", studio.id)
         .order("created_at", { ascending: false })
         .order("id", { ascending: true })
         .range(from, to),

@@ -28,7 +28,7 @@ import type {
 } from "@/lib/machines/machine-queries";
 import { resolveProbeInventorySelection } from "@/lib/record-keeping/probe-inventory-validation";
 import { validateTreatmentArea } from "@/lib/sessions/area-validation";
-import { areaDetailColumn, normalizeClinicalResponse, normalizeAreaSet, normalizedComments, normalizedChips, trimmedOrNull, type AreaSetInput } from "@/lib/sessions/area-normalize";
+import { areaDetailColumn, normalizeClinicalResponse, normalizeAreaSet, commentsForEntryEdit, normalizedComments, normalizedChips, trimmedOrNull, type AreaSetInput } from "@/lib/sessions/area-normalize";
 import { deriveLegacyProjection } from "@/lib/sessions/block-areas";
 import {
   PULSE_COUNT_DEFAULT,
@@ -1084,7 +1084,7 @@ export async function updateTreatmentAreaWithEntryAction(
     p_probe_lot_id: null,
     p_pulse_count: clampPulseCount(readings.pulseCount),
     p_pulse_delay_seconds: resolvePulseDelaySeconds(readings),
-    p_comments: normalizedComments(readings),
+    p_comments: commentsForEntryEdit(readings, updatingEntry),
     p_observation_chips: normalizedChips(readings),
     p_mode: snap.mode,
     p_apilus_modality: snap.apilus_modality,

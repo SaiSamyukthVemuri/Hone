@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  memo, useEffect, useRef, useState,
+  type ChangeEvent, type Dispatch, type FormEvent, type SetStateAction,
+} from "react";
 import { useRouter } from "next/navigation";
 import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import { useStudioZone } from "@/components/studio-clock";
@@ -304,32 +307,15 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
           )}
           {selectedFiles.length > 0 && (
             <div className="space-y-2" role="list" aria-label="Selected photos">
-              {selectedFiles.map(({ file, uploadId }) => (
-                <div key={uploadId} role="listitem" className="rounded-md border border-line p-3">
-                  <div className="flex items-center gap-3">
-                    <SelectedPhotoPreview file={file} />
-                    <p className="min-w-0 break-all text-sm font-medium text-fg">{file.name}</p>
-                    <Button type="button" className="ml-auto shrink-0" size="sm" variant="quiet" disabled={uploading}
-                      aria-label={`Remove ${file.name}`} onClick={() => setSelectedFiles((current) => current.filter((entry) => entry.uploadId !== uploadId))}>
-                      Remove
-                    </Button>
-                  </div>
-                  <fieldset className="mt-3 min-w-0" disabled={uploading}>
-                    <legend className="sr-only">Details for {file.name}</legend>
-                    <PhotoDetailsFields
-                      value={{ ...(detailsByUpload[uploadId] ?? photoDetailsFromRow({})), kind: detailsByUpload[uploadId]?.kind ?? "" }}
-                      onChange={(details) => setDetailsByUpload((current) => ({
-                        ...current, [uploadId]: { ...details, kind: current[uploadId]?.kind },
-                      }))}
-                      uploadKind={{
-                        value: detailsByUpload[uploadId]?.kind,
-                        onChange: (kind) => setDetailsByUpload((current) => ({
-                          ...current, [uploadId]: { ...(current[uploadId] ?? photoDetailsFromRow({})), kind },
-                        })),
-                      }}
-                    />
-                  </fieldset>
-                </div>
+              {selectedFiles.map((photo) => (
+                <SelectedPhotoRow
+                  key={photo.uploadId}
+                  photo={photo}
+                  details={detailsByUpload[photo.uploadId]}
+                  uploading={uploading}
+                  setSelectedFiles={setSelectedFiles}
+                  setDetailsByUpload={setDetailsByUpload}
+                />
               ))}
             </div>
           )}
@@ -429,3 +415,48 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
     </>
   );
 }
+
+const SelectedPhotoRow = memo(function SelectedPhotoRow({
+  photo: { file, uploadId }, details, uploading, setSelectedFiles, setDetailsByUpload,
+}: {
+  photo: SelectedUpload;
+  details: UploadPhotoDetails | undefined;
+  uploading: boolean;
+  setSelectedFiles: Dispatch<SetStateAction<SelectedUpload[]>>;
+  setDetailsByUpload: Dispatch<SetStateAction<Record<string, UploadPhotoDetails>>>;
+}) {
+  return (
+    <div role="listitem" className="rounded-md border border-line p-3">
+      <div className="flex items-center gap-3">
+        <SelectedPhotoPreview file={file} />
+        <p className="min-w-0 break-all text-sm font-medium text-fg">{file.name}</p>
+        <Button
+          type="button"
+          className="ml-auto shrink-0"
+          size="sm"
+          variant="quiet"
+          disabled={uploading}
+          aria-label={`Remove ${file.name}`}
+          onClick={() => setSelectedFiles((current) => current.filter((entry) => entry.uploadId !== uploadId))}
+        >
+          Remove
+        </Button>
+      </div>
+      <fieldset className="mt-3 min-w-0" disabled={uploading}>
+        <legend className="sr-only">Details for {file.name}</legend>
+        <PhotoDetailsFields
+          value={{ ...(details ?? photoDetailsFromRow({})), kind: details?.kind ?? "" }}
+          onChange={(next) => setDetailsByUpload((current) => ({
+            ...current, [uploadId]: { ...next, kind: current[uploadId]?.kind },
+          }))}
+          uploadKind={{
+            value: details?.kind,
+            onChange: (kind) => setDetailsByUpload((current) => ({
+              ...current, [uploadId]: { ...(current[uploadId] ?? photoDetailsFromRow({})), kind },
+            })),
+          }}
+        />
+      </fieldset>
+    </div>
+  );
+});

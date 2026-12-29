@@ -26,11 +26,7 @@ beforeEach(() => {
   act(() => host.querySelector<HTMLInputElement>('input[name="contextKind"][value="session"]')!.click());
   const visit = host.querySelector("select")!;
   act(() => { visit.value = "visit-a"; visit.dispatchEvent(new Event("change", { bubbles: true })); });
-  const picker = host.querySelector<HTMLInputElement>('input[name="file"]')!;
-  act(() => {
-    Object.defineProperty(picker, "files", { value: [new File(["synthetic"], "cheek.png", { type: "image/png" })] });
-    picker.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  pick([new File(["synthetic"], "cheek.png", { type: "image/png" })]);
   type(title()!, "Day one");
   type(note()!, "Left cheek");
 });
@@ -43,6 +39,13 @@ afterEach(() => {
 const photo = () => host.querySelector<HTMLElement>('[aria-label="Selected photos"] [role="listitem"]');
 const title = () => photo()?.querySelector<HTMLInputElement>("input:not([type])");
 const note = () => photo()?.querySelector("textarea");
+function pick(files: File[]) {
+  const picker = host.querySelector<HTMLInputElement>('input[name="file"]')!;
+  act(() => {
+    Object.defineProperty(picker, "files", { value: files, configurable: true });
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
 function type(field: HTMLInputElement | HTMLTextAreaElement, text: string) {
   act(() => {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, text);
@@ -92,4 +95,35 @@ it("details someone else changed first stay typed, and every further try still n
   await submit();
   expect(sent(2)).toMatchObject({ photoTitle: "Day two", photoSentBefore: started });
   expect(title()?.value).toBe("Day two");
+});
+
+it("keeps the right edits when replacing and removing photos with the same name", async () => {
+  const files = ["left", "right"].map((data) => new File([data], "cheek.png", { type: "image/png" }));
+  pick(files);
+  expect(title()?.value).toBe("");
+  expect(note()?.value).toBe("");
+  type(title()!, "Left");
+  const second = host.querySelectorAll<HTMLElement>('[role="listitem"]')[1];
+  const kind = second.querySelector("select")!;
+  act(() => { kind.value = "after"; kind.dispatchEvent(new Event("change", { bubbles: true })); });
+  const field = second.querySelector<HTMLInputElement>("input")!;
+  field.focus();
+  type(field, "Right");
+  expect(document.activeElement).toBe(field);
+  expect(title()?.value).toBe("Left");
+  act(() => photo()!.querySelector("button")!.click());
+  expect(title()).toBe(field);
+  expect(kind.value).toBe("after");
+  type(note()!, "Follow-up");
+
+  const pending = Promise.withResolvers<UploadCallResult>();
+  upload.mockReturnValueOnce(pending.promise);
+  await submit();
+  expect(field.matches(":disabled")).toBe(true);
+  expect(photo()!.querySelector("button")!.disabled).toBe(true);
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(upload.mock.calls[0][0].get("file")).toBe(files[1]);
+  expect(sent(0)).toMatchObject({ photoTitle: "Right", photoNote: "Follow-up", photoKind: "after", sessionId: "visit-a" });
+  await act(async () => pending.resolve({ ok: true }));
+  expect(photo()).toBeNull();
 });

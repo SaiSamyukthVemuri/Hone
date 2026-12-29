@@ -32,7 +32,7 @@ const PLAIN_FIELDS: ReadonlyArray<[keyof BlockDraft, string]> = [
   ["comments", "Additional notes"],
 ];
 
-export function keptDraftLines(d: BlockDraft): Array<{ label: string; value: string }> {
+export function keptDraftLines(d: BlockDraft, reviewNote = false): Array<{ label: string; value: string }> {
   const pulses = groupsForMode(d.mode).pulse ? d.pulseCount : "";
   const lines = [
     { label: "Areas", value: d.areas.map(formatAreaLabel).join(", ") },
@@ -40,7 +40,7 @@ export function keptDraftLines(d: BlockDraft): Array<{ label: string; value: str
     { label: "Modality", value: d.apilusModality ? apilusModalityLabel(d.apilusModality) : "" },
     { label: "Probe", value: findProbeOptionByKey(d.probeKey)?.displayLabel ?? "" },
     { label: "Numbing", value: d.numbingStatus ? NUMBING_OPTIONS.find((o) => o.value === d.numbingStatus)?.label ?? "" : "" },
-    { label: "Observations", value: d.observationChips.join(", ") },
+    { label: reviewNote ? "Unconfirmed observations" : "Observations", value: d.observationChips.join(", ") },
     { label: "Client tolerance", value: d.toleranceRating ? toleranceLabel(Number(d.toleranceRating)) : "" },
     ...PLAIN_FIELDS.map(([name, label]) => ({ label, value: String(d[name] ?? "") })),
     { label: "Thermolysis pulse count", value: pulses },
@@ -55,9 +55,10 @@ const READINGS_NOTE: Record<KeptReadingsFit, string> = {
   changed: "This machine's setup or its saved readings changed since, so these cannot go back. Copy what you need.",
 };
 
-export function KeptBlockDraft({ offer, current, isEdit, replaces, readingsFit, busy, onRestore, onDiscard }: {
+export function KeptBlockDraft({ offer, current, reviewNote, isEdit, replaces, readingsFit, busy, onRestore, onDiscard }: {
   offer: StoredBlockDraft;
   current: boolean;
+  reviewNote: boolean;
   isEdit: boolean;
   replaces: "typed" | "copied" | null;
   readingsFit: KeptReadingsFit;
@@ -68,7 +69,8 @@ export function KeptBlockDraft({ offer, current, isEdit, replaces, readingsFit, 
   const [asking, setAsking] = useState<"restore" | "without" | "discard" | null>(null);
   const { readings, readingsOnly } = offer;
   const readingsFitNow = !readings || readingsFit === "fits";
-  const restorable = current && (readingsFitNow || !readingsOnly);
+  const copyOnly = !current || reviewNote;
+  const restorable = !copyOnly && (readingsFitNow || !readingsOnly);
   const what = !readings ? "text" : readingsOnly ? "machine readings" : "text and machine readings";
   const pressRestore = () => {
     if (!readingsFitNow) setAsking("without");
@@ -79,22 +81,24 @@ export function KeptBlockDraft({ offer, current, isEdit, replaces, readingsFit, 
     <section
       aria-label={`Unsaved ${what}`}
       data-testid="kept-block-draft"
-      data-restorable={current ? "true" : "false"}
+      data-restorable={copyOnly ? "false" : "true"}
       className="flex flex-col gap-3 rounded-md border border-neutral-300 bg-neutral-50 p-3 text-sm dark:border-neutral-700 dark:bg-neutral-900"
     >
       <div role="status">
         <p className="font-medium">Unsaved {what} from <FormattedDateTime iso={offer.savedAt} /></p>
         <p className="text-neutral-600 dark:text-neutral-400">
-          {current
-            ? "You left before saving. Restoring puts it back in the form. It does not save it."
-            : isEdit
-              ? "This area changed after you typed this, so it cannot be restored. Copy what you need, then discard it."
-              : "Another area was saved after you typed this, so it cannot be restored. Copy what you need, then discard it."}
+          {reviewNote
+            ? "This older draft may have turned words from a note into observations. Check it against the chart. Copy only what you need, then discard the draft."
+            : current
+              ? "You left before saving. Restoring puts it back in the form. It does not save it."
+              : isEdit
+                ? "This area changed after you typed this, so it cannot be restored. Copy what you need, then discard it."
+                : "Another area was saved after you typed this, so it cannot be restored. Copy what you need, then discard it."}
         </p>
       </div>
-      {!current && (
+      {copyOnly && (
         <dl className="flex flex-col gap-1" data-testid="kept-block-draft-text">
-          {keptDraftLines(offer.fields).map((l) => (
+          {keptDraftLines(offer.fields, reviewNote).map((l) => (
             <div key={l.label}>
               <dt className="text-xs text-neutral-500">{l.label}</dt>
               <dd className="select-text whitespace-pre-wrap break-words">{l.value}</dd>
@@ -105,7 +109,7 @@ export function KeptBlockDraft({ offer, current, isEdit, replaces, readingsFit, 
       {readings && (
         <div className="flex flex-col gap-1" data-testid="kept-block-draft-readings" data-fit={readingsFit}>
           <p className="font-medium">Machine readings: {readings.unit}, {readings.mode}</p>
-          {current && <p role="status" className="text-neutral-600 dark:text-neutral-400">{READINGS_NOTE[readingsFit]}</p>}
+          {!copyOnly && <p role="status" className="text-neutral-600 dark:text-neutral-400">{READINGS_NOTE[readingsFit]}</p>}
           <dl className="flex flex-col gap-1">
             {readings.shown.map((l) => (
               <div key={l.label} className="flex flex-wrap gap-x-2">

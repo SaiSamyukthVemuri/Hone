@@ -155,7 +155,7 @@ export function cancellationFacts(appointments: readonly AppointmentFact[], peri
   };
 }
 
-export function buildProfitability(input: {
+type ProfitabilityInput = {
   period: Period;
   column: PnlColumn;
   revenue: RevenueTotals;
@@ -166,10 +166,15 @@ export function buildProfitability(input: {
   activity: ActivityBook;
   sinceFirstEquipment: (start: string) => PnlColumn | null;
   entriesComplete?: boolean;
-  assumptions?: Assumptions;
-}): Profitability {
+};
+
+export function buildProfitability(input: ProfitabilityInput & { assumptions?: Assumptions }): Profitability {
+  const { lateCancelHours, reservePercent } = input.assumptions ?? DEFAULT_ASSUMPTIONS;
+  return prepareProfitability(input, lateCancelHours)(reservePercent);
+}
+
+export function prepareProfitability(input: ProfitabilityInput, lateCancelHours: number): (reservePercent: number) => Profitability {
   const { column: c, revenue, period, categories: set } = input;
-  const as = input.assumptions ?? DEFAULT_ASSUMPTIONS;
   const taxSeparated = revenue.taxCollectedCents !== null;
   const feeEntries = input.entries.filter((e) => e.feeOnly);
   const feeNet = feeEntries.reduce((a, e) => a + e.netCollectedCents - (taxSeparated ? e.taxCollectedCents ?? 0 : 0), 0);
@@ -222,11 +227,11 @@ export function buildProfitability(input: {
   const since = first ? input.sinceFirstEquipment(first) : null;
   const gearTotal = gear.reduce((a, g) => a + g.cents, 0);
 
-  const canc = input.activity.status === "available" ? cancellationFacts(input.activity.appointments, period, as.lateCancelHours, input.entriesComplete === false ? null : statementFees) : null;
+  const canc = input.activity.status === "available" ? cancellationFacts(input.activity.appointments, period, lateCancelHours, input.entriesComplete === false ? null : statementFees) : null;
   const perMinute = minutes && minutes > 0 ? (treatmentNet - variable) / minutes : null;
   const lost = !missingEntries && canc && perMinute !== null ? Math.max(0, Math.round(canc.unrecoveredMinutes * perMinute) - canc.feesOnCountedCents) : null;
 
-  return {
+  const metrics: Omit<Profitability, "equipment" | "cancellations"> = {
     taxSeparated,
     revenuePerTreatmentHour: {
       value: noMinutes ? null : perHour(treatmentNet, minutes!), basis: "actual", unavailable: noMinutes,
@@ -254,17 +259,22 @@ export function buildProfitability(input: {
       basis: "estimate", unavailable: missingEntries ?? (visits === 0 ? "No paid visits in this period." : contribution <= 0 ? "Each visit doesn't cover its supplies and fees yet, so there is no break-even point." : null),
       explain: "Fixed costs are your operating expenses except consumables. Each visit leaves its average payment less average consumables and processing fees. Break-even is fixed costs divided by that amount, rounded up. Unpaid owner time, missing receipts or unseparated tax change it.",
     },
+  };
+  const cancellations: Profitability["cancellations"] = {
+    value: canc && lost !== null ? { ...canc, lostEstimateCents: lost } : null,
+    basis: "estimate", unavailable: !canc ? (input.activity.status === "unavailable" ? input.activity.reason : "Appointments aren't available.") : lost === null ? noMinutes : null,
+    explain: `Counts come from your appointments. A cancellation counts when it came less than ${lateCancelHours} hours before the start. Recovered time is the minutes of the cancelled booking covered by completed visits with the same practitioner that were booked after the cancellation (after the start, for a no-show). A short visit only recovers its own minutes, and each minute is counted once even when bookings overlap. The estimate is the minutes not recovered, valued at your average earnings per treatment minute after supplies and processing fees, less the fees collected on those bookings. Fees come from Statements, after refunds.`,
+  };
+
+  return (reservePercent) => ({
+    ...metrics,
     equipment: {
-      value: { purchasesCents: gearTotal, items: gear, surplusSinceFirstCents: since ? since.bottomLineCents : null, firstDate: first, reserveCents: since ? Math.round((since.netRevenueCents * as.reservePercent) / 100) : null, reservePercent: as.reservePercent },
+      value: { purchasesCents: gearTotal, items: gear, surplusSinceFirstCents: since ? since.bottomLineCents : null, firstDate: first, reserveCents: since ? Math.round((since.netRevenueCents * reservePercent) / 100) : null, reservePercent },
       basis: "assumption", unavailable: gear.length ? null : "No equipment purchases recorded.",
       explain: "Purchases are what you recorded. The studio's result since the first purchase comes from all treatments, so it is not what the machine itself earned. The set-aside figure is a what-if: the share of money collected since the first purchase that you could reserve. It doesn't move money.",
     },
-    cancellations: {
-      value: canc && lost !== null ? { ...canc, lostEstimateCents: lost } : null,
-      basis: "estimate", unavailable: !canc ? (input.activity.status === "unavailable" ? input.activity.reason : "Appointments aren't available.") : lost === null ? noMinutes : null,
-      explain: `Counts come from your appointments. A cancellation counts when it came less than ${as.lateCancelHours} hours before the start. Recovered time is the minutes of the cancelled booking covered by completed visits with the same practitioner that were booked after the cancellation (after the start, for a no-show). A short visit only recovers its own minutes, and each minute is counted once even when bookings overlap. The estimate is the minutes not recovered, valued at your average earnings per treatment minute after supplies and processing fees, less the fees collected on those bookings. Fees come from Statements, after refunds.`,
-    },
-  };
+    cancellations,
+  });
 }
 
 export function sinceFirstPeriod(first: string, end: string): Period {
