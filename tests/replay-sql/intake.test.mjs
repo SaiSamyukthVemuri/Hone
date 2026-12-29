@@ -1,23 +1,21 @@
 import { fork } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { makeTmpDir } from "../helpers/owned-tmp-dir.ts";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync as read } from "node:fs";
 import { randomUUID as uuid } from "node:crypto";
 import assert from "node:assert/strict";
 test("6502–6506 initial intake delivery survives a worker exit and a database restart", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "intake-restart-"));
-  let pg = new PGlite(dir);
-  t.after(async () => {
+  let pg;
+  const dir = makeTmpDir("intake-restart-", cleanup => t.after(async () => {
     try {
-      if (!pg.closed) await pg.close();
+      if (pg && !pg.closed) await pg.close();
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      cleanup();
     }
-  });
+  }));
+  pg = new PGlite(dir);
   const up = (n) => read("supabase/migrations/" + n + ".sql", "utf8"),
     down = (n) => read("supabase/rollbacks/" + n + ".down.sql", "utf8");
   const mig = "0724_intake_request_receipts",
