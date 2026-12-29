@@ -8,7 +8,7 @@ import type { TreatmentParams } from "@/lib/supabase/queries";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { ELECTROLYSIS_MODES, apilusModalityLabel } from "@/lib/constants";
 import { formatSeconds } from "@/lib/sessions/format-seconds";
-import { resolveDisplayChips } from "@/lib/observation-chips";
+import { recordedFindings } from "@/lib/observation-chips";
 
 function modeLabel(value: ElectrolysisEntry["mode"]): string | null {
   if (!value) return null;
@@ -61,7 +61,7 @@ export function ElectrolysisEntryRow({
   };
 
   const pulseCount = isNativeMachineBlock(block) ? null : entry.pulse_count;
-  const display = resolveDisplayChips(entry.observation_chips, entry.comments);
+  const display = recordedFindings(entry.observation_chips, entry.comments);
 
   const galvanicParts: string[] = [];
   if (entry.units_of_lye != null) galvanicParts.push(`${entry.units_of_lye} UL`);

@@ -93,3 +93,10 @@ it("what a saved machine record leaves out of the editor is left out of the edit
   expect(rules.length).toBeGreaterThan(0);
   for (const r of rules) expect(r).toContain('[data-charting-view="new"] .editor [data-focus-editor]');
 });
+
+it("shows a negated list as recorded without inferring findings", async () => {
+  const comments = "Absent findings: pain, redness, slight swelling";
+  await show(card([{ ...pass("e1", [], 1), comments }]));
+  expect(host.textContent).toContain(comments);
+  expect(host.textContent).not.toMatch(/Redness \(erythema\)|Slight swelling \(edema\)/);
+});
