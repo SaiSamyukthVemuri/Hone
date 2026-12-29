@@ -489,7 +489,7 @@ describe("row stamps follow the ledger STOP", () => {
     expect((await say("STOP")).status).toBe(500);
   });
 });
-describe("opt-out words follow the account that signed the text", () => {
+describe("both accounts honour the same opt-outs and keep their own replies", () => {
   const TODAYS_WORDS = ["STOP", "stop", " Stop ", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"];
   const WIDER = ["STOP!", "Stop.", "OPTOUT", "revoke", "please stop", "Stop texting me", "don't text me", "opt out"];
   const answer = async (body: string) => {
@@ -505,15 +505,16 @@ describe("opt-out words follow the account that signed the text", () => {
       expect(await answer(body)).toEqual({ status: 200, says: false, recorded: 1, stamped: 1 });
     }
   });
-  it.each(WIDER)("'%s' stops on a new account; on the older one it counts for nothing, as in production today", async (body) => {
+  it.each(WIDER)("'%s' stops on both accounts and the shared number stays silent", async (body) => {
     expect(await answer(body)).toMatchObject({ status: 200, recorded: 1, stamped: 1 });
     h.newAccount = false;
-    expect(await answer(body)).toEqual({ status: 200, says: false, recorded: 0, stamped: 0 });
+    expect(await answer(body)).toEqual({ status: 200, says: false, recorded: 1, stamped: 1 });
   });
   it.each(["unreadable", "different"] as const)("older account, number owner %s: a wider word is not answered, as today, but nothing more is sent to that person", async (owner) => {
     h.newAccount = false;
     h.numberOwner = owner;
     for (const body of WIDER) expect(await answer(body), body).toEqual({ status: 200, says: false, recorded: 1, stamped: 1 });
+    expect(await answer("START")).toEqual({ status: 200, says: false, recorded: 0, stamped: 0 });
     expect(await answer("thanks")).toMatchObject({ recorded: 0, stamped: 0 });
   });
   it("HELP with a full stop is answered on a new account only", async () => {
@@ -787,6 +788,10 @@ describe("before the shared number's set day (no day set)", () => {
   const written = () => h.keywordArgs.map((a) => [a.p_kind, a.p_sender, a.p_message_sid]);
   beforeEach(() => void vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", ""));
   afterEach(() => void vi.unstubAllEnvs());
+  it.each(["", "short"])("no START is recorded for an unknown recipient (%s)", async (to) => {
+    expect((await sayTo(to, "START")).status).toBe(200);
+    expect(written()).toEqual([]);
+  });
   it("a STOP to the shared number is recorded for that number, and the rows are stamped as always", async () => {
     h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
     expect((await sayTo(TO, "STOP")).status).toBe(200);
@@ -826,10 +831,10 @@ describe("before the shared number's set day (no day set)", () => {
     expect((await sayTo(OWN, "START")).status).toBe(200);
     expect(written()).toEqual([["start", OWN, "SM1"]]);
   });
-  it("a plain request to stop on the shared number gets no answer and is not counted, as in production today", async () => {
+  it("a plain request to stop on the shared number is recorded without a reply", async () => {
     h.newAccount = false;
     expect(await (await sayTo(TO, "Stop texting me")).text()).not.toContain("<Message>");
-    expect(h.keywordArgs).toEqual([]);
+    expect(written()).toEqual([["stop", TO, "SM1"]]);
   });
 });
 

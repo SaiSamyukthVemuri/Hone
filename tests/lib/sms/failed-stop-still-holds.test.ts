@@ -217,8 +217,8 @@ describe("the question to Twilio", () => {
   });
   it.each(["please stop", "REVOKE", "Stop!", "OPTOUT"])("the shared webhook and history agree on %s after a saved STOP and START", async (body) => {
     expect(await clientTexts(body)).toBe(200);
-    expect(h.receipts.size).toBe(0);
-    expect(await clientTexts("STOP")).toBe(200);
+    expect(h.receipts.size).toBe(1);
+    expect(await lookupPhoneWideSuppression(admin(), PHONE, { scope: "appointment", sender: SHARED })).toEqual({ ok: true, suppressed: true });
     expect(await clientTexts("START")).toBe(200);
     expect(h.receipts.size).toBe(2);
     // Verification stays blocked after any STOP. A restored appointment is checked per sender.
@@ -227,13 +227,14 @@ describe("the question to Twilio", () => {
     expect(await lookupPhoneWideSuppression(admin(), PHONE, scope)).toEqual({ ok: true, suppressed: false });
     expect(await ask()).toEqual({ ok: true, suppressed: true });
   });
-  it.each(["", "2026-01-01"])("the shared account follows the same six-word rule on both sides of the hold date (%s)", async (day) => {
+  it.each(["", "2026-01-01"])("a shared opt-out holds until a same-number START on both sides of the hold date (%s)", async (day) => {
     vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", day);
+    const check = () => lookupPhoneWideSuppression(admin(), PHONE, { scope: "appointment", sender: SHARED });
     for (const body of ["please stop", "REVOKE"]) {
       expect(await clientTexts(body)).toBe(200);
-      expect(await ask()).toEqual({ ok: true, suppressed: false });
+      expect(await check()).toEqual({ ok: true, suppressed: true });
       expect(await clientTexts("START")).toBe(200);
-      expect(await ask()).toEqual({ ok: true, suppressed: false });
+      expect(await check()).toEqual({ ok: true, suppressed: false });
     }
   });
   it("holds a wider opt-out when the receiving number is missing from history", async () => {

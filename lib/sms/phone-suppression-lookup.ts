@@ -6,8 +6,6 @@ import { rpcAcrossStackSignatures } from "./stack-objects";
 import { subaccountKey } from "./subaccount-key";
 import { isPhoneSuppressedPhoneWide, optedOutRowsForPhone } from "./suppression";
 import { isSupportedSmsDestination, normalizePhoneForSms } from "./phone";
-import { wordForAccount } from "./inbound-word";
-import { webhookNumberOwner } from "./webhook-account";
 import { readProviderStops } from "./twilio";
 import { LEGACY_ACCOUNT, legacyCredentials, type TwilioAccount, type TwilioCredentials } from "./twilio-account";
 import {
@@ -32,39 +30,22 @@ function logProviderStop(event: string): void {
   console.error(JSON.stringify({ event, timestamp: new Date().toISOString() }));
 }
 
-type HistorySource = { account: TwilioAccount; credentials: TwilioCredentials };
-
-// Security: while a shared STOP reaches everyone, a missing account makes the whole read incomplete.
-async function accountsToAsk(admin: SupabaseClient, account: TwilioAccount): Promise<(HistorySource | null)[] | null> {
+// Security: a STOP to the shared number reaches every studio while its hold is on, so that account is asked too.
+async function accountsToAsk(admin: SupabaseClient, account: TwilioAccount): Promise<(TwilioCredentials | null)[] | null> {
   const legacy = legacyCredentials();
-  const shared = legacy ? { account: LEGACY_ACCOUNT, credentials: legacy } : null;
-  if (account.owner === "legacy") return shared ? [shared] : [];
+  if (account.owner === "legacy") return legacy ? [legacy] : [];
   const key = await subaccountKey(account.accountSid, { admin });
   if (!key.ok) return null;
-  const own = { account, credentials: { accountSid: account.accountSid, authToken: key.authToken } };
-  return sharedNumberReach() === "over" ? [own] : [own, shared];
-}
-
-// Security: use the account that received the reply, even when checking both histories for a US send.
-// A wider opt-out still holds unless the older account is known to own the receiving number.
-function historyStop(admin: SupabaseClient, account: TwilioAccount) {
-  const owners = new Map<string, Awaited<ReturnType<typeof webhookNumberOwner>>>();
-  return async (body: string, to: string | null): Promise<boolean> => {
-    const word = wordForAccount(body, account, "same");
-    if (word === "stop" || word === "plain_stop") return true;
-    if (account.owner !== "legacy") return false;
-    if (!to) return true;
-    const owner = owners.get(to) ?? await webhookNumberOwner(admin, account, to);
-    owners.set(to, owner);
-    return wordForAccount(body, account, owner) === "stop";
-  };
+  const own = { accountSid: account.accountSid, authToken: key.authToken };
+  // An unavailable shared history cannot clear a STOP while it still affects this sender.
+  return sharedNumberReach() === "over" ? [own] : [own, legacy];
 }
 
 // Constraint: a STOP in Hone's own list can be lifted by a START; one that is missing there always holds.
 async function lookupUnrecordedStop(admin: SupabaseClient, e164: string, account: TwilioAccount): Promise<PhoneSuppressionAnswer> {
   const accounts = await accountsToAsk(admin, account);
-  const reads = accounts && await Promise.all(accounts.map((source) =>
-    source ? readProviderStops(source.credentials, e164, historyStop(admin, source.account)) : { ok: false } as const,
+  const reads = accounts && await Promise.all(accounts.map((credentials) =>
+    credentials ? readProviderStops(credentials, e164) : { ok: false } as const,
   ));
   const stopSids = reads?.flatMap((r) => (r.ok ? r.stopSids : [])) ?? [];
   if (stopSids.length > 0) {

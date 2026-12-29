@@ -1,4 +1,4 @@
-import { OLDER_ACCOUNT_STOP_WORDS, SMS_HELP_KEYWORDS } from "./keywords";
+import { SMS_HELP_KEYWORDS } from "./keywords";
 import type { TwilioAccount } from "./twilio-account";
 import { isFreeTextOptOut, isHelpKeyword, isOptOutKeyword, isStartKeyword } from "./twilio";
 
@@ -11,19 +11,12 @@ export function inboundWord(body: string): InboundWord {
   return isFreeTextOptOut(body) ? "plain_stop" : null;
 }
 
-function olderAccountWord(body: string): InboundWord {
-  const word = body.trim().toUpperCase();
-  if (SMS_HELP_KEYWORDS.includes(word)) return "help";
-  if (OLDER_ACCOUNT_STOP_WORDS.includes(word)) return "stop";
-  return isStartKeyword(body) ? "start" : null;
-}
-
-// Security: the account is the one whose key signed the text, so no read can pick the wrong rule.
-// Security: if the number may belong to another account, a wider opt-out still counts, unanswered.
-export function wordForAccount(body: string, account: TwilioAccount, numberOwner: "same" | "different" | "unreadable"): InboundWord {
-  const wider = inboundWord(body);
-  if (account.owner !== "legacy") return wider;
-  const older = olderAccountWord(body);
-  if (older !== null || numberOwner === "same") return older;
-  return wider === "stop" || wider === "plain_stop" ? "stop" : null;
+// The shared account accepts every opt-out the provider history reader checks.
+// Keep its existing HELP wording and never send a new automatic reply to a plain request.
+export function wordForAccount(body: string, account: TwilioAccount): InboundWord {
+  const word = inboundWord(body);
+  if (account.owner !== "legacy") return word;
+  if (word === "plain_stop") return "stop";
+  if (word === "help" && !SMS_HELP_KEYWORDS.includes(body.trim().toUpperCase())) return null;
+  return word;
 }

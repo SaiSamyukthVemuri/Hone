@@ -272,11 +272,11 @@ studios that have no approved number of their own:
   needs its own approved number.
 - **An approved per-studio sender always wins** (toll-free or 10DLC, US or Canada); it is never subject to either list.
 - **Notification only:** an inbound reply other than STOP, START or HELP is dropped, as before.
-- **What changes for a studio on the older account with this release** (owner condition, 25 Dec 2026: messaging there stays as it is):
+- **What changes for a studio on the older account with this release** (updated 29 Dec 2026):
 
   | | Change | Who decided |
   |---|---|---|
-  | a | None. Opt-out words, HELP and the answers are the ones of today (`lib/sms/inbound-word.ts`): STOP, STOPALL, UNSUBSCRIBE, CANCEL, END or QUIT alone. The wider words and plain requests count only on a studio's own account. | Owner condition, 25 Dec 2026; widening it later is open |
+  | a | Both accounts honour all listed opt-outs, including REVOKE, OPTOUT and plain requests such as “please stop”. The older account keeps its HELP wording and sends no new opt-out reply. Only a verified START or UNSTOP to the same number can restore previously consented texts, subject to the other holds. | Owner, 29 Dec 2026 |
   | b | A waitlist invitation is not texted in quiet hours; it goes by email only. | Owner, 13 Dec 2026 |
   | c | The shared number texts Canadian phones only. | Owner, 13 Dec 2026 |
   | d | A text needs a consent in the ledger. `0409` copies the existing ones; consents the old application takes between the apply and the deploy are copied by the gap step (§6). | Part of the release; count before and after |
@@ -303,9 +303,9 @@ studios that have no approved number of their own:
   The counts for the decision are read only, on production, by the coordinator. Production keeps no history of phone numbers (the change logs
   hold names and profile fields, not `phone`), so U4 cannot be counted exactly.
 
-  The account whose key signed the text picks the rule, so a failed read cannot pick the wrong one. If the older account signs and the
-  owner of the receiving number cannot be read, Hone gives no answer, as today, and still records a wider opt-out, so that nothing the
-  person refused is sent. If a studio's own key cannot be read, the text is answered 503 and read again later (`sms-account-suspension.md`).
+  Both accounts use the same opt-out rules for signed replies and provider history. A missing or mismatched recipient cannot
+  restore texting. A STOP absent from the ledger still blocks delivery. While the shared hold applies, missing shared history
+  also blocks a US send. If a studio's own key cannot be read, the text is answered 503 and read again later (`sms-account-suspension.md`).
 - **Until the day in `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL`, a STOP reaches as far as today** (`lib/sms/shared-number-day.ts`; unset keeps
   it so). A STOP to the shared number stops texts to that phone from every studio, and a STOP to a studio's own number stops the shared
   number too. A START to the number that got the STOP lifts it.

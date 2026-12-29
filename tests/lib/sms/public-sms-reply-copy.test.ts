@@ -262,8 +262,9 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     expect(t).not.toContain("its texts leave from the studio's own approved number");
     for (const f of PAGES) expect(flat(f), f).not.toContain("a studio without one");
   });
-  it("every page that says plain requests count also names the shared number's exception, as one", () => {
-    expect(SHARED_NUMBER_OPT_OUT_LINE).toMatch(/^Exception: Hone's shared number counts only /);
+  it("the shared number honours plain requests without sending its own confirmation", () => {
+    expect(SHARED_NUMBER_OPT_OUT_LINE).toContain("Hone's shared number honours the same opt-out words and plain requests");
+    expect(SHARED_NUMBER_OPT_OUT_LINE).toContain("Hone sends no confirmation from the shared number");
     expect(flat("app/privacy/page.tsx")).toMatch(/such as "stop texting me"[^{]*\{SHARED_NUMBER_OPT_OUT_LINE\}/);
   });
   it("Twilio alone is named for a toll-free number's verification, with retention criteria and its policy linked, and no period", () => {

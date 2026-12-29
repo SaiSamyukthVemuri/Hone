@@ -14,6 +14,7 @@ const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY, { auth: { per
 const applied = Boolean((await adminQuery("select to_regproc('public.sms_send_permission_facts') is not null as applied")).rows[0]?.applied);
 const senderApplied = Boolean((await adminQuery("select to_regproc('public.resolve_approved_studio_sms_sender') is not null as applied")).rows[0]?.applied);
 const pauseApplied = Boolean((await adminQuery("select to_regproc('public.studio_sms_pause_state') is not null as applied")).rows[0]?.applied);
+const reconsentApplied = Boolean((await adminQuery("select to_regproc('public.waitlist_sms_reconsent_entry') is not null as applied")).rows[0]?.applied);
 const purgeApplied = Boolean((await adminQuery("select to_regproc('public.purge_expired_studio_sms_test_verifications') is not null as applied")).rows[0]?.applied);
 const SHARED_FROM = "+16045550100";
 const SERVICE = `MG${"5".repeat(32)}`;
@@ -162,14 +163,16 @@ describe("every chain (CI): a missing stack function reads the same through the 
       });
     });
   }
-  it("an argument set that overlaps a real function's gets a hint naming it, from both, so it never reads as absent", async () => {
+  it("an extra argument is a signature mismatch only once the underlying function exists", async () => {
     const args = { ...ARGS_1941.sms_send_permission_facts, p_not_an_argument: 1 };
     const real = await probe("sms_send_permission_facts", args);
-    expect(real.hint ?? "").toContain("public.sms_send_permission_facts(");
-    expect(classifySmsStackError(real, "sms_send_permission_facts")).toBe("signature");
+    const expected = applied ? "signature" : "absent";
+    if (applied) expect(real.hint ?? "").toContain("public.sms_send_permission_facts(");
+    else expect(real.code).toBe("PGRST202");
+    expect(classifySmsStackError(real, "sms_send_permission_facts")).toBe(expected);
     await inRolledBackTx(async (q) => {
       const emulated = (await rpcOver(q).rpc("sms_send_permission_facts", args)).error as never;
-      expect(classifySmsStackError(emulated, "sms_send_permission_facts")).toBe("signature");
+      expect(classifySmsStackError(emulated, "sms_send_permission_facts")).toBe(expected);
     });
   });
 });
@@ -270,7 +273,7 @@ describe("every chain (CI): before 0428, the two choice readers' real missing-fu
     waitlist_sms_reconsent_state: { p_studio_id: null, p_entry_id: null, p_nonce_hash: null },
   } as const;
   for (const [fn, args] of Object.entries(READERS)) {
-    it(`${fn}: both classify as absent, with the same code and message; the app's own argument set resolves on this chain`, async () => {
+    it(`${fn}: both classify as absent, with the same code and message; the app's own call resolves from 0428 onwards`, async () => {
       const name = `${fn}_absent_probe`;
       const real = await probe(name, args);
       expect(classifySmsStackError(rekey(real, name, fn), fn as never)).toBe("absent");
@@ -278,7 +281,12 @@ describe("every chain (CI): before 0428, the two choice readers' real missing-fu
         const emulated = (await rpcOver(q).rpc(name, args)).error as { code: string; message: string };
         expect({ code: emulated.code, message: emulated.message }).toEqual({ code: real.code, message: real.message });
       });
-      expect((await admin.rpc(fn, args)).error).toBeNull();
+      const { error } = await admin.rpc(fn, args);
+      if (reconsentApplied || purgeApplied) expect(error).toBeNull();
+      else {
+        expect(error?.code).toBe("PGRST202");
+        expect(classifySmsStackError(error, fn as never)).toBe("absent");
+      }
     });
   }
 });

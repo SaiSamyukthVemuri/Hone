@@ -45,7 +45,7 @@ import { recordOpsAlert } from "@/lib/ops/alerts";
 import { sharedNumberStaysSilent } from "@/lib/sms/shared-number-hold";
 import { noteUncheckedInbound } from "@/lib/sms/inbound-recovery";
 import { sendingOpen, type TwilioAccount } from "@/lib/sms/twilio-account";
-import { inboundWord, wordForAccount } from "@/lib/sms/inbound-word";
+import { wordForAccount } from "@/lib/sms/inbound-word";
 import { webhookNumberOwner, webhookSigner } from "@/lib/sms/webhook-account";
 
 
@@ -164,8 +164,8 @@ export async function POST(req: Request): Promise<Response> {
 
   // Security: a number on the other account names no studio and accepts no START; a STOP always counts.
   const receiver = normalizePhoneForSms(to);
-  const owner = inboundWord(body) === null ? "same" : await numberOwner(receiver, account);
-  const word = wordForAccount(body, account, owner);
+  const word = wordForAccount(body, account);
+  const owner = word === null ? "same" : await numberOwner(receiver, account);
   const crossed = owner === "different";
   if (crossed) await alertCrossedNumber(account, messageSid);
 
@@ -182,7 +182,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   if (word === "start") {
-    if (crossed) return twimlResponse(EMPTY_TWIML);
+    if (crossed || !receiver) return twimlResponse(EMPTY_TWIML);
     const startAdmin = createAdminClient();
     const recorded = owner === "unreadable" ? "error" : await recordSmsKeyword(startAdmin, { sender: to, phone: from, kind: "start", messageSid });
     // Constraint: before 0410 is applied START changes nothing, as in production today.
