@@ -6,8 +6,11 @@ import { checkForecastHistory } from "@/lib/business-analytics/server/monthly-re
 export async function compareFiles(input: string) {
   if (typeof input !== "string" || input.length > 500_000) return null;
   try {
+    const identity = await getCurrentPractitionerWithStudio();
+    const { practitioner, studio } = identity;
+    if (practitioner.role !== "owner" || !practitioner.active || practitioner.studio_id !== studio.id) return null;
     const raw: unknown = JSON.parse(input);
-    return await checkForecastHistory(await getCurrentPractitionerWithStudio(), raw, new Date());
+    return await checkForecastHistory(identity, raw, new Date());
   } catch {
     return null;
   }
