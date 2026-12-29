@@ -15,6 +15,7 @@ const probe = `
     }
     channel.publish({ request, response });
   }
+  channel.publish({});
   emit("POST", rpc, 200);
   emit("POST", rpc + "?secret=private", 403);
   emit("GET", "/auth/v1/user", 401);
@@ -29,6 +30,7 @@ const probe = `
 `;
 
 it("reports only fixed stages and HTTP statuses from the synthetic payment server's own stack", async () => {
+  vi.stubEnv("HONE_E2E_RUN_ID", "run-synthetic");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
   vi.stubEnv("SUPABASE_DB_URL", "");
   vi.stubEnv("E2E_SUPABASE_URL", "http://127.0.0.1:55431");
@@ -37,7 +39,7 @@ it("reports only fixed stages and HTTP statuses from the synthetic payment serve
     const { PAYMENT_WEB_SERVER_ENV } = await import("../../e2e-payment/helpers/payment-env");
     function run(overrides: Record<string, string>) {
       const result = spawnSync(process.execPath, ["-e", probe], {
-        env: { ...PAYMENT_WEB_SERVER_ENV, ...overrides },
+        env: { NODE_ENV: "test", ...PAYMENT_WEB_SERVER_ENV, ...overrides },
         encoding: "utf8",
       });
       expect(result.status, result.stderr).toBe(0);
