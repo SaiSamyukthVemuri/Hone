@@ -724,3 +724,41 @@ test.describe("onboarding v2 — the wizard agrees with the canonical new-client
     await expect(page.getByText("Get your booking page ready")).toHaveCount(0);
   });
 });
+
+test("rejects a reserved studio name, keeps the edits and persists the corrected details", async ({ page }) => {
+  const seed = await seedReadyStudio();
+  await setStudioOnboardingV2Enabled(seed.studioId, true);
+  await loginAsOwner(page, seed);
+  const wizard = page.locator(WIZARD);
+  const studio = wizard.getByLabel("Studio name", { exact: true });
+  const owner = wizard.getByLabel("Your name", { exact: true });
+  const address = wizard.getByLabel(/Studio address/);
+  const start = wizard.getByRole("button", { name: "Get started" });
+  await expect(start).toBeVisible();
+
+  const savedDetails = () => sql(
+    `select s.name, s.address, p.display_name, coalesce('welcome' = any(o.completed_steps), false) as welcomed
+       from public.studios s
+       join public.practitioners p on p.studio_id = s.id and p.role = 'owner'
+       left join public.studio_onboarding o on o.studio_id = s.id
+      where s.id = $1`, [seed.studioId],
+  );
+  const before = await savedDetails();
+  expect(before).toMatchObject([{ welcomed: false }]);
+  await studio.fill("Hone Testing Room");
+  await owner.fill("Example Owner");
+  await address.fill("8 Test Avenue");
+  await start.click();
+  await expect(wizard.getByRole("alert")).toHaveText("Studio names can't start with Hone. Please choose another name.");
+  await expect(studio).toHaveValue("Hone Testing Room");
+  await expect(owner).toHaveValue("Example Owner");
+  await expect(address).toHaveValue("8 Test Avenue");
+  expect(await savedDetails()).toEqual(before);
+
+  await studio.fill("Honey Testing Room");
+  await start.click();
+  await expect(wizard.locator('select[name="timezone"]')).toBeVisible();
+  await expect.poll(savedDetails).toEqual([{
+    name: "Honey Testing Room", address: "8 Test Avenue", display_name: "Example Owner", welcomed: true,
+  }]);
+});
