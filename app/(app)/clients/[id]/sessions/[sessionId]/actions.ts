@@ -1,5 +1,7 @@
 "use server";
 
+import { submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
+
 import { CHART_CARD_CHECK_UNAVAILABLE_ERROR, CHART_HOLDS_CARD_MONEY_ERROR, checkChartCardMoney } from "@/lib/billing/appointment-card-guard";
 import { revalidatePath } from "next/cache";
 import { safeLog } from "@/lib/logging/safe-log";
@@ -193,7 +195,9 @@ export async function addElectrolysisEntryAction(
       ? (modeRaw as ElectrolysisMode)
       : null;
 
-  const { studio } = await getCurrentPractitionerWithStudio();
+  const { studio, practitioner } = await getCurrentPractitionerWithStudio();
+  const key = submissionId(formData, "electrolysis-pass", studio.id, practitioner.id);
+  if (!key) return { ...SUBMISSION_REQUIRED, code: "invalid_input" };
   await assertSessionVisible(studio.id, clientId, sessionId);
 
   const apilusModalityRaw = pickEnum(
@@ -266,6 +270,7 @@ export async function addElectrolysisEntryAction(
     machineFrequency,
   });
 
+  blockDefaults._submission_id = key;
   const pulseCount = clampedPulseCount(formData.get("pulse_count"));
   const pulseDelaySeconds = resolvePulseDelay(
     formData.get("pulse_delay_seconds"),
@@ -308,6 +313,7 @@ export async function addElectrolysisEntryAction(
     p_units_of_lye: unitsOfLye,
   });
 
+  if (isChangedElsewhere(error)) return { ...SUBMISSION_CONFLICT, code: "invalid_input" };
   const inserted = Array.isArray(passRows)
     ? (passRows[0] as { entry_id?: string } | undefined)
     : (passRows as { entry_id?: string } | null);
@@ -354,10 +360,12 @@ export async function addLaserEntryAction(formData: FormData): Promise<ActionRes
   if (typeof clientId !== "string" || !clientId) return actionFailed("That client could not be found. Reload the page and try again.");
   if (!zone) return actionFailed("Enter the treatment zone, then add the entry again.");
 
-  const { studio } = await getCurrentPractitionerWithStudio();
+  const { studio, practitioner } = await getCurrentPractitionerWithStudio();
+  const key = submissionId(formData, "laser-pass", studio.id, practitioner.id);
+  if (!key) return SUBMISSION_REQUIRED;
   await assertSessionVisible(studio.id, clientId, sessionId);
 
-  const equipmentParams: Record<string, string> = {};
+  const equipmentParams: Record<string, string> = { _submission_id: key };
   const fluence = nullableString(formData.get("fluence"));
   const pulseWidth = nullableString(formData.get("pulse_width"));
   const spotSize = nullableString(formData.get("spot_size"));
@@ -377,11 +385,11 @@ export async function addLaserEntryAction(formData: FormData): Promise<ActionRes
     p_client_id: clientId,
     p_zone: zone,
     p_session_number: Number.isFinite(sessionNumber) ? sessionNumber : null,
-    p_equipment_params:
-      Object.keys(equipmentParams).length > 0 ? equipmentParams : null,
+    p_equipment_params: equipmentParams,
     p_observation_notes: nullableString(formData.get("observation_notes")),
   });
 
+  if (isChangedElsewhere(error)) return SUBMISSION_CONFLICT;
   if (error) return actionFailed(userFacingDbFailure("add the entry", error, "add_laser_entry_failed"));
   revalidatePath(`/clients/${clientId}/sessions/${sessionId}`);
   revalidatePath(`/clients/${clientId}`);

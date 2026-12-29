@@ -1,5 +1,7 @@
 import "server-only";
 
+import { isDeepStrictEqual } from "node:util";
+
 import { fetchAllRows, type PageFactory } from "@/lib/export/paginate";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -135,8 +137,11 @@ export async function insertExpense(supabase: SupabaseClient, who: Who, draft: E
     .insert({ ...rowFromDraft(draft), studio_id: who.studio.id, client_request_id: clientRequestId, created_by: who.practitioner.id, import_batch_id: importBatchId })
     .select(expenseColumns()).single();
   if (error?.code === "23505") {
-    const again = await supabase.from("practice_expenses").select(expenseColumns()).eq("studio_id", who.studio.id).eq("client_request_id", clientRequestId).single();
-    return again.error ? null : expenseFromRow(again.data as unknown as ExpenseRow);
+    const again = await supabase.from("practice_expenses").select(expenseColumns()).eq("studio_id", who.studio.id).eq("client_request_id", clientRequestId).eq("created_by", who.practitioner.id).single();
+    if (again.error || !again.data) return null;
+    const prior = expenseFromRow(again.data as unknown as ExpenseRow);
+    if (prior.importBatchId !== importBatchId || prior.recurringTemplateId || prior.voidedAt) return null;
+    return isDeepStrictEqual(rowFromDraft(prior), rowFromDraft(draft)) ? prior : null;
   }
   return error ? null : expenseFromRow(data as unknown as ExpenseRow);
 }

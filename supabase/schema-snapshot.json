@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 386,
-    "last": "0711_lead_alert_review.sql",
-    "sha256": "eccc72cc397e13088b4a998e210b529357a327599709f53c2d03c919d69f86d0"
+    "count": 388,
+    "last": "0713_books_import_audit_once.sql",
+    "sha256": "f7906c1fd8c14dcce5516f2f74bc39573eb625e3e0deb9f0d0b6dcd932937353"
   },
   "public": {
     "tables": [
@@ -54,6 +54,7 @@
       "client_tags",
       "clients",
       "clinical_audit_events",
+      "clinical_pass_receipts",
       "clinical_record_amendments",
       "clinical_record_snapshots",
       "consent_form_templates",

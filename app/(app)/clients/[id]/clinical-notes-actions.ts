@@ -1,5 +1,7 @@
 "use server";
 
+import { submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
+
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -110,7 +112,7 @@ function logNoteFailure(
   }
 }
 
-async function insertClinicalNote(params: {
+async function insertClinicalNote(formData: FormData, params: {
   clientId: string;
   kind: ClinicalNoteKind;
   body: string;
@@ -134,6 +136,8 @@ async function insertClinicalNote(params: {
   }
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  const key = submissionId(formData, supersedesNoteId ? "revise-clinical-note" : "add-clinical-note", studio.id, practitioner.id);
+  if (!key) return { ...SUBMISSION_REQUIRED, code: "invalid" };
   const supabase = await createClient();
 
   const { data: client, error: clientErr } = await supabase
@@ -163,10 +167,12 @@ async function insertClinicalNote(params: {
     p_occurred_at: occurredAt,
     p_supersedes_note_id: supersedesNoteId,
     p_generation: draftGeneration,
+    p_submission_id: key,
   });
   const inserted = typeof insertedId === "string" ? { id: insertedId } : null;
 
   if (error) {
+    if (error.code === "HN409") return { ...SUBMISSION_CONFLICT, code: "invalid" };
     if (error.code === DRAFT_ENDED_CODE) {
       return { ok: false, code: "draft_ended", error: DRAFT_ENDED_COPY };
     }
@@ -258,7 +264,7 @@ export async function addClinicalNoteAction(
     return { ok: false, code: "invalid", error: "Invalid note date." };
   }
 
-  return insertClinicalNote({
+  return insertClinicalNote(formData, {
     clientId,
     kind,
     body: readBody(formData.get("body")),
@@ -296,7 +302,7 @@ export async function reviseClinicalNoteAction(
     return { ok: false, code: "invalid", error: "Invalid note date." };
   }
 
-  return insertClinicalNote({
+  return insertClinicalNote(formData, {
     clientId,
     kind,
     body: readBody(formData.get("body")),
