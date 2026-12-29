@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBilling, price, SOLO_PRICE, STUDIO_PRICE, ENV_ON } from "./helpers/fake-billing-client";
@@ -207,4 +208,28 @@ describe("create another studio: intentional only", () => {
       cancelUrl: "https://sandbox.example.test/no-access?plan=solo&country=US",
     });
   });
+});
+
+it.each(["first", "another"] as const)("[seed 6351] paired %s studio launches bind one Checkout", async intent => {
+  const { beginStudioCheckout } = await import("@/app/(auth)/no-access/checkout-action");
+  const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+  hooks.billing.mockReturnValue(stripe);
+  const claim = intent === "first" ? "claim_hone_signup" : "claim_hone_another_studio";
+  const active = attempt({ intent, request: intent === "first" ? null : TOKEN });
+  let leases = 0;
+  hooks.rpc.mockImplementation(async (name: string) => {
+    if (name === claim) return { data: active };
+    if (name === "claim_hone_checkout_generation") return { data: ++leases === 1 ? 1 : null };
+    if (name === "bind_hone_checkout") return { data: true };
+    throw new Error("Unexpected command");
+  });
+  const result = await replayPair(async () => {
+    const data = new FormData();
+    for (const [k, v] of Object.entries({ plan: "solo", charge_consent: chargeConsentValue("solo"), consent: POLICY_PUBLISHED_ON, country: "US" })) data.set(k, v);
+    return (intent === "first" ? beginStudioCheckout(data) : submit()).catch((error: Error) => error.message);
+  });
+  expect(result).toContain("redirect " + checkoutUrl);
+  expect(result).toContainEqual(expect.stringContaining("confirming-payment"));
+  expect(stripe.calls.createCheckoutSession).toMatchObject([{ attemptId: active.id, generation: 1 }]);
+  expect(hooks.rpc.mock.calls.filter(([name]) => name === "bind_hone_checkout")).toHaveLength(1);
 });

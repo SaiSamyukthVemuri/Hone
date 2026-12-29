@@ -81,6 +81,7 @@ function argumentsFor(parameters: readonly ts.ParameterDeclaration[]): unknown[]
     practitionerId: id, appointmentId: id, machineId: id, deviceId: id, profileId: id,
     displayName: "Test", name: "Test", email, date, fromDate: date, toDate: date, localDate: date,
     localTime: "09:00", slug: "demo", token: id, step: 1, responses: {}, expectedRevision: 0,
+    submissionId: id, practice_name: "Test", location: "", practice_type: "", practitioner_count: "", current_tool: "", notes: "",
     idempotencyKey: id, groups: [], channels: [], drafts: [], practitionerIds: [id], query: "Test",
     reason: "Remove duplicate", note: "Test", move: "up", expectedPosition: 1, key: {}, fields: {}, started: {}, details: { title: "Test" }, windowDays: 7,
   };

@@ -121,13 +121,45 @@ split payment commands and refund checks with scripted database results.
 Both pending refund calls can reach the provider adapter. They must carry
 the same refund ID, and a settled recheck cannot dispatch again.
 
+Seeds 6351–6352 race first, additional and existing studio checkouts against a
+simulated generation lease. One caller binds the checkout and one gets the
+pending notice. Seed 6353 verifies that both restart calls derive the same
+provider key from the restart ID and expiry. Seed 6354 permits independent
+billing portal sessions and checks that opening a hosted invoice only reads
+it. This invoice redirect is classified as a read. Seed 6355 checks that
+concurrent period-end cancellations process one change.
+
+## Public leads and independent browser sessions
+
+Seed 6601 produced two leads and two alerts from the same demo request in the
+original 0213 command. With 0719 the keyed overload retained one of each,
+rejected changed details, and permitted a new submission for the same email.
+The PGlite rollback preserved both intentional leads and their alerts.
+The native lead action test checks concurrent clients. Seed 6602 checks the
+existing early-access duplicate result. Seed 3109 races operator decisions
+against the same generation.
+
+Run `node --test tests/browser/replay.mjs` with the project Playwright browsers
+installed. These offline tests bundle the real forms and intercept the actions.
+Seed 6603 checks two Chromium tabs and a separate mobile WebKit context at a
+fixed instant. A shared, server-issued service intent retains one key across
+sessions. A deliberate second save in each page gets its own fresh key.
+Seed 6604 loses the first demo response and checks that the next request
+keeps the original key. The test uses no app server or remote backend.
+
+Other controls cover onboarding completion (6202), dismissal and restoration
+(6203), SMS opt-out after a preference change (6204), manual and imported
+waitlist entries (6223–6224), availability and consent (6225–6227), quick
+calendar blocking (6238), and repeated rollout commands (6605). The command
+fixtures supply the database responses for a winner and a replay.
+
 ## Scope of the evidence
 
 At main b9a2cb4a5c the [census](action-census.test.ts) exercises 399 exports
 twice at frozen time with dependencies unavailable. The [fixture index](action-fixtures.ts)
-maps 352 writes to success tests. Of these, 246 have successful paired fixtures
-and 106 have ordinary success tests alongside the outage pair. There are also
-46 reads and one disabled export. The earlier 305 included 260 retained writes,
+maps 351 writes to success tests. Of these, 270 have successful paired fixtures
+and 81 have ordinary success tests alongside the outage pair. There are also
+47 reads and one disabled export. The earlier 305 included 260 retained writes (213 paired),
 39 reads, one disabled export and five removed exports. New exports account for
 the difference. An index entry establishes where to look for a success test.
 It cannot prove database isolation or exactly-once delivery.

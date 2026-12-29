@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const schedule = vi.fn();
 const admin = vi.hoisted(() => ({ throws: true, rpc: vi.fn() }));
@@ -17,6 +18,7 @@ vi.mock("@/lib/rate-limit/public", () => ({
 import { submitDemoRequest } from "@/app/actions/demo";
 import { submitWaitlistEntry } from "@/app/actions/waitlist";
 const DEMO = {
+  submissionId: "11111111-1111-4111-8111-111111111111",
   name: "Avery Lead",
   email: "avery@example.test",
   practice_name: "Maple Clinic",
@@ -60,4 +62,45 @@ describe("service-role configuration missing", () => {
     expect(schedule).toHaveBeenCalledTimes(1);
     expect(schedule).toHaveBeenCalledWith("alert-1");
   });
+});
+
+it("[seed 6601] a lost demo response and concurrent tabs schedule one alert per intent", async () => {
+  admin.throws = false;
+  const leads = new Map<string, unknown>();
+  admin.rpc.mockImplementation(async (name, args) => {
+    expect(name).toBe("record_platform_demo_request");
+    const id = args.p_request_id;
+    expect(id).toBeTruthy();
+    if (leads.has(id)) {
+      if (JSON.stringify(leads.get(id)) !== JSON.stringify(args)) return { error: { code: "HN409" } };
+      return { data: [{ result: "duplicate", alert_id: null }] };
+    }
+    leads.set(id, args);
+    return { data: [{ result: "recorded", alert_id: "alert-" + leads.size }] };
+  });
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 10, 1) + 6601 });
+  try {
+    const invoke = () => submitDemoRequest({ ...DEMO });
+    expect(await replayPair(invoke)).toEqual([{ ok: true }, { ok: true }]);
+    vi.setSystemTime(Date.now() + 3_600_000);
+    expect(await invoke()).toEqual({ ok: true });
+    expect(await submitDemoRequest({ ...DEMO, notes: "changed" })).toMatchObject({ ok: false, error: expect.stringMatching(/different/) });
+    expect(await submitDemoRequest({ ...DEMO, submissionId: undefined })).toMatchObject({ ok: false });
+    expect(leads.size).toBe(1);
+    expect(schedule.mock.calls).toEqual([["alert-1"]]);
+    expect(await submitDemoRequest({ ...DEMO, submissionId: "22222222-2222-4222-8222-222222222222" })).toEqual({ ok: true });
+    expect(leads.size).toBe(2);
+    expect(schedule.mock.calls).toEqual([["alert-1"], ["alert-2"]]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("[seed 6602] early access normalizes both requests and schedules only the winning alert", async () => {
+  admin.throws = false;
+  admin.rpc.mockResolvedValueOnce({ data: [{ result: "recorded", alert_id: "alert-1" }] })
+    .mockResolvedValue({ data: [{ result: "duplicate", alert_id: null }] });
+  expect(await replayPair(() => submitWaitlistEntry(" New@Example.test "))).toEqual([{ ok: true }, { ok: true }]);
+  expect(admin.rpc.mock.calls).toEqual(Array(2).fill(["record_platform_early_access_signup", { p_email: "new@example.test" }]));
+  expect(schedule.mock.calls).toEqual([["alert-1"]]);
 });

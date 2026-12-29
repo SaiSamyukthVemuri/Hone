@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // ===========================================================================
@@ -66,6 +67,7 @@ const h = {
   prospects: [] as Candidate[],
   prospectsError: null as { code: string } | null,
   result: "recorded" as unknown,
+  preserveConsent: false,
   commandError: null as { code: string } | null,
 };
 
@@ -111,6 +113,7 @@ function arrangeClients() {
         return pagedSource(() => h.prospects, { fail: () => h.prospectsError !== null }).query();
       }
       commands.push({ name, args: args ?? {} });
+      if (h.preserveConsent && commands.length > 1) return Promise.resolve({ data: "already_consented", error: null });
       return Promise.resolve({ data: h.commandError ? null : h.result, error: h.commandError });
     },
   } as unknown as ReturnType<typeof createAdminClient>);
@@ -151,6 +154,7 @@ beforeEach(() => {
   h.prospects = [];
   h.prospectsError = null;
   h.result = "recorded";
+  h.preserveConsent = false;
   h.commandError = null;
   commands = [];
   adminReads = [];
@@ -524,4 +528,14 @@ describe("a number the sender cannot text is refused before anything runs", () =
       expect(errors.join(" ")).not.toContain(phone);
     });
   }
+});
+
+it.each([6226, 6227])("[seed %i] racing consent records preserve the first evidence", async seed => {
+  h.preserveConsent = true;
+  const invoke = () => seed === 6226 ? recordProspectSmsConsentAction(form()) : recordProspectSmsConsentFormAction(null, form());
+  const pair = await replayPair(invoke);
+  expect(pair).toContainEqual({ ok: true });
+  expect(pair).toContainEqual({ ok: false, message: expect.stringMatching(/never replaced/) });
+  expect(commands).toHaveLength(2);
+  expect(commands[0]).toEqual(commands[1]);
 });

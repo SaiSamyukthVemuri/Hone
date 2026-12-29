@@ -3,6 +3,7 @@ import { replayPair } from "../../helpers/replay";
 import { createBlockoutAction, createTimedBlockAction, createRecurringBreakRuleAction } from "@/app/(app)/settings/availability/actions";
 import { claimNextWaitlistEntriesAction } from "@/app/(app)/settings/waitlist/actions";
 import { clearCalendarFeedTokenAction, rotateCalendarFeedTokenAction } from "@/app/(app)/settings/profile/actions";
+import { createCalendarTimedBlockAction } from "@/app/(app)/calendar/calendar-block-actions";
 import { hashCalendarFeedToken } from "@/lib/calendar-feed/token";
 
 const studio = "00000000-0000-4000-8000-000000000001";
@@ -39,6 +40,9 @@ afterEach(() => { vi.useRealTimers(); });
 it.each([
   [6231, "createBlockoutAction", createBlockoutAction, "studio_blockouts",
     { starts_on: "2030-01-02", ends_on: "2030-01-03" }, { starts_on: "2030-01-02", ends_on: "2030-01-03" }],
+  [6238, "createCalendarTimedBlockAction", createCalendarTimedBlockAction, "studio_timed_blocks",
+    { date: "2030-01-02", start_local: "10:00", end_local: "11:00", reason: "break" },
+    { starts_at: "2030-01-02T10:00:00.000Z", ends_at: "2030-01-02T11:00:00.000Z", category: "other", private_note: "break", created_by: actor }],
   [6232, "createTimedBlockAction", createTimedBlockAction, "studio_timed_blocks",
     { date: "2030-01-02", start_local: "10:00", end_local: "11:00", category: "meeting" },
     { starts_at: "2030-01-02T10:00:00.000Z", ends_at: "2030-01-02T11:00:00.000Z", category: "meeting", created_by: actor }],

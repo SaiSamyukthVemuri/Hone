@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { replayPair } from "../../helpers/replay";
 import { readFileSync } from "node:fs";
 
 const S = vi.hoisted(() => ({
   user: null as null | { id: string; email: string | null },
   admins: ["op@example.invalid"],
   rpcResult: { data: "requeued" as unknown, error: null as unknown },
+  claimOnce: false,
   rpcCalls: [] as Array<[string, Record<string, unknown>]>,
   scheduled: [] as string[],
   audit: [] as Array<Record<string, unknown>>,
@@ -27,6 +29,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       S.rpcCalls.push([fn, args]);
+      if (S.claimOnce && S.rpcCalls.length > 1) return { data: "stale_generation", error: null };
       return S.rpcResult;
     },
   }),
@@ -56,6 +59,7 @@ const form = (o: Record<string, string>) => {
 beforeEach(() => {
   S.user = ADMIN;
   S.rpcResult = { data: "requeued", error: null };
+  S.claimOnce = false;
   S.rpcCalls = [];
   S.scheduled = [];
   S.audit = [];
@@ -203,4 +207,14 @@ describe("retryLeadAlertAction source", () => {
     expect(body.indexOf("isAdmin(user)")).toBeGreaterThan(-1);
     expect(body.indexOf("isAdmin(user)")).toBeLessThan(body.indexOf("review_platform_lead_alert"));
   });
+});
+
+it.each(["received", "verified_unsent"] as const)("[seed 3109] competing operator decisions for %s consume one generation", async decision => {
+  S.claimOnce = true;
+  if (decision === "received") S.rpcResult = { data: "received", error: null };
+  await replayPair(() => retryLeadAlertAction(form({ id: ALERT, send_generation: "2", decision })));
+  expect(S.rpcCalls).toHaveLength(2);
+  expect(S.rpcCalls[0]).toEqual(S.rpcCalls[1]);
+  expect(S.scheduled).toEqual(decision === "received" ? [] : [ALERT]);
+  expect(S.audit).toMatchObject([{ outcome: "failed", metadata: { result: "stale_generation" } }]);
 });
