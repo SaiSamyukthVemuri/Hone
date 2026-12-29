@@ -949,13 +949,10 @@ export async function seedE2eGoogleConnection(
   );
 }
 
-// Emergency chip-loading fix. Seed a DRAFT electrolysis session with one entry
-// whose observations live in the LEGACY `comments` field (observation_chips = [],
-// as pre-0108 / legacy-form rows do), reproducing Chloe's exact data so the e2e
-// can prove the chips now render as pills. Returns the client + session ids.
-export async function seedE2eDraftSessionWithLegacyChipEntry(
+export async function seedE2eDraftSessionWithObservations(
   seed: E2eSeed,
   comments: string,
+  observationChips: string[] = [],
 ): Promise<{
   clientId: string;
   sessionId: string;
@@ -985,29 +982,21 @@ export async function seedE2eDraftSessionWithLegacyChipEntry(
     `insert into public.session_blocks (id, studio_id, session_id, primary_area) values ($1,$2,$3,'Chin')`,
     [blockId, seed.studioId, sessionId],
   );
-  // observation_chips defaults to '[]' (0108); the chips are only in comments.
   await sql(
-    `insert into public.electrolysis_entries (id, session_id, area, areas, block_id, comments)
-     values ($1,$2,'Chin',array['Chin']::text[],$3,$4)`,
-    [entryId, sessionId, blockId, comments],
+    `insert into public.electrolysis_entries (id, session_id, area, areas, block_id, comments, observation_chips)
+     values ($1,$2,'Chin',array['Chin']::text[],$3,$4,$5::jsonb)`,
+    [entryId, sessionId, blockId, comments, JSON.stringify(observationChips)],
   );
   return { clientId, sessionId, blockId, entryId };
 }
 
-// Read-back the stored observation_chips of a session's electrolysis entry —
-// 'first' (earliest, edited by block-setup-form) or 'last' (newest, created by
-// SimplifiedEntryForm). Ground truth for the chip save-cycle e2e.
-export async function getEntryObservationChips(
-  sessionId: string,
-  which: "first" | "last" = "first",
-): Promise<string[]> {
-  const rows = await sql<{ observation_chips: string[] }>(
-    `select observation_chips from public.electrolysis_entries
+export async function getSessionObservations(sessionId: string) {
+  return sql<{ id: string; comments: string | null; observation_chips: string[] }>(
+    `select id, comments, observation_chips from public.electrolysis_entries
       where session_id = $1 and deleted_at is null
-      order by created_at ${which === "first" ? "asc" : "desc"} limit 1`,
+      order by created_at, id`,
     [sessionId],
   );
-  return rows[0]?.observation_chips ?? [];
 }
 
 // Seed a draft electrolysis session with a client and NO blocks. The charting

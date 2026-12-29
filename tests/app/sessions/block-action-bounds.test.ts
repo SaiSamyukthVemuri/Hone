@@ -145,3 +145,36 @@ describe("controls: the edges and blanks save", () => {
     expect((await create({}, {})).ok).toBe(true);
   });
 });
+
+describe("existing treatment comments", () => {
+  it.each(["  Recorded detail  ", "\nOne line\nAnother line\n", "No redness, slight swelling"])("retains the complete note when updating minutes", async (comments) => {
+    expect((await update({ minutesPerformed: 9 }, { comments, observationChips: [] })).ok).toBe(true);
+    expect(h.rpc).toHaveBeenCalledWith("update_block_with_entry", expect.objectContaining({
+      p_entry_id: "e1", p_comments: comments, p_observation_chips: [],
+    }));
+  });
+
+  it("keeps clearing and new-entry normalization unchanged", async () => {
+    expect((await update({}, { comments: "   " })).ok).toBe(true);
+    expect(h.rpc).toHaveBeenCalledWith("update_block_with_entry", expect.objectContaining({ p_comments: null }));
+    h.rpc.mockReset();
+    expect((await update({ firstEntryId: null }, { comments: "  New  " })).ok).toBe(true);
+    expect(h.rpc).toHaveBeenCalledWith("update_block_with_entry", expect.objectContaining({ p_comments: "New" }));
+  });
+});
+
+describe("editing a block with no first entry", () => {
+  it.each([
+    { edit: "minutes", comments: "", observationChips: [], reactionType: "swelling", withEntry: false },
+    { edit: "a note", comments: "No redness, slight swelling", observationChips: [], reactionType: "swelling", withEntry: true },
+    { edit: "a finding", comments: "", observationChips: ["Coarse hair"], reactionType: "swelling", withEntry: true },
+    { edit: "an explicit response finding", comments: "", observationChips: ["Swelling"], reactionType: null, withEntry: true },
+    { edit: "clearing the response", comments: "", observationChips: [], reactionType: null, withEntry: false },
+  ])("sends the correct entry request for $edit", async ({ comments, observationChips, reactionType, withEntry }) => {
+    expect((await update({ firstEntryId: null, reactionType, minutesPerformed: 15 }, { comments, observationChips })).ok).toBe(true);
+    expect(h.rpc).toHaveBeenCalledWith("update_block_with_entry", expect.objectContaining({
+      p_entry_id: null, p_with_entry: withEntry, p_comments: comments || null, p_observation_chips: observationChips,
+      p_block: expect.objectContaining({ reaction_type: reactionType }),
+    }));
+  });
+});

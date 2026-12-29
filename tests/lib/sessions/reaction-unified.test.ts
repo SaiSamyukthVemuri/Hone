@@ -453,3 +453,23 @@ describe("Clinical summary — unified reaction line", () => {
     expect(s.areas[0]?.reactionLine).toBe("Slight swelling (edema)");
   });
 });
+
+describe("additional skin responses in the unified picker", () => {
+  it.each(["Redness (erythema)", "Slight swelling (edema)", "Sensitive skin"])(
+    "prevents a contradiction in either selection order for %s", (label) => {
+      expect(toggleFindingChip(["Coarse hair", label], "No visible reaction")).toEqual(["Coarse hair", "No visible reaction"]);
+      expect(toggleFindingChip(["Coarse hair", "No visible reaction"], label)).toEqual(["Coarse hair", label]);
+      expect(toggleFindingChip(["No visible reaction", label], label)).toEqual(["No visible reaction"]);
+      expect(toggleFindingChip(["No visible reaction", label], "Coarse hair")).toEqual(["No visible reaction", label, "Coarse hair"]);
+      expect(toggleFindingChip(["Swelling"], label)).toEqual(["Swelling", label]);
+    },
+  );
+
+  it.each(["redness", "erythema", "slight edema", "slight swelling"])(
+    "treats the supported response alias %s just like its canonical label", (alias) => {
+      const expected = alias.startsWith("slight") ? "Slight swelling (edema)" : "Redness (erythema)";
+      expect(toggleFindingChip(["No visible reaction"], alias)).toEqual([expected]);
+      expect(toggleFindingChip(["No visible reaction", expected], alias)).toEqual(["No visible reaction"]);
+    },
+  );
+});

@@ -39,10 +39,10 @@ describe("SimplifiedEntryForm uses STRUCTURED chips, not legacy append-to-commen
     expect(src).toMatch(/if \(recovery\) return Promise\.resolve\(\{ status: "held"/);
   });
 });
-describe("block-setup-form preloads legacy chips as SELECTED controls (Chloe's edit surface)", () => {
+describe("block-setup-form preloads recorded chips as selected controls when editing an existing area", () => {
   const src = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
-  it("seeds observationChips via the shared resolveDisplayChips contract (structured OR legacy-from-comments), folding a legacy reaction in", () => {
-    expect(src).toMatch(/resolveDisplayChips\(firstEntry\?\.observation_chips, firstEntry\?\.comments\)/);
+  it("seeds observationChips via the shared recordedFindings contract (structured only), folding a legacy reaction in", () => {
+    expect(src).toMatch(/recordedFindings\(firstEntry\?\.observation_chips, firstEntry\?\.comments\)/);
     expect(src).toMatch(/observationChips: mergeReactionIntoChips\(hydrated\.chips, block\.reaction_type\)/);
     expect(src).toMatch(/comments: hydrated\.freeText/);
   });
@@ -53,10 +53,10 @@ describe("block-setup-form preloads legacy chips as SELECTED controls (Chloe's e
     expect(src).toMatch(/observationChips: draft\.observationChips/);
   });
 });
-describe("entry-row renders chips from structured OR legacy comments (display fix)", () => {
+describe("entry-row renders chips from structured selections (display fix)", () => {
   const src = read("components/entry-row.tsx");
-  it("resolves display chips via resolveDisplayChips (hydrates legacy rows)", () => {
-    expect(src).toMatch(/resolveDisplayChips\(entry\.observation_chips, entry\.comments\)/);
+  it("resolves display chips via recordedFindings (preserves older notes)", () => {
+    expect(src).toMatch(/recordedFindings\(entry\.observation_chips, entry\.comments\)/);
     expect(src).toMatch(/ObservationChips chips=\{display\.chips\}/);
     expect(src).toMatch(/\{display\.note\}/);
   });
