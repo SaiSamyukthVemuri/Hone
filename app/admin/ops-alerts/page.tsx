@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -103,6 +104,7 @@ export default async function OpsAlertsPage() {
           <Link href="/admin/payments/manual-review" className="mt-2 inline-flex min-h-[44px] items-center text-sm underline underline-offset-2 pointer-fine:min-h-8">Payment manual review</Link>
         </div>
         <form action={sendTestCriticalAlertAction}>
+          <input type="hidden" name="submission_id" value={randomUUID()} />
           <button
             type="submit"
             className="rounded-md border border-line-strong px-3 py-2 text-xs font-medium hover:bg-surface-sunken"

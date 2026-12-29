@@ -1,3 +1,4 @@
+import { concurrentWrites, disabledActions, readOnlyActions, successfulWrites } from "./action-fixtures";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import * as admin from "@/lib/supabase/admin-server";
@@ -179,3 +180,21 @@ it("requires a replay suite or an explicit read-only decision for each HTTP hand
   const covered = [...handlers, ...actions.map(({ file, name }) => `${file}#${name}`)];
   expect(censusPaths(process.cwd()).map(entry => entry.id).sort()).toEqual(covered.sort());
 }, 60_000);
+
+it("classifies every action exactly once and keeps each write tied to a positive fixture", () => {
+  const classified: string[] = [...readOnlyActions, ...disabledActions];
+  for (const suites of [concurrentWrites, successfulWrites]) {
+    for (const [suite, names] of Object.entries(suites)) {
+      const fixture = readFileSync(`tests/${suite}.test.ts`, "utf8");
+      if (suites === concurrentWrites) expect(fixture, suite).toContain("replayPair(");
+      for (const name of names) {
+        classified.push(name);
+        // The assisted intake action delegates creation to the standard writer.
+        const entry = name === "requestIntakeUpdateAction" ? "startAssistedIntakeAction" : name;
+        expect(fixture, suite).toContain(entry);
+      }
+    }
+  }
+  expect(new Set(classified).size).toEqual(classified.length);
+  expect(classified.sort()).toEqual(actions.map(action => action.name).sort());
+});

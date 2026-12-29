@@ -1,3 +1,5 @@
+import { replayPair } from "../../helpers/replay";
+vi.mock("@/lib/booking/first-visit-setup", () => ({ loadFirstVisitSetup: async () => ({ consents: [], cardPolicy: "disabled" }) }));
 import { beforeEach, expect, it, vi } from "vitest";
 
 const studio = vi.hoisted(() => ({ row: {} as Record<string, unknown> }));
@@ -66,4 +68,27 @@ it("blocks direct first visits under the legacy waitlist override before creatin
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+it("seed 6404 admits only the reservation winner for two first visits with no session cookie", async () => {
+  studio.row = { ...studio.row, studio_managed_appointments: false };
+  admin.from.mockImplementation((table: string) => {
+    const row = table === "studios"
+      ? { new_client_admission_mode: "open", new_client_admission_mode_set_at: "2026-01-01" }
+      : { id: SERVICE, active: true, modality: "consultation", name: "Consultation" };
+    return { select() { return this; }, eq() { return this; }, maybeSingle: async () => ({ data: row, error: null }) };
+  });
+  const held = new Map<string,string>();
+  admin.rpc.mockImplementation(async (op: string, args: Record<string,string>) => {
+    expect(op).toBe("start_first_visit_booking");
+    expect(args.p_previous_session_token_hash).toBeNull();
+    if (held.has(args.p_starts_at)) return { data: { result: "slot_held" } };
+    held.set(args.p_starts_at, args.p_session_token_hash);
+    return { data: { result: "created", client_id: "new", hold_id: "hold", starts_at: args.p_starts_at, expires_at: args.p_session_expires_at } };
+  });
+  const results = await replayPair(() => startFirstVisitBookingAction(startForm()));
+  expect(results).toContainEqual(expect.objectContaining({ ok: true, holdId: "hold" }));
+  expect(results).toContainEqual(expect.objectContaining({ ok: false, code: "slot_taken" }));
+  expect(held.size).toBe(1);
+  expect(admin.rpc.mock.calls[0][1].p_session_token_hash).not.toBe(admin.rpc.mock.calls[1][1].p_session_token_hash);
 });

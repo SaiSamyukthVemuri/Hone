@@ -1,3 +1,5 @@
+import { replayPair } from "../../helpers/replay";
+import { photoScope } from "@/lib/portal/profile-photo";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { createClient } from "@supabase/supabase-js";
@@ -102,4 +104,26 @@ describe("portal profile", () => {
     expect(meta.exif).toBeUndefined();
     expect(await encodeProfileImage(new File(["<svg/>"],"image.png"))).toBeNull();
   });
+});
+
+it("seed 6405 converges on a withdrawn profile photo for the signed-in client", async () => {
+  vi.stubEnv("HONE_PORTAL_ID_PHOTO_ENABLED", "true");
+  active();
+  const photos = new Set([session.clientId, "other"]);
+  const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url).endsWith("pending_client_id_photo_object_deletions")) return Response.json([]);
+    const command = JSON.parse(String(init?.body));
+    expect(command).toMatchObject({ p_session: session.id, p_studio: session.studioId, p_operation: "withdraw" });
+    photos.delete(command.p_client);
+    return Response.json({ ok: true });
+  });
+  vi.mocked(createAdminClient).mockReturnValue(createClient("https://unit.invalid", "example", { global: { fetch } }));
+  const pair = await replayPair(() => {
+    const fd = new FormData();
+    fd.set("scope", photoScope(session));
+    fd.set("operation", "withdraw");
+    return changeProfilePhoto(fd);
+  });
+  expect(pair).toEqual([{ error: null }, { error: null }]);
+  expect([...photos]).toEqual(["other"]);
 });

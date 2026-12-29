@@ -18,7 +18,8 @@ import {
   generateIntakeLinkUrl,
   stampIntakeLinkIssued,
 } from "@/lib/intake/queries";
-import { sendIntakeUpdateRequestToClient } from "@/lib/email/send-appointment";
+import { submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
+import { intakeEmailDigest, sendIntakeUpdateRequestToClient } from "@/lib/email/send-appointment";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import {
   findInvalidChoiceAnswers,
@@ -435,6 +436,8 @@ export async function resendIntakeEmailAction(
 
   const auth = await loadAuthorisedClient(clientId);
   if (!auth.ok) return auth;
+  const requestId = submissionId(formData, "intake-resend", auth.studioId, auth.practitionerId);
+  if (!requestId) return SUBMISSION_REQUIRED;
   const resendRl = await limitPractitionerClientEmail({
     action: "intake_resend",
     practitionerId: auth.practitionerId,
@@ -479,35 +482,49 @@ export async function resendIntakeEmailAction(
   const studioRes = await loadStudioForReissue(auth.studioId);
   if (!studioRes.ok) return studioRes;
 
-  const url = generateIntakeLinkUrl(intake.id, getRequiredAppOrigin());
-  const result = await sendIntakeUpdateRequestToClient({
-    intakeId: intake.id,
-    clientEmail: auth.client.email,
-    studioName: studioRes.studio.name,
-    intakeUrl: url,
+  const admin = createAdminClient();
+  const origin = getRequiredAppOrigin();
+  const scope = {
+    p_studio_id: auth.studioId, p_actor_id: auth.practitionerId,
+    p_client_id: auth.client.id, p_intake_id: intake.id, p_request_id: requestId,
+  };
+  const message = {
+    intakeId: intake.id, clientEmail: auth.client.email, studioName: studioRes.studio.name,
+  };
+  const render = (at: number) => ({ ...message, intakeUrl: generateIntakeLinkUrl(intake.id, origin, at) });
+  const now = Date.now();
+  const { data: receipt, error } = await admin.rpc("reserve_intake_resend", {
+    ...scope, p_issued_at: new Date(now).toISOString(), p_payload_digest: intakeEmailDigest(render(now)),
   });
-  if (!result.ok) {
-    safeLog.error(
-      JSON.stringify({
-        event: "intake_reissue_email_failed",
-        error: result.error,
-        retryable: result.retryable,
-        timestamp: new Date().toISOString(),
-      }),
-    );
-    return { ok: false, error: "Could not send the email. Please try again." };
+  const uncertain = {
+    ok: false, error: "Could not confirm the send. Retry here to check the same request.",
+  } as const;
+  if (error?.code === "HN409") return SUBMISSION_CONFLICT;
+  if (error || !receipt || !Number.isFinite(Date.parse(receipt.issued_at))) return uncertain;
+  const email = render(Date.parse(receipt.issued_at));
+  const digest = intakeEmailDigest(email);
+  if (digest !== receipt.digest) return SUBMISSION_CONFLICT;
+  const success = { ok: true, intakeId: intake.id, intakeUrl: email.intakeUrl, emailSent: true } as const;
+  if (receipt.settled === true) return success;
+  if (receipt.expired !== false || receipt.settled !== false) {
+    return { ok: false, error: "This send can no longer be retried safely. Check delivery before refreshing to start a new send." };
+  }
+  const result = await sendIntakeUpdateRequestToClient({ ...email, idempotencyKey: `intake-resend/${requestId}` });
+  if (!result.ok || typeof result.messageId !== "string" || !result.messageId.trim()) {
+    logIntakeActionFailure("intake_reissue_email_failed", {
+      code: result.ok ? "missing_message_id" : result.error,
+    });
+    return uncertain;
   }
 
-  await stampIntakeLinkIssued(createAdminClient(), intake.id, {
-    emailed: true,
-  });
-
-  return {
-    ok: true,
-    intakeId: intake.id,
-    intakeUrl: url,
-    emailSent: true,
-  };
+  const settled = await admin.rpc("settle_intake_resend", { ...scope, p_payload_digest: digest });
+  if (settled.error || settled.data !== true) {
+    logIntakeActionFailure("intake_resend_settlement_failed", {
+      code: settled.error ? dbErrorCode(settled.error) : "unconfirmed",
+    });
+    return uncertain;
+  }
+  return success;
 }
 
 export type AssistedSaveResult =

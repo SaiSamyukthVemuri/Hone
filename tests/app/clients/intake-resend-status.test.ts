@@ -102,8 +102,10 @@ describe("stamping helper + every mint path stamps metadata", () => {
     expect(body("openIntakeForInlineView")).not.toMatch(/stampIntakeLinkIssued|intake_link_/);
     expect(body("openIntakeLink")).not.toMatch(/stampIntakeLinkIssued|intake_link_/);
   });
-  it("resend email stamps emailed=true; copy link stamps emailed=false", () => {
-    expect(ACTIONS).toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), intake\.id, \{\s*emailed: true,?\s*\}\)/);
+  it("confirmed resends settle the durable send count and copying only stamps the link", () => {
+    expect(ACTIONS).toContain('admin.rpc("settle_intake_resend", { ...scope, p_payload_digest: digest })');
+    expect(ACTIONS).toContain("settled.error || settled.data !== true");
+    expect(ACTIONS).not.toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), intake\.id, \{\s*emailed: true/);
     expect(ACTIONS).toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), intake\.id, \{\s*emailed: false,?\s*\}\)/);
   });
   it("request-update stamps emailed only when actually emailed", () => {

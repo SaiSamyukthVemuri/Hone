@@ -31,10 +31,12 @@ export async function markDemoContactedAction(formData: FormData): Promise<void>
   }
 
   const admin = createAdminClient();
-  const { error } = await admin
+  const { data: contacted, error } = await admin
     .from("demo_requests")
     .update({ status: "contacted" })
-    .eq("id", id);
+    .eq("id", id)
+    .or("status.is.null,status.neq.contacted")
+    .select("id");
   if (error) {
     await logAdminAction({
       actorUserId: user.id,
@@ -46,14 +48,16 @@ export async function markDemoContactedAction(formData: FormData): Promise<void>
     });
     throw new Error(`Failed to update demo request: ${dbErrorCode(error)}`);
   }
-  await logAdminAction({
-    actorUserId: user.id,
-    actorEmail: user.email ?? null,
-    targetType: "demo_request",
-    targetId: id,
-    action: "demo_request_contacted",
-    outcome: "succeeded",
-  });
+  if (contacted?.length === 1) {
+    await logAdminAction({
+      actorUserId: user.id,
+      actorEmail: user.email ?? null,
+      targetType: "demo_request",
+      targetId: id,
+      action: "demo_request_contacted",
+      outcome: "succeeded",
+    });
+  }
   revalidatePath("/admin/leads");
 }
 

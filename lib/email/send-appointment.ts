@@ -125,6 +125,7 @@ function classifyResendError(err: RawResendError): {
 }
 
 export async function sendEmailSafely(opts: {
+  idempotencyKey?: string;
   to: string;
   subject: string;
   html: string;
@@ -180,7 +181,9 @@ export async function sendEmailSafely(opts: {
   const timeout = setTimeout(() => controller.abort(), RESEND_TIMEOUT_MS);
 
   try {
-    const sendPromise = transport.emails.send(payload);
+    const sendPromise = opts.idempotencyKey
+      ? transport.emails.send(payload, { idempotencyKey: opts.idempotencyKey })
+      : transport.emails.send(payload);
     const timeoutPromise = new Promise<never>((_, reject) => {
       controller.signal.addEventListener("abort", () =>
         reject(new Error("__timeout__")),
@@ -703,21 +706,35 @@ function identityFor(studio: {
   };
 }
 
-export async function sendIntakeUpdateRequestToClient(params: {
+type IntakeEmail = {
   clientEmail: string;
   studioName: string;
   intakeUrl: string;
   intakeId: string;
-}): Promise<EmailSendResult> {
-  if (!params.clientEmail) {
-    return { ok: false, error: "no_recipient", retryable: false };
-  }
-  const { subject, html, text } = buildIntakeRequestEmail({
+};
+
+function intakeMessage(params: IntakeEmail) {
+  return buildIntakeRequestEmail({
     intakeReference: emailIntakeReference(params.intakeId),
     studioName: params.studioName,
     intakeUrl: params.intakeUrl,
   });
-  return sendEmailSafely({ studioIdentity: { displayName: params.studioName, replyTo: null }, to: params.clientEmail, subject, html, text });
+}
+
+export function intakeEmailDigest(params: IntakeEmail): string {
+  return operationHash([process.env.RESEND_API_KEY, buildFromHeader(params.studioName), params.clientEmail, intakeMessage(params)]);
+}
+
+export async function sendIntakeUpdateRequestToClient(params: IntakeEmail & {
+  idempotencyKey?: string;
+}): Promise<EmailSendResult> {
+  if (!params.clientEmail) {
+    return { ok: false, error: "no_recipient", retryable: false };
+  }
+  return sendEmailSafely({
+    studioIdentity: { displayName: params.studioName, replyTo: null },
+    to: params.clientEmail, ...intakeMessage(params), idempotencyKey: params.idempotencyKey,
+  });
 }
 
 const operationHash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");

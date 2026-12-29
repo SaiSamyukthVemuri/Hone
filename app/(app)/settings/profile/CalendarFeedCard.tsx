@@ -3,7 +3,7 @@
 import { copyText } from "@/lib/clipboard/copy-text";
 import { buttonClasses } from "@/components/ui/button";
 import { CONTROL_MIN_TOUCH, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import {
   rotateCalendarFeedTokenAction,
   clearCalendarFeedTokenAction,
@@ -26,17 +26,31 @@ export function CalendarFeedCard({ appOrigin, initialActive }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  const generating = useRef(false);
+
   function generate() {
+    if (generating.current) return;
+    const requestId = crypto.randomUUID();
+    generating.current = true;
     setError(null);
     startTransition(async () => {
-      const r = await rotateCalendarFeedTokenAction();
-      if (!r.ok) {
-        setError(r.error);
-        return;
+      try {
+        const r = await rotateCalendarFeedTokenAction(requestId);
+        if (!r.ok) {
+          setToken(null);
+          setError(r.error);
+          return;
+        }
+        setToken(r.token);
+        setActive(true);
+        setConfirmRotate(false);
+        setCopied(false);
+      } catch {
+        setToken(null);
+        setError("The calendar link may have changed. Generate a new link if you didn’t receive it.");
+      } finally {
+        generating.current = false;
       }
-      setToken(r.token);
-      setActive(true);
-      setConfirmRotate(false);
     });
   }
 
@@ -45,17 +59,7 @@ export function CalendarFeedCard({ appOrigin, initialActive }: Props) {
       setConfirmRotate(true);
       return;
     }
-    setError(null);
-    startTransition(async () => {
-      const r = await rotateCalendarFeedTokenAction();
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      setToken(r.token);
-      setActive(true);
-      setConfirmRotate(false);
-    });
+    generate();
   }
 
   function disable() {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
 import { copyText } from "@/lib/clipboard/copy-text";
 import { useState, useTransition } from "react";
 import { PendingLink } from "@/components/pending-link";
@@ -88,17 +89,21 @@ function IntakeHistoryRow({
     });
   }
 
+  const beginResend = useSubmissionId();
+
   function resend() {
     const fd = new FormData();
     fd.set("client_id", clientId);
     fd.set("intake_id", row.id);
     setError(null);
+    const complete = beginResend(fd);
     startTransition(async () => {
       const res = await resendIntakeEmailAction(fd);
       if (!res.ok) {
         setError(res.error);
         return;
       }
+      complete();
       setResentAt(Date.now());
       setTimeout(() => setResentAt(null), 3000);
     });

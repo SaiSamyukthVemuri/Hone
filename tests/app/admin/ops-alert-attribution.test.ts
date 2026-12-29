@@ -22,7 +22,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         const done: Record<string, unknown> = {};
         done.eq = () => done;
         done.is = () => done;
-        done.then = (r: (v: unknown) => unknown) => r({ error: null });
+        done.select = () => done;
+        done.then = (r: (v: unknown) => unknown) => r({ data: [{ id: "resolved" }], error: null });
         return done;
       };
       return q;
@@ -40,7 +41,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/admin", () => ({ isAdmin: () => true }));
 vi.mock("@/lib/audit/admin-actions", () => ({ logAdminAction: async () => undefined }));
-vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
+vi.mock("@/lib/ops/alerts", () => ({ claimOpsAlertOnce: async () => "claimed" }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 import { resolveOpsAlertAction } from "@/app/admin/ops-alerts/actions";
 const fd = () => {
