@@ -312,6 +312,7 @@ function TimelineActions({
         )}
         <PendingLink
           href={`/calendar/${row.id}`}
+          prefetch={false}
           className={buttonClasses({ variant: "secondary", size: "sm" })}
         >
           Open appointment
@@ -358,6 +359,7 @@ function TimelineActions({
   return (
     <PendingLink
       href={`/calendar/${row.id}`}
+      prefetch={false}
       className={buttonClasses({ variant: "primary", size: "sm" })}
     >
       Open appointment

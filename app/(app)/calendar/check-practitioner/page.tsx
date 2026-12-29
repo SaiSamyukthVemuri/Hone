@@ -219,6 +219,7 @@ export default async function CheckPractitionerPage() {
                     <div>
                       <Link
                         href={`/calendar/${it.id}`}
+                        prefetch={false}
                         data-testid="check-practitioner-open"
                         className="inline-flex min-h-[44px] items-center text-sm font-medium underline underline-offset-2"
                       >
