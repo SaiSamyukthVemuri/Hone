@@ -55,6 +55,7 @@ import {
   EditDisinfectantForm,
   EditExposureIncidentForm,
   EditSterileItemForm,
+  PurchaseEditDetails,
 } from "./record-forms";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
@@ -167,24 +168,33 @@ function AuditHistoryList({
 function RowTools({
   editForm,
   editOpen = false,
+  deferEdit = false,
   events,
   historyUnavailable = false,
 }: {
   editForm: React.ReactNode;
   editOpen?: boolean;
+  deferEdit?: boolean;
   events: RecordKeepingAuditEvent[] | undefined;
   historyUnavailable?: boolean;
 }) {
+  const summary = (
+    <summary className={cx("min-h-11 cursor-pointer text-xs text-neutral-500 pointer-fine:min-h-8", TEXT_LINK_FEEDBACK)}>
+      Edit
+    </summary>
+  );
+  const panel = (
+    <div className="mt-3 rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
+      {editForm}
+    </div>
+  );
   return (
     <div className="mt-1 flex flex-col gap-1">
-      <details open={editOpen}>
-        <summary className={cx("min-h-11 cursor-pointer text-xs text-neutral-500 pointer-fine:min-h-8", TEXT_LINK_FEEDBACK)}>
-          Edit
-        </summary>
-        <div className="mt-3 rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
-          {editForm}
-        </div>
-      </details>
+      {deferEdit ? (
+        <PurchaseEditDetails summary={summary}>{panel}</PurchaseEditDetails>
+      ) : (
+        <details open={editOpen}>{summary}{panel}</details>
+      )}
       <details>
         <summary className={cx("min-h-11 cursor-pointer text-xs text-neutral-500 pointer-fine:min-h-8", TEXT_LINK_FEEDBACK)}>
           History
@@ -561,6 +571,7 @@ async function SterileItemsSection({
                         {r.amount_purchased && <p>Amount purchased: {r.amount_purchased}</p>}
                         {r.notes && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{r.notes}</p>}
                         <RowTools
+                          deferEdit
                           editForm={<EditSterileItemForm record={r} action={updateSterileItemRecordAction} />}
                           events={audit.byRecord.get(r.id)}
                           historyUnavailable={audit.unavailableRecordIds.has(r.id)}
