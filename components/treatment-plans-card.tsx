@@ -2,6 +2,7 @@
 
 import { displayArea } from "@/lib/sessions/display-area";
 import { memo, useCallback, useState, useTransition } from "react";
+import { useSubmissionId } from "@/components/use-submission-id";
 
 import { Button, buttonClasses } from "@/components/ui/button";
 import { cx } from "@/components/ui/control-base";
@@ -70,6 +71,7 @@ export function TreatmentPlansCard({
   const clearCreateUrlParams = () => {
     router.replace(`/clients/${clientId}?tab=notes`, { scroll: false });
   };
+  const beginSubmission = useSubmissionId();
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
   const [areas, setAreas] = useState<string[]>([]);
@@ -131,11 +133,13 @@ export function TreatmentPlansCard({
 
     setError(null);
     startTransition(async () => {
+      const completeSubmission = beginSubmission(fd);
       const res = await createAction(fd);
       if (!res.ok) {
         setError(res.error);
         return;
       }
+      completeSubmission();
       setName("");
       setNameTouched(false);
       setAreas([]);

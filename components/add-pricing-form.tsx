@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { actionFailureMessage, isActionFailure, type ActionResult, type DataResult } from "@/lib/actions/action-result";
+import { useSubmissionId } from "@/components/use-submission-id";
+import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 
 type Props = {
   clientId: string;
@@ -14,6 +15,7 @@ export function AddPricingForm({ clientId, action }: Props) {
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const beginSubmission = useSubmissionId();
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -32,6 +34,7 @@ export function AddPricingForm({ clientId, action }: Props) {
     fd.set("service_name", service);
     fd.set("price", price);
     fd.set("notes", notes);
+    const finishSubmission = beginSubmission(fd);
 
     startTransition(async () => {
       try {
@@ -40,6 +43,7 @@ export function AddPricingForm({ clientId, action }: Props) {
           setError(result.error);
           return;
         }
+        finishSubmission();
         setService("");
         setPrice("");
         setNotes("");

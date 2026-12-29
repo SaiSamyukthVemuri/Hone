@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { useState, useTransition } from "react";
 import {
   sendPortalLinkAction,
@@ -47,6 +49,7 @@ export function TodayPortalLinkButton({
   clientHasEmail: boolean;
   portalEnabled?: boolean;
 }) {
+  const beginSubmission = useSubmissionId();
   const [pending, startTransition] = useTransition();
   const [hint, setHint] = useState<PortalSendHint>({ kind: "idle" });
 
@@ -93,9 +96,11 @@ export function TodayPortalLinkButton({
     setHint({ kind: "idle" });
     const fd = new FormData();
     fd.set("client_id", clientId);
+    const completeSubmission = beginSubmission(fd);
     startTransition(async () => {
       try {
         setHint(hintFromResult(await sendPortalLinkAction(fd)));
+        completeSubmission();
       } catch {
         setHint({ kind: "error", message: "Could not send portal link. Please try again." });
       }

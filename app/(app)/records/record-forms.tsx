@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { Fragment, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { PendingLink } from "@/components/pending-link";
@@ -84,6 +86,7 @@ function AddRecordForm({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
+  const beginSubmission = useSubmissionId();
   const [resetKey, setResetKey] = useState(0);
 
   return (
@@ -93,10 +96,12 @@ function AddRecordForm({
         const form = e.currentTarget;
         const fd = new FormData(form);
         setError(null);
+        const completeSubmission = beginSubmission(fd);
         setSaved(false);
         startTransition(async () => {
           const res = await action(fd);
           if (res.ok) {
+            completeSubmission();
             form.reset();
             setResetKey((k) => k + 1);
             setSaved(true);

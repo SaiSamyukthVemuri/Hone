@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { createContext, useContext, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import {
   applyServiceMove,
@@ -34,6 +36,7 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
   children: React.ReactNode;
 }) {
   const { onSaved, setSaving } = useContext(SavedServiceContext);
+  const beginSubmission = useSubmissionId();
   const submitting = useRef(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -49,6 +52,7 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
         event.stopPropagation();
         if (submitting.current) return;
         const data = new FormData(event.currentTarget);
+        const completeSubmission = creating ? beginSubmission(data) : null;
         submitting.current = true;
         setPending(true);
         setSaving(serviceId, true);
@@ -56,7 +60,10 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
         try {
           const result = await saveAction(data);
           if (isActionFailure(result)) setFailed(result.error);
-          else onSaved(serviceId, String(data.get("name") ?? "").trim());
+          else {
+            completeSubmission?.();
+            onSaved(serviceId, String(data.get("name") ?? "").trim());
+          }
         } catch (err) {
           setFailed(actionFailureMessage(err, "Could not save this service. Your edits are still here. Check your connection and try again."));
         } finally {

@@ -9,6 +9,8 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:faults": "vitest run .faults.test.ts tests/app/replay/create-actions.test.ts tests/lib/google-calendar/sync/operations.test.ts tests/lib/billing/stripe-error-outcome-charge.test.ts",
+    "test:replay": "vitest related --run tests/helpers/replay.ts",
     "test:db": "vitest run --config vitest.db.config.ts",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",

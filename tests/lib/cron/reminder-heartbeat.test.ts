@@ -1110,7 +1110,7 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
     const entered = new Promise<void>((resolve) => { started = resolve; });
     f.readPage.mockImplementationOnce(async () => { started(); await new Promise<void>((resolve) => { release = resolve; }); return []; });
     const a = f.run(); await entered;
-    expect(await f.run()).toMatchObject({ kind: "unavailable", reason: "coordination", queries: 0 });
+    expect(await f.run()).toMatchObject({ kind: "held", reason: "coordination", queries: 0 });
     release(); expect((await a).kind).toBe("complete");
     expect(f.readPage).toHaveBeenCalledTimes(4);
   });
@@ -1252,7 +1252,8 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
   });
   it("binds checkpoint writes to a fixed valid pass rather than accepting a cast or another pass's value", async () => {
     const f = scanFixture(); f.populate("email24h", 1001); await f.run();
-    const token = (await f.coordinator.acquire())!;
+    const token = await f.coordinator.acquire();
+    if (typeof token !== "string") throw new Error("expected scan lease");
     const rotation = await f.coordinator.rotation(token);
     const checkpoint = (await f.coordinator.checkpoint(token, "email24h"))!;
     const prior = JSON.stringify([...f.values.entries()]);

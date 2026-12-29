@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { useDashboardRebook } from "./dashboard-rebook-context";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -142,6 +144,7 @@ export function QuickBookDrawer({
   const [newClientPhone, setNewClientPhone] = useState("");
   const [newClientPronouns, setNewClientPronouns] = useState("");
   const [newClientError, setNewClientError] = useState<string | null>(null);
+  const beginSubmission = useSubmissionId();
   const [creatingClient, startCreatingClient] = useTransition();
   const [serviceId, setServiceId] = useState(draft?.opening?.serviceId ?? firstServiceId);
   const [lastService, setLastService] = useState<LastService | null>(null);
@@ -422,6 +425,7 @@ export function QuickBookDrawer({
     }
     setNewClientError(null);
     const fd = new FormData();
+    const completeSubmission = beginSubmission(fd);
     fd.set("name", name);
     if (newClientEmail.trim()) fd.set("email", newClientEmail.trim());
     if (newClientPhone.trim()) fd.set("phone", newClientPhone.trim());
@@ -432,6 +436,7 @@ export function QuickBookDrawer({
         setNewClientError(r.error);
         return;
       }
+      completeSubmission();
       setExtraClients((prev) => [r.client, ...prev]);
       setSelectedClient(r.client);
       setClientMode("search");

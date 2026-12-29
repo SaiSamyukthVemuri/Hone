@@ -113,8 +113,9 @@ export async function sweepStuckFeeAttempts(args: { admin: Admin; now?: Date }):
         pending_since_source: row.claimed_at ? "claimed_at" : "updated_at",
         threshold_minutes: STUCK_FEE_AFTER_MINUTES,
       },
-    });
-    if (persisted) summary.alerted++;
+    }, { dedupeKey: `${row.id}:${reason}` });
+    if (persisted === "duplicate") summary.already_alerted++;
+    else if (persisted) summary.alerted++;
     else summary.alert_failed++;
   }
   return summary;

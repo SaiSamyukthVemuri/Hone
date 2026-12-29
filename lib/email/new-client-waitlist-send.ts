@@ -83,7 +83,7 @@ export type IdempotentEmailTransport = {
   emails: {
     send: (
       payload: ProviderPayload,
-      options?: { idempotencyKey?: string },
+      options?: { idempotencyKey?: string; signal?: AbortSignal },
     ) => Promise<ProviderResult>;
   };
 };
@@ -92,14 +92,20 @@ async function attempt(
   transport: IdempotentEmailTransport,
   payload: ProviderPayload,
   idempotencyKey: string,
+  deadline?: AbortSignal | null,
 ): Promise<WaitlistSendOutcome> {
+  const controller = new AbortController();
+  const signal = deadline ? AbortSignal.any([deadline, controller.signal]) : controller.signal;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<"__timeout__">((resolve) => {
-      timer = setTimeout(() => resolve("__timeout__"), SEND_TIMEOUT_MS);
+      timer = setTimeout(() => {
+        resolve("__timeout__");
+        controller.abort();
+      }, SEND_TIMEOUT_MS);
     });
     const raced = await Promise.race([
-      transport.emails.send(payload, { idempotencyKey }),
+      transport.emails.send(payload, { idempotencyKey, signal }),
       timeout,
     ]);
     if (raced === "__timeout__") {

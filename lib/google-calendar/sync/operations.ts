@@ -1,4 +1,5 @@
 import "server-only";
+import { isDeepStrictEqual } from "node:util";
 import { deriveEventId, verifyEventMarker } from "./event-id";
 import type { GoogleError } from "./errors";
 import type { GoogleEventResource, GoogleRestClient } from "./google-rest-client";
@@ -218,16 +219,25 @@ async function insertFlow(ctx: SyncOperationContext, deps: OperationDeps): Promi
   const res = await deps.rest.insertEvent({ accessToken: ctx.accessToken, calendarId: f.link.googleCalendarId, event: { id: eventId, ...pay.payload } });
   if (res.ok) return bindFromResponse(ctx, deps, f.link, eventId, res.event, res.etag);
   const err = res.error;
-  if (err.kind === "conflict") return reconcileByGet(ctx, deps, f.link, f.appointment, eventId);
-  if (isNetwork(err)) return reconcileByGet(ctx, deps, f.link, f.appointment, eventId);
+  if (err.kind === "conflict" || isNetwork(err)) return reconcileByGet(ctx, deps, f.link, eventId);
   return handleGoogleError(ctx, deps, err);
+}
+
+function alreadyApplied(event: GoogleEventResource, eventId: string, payload: Record<string, unknown>): boolean {
+  if (event.id !== eventId || event.status !== "confirmed") return false;
+  return Object.entries(payload).every(([key, expected]) => {
+    const actual = event[key];
+    if (key !== "start" && key !== "end") return isDeepStrictEqual(actual, expected);
+    if (!actual || typeof actual !== "object" || !("dateTime" in actual) || typeof actual.dateTime !== "string") return false;
+    const time = Date.parse(actual.dateTime);
+    return Number.isFinite(time) && isDeepStrictEqual({ ...actual, dateTime: new Date(time).toISOString() }, expected);
+  });
 }
 
 async function reconcileByGet(
   ctx: SyncOperationContext,
   deps: OperationDeps,
   link: LinkRow,
-  appointment: AppointmentState,
   eventId: string,
 ): Promise<JobResult> {
   const got = await deps.rest.getEvent({ accessToken: ctx.accessToken, calendarId: link.googleCalendarId, eventId });
@@ -235,13 +245,13 @@ async function reconcileByGet(
     const marker = verifyEventMarker(extractPrivate(got.event), link.id);
     if (marker !== "match") return { code: "terminal_conflict", errorCode: "foreign_event" };
     if (got.event.status === "cancelled") return rotateAndCreate(ctx, deps, link);
-    return adoptViaPatch(ctx, deps, link, eventId, got.etag);
+    return adoptEvent(ctx, deps, link, eventId, got.event, got.etag);
   }
   if (got.error.kind === "not_found") return { code: "retry_transient", errorCode: "conflict_then_absent" };
   return handleGoogleError(ctx, deps, got.error);
 }
 
-async function adoptViaPatch(ctx: SyncOperationContext, deps: OperationDeps, link: LinkRow, eventId: string, getEtag: string | null): Promise<JobResult> {
+async function adoptEvent(ctx: SyncOperationContext, deps: OperationDeps, link: LinkRow, eventId: string, event: GoogleEventResource, getEtag: string | null): Promise<JobResult> {
   const etag = freshEtag(getEtag);
   if (!etag) return { code: "retry_transient", errorCode: "adopt_get_no_etag" };
   const f = await refence(ctx, deps);
@@ -249,6 +259,7 @@ async function adoptViaPatch(ctx: SyncOperationContext, deps: OperationDeps, lin
   if (f.link.id !== link.id) return dispatchMode(ctx, deps, f);
   const pay = payloadFor(f.appointment, f.link.id);
   if ("stop" in pay) return pay.stop;
+  if (alreadyApplied(event, eventId, pay.payload)) return bindConfirmedRpc(ctx, deps, f.link, eventId, event, etag);
   const res = await deps.rest.patchEvent({ accessToken: ctx.accessToken, calendarId: f.link.googleCalendarId, eventId, event: pay.payload, etag });
   if (res.ok) return bindFromResponse(ctx, deps, f.link, eventId, res.event, res.etag);
   if (res.error.kind === "precondition_failed") return patch412(ctx, deps, f.link, eventId, true);
@@ -311,6 +322,9 @@ async function patch412(ctx: SyncOperationContext, deps: OperationDeps, link: Li
   if (f.link.id !== link.id) return dispatchMode(ctx, deps, f);
   const pay = payloadFor(f.appointment, f.link.id);
   if ("stop" in pay) return pay.stop;
+  if (alreadyApplied(got.event, eventId, pay.payload)) {
+    return bind ? bindConfirmedRpc(ctx, deps, f.link, eventId, got.event, etag) : updateConfirmedRpc(ctx, deps, f.link, eventId, got.event, etag);
+  }
   const res2 = await deps.rest.patchEvent({ accessToken: ctx.accessToken, calendarId: f.link.googleCalendarId, eventId, event: pay.payload, etag });
   if (res2.ok) {
     if (res2.event.status === "cancelled") return rotateAndCreate(ctx, deps, f.link);

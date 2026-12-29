@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pairBarrier, replayPair } from "@/tests/helpers/replay";
 vi.mock("server-only", () => ({}));
 const CA_SECRET = "whsec_" + "ca".repeat(16);
 const US_SECRET = "whsec_" + "us".repeat(16);
@@ -7,10 +8,23 @@ let BODY = bodyFor("acct_bound", false);
 const built = vi.hoisted(() => ({ keys: [] as string[] }));
 vi.mock("@/lib/stripe/server", async () => {
   const { default: Stripe } = await import("stripe");
-  const make = (key: string) => { built.keys.push(key); return new Stripe(key); };
+  const make = (key: string) => {
+    built.keys.push(key);
+    const stripe = new Stripe(key);
+    return {
+      webhooks: stripe.webhooks,
+      accounts: { retrieve: async (id: string) => ({ id, country: key.startsWith("sk_test_us") ? "US" : "CA", charges_enabled: true }) },
+    };
+  };
   return { getStripe: () => make("sk_test_" + "ca".repeat(20)), getStripeFor: (p: string) => make(`sk_test_${p === "US" ? "us" : "ca"}`.padEnd(48, "x")) };
 });
-const claims = vi.hoisted(() => ({ n: 0 }));
+const claims = vi.hoisted(() => ({
+  n: 0,
+  events: new Map<string, "processing" | "processed">(),
+  syncs: [] as string[],
+  marks: [] as string[],
+  beforeClaim: undefined as (() => Promise<void>) | undefined,
+}));
 const bind = vi.hoisted(() => ({
   studioId: null as string | null,
   platform: null as unknown,
@@ -27,8 +41,24 @@ vi.mock("@/lib/supabase/admin-server", async () => {
         st.rows = [...(bind.studioId ? [{ studio_id: bind.studioId, stripe_account_id: "acct_bound", stripe_livemode: false, stripe_platform: bind.platform }] : []), ...bind.extra];
         return fakeSettingsAdmin(st).from(t);
       },
-      rpc: async (name: string) => {
-        if (name === "claim_stripe_event") { claims.n += 1; return { data: [{ already_processed: false, claimed_by_this_request: true, claim_token: "tok" }], error: null }; }
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        if (name === "claim_stripe_event") {
+          claims.n += 1;
+          await claims.beforeClaim?.();
+          const key = JSON.stringify([args.p_stripe_account_id, args.p_stripe_livemode, args.p_event_id]);
+          if (claims.events.get(key) === "processed") return { data: [{ already_processed: true }], error: null };
+          if (claims.events.has(key)) return { data: [{ currently_processing_elsewhere: true }], error: null };
+          claims.events.set(key, "processing");
+          return { data: [{ claimed_by_this_request: true, claim_token: key }], error: null };
+        }
+        if (name === "sync_studio_account_status") claims.syncs.push(String(args.p_studio_id));
+        if (name === "record_stripe_account_jurisdiction") {
+          return { data: [{ out_result: "recorded", out_matches: true }], error: null };
+        }
+        if (name === "mark_stripe_event_processed") {
+          claims.marks.push(String(args.p_event_id));
+          claims.events.set(String(args.p_claim_token), "processed");
+        }
         return { data: null, error: null };
       },
     }),
@@ -48,6 +78,10 @@ beforeEach(() => {
   process.env.STRIPE_WEBHOOK_SECRET = CA_SECRET;
   process.env.STRIPE_WEBHOOK_SECRET_US = US_SECRET;
   claims.n = 0;
+  claims.events.clear();
+  claims.syncs.length = 0;
+  claims.marks.length = 0;
+  claims.beforeClaim = undefined;
   bind.studioId = null;
   bind.jurisdiction = { ok: true, jurisdiction: { country: "US", currency: "usd" } };
   bind.platform = null;
@@ -95,12 +129,26 @@ describe("the two webhook routes verify with their own platform's secret", () =>
     const us = await import("@/app/api/stripe/webhook-us/route");
     expect((await us.POST(req(await sign(US_SECRET)))).status).toBe(200);
   });
-  it("a replayed delivery is acknowledged without a second effect (the claim is the dedupe; the same id is presented each time)", async () => {
-    const { POST } = await import("@/app/api/stripe/webhook-us/route");
-    const sig = await sign(US_SECRET);
-    expect((await POST(req(sig))).status).toBe(200);
-    expect((await POST(req(sig))).status).toBe(200);
+  it.each(["CA", "US"])("%s processes a same-millisecond account update once and acknowledges a later replay", async (platform) => {
+    const { POST } = platform === "US"
+      ? await import("@/app/api/stripe/webhook-us/route")
+      : await import("@/app/api/stripe/webhook/route");
+    bind.studioId = "studio-1";
+    bind.platform = platform;
+    BODY = JSON.stringify({
+      id: "evt_1", object: "event", type: "account.updated", account: "acct_bound", livemode: false,
+      data: { object: { id: "acct_bound", object: "account", country: platform, charges_enabled: true } },
+    });
+    const sig = await sign(platform === "US" ? US_SECRET : CA_SECRET);
+    claims.beforeClaim = pairBarrier();
+    const responses = await replayPair(() => POST(req(sig)));
+    expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(claims.n).toBe(2);
+    const retry = await POST(req(sig));
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ alreadyProcessed: true });
+    expect(claims.syncs).toEqual(["studio-1"]);
+    expect(claims.marks).toEqual(["evt_1"]);
   });
   it("the platform is fixed by the route: a CA delivery after a US one is still CA (no context leaks)", async () => {
     const us = await import("@/app/api/stripe/webhook-us/route");

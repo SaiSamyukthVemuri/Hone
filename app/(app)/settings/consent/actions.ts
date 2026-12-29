@@ -1,5 +1,7 @@
 "use server";
 
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
+
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -53,9 +55,11 @@ export async function createConsentTemplateAction(
   }
 
   const admin = createAdminClient();
+  const id = submissionId(formData, "consent-template", studio.id, practitioner.id);
   const { data: created, error } = await admin
     .from("consent_form_templates")
     .insert({
+      id,
       studio_id: studio.id,
       title,
       description: description.length > 0 ? description : null,
@@ -67,6 +71,13 @@ export async function createConsentTemplateAction(
     })
     .select("id")
     .single();
+  if (id && error?.code === "23505") {
+    const { data: existing, error: lookupError } = await admin.from("consent_form_templates")
+      .select("id, title, description, body, form_type").eq("id", id).eq("studio_id", studio.id)
+      .eq("created_by_practitioner_id", practitioner.id).maybeSingle();
+    if (!lookupError && existing && !matchesSubmission(existing, { title, description: description || null, body, form_type: formType })) return SUBMISSION_CONFLICT;
+    if (!lookupError && existing) return { ok: true, templateId: existing.id };
+  }
   if (error || !created) {
     console.error(
       JSON.stringify({

@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
   recorded: [] as Array<Record<string, unknown>>,
 }));
 vi.mock("@/lib/ops/alerts", () => ({
-  recordOpsAlert: async (input: Record<string, unknown>) => {
+  recordOpsAlertDurably: async (input: Record<string, unknown>) => {
     h.recorded.push(input);
     h.alertsRows.push({ event: String(input.event), created_at: new Date(NOW).toISOString(), resolved_at: null });
   },

@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { useState, useTransition } from "react";
 import { useRef, type RefObject } from "react";
 import { useReturnFocus } from "@/components/use-return-focus";
@@ -352,6 +354,7 @@ function StageForm({
   onDone: () => void;
   onCancel: () => void;
 }) {
+  const beginSubmission = useSubmissionId();
   const [name, setName] = useState(stage?.name ?? "");
   const [howOften, setHowOften] = useState<TreatmentPlanStageHowOftenUnit>(
     stage?.how_often_unit ?? "weekly",
@@ -385,11 +388,13 @@ function StageForm({
     fd.set("stage_length_unit", stageLengthUnit);
     fd.set("notes", notes);
     startTransition(async () => {
+      const completeSubmission = beginSubmission(fd);
       const r = await action(fd);
       if (!r.ok) {
         setError(r.error);
         return;
       }
+      completeSubmission();
       onDone();
     });
   }

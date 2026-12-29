@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { replayPair } from "@/tests/helpers/replay";
 
 const h = vi.hoisted(() => ({ exchange: vi.fn(), reconcile: vi.fn(), capture: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
@@ -19,6 +20,20 @@ beforeEach(() => {
   h.reconcile.mockResolvedValue({ data: null, error: null });
 });
 describe("successful auth callback redirect boundary", () => {
+  it("reconciles and records one sign-in when a single-use code is replayed concurrently", async () => {
+    const codes = new Set(["synthetic-code"]);
+    h.exchange.mockImplementation(async (code: string) => codes.delete(code)
+      ? { data: { user: { id: "11111111-2222-4333-8444-555555555555" } }, error: null }
+      : { data: { user: null }, error: { code: "already_used" } });
+
+    const responses = await replayPair(() => GET(request()));
+    expect(responses.map(r => r.headers.get("location")).sort()).toEqual([
+      `${ORIGIN}/dashboard`, `${ORIGIN}/login?error=auth`,
+    ]);
+    expect(h.reconcile).toHaveBeenCalledExactlyOnceWith("reconcile_my_pending_invitation");
+    expect(h.identify).toHaveBeenCalledOnce();
+    expect(h.capture).toHaveBeenCalledOnce();
+  });
   it.each(["//outside.example.test/path"])("refuses host-changing or non-path suffix %s", async (next) => {
     const response = await GET(request(next));
     expect(response.headers.get("location")).toBe(`${ORIGIN}/dashboard`);
