@@ -23,7 +23,7 @@ export function SoundsProvider({ viewer, initial, saveAction, children }: { view
   const now = useRef(preferences);
   now.current = preferences;
   const channel = useRef<BroadcastChannel | null>(null);
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const queue = useRef<Promise<unknown> | null>(null);
 
   const show = useCallback((next: SoundPreferences) => {
     now.current = next;
@@ -76,7 +76,7 @@ export function SoundsProvider({ viewer, initial, saveAction, children }: { view
   const save = useCallback((next: SoundPreferences) => {
     show(next);
     if (next.on) void readyFromPress();
-    const saved = queue.current.then(async () => {
+    const saved = (queue.current ?? Promise.resolve()).then(async () => {
       try {
         const { ok } = await saveAction(viewer, next);
         if (ok) channel.current?.postMessage(next);

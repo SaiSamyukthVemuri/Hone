@@ -37,7 +37,7 @@ export function ImportPanel({ api, categories, currency, todayLocal, honeRevenue
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState<ImportBatch | null>(null);
   const [bank, setBank] = useState<Record<number, string>>({});
-  const request = useRef(crypto.randomUUID());
+  const request = useRef<string | null>(null);
   const headers = rows?.[0] ? Object.keys(rows[0]) : [];
   const names = useMemo(() => (rows ? sourceCategories(rows, columns) : []), [rows, columns]);
   const generation = useRef(0);
@@ -73,7 +73,7 @@ export function ImportPanel({ api, categories, currency, todayLocal, honeRevenue
   }
 
   async function run() {
-    if (!plan) return;
+    if (!plan || !request.current) return;
     const ready = plan.rows.filter((r) => r.status === "ready");
     setBusy(true);
     const r = await api.importBatch({

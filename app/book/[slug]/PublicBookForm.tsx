@@ -206,8 +206,8 @@ export function PublicBookForm({
   useEffect(() => {
     if (clientType == null) return;
     const stillVisible = visibleServices.some((s) => s.id === serviceId);
-    if (stillVisible) return;
-    setServiceId(visibleServices[0]?.id ?? "");
+    if (stillVisible || (!visibleServices.length && !serviceId)) return;
+    onService(visibleServices[0]?.id ?? "");
   }, [clientType, visibleServices, serviceId]);
 
   useEffect(() => {
@@ -244,12 +244,9 @@ export function PublicBookForm({
     };
   }, [slug, serviceId, weekStart, clientType, newClientBlocked, showFirstVisit, slotsRetry, consultationServices, done]);
 
-  useEffect(() => {
-    setDateHistory([]);
-  }, [serviceId]);
-
   function onService(v: string) {
     setPicked(null);
+    setDateHistory([]);
     setServiceId(v);
   }
   function onDate(v: string) {

@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { todayInTz } from "@/lib/booking/tz";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { assertSessionForClient, SessionLineageError } from "@/lib/sessions/session-lineage";
 import { isLegacyArea } from "@/lib/machines/legacy-machine";
@@ -228,7 +229,7 @@ export async function convertAreaToMultiplexAction(input: {
       .eq("studio_id", studio.id)
       .eq("id", payload.probeInventoryItemId)
       .maybeSingle();
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = todayInTz(studio.timezone);
     const lotSame = !itemErr && !!item && String(item.lot_number ?? "").trim() === String(payload.probeLotNumber ?? "").trim() && String(item.lot_number ?? "").trim() !== "";
     const probeSame = !!item && String(item.probe_key ?? "").trim() === String(payload.probeOptionKey ?? "").trim() && String(payload.probeOptionKey ?? "").trim() !== "";
     const notCurrent = !!item && (item.date_discarded != null || item.used_up_on != null || (item.expiry_date != null && String(item.expiry_date) < todayIso));

@@ -24,7 +24,7 @@ const h = vi.hoisted(() => ({
   rev: 1,
   claimsError: false,
 }));
-vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { active: true }, studio: { id: "st1" } }) }));
+vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { active: true }, studio: { id: "st1", timezone: "America/Toronto" } }) }));
 vi.mock("@/lib/sessions/session-lineage", () => ({ assertSessionForClient: async () => undefined, SessionLineageError: class extends Error {} }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({ createTreatmentAreaWithEntryAction: h.create, softDeleteSessionBlockAction: h.retireBlock, updateTreatmentAreaWithEntryAction: h.update }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({ readingsForBlockAction: h.readings, recordSetupSubmissionAction: h.record }));
@@ -638,7 +638,12 @@ describe("a retry never creates a second area; every key the form sends wins and
   it("the inventory link is judged on an INJECTED CLOCK: an item that expires between the two dates keeps the link before, and drops it after (unconfirmed block)", async () => {
     vi.useFakeTimers();
     try {
-      for (const [now, link] of [["2026-06-01T00:00:00Z", "inv-1"], ["2026-07-01T00:00:00Z", null]] as const) {
+      for (const [now, link] of [
+        ["2026-06-01T00:00:00Z", "inv-1"],
+        ["2026-06-16T03:59:59Z", "inv-1"],
+        ["2026-06-16T04:00:00Z", null],
+        ["2026-07-01T00:00:00Z", null],
+      ] as const) {
         vi.setSystemTime(new Date(now));
         h.create.mockClear();
         h.claims = [];

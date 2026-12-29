@@ -38,3 +38,38 @@ describe("the client form's saved tick", () => {
     expect(document.querySelector<HTMLInputElement>("input")!.value).toBe("Test Person");
   });
 });
+
+it("does not update an empty conflict panel when the editor mounts", async () => {
+  const { Profiler } = await import("react");
+  const commits = vi.fn();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () => {
+    root!.render(createElement(Profiler, { id: "client", onRender: commits },
+      createElement(ClientForm, { initialValues: EMPTY_CLIENT_FORM, submitLabel: "Save", pendingLabel: "Saving…",
+        cancelHref: "/clients", action: vi.fn() })));
+  });
+  expect(document.querySelector("form")).not.toBeNull();
+  expect(commits).toHaveBeenCalledOnce();
+});
+
+it("requires a fresh review of both clipped values when a new conflict arrives", async () => {
+  const middle = "x".repeat(3000);
+  await save({ ok: false, error: "Review these changes.", conflicts: [{
+    key: "allergies", label: "Allergies", current: "first" + middle + "end", yours: "start" + middle + "last",
+  }] });
+  const apply = () => [...document.querySelectorAll("button")].find(b => b.textContent === "Apply my change")!;
+  expect(apply().disabled).toBe(true);
+  const sides = document.querySelectorAll<HTMLDetailsElement>('[data-testid="client-save-conflict"] details');
+  expect(sides).toHaveLength(2);
+  for (const side of sides) {
+    await act(async () => {
+      side.open = true;
+      side.dispatchEvent(new Event("toggle"));
+    });
+  }
+  expect(apply().disabled).toBe(false);
+  await act(async () => {
+    document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(apply().disabled).toBe(true);
+});

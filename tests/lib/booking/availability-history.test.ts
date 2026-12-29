@@ -63,8 +63,12 @@ describe("PublicBookForm wiring (source pins)", () => {
   });
 
   it("changing service resets history (availability is service-specific)", () => {
-    expect(FORM).toMatch(/setDateHistory\(\[\]\)/);
-    expect(FORM).toMatch(/\}, \[serviceId\]\);/);
+    const change = FORM.slice(FORM.indexOf("function onService("), FORM.indexOf("function onDate("));
+    expect(change).toContain("setDateHistory([])");
+    expect(change).toContain("setServiceId(v)");
+    expect(FORM.match(/setServiceId\(/g)).toHaveLength(1);
+    expect(FORM).toContain('onService(visibleServices[0]?.id ?? "")');
+    expect(FORM).toContain("onService(e.target.value)");
   });
 
   it("the Back button is gated on having history", () => {

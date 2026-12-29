@@ -74,7 +74,7 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
   const selectedDate = initialDate && initialDate > today ? initialDate : today;
   const staff = options.practitioners.filter(p => !visiblePractitionerIds || visiblePractitionerIds.includes(p.id));
   const [serviceId, setServiceId] = useState(options.services[0]?.id ?? "");
-  const [person, setPerson] = useState(staff.find(p => p.id === initialPractitionerId)?.id ?? (staff.length === 1 ? staff[0].id : ""));
+  const [person, setPerson] = useState(() => staff.find(p => p.id === initialPractitionerId)?.id ?? (staff.length === 1 ? staff[0].id : ""));
   const [timeWindow, setTimeWindow] = useState("any");
   const [earliest, setEarliest] = useState(initialStartTime ?? "00:00");
   const [from, setFrom] = useState(selectedDate);

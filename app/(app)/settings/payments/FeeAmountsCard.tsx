@@ -49,8 +49,8 @@ function FeeRuleCard({ feeType, title, description, slug, initial, initialCents,
   const serverRule: ManualFeeRule = { enabled: initial.enabled, mode: initial.mode, cents: initialCents, percentBp: initial.percentBp };
   const [saved, setSaved] = useState(serverRule);
   const [mode, setMode] = useState(saved.mode);
-  const [fixedText, setFixedText] = useState(dollarsInput(saved.cents));
-  const [percentText, setPercentText] = useState(percentInput(saved.percentBp));
+  const [fixedText, setFixedText] = useState(() => dollarsInput(saved.cents));
+  const [percentText, setPercentText] = useState(() => percentInput(saved.percentBp));
   const [expanded, setExpanded] = useState(feeType === "late_cancel" || saved.enabled || usable(saved));
   const [pending, startTransition] = useTransition();
   const [savingRule, setSavingRule] = useState(false);

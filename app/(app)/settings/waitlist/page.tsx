@@ -493,6 +493,13 @@ export default async function WaitlistSettingsPage({
   })();
 
   const allowanceText = allowance && allowance.ok ? allowanceHeadline(allowance, allowance.outstandingScope) : null;
+  let joinedDate: Intl.DateTimeFormat | undefined;
+  function formatJoinedDate(iso: string) {
+    joinedDate ??= new Intl.DateTimeFormat("en-US", {
+      month: "short", day: "numeric", year: "numeric", timeZone: studio.timezone,
+    });
+    return joinedDate.format(new Date(iso));
+  }
   const allowanceAsOf = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
     minute: "2-digit",
@@ -861,9 +868,6 @@ export default async function WaitlistSettingsPage({
             const lastShown = group.from + group.rows.length;
             const pastEnd = focused && group.rows.length === 0 && group.total > 0;
             const rowGrid = "md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_10.5rem]";
-            const joinedDate = new Intl.DateTimeFormat("en-US", {
-              month: "short", day: "numeric", year: "numeric", timeZone: studio.timezone,
-            });
             const hasPrev = focused && pageNumber > 1;
             const hasNext = focused && lastShown < group.total;
             return (
@@ -947,7 +951,7 @@ export default async function WaitlistSettingsPage({
                               {days === null ? "Join date unknown" : (
                                 <>
                                   <span className="md:sr-only">Joined </span>
-                                  <time dateTime={row.joined_at}>{joinedDate.format(new Date(row.joined_at))}</time>
+                                  <time dateTime={row.joined_at}>{formatJoinedDate(row.joined_at)}</time>
                                   {claimNote && <span className="block text-xs">{claimNote}</span>}
                                 </>
                               )}
