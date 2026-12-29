@@ -159,8 +159,9 @@ describe("SafeAnalytics wiring", () => {
       path.resolve(__dirname, "../../../app/_components/SafeAnalytics.tsx"),
       "utf8",
     );
-    expect(src).toMatch(/<Analytics\s+beforeSend=\{redactVercelEvent\}\s*\/>/);
-    expect(src).toMatch(/<SpeedInsights\s+beforeSend=\{redactVercelEvent\}\s*\/>/);
+    expect(src).toMatch(/<Analytics\s+beforeSend=\{afterYes\}\s*\/>/);
+    expect(src).toMatch(/<SpeedInsights\s+beforeSend=\{afterYes\}\s*\/>/);
+    expect(src).toContain('return browserMayRun("analytics") && isMarketingPath(window.location.pathname) ? redactVercelEvent(event) : null;');
     expect(src).not.toMatch(/<Analytics\s*\/>/);
     expect(src).not.toMatch(/<SpeedInsights\s*\/>/);
   });

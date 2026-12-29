@@ -27,11 +27,15 @@ export type PracticeExpense = {
   readonly recurringTemplateId: string | null;
   readonly voidedAt: string | null;
   readonly createdAt: string;
+  readonly stripeFeeOverlap?: FeeOverlap | null;
 };
+
+// Constraint: the owner's answer for a cost recorded by hand: already in Stripe's records, or a different cost.
+export type FeeOverlap = "same" | "separate";
 
 export type ExpenseLine = { readonly categoryKey: string; readonly amountCents: number; readonly taxCents: number };
 
-export type ExpenseDraft = Omit<PracticeExpense, "id" | "studioId" | "voidedAt" | "createdAt" | "recurringTemplateId" | "importBatchId" | "receiptReference" | "description" | "lines"> & {
+export type ExpenseDraft = Omit<PracticeExpense, "id" | "studioId" | "voidedAt" | "createdAt" | "recurringTemplateId" | "importBatchId" | "receiptReference" | "description" | "lines" | "stripeFeeOverlap"> & {
   readonly recurringTemplateId?: string | null;
   readonly importBatchId?: string | null;
   readonly receiptReference?: string | null;

@@ -2,22 +2,27 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/cron/subscription-emails/route";
 import { ENV_ON, SOLO_PRICE } from "./helpers/fake-billing-client";
 
-const { rpc, readInvoice, send, sendSignup, welcome } = vi.hoisted(() => ({
+const { rpc, readInvoice, readNext, hasTaxPlace, insert, send, sendSignup, welcome } = vi.hoisted(() => ({
   rpc: vi.fn(),
   readInvoice: vi.fn(),
+  readNext: vi.fn(),
+  hasTaxPlace: vi.fn(),
+  insert: vi.fn(),
   send: vi.fn(),
   sendSignup: vi.fn(),
   welcome: vi.fn(),
 }));
 // The Welcome to Hone drain (0430) has its own tests (tests/lib/email/studio-welcome-email.test.ts); here only its place.
 vi.mock("@/lib/email/send-studio-welcome", () => ({ drainStudioWelcomes: welcome, studioWelcomeDeps: () => ({}) }));
+vi.mock("@/lib/email/send-studio-invitation", () => ({ drainStudioMessages: async () => 0, studioMailDeps: () => ({}) }));
 // HON-84: the one-per-studio signup email (0413) is #1955's; this worker only asks it again for paid studios still owed.
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ sendStudioSignupAlert: sendSignup }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ rpc }),
+  createAdminClient: () => ({ rpc, from: () => ({ insert }) }),
 }));
+vi.mock("@/lib/ops/alert-email", () => ({ notifyCriticalOpsAlert: async () => undefined }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({
-  createBillingStripeClient: () => ({ readNoticeInvoice: readInvoice }),
+  createBillingStripeClient: () => ({ readNoticeInvoice: readInvoice, readRenewalPreview: readNext, hasTaxPlace, billingProfile: async () => ({ card: null }) }),
 }));
 vi.mock("@/lib/email/client", () => ({
   FROM_ADDRESS: "Hone <billing@example.test>",
@@ -97,6 +102,7 @@ describe("subscription mail worker", () => {
       subscription: "sub_test",
       status: "paid",
       amountPaid: 4900,
+      credit: 0,
       paidAt: 1795611600,
       number: "TEST-0042",
       price: SOLO_PRICE,
@@ -139,6 +145,47 @@ describe("subscription mail worker", () => {
       "Billing settings: https://hone.example.test/open-studio?studio=6b1f5d2a-8c3e-4f7a-9b2d-0e1c2a3b4c5d&next=/settings/subscription",
     );
     expect(send.mock.calls[0][0].text).not.toMatch(/\.test\/settings\/subscription/);
+  });
+
+  const taxNotice = (kind: string) => ({
+    id: "notice-t", kind, lease: "worker-1", recipient: owner, invoice_id: "renewal:1:CA/hst", customer_id: "cus_test", subscription_id: "sub_test",
+    plan: "solo", timezone: "UTC", deadline: "2027-01-24T12:00:00+00:00", studio_id: "6b1f5d2a-8c3e-4f7a-9b2d-0e1c2a3b4c5d",
+  });
+
+  it("sends the email before the first charge with tax from Stripe's next invoice, with a link to the owner's own studio", async () => {
+    setup();
+    rpc.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: taxNotice("tax_start") })
+      .mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: null });
+    readNext.mockResolvedValue({ live: false, customer: "cus_test", subscription: "sub_test", currency: "usd", subtotal: 4900, taxes: [{ amount: 637, tax: "CA/hst" }], total: 5537, due: 5537 });
+    send.mockResolvedValue({ data: { id: "mail-1" }, error: null });
+    expect(await (await GET(request())).json()).toEqual({ accepted: 1, failures: 0, alerts: 0, welcomes: 0 });
+    expect(readNext).toHaveBeenCalledWith("sub_test");
+    expect(rpc.mock.calls[2][1]).toMatchObject({ p_id: "notice-t", p_deadline: "2027-01-24T12:00:00+00:00" });
+    expect(send.mock.calls[0][0].text).toContain("Expected HST: $6.37 USD");
+    expect(send.mock.calls[0][0].text).toContain("Check billing details: https://hone.example.test/open-studio?studio=6b1f5d2a-8c3e-4f7a-9b2d-0e1c2a3b4c5d&next=/settings/subscription");
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it("asks Stripe about the address once more, and sends nothing when it is good now", async () => {
+    setup();
+    rpc.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: taxNotice("tax_address") }).mockResolvedValueOnce({ data: null });
+    hasTaxPlace.mockResolvedValue(true);
+    expect(await (await GET(request())).json()).toEqual({ accepted: 0, failures: 0, alerts: 0, welcomes: 0 });
+    expect(hasTaxPlace).toHaveBeenCalledWith("cus_test");
+    expect([send.mock.calls, insert.mock.calls]).toEqual([[], []]);
+  });
+
+  it.each(["tax_start", "tax_address", "renewal"])("a %s email that cannot be sent is told to the operator, and stays owed", async (kind) => {
+    setup();
+    rpc.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: taxNotice(kind) }).mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: null });
+    readNext.mockResolvedValue({ live: false, customer: "cus_test", subscription: "sub_test", currency: "usd", subtotal: 4900, taxes: [{ amount: 637, tax: "CA/hst" }], total: 5537, due: 5537 });
+    send.mockResolvedValue({ data: null, error: { name: "application_error", statusCode: 500 } });
+    insert.mockResolvedValue({ error: null });
+    const result = await GET(request());
+    expect([result.status, (await result.json()).failures]).toEqual([503, 1]);
+    expect(insert).toHaveBeenCalledTimes(1);
+    expect(insert.mock.calls[0][0]).toMatchObject({ event: kind === "renewal" ? "subscription_renewal_notice_failed" : "subscription_tax_notice_failed", severity: "critical", safe_details: { notice: "notice-t", kind } });
+    expect(rpc.mock.calls.map((call) => call[0])).not.toContain("finish_hone_subscription_notice");
   });
 
   it("asks again for a paid studio's signup email the webhook could not settle, and settles it once sent", async () => {

@@ -391,8 +391,10 @@ describe("the recovery sweep claims owed alerts across studios (Codex P2 on #195
   });
 
   it("bounds each run by its limit (at least 1)", async () => {
+    // Statistics from before these rows make PostgreSQL choose the plan that broke the limit before 0654.
+    await adminQuery("analyze public.studio_signup_alerts");
     const studios: string[] = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       const s = await bareStudio(`lim-${i}`);
       const o = await newAuthUser(`lim-${i}`);
       await insertOwner(s, o.id, o.email);
@@ -400,6 +402,7 @@ describe("the recovery sweep claims owed alerts across studios (Codex P2 on #195
     }
     expect(await claimDue(2, studios)).toHaveLength(2);
     expect(await claimDue(0, studios)).toHaveLength(1);
+    expect(await claimDue(50, studios)).toHaveLength(2);
     expect(await claimDue(50, studios)).toHaveLength(0);
   });
 

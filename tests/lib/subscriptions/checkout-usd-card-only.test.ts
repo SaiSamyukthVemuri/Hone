@@ -8,6 +8,7 @@ const create = vi.fn();
 const retrieve = vi.fn();
 vi.mock("stripe", () => ({
   default: class {
+    on() {}
     prices = { retrieve };
     checkout = { sessions: { create } };
   },
@@ -39,12 +40,13 @@ beforeEach(() => {
     livemode: false,
     unit_amount: id === STUDIO ? PLANS.studio.unitAmount : PLANS.solo.unitAmount,
     recurring: { interval: "month", interval_count: 1 },
+    tax_behavior: "exclusive", product: { tax_code: "txcd_10103001" },
   }));
 });
 
 describe("subscription Checkout is USD only and card only, per session", () => {
   for (const plan of ["solo", "studio"] as const) {
-    it(`${plan}: the create call carries card-only methods, Adaptive Pricing off, Link off and tax off`, async () => {
+    it(`${plan}: the create call carries card-only methods, Adaptive Pricing off, Link off and tax on`, async () => {
       const result = await createSubscriptionCheckout({
         client: createBillingStripeClient(ENV),
         env: ENV,
@@ -60,7 +62,7 @@ describe("subscription Checkout is USD only and card only, per session", () => {
       const [params] = create.mock.calls[0];
       expect(params.payment_method_types).toEqual(["card"]);
       expect(params.adaptive_pricing).toEqual({ enabled: false });
-      expect(params.automatic_tax).toEqual({ enabled: false });
+      expect(params.automatic_tax).toEqual({ enabled: true });
       // payment_method_types ["card"] still lets Checkout surface Link, including its bank-payment row. Link is turned off per session.
       expect(params.wallet_options).toEqual({ link: { display: "never" } });
       expect(params.mode).toBe("subscription");
@@ -70,14 +72,14 @@ describe("subscription Checkout is USD only and card only, per session", () => {
     });
   }
 
-  it("nothing else about the create call changed: the same keys as before plus the three new ones", async () => {
+  it("the create call carries these keys and no other", async () => {
     await createSubscriptionCheckout({
       client: createBillingStripeClient(ENV), env: ENV, plan: "solo", origin: "https://app.example.test",
       user: { id: "user-1", email: "owner@example.test" }, attemptId: "00000000-0000-4000-8000-000000000001", generation: 1, nowSeconds: 1_800_000_000,
     });
     expect(Object.keys(create.mock.calls[0][0]).sort()).toEqual([
-      "adaptive_pricing", "automatic_tax", "cancel_url", "client_reference_id", "customer_email", "expires_at",
-      "line_items", "metadata", "mode", "payment_method_types", "subscription_data", "success_url", "wallet_options",
+      "adaptive_pricing", "automatic_tax", "billing_address_collection", "cancel_url", "client_reference_id", "customer_email", "expires_at",
+      "line_items", "metadata", "mode", "payment_method_types", "subscription_data", "success_url", "tax_id_collection", "wallet_options",
     ]);
   });
 });

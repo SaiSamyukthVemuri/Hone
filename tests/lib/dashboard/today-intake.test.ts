@@ -236,8 +236,8 @@ describe("appointment prep surface", () => {
     expect(none).toMatch(/no form on file/);
     expect(none).not.toMatch(/<Link/);
   });
-  it("PR #517 appointment-preparation memory is untouched by this change", () => {
+  it("uses the latest status for the appointment client's intake line", () => {
     expect(APPOINTMENT).toMatch(/<IntakeStatusLine intake=\{intake\} clientId=\{client\.id\} \/>/);
-    expect(APPOINTMENT).toMatch(/getLatestIntakeForClient\(studio\.id, clientId\)/);
+    expect(APPOINTMENT).toMatch(/getLatestIntakeForClient\(studio\.id, clientId, "status"\)/);
   });
 });

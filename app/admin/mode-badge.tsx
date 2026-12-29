@@ -8,10 +8,10 @@ export function AdminModeBadge({
   const badge = modeBadgeForRow(livemode);
   const styles =
     badge === "Live"
-      ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
+      ? "bg-danger-surface text-danger-fg"
       : badge === "Test"
-        ? "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
-        : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300";
+        ? "bg-status-neutral-surface text-fg-muted"
+        : "bg-warning-surface text-warning-fg";
   return (
     <span
       className={`rounded-full px-2 py-0.5 text-[11px] font-medium uppercase ${styles}`}

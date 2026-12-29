@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
   adminQuery,
@@ -14,10 +14,13 @@ import {
 // explicit acceptance, never fabricate), idempotency, conflict, concurrency,
 // authorization, forged-args impossibility, and transactional atomicity.
 
-const CURRENT = "2026-05-22";
+let CURRENT: string;
 const STALE = "2025-01-01";
 const EVIDENCE_TS = "2026-06-01T10:00:00.000Z";
 
+beforeAll(async () => {
+  CURRENT = (await adminQuery("select public.current_terms_version() as v")).rows[0].v;
+});
 afterAll(async () => {
   await closePool();
 });
