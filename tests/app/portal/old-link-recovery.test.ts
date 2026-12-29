@@ -168,7 +168,9 @@ describe("the original emailed link", () => {
     expect(await page()).toContain("Email me a new link");
     expect(t.send).not.toHaveBeenCalled();
   });
-  it("revoked/absent session, consumed link and unknown link all receive the same recovery screen", async () => {
+  it("revoked/absent session, consumed link and unknown link all receive the same recovery screen", async ({ onTestFinished }) => {
+    const uuid = vi.spyOn(crypto, "randomUUID").mockReturnValue("11111111-2222-4333-8444-555555555555");
+    onTestFinished(() => uuid.mockRestore());
     const expired = await page();
     link().consumed_at = PAST;
     expect(await page()).toBe(expired);

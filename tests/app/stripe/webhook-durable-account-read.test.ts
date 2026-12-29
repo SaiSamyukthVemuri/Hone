@@ -206,7 +206,7 @@ beforeEach(() => {
   RECORD_OPS_ALERT.mockClear();
   NOTIFY_CRITICAL_OPS_ALERT.mockClear();
   CAPTURE_EVENT.mockClear();
-  ACCOUNTS_RETRIEVE.mockReset();
+  ACCOUNTS_RETRIEVE.mockReset().mockResolvedValue(ACCOUNT_OBJECT);
   PAYMENT_METHOD_RETRIEVE.mockReset();
   ENSURE_CARD_NOTIFICATION.mockReset();
   ENSURE_CARD_NOTIFICATION.mockResolvedValue({ eventType: "card_added", deduped: false });
@@ -1263,6 +1263,7 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
 // studio_payment_settings.stripe_account_country stays NULL forever.
 describe("P1-B: the account arm records the Account's country", () => {
   const US_ACCOUNT = { ...ACCOUNT_OBJECT, country: "US", default_currency: "usd" };
+  beforeEach(() => { ACCOUNTS_RETRIEVE.mockResolvedValue(US_ACCOUNT); });
   const RECORDED = {
     data: [{ out_result: "recorded", out_account_country: "US", out_payment_country: "US", out_matches: true }],
     error: null,

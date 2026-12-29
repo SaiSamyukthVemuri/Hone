@@ -162,14 +162,15 @@ export async function POST(req: Request): Promise<Response> {
   const successfullyOptedOutClients: Array<{ id: string; studio_id: string }> = [];
   let optOutErrors = 0;
   for (const matched of matchedClients) {
-    const { error: updateErr } = await admin
+    const { data: updated, error: updateErr } = await admin
       .from("clients")
       .update({
         sms_opted_out_at: optedAt,
         sms_opt_out_source: "twilio_stop",
       })
       .eq("id", matched.id)
-      .is("sms_opted_out_at", null);
+      .is("sms_opted_out_at", null)
+      .select("id");
     if (updateErr) {
       optOutErrors += 1;
       logError("twilio_inbound_client_optout_failed", {
@@ -177,7 +178,7 @@ export async function POST(req: Request): Promise<Response> {
         code: dbErrorCode(updateErr),
         messageSid,
       });
-    } else {
+    } else if (updated?.length) {
       successfullyOptedOutClients.push(matched);
     }
   }

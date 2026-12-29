@@ -1,3 +1,4 @@
+import { replayPair } from "@/tests/helpers/replay";
 import { randomUUID } from "node:crypto";
 import { createServerClient } from "@supabase/ssr";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -446,5 +447,50 @@ describe("closeTreatmentPlanAction — object authority", () => {
     const after = await planRow(A.planB);
     expect(after.status).toBe("closed");
     expect(after.client_id).toBe(A.clientB);
+  });
+
+  it("creates one plan and one set of stages on concurrent submission and retry", async () => {
+    const { createTreatmentPlanAction, createTreatmentPlanStageAction } =
+      await import("@/app/(app)/clients/[id]/treatment-plans-actions");
+    const name = `Synthetic ${randomUUID()}`;
+    const submission = randomUUID();
+    const create = () => {
+      const fd = new FormData();
+      fd.set("client_id", A.clientA);
+      fd.set("name", name);
+      fd.set("submission_id", submission);
+      return createTreatmentPlanAction(fd);
+    };
+    const results = await replayPair(create);
+    expect(results).toContainEqual({ ok: true });
+    for (const result of results) {
+      if (!result.ok) expect(result.error).toMatch(/setup is not confirmed yet/);
+    }
+    expect(await create()).toEqual({ ok: true });
+    const plans = await adminQuery(
+      "select id, status from public.treatment_plans where studio_id=$1 and client_id=$2 and name=$3",
+      [A.studioId, A.clientA, name],
+    );
+    expect(plans.rows).toEqual([{ id: expect.any(String), status: "active" }]);
+    const planId = plans.rows[0].id;
+    const stageCount = async () => (await adminQuery(
+      "select count(*)::int as n from public.treatment_plan_stages where studio_id=$1 and plan_id=$2",
+      [A.studioId, planId],
+    )).rows[0].n;
+    expect(await stageCount()).toBe(3);
+    const stageSubmission = randomUUID();
+    const addStage = () => {
+      const fd = new FormData();
+      fd.set("client_id", A.clientA);
+      fd.set("plan_id", planId);
+      fd.set("submission_id", stageSubmission);
+      fd.set("how_often_unit", "weekly");
+      fd.set("visit_length_minutes", "30");
+      fd.set("stage_length_value", "2");
+      fd.set("stage_length_unit", "months");
+      return createTreatmentPlanStageAction(fd);
+    };
+    expect(await replayPair(addStage)).toEqual([{ ok: true }, { ok: true }]);
+    expect(await stageCount()).toBe(4);
   });
 });

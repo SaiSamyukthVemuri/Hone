@@ -1,7 +1,7 @@
 import "server-only";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { recordOpsAlert } from "@/lib/ops/alerts";
+import { recordOpsAlertDurably } from "@/lib/ops/alerts";
 import { waitlistDeclineAnswersEnabled } from "@/lib/waitlist/decline-answers-gate";
 import { declineOwnerEmailActivation } from "@/lib/waitlist/decline-owner-email-gate";
 
@@ -117,9 +117,8 @@ export type RetentionCheckResult =
   | { status: "unavailable" }
   | { status: "checked"; findings: RetentionAlertKind[]; alerted: RetentionAlertKind[]; deduped: RetentionAlertKind[] };
 
-async function alreadyAlerted(event: string, nowMs: number): Promise<boolean> {
+async function alreadyAlerted(event: string, since: string): Promise<boolean> {
   try {
-    const since = new Date(nowMs - RETENTION_ALERT_DEDUPE_HOURS * 3_600_000).toISOString();
     const { data, error } = await createAdminClient().from("ops_alerts").select("id").eq("event", event).is("resolved_at", null).gte("created_at", since).limit(1);
     return !error && Array.isArray(data) && data.length > 0;
   } catch {
@@ -136,9 +135,13 @@ export async function raiseRetentionAlert(
   severity: "critical" | "warning" = "critical",
 ): Promise<"alerted" | "deduped"> {
   const event = RETENTION_EVENTS[kind];
-  if (await alreadyAlerted(event, nowMs)) return "deduped";
-  await recordOpsAlert({ severity, event, message, route, safeDetails: details });
-  return "alerted";
+  const since = new Date(nowMs - RETENTION_ALERT_DEDUPE_HOURS * 3_600_000).toISOString();
+  if (await alreadyAlerted(event, since)) return "deduped";
+  const result = await recordOpsAlertDurably(
+    { severity, event, message, route, safeDetails: details },
+    { dedupeKey: { after: "resolution", expiredBefore: since } },
+  );
+  return result === "duplicate" ? "deduped" : "alerted";
 }
 
 async function countStuckOwnerEmails(since: Date, nowMs: number): Promise<number | null> {

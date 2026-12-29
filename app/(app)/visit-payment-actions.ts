@@ -165,13 +165,24 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
   if (!load.ledger.bill) return splitFail(who.studioId, appointmentId, "no_bill");
 
   const admin = createAdminClient();
-  const prior = await admin.from("payment_charge_attempts").select("id, amount_cents, currency, appointment_id, status")
-    .eq("studio_id", who.studioId).eq("submission_id", submissionId).maybeSingle();
-  if (prior.data) {
-    const c = parsePaymentCurrency(prior.data.currency);
-    if (c && prior.data.amount_cents === cents && prior.data.appointment_id === appointmentId && ["ready", "pending_stripe", "succeeded"].includes(String(prior.data.status))) return { ok: true, attemptId: prior.data.id as string, currency: c, amountCents: cents };
-    return splitFail(who.studioId, appointmentId, "submission_reused");
+  const studioId = who.studioId;
+  const expectedCurrency = parsePaymentCurrency(str(formData.get("expected_currency")));
+  async function findSubmission() {
+    const { data, error } = await admin.from("payment_charge_attempts")
+      .select("id, amount_cents, currency, appointment_id, status")
+      .eq("studio_id", studioId).eq("submission_id", submissionId).maybeSingle();
+    if (error) return { kind: "unavailable" } as const;
+    if (!data) return { kind: "missing" } as const;
+    const currency = parsePaymentCurrency(data.currency);
+    if (!currency || currency !== expectedCurrency || data.amount_cents !== cents ||
+        data.appointment_id !== appointmentId || !["ready", "pending_stripe", "succeeded"].includes(String(data.status))) {
+      return { kind: "submission_reused" } as const;
+    }
+    return { kind: "match", attemptId: data.id as string, currency } as const;
   }
+  const prior = await findSubmission();
+  if (prior.kind === "match") return { ok: true, attemptId: prior.attemptId, currency: prior.currency, amountCents: cents };
+  if (prior.kind !== "missing") return splitFail(studioId, appointmentId, prior.kind);
 
   const sess = await admin.from("sessions").select("id").eq("studio_id", who.studioId).eq("appointment_id", appointmentId).is("deleted_at", null)
     .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
@@ -184,7 +195,7 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
   if (!eligibility.eligible) {
     return splitFail(who.studioId, appointmentId, "not_eligible", eligibility.blockingReasons[0] ?? "This visit cannot take a card payment right now.");
   }
-  if (parsePaymentCurrency(str(formData.get("expected_currency"))) !== eligibility.jurisdiction.currency) {
+  if (expectedCurrency !== eligibility.jurisdiction.currency) {
     return splitFail(who.studioId, appointmentId, "currency_changed", CURRENCY_CHANGED);
   }
 
@@ -196,11 +207,13 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
     stripe_livemode: inferStripeLivemode(), submission_id: submissionId,
   }).select("id").single();
   if (error) {
-    if (error.code === "PY001" || error.code === "PY002") return splitFail(who.studioId, appointmentId, error.code);
-    if (error.code === "23505") {
-      const again = await admin.from("payment_charge_attempts").select("id, amount_cents, currency, appointment_id, status").eq("studio_id", who.studioId).eq("submission_id", submissionId).maybeSingle();
-      const c = again.data ? parsePaymentCurrency(again.data.currency) : null;
-      if (again.data && c && again.data.amount_cents === cents && again.data.appointment_id === appointmentId && ["ready", "pending_stripe", "succeeded"].includes(String(again.data.status))) return { ok: true, attemptId: again.data.id as string, currency: c, amountCents: cents };
+    const balanceRefusal = error.code === "PY001" || error.code === "PY002";
+    // Constraint: the BEFORE INSERT balance guard can refuse a replay before the unique index sees it.
+    if (balanceRefusal || error.code === "23505") {
+      const winner = await findSubmission();
+      if (winner.kind === "match") return { ok: true, attemptId: winner.attemptId, currency: winner.currency, amountCents: cents };
+      if (winner.kind !== "missing") return splitFail(studioId, appointmentId, winner.kind);
+      if (balanceRefusal) return splitFail(studioId, appointmentId, error.code);
     }
     return splitFail(who.studioId, appointmentId, "unavailable");
   }

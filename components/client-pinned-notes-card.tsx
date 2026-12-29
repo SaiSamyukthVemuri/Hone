@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import type { ClientPinnedNote } from "@/lib/types/database";
 import { actionFailureMessage, isActionFailure, type ActionResult, type DataResult } from "@/lib/actions/action-result";
@@ -139,6 +141,7 @@ export function ClientPinnedNotesCard({
   editAction,
   removeAction,
 }: Props) {
+  const beginSubmission = useSubmissionId();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -157,6 +160,7 @@ export function ClientPinnedNotesCard({
     }
     const fd = new FormData();
     fd.set("client_id", clientId);
+    const completeSubmission = beginSubmission(fd);
     fd.set("text", trimmed);
     setError(null);
     startTransition(async () => {
@@ -166,6 +170,7 @@ export function ClientPinnedNotesCard({
           setError(result.error);
           return;
         }
+        completeSubmission();
         setText("");
         setAdding(false);
       } catch (err) {

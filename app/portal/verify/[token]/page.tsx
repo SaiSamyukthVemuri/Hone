@@ -143,7 +143,7 @@ function Recovery({ token }: { token: string }) {
         <p className="mt-4 mb-6 text-base leading-relaxed">
           Get a fresh sign-in link at the email address your studio has on file.
         </p>
-        <RequestNewLink token={token} />
+        <RequestNewLink token={token} submissionId={crypto.randomUUID()} />
       </section>
       <MarketingFooter />
     </main>

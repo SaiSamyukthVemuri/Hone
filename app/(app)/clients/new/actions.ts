@@ -1,5 +1,7 @@
 "use server";
 
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -79,6 +81,37 @@ export async function createClientAction(
 
   const supabase = await createClient();
 
+  const id = submissionId(formData, "new-client", studio.id, practitioner.id);
+  const dateOfBirth = nullableString(formData.get("date_of_birth"));
+  const phone = nullableString(formData.get("phone"));
+  const values = {
+    name,
+    preferred_name: preferred.value,
+    pronouns: nullableString(formData.get("pronouns")),
+    phone,
+    email,
+    address: nullableString(formData.get("address")),
+    date_of_birth: dateOfBirth,
+    fitzpatrick_type: nullableInt(formData.get("fitzpatrick_type")),
+    allergies: nullableString(formData.get("allergies")),
+    emergency_contact_name: nullableString(
+      formData.get("emergency_contact_name"),
+    ),
+    emergency_contact_phone: nullableString(
+      formData.get("emergency_contact_phone"),
+    ),
+  };
+  async function redirectIfSaved() {
+    if (!id) return;
+    const { data, error } = await supabase.from("clients")
+      .select("name, preferred_name, pronouns, phone, email, address, date_of_birth, fitzpatrick_type, allergies, emergency_contact_name, emergency_contact_phone")
+      .eq("id", id).eq("studio_id", studio.id).eq("created_by", practitioner.id)
+      .is("archived_at", null).maybeSingle();
+    if (error || !data) return;
+    if (!matchesSubmission(data, values)) return SUBMISSION_CONFLICT;
+    redirect(`/clients/${id}`);
+  }
+
   if (email) {
     const normalized = email.trim().toLowerCase();
     if (normalized.length > 0) {
@@ -99,6 +132,8 @@ export async function createClientAction(
         return { ok: false, error: GENERIC_SAVE_ERROR };
       }
       if (dup && dup.length > 0) {
+        const conflict = await redirectIfSaved();
+        if (conflict) return conflict;
         const found = dup[0];
         return {
           ok: false,
@@ -110,8 +145,6 @@ export async function createClientAction(
     }
   }
 
-  const phone = nullableString(formData.get("phone"));
-  const dateOfBirth = nullableString(formData.get("date_of_birth"));
   const duplicateCheck = await findPossibleDuplicateClient(supabase, studio.id, {
     name,
     phone,
@@ -128,6 +161,8 @@ export async function createClientAction(
     return { ok: false, error: GENERIC_SAVE_ERROR };
   }
   if (duplicateCheck.kind === "match") {
+    const conflict = await redirectIfSaved();
+    if (conflict) return conflict;
     const confirmed = new Set(formData.getAll("confirm_possible_duplicate"));
     const duplicates = duplicateCheck.duplicates;
     if (duplicates.some((d) => !confirmed.has(d.clientId))) {
@@ -143,27 +178,18 @@ export async function createClientAction(
     .from("clients")
     .insert({
       studio_id: studio.id,
-      name,
-      preferred_name: preferred.value,
-      pronouns: nullableString(formData.get("pronouns")),
-      phone,
-      email,
-      address: nullableString(formData.get("address")),
-      date_of_birth: dateOfBirth,
-      fitzpatrick_type: nullableInt(formData.get("fitzpatrick_type")),
-      allergies: nullableString(formData.get("allergies")),
-      emergency_contact_name: nullableString(
-        formData.get("emergency_contact_name"),
-      ),
-      emergency_contact_phone: nullableString(
-        formData.get("emergency_contact_phone"),
-      ),
+      id,
       created_by: practitioner.id,
+      ...values,
     })
     .select("id")
     .single();
 
   if (error || !data) {
+    if (error?.code === "23505") {
+      const conflict = await redirectIfSaved();
+      if (conflict) return conflict;
+    }
     if (isClientDuplicateEmailDbError(error)) {
       if (email) {
         const normalized = email.trim().toLowerCase();

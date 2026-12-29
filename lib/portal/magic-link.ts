@@ -21,6 +21,7 @@ export async function issuePortalMagicLink(
     clientId: string;
     email: string;
     studioName?: string;
+    submissionId?: string;
     createdIpHash?: string | null;
     userAgentHash?: string | null;
     ttlMs?: number;
@@ -44,6 +45,7 @@ export async function issuePortalMagicLink(
   const { error: insertErr } = await admin
     .from("client_portal_magic_links")
     .insert({
+      id: input.submissionId,
       studio_id: input.studioId,
       client_id: input.clientId,
       token_hash: tokenHash,
@@ -52,6 +54,9 @@ export async function issuePortalMagicLink(
       created_ip_hash: input.createdIpHash ?? null,
       user_agent_hash: input.userAgentHash ?? null,
     });
+  if (input.submissionId && insertErr?.code === "23505") {
+    return { ok: false, error: "A link was already requested. Check for the email before sending another." };
+  }
   if (insertErr) {
     safeLog.error(
       JSON.stringify({

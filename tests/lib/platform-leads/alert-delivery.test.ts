@@ -90,9 +90,14 @@ describe("settlementFor: the provider's answer as the alert's next state", () =>
     });
   });
   it("a refusal the same request would meet again is final", () => {
-    for (const code of ["validation_error", "invalid_to_address", "missing_required_field", "invalid_idempotency_key", "invalid_idempotent_request"] as const) {
+    for (const code of ["validation_error", "invalid_to_address", "missing_required_field", "invalid_idempotency_key"] as const) {
       expect(settlementFor({ status: "rejected", code })).toEqual({ outcome: "fail", errorCode: "provider_rejected", providerError: code });
     }
+  });
+  it("a key conflict is final and requires reconciliation before requeue", () => {
+    expect(settlementFor({ status: "rejected", code: "invalid_idempotent_request" })).toEqual({
+      outcome: "fail", errorCode: "provider_exception", providerError: "invalid_idempotent_request",
+    });
   });
   it("a rate limit or an unrecognised provider error may pass: retried within the budget", () => {
     for (const code of ["rate_limit_exceeded", "unrecognized_provider_error"] as const) {

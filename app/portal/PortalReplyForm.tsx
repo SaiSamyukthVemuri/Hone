@@ -1,6 +1,8 @@
 "use client";
 
 import { SuccessCheck } from "@/components/ui/success-check";
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { useState, useTransition } from "react";
 import { createPortalMessageReplyAction } from "./portal-message-actions";
 import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
@@ -18,6 +20,7 @@ export function PortalReplyForm({
   studioName: string;
   replyCount: number;
 }) {
+  const beginSubmission = useSubmissionId();
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -39,6 +42,7 @@ export function PortalReplyForm({
     }
     const fd = new FormData();
     fd.set("message_id", messageId);
+    const completeSubmission = beginSubmission(fd);
     fd.set("body", trimmed);
     startTransition(async () => {
       const r = await createPortalMessageReplyAction(fd);
@@ -46,6 +50,7 @@ export function PortalReplyForm({
         setError(r.error);
         return;
       }
+      completeSubmission();
       setBody("");
       setSuccess("Reply sent.");
       requestPageRefresh();

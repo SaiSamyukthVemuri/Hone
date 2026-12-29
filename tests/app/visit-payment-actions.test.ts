@@ -1,3 +1,4 @@
+import { pairBarrier, replayPair } from "@/tests/helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const S = vi.hoisted(() => ({
   role: "owner" as "owner" | "staff",
@@ -11,6 +12,7 @@ const S = vi.hoisted(() => ({
   executeCalls: 0,
   executeResult: null as null | Record<string, unknown>,
   sessions: [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }] as Array<{ id: string; deleted_at: string | null; created_at: string }>,
+  race: null as null | { beforeInsert: () => Promise<void>; refusal: string },
   prior: null as null | Record<string, unknown>,
   refundCalls: [] as unknown[],
   refundOutcome: { outcome: "succeeded", message: "Refund recorded." } as { outcome: string; message: string },
@@ -64,7 +66,15 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           const rows = S.sessions.filter((r) => !liveOnly || r.deleted_at === null).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
           return { data: rows[0] ? { id: rows[0].id } : null, error: null };
         },
-        insert: (row: unknown) => { S.inserts.push(row); return { select: () => ({ single: async () => (S.insertError ? { data: null, error: S.insertError } : { data: { id: "att1" }, error: null }) }) }; },
+        insert: (row: Record<string, unknown>) => ({ select: () => ({ single: async () => {
+          if (S.race) {
+            await S.race.beforeInsert();
+            if (S.prior) return { data: null, error: { code: S.race.refusal } };
+            S.prior = { ...row, id: "att1" };
+          }
+          S.inserts.push(row);
+          return S.insertError ? { data: null, error: S.insertError } : { data: { id: "att1" }, error: null };
+        } }) }),
       });
       return chain;
     },
@@ -81,6 +91,7 @@ const SUB = "33333333-3333-4333-8333-333333333333";
 const PAY = "44444444-4444-4444-8444-444444444444";
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 beforeEach(() => {
+  S.race = null;
   S.steps = [];
   S.attemptMode = false; S.attemptReadable = true; S.liveDeployment = false; S.injectAttempt = false; S.switchUnreadable = false;
   S.role = "owner"; S.enabled = true; S.command = { result: "recorded", id: "p1", state: "confirmed" }; S.commandCalls = [];
@@ -170,6 +181,13 @@ describe("transfers and refunds", () => {
 });
 describe("a card for reserved money never reaches Stripe", () => {
   const prep = () => prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "75.00", submission_id: SUB, expected_currency: "cad" }));
+  it.each(["PY001", "PY002", "23505"])("recovers the winning attempt when a simultaneous prepare hits %s", async refusal => {
+    S.race = { beforeInsert: pairBarrier(), refusal };
+    const pair = await replayPair(prep);
+    expect(S.inserts).toHaveLength(1);
+    expect(S.stripeCalls).toBe(0);
+    for (const result of pair) expect(result).toEqual({ ok: true, attemptId: "att1", amountCents: 7500, currency: "cad" });
+  });
   it("the database's card wall refuses (PY001): reserved message, no attempt, no charge run, ZERO Stripe calls", async () => {
     S.insertError = { code: "PY001" };
     const out = await prep();
@@ -216,6 +234,8 @@ describe("a card for reserved money never reaches Stripe", () => {
     const out = await prep();
     expect(out).toMatchObject({ ok: true, attemptId: "first-attempt" });
     expect(S.inserts).toEqual([]);
+    S.prior = { id: "first-attempt", amount_cents: 7500, currency: "usd", appointment_id: APPT, status: "ready" };
+    expect(await prep()).toMatchObject({ ok: false, code: "submission_reused" });
     S.prior = { id: "first-attempt", amount_cents: 9999, currency: "cad", appointment_id: APPT, status: "ready" };
     expect(await prep()).toMatchObject({ ok: false, code: "submission_reused" });
     S.prior = { id: "first-attempt", amount_cents: 7500, currency: "cad", appointment_id: "99999999-9999-4999-8999-999999999999", status: "ready" };

@@ -1,5 +1,7 @@
 "use server";
 
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
+
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -39,9 +41,11 @@ export async function addClientPinnedNoteAction(
   if (clientErr) return actionFailed(userFacingDbFailure("load the client", clientErr, "pinned_note_load_client_failed"));
   if (!client) return actionFailed("That client could not be found. Reload the page and try again.");
 
+  const id = submissionId(formData, "pinned-note", studio.id, practitioner.id);
   const { data: saved, error } = await supabase
     .from("client_pinned_notes")
     .insert({
+      id,
       client_id: clientId,
       studio_id: studio.id,
       text,
@@ -49,6 +53,13 @@ export async function addClientPinnedNoteAction(
     })
     .select("id, text, created_by_practitioner_id")
     .single();
+  if (id && error?.code === "23505") {
+    const { data: existing, error: lookupError } = await supabase.from("client_pinned_notes")
+      .select("id, text, created_by_practitioner_id").eq("id", id).eq("studio_id", studio.id)
+      .eq("client_id", clientId).eq("created_by_practitioner_id", practitioner.id).maybeSingle();
+    if (!lookupError && existing && !matchesSubmission(existing, { text })) return SUBMISSION_CONFLICT;
+    if (!lookupError && existing) return { ok: true, data: existing };
+  }
   if (error || !saved) return actionFailed(userFacingDbFailure("pin the note", error, "pin_client_note_failed"));
 
   revalidatePath(`/clients/${clientId}`);

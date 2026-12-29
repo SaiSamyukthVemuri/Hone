@@ -265,7 +265,7 @@ function discoveredSendSites(): string[] {
   return files
     .filter((f) => {
       const src = strip(readFileSync(f, "utf8"));
-      return /(?<!function\s)\bsendEmailSafely\s*\(|\bemails\.send\s*\(|(?<!function\s)\bsendWaitlistEmailIdempotent\s*\(/.test(src);
+      return /(?<!function\s)\bsendEmailSafely\s*\(|\bemails\.send\s*\(|(?<!function\s)\b(?:sendWaitlistEmailIdempotent|sendOnceWithIdempotencyKey)\s*\(/.test(src);
     })
     .map(rel)
     .sort();

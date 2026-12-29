@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import Link from "next/link";
 import { buttonClasses } from "@/components/ui/button";
 import { fieldControlClass } from "@/components/ui/field";
@@ -208,6 +210,7 @@ export function ClientForm({
   softSave = false,
 }: Props) {
   const router = useRouter();
+  const beginSubmission = useSubmissionId();
   const [saved, setSaved] = useState(false);
   const inFlight = useRef(false);
   const [values, setValues] = useState<ClientFormValues>(initialValues);
@@ -265,6 +268,7 @@ export function ClientForm({
       },
       confirmPossibleDuplicateIds,
     );
+    if (!baseline) beginSubmission(fd);
     inFlight.current = true;
     startTransition(async () => {
       const outcome = await runClientSave(action, fd);

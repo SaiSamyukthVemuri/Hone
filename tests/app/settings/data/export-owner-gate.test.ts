@@ -299,7 +299,7 @@ vi.mock("@/lib/supabase/server", () => ({
         then: (resolve: (value: unknown) => unknown) => {
           if (table !== "clients" || filters.id !== "client-A" || filters.studio_id !== "studio-A") throw new Error("mutation scope lost");
           auditState.archivedAt = patch.archived_at as string | null;
-          return Promise.resolve({ error: null }).then(resolve);
+          return Promise.resolve({ error: null, count: 1 }).then(resolve);
         },
       };
       return chain;

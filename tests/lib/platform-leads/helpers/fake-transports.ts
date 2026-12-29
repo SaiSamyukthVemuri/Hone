@@ -122,21 +122,23 @@ export type ProviderMode =
   | "hang"
   | "accept-then-hang";
 export function fakeResendFetch() {
-  const byKey = new Map<string, string>();
-  const requests: Array<{ key: string | null; signal: AbortSignal | null }> = [];
+  const byKey = new Map<string, { id: string; body: string }>();
+  const requests: Array<{ key: string | null; signal: AbortSignal | null; body: string }> = [];
   let mode: ProviderMode = "ok";
   let inflight = 0;
   const fetch = async (_input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
     const key = new Headers(init.headers).get("Idempotency-Key");
-    requests.push({ key, signal: init.signal ?? null });
+    const body = String(init.body);
+    requests.push({ key, signal: init.signal ?? null, body });
     inflight += 1;
     try {
       if (mode === "hang") return await held(init.signal);
-      let id = key ? byKey.get(key) : undefined;
-      if (!id) {
-        id = `email-${byKey.size + 1}`;
-        if (key) byKey.set(key, id);
+      const prior = key ? byKey.get(key) : undefined;
+      if (prior && prior.body !== body) {
+        return Response.json({ name: "invalid_idempotent_request", message: "Payload changed" }, { status: 409 });
       }
+      const id = prior?.id ?? `email-${byKey.size + 1}`;
+      if (key && !prior) byKey.set(key, { id, body });
       if (mode === "accept-then-hang") return await held(init.signal);
       return json({ id });
     } finally {

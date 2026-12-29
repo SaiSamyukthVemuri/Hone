@@ -11,7 +11,7 @@ vi.mock("@/app/portal/verify/[token]/actions", () => ({ requestReplacementPortal
 it("prevents a native no-referrer submit until hydrated and submits exactly once through the action", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.body.appendChild(document.createElement("div"));
-  const link = createElement(RequestNewLink, { token: "s".repeat(43) });
+  const link = createElement(RequestNewLink, { token: "s".repeat(43), submissionId: "test-request" });
   let root: ReturnType<typeof hydrateRoot> | undefined;
   try {
     host.innerHTML = renderToString(link);

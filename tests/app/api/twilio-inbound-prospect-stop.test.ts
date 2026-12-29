@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pairBarrier, replayPair } from "@/tests/helpers/replay";
+import { signTwilio } from "@/tests/lib/sms/helpers/sign-twilio";
 import { candidateRows, pagedSource, type PagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 type Row = { id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null };
+let beforeClientWrite: (() => Promise<void>) | undefined;
 const h: {
   clients: Row[];
   prospects: Row[];
@@ -24,10 +27,6 @@ const h: {
   clientUpdates: [], suppressCalls: [], audits: [],
   failClientUpdate: false, failClientScan: false, failProspectScan: false, failProspectSuppress: false,
 };
-vi.mock("@/lib/sms/twilio", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/sms/twilio")>();
-  return { ...real, validateTwilioFormRequest: () => h.validSignature };
-});
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -41,12 +40,20 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       }
       return {
         select: () => h.clientSource.query(),
-        update: () => ({
+        update: (patch: Pick<Row, "sms_opted_out_at">) => ({
           eq: (_c: string, id: string) => ({
-            is: () => {
-              if (h.failClientUpdate) return Promise.resolve({ error: { code: "XX", message: "boom" } });
-              h.clientUpdates.push({ id });
-              return Promise.resolve({ error: null });
+            is: (column: keyof Row, expected: null) => {
+              const write = async () => {
+                await beforeClientWrite?.();
+                if (h.failClientUpdate) return { data: null, error: { code: "XX", message: "boom" } };
+                const row = h.clients.find((r) => r.id === id && r[column] === expected);
+                if (!row) return { data: [], error: null };
+                row.sms_opted_out_at = patch.sms_opted_out_at;
+                h.clientUpdates.push({ id });
+                return { data: [{ id }], error: null };
+              };
+              const result = write();
+              return Object.assign(result.then(({ error }) => ({ error })), { select: () => result });
             },
           }),
         }),
@@ -58,9 +65,11 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         const ids = (args?.p_entry_ids as string[]) ?? [];
         h.suppressCalls.push({ ids, optedAt: String(args?.p_opted_at) });
         if (h.failProspectSuppress) return Promise.resolve({ data: null, error: { code: "YY", message: "stamp boom" } });
-        const stamped = ids
-          .filter((id) => !h.prospects.find((p) => p.id === id)?.sms_opted_out_at)
-          .map((id) => ({ stamped_id: id }));
+        const stamped = h.prospects.filter((p) => ids.includes(p.id) && !p.sms_opted_out_at)
+          .map((p) => {
+            p.sms_opted_out_at = String(args?.p_opted_at);
+            return { stamped_id: p.id };
+          });
         return Promise.resolve({ data: stamped, error: null });
       }
       return Promise.resolve({ data: null, error: null });
@@ -68,13 +77,16 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 const { POST } = await import("@/app/api/twilio/inbound-sms/route");
+const TOKEN = "test-auth-token";
+const BASE = "https://hone.care";
 function post(body: Record<string, string>) {
+  const url = `${BASE}/api/twilio/inbound-sms`;
   return POST(
-    new Request("https://hone.care/api/twilio/inbound-sms", {
+    new Request(url, {
       method: "POST",
       headers: {
         "content-type": "application/x-www-form-urlencoded",
-        "x-twilio-signature": "sig",
+        "x-twilio-signature": h.validSignature ? signTwilio(TOKEN, url, body) : "invalid",
       },
       body: new URLSearchParams(body).toString(),
     }) as never,
@@ -82,7 +94,9 @@ function post(body: Record<string, string>) {
 }
 const stop = (from: string, to = "+15550001111") => post({ From: from, To: to, Body: "STOP", MessageSid: "SM1" });
 beforeEach(() => {
-  process.env.TWILIO_AUTH_TOKEN = "token";
+  beforeClientWrite = undefined;
+  vi.stubEnv("TWILIO_AUTH_TOKEN", TOKEN);
+  vi.stubEnv("TWILIO_WEBHOOK_BASE_URL", BASE);
   h.clients = [];
   h.prospects = [];
   h.validSignature = true;
@@ -98,6 +112,7 @@ beforeEach(() => {
   h.clientSource = pagedSource(() => h.clients, { fail: (i) => h.failClientScan || i === h.clientPageFail });
   h.prospectSource = pagedSource(() => h.prospects, { fail: (i) => h.failProspectScan || i === h.prospectPageFail });
 });
+afterEach(() => { vi.unstubAllEnvs(); });
 const P = (id: string, studio: string, phone: string | null, out: string | null = null): Row => ({
   id, studio_id: studio, phone, sms_opted_out_at: out,
 });
@@ -145,6 +160,15 @@ describe("suppression stays phone-wide across studios", () => {
   });
 });
 describe("retries are harmless", () => {
+  it("same-millisecond STOP deliveries audit each changed client and prospect once", async () => {
+    h.clients = [P("c1", "s1", "+16475551234")];
+    h.prospects = [P("e1", "s2", "+16475551234")];
+    beforeClientWrite = pairBarrier();
+    const responses = await replayPair(() => stop("+16475551234"));
+    expect(responses.map((r) => r.status)).toEqual([200, 200]);
+    expect(h.clientUpdates).toEqual([{ id: "c1" }]);
+    expect(h.audits.map((a) => a.entity_id).sort()).toEqual(["c1", "e1"]);
+  });
   it("an already-opted-out prospect is not re-stamped or re-audited", async () => {
     h.prospects = [P("e1", "s1", "+16475551234", "2026-09-01T00:00:00.000Z")];
     const res = await stop("+16475551234");
