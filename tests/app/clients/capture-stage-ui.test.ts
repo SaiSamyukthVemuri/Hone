@@ -13,6 +13,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: vi.fn(async () => undefined) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: vi.fn(() => ({
+    rpc: async () => ({ data: { existing: null, bound: true }, error: null }),
     from: () => {
       const query = { select: () => query, eq: () => query, maybeSingle: async () => ({ data: null, error: null }) };
       return query;

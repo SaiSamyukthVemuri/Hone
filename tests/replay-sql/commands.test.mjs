@@ -113,6 +113,41 @@ assert.equal(await count(), 4);
 await pg.exec(down(receipts));
 assert.equal(await count(), 4);
 console.log("7217 verified one group after rollback and retries, conflict and deliberate repeat");
+const photos = "0727_photo_upload_receipts";
+const oldPhoto = uuid();
+await pg.exec(`
+create table public.clients(id uuid primary key,studio_id uuid);
+insert into public.clients values ('${client}','${studio}');
+create table public.treatment_images(
+  id uuid primary key, studio_id uuid, client_id uuid, uploaded_by uuid, session_id uuid,
+  session_block_id uuid, storage_path text, deleted_at timestamptz, capture_stage text
+);
+insert into public.treatment_images(id,studio_id,client_id,uploaded_by) values ('${oldPhoto}','${studio}','${client}','${actor}');
+${up(photos)}
+set role authenticated;
+`);
+const reservePhoto = async (id = key, digest = "a", who = actor, session = null) =>
+  (await q("select public.reserve_treatment_image_upload($1,$2,$3,$4,$5,null,repeat($6,64)) receipt",
+    [studio, who, id, client, session, digest])).receipt;
+await assert.rejects(reservePhoto(), { code: "42501" });
+await pg.exec("set role service_role");
+await assert.rejects(reservePhoto(key, "a", uuid()), { code: "42501" });
+const empty = { bound: true, existing: null };
+assert.deepEqual(await reservePhoto(), empty);
+assert.deepEqual(await reservePhoto(), empty);
+await assert.rejects(reservePhoto(key, "b"), { code: "HN409" });
+await assert.rejects(reservePhoto(key, "a", actor, uuid()), { code: "HN409" });
+await pg.exec(`reset role;
+  insert into public.treatment_images(id,studio_id,client_id,uploaded_by) values ('${key}','${studio}','${client}','${actor}');
+  set role service_role;`);
+assert.equal((await reservePhoto()).existing.uploaded_by, actor);
+assert.equal((await reservePhoto(oldPhoto)).bound, false);
+await assert.rejects(reservePhoto(key, "b"), { code: "HN409" });
+await pg.exec("reset role");
+assert.equal((await q("select count(*)::int n from action_replay_internal.photo_uploads")).n, 1);
+await pg.exec(down(photos));
+assert.equal((await q("select count(*)::int n from treatment_images")).n, 2);
+console.log("7310 and 7410 photo binding, interrupted save, different file, legacy item and rollback passed");
 await pg.exec(down(mail));
 await pg.exec(down(ledger));
 console.log("command rollbacks passed");

@@ -243,8 +243,11 @@ implementation of those outcomes.
 - 7110 previously wrote two photos for a legacy form without an upload ID.
   It now asks for a refresh. 7010 covers a real overlap at the storage call.
   7210 rejects different stored bytes and a different uploader. The comparison
-  adds a download only on recovery. A missing original object has no stored
-  bytes to compare and needs the original retry file.
+  adds a download only on recovery. In 7310 a missing object previously
+  allowed different bytes to replace the original. Migration 0727 binds the
+  sanitized file digest and clinical context before storage. Only the matching
+  file can repair the missing object. Under 7410 an old row without a digest
+  and no object to compare requires operator review.
 - 7101 exercises both retries of a tax notice. 7117 exercises a machine pick.
 
 Seed 7217 replayed the original single-group command twice. PostgreSQL
@@ -266,7 +269,7 @@ It cannot prove database isolation or exactly-once delivery.
 Seed 3106 terminates a Node worker thread with simulated storage and transport.
 [Seed 6506](../../replay-sql/README.md) kills a child process after a committed
 reservation and reopens file-backed PostgreSQL twice to verify settlement. Provider tests use controlled substitutes. Separate disposable PGlite
-0.6.4 checks executed 0711–0719 and 0724–0726 and their rollbacks with synthetic dependencies.
+0.6.4 checks executed 0711–0719 and 0724–0727 and their rollbacks with synthetic dependencies.
 They reproduced the pre-fix portal and tax duplicates and exercised replay,
 conflict and recovery. These checks use a single PostgreSQL session. Before
 release, run the native database tests including concurrent connections and
@@ -300,3 +303,14 @@ A warmed local measurement of the actual submissionId helper over seven
 network and database latency. Measure those separately on the release candidate,
 especially the current-account lookup for Stripe account events, the conditional
 onboarding update and the intake reservation before email dispatch.
+
+For a local CPU check, the visit and command fixtures ran in disposable
+PGlite databases. Each batch warmed up for 30 calls before timing 100
+calls with Node 24 thread CPU usage. Over eight batches alternating the old
+and new commands, median CPU per identical payment retry was 0.67 and 0.69 ms.
+Refund retries took 0.73 and 0.72 ms. Over seven batches, a fresh tax save
+went from 0.71 to 1.01 ms. Reserving a photo took 0.88 ms in place of a
+0.61 ms metadata lookup. SHA-256 on a synthetic 1 MiB buffer took 3.58 ms
+per call across seven batches of 50. These are local measurements with
+small tables, synthetic dependencies and no contention. They do not predict
+native database, provider or end-to-end response times.
