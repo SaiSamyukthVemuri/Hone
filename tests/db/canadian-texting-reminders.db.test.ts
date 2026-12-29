@@ -2,6 +2,15 @@ import { createHmac, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 vi.unmock("@/lib/sms/studio-allowlist");
 vi.unmock("@/lib/sms/studio-country");
+// The DB suite shares a database. Other fixtures also leave visits due for email and SMS.
+vi.mock("@/lib/cron/reminder-candidate-query", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/cron/reminder-candidate-query")>();
+  return {
+    ...actual,
+    buildReminderCandidateQuery: (...args: Parameters<typeof actual.buildReminderCandidateQuery>) =>
+      actual.buildReminderCandidateQuery(...args).eq("studio_id", S.studioId),
+  };
+});
 vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>();
   return {
@@ -116,12 +125,13 @@ async function visit(clientId: string, inHours: 24 | 2): Promise<string> {
   return String(made.rows[0]!.id);
 }
 
-/** One run of the job. Other files' studios may be due too, so only the texts to this phone count. */
 async function run(phone: string): Promise<URLSearchParams[]> {
   const before = twilio.mock.calls.length;
   const answer = await runReminders(new Request(`${ORIGIN}/api/cron/appointment-reminders`, { headers: { authorization: `Bearer ${CRON}` } }));
   expect(answer.status).toBe(200);
-  return twilio.mock.calls.slice(before).map(([form]) => form).filter((form) => form.get("To") === phone);
+  const sent = twilio.mock.calls.slice(before).map(([form]) => form);
+  for (const form of sent) expect(form.get("To")).toBe(phone);
+  return sent;
 }
 
 const ledger = async (appointmentId: string) =>
