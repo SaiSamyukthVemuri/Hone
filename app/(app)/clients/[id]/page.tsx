@@ -1163,6 +1163,7 @@ export default async function ClientCheatSheetPage({
                 key={client.id}
                 clientId={client.id}
                 initial={{
+                  updated_at: personalNotes?.updated_at ?? null,
                   personal_notes: personalNotes?.personal_notes ?? "",
                   private_warnings: personalNotes?.private_warnings ?? "",
                 }}

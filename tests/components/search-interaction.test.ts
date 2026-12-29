@@ -10,10 +10,14 @@ const answer = (title: string): Answer => ({ ok: true, results: [{ id: title, hr
 const search = vi.hoisted(() => vi.fn<(query: string) => Promise<Answer>>());
 vi.mock("@/app/(app)/global-search-actions", () => ({ globalSearchAction: search }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("next/link", () => ({ default: ({ children, ...rest }: { children: ReactNode }) => createElement("a", rest, children) }));
+vi.mock("next/link", () => ({
+  default: ({ children, prefetch, ...rest }: { children: ReactNode; prefetch?: boolean | null }) =>
+    createElement("a", { ...rest, "data-prefetch": prefetch ?? "auto" }, children),
+}));
 
 const shortcuts = [{ id: "page:settings", href: "/settings", title: "Settings", type: "page" as const }];
 const input = () => page().querySelector<HTMLInputElement>('input[type="search"]')!;
+const links = () => Array.from(page().querySelectorAll("a"), (a) => [a.getAttribute("href"), a.dataset.prefetch]);
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const type = (value: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), value);
@@ -43,6 +47,50 @@ it("shows shortcuts on the first frame without asking the server, and a focused 
   act(() => input().click());
   expect(page().querySelector("a")?.textContent).toContain("Settings");
   expect(search).not.toHaveBeenCalled();
+});
+
+it("keeps automatic prefetch for the first displayed match and typed pages only", async () => {
+  search.mockResolvedValueOnce({
+    ok: true,
+    results: [
+      { id: "visit", type: "appointment", href: "/calendar/visit", title: "Visit" },
+      { id: "one", type: "client", href: "/clients/one", title: "One" },
+      { id: "two", type: "client", href: "/clients/two", title: "Two" },
+      ...shortcuts,
+    ],
+  });
+  await startAfter(createElement(GlobalSearch, { variant: "desktop", role: "practitioner", shortcuts }));
+  act(() => input().focus());
+  expect(links()).toEqual([["/settings", "false"]]);
+  await type("s");
+  expect(links()).toEqual([["/settings", "false"]]);
+  await type("se");
+  expect(links()).toEqual([
+    ["/clients/one", "auto"],
+    ["/clients/two", "false"],
+    ["/calendar/visit", "false"],
+    ["/settings", "auto"],
+  ]);
+  await type("");
+  expect(links()).toEqual([["/settings", "false"]]);
+});
+
+it("keeps the first non-client match eligible when there are no shortcuts or clients", async () => {
+  search.mockResolvedValueOnce({
+    ok: true,
+    results: [
+      { id: "lot", type: "record", href: "/records?lot=12", title: "Lot 12" },
+      { id: "session", type: "memory", href: "/clients/one/sessions/12", title: "Session 12" },
+    ],
+  });
+  await startAfter(createElement(GlobalSearch, { variant: "mobile", role: "practitioner", shortcuts: [] }));
+  act(() => page().querySelector("button")!.click());
+  expect(links()).toEqual([]);
+  await type("12");
+  expect(links()).toEqual([
+    ["/clients/one/sessions/12", "auto"],
+    ["/records?lot=12", "false"],
+  ]);
 });
 
 it("asks at once, one search at a time, and only for the latest text", async () => {

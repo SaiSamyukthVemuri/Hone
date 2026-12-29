@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { stableUuidV8 } from "@/lib/db/stable-uuid";
 import { safeLog } from "@/lib/logging/safe-log";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { routeOperatorOnly } from "@/lib/ops/operator-only";
@@ -59,11 +60,17 @@ export async function recordOpsAlert(
   await recordOpsAlertDurably(input, opts);
 }
 
+type AlertOptions = { signal?: AbortSignal | null };
+export function recordOpsAlertDurably(input: OpsAlertInput, opts: AlertOptions & { dedupeKey: string }): Promise<boolean | "duplicate">;
+export function recordOpsAlertDurably(input: OpsAlertInput, opts?: AlertOptions): Promise<boolean>;
 export async function recordOpsAlertDurably(
   input: OpsAlertInput,
-  opts: { signal?: AbortSignal | null } = {},
-): Promise<boolean> {
-  return (await persistAndNotify(input, { signal: opts.signal ?? null, once: false })) === "persisted";
+  opts: AlertOptions & { dedupeKey?: string } = {},
+): Promise<boolean | "duplicate"> {
+  if (input.dedupeKey && opts.dedupeKey) return false;
+  const result = await persistAndNotify(input, { ...opts, signal: opts.signal ?? null, once: false });
+  if (opts.dedupeKey && result === "duplicate") return "duplicate";
+  return result === "persisted";
 }
 
 export type OpsAlertClaim = "claimed" | "already_claimed" | "unrecorded";
@@ -76,7 +83,7 @@ export async function claimOpsAlertOnce(input: OpsAlertInput): Promise<OpsAlertC
 
 async function persistAndNotify(
   input: OpsAlertInput,
-  opts: { signal: AbortSignal | null; once: boolean },
+  opts: { signal: AbortSignal | null; once: boolean; dedupeKey?: string },
 ): Promise<"persisted" | "duplicate" | "failed"> {
   const signal = opts.signal;
   let persisted = false;
@@ -106,8 +113,10 @@ async function persistAndNotify(
   try {
     const admin = createAdminClient();
     const routed = routeOperatorOnly({ ...input, safeDetails: redacted });
+    const id = opts.dedupeKey ? stableUuidV8("ops-alert", input.event, opts.dedupeKey) : undefined;
     const insert = admin.from("ops_alerts").insert({
       ...(input.dedupeKey ? { id: dedupedAlertId(input.event, input.dedupeKey) } : {}),
+      ...(id ? { id } : {}),
       severity: input.severity,
       event: input.event,
       message,
@@ -122,6 +131,7 @@ async function persistAndNotify(
     });
     const { error } = await (signal ? insert.abortSignal(signal) : insert);
     if (input.dedupeKey && error?.code === "23505") return opts.once ? "duplicate" : "persisted";
+    if (id && error?.code === "23505") return "duplicate";
     persisted = !error;
     duplicate = error?.code === "23505";
     if (error) {

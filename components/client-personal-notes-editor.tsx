@@ -1,8 +1,9 @@
 "use client";
 
-import { startTransition, useActionState, useRef, useState } from "react";
+import { startTransition, useActionState, useLayoutEffect, useRef, useState } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { isUnconfirmedActionResponse } from "@/lib/reliability/server-action-transport";
+import { ChartLeaveGuard } from "@/components/charting-leave-guard";
 import { PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import {
   insertBullet,
@@ -28,25 +29,43 @@ export type PersonalNotesActionState =
 
 const INITIAL_STATE: PersonalNotesActionState = { status: "idle" };
 
+// Constraint: PostgreSQL revisions can differ within one millisecond.
+function laterRead(read: string | null | undefined, saved: string) {
+  if (!read || read === saved) return false;
+  const delta = Date.parse(read) - Date.parse(saved);
+  if (delta !== 0) return delta > 0;
+  const fraction = (stamp: string) => (stamp.match(/\.(\d+)/)?.[1] ?? "").padEnd(6, "0");
+  return fraction(read) > fraction(saved);
+}
+
 export function ClientPersonalNotesEditor({
   clientId,
-  initial,
+  initial: firstRead,
   action,
   checkAction,
 }: {
   clientId: string;
   initial: {
+    updated_at?: string | null;
     personal_notes: string;
     private_warnings: string;
   };
-  checkAction: (sent: Snapshot, before: Snapshot) => Promise<"matched" | "unchanged" | "conflict" | "unavailable">;
+  checkAction: (sent: Snapshot, before: Snapshot) => Promise<{ matched: string } | "unchanged" | "conflict" | "unavailable">;
   action: (formData: FormData) => Promise<
-    { ok: true } | { ok: false; error: string }
+    { ok: true; revision: string } | { ok: false; error: string }
   >;
 }) {
+  // Constraint: a route refresh must not advance the version under an open draft.
+  const [opened, setOpened] = useState<typeof firstRead | null>(null);
+  const [saved, setSaved] = useState<(typeof firstRead & { updated_at: string }) | null>(null);
+  const initial = opened ?? firstRead;
+  const currentSave = saved && !laterRead(initial.updated_at, saved.updated_at) ? saved : null;
+  const revision = currentSave?.updated_at ?? initial.updated_at;
+  const warningsNeedRefresh = useRef(false);
   const [warningsOpen, setWarningsOpen] = useState(false);
+  const warningsPanel = useRef<HTMLDetailsElement>(null);
   const [editing, setEditing] = useState(false);
-  const [savedNotes, setSavedNotes] = useState<string | null>(null);
+  const savedNotes = currentSave?.personal_notes;
   const shownNotes = savedNotes ?? initial.personal_notes;
   const [warningsDraft, setWarningsDraft] = useState<string | null>(null);
   const warningsDraftRef = useRef<string | null>(null);
@@ -55,8 +74,8 @@ export function ClientPersonalNotesEditor({
     setWarningsDraft(value);
   }
 
-  const [savedWarnings, setSavedWarnings] = useState<string | null>(null);
-  const shownWarnings = savedWarnings ?? initial.private_warnings;
+  const shownWarnings = currentSave?.private_warnings ?? initial.private_warnings;
+  const [notesChanged, setNotesChanged] = useState(false);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const [state, formAction, pending] = useActionState(
     async (
@@ -76,30 +95,45 @@ export function ClientPersonalNotesEditor({
         personal_notes: shownNotes,
         private_warnings: sent.private_warnings === null ? null : shownWarnings,
       };
+      let confirmed: string;
       try {
         if (checking) {
           const result = await checkAction(sent, before);
           if (result === "unchanged") return { status: "error", message: "Your changes are not on file. Review them and press Save to try again." };
           if (result === "conflict") return { ...prev, message: "The saved notes changed. Review the client in another tab before making further changes." };
-          if (result !== "matched") return { ...prev, message: INTERRUPTED };
+          if (result === "unavailable") return { ...prev, message: INTERRUPTED };
+          // Constraint: an omitted warning was never compared. Do not write a stale copy after a lost response.
+          if (sent.private_warnings === null && result.matched !== revision) warningsNeedRefresh.current = true;
+          confirmed = result.matched;
         } else {
+          if (sent.private_warnings !== null && warningsNeedRefresh.current) {
+            return { status: "error", message: "Open the client in another tab to review and edit private warnings. Keep this tab open for your edits." };
+          }
+          if (revision) formData.set("notes_revision", revision);
           const result = await action(formData);
           if (!result.ok) return { status: "error", message: result.error };
+          confirmed = result.revision;
         }
       } catch (error) {
         unstable_rethrow(error);
         if (!isUnconfirmedActionResponse(error)) throw error;
         return { status: "uncertain", message: INTERRUPTED, sent, before };
       }
-      setSavedNotes(sent.personal_notes);
-      if (sent.private_warnings !== null) setSavedWarnings(sent.private_warnings);
+      const snapshot = {
+        updated_at: confirmed,
+        personal_notes: sent.personal_notes,
+        private_warnings: sent.private_warnings ?? shownWarnings,
+      };
+      setSaved(snapshot);
       const changedNotes = notesRef.current && notesRef.current.value !== sent.personal_notes;
+      setNotesChanged(Boolean(changedNotes));
       const changedWarnings = warningsDraftRef.current !== null &&
         warningsDraftRef.current !== (sent.private_warnings ?? shownWarnings);
       if (!changedWarnings) {
         warningsDraftRef.current = null;
         setWarningsDraft(null);
       }
+      setOpened(changedNotes || changedWarnings || warningsPanel.current?.open ? snapshot : null);
       if (changedNotes || changedWarnings) return { status: "error", message: "You have newer edits. Review them and press Save." };
       setEditing(false);
       return { status: "saved", at: Date.now() };
@@ -107,12 +141,19 @@ export function ClientPersonalNotesEditor({
     INITIAL_STATE,
   );
 
+  // Constraint: a second submit can arrive before React commits the pending button.
+  const submitting = useRef(false);
+  useLayoutEffect(() => {
+    if (!pending) submitting.current = false;
+  }, [pending, state]);
+
   const hasWarnings = shownWarnings.length > 0;
   const checking = state.status === "uncertain";
   function applyEdit(edit: { value: string; cursor: number } | null): boolean {
     const ta = notesRef.current;
     if (!ta || !edit) return false;
     ta.value = edit.value;
+    setNotesChanged(edit.value !== shownNotes);
     ta.setSelectionRange(edit.cursor, edit.cursor);
     ta.focus();
     return true;
@@ -147,12 +188,17 @@ export function ClientPersonalNotesEditor({
       onSubmit={event => {
         // Constraint: A completed form action resets uncontrolled inputs even when the result is an error.
         event.preventDefault();
-        if (pending) return;
+        if (pending || submitting.current) return;
         const data = new FormData(event.currentTarget);
+        submitting.current = true;
         startTransition(() => formAction(data));
       }}
       className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]"
     >
+      <ChartLeaveGuard dirty={
+        pending || checking || (editing && notesChanged) ||
+        (warningsDraft !== null && warningsDraft !== shownWarnings)
+      } />
       <input type="hidden" name="client_id" value={clientId} />
 
       <section className="flex flex-col gap-2">
@@ -174,7 +220,7 @@ export function ClientPersonalNotesEditor({
               {"•"} Add bullet
             </button>
           ) : (
-            <button type="button" onClick={() => setEditing(true)} className={PROFILE_TEXT_ACTION} aria-label="Edit personal notes">
+            <button type="button" onClick={() => { setOpened(initial); setEditing(true); }} className={PROFILE_TEXT_ACTION} aria-label="Edit personal notes">
               Edit
             </button>
           )}
@@ -199,6 +245,7 @@ export function ClientPersonalNotesEditor({
           name="personal_notes"
           defaultValue={shownNotes}
           autoFocus
+          onChange={event => setNotesChanged(event.target.value !== shownNotes)}
           onKeyDown={onNotesKeyDown}
           rows={10}
           maxLength={MAX_NOTE_LENGTH}
@@ -210,9 +257,15 @@ export function ClientPersonalNotesEditor({
       </section>
 
       <details
+        ref={warningsPanel}
         className="group rounded-md border border-neutral-300 bg-neutral-50 px-3 py-2 open:bg-white dark:border-neutral-700 dark:bg-neutral-900 dark:open:bg-neutral-950"
         open={warningsOpen}
-        onToggle={(e) => setWarningsOpen(e.currentTarget.open)}
+        onToggle={(e) => {
+          const open = e.currentTarget.open;
+          if (open) setOpened(initial);
+          else if (!editing && !pending && !checking && warningsDraft === null) setOpened(null);
+          setWarningsOpen(open);
+        }}
         data-testid="private-warnings"
       >
         <summary className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 text-sm">
@@ -270,13 +323,13 @@ export function ClientPersonalNotesEditor({
             {state.message}
           </p>
         )}
-        {state.status === "saved" && !editing && warningsDraft === null && !pending && (
+        {state.status === "saved" && currentSave && !editing && warningsDraft === null && !pending && (
           <p className="text-xs text-emerald-700 dark:text-emerald-400">
             Saved.
           </p>
         )}
         {editing && (
-          <button type="button" disabled={pending || checking} onClick={() => setEditing(false)} className="rounded-md px-3 py-2 text-sm font-medium text-fg-muted hover:text-fg">
+          <button type="button" disabled={pending || checking} onClick={() => { if (!warningsOpen && warningsDraft === null) setOpened(null); setNotesChanged(false); setEditing(false); }} className="rounded-md px-3 py-2 text-sm font-medium text-fg-muted hover:text-fg">
             Cancel
           </button>
         )}

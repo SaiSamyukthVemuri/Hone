@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
+  unstable_rethrow: vi.fn(),
   useRouter: () => ({ replace: vi.fn(), push, refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/clients/c1/sessions/s1",
@@ -14,6 +15,9 @@ const { registeredGuardCount } = await import("@/lib/sessions/use-unsaved-guard"
 const { NextVisitNoteForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm");
 const { SimplifiedEntryForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form");
 const { ClinicalNotesSection } = await import("@/components/clinical-notes-section");
+const { ClientPersonalNotesEditor } = await import("@/components/client-personal-notes-editor");
+const { ProfileTabBar } = await import("@/components/profile-tab-bar");
+const { profileTabsFor } = await import("@/lib/clients/profile-tabs");
 const { LogLaserEntryForm } = await import("@/components/log-laser-entry-form");
 const { ChartingViewContext } = await import("@/components/charting-view-context");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -183,6 +187,83 @@ describe("a note whose draft autosaves", () => {
     await mount(chartNotes({ drafts: [], draftActions }));
     await act(async () => [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add note")!.click());
     await type(host!.querySelector("textarea") as HTMLTextAreaElement, "Kept as a draft");
+    expect(registeredGuardCount()).toBe(0);
+  });
+});
+
+describe("switching client profile sections with unsaved notes", () => {
+  const profile = (notes: ReturnType<typeof createElement>) =>
+    createElement("div", null, createElement(ProfileTabBar, { active: "notes", tabs: profileTabsFor({ isOwner: true }) }), notes);
+  const click = (name: string) =>
+    act(async () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name)!.click());
+
+  it("nothing typed switches at once", async () => {
+    push.mockClear();
+    await personal();
+    await click("Photos");
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  async function personal() {
+    push.mockClear();
+    const action = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const check = vi.fn().mockResolvedValue({ matched: "saved" });
+    await mount(profile(createElement(ClientPersonalNotesEditor, {
+      clientId: "c1", initial: { personal_notes: "original", private_warnings: "" }, action, checkAction: check,
+    })));
+    return { action, check };
+  }
+
+  it("protects the interrupted note until confirmed without repeating a write on navigation", async () => {
+    const { action, check } = await personal();
+    await click("Edit personal notes");
+    expect(registeredGuardCount()).toBe(0);
+    const field = host!.querySelector("textarea")!;
+    await type(field, "new note");
+    await click("Save");
+    await click("Photos");
+    expect(push).not.toHaveBeenCalled();
+    await click("Stay");
+    expect(field.value).toBe("new note");
+    expect(action).toHaveBeenCalledOnce();
+    expect(check).not.toHaveBeenCalled();
+    await click("Check save");
+    expect(check).toHaveBeenCalledOnce();
+    expect(registeredGuardCount()).toBe(0);
+    await click("Photos");
+    expect(push).toHaveBeenCalledOnce();
+    expect(action).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a closed warning draft private while asking about leaving", async () => {
+    await personal();
+    const details = host!.querySelector("details")!;
+    const toggle = (open: boolean) => act(async () => {
+      details.open = open;
+      details.dispatchEvent(new Event("toggle"));
+    });
+    await toggle(true);
+    await type(host!.querySelector("textarea")!, "synthetic restricted draft");
+    await toggle(false);
+    await click("Photos");
+    expect(push).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain("synthetic restricted draft");
+    await click("Stay");
+    await toggle(true);
+    expect(host!.querySelector("textarea")!.value).toBe("synthetic restricted draft");
+  });
+
+  it("protects programmatic bullets and stops asking after a revert or cancel", async () => {
+    await personal();
+    await click("Edit personal notes");
+    const field = host!.querySelector("textarea")!;
+    await click("• Add bullet");
+    expect(registeredGuardCount()).toBe(1);
+    await type(field, "original");
+    expect(registeredGuardCount()).toBe(0);
+    await type(field, "different");
+    expect(registeredGuardCount()).toBe(1);
+    await click("Cancel");
     expect(registeredGuardCount()).toBe(0);
   });
 });

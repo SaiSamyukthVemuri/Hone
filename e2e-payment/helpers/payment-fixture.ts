@@ -37,6 +37,17 @@ import {
 export { readClinicalIntegritySnapshot, getSessionPaymentAttempts, cleanupPaymentScenario, closePool };
 export type { PaymentScenario, ClinicalIntegritySnapshot };
 
+export async function cleanupSplitPaymentScenario(studioId: string): Promise<void> {
+  const failures: unknown[] = [];
+  for (const step of [
+    () => adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'split_payments' and studio_id = $1`, [studioId]),
+    () => cleanupPaymentScenario(studioId),
+  ]) {
+    try { await step(); } catch (error) { failures.push(error); }
+  }
+  if (failures.length > 0) throw new AggregateError(failures, `The split payment test studio was not cleaned up: ${failures.map(String).join("; ")}`);
+}
+
 export type PaymentSeed = E2eSeed & {
   scenario: PaymentScenario;
   studioId: string;
