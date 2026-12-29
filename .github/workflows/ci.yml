@@ -159,6 +159,7 @@ jobs:
           # against the merge base, not merely the previous commit, or a
           # multi-commit PR would classify only its most recent push.
           fetch-depth: 0
+          filter: blob:none
 
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
