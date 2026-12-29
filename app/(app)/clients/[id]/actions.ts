@@ -1,6 +1,6 @@
 "use server";
 
-import { matchesSubmission, submissionId, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 import { recordClientArchiveAudit } from "@/lib/audit/governed-writes";
 
 import { redirect } from "next/navigation";
@@ -421,6 +421,7 @@ export async function addClientPricingAction(formData: FormData): Promise<Action
 
   const supabase = await createClient();
   const id = submissionId(formData, "client-price", studio.id, practitioner.id);
+  if (!id) return SUBMISSION_REQUIRED;
   const notes = nullableString(formData.get("notes"));
   const { error } = await supabase.from("client_pricing").insert({
     id,
@@ -431,7 +432,7 @@ export async function addClientPricingAction(formData: FormData): Promise<Action
     notes,
   });
 
-  if (id && error?.code === "23505") {
+  if (error?.code === "23505") {
     const { data: existing, error: lookupError } = await supabase.from("client_pricing")
       .select("id, service_name, price_cents, notes").eq("id", id).eq("studio_id", studio.id).eq("client_id", clientId).maybeSingle();
     if (!lookupError && existing && !matchesSubmission(existing, { service_name: serviceName, price_cents: priceCents, notes })) return SUBMISSION_CONFLICT;
@@ -481,6 +482,7 @@ export async function addClientTagAction(formData: FormData): Promise<ActionResu
 
   const supabase = await createClient();
   const id = submissionId(formData, "client-tag", studio.id, practitioner.id);
+  if (!id) return SUBMISSION_REQUIRED;
   const { error } = await supabase.from("client_tags").insert({
     id,
     studio_id: studio.id,
@@ -488,7 +490,7 @@ export async function addClientTagAction(formData: FormData): Promise<ActionResu
     label,
     created_by: practitioner.id,
   });
-  if (id && error?.code === "23505") {
+  if (error?.code === "23505") {
     const { data: existing, error: lookupError } = await supabase.from("client_tags")
       .select("id, label").eq("id", id).eq("studio_id", studio.id).eq("client_id", clientId)
       .eq("created_by", practitioner.id).is("deleted_at", null).maybeSingle();

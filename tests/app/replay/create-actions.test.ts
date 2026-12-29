@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { sendPortalLinkAction } from "@/app/(app)/clients/[id]/portal-link-actions";
 import { requestPortalMagicLinkAction } from "@/app/portal/login/actions";
 import { requestReplacementPortalLink, verifyPortalMagicLinkAction } from "@/app/portal/verify/[token]/actions";
@@ -35,9 +36,9 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(url); } }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: () => capture() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://example.test" }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => db }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => db }));
-vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ studio, practitioner }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => request.getStore()?.db ?? db }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => request.getStore()?.db ?? db }));
+vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => request.getStore() ?? { studio, practitioner } }));
 vi.mock("@/lib/portal/session", () => ({ createPortalSession: () => session(), getCurrentPortalSession: async () => ({ clientId: "client", studioId: studio.id }) }));
 vi.mock("@/lib/portal/portal-access-gate", () => ({ studioPortalAccess: async () => ({ allowed: true }) }));
 vi.mock("@/lib/rate-limit/public", () => ({
@@ -54,15 +55,18 @@ let refuseInsert = false;
 let updates = 0;
 
 // Model PostgreSQL's UUID default and atomic primary-key check at the PostgREST boundary.
-const db = createClient("https://example.test", "synthetic", {
+const databaseClient = (interrupt?: "before" | "after") => createClient("https://example.test", "synthetic", {
   auth: { persistSession: false, autoRefreshToken: false },
   global: { fetch: async (url, init) => {
     const { pathname, searchParams } = new URL(String(url));
-    const rows = tables[pathname.split("/").at(-1)!] ??= [];
+    const table = pathname.split("/").at(-1)!;
+    const rows = tables[table] ?? [];
     const select = searchParams.get("select");
     const project = (row: Row) => select ? Object.fromEntries(select.split(",").map(key => [key.trim(), row[key.trim()]])) : row;
     const body = init?.body && JSON.parse(String(init.body));
     if (init?.method === "POST") {
+      if (interrupt === "before") throw new Error("Synthetic outage before commit");
+      tables[table] = rows;
       if (Array.isArray(body)) {
         rows.push(...body.map(row => ({ id: crypto.randomUUID(), ...row })));
         return new Response(null, { status: 201 });
@@ -72,6 +76,7 @@ const db = createClient("https://example.test", "synthetic", {
         return Response.json({ code: "23505", message: "unique constraint" }, { status: 409 });
       }
       rows.push(row);
+      if (interrupt === "after") throw new Error("Synthetic loss of the committed response");
       return select ? Response.json(project(row)) : new Response(null, { status: 201 });
     }
     const matches = rows.filter(row => Array.from(searchParams).every(([key, filter]) =>
@@ -84,6 +89,12 @@ const db = createClient("https://example.test", "synthetic", {
     return Response.json(matches.slice(0, Number(searchParams.get("limit") ?? matches.length)).map(project));
   } },
 });
+
+const db = databaseClient();
+const request = new AsyncLocalStorage<{ db: typeof db; studio: typeof studio; practitioner: typeof practitioner }>();
+function device(studioId = studio.id, actor = practitioner.id) {
+  return { db: databaseClient(), studio: { ...studio, id: studioId }, practitioner: { ...practitioner, id: actor } };
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -275,4 +286,64 @@ it("[seed 4115] concurrent edits with the same key publish only the winning mess
   expect(await sendMessage(bodies[1 - winner])).toMatchObject({ ok: false, error: expect.stringContaining("already used") });
   expect(await sendMessage(bodies[winner])).toMatchObject({ ok: true });
   expect(send).toHaveBeenCalledOnce();
+});
+
+it.each(cases.map(([label, action, , fields]) => ({
+  seed: conflicts[label].seed + 100, label, action, fields,
+})))("[seed $seed] $label refuses a stale keyless form twice without writing or sending", async ({ seed, action, fields }) => {
+  const prior = structuredClone(tables);
+  const attempts = await replayPair(async () => {
+    const fd = form(fields, "");
+    fd.delete("submission_id");
+    fd.set("$ACTION_ID_" + seed, "");
+    return action(fd);
+  });
+  for (const result of attempts) expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/refresh/i) });
+  expect(tables).toEqual(prior);
+  expect(send).not.toHaveBeenCalled();
+  expect(capture).not.toHaveBeenCalled();
+});
+
+it.each(cases)("%s shares one intent across sessions but accepts independent repeats", async (_label, action, table, fields, emails) => {
+  const firstDevice = device();
+  const secondDevice = device();
+  const key = crypto.randomUUID();
+  const submit = (client: ReturnType<typeof device>, nonce: string) => request.run(client, async () => action(form(fields, nonce)));
+  const before = tables[table]?.length ?? 0;
+  let clients = [firstDevice, secondDevice];
+  for (const result of await replayPair(() => submit(clients.shift()!, key))) expect(result).toMatchObject({ ok: true });
+  expect(tables[table]).toHaveLength(before + 1);
+  expect(send).toHaveBeenCalledTimes(emails);
+  expect(await submit(device(), key)).toMatchObject({ ok: true });
+  expect(tables[table]).toHaveLength(before + 1);
+  clients = [firstDevice, secondDevice];
+  for (const result of await replayPair(() => submit(clients.shift()!, crypto.randomUUID()))) expect(result).toMatchObject({ ok: true });
+  expect(tables[table]).toHaveLength(before + 3);
+  expect(send).toHaveBeenCalledTimes(emails * 3);
+});
+
+it("separates service creation by studio and user even if another device copies a key", async () => {
+  const key = crypto.randomUUID();
+  const clients = [device(), device("studio", "other-user"), device("other-studio")];
+  const submit = (client: ReturnType<typeof device>) => request.run(client, () => createServiceAction(form({
+    name: "Synthetic", default_duration_minutes: "30",
+  }, key)));
+  for (const result of await Promise.all(clients.map(submit))) expect(result).toMatchObject({ ok: true });
+  expect(new Set(tables.services.map(row => row.id)).size).toBe(3);
+  expect(tables.services.filter(row => row.studio_id === studio.id)).toHaveLength(2);
+  for (const result of await Promise.all(clients.map(submit))) expect(result).toMatchObject({ ok: true });
+  expect(tables.services).toHaveLength(3);
+});
+
+it.each(["before", "after"] as const)("retries a note on a new device after a connection loss %s commit", async interrupt => {
+  const key = crypto.randomUUID();
+  const submit = (client: ReturnType<typeof device>) => request.run(client, () => addClientPinnedNoteAction(
+    form({ client_id: "client", text: "Synthetic note" }, key),
+  ));
+  expect(await submit({ ...device(), db: databaseClient(interrupt) })).toMatchObject({ ok: false });
+  expect(tables.client_pinned_notes ?? []).toHaveLength(interrupt === "before" ? 0 : 1);
+  const retry = await submit(device());
+  expect(retry).toMatchObject({ ok: true, data: { id: tables.client_pinned_notes[0].id, text: "Synthetic note" } });
+  expect(await submit(device())).toEqual(retry);
+  expect(tables.client_pinned_notes).toHaveLength(1);
 });

@@ -52,8 +52,11 @@ count unchanged, and allows an exact retry.
 | 4114 | Exposure incident | Action taken |
 
 The check requires a submission key and a retained row. If someone later edits
-the row, an old retry can return a conflict. Legacy forms without a key still
-use database-generated IDs.
+the row, an old retry can return a conflict. For these 14 actions, an older form without a key
+asks the user to refresh and check for a saved record before trying again.
+No write or email occurs on that path. Seeds 4201 through 4214 use the same
+form order as 4101 through 4114 with only the framework action ID present.
+Before the fix, both requests could insert records.
 
 ## Recovery controls
 
@@ -71,3 +74,13 @@ use database-generated IDs.
 Seeds 3103, 3104, and 3105 end with a failed job, a released lease, and a
 possible-delivery flag. A person must check delivery before authorizing a fresh
 send. The tests do not establish that every recipient received the message.
+
+## Operator review and settings
+
+- Seed 3107 exposed a preselected retry for a possibly delivered lead alert.
+  A reviewer must now explicitly confirm receipt or verify non-delivery.
+  Acceptance stays terminal. Seed 3108 checks that verified non-delivery
+  advances the generation once. Both decisions write one audit event.
+- Seed 6101 exposed an extra version increment on consent-template replay.
+  Editors submit the version they loaded. Matching replays converge, while a
+  conflicting stale edit leaves the winner unchanged.

@@ -43,9 +43,6 @@
     "describeTimedConflict { data } rpc(\"find_scoped_calendar_conflict\")",
     "resolveScopeTarget { data } from(\"practitioners\")"
   ],
-  "app/(app)/settings/consent/actions.ts": [
-    "updateConsentTemplateAction { data: existing } from(\"consent_form_templates\")"
-  ],
   "app/(app)/settings/integrations/marketing/page.tsx": [
     "MarketingAnalyticsPage { data } from(\"studio_tracking_providers\")"
   ],

@@ -1,7 +1,7 @@
 "use server";
 
 import { parseServiceAftercare } from "@/lib/postcare/visit-aftercare";
-import { matchesSubmission, submissionId, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -105,12 +105,13 @@ export async function createServiceAction(formData: FormData): Promise<ActionRes
   const base = { id, studio_id: studioId, sort_order, active: true, ...values };
   const calendar_color = parseCalendarColor(formData.get("calendar_color"));
   if (calendar_color === null) return actionFailed(COLOR_INVALID);
+  if (!id) return SUBMISSION_REQUIRED;
   let { error } = await supabase.from("services").insert({ ...base, calendar_color });
   const legacy = error && isMissingColumnError(error, "calendar_color");
   if (legacy) {
     ({ error } = await supabase.from("services").insert(base));
   }
-  if (id && error?.code === "23505") {
+  if (error?.code === "23505") {
     const submitted = legacy ? values : { ...values, calendar_color };
     const services = supabase.from("services");
     const lookup = legacy

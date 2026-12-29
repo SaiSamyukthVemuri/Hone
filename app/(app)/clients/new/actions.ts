@@ -1,6 +1,6 @@
 "use server";
 
-import { matchesSubmission, submissionId, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -132,9 +132,11 @@ export async function createClientAction(
         return { ok: false, error: GENERIC_SAVE_ERROR };
       }
       if (dup && dup.length > 0) {
-        const conflict = await redirectIfSaved();
-        if (conflict) return conflict;
         const found = dup[0];
+        if (found.id === id) {
+          const conflict = await redirectIfSaved();
+          if (conflict) return conflict;
+        }
         return {
           ok: false,
           error: found.archived_at != null
@@ -161,8 +163,10 @@ export async function createClientAction(
     return { ok: false, error: GENERIC_SAVE_ERROR };
   }
   if (duplicateCheck.kind === "match") {
-    const conflict = await redirectIfSaved();
-    if (conflict) return conflict;
+    if (duplicateCheck.duplicates.some(d => d.clientId === id)) {
+      const conflict = await redirectIfSaved();
+      if (conflict) return conflict;
+    }
     const confirmed = new Set(formData.getAll("confirm_possible_duplicate"));
     const duplicates = duplicateCheck.duplicates;
     if (duplicates.some((d) => !confirmed.has(d.clientId))) {
@@ -174,6 +178,7 @@ export async function createClientAction(
     }
   }
 
+  if (!id) return SUBMISSION_REQUIRED;
   const { data, error } = await supabase
     .from("clients")
     .insert({

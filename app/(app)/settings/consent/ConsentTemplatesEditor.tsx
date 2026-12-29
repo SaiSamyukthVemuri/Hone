@@ -336,6 +336,7 @@ function TemplateForm({
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [body, setBody] = useState(initial?.body ?? "");
+  const [editingVersion] = useState(initial?.version);
   const [formType, setFormType] = useState<ConsentTemplateFormType>(
     initial?.form_type ?? "treatment_consent",
   );
@@ -370,6 +371,7 @@ function TemplateForm({
     }
     setError(null);
     const fd = new FormData();
+    if (editingVersion !== undefined) fd.set("expected_version", String(editingVersion));
     fd.set("title", t);
     fd.set("description", description.trim());
     fd.set("body", b);
@@ -386,7 +388,7 @@ function TemplateForm({
         {mode === "create" ? "New consent form" : "Edit consent form"}
         {mode === "edit" && initial && (
           <span className="ml-2 text-[11px] text-neutral-500">
-            currently v{initial.version} (saving bumps to v{initial.version + 1})
+            Editing v{editingVersion}
           </span>
         )}
       </p>

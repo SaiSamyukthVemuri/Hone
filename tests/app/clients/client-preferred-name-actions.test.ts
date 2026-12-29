@@ -63,6 +63,7 @@ const LOADED = {
 async function run(action: (fd: FormData) => Promise<unknown>, fields: Record<string, string>) {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
+  if (action === createClientAction) fd.set("submission_id", crypto.randomUUID());
   if (action === updateClientAction && !fd.has("baseline")) fd.set("baseline", JSON.stringify(LOADED));
   try {
     return { result: await action(fd), redirected: null as string | null };

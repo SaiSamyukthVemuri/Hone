@@ -29,14 +29,15 @@ type MenuGroup = { label: string; ids: string[] };
 const CREATE = "new";
 const SavedServiceContext = createContext<{ onSaved: (id: string, name: string) => void; setSaving: (id: string, saving: boolean) => void }>({ onSaved: () => {}, setSaving: () => {} });
 
-export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, children }: {
+export function ServiceSaveForm({ serviceId = CREATE, initialSubmissionId, title, saveAction, children }: {
+  initialSubmissionId?: string;
   serviceId?: string;
   title: string;
   saveAction: (data: FormData) => Promise<ActionResult>;
   children: React.ReactNode;
 }) {
   const { onSaved, setSaving } = useContext(SavedServiceContext);
-  const beginSubmission = useSubmissionId();
+  const beginSubmission = useSubmissionId(initialSubmissionId);
   const submitting = useRef(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -73,6 +74,7 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
         }
       }}
     >
+      {creating && initialSubmissionId && <input type="hidden" name="submission_id" value={initialSubmissionId} />}
       <fieldset disabled={pending} className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
           <div className="min-w-0 flex-1 basis-32">

@@ -1,6 +1,6 @@
 "use server";
 
-import { matchesSubmission, submissionId, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -42,6 +42,7 @@ export async function addClientPinnedNoteAction(
   if (!client) return actionFailed("That client could not be found. Reload the page and try again.");
 
   const id = submissionId(formData, "pinned-note", studio.id, practitioner.id);
+  if (!id) return SUBMISSION_REQUIRED;
   const { data: saved, error } = await supabase
     .from("client_pinned_notes")
     .insert({
@@ -53,7 +54,7 @@ export async function addClientPinnedNoteAction(
     })
     .select("id, text, created_by_practitioner_id")
     .single();
-  if (id && error?.code === "23505") {
+  if (error?.code === "23505") {
     const { data: existing, error: lookupError } = await supabase.from("client_pinned_notes")
       .select("id, text, created_by_practitioner_id").eq("id", id).eq("studio_id", studio.id)
       .eq("client_id", clientId).eq("created_by_practitioner_id", practitioner.id).maybeSingle();
