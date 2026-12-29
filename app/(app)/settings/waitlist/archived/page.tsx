@@ -5,6 +5,7 @@ import { InvitationFacts } from "@/components/waitlist/invitation-facts";
 import { ReplyContactDetails } from "@/components/waitlist/reply-contact";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { ARCHIVED_LIMIT, listArchivedEntries } from "@/lib/waitlist/entry-search";
+import { createInvitationDescriber } from "@/lib/waitlist/invitation-history";
 import { loadInvitationHistory } from "@/lib/waitlist/invitation-history-server";
 import { loadReplyContacts } from "@/lib/waitlist/reply-contact";
 
@@ -33,7 +34,7 @@ export default async function WaitlistArchivedPage() {
     list.kind === "ok" ? loadReplyContacts(studio.id, ids) : null,
   ]);
   const tz = studio.timezone ?? "UTC";
-  const now = Date.now();
+  const describeInvitation = createInvitationDescriber(tz, Date.now());
   return (
     <main className="mx-auto flex max-w-2xl flex-col gap-4 p-4 text-sm">
       <h1 className="text-lg font-medium">Archived waitlist entries</h1>
@@ -61,7 +62,7 @@ export default async function WaitlistArchivedPage() {
                   contact={contacts?.kind === "ok" ? (contacts.byEntry.get(e.id) ?? null) : null}
                   showEntryLink={false}
                 />
-                <InvitationFacts entryId={e.id} history={history?.kind === "ok" ? (history.byEntry.get(e.id) ?? []) : null} timeZone={tz} nowMs={now} />
+                <InvitationFacts entryId={e.id} history={history?.kind === "ok" ? (history.byEntry.get(e.id) ?? []) : null} describe={describeInvitation} />
               </li>
             );
           })}

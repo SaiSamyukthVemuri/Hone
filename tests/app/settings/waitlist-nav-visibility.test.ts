@@ -14,12 +14,14 @@ type Recorded = {
   table: string;
   columns: string;
   options: Record<string, unknown>;
+  limit?: number;
   filters: Array<[string, string, unknown]>;
 };
 const scenario = {
   role: "owner" as "owner" | "member",
   rows: [] as Row[],
-  error: null as null | { code: string },
+  error: null as null | { code: string; message?: string },
+  returnedStudioId: undefined as string | undefined,
 };
 const queries: Recorded[] = [];
 let clientsBuilt = 0;
@@ -65,7 +67,9 @@ vi.mock("@/lib/supabase/server", () => ({
             }),
           );
           return {
-            data: rec.options.head ? null : matching,
+            data: rec.options.head ? null : matching.slice(0, rec.limit).map((row) => ({
+              studio_id: scenario.returnedStudioId ?? row.studio_id,
+            })),
             count: rec.options.count ? matching.length : null,
             error: null,
           };
@@ -82,6 +86,10 @@ vi.mock("@/lib/supabase/server", () => ({
           },
           in(col: string, val: unknown[]) {
             rec.filters.push(["in", col, val]);
+            return builder;
+          },
+          limit(n: number) {
+            rec.limit = n;
             return builder;
           },
           then(resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) {
@@ -113,6 +121,7 @@ beforeEach(() => {
   scenario.role = "owner";
   scenario.rows = [];
   scenario.error = null;
+  scenario.returnedStudioId = undefined;
   queries.length = 0;
   clientsBuilt = 0;
 });
@@ -150,6 +159,7 @@ describe("Settings → Waitlist tab visibility", () => {
     admissionScenario.value = { ok: true, mode: "waitlist", source: "persisted" };
     expect(await waitlistTabShown()).toBe(false);
     expect(queries).toHaveLength(0);
+    expect(clientsBuilt).toBe(0);
   });
   it("5. removed/converted-only history + flags OFF → hidden", async () => {
     admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
@@ -159,29 +169,57 @@ describe("Settings → Waitlist tab visibility", () => {
     ];
     expect(await waitlistTabShown()).toBe(false);
   });
-  it("6. the read is studio-scoped, HEAD-only, bounded to active states, on the user client", async () => {
+  it("6. the user client requests only the known studio ID once, for active states", async () => {
     admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
     scenario.rows = [{ studio_id: OTHER_STUDIO_ID, status: "waiting" }];
     expect(await waitlistTabShown()).toBe(false);
     expect(queries).toHaveLength(1);
     const [q] = queries;
     expect(q.table).toBe("new_client_waitlist_entries");
-    expect(q.options).toEqual({ count: "exact", head: true });
-    expect(q.filters).toContainEqual(["eq", "studio_id", STUDIO_ID]);
-    expect(q.filters).toContainEqual([
-      "in",
-      "status",
-      ["waiting", "claimed", "invited", "expired", "released"],
+    expect(q.columns).toBe("studio_id");
+    expect(q.options).toEqual({});
+    expect(q.limit).toBe(1);
+    expect(q.filters).toEqual([
+      ["eq", "studio_id", STUDIO_ID],
+      ["in", "status", ["waiting", "claimed", "invited", "expired", "released"]],
     ]);
     expect(clientsBuilt).toBe(1);
   });
-  it("fails closed: a read error hides the tab and does not throw", async () => {
+  it.each(["waiting", "claimed", "invited", "expired", "released"])(
+    "shows a new %s match after archived history and other studios' queues",
+    async (status) => {
+      scenario.rows = [
+        { studio_id: STUDIO_ID, status: "removed" },
+        { studio_id: STUDIO_ID, status: "converted" },
+        ...Array.from({ length: 999 }, (_, i) => ({ studio_id: `other-${i}`, status })),
+      ];
+      expect(await waitlistTabShown()).toBe(false);
+      scenario.rows.push({ studio_id: STUDIO_ID, status });
+      expect(await waitlistTabShown()).toBe(true);
+    },
+  );
+  it("hides the tab if the response does not match the caller's studio", async () => {
+    scenario.rows = [{ studio_id: STUDIO_ID, status: "waiting" }];
+    scenario.returnedStudioId = OTHER_STUDIO_ID;
+    expect(await waitlistTabShown()).toBe(false);
+  });
+  it.each([
+    ["42501", "42501"],
+    ["unexpected private detail", "unknown"],
+  ])("fails closed and logs only safe fields on read error %s", async (code, expectedCode) => {
     admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
     scenario.rows = [{ studio_id: STUDIO_ID, status: "waiting" }];
-    scenario.error = { code: "42501" };
+    scenario.error = { code, message: "private detail" };
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await waitlistTabShown()).toBe(false);
-    expect(err.mock.calls.flat().join(" ")).toContain("waitlist_nav_presence_failed");
+    expect(err).toHaveBeenCalledTimes(1);
+    expect(err.mock.calls[0]).toHaveLength(1);
+    expect(JSON.parse(err.mock.calls[0][0])).toEqual({
+      event: "waitlist_nav_presence_failed",
+      studioId: STUDIO_ID,
+      code: expectedCode,
+      timestamp: expect.any(String),
+    });
   });
 });
 describe("the presence rule stays navigation-only", () => {

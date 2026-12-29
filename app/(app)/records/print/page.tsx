@@ -480,24 +480,17 @@ async function ProceduresPrint({
     fromUtc,
     toUtcExclusive,
   });
-  const audit = includeHistory
-    ? await getProcedureAuditEvents(
-        studioId,
-        records.map((r) => r.sessionId),
-      )
-    : EMPTY_AUDIT_HISTORY;
-  const identities = await readPrintIdentities(await createClient(), records.map((r) => r.clientId));
+  const supabase = await createClient();
+  const sessionIds = records.map((r) => r.sessionId);
+  const [audit, identities, photoCounts] = await Promise.all([
+    includeHistory ? getProcedureAuditEvents(studioId, sessionIds) : EMPTY_AUDIT_HISTORY,
+    readPrintIdentities(supabase, records.map((r) => r.clientId)),
+    filter.clientId ? loadLinkedPhotoCounts(studioId, filter.clientId, sessionIds) : null,
+  ]);
   const printedName = (r: { clientId: string; clientName: string }) => {
     const id = identities.byClient.get(r.clientId);
     return clinicalPacketName({ name: r.clientName, preferred_name: id?.preferred_name, legal_name: id?.legal_name });
   };
-  const photoCounts = filter.clientId
-    ? await loadLinkedPhotoCounts(
-        studioId,
-        filter.clientId,
-        records.map((r) => r.sessionId),
-      )
-    : null;
   if (records.length === 0)
     return (
       <p className="text-sm">
