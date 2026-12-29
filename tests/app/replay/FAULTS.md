@@ -200,8 +200,9 @@ and 77 have ordinary success tests alongside the outage pair. There are also
 the difference. An index entry establishes where to look for a success test.
 It cannot prove database isolation or exactly-once delivery.
 
-The worker exit test terminates a real child process with simulated storage and
-transport. Provider tests use controlled substitutes. Separate disposable PGlite
+Seed 3106 terminates a Node worker thread with simulated storage and transport.
+[Seed 6506](../../replay-sql/README.md) kills a child process after a committed
+reservation and reopens file-backed PostgreSQL twice to verify settlement. Provider tests use controlled substitutes. Separate disposable PGlite
 0.6.4 checks executed 0711–0719 and 0724 and their rollbacks with synthetic dependencies.
 They reproduced the pre-fix portal and tax duplicates and exercised replay,
 conflict and recovery. These checks use a single PostgreSQL session. Before
