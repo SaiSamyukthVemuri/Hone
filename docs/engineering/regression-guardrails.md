@@ -1,13 +1,13 @@
 # Historical regression checks
 
-At `b9a2cb4a5cb14dcff7367b2ebf907eb4fbfee8ad`, 94 candidate fixes had application patches that could be reversed cleanly. The existing unit tests produced a paired assertion failure for 70. Nine more reversals failed new unit assertions, four triggered new ESLint diagnostics and two produced TypeScript errors. That gives **85 of 94 (90.4%)** on this sample.
+The original experiment reversed 94 application fixes against `b9a2cb4a5cb14dcff7367b2ebf907eb4fbfee8ad`. **88/94 (93.6%)** triggered a unit assertion or static check. One additional regression reproduced in isolated Chromium, giving **89/94 (94.7%)** including that measurement. The full browser journey still needs hosted verification.
 
-This measures detection when old code returns to today's tree. The checks were tuned on these cases. Historical prevention across all incidents and performance on unseen regressions remain unknown. The existing-test column measures unit assertions only. A build or another existing gate could already catch some of the other changes.
+The first pass found 70 existing unit assertions, nine new assertions, four ESLint findings and two TypeScript errors (85/94). Investigating all nine gaps added two unit assertions, one existing TypeScript diagnostic and one geometry measurement. These are counts of distinct patches with a witness. They do not measure how many incidents this PR alone would have prevented. The sample was used to develop the checks.
 
-| Candidate fixes | Reversible | Existing unit assertion | With added checks |
+| Candidate fixes | Reversible | Existing unit assertion | All signals including geometry |
 | --- | ---: | ---: | ---: |
-| Had a surviving unit test edited in the fix | 65 | 57 | 62 |
-| Other fixes | 29 | 13 | 23 |
+| Had a surviving unit test edited in the fix | 65 | 57 | 63 |
+| Other fixes | 29 | 13 | 26 |
 
 ## Scope and replay
 
@@ -16,13 +16,32 @@ This measures detection when old code returns to today's tree. The checks were t
 3. Run the fixed control first. Start with surviving co-edited tests under `tests/` excluding `tests/db/`. Otherwise look for tests referencing the affected paths, focusing large runs on related suites. Reverse one production patch at a time in a disposable tree and rerun. Use `git apply -R --index` for tests that enumerate tracked files. For a unit detection require the same test to pass on the control and fail with an assertion on the reversal. A crash, import failure or missing test earns no credit. For static checks require a diagnostic for the reversed code and none for the fixed code. Count each patch once. Use the table below to replay a specific signal.
 4. Keep this experiment outside CI. CI runs the normal typecheck, lint and Vitest jobs without requiring old commits or executing historical versions of the app.
 
-## Remaining gaps
+## Second pass
 
-Nine reversals lacked qualifying evidence. They include header alignment, retained chart state, a loading boundary, two documentation or comment changes, an import failure and fixes superseded by later behavior. Layout and navigation need real browser evidence. The sample includes reversals that no longer produce the original bug.
+- `37d77a956d` put the owner's paused-billing notice in a narrower frame. Compare the rendered notice's responsive width, margin and padding utilities to the signed-in header. A future header width change can keep both in sync.
+- `6773723637` added a directory loading boundary inherited by nested profiles and charts. The route test checks for the special Next file above the dynamic segment.
+- `f3e5e124c0` made booking attribution required again on reversal. TypeScript reported TS2741 and TS2769 in the two profile fixtures. Rendering the fallback label alone missed this contract.
+- `06c0695bad` left space under the idle portal action. Render the real idle component, compile its utility classes from the app stylesheet and measure the wrapper minus button height in Chromium. At widths 1440, 810 and 390 the reversal added 4 px in each case and the control added 0. The existing profile journey now checks the same difference with a subpixel tolerance.
 
-Separately, planning CI from production paths alone missed at least one surviving co-edited browser or database test on 28 candidate commits. Adding route groups and following appointment UI imports brought that to 15. Co-editing is a routing hint. A database test may exercise SQL independently of a changed UI. Scheduling earns no detection credit. Session changes now add the single mobile UX spec, bringing the calendar, sessions and smoke selection from 89 to 90 unique specs. Hosted runtime cost is unmeasured.
+### Five still unscored
 
-Other checks cover dropped query errors, studio time transitions and unhandled waitlist refusals. Older examples used to develop those rules sit outside the reversible sample. The lint rules cover direct syntax and static class names. They cannot establish database behavior or measure a rendered layout.
+| Fix | Evidence |
+| --- | --- |
+| `0c2bbd4e5f` | The path filter omitted `instrumentation-client.ts`. Removing only its dependency broke imports. On the full historical parent the browser-storage test retained a legacy cookie and on the fix it passed. The existing jsdom test covers that behavior. |
+| `a1aeef39d5` | Both versions keep the session slot reserved after a refused retry. The payment regression test failed on the parent of the earlier `19a6e4ced3` and passed on that fix. |
+| `536f9430bc` | The RPC cited by the registry is used again today. Both old trees had stale schema snapshots. Deriving the schema from migrations gave a failing citation on the historical parent and a passing citation on the fix. CI now does this independently of its unchanged byte-for-byte freshness requirement. |
+| `4aa62a3360` | The mounted chart test protects unsaved notes and opens a separate probe entry only after the edit becomes clean. Both handlers passed. The alternate exit no longer produces a distinct failure in this flow. |
+| `2579c1c599` | Only a refund-preview comment wrapped differently. There is no executable regression to assert. |
+
+These observations leave the original denominator and patch boundaries intact. The separate [parent replay](regression-parent-replay.md) includes the independent sample, control failures and limitations.
+
+## Routine verification cost
+
+No historical code runs in CI. The normal jobs exercise the type rules, lint rules, unit tests and selected journeys. Direct lint syntax checks cannot prove database behavior or measure a rendered layout.
+
+- Using production paths alone for all 1,691 candidates, plans missing at least one surviving co-edited browser or database test fell from 28 to 15. Co-editing is a routing hint and earns no detection credit. No previous browser spec was lost. 150 plans added a total of 643 browser spec selections, including 126 selections of `mobile-ux.spec.ts`. The calendar, sessions and smoke union now has 90 unique specs. Full browser runs already include them.
+- In the same comparison 56 plans newly selected payment and 110 selected mobile completion. A single [reference run on #2676](https://github.com/SaiSamyukthVemuri/Hone/actions/runs/52213780975) took 6.6 and 7.1 minutes for the two payment shards and 36.8 seconds for mobile completion. The ten mobile UX cases summed to 57.1 seconds. These are test durations on another head. Setup, concurrency, changed sharding and queueing affect elapsed time.
+- Warm median planning CPU across all 1,691 changes was 693 ms before and 718 ms after (three runs per tree). In a two-worker base, branch, branch, base comparison of touched Vitest suites, all four runs passed. The 14 original files averaged 64.7 CPU seconds and 45.2 wall seconds. The 18 branch files added 60 tests and averaged 74.7 CPU seconds and 43.1 wall seconds. Budget about 10 extra CPU seconds for these tests. The shared host makes small wall-time differences inconclusive.
 
 ## Replay index
 
@@ -57,7 +76,7 @@ The test path names one failing witness per detected change. Paths for unit test
 | `3de295cb48` | New assertion | `components/only-once-started.test.ts` |
 | `15cfceb40c` | Existing assertion | `app/clients/directory-states.test.ts` |
 | `4ce1a2888d` | Existing assertion | `app/calendar/calendar-status-and-focus-mounted.test.ts` |
-| `37d77a956d` | Unverified | Billing notice alignment with the wider header |
+| `37d77a956d` | New assertion | `app/pages-carry-the-studio-clock.test.ts` |
 | `cd76ffe99a` | Existing assertion | `app/clients/book-appointment-date-change.test.ts` |
 | `64b20d2c51` | Existing assertion | `app/clients/sessions/start-visit-allergies.test.ts` |
 | `6a1bc06a6a` | Existing assertion | `app/calendar/saved-times-from-old-browser.test.ts` |
@@ -82,12 +101,12 @@ The test path names one failing witness per detected change. Paths for unit test
 | `6b039f1fa7` | Existing assertion | `components/primary-nav-touch-floor.test.ts` |
 | `dea6f4ed65` | Existing assertion | `lib/observability/sentry-server-request-headers.test.ts` |
 | `dbac710ff2` | Existing assertion | `components/profile-portal-link-button.test.ts` |
-| `06c0695bad` | Unverified | Portal button alignment in the client header |
+| `06c0695bad` | Isolated Chromium | `e2e/client-profile-tabs.spec.ts` (repository root) |
 | `8ecc476ac9` | Existing assertion | `lib/billing/prepared-charge-expiry-prepare-order.test.ts` |
 | `fb45d3e68a` | New assertion | `app/reschedule/reschedule-back-cancel.test.ts` |
 | `afc7e81f6c` | Existing assertion | `app/book/public-booking-read-failure.test.ts` |
 | `4aa62a3360` | Unverified | Clearing retained edit state when reselecting a probe |
-| `f3e5e124c0` | Unverified | Appointment edit attribution already falls back to the same label |
+| `f3e5e124c0` | Existing TypeScript | `app/clients/profile-sessions-tab.test.ts` |
 | `25a15d7df3` | Existing assertion | `app/visit-payment-actions.test.ts` |
 | `66501f6f1f` | Existing assertion | `components/calendar-one-completion-path.test.ts` |
 | `0c2bbd4e5f` | Unverified | Legacy PostHog storage cleanup module failed to import |
@@ -110,7 +129,7 @@ The test path names one failing witness per detected change. Paths for unit test
 | `26466d06a5` | ESLint | page props |
 | `2579c1c599` | Unverified | Comment wording for the refund preview |
 | `60d1263a21` | Existing assertion | `lib/waitlist/slot-match.test.ts` |
-| `a1aeef39d5` | Unverified | A later payment retry guard still keeps the attempt pending |
+| `a1aeef39d5` | Unverified | An earlier payment retry guard still keeps the attempt pending |
 | `d55f0d61e1` | Existing assertion | `lib/auth/pending-invitation-lookup.test.ts` |
 | `19a6e4ced3` | Existing assertion | `lib/billing/fee-runner-one-fee.test.ts` |
 | `17ccff529a` | Existing assertion | `lib/security/output-encoding-hardening.test.ts` |
@@ -118,7 +137,7 @@ The test path names one failing witness per detected change. Paths for unit test
 | `4390f853c6` | Existing assertion | `app/settings/team-invite-cross-studio-refusal.test.ts` |
 | `58686be525` | Existing assertion | `lib/billing/eligibility-read-fail-closed.test.ts` |
 | `31f19b36b9` | Existing assertion | `source-guards/client-birthday-write-authority.test.ts` |
-| `6773723637` | Unverified | Directory loading state appearing on nested client routes |
+| `6773723637` | New assertion | `components/ui01h-section-switch-ack.test.ts` |
 | `536f9430bc` | Unverified | Registry explanation referenced an obsolete RPC |
 | `245487d68f` | Existing assertion | `app/settings/mode-scoped-payment-settings.test.ts` |
 | `6cd208666e` | New assertion | `lib/export/registry-invariants.test.ts` |
