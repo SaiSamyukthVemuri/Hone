@@ -16,3 +16,27 @@ it("marks a completed visit as done, and never gives a cancelled visit the same 
   expect(html).toMatch(/data-tone="done"[^>]*>Completed</);
   expect(html).toMatch(/<span class="[^"]*">Cancelled</);
 });
+
+it("uses one studio-local date formatter per nonempty history, without reusing another studio's zone", () => {
+  const visits = Array.from({ length: 20 }, () => ({
+    serviceName: "Consultation", minutes: 30, startsAt: "2026-12-01T02:00:00Z", status: "completed",
+  }));
+  const render = (timezone: string, recentVisits: typeof visits | null) => renderToStaticMarkup(createElement(PortalHomeLayout, {
+    presentation: defaultPortalPresentation(), studioName: "Example", firstName: "Sam", timezone, upcoming: [], preCare: [], postCare: [],
+    initialView: "appointments", expiresAt: "2027-01-01T00:00:00Z", recentVisits,
+  } as never));
+  const DateFormat = Intl.DateTimeFormat;
+  const formats = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (...args: ConstructorParameters<typeof Intl.DateTimeFormat>) {
+    return new DateFormat(...args);
+  } as never);
+  try {
+    expect(render("America/Toronto", visits).match(/November 30, 2026/g)).toHaveLength(20);
+    expect(render("Asia/Tokyo", visits).match(/December 1, 2026/g)).toHaveLength(20);
+    expect(render("UTC", [])).toContain("No past appointments yet");
+    expect(render("UTC", null)).toContain("Reload to try again");
+    expect(formats.mock.calls.filter(([, options]) => options?.dateStyle === "long")
+      .map(([, options]) => options?.timeZone)).toEqual(["America/Toronto", "Asia/Tokyo"]);
+  } finally {
+    formats.mockRestore();
+  }
+});

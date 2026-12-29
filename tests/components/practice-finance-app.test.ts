@@ -384,6 +384,53 @@ it("opens the saved expense without reusing the duplicate draft or its warning",
   expect(dialog().textContent).not.toContain("Save anyway");
 });
 
+it("keeps one request ID through expense edits and retries", async () => {
+  const { api } = mount();
+  const save = vi.spyOn(api, "saveExpense").mockResolvedValue({ ok: false, message: "Retry" });
+  const ids = vi.spyOn(crypto, "randomUUID");
+  try {
+    await click(button("Add expense"));
+    setValue(labelled("Paid to", dialog()), "Synthetic vendor");
+    setValue(labelled("Total paid", dialog()), "171.00");
+    await submitExpense();
+    await submitExpense();
+    expect(save).toHaveBeenCalledTimes(2);
+    const id = save.mock.calls[0]![0].clientRequestId;
+    expect(id).toBeTruthy();
+    expect(save.mock.calls[1]![0].clientRequestId).toBe(id);
+    expect(ids).toHaveBeenCalledTimes(1);
+  } finally {
+    ids.mockRestore();
+  }
+});
+
+it("keeps the import request ID for a retry and replaces it for a newly loaded CSV", async () => {
+  const { api } = mount();
+  const save = vi.spyOn(api, "importBatch").mockResolvedValue({ ok: false, message: "Retry" });
+  await tab("Expenses");
+  await section("Import from Notion");
+  const csv = "Name,Date,Amount,Type,Category,Vendor\nProbes,2025-01-08,171.00,Expense,Supplies & Equipment,Synthetic vendor";
+  const input = host!.querySelector<HTMLInputElement>('input[type="file"][accept*="csv"]')!;
+  Object.defineProperty(input, "files", { value: [{ name: "books.csv", text: async () => csv }] });
+  const choose = () => act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  const ids = vi.spyOn(crypto, "randomUUID");
+  try {
+    await choose();
+    await click(button("Import 1 rows"));
+    await click(button("Import 1 rows"));
+    await choose();
+    await click(button("Import 1 rows"));
+    expect(save).toHaveBeenCalledTimes(3);
+    const id = save.mock.calls[0]![0].clientRequestId;
+    expect(id).toBeTruthy();
+    expect(save.mock.calls[1]![0].clientRequestId).toBe(id);
+    expect(save.mock.calls[2]![0].clientRequestId).not.toBe(id);
+    expect(ids).toHaveBeenCalledTimes(2);
+  } finally {
+    ids.mockRestore();
+  }
+});
+
 it("serializes income submissions and keeps the amount immutable while saving", async () => {
   const { api } = mount();
   let finish!: () => void;

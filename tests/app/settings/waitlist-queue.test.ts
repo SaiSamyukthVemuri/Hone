@@ -784,6 +784,28 @@ describe("a failed load is never shown as an empty queue", () => {
 
 describe("rendered rows", () => {
 
+  it("reuses the studio date formatter across queue sections on the same page", async () => {
+    const DateFormat = Intl.DateTimeFormat;
+    const formats = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (...args: ConstructorParameters<typeof Intl.DateTimeFormat>) {
+      return new DateFormat(...args);
+    } as never);
+    const count = async (statuses: string[]) => {
+      formats.mockClear();
+      scenario.rows = statuses.map((status) => entry({ status, id: status, joined_at: "2026-08-20T02:00:00.000Z" }));
+      expect((await render()).match(/Aug 19, 2026/g)).toHaveLength(statuses.length);
+      return formats.mock.calls.filter(([locale, options]) => locale === "en-US" &&
+        options?.timeZone === "America/Toronto" && options.month === "short" &&
+        options.day === "numeric" && options.year === "numeric").length;
+    };
+    try {
+      const one = await count(["waiting"]);
+      expect(one).toBeGreaterThan(0);
+      expect(await count(["waiting", "claimed"])).toBe(one);
+    } finally {
+      formats.mockRestore();
+    }
+  });
+
   it("preserves the server's order in the DOM", async () => {
     scenario.rows = [
       entry({ id: "a", name: "Oldest", email: "oldest@example.com" }),

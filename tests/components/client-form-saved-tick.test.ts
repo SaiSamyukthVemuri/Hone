@@ -38,3 +38,16 @@ describe("the client form's saved tick", () => {
     expect(document.querySelector<HTMLInputElement>("input")!.value).toBe("Test Person");
   });
 });
+
+it("does not update an empty conflict panel when the editor mounts", async () => {
+  const { Profiler } = await import("react");
+  const commits = vi.fn();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () => {
+    root!.render(createElement(Profiler, { id: "client", onRender: commits },
+      createElement(ClientForm, { initialValues: EMPTY_CLIENT_FORM, submitLabel: "Save", pendingLabel: "Saving…",
+        cancelHref: "/clients", action: vi.fn() })));
+  });
+  expect(document.querySelector("form")).not.toBeNull();
+  expect(commits).toHaveBeenCalledOnce();
+});

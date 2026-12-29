@@ -64,3 +64,41 @@ it.each([true, false])("collects appointment details only at the step that saves
     host.remove();
   }
 });
+
+it("never commits another service’s previous availability result after the service changes", async () => {
+  const { Profiler } = await import("react");
+  const { fetchNextAvailableDateAction } = await import("@/app/book/[slug]/actions");
+  vi.mocked(fetchNextAvailableDateAction).mockResolvedValueOnce({ ok: true, date: "2026-12-15" });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const backVisible = () => host.textContent?.includes("Back to previous result");
+  const stale: string[] = [];
+  const onRender = () => {
+    const selected = host.querySelector("select")?.value;
+    if (selected === "other" && backVisible()) stale.push(selected);
+  };
+  try {
+    await act(async () => root.render(createElement(Profiler, { id: "services", onRender }, createElement(PublicBookForm, {
+      slug: "test-studio", studioName: "Test Studio", studioAddress: null,
+      services: [...services, { ...services[0], id: "other", name: "Other consultation" }],
+      defaultDate: "2026-12-13", minDate: "2026-12-13", maxDate: "2026-12-21",
+    }))));
+    const click = async (text: string) => act(async () => {
+      [...host.querySelectorAll("button")].find(button => button.textContent?.includes(text))!.click();
+    });
+    await click("I’m a new client");
+    await click("Next available");
+    expect(backVisible()).toBe(true);
+    const select = host.querySelector("select")!;
+    await act(async () => {
+      select.value = "other";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(select.value).toBe("other");
+    expect(backVisible()).toBe(false);
+    expect(stale).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
