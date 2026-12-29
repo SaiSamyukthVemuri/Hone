@@ -1,13 +1,8 @@
 # Historical regression checks
 
-The original experiment reversed 94 application fixes against `b9a2cb4a5cb14dcff7367b2ebf907eb4fbfee8ad`. **88/94 (93.6%)** triggered a unit assertion or static check. One additional regression reproduced in isolated Chromium, giving **89/94 (94.7%)** including that measurement. The full browser journey still needs hosted verification.
+Of the 94 patches reversed against `b9a2cb4a5cb14dcff7367b2ebf907eb4fbfee8ad`, **90 triggered a test assertion or a functional static check**. One more changed geometry in isolated Chromium and one changed only a comment rejected by existing lint. That gives **92/94 (97.9%) with any signal**, including the nonfunctional lint result. The two remaining patches reproduced only in their historical context. The hosted portal journey still needs verification.
 
-The first pass found 70 existing unit assertions, nine new assertions, four ESLint findings and two TypeScript errors (85/94). Investigating all nine gaps added two unit assertions, one existing TypeScript diagnostic and one geometry measurement. These are counts of distinct patches with a witness. They do not measure how many incidents this PR alone would have prevented. The sample was used to develop the checks.
-
-| Candidate fixes | Reversible | Existing unit assertion | All signals including geometry |
-| --- | ---: | ---: | ---: |
-| Had a surviving unit test edited in the fix | 65 | 57 | 63 |
-| Other fixes | 29 | 13 | 26 |
+Existing tests detected 70 reversals. The first pass added nine assertions, four lint findings and two TypeScript errors (85/94). The second pass added two assertions, one existing type diagnostic and a geometry measurement (89/94). The third pass distinguished two more behaviors and found the comment lint diagnostic. Count each change once. We used this sample to develop the checks, so the result cannot predict future incidents.
 
 ## Scope and replay
 
@@ -23,17 +18,22 @@ The first pass found 70 existing unit assertions, nine new assertions, four ESLi
 - `f3e5e124c0` made booking attribution required again on reversal. TypeScript reported TS2741 and TS2769 in the two profile fixtures. Rendering the fallback label alone missed this contract.
 - `06c0695bad` left space under the idle portal action. Render the real idle component, compile its utility classes from the app stylesheet and measure the wrapper minus button height in Chromium. At widths 1440, 810 and 390 the reversal added 4 px in each case and the control added 0. The existing profile journey now checks the same difference with a subpixel tolerance.
 
-### Five still unscored
+## Third pass
 
-| Fix | Evidence |
-| --- | --- |
-| `0c2bbd4e5f` | The path filter omitted `instrumentation-client.ts`. Removing only its dependency broke imports. On the full historical parent the browser-storage test retained a legacy cookie and on the fix it passed. The existing jsdom test covers that behavior. |
-| `a1aeef39d5` | Both versions keep the session slot reserved after a refused retry. The payment regression test failed on the parent of the earlier `19a6e4ced3` and passed on that fix. |
-| `536f9430bc` | The RPC cited by the registry is used again today. Both old trees had stale schema snapshots. Deriving the schema from migrations gave a failing citation on the historical parent and a passing citation on the fix. CI now does this independently of its unchanged byte-for-byte freshness requirement. |
-| `4aa62a3360` | The mounted chart test protects unsaved notes and opens a separate probe entry only after the edit becomes clean. Both handlers passed. The alternate exit no longer produces a distinct failure in this flow. |
-| `2579c1c599` | Only a refund-preview comment wrapped differently. There is no executable regression to assert. |
+| Fix | Reversal on the pinned tree | Control |
+| --- | --- | --- |
+| `a1aeef39d5` | A synthetic 400 response on retry carried a PaymentIntent object with neither ID nor status. The reversal incorrectly reported a terminal failure. | The charge stays pending for manual review. A subsequent retry recovers the original intent with the same key. The fake records one charge. Ordinary 401 and 403 cases pass on both versions because another guard handles missing intents. |
+| `4aa62a3360` | Deny tab storage while undoing a note, restore storage, then reselect the probe. The reversal offers the undone note again after reload. | The editor retains dirty notes until undo. Reselecting a probe after undo clears the old draft without saving it. |
+| `2579c1c599` | The existing `hone-comments/no-comments` rule reports two errors in `lib/billing/tax/refund-breakdown.ts`. | The one-line constraint passes. No calculation changed. |
 
-These observations leave the original denominator and patch boundaries intact. The separate [parent replay](regression-parent-replay.md) includes the independent sample, control failures and limitations.
+Run the two Vitest files below together on the control, then reverse the respective production diff with `git diff "$fix^" "$fix" -- app lib | git apply -R --index` in a disposable worktree. For the comment run `node_modules/.bin/eslint lib/billing/tax/refund-breakdown.ts` on both sides.
+
+### Two historical witnesses outside the reversal score
+
+- `0c2bbd4e5f` omitted the client entry point from the original path filter. Deleting the shared helper now breaks imports. In the historical trees, `tests/lib/security/posthog-browser-storage.test.ts` failed on the parent with two legacy cookies and passed all four cases at the fix. On the current code, removing just the cleanup import and call in `instrumentation-client.ts` reproduced the cookie failure with five other tests passing. Neither is the original patch boundary.
+- `536f9430bc` corrected a registry citation. Today `lib/machines/machine-queries.ts` calls the cited RPC, so all 25 registry checks also pass on reversal. On the historical parent and fix, derive the snapshot from each tree's migrations using `buildSchemaSnapshot()` in the historical registry test. The targeted `every claim holds` assertion fails on the parent because no source calls `record_treatment_setup_group` and passes at the fix. This isolates the citation from the stale snapshots in both trees. The current suite separately requires byte-for-byte freshness.
+
+The separate [parent replay](regression-parent-replay.md) covers additional fixes, control failures and limitations.
 
 ## Routine verification cost
 
@@ -41,7 +41,7 @@ No historical code runs in CI. The normal jobs exercise the type rules, lint rul
 
 - Using production paths alone for all 1,691 candidates, plans missing at least one surviving co-edited browser or database test fell from 28 to 15. Co-editing is a routing hint and earns no detection credit. No previous browser spec was lost. 150 plans added a total of 643 browser spec selections, including 126 selections of `mobile-ux.spec.ts`. The calendar, sessions and smoke union now has 90 unique specs. Full browser runs already include them.
 - In the same comparison 56 plans newly selected payment and 110 selected mobile completion. A single [reference run on #2676](https://github.com/SaiSamyukthVemuri/Hone/actions/runs/52213780975) took 6.6 and 7.1 minutes for the two payment shards and 36.8 seconds for mobile completion. The ten mobile UX cases summed to 57.1 seconds. These are test durations on another head. Setup, concurrency, changed sharding and queueing affect elapsed time.
-- Warm median planning CPU across all 1,691 changes was 693 ms before and 718 ms after (three runs per tree). In a two-worker base, branch, branch, base comparison of touched Vitest suites, all four runs passed. The 14 original files averaged 64.7 CPU seconds and 45.2 wall seconds. The 18 branch files added 60 tests and averaged 74.7 CPU seconds and 43.1 wall seconds. Budget about 10 extra CPU seconds for these tests. The shared host makes small wall-time differences inconclusive.
+- Warm median planning CPU across all 1,691 changes was 693 ms before and 718 ms after (three runs per tree). In a two-worker base, branch, branch, base comparison of touched Vitest suites, all four runs passed. The 14 original files averaged 64.7 CPU seconds and 45.2 wall seconds. The 18 branch files at the second pass added 60 tests and averaged 74.7 CPU seconds and 43.1 wall seconds. That comparison predates the additional payment case and chart reload. The shared host makes small wall-time differences inconclusive.
 
 ## Replay index
 
@@ -105,11 +105,11 @@ The test path names one failing witness per detected change. Paths for unit test
 | `8ecc476ac9` | Existing assertion | `lib/billing/prepared-charge-expiry-prepare-order.test.ts` |
 | `fb45d3e68a` | New assertion | `app/reschedule/reschedule-back-cancel.test.ts` |
 | `afc7e81f6c` | Existing assertion | `app/book/public-booking-read-failure.test.ts` |
-| `4aa62a3360` | Unverified | Clearing retained edit state when reselecting a probe |
+| `4aa62a3360` | New assertion | `components/block-draft-meets-reuse.test.ts` |
 | `f3e5e124c0` | Existing TypeScript | `app/clients/profile-sessions-tab.test.ts` |
 | `25a15d7df3` | Existing assertion | `app/visit-payment-actions.test.ts` |
 | `66501f6f1f` | Existing assertion | `components/calendar-one-completion-path.test.ts` |
-| `0c2bbd4e5f` | Unverified | Legacy PostHog storage cleanup module failed to import |
+| `0c2bbd4e5f` | Historical only | `lib/security/posthog-browser-storage.test.ts` |
 | `c2a79a64a5` | New assertion | `lib/billing/session-payment-replay-refusal-double-charge.test.ts` |
 | `4371fd3261` | New assertion | `components/checkout-method-selection.test.ts` |
 | `884df2c7ea` | Existing assertion | `app/reschedule/reschedule-back-cancel.test.ts` |
@@ -127,9 +127,9 @@ The test path names one failing witness per detected change. Paths for unit test
 | `df248c09e2` | New assertion | `lib/export/registry-app-references.test.ts` |
 | `e4ea079452` | Existing assertion | `app/api/cron/reminder-sms-quiet-hours.test.ts` |
 | `26466d06a5` | ESLint | page props |
-| `2579c1c599` | Unverified | Comment wording for the refund preview |
+| `2579c1c599` | Existing ESLint (comment) | `lib/billing/tax/refund-breakdown.ts` (repository root) |
 | `60d1263a21` | Existing assertion | `lib/waitlist/slot-match.test.ts` |
-| `a1aeef39d5` | Unverified | An earlier payment retry guard still keeps the attempt pending |
+| `a1aeef39d5` | New assertion | `lib/billing/session-payment-replay-refusal-double-charge.test.ts` |
 | `d55f0d61e1` | Existing assertion | `lib/auth/pending-invitation-lookup.test.ts` |
 | `19a6e4ced3` | Existing assertion | `lib/billing/fee-runner-one-fee.test.ts` |
 | `17ccff529a` | Existing assertion | `lib/security/output-encoding-hardening.test.ts` |
@@ -138,7 +138,7 @@ The test path names one failing witness per detected change. Paths for unit test
 | `58686be525` | Existing assertion | `lib/billing/eligibility-read-fail-closed.test.ts` |
 | `31f19b36b9` | Existing assertion | `source-guards/client-birthday-write-authority.test.ts` |
 | `6773723637` | New assertion | `components/ui01h-section-switch-ack.test.ts` |
-| `536f9430bc` | Unverified | Registry explanation referenced an obsolete RPC |
+| `536f9430bc` | Historical only | `lib/export/registry-app-references.test.ts` |
 | `245487d68f` | Existing assertion | `app/settings/mode-scoped-payment-settings.test.ts` |
 | `6cd208666e` | New assertion | `lib/export/registry-invariants.test.ts` |
 | `989ff62f54` | Existing assertion | `app/clients/client-lookup-log-privacy.test.ts` |

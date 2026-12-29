@@ -44,7 +44,12 @@ const h = vi.hoisted(() => ({
   intentsCreated: [] as string[],
   createKeys: [] as string[],
   loseNextResponse: false,
-  preIdempotencyRefusal: null as null | { statusCode: number; type: string; code?: string },
+  preIdempotencyRefusal: null as null | {
+    statusCode: number;
+    type: string;
+    code?: string;
+    payment_intent?: { object: "payment_intent" };
+  },
   inFlightKeys: new Set<string>(),
   updates: [] as Array<Record<string, unknown>>,
   alerts: [] as Array<{ severity: string; event: string }>,
@@ -277,6 +282,25 @@ describe("a replay refused before Stripe's idempotency layer must not free the s
     ["401 authentication_error (the API key is not valid)", { statusCode: 401, type: "authentication_error" }],
     ["403 permission_error (no access to the connected account)", { statusCode: 403, type: "permission_error" }],
   ];
+  it("keeps a charge pending if a refused retry carries an intent without an ID or status", async () => {
+    await firstSendChargesButResponseIsLost();
+    h.alerts = [];
+    h.preIdempotencyRefusal = {
+      statusCode: 400,
+      type: "invalid_request_error",
+      payment_intent: { object: "payment_intent" },
+    };
+
+    expect(await run()).toMatchObject({ ok: false, outcome: "needs_manual_review", attemptId: ATTEMPT });
+    expect(attempt()).toMatchObject({ status: "pending_stripe", stripe_payment_intent_id: null });
+    expect(h.alerts).toContainEqual({ severity: "critical", event: "session_payment_needs_manual_review" });
+
+    h.preIdempotencyRefusal = null;
+    expect(await run()).toMatchObject({ ok: true, outcome: "succeeded", stripePaymentIntentId: "pi_synthetic_1" });
+    expect(h.createKeys).toEqual([KEY, KEY, KEY]);
+    expect(h.intentsCreated).toEqual(["pi_synthetic_1"]);
+  });
+
   for (const [name, refusal] of PRE_IDEMPOTENCY) {
     it(`${name}: the attempt keeps holding the slot while the first intent may have succeeded`, async () => {
       await firstSendChargesButResponseIsLost();

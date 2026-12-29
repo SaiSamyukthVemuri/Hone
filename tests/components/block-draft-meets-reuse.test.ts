@@ -266,7 +266,7 @@ describe("a reuse on its own", () => {
   });
 });
 
-it("keeps dirty notes in edit, then opens a separate probe entry once the edit is clean", async () => {
+it("keeps dirty notes on reselect but never offers undone notes after tab storage recovers", async () => {
   const area = { ...chin, probe_key: PROBE_OPTIONS[0].key, probe_lot_number: "LOT-1", probe_lot_confirmed: true };
   await open([area]);
   await press(q("edit-area-chin"));
@@ -276,10 +276,21 @@ it("keeps dirty notes in edit, then opens a separate probe entry once the edit i
   expect(q("probe-reselect-hint")?.textContent).toContain("Save or cancel");
   expect(notes().value).toBe(TEXT);
   expect(stored().chin).toBeDefined();
-  await type(notes(), original);
+  const blocked = vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+    throw new DOMException("Storage blocked", "SecurityError");
+  });
+  try {
+    await type(notes(), original);
+  } finally {
+    blocked.mockRestore();
+  }
+  expect(stored().chin.fields.comments).toBe(TEXT);
   await press(q("probe-reselect"));
   expect(forms()).toHaveLength(1);
   expect(q("probe-reselect-notice")).not.toBeNull();
   expect(stored().chin).toBeUndefined();
+  await reload([area], { autoEditBlockId: "chin" });
+  expect(q("kept-block-draft")).toBeNull();
+  expect(notes().value).toBe(original);
   nothingSaved();
 });
