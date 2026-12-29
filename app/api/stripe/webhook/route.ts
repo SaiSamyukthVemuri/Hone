@@ -577,7 +577,8 @@ async function resolveAccountFromEvent(
     ? "account_updated_account_retrieve_failed"
     : "capability_updated_account_retrieve_failed";
   try {
-    const account = await webhookStripe().accounts.retrieve(stripeAccountId);
+    const stripe = webhookStripe();
+    const account = await stripe.accounts.retrieve(stripeAccountId);
     if (account?.id !== stripeAccountId) throw new Error(failure);
     return account;
   } catch {
