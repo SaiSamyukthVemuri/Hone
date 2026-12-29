@@ -78,6 +78,7 @@ beforeEach(async () => {
 const address = () => `lead-${randomUUID().slice(0, 8)}@${DOMAIN}`;
 function demoPayload(email: string) {
   return {
+    submissionId: randomUUID(),
     name: "Riley Prospect",
     email,
     practice_name: "Birch Studio",
@@ -101,6 +102,17 @@ async function runAfter() {
   return queued.length;
 }
 describe("/demo: submitDemoRequest", () => {
+  it("[seed 6601] one keyed request has one alert across concurrent connections and a lost answer", async () => {
+    const email = address();
+    const payload = demoPayload(email);
+    const submit = () => submitDemoRequest({ ...payload });
+    expect(await Promise.all([submit(), submit()])).toEqual([{ ok: true }, { ok: true }]);
+    expect(await submit()).toEqual({ ok: true });
+    expect(await submitDemoRequest({ ...payload, notes: "changed" })).toMatchObject({ ok: false });
+    expect(await leadsFor(email)).toHaveLength(1);
+    expect(await runAfter()).toBe(1);
+    expect(await leadsFor(email)).toMatchObject([{ alert_status: "accepted" }]);
+  });
   it("rate-limited: refused, nothing saved, no email queued", async () => {
     ctx.allowed = false;
     const email = address();

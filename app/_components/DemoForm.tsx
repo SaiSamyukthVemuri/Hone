@@ -56,6 +56,8 @@ export function DemoForm() {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [, startTransition] = useTransition();
+  const inFlight = useRef(false);
+  const submission = useRef<string | null>(null);
   const startedRef = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -64,6 +66,7 @@ export function DemoForm() {
       startedRef.current = true;
       trackPublicEvent(ANALYTICS_EVENTS.walkthroughFormStarted);
     }
+    submission.current = null;
     setValues((v) => ({ ...v, [key]: value }));
     if (key === "name" || key === "email") {
       const field: keyof FieldErrors = key;
@@ -73,7 +76,7 @@ export function DemoForm() {
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (status.kind === "submitting" || status.kind === "fading") return;
+    if (inFlight.current || status.kind === "submitting" || status.kind === "fading") return;
 
     const errors = checkFields(values);
     setFieldErrors(errors);
@@ -84,10 +87,16 @@ export function DemoForm() {
       return;
     }
 
+    const submissionId = submission.current ??= crypto.randomUUID();
+    inFlight.current = true;
     setStatus({ kind: "submitting" });
     startTransition(async () => {
-      const result = await submitDemoRequest(values);
+      const result = await submitDemoRequest({ ...values, submissionId }).catch(() => ({
+        ok: false as const,
+        error: "We couldn’t confirm your request. Try again with the same details.",
+      }));
       if (!result.ok) {
+        inFlight.current = false;
         setStatus({ kind: "error", message: result.error });
         return;
       }

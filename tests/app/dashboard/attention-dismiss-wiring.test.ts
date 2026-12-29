@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { replayPair } from "../../helpers/replay";
 import { createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { openedAttention } from "./helpers/opened-attention";
@@ -115,4 +116,24 @@ describe("the panel", () => {
   it("non-owner: no unpaid window note or toggle", () => {
     expect(render({ isOwner: false, unpaid: { windowDays: 90, notReturned: 0, unlisted: 0 } })).not.toContain("needs-attention-unpaid");
   });
+});
+
+it("[seed 6203] dismissal and restore target one owner and one attention item", async () => {
+  let hidden = false;
+  const transitions: boolean[] = [];
+  const apply = async (operation: unknown, args: unknown) => {
+    expect(args).toMatchObject({ p_studio: "studio-1", p_item_key: "intake:c1:intake_review" });
+    const next = operation === "dismiss_attention_item";
+    const changed = next !== hidden;
+    if (changed) transitions.push(next);
+    hidden = next;
+    return { data: { ok: true, changed }, error: null };
+  };
+  for (let i = 0; i < 4; i++) rpc.mockImplementationOnce(apply);
+  const key = "intake:c1:intake_review";
+  for (const action of [() => dismissAttentionAction(key, "t1"), () => restoreAttentionAction(key)]) {
+    expect(await replayPair(action)).toMatchObject([{ ok: true }, { ok: true }]);
+  }
+  expect(transitions).toEqual([true, false]);
+  expect(hidden).toBe(false);
 });

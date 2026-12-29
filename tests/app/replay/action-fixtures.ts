@@ -1,8 +1,26 @@
 // Each write has a positive fixture. Only the first group exercises a
 // concurrent pair. The storage-outage census is independent of both groups.
 export const concurrentWrites = {
+  "app/actions/lead-forms-config-failure": [
+    "submitDemoRequest", "submitWaitlistEntry",
+  ],
+  "app/admin/lead-alert-retry-action": [
+    "retryLeadAlertAction",
+  ],
+  "app/admin/rollouts-actions": [
+    "addPilotStudioAction", "removePilotStudioAction", "setRolloutModeAction",
+  ],
   "app/book/first-visit-studio-managed": [
     "startFirstVisitBookingAction",
+  ],
+  "app/dashboard/attention-dismiss-wiring": [
+    "dismissAttentionAction", "restoreAttentionAction",
+  ],
+  "app/dashboard/onboarding-completion-revalidation": [
+    "completeOnboardingAction", "markCelebrationShownAction",
+  ],
+  "app/portal/notification-actions": [
+    "saveReminderChoice",
   ],
   "app/portal/rebook-action": [
     "holdPortalSlotAction", "releasePortalHoldAction",
@@ -76,6 +94,7 @@ export const concurrentWrites = {
     "skipPaymentsAction", "switchStudioAction",
   ],
   "app/replay/scheduling-and-claims": [
+    "createCalendarTimedBlockAction",
     "claimNextWaitlistEntriesAction", "createBlockoutAction", "createRecurringBreakRuleAction",
     "createTimedBlockAction", "rotateCalendarFeedTokenAction",
   ],
@@ -126,6 +145,12 @@ export const concurrentWrites = {
   "app/settings/tax-actions": [
     "createStudioTaxAction",
   ],
+  "app/settings/waitlist-profile-actions": [
+    "addWaitlistEntryAction", "importLegacyWaitlistEntryAction", "setWaitlistAvailabilityAction",
+  ],
+  "app/settings/waitlist-sms-consent-action": [
+    "recordProspectSmsConsentAction", "recordProspectSmsConsentFormAction",
+  ],
   "app/visit-payment-actions": [
     "prepareSplitCardPaymentAction",
     "cancelSplitCardAttemptAction", "confirmTransferAction", "recheckCardRefundAction",
@@ -141,20 +166,11 @@ export const concurrentWrites = {
 } as const;
 
 export const successfulWrites = {
-  "app/actions/lead-forms-config-failure": [
-    "submitDemoRequest",
-  ],
-  "app/actions/waitlist-insert-payload": [
-    "submitWaitlistEntry",
-  ],
   "app/admin/access-ending-action": [
     "resendAccessEndingAction", "startAccessEndingAction",
   ],
   "app/admin/held-settle": [
     "recordHeldAgainAction", "settleHeldAction",
-  ],
-  "app/admin/lead-alert-retry-action": [
-    "retryLeadAlertAction",
   ],
   "app/admin/new-studio-action": [
     "createStudioAction", "extendFreeAccessAction", "reviseOfferAction",
@@ -168,9 +184,6 @@ export const successfulWrites = {
   ],
   "app/admin/platform-fee-notice": [
     "recordPlatformFeeNoticeAction", "sendPlatformFeeNoticeAction",
-  ],
-  "app/admin/rollouts-actions": [
-    "addPilotStudioAction", "removePilotStudioAction", "setRolloutModeAction",
   ],
   "app/admin/taxes": [
     "emailOwnersAction", "endTaxAction", "startTaxAction",
@@ -199,9 +212,6 @@ export const successfulWrites = {
   "app/calendar/booking-post-commit-safety": [
     "bookAppointmentForClientAction",
   ],
-  "app/calendar/calendar-drag-block-scope": [
-    "createCalendarTimedBlockAction",
-  ],
   "app/calendar/cancel-notification-log-bounded": [
     "cancelAppointmentAction",
   ],
@@ -228,12 +238,6 @@ export const successfulWrites = {
   ],
   "app/clients/start-intake-with-client": [
     "requestIntakeUpdateAction", "startAssistedIntakeAction",
-  ],
-  "app/dashboard/attention-dismiss-wiring": [
-    "dismissAttentionAction", "restoreAttentionAction",
-  ],
-  "app/dashboard/onboarding-completion-revalidation": [
-    "completeOnboardingAction", "markCelebrationShownAction",
   ],
   "app/finish-visit-and-waive-fee": [
     "finishVisitAndWaiveFeeAction",
@@ -267,9 +271,6 @@ export const successfulWrites = {
   ],
   "app/portal/finish-booking-intake": [
     "finishBookingAction",
-  ],
-  "app/portal/notification-actions": [
-    "saveReminderChoice",
   ],
   "app/portal/rebook-action": [
     "bookAnotherAppointmentAction",
@@ -316,12 +317,6 @@ export const successfulWrites = {
   ],
   "app/settings/subscription-cancel-period-end": [
     "changeSubscription",
-  ],
-  "app/settings/waitlist-profile-actions": [
-    "addWaitlistEntryAction", "importLegacyWaitlistEntryAction", "setWaitlistAvailabilityAction",
-  ],
-  "app/settings/waitlist-sms-consent-action": [
-    "recordProspectSmsConsentAction", "recordProspectSmsConsentFormAction",
   ],
   "app/signup-sign-in-limits": [
     "confirmOwnerCode", "startOwnerSignIn",
