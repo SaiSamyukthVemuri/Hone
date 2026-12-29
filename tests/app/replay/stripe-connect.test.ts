@@ -10,7 +10,8 @@ const account = { id: "acct_test", country: "CA", default_currency: "cad", charg
 const providerAccounts = new Map<string, string>();
 const createKeys: string[] = [];
 let fault: "timeout" | "invalid" | "declined" | "server_error" | undefined;
-let lease: { key: string; startedAt: number } | null;
+let stampFailed = false;
+let lease: { key: string; startedAt: number; createdAt: number } | null;
 let attempts: number;
 let links: number;
 let settings: Record<string, unknown>;
@@ -75,7 +76,9 @@ const db = {
       async maybeSingle() {
         if (table === "stripe_account_provisioning_attempts") {
           expect(where).toEqual({ id: "attempt", processing_claim_token: "token" });
-          return { data: { payment_country: "CA" } };
+          if (stampFailed) return { data: null, error: { code: "57014" } };
+          return { data: { payment_country: "CA", created_at: new Date(lease!.createdAt).toISOString(),
+            processing_started_at: new Date(lease!.startedAt).toISOString() } };
         }
         expect(table).toBe("studio_payment_settings");
         expect(where).toEqual({ studio_id: studio.id, stripe_livemode: false });
@@ -89,7 +92,7 @@ const db = {
         expect(args).toEqual(scope);
         if (settings.stripe_account_id) return { data: { already_provisioned: true, out_stripe_account_id: settings.stripe_account_id } };
         if (lease && Date.now() - lease.startedAt < 300_000) return { data: { should_execute_stripe_call: false } };
-        lease = { key: lease?.key ?? "claim-" + ++attempts, startedAt: Date.now() };
+        lease = { createdAt: lease?.createdAt ?? Date.now(), key: lease?.key ?? "claim-" + ++attempts, startedAt: Date.now() };
         return { data: {
           attempt_id: "attempt", out_processing_claim_token: "token", should_execute_stripe_call: true, out_idempotency_key: lease.key,
         } };
@@ -130,6 +133,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
   vi.spyOn(console, "error").mockImplementation(() => {});
+  stampFailed = false;
   settings = {};
   attempts = links = createKeys.length = 0;
   lease = null;
@@ -182,4 +186,28 @@ it.each(["invalid", "declined"] as const)("6323: a definitive rejection (%s) all
   await onboard();
   expect(createKeys).toEqual(["claim-1", "claim-2"]);
   expect(settings.stripe_account_id).toBe(account.id);
+});
+
+it("seed 6324 preserves the original claim after a lost response followed by a database outage", async () => {
+  fault = "timeout";
+  await expect(onboard()).rejects.toThrow();
+  fault = undefined;
+  vi.setSystemTime(Date.now() + 3_600_000);
+  stampFailed = true;
+  await expect(onboard()).rejects.toThrow();
+  stampFailed = false;
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await onboard();
+  expect(createKeys).toEqual(["claim-1", "claim-1"]);
+  expect(providerAccounts.size).toBe(1);
+});
+
+it("seed 6325 stops before another provider create when a pending claim needs operator review", async () => {
+  fault = "timeout";
+  await expect(onboard()).rejects.toThrow();
+  fault = undefined;
+  vi.setSystemTime(Date.now() + 25 * 3_600_000);
+  await expect(onboard()).rejects.toThrow();
+  expect(createKeys).toEqual(["claim-1"]);
+  expect(lease?.key).toBe("claim-1");
 });

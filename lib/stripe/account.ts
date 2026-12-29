@@ -72,17 +72,22 @@ export async function createOrLoadConnectedAccountForStudio(
     );
   }
 
-  const country = await readStampedPaymentCountry(admin, claim);
-  if (!country) {
-    await markProvisioningFailed(admin, claim, "payment_country_unverified", "payment_country_unverified");
+  const stamp = await readProvisioningStamp(admin, claim);
+  if (!stamp || !stamp.country) {
+    if (stamp?.fresh) await markProvisioningFailed(admin, claim, "payment_country_unverified", "payment_country_unverified");
     throw new Error(
       "Hone could not confirm the studio's payment country, so Stripe onboarding was not started.",
     );
   }
 
+  const { country, fresh, created } = stamp;
+  if (!claim.out_idempotency_key || Date.now() - created >= 20 * 60 * 60 * 1000) {
+    logInternalStripeError("stripe_provisioning_needs_review", { attemptId: claim.attempt_id });
+    throw new Error("Please contact support to check the previous Stripe setup before trying again.");
+  }
   const platform = stripeForStampedCountry(country);
   if (!platform.ok) {
-    await markProvisioningFailed(admin, claim, "payment_platform_unavailable", "payment_platform_unavailable");
+    if (fresh) await markProvisioningFailed(admin, claim, "payment_platform_unavailable", "payment_platform_unavailable");
     throw new StripePlatformUnavailableError(platform.reason);
   }
   const stripe = platform.stripe;
@@ -109,7 +114,7 @@ export async function createOrLoadConnectedAccountForStudio(
       stripeError: extractStripeError(err),
     });
     // Constraint: after a lost response, only a pending lease preserves the Stripe key on takeover (0103).
-    if (definitiveAccountRejection(err)) {
+    if (fresh && definitiveAccountRejection(err)) {
       await markProvisioningFailed(
         admin,
         claim,
@@ -181,13 +186,13 @@ type ProvisioningClaim = {
   out_processing_claim_token: string | null;
 };
 
-async function readStampedPaymentCountry(
+async function readProvisioningStamp(
   admin: AdminClient,
   claim: ProvisioningClaim,
-): Promise<PaymentCountry | null> {
+): Promise<{ country: PaymentCountry | null; fresh: boolean; created: number } | null> {
   const { data, error } = await admin
     .from("stripe_account_provisioning_attempts")
-    .select("payment_country")
+    .select("payment_country, created_at, processing_started_at")
     .eq("id", claim.attempt_id)
     .eq("processing_claim_token", claim.out_processing_claim_token)
     .maybeSingle();
@@ -198,13 +203,18 @@ async function readStampedPaymentCountry(
     });
     return null;
   }
-  const country = (data as { payment_country?: unknown } | null)?.payment_country;
-  if (country === "CA" || country === "US") return country;
+  const created = Date.parse(data?.created_at);
+  const started = Date.parse(data?.processing_started_at);
+  if (!Number.isFinite(created) || !Number.isFinite(started) || started < created) return null;
+  // Constraint: 0103 stamps both times with now() only on the first lease.
+  const fresh = created === started;
+  const country = data?.payment_country;
+  if (country === "CA" || country === "US") return { country, fresh, created };
   logInternalStripeError("provisioning_payment_country_unverified", {
     attemptId: claim.attempt_id,
     present: data != null,
   });
-  return null;
+  return { country: null, fresh, created };
 }
 
 async function markProvisioningFailed(
