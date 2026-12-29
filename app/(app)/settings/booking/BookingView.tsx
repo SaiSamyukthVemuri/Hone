@@ -13,6 +13,7 @@ import FirstVisitCardPolicy from "@/components/booking/FirstVisitCardPolicy";
 import { isFirstVisitCardReady } from "@/lib/booking/first-visit-card";
 import { parseBookingCardPolicy, parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { publicBookingUrl } from "@/lib/booking/studio-subdomains";
 import { bookingSettingsErrorSentence } from "@/lib/booking/settings-error-codes";
 import { FormDirtyGuard } from "@/components/settings/form-dirty-guard";
 import {
@@ -265,7 +266,7 @@ export async function BookingView({
         <label id="booking-link" className="scroll-mt-24 text-sm font-medium">
           Your booking link
         </label>
-        <BookingLinkCard slug={studio.slug} origin={appOrigin} variant="card" />
+        <BookingLinkCard url={publicBookingUrl(studio.slug, appOrigin)} />
       </section>
 
       <section id="admission-options" className="flex scroll-mt-36 flex-col gap-3">
@@ -357,8 +358,8 @@ export async function BookingView({
             />
           </div>
           <span className="text-xs text-neutral-500">
-            Lowercase letters, numbers, and dashes. Change at your own risk:
-            old links will stop working.
+            Use lowercase letters, numbers and hyphens. Changing the slug breaks
+            booking links you’ve shared.
           </span>
         </label>
 

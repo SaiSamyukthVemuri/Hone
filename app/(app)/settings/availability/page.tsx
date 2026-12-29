@@ -27,6 +27,7 @@ import type {
   ViewScope,
 } from "./ScopeField";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { publicBookingUrl } from "@/lib/booking/studio-subdomains";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 
 function toScopeProps(dir: PractitionerDirectory): {
@@ -115,8 +116,7 @@ export default async function AvailabilitySettingsPage({
       <section className="flex flex-col gap-10">
         <Header />
         <AvailabilityClient
-          studioSlug={studio.slug}
-          appOrigin={getRequiredAppOrigin()}
+          bookingUrl={publicBookingUrl(studio.slug, getRequiredAppOrigin())}
           defaults={defaults}
           overrides={overrides}
           blockouts={blockouts}
@@ -165,8 +165,7 @@ export default async function AvailabilitySettingsPage({
         <Header />
         {scopeSelector}
         <AvailabilityClient
-          studioSlug={studio.slug}
-          appOrigin={getRequiredAppOrigin()}
+          bookingUrl={publicBookingUrl(studio.slug, getRequiredAppOrigin())}
           defaults={defaults}
           overrides={overrides}
           blockouts={blockouts}

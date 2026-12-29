@@ -1,5 +1,6 @@
 import type { Studio, StudioAvailabilityDefault } from "@/lib/types/database";
-import { computeBookingReadiness, isPubliclyBookable } from "@/lib/booking/readiness";
+import { isPubliclyBookable } from "@/lib/booking/readiness";
+import { publicBookingUrl } from "@/lib/booking/studio-subdomains";
 import { isOpenDay, type NewClientReadiness } from "@/lib/booking/new-client-readiness";
 import { onboardingBookingReadiness } from "./booking-readiness";
 import type { OnboardingSignals } from "./steps";
@@ -37,7 +38,6 @@ export function deriveBookingSignals(input: {
     hasAvailability: openAvailabilityDaysCount >= 1,
     isPubliclyBookable: hasSlug && isPubliclyBookable({ activeServicesCount, openAvailabilityDaysCount }),
     bookingReadiness: readiness ? onboardingBookingReadiness(readiness) : { state: "unknown" },
-    publicBookingUrl: computeBookingReadiness({ studio, activeServicesCount, openAvailabilityDaysCount, appOrigin })
-      .publicBookingUrl,
+    publicBookingUrl: hasSlug ? publicBookingUrl(studio.slug, appOrigin) : "",
   };
 }

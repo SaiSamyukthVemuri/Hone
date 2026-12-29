@@ -79,10 +79,26 @@ describe("client profile phone copy", () => {
 });
 describe("booking-link copy control (reference)", () => {
   const url = "https://hone.care/book/studio-one";
+  it.each(["card", "inline"] as const)("shows and copies the studio address in the %s view", async (variant) => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    setClipboard({ writeText });
+    const brandedUrl = "https://studio-one.hone.care";
+    const h = render(createElement(BookingLinkCard, { url: brandedUrl, variant }));
+    if (variant === "inline") {
+      const link = h.querySelector("a")!;
+      expect(link.getAttribute("href")).toBe(brandedUrl);
+      expect(link.textContent).toBe("studio-one.hone.care");
+    } else {
+      expect(h.querySelector("input")!.value).toBe("studio-one.hone.care");
+    }
+    await act(async () => { h.querySelector("button")!.click(); });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(brandedUrl);
+  });
   it("success: 'Copied' appears only after the write, the confirmation is announced, and the accessible name says what is copied", async () => {
     let resolve!: () => void;
     setClipboard({ writeText: () => new Promise<void>((r) => { resolve = r; }) });
-    const h = render(createElement(BookingLinkCard, { slug: "studio-one" }));
+    const h = render(createElement(BookingLinkCard, { url }));
     const btn = h.querySelector("button")!;
     expect(btn.getAttribute("aria-label")).toBe("Copy booking link");
     await act(async () => { btn.click(); });
@@ -95,7 +111,7 @@ describe("booking-link copy control (reference)", () => {
     ["a rejected write", { writeText: () => Promise.reject(new Error("denied")) }],
   ])("failure (%s): never says Copied, says so in a live region, and selects the visible link text", async (_n, cb) => {
     setClipboard(cb);
-    const h = render(createElement(BookingLinkCard, { slug: "studio-one" }));
+    const h = render(createElement(BookingLinkCard, { url }));
     const btn = h.querySelector("button")!;
     await act(async () => { btn.click(); });
     await flush();
@@ -108,7 +124,7 @@ describe("booking-link copy control (reference)", () => {
   });
   it("inline variant: failure selects the link text", async () => {
     setClipboard(undefined);
-    const h = render(createElement(BookingLinkCard, { slug: "studio-one", variant: "inline" }));
+    const h = render(createElement(BookingLinkCard, { url, variant: "inline" }));
     await act(async () => { h.querySelector("button")!.click(); });
     await flush();
     expect(window.getSelection()?.toString()).toContain("/book/studio-one");
@@ -118,8 +134,8 @@ describe("booking-link copy control (reference)", () => {
 describe("composes the Button primitive (touch floor, focus, press)", () => {
   it("every variant carries the primitive's 44px touch floor, focus ring and press treatment, and no hand-rolled button remains", async () => {
     setClipboard({ writeText: () => Promise.resolve() });
-    const inline = render(createElement(BookingLinkCard, { slug: "s", variant: "inline" })).querySelector("button")!;
-    const card = render(createElement(BookingLinkCard, { slug: "s" })).querySelector("button")!;
+    const inline = render(createElement(BookingLinkCard, { url: "https://s.hone.care", variant: "inline" })).querySelector("button")!;
+    const card = render(createElement(BookingLinkCard, { url: "https://s.hone.care" })).querySelector("button")!;
     const plain = render(createElement(CopyButton, { value: "x" })).querySelector("button")!;
     for (const b of [inline, card, plain]) {
       expect(b.className).toContain("min-h-[44px]");

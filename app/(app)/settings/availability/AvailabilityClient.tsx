@@ -208,16 +208,14 @@ export function dayDefaultFormData(dow: number, draft: DayState): FormData {
 }
 
 type Props = {
-  studioSlug: string;
-  appOrigin: string;
+  bookingUrl: string;
   defaults: StudioAvailabilityDefault[];
   overrides: StudioAvailabilityOverride[];
   blockouts: StudioBlockout[];
 };
 
 export function AvailabilityClient({
-  studioSlug,
-  appOrigin,
+  bookingUrl,
   defaults,
   overrides,
   blockouts,
@@ -445,11 +443,7 @@ export function AvailabilityClient({
 
   return (
     <div className="flex flex-col gap-10">
-      <BookingLinkCard
-        slug={studioSlug}
-        origin={appOrigin}
-        variant="inline"
-      />
+      <BookingLinkCard url={bookingUrl} variant="inline" />
 
       {upcomingChanges.length > 0 && (
         <section className="flex flex-col gap-3">
