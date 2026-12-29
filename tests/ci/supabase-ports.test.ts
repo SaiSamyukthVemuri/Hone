@@ -48,53 +48,77 @@ describe("Supabase on hosted CI", () => {
   });
 });
 
-function reserve(before: string, after: string, deny = "") {
-  expect(reservation).toEqual({ name: expect.any(String), shell: "bash", run: expect.any(String) });
-  expect(reservation.run).not.toMatch(/\$\{\{|scripts\//);
-  const dir = makeTmpDir("ports-");
-  // An empty PATH keeps the workflow away from real sudo and sysctl.
-  return spawnSync("/bin/bash", ["-eo", "pipefail", "-c", `
-    python3() { command -p python3 "$@"; }
-    sysctl() {
-      [[ "$*" == "-n net.ipv4.ip_local_reserved_ports" ]] || return 2
-      if [[ -f written ]]; then
-        [[ "$DENY" != readback ]] || return 3
-        echo "$AFTER"
-      else
-        [[ "$DENY" != read ]] || return 4
-        echo "$BEFORE"
-      fi
-    }
-    sudo() {
-      [[ "$*" == "-n sysctl -qw net.ipv4.ip_local_reserved_ports=${before ? before + "," : ""}54320-54329" ]] || return 5
-      [[ "$DENY" != write ]] || return 6
-      echo "$*"
-      : > written
-    }
-    ${reservation.run}
-  `], { cwd: dir, encoding: "utf8", env: { NODE_ENV: "test", PATH: dir, BEFORE: before, AFTER: after, DENY: deny } });
-}
+describe.each([
+  ["ci", "db-integration", ""],
+  ["nightly", "full-matrix", ""],
+  ["restore-drill", "restore-drill", ",56520-56529"],
+])("%s Linux automatic port reservation", (file, id, extra) => {
+  const workflow = yaml.load(readFileSync(`.github/workflows/${file}.yml`, "utf8")) as { jobs: Record<string, Job> };
+  const job = workflow.jobs[id];
+  const reservation = job.steps[0];
 
-describe("Linux automatic port reservation", () => {
+  it("reserves only for stack jobs before checkout", () => {
+    expect(job["runs-on"]).toBe("ubuntu-24.04");
+    expect(job.steps[1].uses).toMatch(/^actions\/checkout@/);
+    expect(reservation).toEqual({
+      name: expect.any(String), shell: "bash", run: expect.any(String),
+      ...(file === "nightly" ? { if: "matrix.needs_supabase" } : {}),
+    });
+    expect(reservation.run).not.toMatch(/\$\{\{|scripts\//);
+  });
+
+  function reserve(before: string, after: string, deny = "") {
+    const dir = makeTmpDir("ports-");
+    // An empty PATH keeps the workflow away from real sudo and sysctl.
+    return spawnSync("/bin/bash", ["-eo", "pipefail", "-c", `
+      python3() { command -p python3 "$@"; }
+      sysctl() {
+        [[ "$*" == "-n net.ipv4.ip_local_reserved_ports" ]] || return 2
+        if [[ -f written ]]; then
+          [[ "$DENY" != readback ]] || return 3
+          echo "$AFTER"
+        else
+          [[ "$DENY" != read ]] || return 4
+          echo "$BEFORE"
+        fi
+      }
+      sudo() {
+        [[ "$*" == "-n sysctl -qw net.ipv4.ip_local_reserved_ports=${before ? before + "," : ""}54320-54329${extra}" ]] || return 5
+        [[ "$DENY" != write ]] || return 6
+        echo "$*"
+        : > written
+      }
+      ${reservation.run}
+    `], { cwd: dir, encoding: "utf8", env: { NODE_ENV: "test", PATH: dir, BEFORE: before, AFTER: after, DENY: deny } });
+  }
+
   it.each([
     ["", "54320-54329"],
     ["80,5000-5005,54318-54323,54330", "80,5000-5005,54318-54330"],
     ["54300-54400,60000", "54300-54400,60000"],
   ])("preserves %s across kernel range normalization", (before, after) => {
-    const result = reserve(before, after);
+    const result = reserve(before, after + extra);
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain("54320-54329");
+    expect(result.stdout).toContain("54320-54329" + extra);
   });
 
   it.each([["read", 4], ["write", 6], ["readback", 3]] as const)("fails closed on denied %s", (deny, code) => {
-    const result = reserve("80", "80,54320-54329", deny);
+    const result = reserve("80", "80,54320-54329" + extra, deny);
     expect(result.status).toBe(code);
     if (deny === "read") expect(result.stdout).toBe("");
   });
 
   it.each(["", "54320-54329", "80,54320-54321,54323-54329", "80,54320-54328"])(
     "rejects incomplete readback %s", (after) => {
-      expect(reserve("80", after).status).toBe(1);
+      expect(reserve("80", after ? after + extra : "").status).toBe(1);
     },
   );
+
+  if (extra) {
+    it.each(["80,54320-54329", "80,54320-54329,56520-56521,56523-56529"])(
+      "rejects incomplete drill reservations %s", (after) => {
+        expect(reserve("80", after).status).toBe(1);
+      },
+    );
+  }
 });

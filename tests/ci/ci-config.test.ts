@@ -1232,12 +1232,7 @@ describe("D7b: Supabase-starting jobs pull ghcr.io images authenticated, read-on
       expect(start.replace(/^\s*#.*$/gm, "")).not.toMatch(/scripts\/|\bbash scripts|\bnpm |\bnode |\.sh\b/);
       const cond = _n === "ci.yml" ? "always()" : "always() && matrix.needs_supabase";
       expect(steps[at + 3]).toMatch(new RegExp(`^      - name: Log out of ghcr\\.io \\(D7b\\)\\n        if: ${cond.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n        run: docker logout ghcr\\.io\\n`));
-      if (_n === "nightly.yml") {
-        expect(start).toContain("        continue-on-error: true\n        shell: bash");
-        expect(steps[at + 4]).toContain(`      - name: Retry Supabase start once on a port-bind collision (no credential)\n        if: matrix.needs_supabase && steps.sb_start.outcome == 'failure'\n        run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start`);
-      } else {
-        expect(start).not.toContain("continue-on-error");
-      }
+      expect(start).not.toContain("continue-on-error");
     }
     expect((body().match(/uses: docker\/login-action@/g) ?? []).length).toBe(setups.length);
     expect((body().match(/run: docker logout ghcr\.io/g) ?? []).length).toBe(setups.length);
@@ -1379,11 +1374,12 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
     });
   });
 
-  it("every setup has a logout and only nightly has a bind retry", () => {
+  it("every setup has one direct start and a logout without a bind retry", () => {
     for (const body of [CI, NIGHTLY]) {
       const n = (body.match(/uses: supabase\/setup-cli@/g) ?? []).length;
       expect((body.match(/run: docker logout ghcr\.io/g) ?? []).length).toBe(n);
-      expect((body.match(/scripts\/ci\/supabase-start-bind-retry\.sh --after-failed-start/g) ?? []).length).toBe(body === NIGHTLY ? n : 0);
+      expect((body.match(/run: supabase start\b/g) ?? []).length).toBe(n);
+      expect(body).not.toContain("supabase-start-bind-retry.sh");
     }
   });
 });
