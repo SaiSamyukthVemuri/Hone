@@ -179,3 +179,14 @@ export function reverseClosure(root, seeds) {
   }
   return seen;
 }
+
+export function relatedUnitTests(root, changed) {
+  const { files, importedBy } = repoImporters(root);
+  const queue = new Set(changed);
+  const tests = [];
+  for (const file of queue) {
+    if (files.has(file) && /^tests\/(?!db\/).*\.test\.ts$/.test(file)) tests.push(file);
+    for (const consumer of importedBy.get(file) ?? []) queue.add(consumer);
+  }
+  return tests;
+}

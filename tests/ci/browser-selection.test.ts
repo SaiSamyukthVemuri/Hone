@@ -320,9 +320,8 @@ describe("browser selection is UNCHANGED by the timeout-margin fix", () => {
     expect(targeted.shards).toBe(browserShardTotal({ extended: false, specCount: targeted.specs.length }));
     expect(targeted.shards).toBe(Math.max(1, Math.ceil(targeted.specs.length / TARGETED_SPECS_PER_SHARD)));
     expect(extended.sharded).toBe(true);
-    // 4 -> 3 (saturate then shard): each runner now runs BROWSER_WORKERS workers.
     expect(extended.shards).toBe(EXTENDED_SHARDS);
-    expect(EXTENDED_SHARDS).toBe(3);
+    expect(EXTENDED_SHARDS).toBe(6);
     expect(targeted.workers).toBe(BROWSER_WORKERS);
     expect(extended.workers).toBe(BROWSER_WORKERS);
   });

@@ -41,13 +41,14 @@ const browserShardTotal = untypedShardTotal as (o: { extended: boolean; specCoun
 const EXTENDED_SHARDS = untypedExtendedShards as number;
 // Every shard ci.yml can schedule, from the function that schedules them
 // (scripts/browser-groups.mjs). A hand-written [1, 2, 3] missed the 4th targeted
-// shard a selection past 75 specs gets (Codex P2 on #1967).
+// shard a selection past 75 specs used to get (Codex P2 on #1967).
 const TARGETED_MAX = Math.max(...Array.from({ length: 2001 }, (_, n) => browserShardTotal({ extended: false, specCount: n })));
 const EXTENDED = Array.from({ length: EXTENDED_SHARDS }, (_, i) => `browser shard ${i + 1} (extended)`);
 const TARGETED = Array.from({ length: TARGETED_MAX }, (_, i) => `browser shard ${i + 1} (targeted)`);
 const LANES = [
   "db integration (local supabase)",
-  "payment browser e2e (fake stripe)",
+  "payment browser shard 1 (fake stripe)",
+  "payment browser shard 2 (fake stripe)",
   "mobile completion e2e (chromium iphone-profile)",
   "google browser e2e (fake google)",
   "storage photos (not required)",
@@ -59,6 +60,7 @@ const NEVER = [
   "records pre-flight (ledger + receipt)",
   "canonical production record (docs-only)",
   "browser e2e (local stack)",
+  "payment browser e2e (fake stripe)",
 ];
 
 type Hit = { status?: number; body?: unknown; headers?: Record<string, string> } | "THROW";
@@ -274,6 +276,13 @@ describe("HON-73 post-merge proof: behaviour", () => {
     for (const n of NEVER) expect(names).not.toContain(n);
   });
 
+  it("a green payment check cannot prove a missing shard", () => {
+    const fx = world();
+    const listed = [job("changed-path detection"), job("payment browser e2e (fake stripe)"), job("payment browser shard 1 (fake stripe)")];
+    fx[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = { body: { total_count: listed.length, jobs: listed } };
+    expect(proven(runProof(fx))).toEqual(["payment browser shard 1 (fake stripe)"]);
+  });
+
   it("sends the token as a bearer header and only ever GETs", () => {
     const r = runProof(world());
     expect(r.calls.length).toBeGreaterThan(5);
@@ -395,13 +404,13 @@ describe("HON-73 post-merge proof: behaviour", () => {
       body: {
         total_count: NEVER.length + EXTENDED.length + LANES.length,
         jobs: [...NEVER, ...EXTENDED, ...LANES].map((n) =>
-          job(n, n === "browser shard 3 (extended)" ? "failure" : n === "google browser e2e (fake google)" ? "skipped" : "success")),
+          job(n, n === "browser shard 6 (extended)" ? "failure" : n === "google browser e2e (fake google)" ? "skipped" : "success")),
       },
     };
     const r = runProof(fx);
     expect(r.outputs.decision).toBe("SHADOW_WOULD_SKIP");
     const p = proven(r)!;
-    expect(p).not.toContain("browser shard 3 (extended)");
+    expect(p).not.toContain("browser shard 6 (extended)");
     expect(p).not.toContain("google browser e2e (fake google)");
     for (const t of TARGETED) expect(p).not.toContain(t);
     expect(p).toContain("browser shard 1 (extended)");
@@ -410,8 +419,8 @@ describe("HON-73 post-merge proof: behaviour", () => {
 
   it("a partial rerun keeps the proof: the tested-merge line comes from attempt 1, the rerun shard's latest attempt passed (Codex P2)", () => {
     const fx = world();
-    const first = [...NEVER, ...EXTENDED, ...LANES].map((n) => job(n, n === "browser shard 3 (extended)" ? "failure" : "success"));
-    const rerun = [job("browser shard 3 (extended)", "success", tested(), 2), job("browser e2e (local stack)", "success", tested(), 2)];
+    const first = [...NEVER, ...EXTENDED, ...LANES].map((n) => job(n, n === "browser shard 6 (extended)" ? "failure" : "success"));
+    const rerun = [job("browser shard 6 (extended)", "success", tested(), 2), job("browser e2e (local stack)", "success", tested(), 2)];
     fx[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = { body: { total_count: first.length + rerun.length, jobs: [...rerun, ...first] } };
     const r = runProof(fx);
     expect(r.outputs.decision).toBe("SHADOW_WOULD_SKIP");
@@ -430,7 +439,7 @@ describe("HON-73 post-merge proof: behaviour", () => {
     one[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = { body: { total_count: first.length + 1, jobs: [...laterDb, ...first] } };
     const r = runProof(one);
     expect(proven(r)).not.toContain("db integration (local supabase)");
-    expect(proven(r)).toContain("payment browser e2e (fake stripe)");
+    expect(proven(r)).toContain("payment browser shard 2 (fake stripe)");
   });
 
   it("RUN_ALL: attempts that disagree on what was tested bind nothing", () => {
@@ -483,9 +492,8 @@ describe("HON-73 post-merge proof: candidates are every shard ci.yml can schedul
   }
 
   it("the candidates include the widest targeted shard a selection can be given", () => {
-    // The #1563 4th targeted shard is gone with saturate-then-shard: targeted
-    // never runs more shards than extended, and extended is now 3 at 2 workers.
-    expect(TARGETED_MAX).toBe(EXTENDED_SHARDS);
+    expect(TARGETED_MAX).toBe(3);
+    expect(EXTENDED_SHARDS).toBe(6);
     expect(TARGETED).toContain(`browser shard ${TARGETED_MAX} (targeted)`);
   });
 

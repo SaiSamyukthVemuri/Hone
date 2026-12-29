@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
-import { specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, BROWSER_GROUPS, EXTENDED_SHARDS, BROWSER_WORKERS } from "../../scripts/browser-groups.mjs";
+import { specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, TARGETED_SHARD_MAX, BROWSER_GROUPS, EXTENDED_SHARDS, BROWSER_WORKERS } from "../../scripts/browser-groups.mjs";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 const ALL_EXTENDED = `[${Array.from({ length: EXTENDED_SHARDS }, (_: unknown, i: number) => i + 1).join(",")}]`;
@@ -104,9 +104,6 @@ function listTests(specs: string[], shard?: string, extraArgs: string[] = []): s
 const CI_YML = readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
 
 describe("the targeted browser lane's shard count is stated consistently", () => {
-  // The matrix and the divisor are two statements of one number, three hundred
-  // lines apart. The extended lane already carries that risk with its `4`; this
-  // pins BOTH lanes rather than adding a second unpinned pair.
   it("the matrix and the --shard divisor come from ONE derived value", () => {
     // THEY USED TO BE TWO LITERALS THAT HAPPENED TO AGREE, and this test
     // compared them. A literal divisor cannot track a capped matrix, so both
@@ -136,13 +133,8 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
   });
 
   it("the targeted lane NEVER launches more shards than it has spec files", () => {
-    // THE DEFECT THIS PINS, and it was reachable rather than theoretical.
-    // `playwright.config.ts` sets `fullyParallel: false`, so Playwright shards
-    // BY FILE. The lane launched a fixed three, and `smoke`, `marketing`,
-    // `responsive` and `google` are each TWO spec files -- so four of the ten
-    // groups handed shard 3/3 nothing, which exits "No tests found", fails the
-    // matrix child and blocks the REQUIRED aggregator for a reason unrelated to
-    // the diff.
+    // With file-level sharding, three runners for two specs left one empty
+    // and failed the required browser check with "No tests found".
     expect(CI_YML).toContain(
       "const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });",
     );
@@ -164,25 +156,20 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     }
   });
 
-  it("a large targeted selection never gets more shards than extended, and its per-shard budget scales with workers", () => {
-    // Run 47455959776 (#1563): 111 specs on three shards, ~37 each, at ONE
-    // worker. Shard 1 was cut at its 19 min ceiling on both attempts with all
-    // 134 of its tests passed, so #1563 gave it a 4th shard. Saturate then
-    // shard: the second worker carries that load instead (25 specs per worker),
-    // targeted never exceeds extended (now 3), and the targeted ceiling is
-    // sized to the 3-shard load (tests/ci/ci-config.test.ts).
+  it("targeted selections use up to three runners at 25 specs per worker", () => {
+    expect(TARGETED_SHARD_MAX).toBe(3);
     expect(TARGETED_SPECS_PER_SHARD).toBe(25 * BROWSER_WORKERS);
     const shards = (specCount: number) => browserShardTotal({ extended: false, specCount });
-    // Saturate first: a selection that fits one saturated runner gets ONE runner, not three paying setup each.
-    for (const [files, want] of [[1, 1], [3, 1], [28, 1], [50, 1], [51, 2], [100, 2], [101, 3], [111, 3], [191, 3]] as const) expect(shards(files), `${files} specs`).toBe(want);
     for (let files = 1; files <= 400; files++) {
+      const expected = files <= 50 ? 1 : files <= 100 ? 2 : 3;
+      expect(shards(files), `${files} specs`).toBe(expected);
       // Never more runners than the whole suite gets.
       expect(shards(files), `${files} specs`).toBeLessThanOrEqual(
         browserShardTotal({ extended: true, specCount: files }),
       );
-      expect(shards(files), `${files} specs`).toBeLessThanOrEqual(EXTENDED_SHARDS);
+      expect(shards(files), `${files} specs`).toBeLessThanOrEqual(TARGETED_SHARD_MAX);
       // Within that cap, no shard carries more than its per-shard budget.
-      if (files <= EXTENDED_SHARDS * TARGETED_SPECS_PER_SHARD) {
+      if (files <= TARGETED_SHARD_MAX * TARGETED_SPECS_PER_SHARD) {
         expect(
           files / shards(files),
           `${files} specs put more than ${TARGETED_SPECS_PER_SHARD} on a shard`,
@@ -191,10 +178,8 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     }
   });
 
-  it("the extended lane runs exactly EXTENDED_SHARDS (3), whatever the spec count", () => {
-    // Extended runs the whole suite, which is never fewer files than shards, so
-    // the cap cannot reduce it. 4 -> 3 with BROWSER_WORKERS (2) per runner.
-    expect(EXTENDED_SHARDS).toBe(3);
+  it("extended coverage always runs on six runners", () => {
+    expect(EXTENDED_SHARDS).toBe(6);
     for (const specCount of [0, 1, 111, 500]) {
       expect(browserShardTotal({ extended: true, specCount })).toBe(EXTENDED_SHARDS);
     }
@@ -295,6 +280,7 @@ describe("the step that emits the matrix actually RUNS", () => {
       );
       expect(emitted).toContain("browser_extended=true");
       expect(emitted).toContain(`browser_shards=${ALL_EXTENDED}`);
+      expect(emitted).toContain(`browser_shard_total=${EXTENDED_SHARDS}`);
       expect(emitted).toContain(`browser_workers=${BROWSER_WORKERS}`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -339,10 +325,6 @@ describe("the step that emits the matrix actually RUNS", () => {
       const emitted = readFileSync(outFile, "utf8");
       expect(emitted, "browser_run").toContain("browser_run=true");
       expect(emitted, "targeted, not extended").toContain("browser_extended=false");
-      // THE MATRIX THIS CHANGE IS ABOUT, read from what the step actually
-      // produced rather than from what the file says it would produce.
-      // This diff selects well over 75 specs. It used to get a fourth shard;
-      // at BROWSER_WORKERS workers it runs on the extended width, 3.
       expect(emitted).toContain("browser_shards=[1,2,3]");
       expect(emitted).toContain("browser_shard_total=3");
       expect(emitted).toContain(`browser_workers=${BROWSER_WORKERS}`);
@@ -546,7 +528,7 @@ function exclusiveSpecs(): string[] {
 
 
 describe("native-only case-level sharding preserves both 3G models", () => {
-  it("all24 native cases are disjoint and exhaustive across the EXTENDED_SHARDS runners", { timeout: 120_000 }, () => {
+  it("all 24 native cases are disjoint and exhaustive across the EXTENDED_SHARDS runners", { timeout: 120_000 }, () => {
     const specs = ["e2e/machine-create-mode-journey.spec.ts"];
     const args = ["--grep=native 3G (durability|text durability|uncommitted recovery)", "--fully-parallel", "--workers=1"];
     const all = listTests(specs, undefined, args);
