@@ -10,7 +10,15 @@ const MACHINE_KINDS = ["none", "legacy", "native"] as const;
 export type BlockMachineKind = (typeof MACHINE_KINDS)[number];
 
 export type BlockDraftKey = { scope: string; clientId: string; sessionId: string; blockId: string | null };
-export type StoredBlockDraft = { base: string[]; savedAt: string; machineKind: BlockMachineKind; fields: BlockDraft; readings?: KeptReadings; readingsOnly?: boolean };
+export type StoredBlockDraft = {
+  base: string[];
+  savedAt: string;
+  machineKind: BlockMachineKind;
+  fields: BlockDraft;
+  noteFormat?: "literal";
+  readings?: KeptReadings;
+  readingsOnly?: boolean;
+};
 
 const storageKey = (k: BlockDraftKey) => `${BLOCK_DRAFT_PREFIX}${k.scope}|${k.clientId}|${k.sessionId}|${k.blockId ?? "new"}`;
 
@@ -52,13 +60,17 @@ function parseStored(raw: string): StoredBlockDraft | null {
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;
-  const { base, savedAt, machineKind, fields, readings: rawReadings, readingsOnly } = parsed as Record<string, unknown>;
+  const { base, savedAt, machineKind, fields, noteFormat, readings: rawReadings, readingsOnly } = parsed as Record<string, unknown>;
   if (!isStrings(base) || typeof savedAt !== "string" || Number.isNaN(Date.parse(savedAt))) return null;
   const kind = MACHINE_KINDS.find((k) => k === machineKind);
   const draft = parseFields(fields);
   const readings = rawReadings === undefined ? undefined : parseKeptReadings(rawReadings);
   if (!kind || !draft || readings === null) return null;
-  return { base, savedAt, machineKind: kind, fields: draft, ...(readings ? { readings, readingsOnly: readingsOnly === true } : {}) };
+  return {
+    base, savedAt, machineKind: kind, fields: draft,
+    ...(noteFormat === "literal" ? { noteFormat } : {}),
+    ...(readings ? { readings, readingsOnly: readingsOnly === true } : {}),
+  };
 }
 
 export function readBlockDraft(key: BlockDraftKey): StoredBlockDraft | null {
@@ -122,6 +134,7 @@ export function draftMatchesSaved(draft: BlockDraft, saved: BlockDraft): boolean
 export function readUnsavedBlockDraft(key: BlockDraftKey, saved: readonly SavedArea[]): StoredBlockDraft | null {
   const stored = readBlockDraft(key);
   if (!stored) return null;
+  if (stored.noteFormat === "literal") return stored;
   const { readings } = stored;
   const alreadySaved = saved.some((s) => !stored.base.includes(s.version) && draftMatchesSaved(stored.fields, s.fields)
     && (!readings || (s.recorded !== undefined && readingsReachedChart(readings, s.recorded))));
