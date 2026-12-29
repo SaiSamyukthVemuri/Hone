@@ -1,0 +1,11 @@
+{
+  "pr": 2712,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0716_owner_command_receipts.sql",
+    "supabase/migrations/0717_intake_resend_receipts.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The owner commands and intake resend workflow require the receipt tables and RPCs from 0716 and 0717.",
+  "release_receipt": "01-ops/2712-release-receipt.json"
+}
