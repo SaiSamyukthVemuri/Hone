@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { replayPair } from "../../helpers/replay";
-import { resendIntakeEmailAction } from "@/app/(app)/clients/[id]/intake/actions";
+import { requestIntakeUpdateAction, startAssistedIntakeAction, resendIntakeEmailAction } from "@/app/(app)/clients/[id]/intake/actions";
 import { verifyIntakeToken } from "@/lib/intake/tokens";
 
 const studio = { id: "studio", name: "Synthetic" };
 const client = { id: "client", email: "client@example.test" };
 const intake = { id: "intake", status: "in_progress", intake_link_send_count: 0 };
+const issues = new Map<string, { id: string; issued_at: string; digest: string | null }>();
 const effects = new Map<string, string>();
 const receipts = new Map<string, { issued_at: string; digest: string; settled: boolean }>();
+let existingAssisted: string | null = null;
 let loseResponse = false;
 let loseSettlement = false;
 const send = vi.fn(async (payload: unknown, options?: { idempotencyKey: string }) => {
@@ -18,6 +20,7 @@ const send = vi.fn(async (payload: unknown, options?: { idempotencyKey: string }
   if (loseResponse) { loseResponse = false; throw Error("lost reply"); }
   return { data: { id: "receipt" }, error: null };
 });
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/email/client", () => ({ getResendTransport: () => ({ emails: { send } }), FROM_ADDRESS: "test@example.test" }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://example.test" }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ studio, practitioner: { id: "actor", active: true } }) }));
@@ -27,15 +30,30 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => db }));
 
 const db = {
   from(table: string) {
+    let lookingForOpen = false;
     return {
+      insert() {
+        const id = crypto.randomUUID();
+        issues.set(id, { id, issued_at: new Date().toISOString(), digest: null });
+        return { select: () => ({ single: async () => ({ data: { id } }) }) };
+      },
+      order() { lookingForOpen = true; return this; }, limit() { return this; },
       select() { return this; }, eq() { return this; }, is() { return this; },
-      maybeSingle: async () => ({ data: table === "clients" ? client : table === "studios" ? studio : intake }),
+      maybeSingle: async () => ({ data: lookingForOpen ? existingAssisted && { id: existingAssisted } : table === "clients" ? client : table === "studios" ? studio : intake }),
       update(patch: object) { Object.assign(intake, patch); return this; },
     };
   },
   async rpc(fn: string, args: Record<string, string>) {
     expect(JSON.stringify(args)).not.toMatch(/@|\/intake\//);
     const key = args.p_request_id;
+    if (fn === "issue_staff_intake_once") {
+      const prior = issues.get(key);
+      if (prior?.id === "already-open" && !existingAssisted) return { error: { code: "HN409" } };
+      const row = prior ?? { id: existingAssisted ?? crypto.randomUUID(), issued_at: new Date().toISOString(), digest: args.p_email_digest };
+      if (row.digest !== args.p_email_digest) return { error: { code: "HN409" } };
+      issues.set(key, row);
+      return { data: row };
+    }
     if (fn === "reserve_intake_resend") {
       const row = receipts.get(key) ?? { issued_at: args.p_issued_at, digest: args.p_payload_digest, settled: false };
       receipts.set(key, row);
@@ -64,8 +82,9 @@ beforeEach(() => {
   vi.stubEnv("INTAKE_SIGNING_SECRET", "synthetic-intake-test-fixture-only");
   client.email = "client@example.test";
   intake.intake_link_send_count = 0;
+  existingAssisted = null;
   loseResponse = loseSettlement = false;
-  effects.clear(); receipts.clear(); send.mockClear();
+  issues.clear(); effects.clear(); receipts.clear(); send.mockClear();
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
@@ -113,4 +132,65 @@ it("[seed 6501] refuses changed recipient and holds ambiguous sends beyond the p
   expect(send).toHaveBeenCalledTimes(1);
   expect(intake.intake_link_send_count).toBe(0);
   expect(effects.size).toBe(1);
+});
+
+function staffForm(key: string) {
+  const data = new FormData();
+  data.set("client_id", client.id);
+  data.set("send_email", "true");
+  data.set("submission_id", key);
+  return data;
+}
+
+it("[seed 6502] a new intake and its initial email each survive replay exactly once", async () => {
+  const issue = () => requestIntakeUpdateAction(staffForm("6502"));
+  const [a,b] = await replayPair(issue);
+  expect(issues.size).toBe(1);
+  expect(a).toMatchObject({ ok: true, emailSent: true });
+  expect(b).toEqual(a);
+  vi.setSystemTime(Date.now() + 3_600_000);
+  expect(await issue()).toEqual(a);
+  expect(effects.size).toBe(1);
+  expect(intake.intake_link_send_count).toBe(1);
+  client.email = "other@example.test";
+  expect(await issue()).toMatchObject({ ok: false });
+  expect(await requestIntakeUpdateAction(staffForm(""))).toMatchObject({ ok: false });
+  expect(issues.size).toBe(1);
+  expect(await requestIntakeUpdateAction(staffForm("different"))).toMatchObject({ ok: true });
+  expect(issues.size).toBe(2);
+  expect(effects.size).toBe(2);
+});
+
+it("[seed 6503] simultaneous assisted starts after empty reads open one form without sending email", async () => {
+  const [a,b] = await replayPair(() => startAssistedIntakeAction(staffForm("6503")));
+  expect(issues.size).toBe(1);
+  expect(a).toMatchObject({ ok: true, intakeId: expect.any(String) });
+  expect(b).toEqual(a);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it.each(["provider response", "database settlement"])("[seed 6504] initial send recovers a lost %s after one hour", async fault => {
+  const issue = () => requestIntakeUpdateAction(staffForm("6504"));
+  loseResponse = fault === "provider response";
+  loseSettlement = !loseResponse;
+  expect(await issue()).toMatchObject({ ok: false });
+  expect(effects.size).toBe(1);
+  expect(intake.intake_link_send_count).toBe(0);
+  vi.advanceTimersByTime(3_600_000);
+  expect(await issue()).toMatchObject({ ok: true, emailSent: true });
+  expect(issues.size).toBe(1);
+  expect(effects.size).toBe(1);
+  expect(intake.intake_link_send_count).toBe(1);
+  expect([...receipts.values()].map(row => row.settled)).toEqual([true]);
+});
+
+it("[seed 6505] retry after the resumed intake was submitted cannot create a replacement", async () => {
+  existingAssisted = "already-open";
+  const issue = () => startAssistedIntakeAction(staffForm("6505"));
+  expect(await issue()).toEqual({ ok: true, intakeId: existingAssisted });
+  existingAssisted = null;
+  vi.advanceTimersByTime(3_600_000);
+  expect(await issue()).toMatchObject({ ok: false });
+  expect([...issues.values()].map(row => row.id)).toEqual(["already-open"]);
+  expect(send).not.toHaveBeenCalled();
 });

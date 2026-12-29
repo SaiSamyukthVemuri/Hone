@@ -190,9 +190,7 @@ it("classifies every action exactly once and keeps each write tied to a positive
       if (suites === concurrentWrites) expect(fixture, suite).toContain("replayPair(");
       for (const name of names) {
         classified.push(name);
-        // The assisted intake action delegates creation to the standard writer.
-        const entry = name === "requestIntakeUpdateAction" ? "startAssistedIntakeAction" : name;
-        expect(fixture, suite).toContain(entry);
+        expect(fixture, suite).toContain(name);
       }
     }
   }

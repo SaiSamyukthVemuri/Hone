@@ -129,3 +129,31 @@ it("seed 6501 settles a replayed intake email once, including a rejected digest 
   );
   expect(result.rows).toEqual([{ intake_link_send_count: 1, stamped: true }]);
 });
+
+it("[seed 6502] a lost initial request reuses the same form and the same recipient", async () => {
+  const { studioId, practitionerId, clientId } = await seedStudio("intake-issue");
+  const key = randomUUID();
+  const issue = async (id = key, recipient = "a") => (await adminQuery(
+    "select public.issue_staff_intake_once($1,$2,$3,$4,false,repeat($5,64)) receipt",
+    [studioId, practitionerId, clientId, id, recipient],
+  )).rows[0].receipt;
+  const [a,b] = await Promise.all([issue(), issue()]);
+  expect(a).toEqual(b);
+  expect(await issue()).toEqual(a);
+  await expect(issue(key, "b")).rejects.toMatchObject({ code: "HN409" });
+  expect((await issue(randomUUID())).id).not.toEqual(a.id);
+  const rows = await adminQuery("select intake_link_send_count from public.client_intake_forms where studio_id=$1", [studioId]);
+  expect(rows.rows).toEqual(Array(2).fill({ intake_link_send_count: 0 }));
+});
+
+it("[seed 6503] different assisted forms racing the empty read share one open intake", async () => {
+  const { studioId, practitionerId, clientId } = await seedStudio("assisted-issue");
+  const issue = async () => (await adminQuery(
+    "select public.issue_staff_intake_once($1,$2,$3,$4,true,null) receipt",
+    [studioId, practitionerId, clientId, randomUUID()],
+  )).rows[0].receipt;
+  const [a,b] = await Promise.all([issue(), issue()]);
+  expect(a).toEqual(b);
+  expect((await adminQuery("select id, intake_link_send_count from public.client_intake_forms where studio_id=$1", [studioId])).rows)
+    .toEqual([{ id: a.id, intake_link_send_count: 1 }]);
+});
