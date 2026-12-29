@@ -393,6 +393,7 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
         where n.nspname = 'public' and p.prosrc ~* 'insert\\s+into\\s+(public\\.)?clients\\y' order by 1`,
     )).rows.map((r) => r.proname);
     expect(fns).toEqual([
+      "commit_quick_import_once",
       "consume_portal_signup_link",
       "create_public_appointment_for_new_client",
       "create_public_appointment_for_new_client_v2",
@@ -425,6 +426,25 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
       expect(r.rows[0].result, `start_first_visit_booking ${JSON.stringify(name.slice(0, 5))}`).toBe("invalid_details");
     }
     expect(await clientCount()).toBe(before);
+  });
+  it("quick import rolls back the entire batch on invalid names and accepts the 200-character limit", async () => {
+    const s = await seedStudio("m1-import-names");
+    const batch = randomUUID();
+    const ids = [randomUUID(), randomUUID()];
+    const run = (name: string) => asUser(s.userId, q => q(
+      `select public.commit_quick_import_once($1,$2,$3,repeat('b',64),'other',2,0,$4,'[]') as receipt`,
+      [s.studioId, s.practitionerId, batch, JSON.stringify([
+        { id: ids[0], position: 0, name: "Valid Synthetic" },
+        { id: ids[1], position: 1, name },
+      ])],
+    ));
+    for (const name of ["", "   ", "x".repeat(201)]) {
+      await expect(run(name)).rejects.toMatchObject({ code: "23514" });
+      expect((await adminQuery("select id from public.clients where id = any($1::uuid[])", [ids])).rows).toEqual([]);
+      expect((await adminQuery("select id from public.import_batches where id = $1", [batch])).rows).toEqual([]);
+    }
+    expect((await run("y".repeat(200))).rows[0].receipt.positions).toEqual([0, 1]);
+    expect((await adminQuery("select name from public.clients where id = $1", [ids[1]])).rows).toEqual([{ name: "y".repeat(200) }]);
   });
   it("a Portal signup link refuses invalid names and creates a client with the verified name", async () => {
     const studio = await seedStudio("m1-portal-signup-name");

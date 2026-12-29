@@ -1125,6 +1125,7 @@ export type ImportBatch = {
   source_system: string | null;
   source_label: string | null;
   row_count: number | null;
+  quick_import_receipt: Record<string, unknown> | null;
   created_by: string | null;
   created_at: string;
   completed_at: string | null;

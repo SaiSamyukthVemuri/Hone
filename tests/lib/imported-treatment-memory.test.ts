@@ -166,6 +166,7 @@ describe("toImportBatchView", () => {
       source_system: "Numbers",
       source_label: "2019 backlog",
       row_count: 42,
+      quick_import_receipt: null,
       created_by: null,
       created_at: "2026-06-14T00:00:00.000Z",
       completed_at: "2026-06-14T01:00:00.000Z",
@@ -177,7 +178,8 @@ describe("toImportBatchView", () => {
     };
   }
   it("returns a safe, labelled batch view", () => {
-    const v = toImportBatchView(batch());
+    const v = toImportBatchView(batch({ quick_import_receipt: { digest: "internal" } }));
+    expect(v).toEqual(toImportBatchView(batch()));
     expect(v.sourceLabel).toBe("Imported from spreadsheet");
     expect(v.rowCount).toBe(42);
     expect(v.completed).toBe(true);

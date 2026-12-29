@@ -155,7 +155,9 @@ it("books-05 reverseBatchAction transitions only an open batch", async () => {
 });
 it("books-06 bulkCategorizeAction audits the transition once", async () => {
   tables.practice_expenses.push({ id, studio_id: studio, category_key: "rent", incurred_on: when, total_cents: 1000, tax_cents: 0 });
-  await twice(() => books.bulkCategorizeAction([id], "software"));
+  const results = await twice(() => books.bulkCategorizeAction([id], "software"));
+  for (const result of results) expect(result).toMatchObject({ ok: true, updated: [{ id, categoryKey: "software" }] });
+  expect(await books.bulkCategorizeAction([id], "software")).toMatchObject({ ok: true, updated: [{ id, categoryKey: "software" }] });
   expect(tables.practice_expenses).toMatchObject([{ category_key: "software" }]);
   expect(tables.practice_finance_audit).toMatchObject([{ action: "bulk_categorize", detail: { ids: [id] } }]);
 });

@@ -143,6 +143,23 @@ describe("0385 end to end as a practitioner: MultiPlex with ZERO registered mach
       { stage_key: "snap", field_key: "snap_count", value: pulse, observation_source: "practitioner-entered" },
     ],
   }]);
+  it("accepts the unspecified machine for concurrent single-group retries and records the readings once", async () => {
+    const s = await seedStudio("unspec-retry");
+    const { sessionId, blockId } = await seedSession(s);
+    const id = (await ensure(s.userId, s.studioId)).rows[0].id as string;
+    const request = randomUUID();
+    const record = (pulses: string) => asUser(s.userId, async q => (await q(
+      `select public.record_treatment_setup_group_once(
+        $1,$2,'multiplex',null,'{}'::smallint[],$3::jsonb,$4,$5,'g1',$6) as written`,
+      [blockId, id, JSON.stringify(JSON.parse(groups(pulses))[0].readings), sessionId, s.clientId, request],
+    )).rows[0].written);
+    expect(await Promise.all([record("3"), record("3")])).toEqual([6, 6]);
+    await expect(record("4")).rejects.toMatchObject({ code: "HN409" });
+    const rows = await adminQuery(
+      "select field_key from public.treatment_setup_readings where session_block_id=$1", [blockId],
+    );
+    expect(rows.rows).toHaveLength(6);
+  });
   it("a studio with no machine records 3 pulses with exact decimals and optional blanks, and the block carries profile, mode and the placeholder", async () => {
     const s = await seedStudio("unspec-e2e");
     try {
@@ -256,7 +273,7 @@ describe("0385 command census: every function that takes a machine id is classif
   const ACCEPT = new Set([
     "apply_block_machine_identity", "assert_setup_scope", "create_block_with_initial_setup", "create_block_with_initial_setup_and_identity",
     "record_block_machine_identity", "record_setup_group_in_scope", "record_setup_submission_with_identity", "record_treatment_setup_group",
-    "record_treatment_setup_submission",
+    "record_treatment_setup_group_once", "record_treatment_setup_submission",
   ]);
   const REFUSE = new Set(["register_studio_machine", "retire_studio_machine", "set_own_default_machine"]);
   const OTHER = new Set(["ensure_unspecified_machine", "setup_readings_for_block", "latest_setup_for_client", "setup_capture_history_for_block", "refuse_unspecified_machine_change", "get_studio_machine_choices"]);
@@ -273,7 +290,7 @@ describe("0385 command census: every function that takes a machine id is classif
     const names = [...new Set(r.rows.map((x) => x.proname as string))];
     const unclassified = names.filter((n) => !ACCEPT.has(n) && !REFUSE.has(n) && !OTHER.has(n));
     expect(unclassified, "classify these as accept or refuse in the 0385 census").toEqual([]);
-    for (const n of ["retire_studio_machine", "set_own_default_machine", "record_treatment_setup_group", "record_setup_submission_with_identity", "create_block_with_initial_setup_and_identity", "record_block_machine_identity"]) expect(names, n).toContain(n);
+    for (const n of ["retire_studio_machine", "set_own_default_machine", "record_treatment_setup_group", "record_treatment_setup_group_once", "record_setup_submission_with_identity", "create_block_with_initial_setup_and_identity", "record_block_machine_identity"]) expect(names, n).toContain(n);
   });
 });
 describe("0385 the down refuses on every referencing table", () => {

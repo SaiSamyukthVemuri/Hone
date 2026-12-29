@@ -123,6 +123,14 @@ const DIRECTORY_BODY_SHA_0380 = "d1258e9d819de7c9152bd339b9f7ce808e1ff0ea2cbac2f
 const EXPORT_AUDIT_SIGNATURE =
   "'public.record_studio_export_audit_governed(pg_catalog.uuid,pg_catalog.uuid,pg_catalog.uuid,pg_catalog.text,pg_catalog.text[],pg_catalog.jsonb)'";
 const EXPORT_AUDIT_BODY_SHA_0454 = "b47e924064c7bf2d8f682d11d3ac8e2aadf5acc1a016f36dc32cc1e9ecdfe1d2";
+// 0717 reserves and settles link delivery. 0724 issues or reuses the staff request.
+// Pin the installed function body separately from the editable migration files.
+const INTAKE_RECEIPTS = [
+  ["public.reserve_intake_resend(uuid,uuid,uuid,uuid,uuid,timestamptz,text)", "0024357279b62e886420b9a7965efe7cc41b230dd5c7b35531339dd48e6fbd28"],
+  ["public.settle_intake_resend(uuid,uuid,uuid,uuid,uuid,text)", "a1ab3a9bca03843610084d9bbc617fc2edd718af61a87fe0d70326eb71a9a398"],
+  ["public.issue_staff_intake_once(uuid,uuid,uuid,uuid,boolean,text)", "540ed507bd02fe92e17df5ce80429eb6de9903a13fd208449d50196c3f5ecc85"],
+] as const;
+
 const DESK_DIRECTORY_SIGNATURE =
   "'public.receptionist_client_directory(pg_catalog.uuid,pg_catalog.text,pg_catalog.text[],pg_catalog.text,pg_catalog.int4,pg_catalog.int4)'";
 
@@ -490,9 +498,27 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
     for (const role of ['anon','authenticated','service_role']) {
       expect(rows.find((row) => row.rolname === role)?.can_execute).toBe(role === 'service_role');
     }
+    for (const [signature, sha] of INTAKE_RECEIPTS) {
+      const { rows: commands } = await adminQuery(`
+        select p.proowner::text as owner, p.prosecdef, p.provolatile, p.prokind, p.proconfig, l.lanname,
+          encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') as sha,
+          array(select a.grantee::regrole::text from pg_catalog.aclexplode(p.proacl) a
+                where a.grantee <> p.proowner and a.privilege_type = 'EXECUTE') as callers,
+          has_function_privilege('service_role', p.oid, 'EXECUTE WITH GRANT OPTION') as can_grant,
+          has_function_privilege('anon', p.oid, 'EXECUTE') as anon,
+          has_function_privilege('authenticated', p.oid, 'EXECUTE') as member
+        from pg_catalog.pg_proc p join pg_catalog.pg_language l on l.oid = p.prolang
+        where p.oid = $1::regprocedure`, [signature]);
+      expect(commands, signature).toEqual([{
+        owner: context.writer_owner, prosecdef: true, provolatile: "v", prokind: "f",
+        proconfig: ["search_path=pg_catalog, pg_temp", "lock_timeout=5s"], lanname: "plpgsql",
+        sha, callers: ["service_role"], can_grant: false, anon: false, member: false,
+      }]);
+    }
     const { rows: delegates } = await adminQuery(`select p.oid::regprocedure::text as signature
       from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
       where n.nspname='public' and p.prosecdef
+        and p.oid <> all($1::regprocedure[])
         and p.oid<>'public.write_intake_revision(uuid,uuid,uuid,bigint,jsonb,integer,text,jsonb)'::regprocedure
         and p.prosrc ~* '(^|[^a-z0-9_])client_intake_forms([^a-z0-9_]|$)'
       and (
@@ -567,7 +593,8 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
       ) is not true
         and (pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
           or pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
-          or pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE'))`);
+          or pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE'))`,
+      [INTAKE_RECEIPTS.map(([signature]) => signature)]);
     expect(delegates).toEqual([]);
   });
 
@@ -647,6 +674,11 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
         if position('client_intake_forms' in (select p.prosrc from pg_catalog.pg_proc p where p.oid = to_regprocedure(${EXPORT_AUDIT_SIGNATURE}))) > 0 then
           execute 'revoke execute on function public.record_studio_export_audit_governed(uuid,uuid,uuid,text,text[],jsonb) from service_role';
         end if; end $$`);
+      // Recreate 0248's historical catalog inside desk_closed only. The current catalog
+      // check above verifies each later function before admitting it to the reviewed set.
+      for (const [signature] of INTAKE_RECEIPTS) {
+        await q(`revoke execute on function ${signature} from service_role`);
+      }
       await q(preflight);
       await q("savepoint delegate_negative");
       try {

@@ -184,10 +184,11 @@ export async function bulkCategorizeAction(ids: string[], categoryKey: string): 
   const { data, error } = await supabase.from("practice_expenses").update({ category_key: categoryKey }).eq("studio_id", who.studio.id).in("id", ids).is("voided_at", null).is("lines", null).neq("category_key", categoryKey).select("id");
   if (error) return { ok: false, message: "The expenses couldn't be updated. Try again." };
   if (data?.length) await audit(supabase, who, "expense", null, "bulk_categorize", { ids: (data ?? []).map((r: { id: string }) => r.id), categoryKey });
-  const all = (await readExpenses(supabase, who.studio.id, "2000-01-01", who.today)) ?? [];
-  const changed = new Set((data ?? []).map((r: { id: string }) => r.id));
+  const current = await supabase.from("practice_expenses").select(expenseColumns())
+    .eq("studio_id", who.studio.id).in("id", ids).is("voided_at", null).is("lines", null);
   revalidatePath("/financials/books");
-  return { ok: true, updated: all.filter((e) => changed.has(e.id)) };
+  if (current.error || !current.data) return { ok: false, message: "Refresh Books to check the current categories." };
+  return { ok: true, updated: current.data.map(expenseFromRow) };
 }
 
 export async function saveCategoriesAction(next: CategorySet): Promise<{ ok: true; set: CategorySet } | { ok: false; message: string }> {

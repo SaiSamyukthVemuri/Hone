@@ -5,6 +5,7 @@ import { requestReplacementPortalLink, verifyPortalMagicLinkAction } from "@/app
 import { hashToken } from "@/lib/portal/tokens";
 import { createClient } from "@supabase/supabase-js";
 import { beforeEach, expect, it, vi } from "vitest";
+import { revalidatePath } from "next/cache";
 import { replayPair } from "../../helpers/replay";
 import { createPortalMessageAction, archivePortalMessageAction, markPortalReplySeenAction } from "@/app/(app)/clients/[id]/portal-messages-actions";
 import { createPortalMessageReplyAction, markPortalMessageReviewedAction } from "@/app/portal/portal-message-actions";
@@ -320,6 +321,19 @@ it.each(cases)("%s shares one intent across sessions but accepts independent rep
   for (const result of await replayPair(() => submit(clients.shift()!, crypto.randomUUID()))) expect(result).toMatchObject({ ok: true });
   expect(tables[table]).toHaveLength(before + 3);
   expect(send).toHaveBeenCalledTimes(emails * 3);
+});
+
+it("refreshes the service list when a retry recovers a committed save", async () => {
+  const key = crypto.randomUUID();
+  const save = (db: ReturnType<typeof databaseClient>) => request.run({ ...device(), db }, () => createServiceAction(form({
+    name: "Recovered", default_duration_minutes: "30",
+  }, key)));
+  vi.mocked(revalidatePath).mockClear();
+  expect(await save(databaseClient("after"))).toMatchObject({ ok: false });
+  expect(revalidatePath).not.toHaveBeenCalled();
+  expect(await save(databaseClient())).toMatchObject({ ok: true });
+  expect(revalidatePath).toHaveBeenCalledWith("/settings/services");
+  expect(tables.services).toHaveLength(1);
 });
 
 it("separates service creation by studio and user even if another device copies a key", async () => {

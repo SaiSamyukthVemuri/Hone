@@ -347,6 +347,7 @@ async function ownIdentityCensus() {
   // (own_practitioner_in_studio) instead of failing on argument shape. A member control
   // must get a non-null result with the same arguments, which proves the shape is valid.
   const validArgs: Record<string, string[]> = {
+    rotate_own_calendar_feed_token_once: [`'${A.studioId}'::uuid`, `'${"a".repeat(64)}'::text`, "gen_random_uuid()"],
     set_own_calendar_feed_token_hash: [`'${A.studioId}'::uuid`, `'${"a".repeat(64)}'::text`],
     set_own_default_machine_frequency: [`'${A.studioId}'::uuid`, `'13.56 MHz'::text`],
     set_own_default_machine: [`'${A.studioId}'::uuid`, `null::uuid`, `null::text`],
@@ -884,6 +885,8 @@ const PINNED: string[] = [
   "fn public.save_client_note_draft(p_studio_id uuid, p_client_id uuid, p_kind text, p_target text, p_fields jsonb, p_expected_revision integer, p",
   "fn public.session_is_visible(target_session_id uuid)",
   "fn public.set_new_client_admission_mode(p_studio_id uuid, p_mode text)",
+  // 0716 refuses a caller without a practitioner before reserving or rotating (seed 6236).
+  "fn public.rotate_own_calendar_feed_token_once(p_studio_id uuid, p_token_hash text, p_request_id uuid)",
   "fn public.set_own_calendar_feed_token_hash(p_studio_id uuid, p_token_hash text)",
   "fn public.set_own_default_machine(p_studio_id uuid, p_machine_id uuid, p_mode_key text)",
   "fn public.set_own_default_machine_frequency(p_studio_id uuid, p_frequency text)",

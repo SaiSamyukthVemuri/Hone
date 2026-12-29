@@ -118,7 +118,7 @@ export async function createServiceAction(formData: FormData): Promise<ActionRes
     const lookup = legacy ? services.select(columns) : services.select(`${columns}, calendar_color`);
     const { data, error: lookupError } = await lookup.eq("id", id).eq("studio_id", studioId).maybeSingle();
     if (!lookupError && data && !matchesSubmission(data, submitted)) return SUBMISSION_CONFLICT;
-    if (!lookupError && data) return ACTION_OK;
+    if (!lookupError && data) error = null;
   }
   if (error) return actionFailed(userFacingDbFailure("add the service", error, "add_service_failed"));
   revalidatePath("/settings/services");

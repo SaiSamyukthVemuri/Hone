@@ -65,6 +65,16 @@ it("[seed 6236] 0716 rotates once, rolls a failed write back and respects revoca
   const current = async () => (await adminQuery(
     "select calendar_feed_token_hash from public.practitioners where id=$1", [practitionerId],
   )).rows[0].calendar_feed_token_hash;
+  const outsider = randomUUID();
+  await adminQuery("insert into auth.users (id,email) values ($1,$2)", [outsider, outsider + "@example.test"]);
+  const denied = await asUser(outsider, query => query(
+    "select public.rotate_own_calendar_feed_token_once($1,$2,$3) as winner", [studioId, "f".repeat(64), key],
+  ));
+  expect(denied.rows).toEqual([{ winner: null }]);
+  expect(await current()).toBeNull();
+  expect((await adminQuery(
+    "select 1 from action_replay_internal.receipts where studio_id=$1 and request_id=$2", [studioId, key],
+  )).rows).toEqual([]);
   await expect(rotate("malformed")).rejects.toMatchObject({ code: "23514" });
   const hashes = [randomBytes(32).toString("hex"), randomBytes(32).toString("hex")];
   const winners = await Promise.all(hashes.map(hash => rotate(hash)));

@@ -8,6 +8,8 @@ export const CUSTOMER_RESOURCE_SCHEMA = "public" as const;
 export const STORAGE_RESOURCE_PREFIX = "storage:" as const;
 
 export const NON_CUSTOMER_SCHEMAS: Readonly<Record<string, string>> = {
+  action_replay_internal: "Command and dispatch receipts for retries. Studio records have their own dispositions in public.",
+  waitlist_proof_internal: "Challenge issuance receipts. Opaque request and proof identifiers stay private.",
   booking_card_internal: "Ephemeral desk authorization digests and request bindings. Never export security capabilities.",
   books_internal: "Books integrity functions only. Studio records belong in the public schema and private receipt bucket.",
   auth: "Supabase Auth. Platform-owned identity tables; a studio owns no row here.",
@@ -2309,6 +2311,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 2,
     reason:
       "Introduced by migration 0223 (MPX-03, #829) to make the INITIAL save of a treatment area repeatable. One row per (session, caller-supplied retry key), recording a digest of the whole initial payload together with the block, entry and submission that key produced - so a retry after a lost response returns the original area instead of creating a second one carrying a second copy of the settings. TIER 2 RATHER THAN 1 because nothing in it is clinical content: it is a RECEIPT for a transport, and the three ids in it point at rows that each carry their own disposition in this registry. THE OBVIOUS ANSWER IS AN EXCLUSION on the same footing as studio_calendar_reservations - but `derived` would be an OVERCLAIM, and saying so is the point of leaving this pending. Two of its columns exist nowhere else: `idempotency_key`, which is opaque and minted by the caller's browser, and `payload_digest`, an md5 over the save's arguments. Neither is derivable from the rows it points at, and neither would mean anything to a client reading an archive - which is an argument for excluding it, not for calling it derived. It is studio-scoped and member-read like everything else here, because a key names a session and a session names a client.",
+  },
+  clinical_pass_receipts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Migration 0712 stores opaque submission keys, payload digests and result identifiers for retrying laser and electrolysis writes. These receipts have no clinical text. The clinical entries and blocks have separate dispositions. As with block_write_receipts, the original key and digest cannot be reconstructed from those rows.",
   },
   block_write_receipts: {
     kind: "pending",
