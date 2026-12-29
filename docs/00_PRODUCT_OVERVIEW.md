@@ -12,6 +12,10 @@ Hone collapses that into one practice surface where the calendar is informed by 
 - **Operators** who want to onboard a client through a real intake flow once, capture consent + photo consent + card authorization once, and then have the booking / portal / consent / payment surfaces share that context every visit.
 - **Clients** who book online, see their upcoming appointments, get reminders, and can manage cancellation/reschedule from their email without phoning the studio.
 
+## Owner analytics
+
+Owners open [Monthly review](./features/monthly-review.md) from Analytics → Sources to compare closed months, check data quality and measure client value after marketing spend. Forecast comparisons require previously saved estimates.
+
 ## What Chloe (the practitioner) can do today
 
 | Surface | What she can do |
