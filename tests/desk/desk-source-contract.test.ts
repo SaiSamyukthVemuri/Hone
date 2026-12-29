@@ -100,6 +100,7 @@ describe("the desk surface", () => {
       "app/(desk)/desk/desk-period.ts",
       "app/(desk)/desk/page-studio-actions.ts",
       "app/(desk)/desk/page.tsx",
+      "app/(desk)/desk/use-desk-period.ts",
       "app/(desk)/layout.tsx",
       "app/(desk-choose)/desk/choose/page.tsx",
       "lib/desk/booking.ts",

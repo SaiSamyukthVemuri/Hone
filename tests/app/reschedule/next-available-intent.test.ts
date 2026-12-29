@@ -189,3 +189,24 @@ it("prevents searching without a starting day and re-enables it after a valid da
     expect(actions.move).not.toHaveBeenCalled();
   });
 });
+
+it("keeps the form usable when a cleared day's pending slots request rejects", async () => {
+  await search(async ({ day, edit, finish, host, click }) => {
+    await finish({ ok: true, date: null });
+    const slow = Promise.withResolvers<unknown>();
+    actions.slots.mockReturnValueOnce(slow.promise);
+    await edit(manual);
+    expect(host.textContent).toContain("Loading slots");
+    await edit("");
+    await act(async () => { slow.reject(new TypeError("Connection lost")); });
+    expect(day.value).toBe("");
+    expect(host.contains(day)).toBe(true);
+    expect(actions.slots.mock.calls.map(([args]) => args.date)).toEqual([today, manual]);
+
+    await edit(found);
+    expect(day.value).toBe(found);
+    expect(actions.slots).toHaveBeenLastCalledWith({ token: "original", date: found });
+    await click("10:00 AM");
+    expect(actions.move).not.toHaveBeenCalled();
+  });
+});

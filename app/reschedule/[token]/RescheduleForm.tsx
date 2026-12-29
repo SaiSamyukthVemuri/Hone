@@ -127,7 +127,13 @@ export function RescheduleForm({
       return;
     }
     startLoading(async () => {
-      const r = await fetchRescheduleSlotsAction({ token, date });
+      let r;
+      try {
+        r = await fetchRescheduleSlotsAction({ token, date });
+      } catch (error) {
+        if (cancelled) return;
+        throw error;
+      }
       if (cancelled) return;
       if (!r.ok) {
         setError(r.error);
