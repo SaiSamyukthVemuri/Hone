@@ -509,10 +509,11 @@ never a blanket reset or email-domain deletion.
   only credential use `tests/ci/ci-config.test.ts` exempts; any other token,
   scope, registry or secret is still refused. The login covers only the
   inline image pre-pull and direct pinned-CLI `supabase start`, followed by
-  `if: always()` logout (conditional on the stack in nightly). In `ci.yml`,
-  reserve ports 54320–54329 against automatic allocation before checkout,
-  preserve existing reservations and fail on the first start error. Only
-  nightly uses the credential-free bind retry after logout.
+  `if: always()` logout (conditional on the stack in nightly).
+  Before checkout, stack jobs reserve ports 54320–54329 against automatic
+  allocation. The restore drill also reserves 56520–56529 for its synthetic
+  projects. Preserve existing reservations, verify readback and fail on the
+  first start error. Run diagnostics only after logout.
   No step that runs a package manager, node or a
   repository script (`npm ci` included) may precede the login in its job, so no
   PR-controlled process exists while the credential does (Codex P2 4353990804,

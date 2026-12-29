@@ -66,7 +66,7 @@ describe.each([
       }
       ${start.run}
     `], { cwd: dir, encoding: "utf8", env: {
-      PATH: dir, RUNNER_TEMP: dir, MESSAGE: message, CODE: String(code),
+      NODE_ENV: "test", PATH: dir, RUNNER_TEMP: dir, MESSAGE: message, CODE: String(code),
     } });
     expect(result.status).toBe(code);
     expect(readFileSync(path.join(dir, "calls"), "utf8")).toBe(args + "\n");
@@ -81,7 +81,7 @@ describe.each([
       tee() { command -p tee "$@"; }
       supabase() { echo Started; }
       ${start.run}
-    `], { cwd: dir, encoding: "utf8", env: { PATH: dir, RUNNER_TEMP: path.join(dir, "missing") } });
+    `], { cwd: dir, encoding: "utf8", env: { NODE_ENV: "test", PATH: dir, RUNNER_TEMP: path.join(dir, "missing") } });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("supabase-start.log");
   });

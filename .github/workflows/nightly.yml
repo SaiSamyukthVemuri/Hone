@@ -159,6 +159,31 @@ jobs:
       CRON_SECRET: "dummy-cron-secret"
 
     steps:
+      - name: Reserve local Supabase ports
+        if: matrix.needs_supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          key=net.ipv4.ip_local_reserved_ports
+          before=$(sysctl -n "$key")
+          sudo -n sysctl -qw "$key=${before:+$before,}54320-54329"
+          after=$(sysctl -n "$key")
+          # Linux coalesces overlapping and adjacent ranges on readback.
+          python3 -I - "$before" "$after" <<'PYTHON'
+          import sys
+
+          def ports(value):
+              result = set()
+              for entry in value.split(",") if value else []:
+                  first, _, last = entry.partition("-")
+                  result.update(range(int(first), int(last or first) + 1))
+              return result
+
+          expected = ports(sys.argv[1]) | set(range(54320, 54330))
+          if not expected <= ports(sys.argv[2]):
+              sys.exit("Incomplete ip_local_reserved_ports after reserving Supabase ports")
+          PYTHON
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # CI-HARDEN-01B. The checkout credential is not left behind for the rest
@@ -222,8 +247,7 @@ jobs:
       # CI-REGISTRY (OPS, 2026-10-27; supply-chain fixes from Insurance PEER-1200-SUPPLY).
       # The D7b login succeeds, then the stack start pulls ~10 images at once and
       # ghcr.io answers "toomanyrequests ... allowed: 44000/minute" (a short burst
-      # throttle across parallel jobs); docker and the CLI do not retry, and the
-      # bind-retry step correctly refuses (not a port collision). Mechanism from
+      # throttle across parallel jobs). Docker and the CLI do not retry. Mechanism from
       # Team's proven rehearsal (#1193, run 40552718991): pull each image ahead of
       # the start with a bounded back-off and a registry fallback, so the start finds
       # it locally. The list is the pinned CLI's OWN image list (the embedded
@@ -316,8 +340,6 @@ jobs:
         if: matrix.needs_supabase
         # Direct pinned-CLI call while the ghcr.io credential is held: no
         # checked-out script runs before the logout (Codex P2 4354172124).
-        # A failure falls through to the credential-free retry step below.
-        continue-on-error: true
         shell: bash
         run: supabase start 2>&1 | tee "$RUNNER_TEMP/supabase-start.log"
 
@@ -328,9 +350,11 @@ jobs:
         if: always() && matrix.needs_supabase
         run: docker logout ghcr.io
 
-      - name: Retry Supabase start once on a port-bind collision (no credential)
-        if: matrix.needs_supabase && steps.sb_start.outcome == 'failure'
-        run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start
+      - name: Show sockets and containers after a failed Supabase start
+        if: failure() && matrix.needs_supabase && steps.sb_start.outcome == 'failure'
+        run: |
+          ss -tan '( sport >= :54320 and sport <= :54329 )' || true
+          docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Ports}}' || true
 
       # SATURATE THEN SHARD: --workers=2 assumes the declared runner size; a smaller
       # runner would oversubscribe its CPUs and time out. After the ghcr.io window.
