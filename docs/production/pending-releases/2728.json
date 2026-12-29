@@ -1,0 +1,22 @@
+{
+  "pr": 2728,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0711_lead_alert_review.sql",
+    "supabase/migrations/0712_clinical_pass_receipts.sql",
+    "supabase/migrations/0713_books_import_audit_once.sql",
+    "supabase/migrations/0714_waitlist_proof_receipts.sql",
+    "supabase/migrations/0715_portal_hold_replay.sql",
+    "supabase/migrations/0716_owner_command_receipts.sql",
+    "supabase/migrations/0717_intake_resend_receipts.sql",
+    "supabase/migrations/0718_visit_replay_payload.sql",
+    "supabase/migrations/0719_demo_request_replay.sql",
+    "supabase/migrations/0724_intake_request_receipts.sql",
+    "supabase/migrations/0725_atomic_quick_import.sql",
+    "supabase/migrations/0726_single_group_receipts.sql",
+    "supabase/migrations/0727_photo_upload_receipts.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Apply the receipt, identity and recovery schema before deploying the commands and operator views that depend on it.",
+  "release_receipt": "01-ops/2728-release-receipt.json"
+}
