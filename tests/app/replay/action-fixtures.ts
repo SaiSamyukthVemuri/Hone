@@ -4,20 +4,60 @@ export const concurrentWrites = {
   "app/actions/lead-forms-config-failure": [
     "submitDemoRequest", "submitWaitlistEntry",
   ],
+  "app/admin/access-ending-action": [
+    "resendAccessEndingAction", "startAccessEndingAction",
+  ],
+  "app/admin/held-settle": [
+    "recordHeldAgainAction", "settleHeldAction",
+  ],
   "app/admin/lead-alert-retry-action": [
     "retryLeadAlertAction",
+  ],
+  "app/admin/new-studio-action": [
+    "createStudioAction", "extendFreeAccessAction", "reviseOfferAction",
+    "saveStudioDraftAction", "sendOfferAction",
+  ],
+  "app/admin/owner-invitation-renewal": [
+    "resendWelcomeEmailAction", "sendNewOwnerInvitationAction",
+  ],
+  "app/admin/platform-fee-exemption": [
+    "setPlatformFeeExemptionAction",
+  ],
+  "app/admin/platform-fee-notice": [
+    "recordPlatformFeeNoticeAction", "sendPlatformFeeNoticeAction",
   ],
   "app/admin/rollouts-actions": [
     "addPilotStudioAction", "removePilotStudioAction", "setRolloutModeAction",
   ],
+  "app/admin/terms-notice-action": [
+    "termsNoticeAction", "termsNoticeChoiceAction", "termsNoticeDeliveryAction",
+  ],
+  "app/appointment-settlement-jurisdiction-missing": [
+    "recordAppointmentSettlementAction",
+  ],
   "app/book/first-visit-studio-managed": [
     "startFirstVisitBookingAction",
+  ],
+  "app/book/invitation-conversion": [
+    "publicBookAppointmentAction",
+  ],
+  "app/calendar/b8-manual-postcare-command": [
+    "sendPostcareEmailAction",
+  ],
+  "app/calendar/booking-post-commit-safety": [
+    "bookAppointmentForClientAction",
+  ],
+  "app/calendar/manual-fee-implementation": [
+    "prepareManualFeeChargeAction",
   ],
   "app/dashboard/attention-dismiss-wiring": [
     "dismissAttentionAction", "restoreAttentionAction",
   ],
   "app/dashboard/onboarding-completion-revalidation": [
     "completeOnboardingAction", "markCelebrationShownAction",
+  ],
+  "app/finish-visit-and-waive-fee": [
+    "finishVisitAndWaiveFeeAction", "waiveAppointmentFeeAction",
   ],
   "app/portal/card-replace-in-flight-charge": [
     "createCardSetupIntentAction",
@@ -26,7 +66,7 @@ export const concurrentWrites = {
     "saveReminderChoice",
   ],
   "app/portal/rebook-action": [
-    "holdPortalSlotAction", "releasePortalHoldAction",
+    "bookAnotherAppointmentAction", "holdPortalSlotAction", "releasePortalHoldAction",
   ],
   "app/replay/admin-commands": [
     "discardStudioDraftAction", "keepAccessAction", "markDemoContactedAction",
@@ -82,7 +122,7 @@ export const concurrentWrites = {
     "resendIntakeEmailAction", "requestIntakeUpdateAction", "startAssistedIntakeAction",
   ],
   "app/replay/payment-commands": [
-    "cancelManualFeeChargeAttemptAction", "closeDeclinedFeeAttemptAction", "executeSessionPaymentChargeAction",
+    "chargeManualFeeAttemptAction", "cancelManualFeeChargeAttemptAction", "closeDeclinedFeeAttemptAction", "executeSessionPaymentChargeAction",
     "markRefundReviewedAction", "refundFeeAttemptAction", "refundPaymentChargeAttemptAction",
     "runSplitCardPaymentAction", "sendFeeReceiptAction", "sendPaymentChargeReceiptAction",
     "sendSplitCardReceiptAction",
@@ -145,6 +185,12 @@ export const concurrentWrites = {
     "noTimesWorkAction", "requestInvitationProofAction", "submitInvitationProofAction",
     "timesDontWorkAction",
   ],
+  "app/sessions/convert-multiplex-actions": [
+    "convertAreaToMultiplexAction", "finishMultiplexSwitchAction",
+  ],
+  "app/settings/new-studio-texts": [
+    "setWaitlistTextsAction",
+  ],
   "app/settings/subscription-cancel-period-end": [
     "changeSubscription",
   ],
@@ -156,6 +202,9 @@ export const concurrentWrites = {
   ],
   "app/settings/waitlist-sms-consent-action": [
     "recordProspectSmsConsentAction", "recordProspectSmsConsentFormAction",
+  ],
+  "app/signup-sign-in-limits": [
+    "confirmOwnerCode", "startOwnerSignIn",
   ],
   "app/visit-payment-actions": [
     "prepareSplitCardPaymentAction",
@@ -187,33 +236,8 @@ export const concurrentWrites = {
 } as const;
 
 export const successfulWrites = {
-  "app/admin/access-ending-action": [
-    "resendAccessEndingAction", "startAccessEndingAction",
-  ],
-  "app/admin/held-settle": [
-    "recordHeldAgainAction", "settleHeldAction",
-  ],
-  "app/admin/new-studio-action": [
-    "createStudioAction", "extendFreeAccessAction", "reviseOfferAction",
-    "saveStudioDraftAction", "sendOfferAction",
-  ],
-  "app/admin/owner-invitation-renewal": [
-    "resendWelcomeEmailAction", "sendNewOwnerInvitationAction",
-  ],
-  "app/admin/platform-fee-exemption": [
-    "setPlatformFeeExemptionAction",
-  ],
-  "app/admin/platform-fee-notice": [
-    "recordPlatformFeeNoticeAction", "sendPlatformFeeNoticeAction",
-  ],
   "app/admin/taxes": [
     "emailOwnersAction", "endTaxAction", "startTaxAction",
-  ],
-  "app/admin/terms-notice-action": [
-    "termsNoticeAction", "termsNoticeChoiceAction", "termsNoticeDeliveryAction",
-  ],
-  "app/appointment-settlement-jurisdiction-missing": [
-    "recordAppointmentSettlementAction", "waiveAppointmentFeeAction",
   ],
   "app/auth/login-code-action": [
     "verifyLoginCodeAction",
@@ -221,17 +245,8 @@ export const successfulWrites = {
   "app/auth/login-rate-limit": [
     "requestPractitionerMagicLinkAction",
   ],
-  "app/book/invitation-conversion": [
-    "publicBookAppointmentAction",
-  ],
   "app/book/new-client-waitlist-durable-commit": [
     "submitNewClientBookingWaitlistAction",
-  ],
-  "app/calendar/b8-manual-postcare-command": [
-    "sendPostcareEmailAction",
-  ],
-  "app/calendar/booking-post-commit-safety": [
-    "bookAppointmentForClientAction",
   ],
   "app/calendar/cancel-notification-log-bounded": [
     "cancelAppointmentAction",
@@ -242,12 +257,6 @@ export const successfulWrites = {
   "app/calendar/finish-completion-contract": [
     "markAppointmentCompleteAction",
   ],
-  "app/calendar/manual-fee-endpoint-authority": [
-    "chargeManualFeeAttemptAction",
-  ],
-  "app/calendar/manual-fee-implementation": [
-    "prepareManualFeeChargeAction",
-  ],
   "app/cancel/free-consult-waitlist-only": [
     "publicCancelAppointmentAction",
   ],
@@ -256,9 +265,6 @@ export const successfulWrites = {
   ],
   "app/clients/capture-stage-ui": [
     "uploadTreatmentImageAction",
-  ],
-  "app/finish-visit-and-waive-fee": [
-    "finishVisitAndWaiveFeeAction",
   ],
   "app/hon11-open-checkout-chart-action": [
     "openCheckoutChartAction",
@@ -287,17 +293,11 @@ export const successfulWrites = {
   "app/portal/finish-booking-intake": [
     "finishBookingAction",
   ],
-  "app/portal/rebook-action": [
-    "bookAnotherAppointmentAction",
-  ],
   "app/reschedule/token-delivery-and-post-commit": [
     "rescheduleAppointmentViaTokenAction",
   ],
   "app/selfserve-invitation-and-page-review": [
     "markBookingPageReviewedAction",
-  ],
-  "app/sessions/convert-multiplex-actions": [
-    "convertAreaToMultiplexAction", "finishMultiplexSwitchAction",
   ],
   "app/sessions/prepare-final-amount-authority": [
     "prepareSessionPaymentChargeAction",
@@ -324,14 +324,8 @@ export const successfulWrites = {
   "app/settings/machine-switch-actions": [
     "saveStudioMachinesAction",
   ],
-  "app/settings/new-studio-texts": [
-    "setWaitlistTextsAction",
-  ],
   "app/settings/platform-fee-acceptance": [
     "acceptPlatformFeeAction",
-  ],
-  "app/signup-sign-in-limits": [
-    "confirmOwnerCode", "startOwnerSignIn",
   ],
   "app/support-access/support-access": [
     "requestSupportAction",

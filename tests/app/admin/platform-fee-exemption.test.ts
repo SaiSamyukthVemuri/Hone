@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { replayPair } from "../../helpers/replay";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -28,6 +29,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
     rpc: async (name: string, args: Record<string, unknown>) => {
       if (name === "platform_fee_totals") return { data: h.readError ? null : h.totals, error: h.readError };
+      if (h.rpcs.some(row => row.name === name && JSON.stringify(row.args) === JSON.stringify(args))) h.answer = "unchanged";
       h.rpcs.push({ name, args });
       return { data: h.rpcError ? null : h.answer, error: h.rpcError };
     },
@@ -150,4 +152,11 @@ describe("the dialog", () => {
     await d.type("ended"); await d.confirm("End exemption");
     expect(h.rpcs[0].args).toMatchObject({ p_exempt: false });
   });
+});
+
+it("[seed 6729] a second exemption write cannot create another successful audit", async () => {
+  const pair = await replayPair(() => setPlatformFeeExemptionAction({ studioId: STUDIO, exempt: true, reason: "agreement" }));
+  expect(pair.filter(result => result.ok)).toHaveLength(1);
+  expect(h.logs.filter(line => line.outcome === "succeeded")).toHaveLength(1);
+  expect(h.rpcs[0]).toEqual(h.rpcs[1]);
 });

@@ -189,19 +189,32 @@ intentional repeats, assisted reuse, refusal after submission and rollback
 without loss of the original forms. The multi-connection cases live in the
 [native owner command suite](../../db/owner-command-receipts.db.test.ts).
 
+## Additional paired commands
+
+Seeds 6701–6705 check booking confirmations, invitation conversion, postcare
+and manual fee preparation. Seeds 6706–6707 check one clinical replacement
+and retirement. Seeds 6708–6715 check invitation and notice delivery,
+preferences and one-time sign-in. Seeds 6716–6719 cover settlement,
+completion, waiver and fee receipts. Seeds 6720–6731 exercise concurrent
+access changes, agreements, purchase reconciliation and fee notices. The
+database and provider substitutes model the outcomes of a winning claim,
+a refused claim or an identical assignment. Assertions cover the action
+responses, retained state or messages sent for those outcomes.
+
 ## Scope of the evidence
 
 At main b9a2cb4a5c the [census](action-census.test.ts) exercises 399 exports
 twice at frozen time with dependencies unavailable. The [fixture index](action-fixtures.ts)
-maps 351 writes to success tests. Of these, 274 have successful paired fixtures
-and 77 have ordinary success tests alongside the outage pair. There are also
-47 reads and one disabled export. The earlier 305 included 260 retained writes (216 paired),
+maps 351 writes to success tests. Of these, 305 have successful paired fixtures
+and 46 have ordinary success tests alongside the outage pair. There are also
+47 reads and one disabled export. The earlier 305 included 260 retained writes (228 paired),
 39 reads, one disabled export and five removed exports. New exports account for
 the difference. An index entry establishes where to look for a success test.
 It cannot prove database isolation or exactly-once delivery.
 
-The worker exit test terminates a real child process with simulated storage and
-transport. Provider tests use controlled substitutes. Separate disposable PGlite
+Seed 3106 terminates a Node worker thread with simulated storage and transport.
+[Seed 6506](../../replay-sql/README.md) kills a child process after a committed
+reservation and reopens file-backed PostgreSQL twice to verify settlement. Provider tests use controlled substitutes. Separate disposable PGlite
 0.6.4 checks executed 0711–0719 and 0724 and their rollbacks with synthetic dependencies.
 They reproduced the pre-fix portal and tax duplicates and exercised replay,
 conflict and recovery. These checks use a single PostgreSQL session. Before

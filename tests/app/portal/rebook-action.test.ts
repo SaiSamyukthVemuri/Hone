@@ -1564,3 +1564,19 @@ it("seed 6401 returns the original active hold and releases it only once", async
     rpc.mockRestore();
   }
 });
+
+it("[seed 6703] two portal bookings for the final opening send one client confirmation", async () => {
+  const command = admin.rpc;
+  let bookings = 0;
+  const spy = vi.spyOn(admin, "rpc").mockImplementation(async (fn, args) => {
+    if (fn === "create_public_appointment" && bookings++ > 0) scenario.commandResult = "time_unavailable";
+    return command(fn, args);
+  });
+  try {
+    const results = await replayPair(() => bookAnotherAppointmentAction(form()));
+    expect(results).toContainEqual(expect.objectContaining({ ok: true, appointmentId: APPOINTMENT_ID }));
+    expect(results).toContainEqual(expect.objectContaining({ ok: false, code: "slot_taken" }));
+    expect(bookings).toBe(2);
+    expect(confirmationPayloads).toHaveLength(1);
+  } finally { spy.mockRestore(); }
+});

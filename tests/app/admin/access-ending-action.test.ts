@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Args = Record<string, unknown>;
@@ -29,6 +30,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
     rpc: async (fn: string, args: Args) => {
       h.calls.push({ fn, args });
+      if (h.calls.filter(call => call.fn === fn).length > 1 && h.answers[fn] && (h.answers[fn] as Args).status === "queued") {
+        return { data: { status: fn === "start_access_ending" ? "already_ending" : "changed" }, error: null };
+      }
       if (h.answers[fn] !== undefined) return { data: h.answers[fn], error: null };
       if (fn === "claim_studio_message") return { data: { id: args.p_message, lease: "l1", payload: h.calls[0].args.p_message }, error: null };
       return { data: fn === "finish_studio_message" ? args.p_outcome : null, error: null };
@@ -107,4 +111,16 @@ describe("ending complimentary access", () => {
     expect(await keepAccessAction({ studioId: ID, endingId: ENDING, reason: "Agreed" })).toEqual({ status: "withdrawn" });
     expect(h.send).toHaveBeenCalledTimes(1);
   });
+});
+
+it.each([
+  [6720, "start_access_ending", () => start(), "already_ending"],
+  [6721, "resend_access_ending", again, "changed"],
+] as const)("[seed %i] %s dispatches the winning notice only", async (_seed, fn, run, refusal) => {
+  h.answers[fn] = { status: "queued", message_id: MSG };
+  const outcomes = await replayPair(run);
+  expect(outcomes.filter(result => result.status === "queued")).toHaveLength(1);
+  expect(outcomes.map(result => result.status)).toContain(refusal);
+  expect(h.send).toHaveBeenCalledTimes(1);
+  expect(h.calls.filter(call => call.fn === "finish_studio_message")).toHaveLength(1);
 });

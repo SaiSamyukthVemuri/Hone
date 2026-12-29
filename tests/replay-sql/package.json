@@ -1,0 +1,7 @@
+{
+  "name": "hone-disposable-sql",
+  "private": true,
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.4"
+  }
+}

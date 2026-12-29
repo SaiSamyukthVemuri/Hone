@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { beforeEach, expect, it, vi } from "vitest";
 import { replayPair } from "../../helpers/replay";
 import {
-  cancelManualFeeChargeAttemptAction, closeDeclinedFeeAttemptAction, sendFeeReceiptAction, refundFeeAttemptAction,
+  chargeManualFeeAttemptAction, cancelManualFeeChargeAttemptAction, closeDeclinedFeeAttemptAction, sendFeeReceiptAction, refundFeeAttemptAction,
 } from "@/app/(app)/calendar/[id]/manual-fee-actions";
 import {
   executeSessionPaymentChargeAction, sendPaymentChargeReceiptAction, refundPaymentChargeAttemptAction,
@@ -197,4 +197,18 @@ it.each([
   expect((await action(form())).ok).toBe(false);
   expect([...refunds]).toEqual([attempt]);
   if (action === refundPaymentChargeAttemptAction) expect(capture.mock.calls).toEqual([["payment_refunded"]]);
+});
+
+it("[seed 6719] a manual fee and receipt are committed once across a pair and an hour-late retry", async () => {
+  Object.assign(row, { charge_reason: "no_show_fee", status: "ready", created_at: new Date().toISOString() });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const results = await replayPair(() => chargeManualFeeAttemptAction(form()));
+    expect(results.filter(result => result.ok && result.receipt?.attempted)).toHaveLength(1);
+    expect(row.status).toBe("succeeded");
+    vi.advanceTimersByTime(3_600_000);
+    expect(await chargeManualFeeAttemptAction(form())).toMatchObject({ ok: true, receipt: { attempted: false } });
+    expect([...charges]).toEqual([attempt]);
+    expect([...receipts]).toEqual([attempt]);
+  } finally { vi.useRealTimers(); }
 });

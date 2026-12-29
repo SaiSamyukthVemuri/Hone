@@ -8,7 +8,7 @@ import path from "node:path";
 // 43k directories (7.5 GB) in the dev host's /tmp. tests/db/ is the DB lane's, not this unit lane's, and is not read.
 
 const ROOT = path.resolve(__dirname, "../..");
-const ALLOWED = new Set(["tests/helpers/tmp-dir.ts", "tests/source-guards/tmp-dir-cleanup.test.ts"]);
+const ALLOWED = new Set(["tests/helpers/owned-tmp-dir.ts", "tests/source-guards/tmp-dir-cleanup.test.ts"]);
 const BARE = /\bmkdtemp(?:Sync)?\b/;
 
 export function bareTempDirFiles(files: { rel: string; src: string }[]): string[] {

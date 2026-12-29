@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Args = Record<string, unknown>;
@@ -28,7 +29,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
     rpc: async (fn: string, args: Args) => {
       h.calls.push({ fn, args });
-      const answer = h.answers[fn];
+      const pending = h.answers[fn];
+      const answer = Array.isArray(pending) ? pending.shift() : pending;
       if (answer instanceof Error) return { data: null, error: { message: answer.message, code: "HN012" } };
       if (answer !== undefined) return { data: answer, error: null };
       if (fn === "claim_studio_message") {
@@ -206,4 +208,19 @@ describe("an offer that exists", () => {
     expect(h.calls.map((c) => c.args.p_terms)).toMatchObject([{ arrangement: "free_until", free_through: "2090-07-01", practitioner_limit: 4 }, { arrangement: "complimentary", free_through: null, practitioner_limit: 4 }]);
     expect(h.send).not.toHaveBeenCalled();
   });
+});
+
+it.each([
+  [6722, "create_studio_from_draft", () => create(), { status: "created", studio_id: ID, agreement_id: OFFER, message_id: MSG }, "already_created", 1],
+  [6723, "save_studio_draft", () => saveStudioDraftAction(ID, 2, form), { status: "saved", revision: 3 }, "changed", 0],
+  [6724, "revise_studio_offer", () => reviseOfferAction({ studioId: ID, base: OFFER, form: { ...form, plan: "solo" }, send: true, secondStudio: false }), { status: "revised", agreement_id: OFFER, message_id: MSG }, "changed", 1],
+  [6725, "send_studio_offer", () => sendOfferAction({ studioId: ID, agreementId: OFFER, after: MSG, secondStudio: false }), { status: "queued", message_id: MSG }, "in_progress", 1],
+  [6726, "extend_free_access", () => extendFreeAccessAction({ studioId: ID, base: OFFER, until: null, reason: "Agreed" }), { status: "extended", agreement_id: OFFER }, "changed", 0],
+] as const)("[seed %i] %s keeps one winning version and its mail count", async (_seed, fn, run, winner, loser, sends) => {
+  h.answers[fn] = [winner, { status: loser, studio_id: ID }];
+  const results = await replayPair(async () => (await run()).status);
+  expect(results.sort()).toEqual([winner.status, loser].sort());
+  expect(h.calls.filter(call => call.fn === fn)).toHaveLength(2);
+  expect(h.send).toHaveBeenCalledTimes(sends);
+  expect(h.calls.filter(call => call.fn === "finish_studio_message")).toHaveLength(sends);
 });
