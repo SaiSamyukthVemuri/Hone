@@ -604,7 +604,7 @@ export async function createTreatmentPlanStageAction(
     stage_length_unit: stageLengthUnitRaw,
     notes,
   };
-  const { error } = await supabase.from("treatment_plan_stages").insert({
+  let { error } = await supabase.from("treatment_plan_stages").insert({
     id,
     plan_id: planId,
     studio_id: check.planStudioId,
@@ -616,7 +616,7 @@ export async function createTreatmentPlanStageAction(
       .select("name, how_often_unit, visit_length_minutes, stage_length_value, stage_length_unit, notes")
       .eq("id", id).eq("studio_id", check.studioId).eq("plan_id", planId).maybeSingle();
     if (!lookupError && data && !matchesSubmission(data, values)) return SUBMISSION_CONFLICT;
-    if (!lookupError && data) return { ok: true };
+    if (!lookupError && data) error = null;
   }
   if (error) {
     return { ok: false, error: userFacingDbFailure("add the stage", error, "treatment_plan_stage_add_failed") };

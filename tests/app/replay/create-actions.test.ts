@@ -15,7 +15,7 @@ import { createClientAction } from "@/app/(app)/clients/new/actions";
 import { createClientForCalendarBookingAction } from "@/app/(app)/calendar/actions";
 import { createTreatmentPlanAction, createTreatmentPlanStageAction } from "@/app/(app)/clients/[id]/treatment-plans-actions";
 import { createServiceAction } from "@/app/(app)/settings/services/actions";
-import { createConsentTemplateAction } from "@/app/(app)/settings/consent/actions";
+import { createConsentTemplateAction, updateConsentTemplateAction } from "@/app/(app)/settings/consent/actions";
 import {
   addDisinfectantRecordAction, addExposureIncidentRecordAction, addSterileItemRecordAction,
 } from "@/app/(app)/records/actions";
@@ -323,17 +323,28 @@ it.each(cases)("%s shares one intent across sessions but accepts independent rep
   expect(send).toHaveBeenCalledTimes(emails * 3);
 });
 
-it("refreshes the service list when a retry recovers a committed save", async () => {
-  const key = crypto.randomUUID();
-  const save = (db: ReturnType<typeof databaseClient>) => request.run({ ...device(), db }, () => createServiceAction(form({
-    name: "Recovered", default_duration_minutes: "30",
-  }, key)));
-  vi.mocked(revalidatePath).mockClear();
-  expect(await save(databaseClient("after"))).toMatchObject({ ok: false });
-  expect(revalidatePath).not.toHaveBeenCalled();
-  expect(await save(databaseClient())).toMatchObject({ ok: true });
-  expect(revalidatePath).toHaveBeenCalledWith("/settings/services");
-  expect(tables.services).toHaveLength(1);
+it.each(cases.filter(([label]) => label === "service" || label === "consent draft" || label === "plan stage"))(
+  "%s refreshes the page when a retry recovers a committed save",
+  async (label, action, table, fields) => {
+    const key = crypto.randomUUID();
+    const save = (db: ReturnType<typeof databaseClient>) => request.run({ ...device(), db }, async () => action(form(fields, key)));
+    expect(await save(databaseClient("after"))).toMatchObject({ ok: false });
+    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(await save(databaseClient())).toMatchObject({ ok: true });
+    const path = label === "service" ? "/settings/services" : label === "consent draft" ? "/settings/consent" : "/clients/client";
+    expect(revalidatePath).toHaveBeenCalledExactlyOnceWith(path);
+    expect(tables[table]).toHaveLength(1);
+  },
+);
+
+it("a matching consent edit refreshes the page without advancing the version again", async () => {
+  tables.consent_form_templates = [{
+    id: "draft", studio_id: studio.id, version: 4, title: "Saved", description: null, body: "Updated", form_type: "general",
+  }];
+  const fd = form({ id: "draft", expected_version: "3", title: "Saved", body: "Updated" }, crypto.randomUUID());
+  expect(await updateConsentTemplateAction(fd)).toEqual({ ok: true, templateId: "draft" });
+  expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/settings/consent");
+  expect(updates).toBe(0);
 });
 
 it("separates service creation by studio and user even if another device copies a key", async () => {

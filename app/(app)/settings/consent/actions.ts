@@ -28,6 +28,11 @@ export type ConsentTemplateResult =
   | { ok: true; templateId: string }
   | { ok: false; error: string };
 
+function savedTemplate(templateId: string): ConsentTemplateResult {
+  revalidatePath("/settings/consent");
+  return { ok: true, templateId };
+}
+
 export async function createConsentTemplateAction(
   formData: FormData,
 ): Promise<ConsentTemplateResult> {
@@ -77,7 +82,7 @@ export async function createConsentTemplateAction(
       .select("id, title, description, body, form_type").eq("id", id).eq("studio_id", studio.id)
       .eq("created_by_practitioner_id", practitioner.id).maybeSingle();
     if (!lookupError && existing && !matchesSubmission(existing, { title, description: description || null, body, form_type: formType })) return SUBMISSION_CONFLICT;
-    if (!lookupError && existing) return { ok: true, templateId: existing.id };
+    if (!lookupError && existing) return savedTemplate(existing.id);
   }
   if (error || !created) {
     console.error(
@@ -90,8 +95,7 @@ export async function createConsentTemplateAction(
     return { ok: false, error: "Couldn't save the template. Please try again." };
   }
 
-  revalidatePath("/settings/consent");
-  return { ok: true, templateId: created.id };
+  return savedTemplate(created.id);
 }
 
 export async function updateConsentTemplateAction(
@@ -135,7 +139,7 @@ export async function updateConsentTemplateAction(
   const { data: existing, error: readError } = await readTemplate();
   if (readError) return { ok: false, error: "Could not check the template. Reload and try again." };
   if (!existing) return { ok: false, error: "Template not found." };
-  if (matchesSubmission(existing, values)) return { ok: true, templateId: id };
+  if (matchesSubmission(existing, values)) return savedTemplate(id);
   const expectedVersion = formData.get("expected_version");
   if (expectedVersion !== null && expectedVersion !== String(existing.version)) return changed;
 
@@ -163,8 +167,7 @@ export async function updateConsentTemplateAction(
     return { ok: false, error: "Couldn't update the template." };
   }
 
-  revalidatePath("/settings/consent");
-  return { ok: true, templateId: id };
+  return savedTemplate(id);
 }
 
 export type ConsentTemplateStatusResult =
