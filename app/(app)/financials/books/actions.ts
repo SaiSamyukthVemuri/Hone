@@ -96,7 +96,6 @@ export async function saveRecurringAction(input: SaveRecurringInput): Promise<{ 
       .eq("studio_id", who.studio.id).eq("created_by", who.practitioner.id).eq("id", input.clientRequestId).maybeSingle();
     if (prior.error || !prior.data) return REFUSED;
     const original = { ...prior.data };
-    // Posting advances next_date and clears first_receipt_id. Recover the initial values from the first charge.
     if (original.occurrences > 0) {
       const first = await supabase.from("practice_expenses").select("recurring_date, receipt_id")
         .eq("studio_id", who.studio.id).eq("recurring_template_id", schedule.id).order("recurring_date").limit(1).maybeSingle();
@@ -140,14 +139,12 @@ export async function uploadReceiptAction(fd: FormData): Promise<UploadReceiptRe
   const sha256 = await sha256Hex(bytes);
   const key = fd.get("clientRequestId");
   if (key !== null && (typeof key !== "string" || !UUID.test(key))) return REFUSED;
-  // Older forms have no submission ID. Keep their retries stable across devices.
   const id = await requestUuid(JSON.stringify(["receipt", who.studio.id, who.practitioner.id, key ?? [sha256, check.fileName]]));
   const supabase = await createClient();
   const path = receiptStorageKey(who.studio.id, id, check.extension);
   const up = await supabase.storage.from("practice-receipts").upload(path, bytes, { contentType: check.mediaType, upsert: false });
   const failed = { ok: false, message: "The receipt couldn't be saved. Try again." } as const;
   if (up.error) {
-    // A prior worker can have stored the bytes but crashed before inserting metadata.
     const stored = await supabase.storage.from("practice-receipts").download(path);
     if (stored.error || !stored.data || stored.data.size !== bytes.byteLength ||
       await sha256Hex(new Uint8Array(await stored.data.arrayBuffer())) !== sha256) return failed;

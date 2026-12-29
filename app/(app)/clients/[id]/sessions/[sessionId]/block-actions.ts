@@ -228,8 +228,6 @@ export async function createSessionBlockAction(
   const supabase = await createClient();
 
   if (typeof input.submissionId !== "string" || !input.submissionId.trim()) return SUBMISSION_REQUIRED;
-  // The initial-setup command accepts an empty setup and atomically records
-  // the block result against its key even when no readings were supplied.
   const { data: created, error } = await supabase.rpc("create_block_with_initial_setup", {
     p_setup_idempotency_key: stableUuidV8("session-block", studio.id, practitioner.id, input.submissionId),
     p_setup_mode_key: null,

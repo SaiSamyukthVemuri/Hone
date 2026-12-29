@@ -263,7 +263,6 @@ function KindCard({
   const history = sortNotes(notes).filter((n) => !latest || n.id !== latest.id);
 
   function handleSaved(note: ClientClinicalNote, authorName: string | null, savedTarget?: string) {
-    // A repeated receipt can arrive after the next editor has opened.
     if (knownNoteIds.current.has(note.id)) return;
     knownNoteIds.current.add(note.id);
     setNotes((prev) => {
@@ -555,8 +554,6 @@ function NoteForm({
     if (!typed && !locked) return Promise.resolve<SaveOutcome>({ status: "nothing" });
     return Promise.resolve<SaveOutcome>({ status: "held", message: "This note is not saved yet. Save it or cancel it first." });
   });
-  // The form unmounts on success. A submit already queued by React must
-  // keep this form's key, even if it runs after the first response.
   const beginSubmission = useSubmissionId();
   const [state, formAction] = useActionState(
     async (_prev: FormState, formData: FormData): Promise<FormState> => {
