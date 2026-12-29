@@ -87,8 +87,6 @@ export async function readBillingProfile(stripe: Stripe, customerId: string, sub
 }
 
 // Constraint: a Stripe customer belongs to one studio, also after a restart (0387).
-// Stripe keeps an invoice paid after a refund. Only attribute a refund when
-// the entire payment intent belongs to this invoice.
 async function invoiceRefund(stripe: Stripe, invoice: Stripe.Invoice): Promise<number | null> {
   const payments = invoice.payments;
   if (!payments || payments.has_more) return null;
