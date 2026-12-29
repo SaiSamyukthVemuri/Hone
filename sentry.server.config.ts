@@ -6,6 +6,7 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from "@sentry/nextjs";
+import { sentryEnvironmentOptions } from "@/lib/observability/sentry-environment";
 import {
   scrubBreadcrumb,
   scrubSpan,
@@ -20,6 +21,7 @@ import {
 import { beforeSendWithE2eFaultSuppression } from "@/lib/observability/sentry-e2e-fault";
 
 Sentry.init({
+  ...sentryEnvironmentOptions,
   dsn: "https://83582fd24c2d75b0a2ada024251147bc@o4511758551941120.ingest.us.sentry.io/4511758557839360",
 
   sendDefaultPii: false,

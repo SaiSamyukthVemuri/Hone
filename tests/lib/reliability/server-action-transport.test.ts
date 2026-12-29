@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   absorbTransportFailure,
+  isUnconfirmedActionResponse,
   isServerActionTransportFailure,
 } from "@/lib/reliability/server-action-transport";
 
@@ -76,5 +77,20 @@ describe("absorbTransportFailure — a rejection handler for best-effort writes"
 
     const bug = new TypeError("Cannot read properties of undefined (reading 'ok')");
     await expect(Promise.reject(bug).catch(absorbTransportFailure)).rejects.toBe(bug);
+  });
+});
+
+describe("isUnconfirmedActionResponse", () => {
+  it("distinguishes a missing reply from an absorbable failure", () => {
+    for (const error of [
+      new TypeError("network error"),
+      new Error("An unexpected response was received from the server."),
+    ]) {
+      expect(isUnconfirmedActionResponse(error)).toBe(true);
+      expect(() => absorbTransportFailure(error)).toThrow(error);
+    }
+    expect(isUnconfirmedActionResponse(new TypeError("Failed to fetch"))).toBe(true);
+    expect(isUnconfirmedActionResponse(new Error("network error"))).toBe(false);
+    expect(isUnconfirmedActionResponse(new TypeError("Cannot read properties of undefined"))).toBe(false);
   });
 });

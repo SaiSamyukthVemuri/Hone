@@ -733,7 +733,12 @@ test("the dashboard offers the owner a capacity CTA that reaches the page", asyn
   // dashboard's overview renders under `isOwner`, and nothing else in this spec
   // covered it — a regression exposing or breaking it would have gone unnoticed.
   await loginAsOwner(page, seed);
-  await page.goto("/dashboard");
+  const uncaught: string[] = [];
+  page.on("pageerror", (error) => uncaught.push(error.name));
+  const dashboard = await page.goto("/dashboard");
+  const policy = dashboard?.headers()["content-security-policy"];
+  expect(policy).toContain("script-src ");
+  expect(policy).not.toContain("'unsafe-eval'");
   await showOverview(page);
 
   // SCOPED TO THE DASHBOARD'S OWN CONTENT, not the page. A page-wide locator
@@ -752,8 +757,9 @@ test("the dashboard offers the owner a capacity CTA that reaches the page", asyn
 
   // WHERE IT GOES, not just that it exists.
   await cta.click();
-  await page.waitForURL("**/dashboard/capacity");
+  await expect(page).toHaveURL(/\/dashboard\/capacity$/);
   await expect(page.getByRole("heading", { name: "Practice capacity" })).toBeVisible();
+  expect(uncaught).toEqual([]);
 });
 
 test("an ordinary practitioner is offered the capacity entry neither in search nor on the dashboard", async ({

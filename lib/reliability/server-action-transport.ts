@@ -10,3 +10,13 @@ export function isServerActionTransportFailure(error: unknown): boolean {
 export function absorbTransportFailure(error: unknown): void {
   if (!isServerActionTransportFailure(error)) throw error;
 }
+
+// Constraint: A broken response can follow a successful write. Reconcile before retrying.
+export function isUnconfirmedActionResponse(error: unknown): boolean {
+  return (
+    isServerActionTransportFailure(error) ||
+    (error instanceof TypeError && error.message === "network error") ||
+    (error instanceof Error &&
+      error.message === "An unexpected response was received from the server.")
+  );
+}

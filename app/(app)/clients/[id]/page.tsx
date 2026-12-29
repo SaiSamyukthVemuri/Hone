@@ -99,7 +99,7 @@ import {
   updateTreatmentPlanNotesAction,
   updateTreatmentPlanStageAction,
 } from "./treatment-plans-actions";
-import { updateClientPersonalNotesAction } from "./personal-notes-actions";
+import { checkClientPersonalNotesAction, updateClientPersonalNotesAction } from "./personal-notes-actions";
 import { getClientPersonalNotes } from "@/lib/clients/personal-notes-queries";
 import { firstVisitMatchFor } from "@/lib/clients/first-visit-match";
 import { ClientPersonalNotesEditor } from "@/components/client-personal-notes-editor";
@@ -1163,10 +1163,12 @@ export default async function ClientCheatSheetPage({
                 key={client.id}
                 clientId={client.id}
                 initial={{
+                  updated_at: personalNotes?.updated_at ?? null,
                   personal_notes: personalNotes?.personal_notes ?? "",
                   private_warnings: personalNotes?.private_warnings ?? "",
                 }}
                 action={updateClientPersonalNotesAction}
+                checkAction={checkClientPersonalNotesAction.bind(null, { studioId: studio.id, practitionerId: practitioner.id, clientId: client.id })}
               />
 
               {clinicalNoteSections && (
