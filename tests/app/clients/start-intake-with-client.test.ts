@@ -139,6 +139,7 @@ function intakeRow(over: Partial<Row> = {}): Row {
 function fd(clientId: string = CLIENT, extra: Record<string, string> = {}): FormData {
   const f = new FormData();
   f.set("client_id", clientId);
+  f.set("submission_id", "synthetic-request");
   for (const [k, v] of Object.entries(extra)) f.set(k, v);
   return f;
 }
@@ -185,9 +186,8 @@ describe("1. starting an intake with the client present", () => {
     const res = await startAssistedIntakeAction(fd());
     expect(res.ok).toBe(true);
     expect(sendIntakeUpdateRequestToClient).not.toHaveBeenCalled();
-    expect(stampIntakeLinkIssued).toHaveBeenCalledWith(expect.anything(), NEW_INTAKE, {
-      emailed: false,
-    });
+    expect(createIntakeRequestForClient.mock.calls[0][0].request).toEqual({ id: expect.any(String), assisted: true, email: null });
+    expect(stampIntakeLinkIssued).not.toHaveBeenCalled();
   });
   it("a browser-supplied send_email cannot turn the email back on", async () => {
     const res = await startAssistedIntakeAction(fd(CLIENT, { send_email: "true" }));

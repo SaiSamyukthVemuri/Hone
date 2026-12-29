@@ -108,8 +108,10 @@ describe("stamping helper + every mint path stamps metadata", () => {
     expect(ACTIONS).not.toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), intake\.id, \{\s*emailed: true/);
     expect(ACTIONS).toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), intake\.id, \{\s*emailed: false,?\s*\}\)/);
   });
-  it("request-update stamps emailed only when actually emailed", () => {
-    expect(ACTIONS).toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), created\.id, \{\s*emailed: emailSent,?\s*\}\)/);
+  it("the initial email and the resend share the same settlement path", () => {
+    expect(ACTIONS).toContain("deliverIntake(createAdminClient(), requestId, auth, created.intakeId, auth.client.email");
+    expect(ACTIONS).toContain("deliverIntake(createAdminClient(), requestId, auth, intake.id, auth.client.email");
+    expect(ACTIONS).not.toContain("stampIntakeLinkIssued(createAdminClient(), created.id");
   });
   it("no raw token stored + no token/PII logging in the stamp", () => {
     expect(QUERIES).not.toMatch(/intake_link_token|token:/);

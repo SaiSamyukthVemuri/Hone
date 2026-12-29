@@ -79,7 +79,7 @@ export const concurrentWrites = {
     "requestReplacementPortalLink", "sendPortalLinkAction", "verifyPortalMagicLinkAction",
   ],
   "app/replay/intake-resend.faults": [
-    "resendIntakeEmailAction",
+    "resendIntakeEmailAction", "requestIntakeUpdateAction", "startAssistedIntakeAction",
   ],
   "app/replay/payment-commands": [
     "cancelManualFeeChargeAttemptAction", "closeDeclinedFeeAttemptAction", "executeSessionPaymentChargeAction",
@@ -256,9 +256,6 @@ export const successfulWrites = {
   ],
   "app/clients/capture-stage-ui": [
     "uploadTreatmentImageAction",
-  ],
-  "app/clients/start-intake-with-client": [
-    "requestIntakeUpdateAction", "startAssistedIntakeAction",
   ],
   "app/finish-visit-and-waive-fee": [
     "finishVisitAndWaiveFeeAction",

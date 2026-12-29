@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 394,
-    "last": "0719_demo_request_replay.sql",
-    "sha256": "05bf5fc11ae5c40b9cbe1e8f7185fbe48e54ca7e8dd3839b9f145eafeb356d95"
+    "count": 395,
+    "last": "0720_intake_request_receipts.sql",
+    "sha256": "c8c5c5e8f3b9f9117fc4f0d0771c7d41519ed71eafd8497b445d18237171eaf4"
   },
   "public": {
     "tables": [
@@ -592,6 +592,7 @@
       "issue_desk_card_proof",
       "issue_new_client_waitlist_invitation",
       "issue_scoped_new_client_waitlist_invitation",
+      "issue_staff_intake_once",
       "issue_waitlist_preference_grant",
       "join_new_client_waitlist",
       "join_new_client_waitlist_guarded",
