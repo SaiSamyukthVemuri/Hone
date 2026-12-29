@@ -53,7 +53,7 @@ describe("owner billing overview", () => {
       { ...invoice, id: "in_4", parent: null },
       { ...invoice, id: "in_3", status: "open", amount_remaining: 4900, invoice_pdf: "https://other.example/pdf", parent: { subscription_details: { subscription: "sub_ended" } } }], has_more: true });
     const page = await readBillingInvoices(stripe, customer.id, sub.id, false, "in_last");
-    expect(list).toHaveBeenCalledWith({ customer: "cus_1", starting_after: "in_last", limit: 6 });
+    expect(list).toHaveBeenCalledWith({ customer: "cus_1", starting_after: "in_last", limit: 6, expand: ["data.payments"] });
     expect(page.rows.map(row => row.id)).toEqual(["in_1", "in_3"]);
     expect(page.rows[0]).toMatchObject({ pdf: invoice.invoice_pdf, total: 4900, tax: 0, credited: 0, former: false });
     expect(page.rows[1]).toMatchObject({ pdf: null, payable: true, former: true });
@@ -63,6 +63,19 @@ describe("owner billing overview", () => {
       await expect(readBillingInvoices(stripe, customer.id, sub.id, false)).rejects.toThrow();
     }
   });
+
+  it.each([[4900, "succeeded", 4900], [900, "succeeded", 900], [4900, "pending", 0], [4900, "failed", 0]] as const)(
+    "displays only completed refunds (%i %s)", async (amount, status, expected) => {
+      const payment = { payment: { type: "payment_intent", payment_intent: "pi_1" }, invoice: invoice.id,
+        amount_paid: 4900, status: "paid", currency: "usd", livemode: false };
+      vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
+        amount_paid: 4900, payments: { data: [payment], has_more: false } }], has_more: false });
+      const refunds = vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list").mockResolvedValue({
+        data: [{ amount, status, payment_intent: "pi_1", currency: "usd" }], has_more: false });
+      const page = await readBillingInvoices(stripe, customer.id, sub.id, false);
+      expect(refunds).toHaveBeenCalledWith({ payment_intent: "pi_1", limit: 100 });
+      expect(page.rows[0]).toMatchObject({ status: "paid", refunded: expected, total: 4900 });
+    });
 
   it("passes on Stripe's own tax and credited amounts", async () => {
     vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice, total: 5537, total_taxes: [{ amount: 245 }, { amount: 392 }],

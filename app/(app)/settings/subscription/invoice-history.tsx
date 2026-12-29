@@ -18,6 +18,8 @@ function Amount({ row }: { row: InvoiceRow }) {
   return <>
     <span className="block text-fg">{money(row.total)}</span>
     {row.tax > 0 && <span className="block text-xs text-fg-muted">{money(row.total - row.tax)} plus {money(row.tax)} tax</span>}
+    {row.refunded === null && <span className="block text-xs text-fg-muted">Refund status unavailable</span>}
+    {typeof row.refunded === "number" && row.refunded > 0 && <span className="block text-xs text-fg-muted">{money(row.refunded)} refunded</span>}
     {row.credited > 0 && <span className="block text-xs text-fg-muted">{money(row.credited)} credited</span>}
   </>;
 }
@@ -55,7 +57,8 @@ export function InvoiceHistory({ initial, studioId, timezone }: {
             <th scope="col" className="px-2.5 py-3 text-right font-medium sm:px-4">Actions</th></tr>
         </thead>
         <tbody className="divide-y divide-line">{rows.map(row => {
-          const [label, tone] = statuses[row.status];
+          const [label, tone] = row.refunded && row.refunded === row.total
+            ? ["Refunded", "neutral"] as const : statuses[row.status];
           const date = formatter.format(row.date * 1000);
           return <tr key={row.id}>
             <td className="px-2.5 py-3 sm:px-4"><time dateTime={new Date(row.date * 1000).toISOString()}>{date}</time>
