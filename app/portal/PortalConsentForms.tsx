@@ -1,7 +1,7 @@
 "use client";
 
 import { SuccessCheck } from "@/components/ui/success-check";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { ConsentFormTemplateForPortal } from "@/lib/consent/queries";
 import { TREATMENT_CONSENT_STATUS_LABEL, type TreatmentConsentState } from "@/lib/consent/signature-status";
@@ -96,6 +96,7 @@ function PortalConsentSignForm({
   template: ConsentFormTemplateForSigning;
   onCancel: () => void;
 }) {
+  const submission = useRef<string | null>(null);
   const [signatureName, setSignatureName] = useState("");
   const [agreed, setAgreed] = useState(false);
   const isPhotoConsent = template.form_type === "photo_consent";
@@ -148,6 +149,8 @@ function PortalConsentSignForm({
       return;
     }
     const fd = new FormData();
+    submission.current ??= crypto.randomUUID();
+    fd.set("submission_id", submission.current);
     fd.set("template_id", template.id);
     fd.set("signature_name", trimmed);
     fd.set("agreed", "true");
@@ -157,7 +160,9 @@ function PortalConsentSignForm({
       fd.set("response", photoResponse);
     }
     startTransition(async () => {
-      const r = await signConsentFormAction(fd);
+      const r = await signConsentFormAction(fd).catch(() => ({
+        ok: false as const, error: "We couldn’t confirm your signature. Retry here with the same details.",
+      }));
       if (!r.ok) {
         setError(r.error);
         return;

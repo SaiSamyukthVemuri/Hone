@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
@@ -171,4 +172,15 @@ describe("acceptChosenInvitationAction", () => {
     expect(ctx.adminRpc).not.toHaveBeenCalled();
     expect(ctx.clearSelection).not.toHaveBeenCalled();
   });
+});
+
+it("[seed 7014] the original and already linked result open the same dashboard for the same account", async () => {
+  ctx.adminRpc.mockResolvedValueOnce({ data: { status: "linked" }, error: null })
+    .mockResolvedValueOnce({ data: { status: "already_linked" }, error: null });
+  await replayPair(async () => {
+    await expect(acceptChosenInvitationAction(null, choose(B))).rejects.toThrow("REDIRECT:/dashboard");
+  });
+  expect(ctx.adminRpc).toHaveBeenCalledTimes(2);
+  expect(ctx.adminRpc.mock.calls[0]).toEqual(ctx.adminRpc.mock.calls[1]);
+  expect(ctx.clearSelection).not.toHaveBeenCalled();
 });

@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   verifyOtp: vi.fn(),
@@ -139,4 +140,12 @@ describe("failure is generic", () => {
     const wrong = await verifyLoginCodeAction(EMAIL, "87654321");
     expect(unknown).toEqual(wrong);
   });
+});
+
+it("[seed 7002] the same consumed code opens one dashboard and refuses the other submission", async () => {
+  h.verifyOtp.mockResolvedValueOnce({ data: { user: { id: USER }, session: {} }, error: null })
+    .mockResolvedValueOnce({ data: { user: null, session: null }, error: { message: "Token has expired or is invalid" } });
+  expect((await replayPair(() => landing())).sort()).toEqual(["/dashboard", "RETURNED:" + JSON.stringify(FAILED)]);
+  expect(h.redirect).toHaveBeenCalledTimes(1);
+  expect(h.verifyOtp.mock.calls[0]).toEqual(h.verifyOtp.mock.calls[1]);
 });

@@ -1,6 +1,6 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
+import { SUBMISSION_REQUIRED, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -32,6 +32,8 @@ export type SignedUrlResult =
 const UPLOAD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 type ExistingUpload = {
+  uploaded_by: string;
+  storage_path: string;
   client_id: string;
   session_id: string | null;
   session_block_id: string | null;
@@ -46,7 +48,7 @@ async function findUploadInStudio(
 ): Promise<ExistingUpload | null> {
   const { data, error } = await admin
     .from("treatment_images")
-    .select("client_id, session_id, session_block_id, deleted_at, capture_stage")
+    .select("uploaded_by, storage_path, client_id, session_id, session_block_id, deleted_at, capture_stage")
     .eq("id", id)
     .eq("studio_id", studioId)
     .maybeSingle();
@@ -96,7 +98,7 @@ async function labelNotSavedAfter(
 export async function uploadTreatmentImageAction(
   formData: FormData,
 ): Promise<UploadCallResult> {
-  const { studio } = await getCurrentPractitionerWithStudio();
+  const { studio, practitioner } = await getCurrentPractitionerWithStudio();
 
   const clientId = String(formData.get("clientId") ?? "");
   const file = formData.get("file");
@@ -115,8 +117,10 @@ export async function uploadTreatmentImageAction(
   const requestedSessionBlockId = String(
     formData.get("sessionBlockId") ?? "",
   ).trim();
-  const requestedUploadId = String(formData.get("uploadId") ?? "").trim();
-  if (requestedUploadId && !UPLOAD_ID_RE.test(requestedUploadId)) {
+  const uploadIds = formData.getAll("uploadId");
+  if (uploadIds.length !== 1) return SUBMISSION_REQUIRED;
+  const id = String(uploadIds[0]).trim();
+  if (!UPLOAD_ID_RE.test(id)) {
     return { ok: false, error: "Could not upload the image." };
   }
 
@@ -196,7 +200,6 @@ export async function uploadTreatmentImageAction(
       return { ok: false, error: "Could not upload the image." };
     }
 
-    const id = requestedUploadId || randomUUID();
     const storagePath = buildTreatmentImagePath({
       studioId: studio.id,
       clientId,
@@ -223,42 +226,48 @@ export async function uploadTreatmentImageAction(
       return labelNotSaved ? { ok: true, labelNotSaved: true } : { ok: true };
     };
     const restoreFailed: UploadCallResult = { ok: false, error: "Could not store the image. Please retry." };
-    const ensureObject = async (): Promise<boolean> => {
-      const { data: present } = await admin.storage.from(TREATMENT_IMAGES_BUCKET).exists(storagePath);
-      if (present) return true;
+    const matches = (row: ExistingUpload) =>
+      row.uploaded_by === practitioner.id && row.storage_path === storagePath &&
+      isSameUpload(row, clientId, sessionId, sessionBlockId);
+
+    // Constraint: A conflicting upload can precede its metadata. Never overwrite the winner.
+    const checkStored = async (): Promise<UploadCallResult | null> => {
+      const { data, error } = await admin.storage.from(TREATMENT_IMAGES_BUCKET).download(storagePath);
+      if (error || !data) return restoreFailed;
+      return Buffer.from(await data.arrayBuffer()).equals(sanitized.bytes) ? null : SUBMISSION_CONFLICT;
+    };
+    const ensureObject = async (replay: boolean): Promise<UploadCallResult | null> => {
+      const { data: present, error } = await admin.storage.from(TREATMENT_IMAGES_BUCKET).exists(storagePath);
+      if (present) return replay ? checkStored() : null;
+      if (error && String(error.status) !== "404") return restoreFailed;
       const { error: restoreErr } = await admin.storage
         .from(TREATMENT_IMAGES_BUCKET)
         .upload(storagePath, sanitized.bytes, {
           contentType: sanitized.contentType,
-          upsert: true,
+          upsert: false,
         });
-      return !restoreErr;
+      if (!restoreErr) return null;
+      return isStorageConflict(restoreErr) ? checkStored() : restoreFailed;
     };
-    if (requestedUploadId) {
-      const existing = await findUploadInStudio(admin, studio.id, id);
-      if (existing) {
-        if (!isSameUpload(existing, clientId, sessionId, sessionBlockId)) {
-          return { ok: false, error: "Could not upload the image." };
-        }
-        if (!(await ensureObject())) return restoreFailed;
-        return finish(id, existing);
-      }
-    }
+    const recover = async (existing: ExistingUpload): Promise<UploadCallResult> => {
+      if (!matches(existing)) return SUBMISSION_CONFLICT;
+      return (await ensureObject(true)) ?? finish(id, existing);
+    };
+    const existing = await findUploadInStudio(admin, studio.id, id);
+    if (existing) return await recover(existing);
 
-    let { error: upErr } = await admin.storage
+    const { error: storageError } = await admin.storage
       .from(TREATMENT_IMAGES_BUCKET)
       .upload(storagePath, sanitized.bytes, {
         contentType: sanitized.contentType,
         upsert: false,
       });
-    if (upErr && requestedUploadId && isStorageConflict(upErr)) {
-      ({ error: upErr } = await admin.storage
-        .from(TREATMENT_IMAGES_BUCKET)
-        .upload(storagePath, sanitized.bytes, {
-          contentType: sanitized.contentType,
-          upsert: true,
-        }));
+    const conflict = isStorageConflict(storageError);
+    if (conflict) {
+      const failure = await checkStored();
+      if (failure) return failure;
     }
+    const upErr = conflict ? null : storageError;
     if (upErr) {
       await recordOpsAlert({
         severity: "warning",
@@ -286,31 +295,16 @@ export async function uploadTreatmentImageAction(
     const { error: insErr } = hasDetails
       ? await supabase.rpc("create_treatment_image_with_details", { ...metadata, ...details.data })
       : await supabase.rpc("create_treatment_image_metadata", metadata);
-    if (insErr && requestedUploadId) {
-      const winner = await findUploadInStudio(admin, studio.id, id);
-      if (winner) {
-        const restored = winner.client_id !== clientId || (await ensureObject());
-        if (!isSameUpload(winner, clientId, sessionId, sessionBlockId)) {
-          return { ok: false, error: "Could not upload the image." };
-        }
-        if (!restored) return restoreFailed;
-        return finish(id, winner);
-      }
-    }
     if (insErr) {
+      const winner = await findUploadInStudio(admin, studio.id, id);
+      if (winner) return await recover(winner);
+      // Constraint: Only the original uploader may compensate a failed metadata insert.
+      if (conflict) return restoreFailed;
       const { error: rmErr } = await admin.storage
         .from(TREATMENT_IMAGES_BUCKET)
         .remove([storagePath]);
-      if (requestedUploadId) {
-        const recorded = await findUploadInStudio(admin, studio.id, id);
-        if (recorded) {
-          const restored = recorded.client_id !== clientId || (await ensureObject());
-          if (isSameUpload(recorded, clientId, sessionId, sessionBlockId)) {
-            return restored ? finish(id, recorded) : restoreFailed;
-          }
-          return { ok: false, error: "Could not upload the image." };
-        }
-      }
+      const recorded = await findUploadInStudio(admin, studio.id, id);
+      if (recorded) return await recover(recorded);
       await recordOpsAlert({
         severity: rmErr ? "critical" : "warning",
         event: rmErr
@@ -327,7 +321,8 @@ export async function uploadTreatmentImageAction(
       return { ok: false, error: "Could not save the image. Please retry." };
     }
 
-    if (requestedUploadId && !(await ensureObject())) return restoreFailed;
+    const failure = await ensureObject(false);
+    if (failure) return failure;
 
     if (sanitized.thumbBytes) {
       const thumbPath = buildTreatmentImageThumbPath(storagePath);

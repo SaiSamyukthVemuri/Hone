@@ -25,7 +25,7 @@ function form() {
   return data;
 }
 
-function active(outcome = "saved") {
+function active(outcome: string | (() => string) = "saved") {
   vi.mocked(requirePortalSessionForAction).mockResolvedValue({ ok:true, session });
   const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     if (String(url).includes("rpc/")) {
@@ -33,7 +33,7 @@ function active(outcome = "saved") {
         p_client:"c", p_session:"s", p_studio:"org", p_expected:edits,
         p_values:{ ...edits, preferred_name:"Lee Anne" },
       });
-      return Response.json(outcome);
+      return Response.json(typeof outcome === "string" ? outcome : outcome());
     }
     expect(String(url)).toContain("studio_id=eq.org");
     expect(String(url)).toContain("id=eq.c");
@@ -126,4 +126,17 @@ it("seed 6405 converges on a withdrawn profile photo for the signed-in client", 
   });
   expect(pair).toEqual([{ error: null }, { error: null }]);
   expect([...photos]).toEqual(["other"]);
+});
+
+it("[seed 7030] two profile edits against one revision save once and surface the stale result", async () => {
+  let commits = 0;
+  const fetch = active(() => commits++ === 0 ? "saved" : "stale");
+  const results = await replayPair(() => {
+    const data = form();
+    data.set("preferred_name", "Lee Anne");
+    return saveProfile(revision, data);
+  });
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(results.filter(r => r.error === null)).toHaveLength(1);
+  expect(results.find(r => r.error)?.error).toContain("Reload");
 });

@@ -29,11 +29,20 @@ export const concurrentWrites = {
   "app/admin/rollouts-actions": [
     "addPilotStudioAction", "removePilotStudioAction", "setRolloutModeAction",
   ],
+  "app/admin/taxes": [
+    "emailOwnersAction", "endTaxAction", "startTaxAction",
+  ],
   "app/admin/terms-notice-action": [
     "termsNoticeAction", "termsNoticeChoiceAction", "termsNoticeDeliveryAction",
   ],
   "app/appointment-settlement-jurisdiction-missing": [
     "recordAppointmentSettlementAction",
+  ],
+  "app/auth/login-code-action": [
+    "verifyLoginCodeAction",
+  ],
+  "app/auth/login-rate-limit": [
+    "requestPractitionerMagicLinkAction",
   ],
   "app/book/first-visit-studio-managed": [
     "startFirstVisitBookingAction",
@@ -41,14 +50,35 @@ export const concurrentWrites = {
   "app/book/invitation-conversion": [
     "publicBookAppointmentAction",
   ],
+  "app/book/new-client-waitlist-durable-commit": [
+    "submitNewClientBookingWaitlistAction",
+  ],
   "app/calendar/b8-manual-postcare-command": [
     "sendPostcareEmailAction",
   ],
   "app/calendar/booking-post-commit-safety": [
     "bookAppointmentForClientAction",
   ],
+  "app/calendar/cancel-notification-log-bounded": [
+    "cancelAppointmentAction",
+  ],
+  "app/calendar/check-practitioner": [
+    "reassignOpenAppointmentAction",
+  ],
+  "app/calendar/finish-completion-contract": [
+    "markAppointmentCompleteAction",
+  ],
   "app/calendar/manual-fee-implementation": [
     "prepareManualFeeChargeAction",
+  ],
+  "app/cancel/free-consult-waitlist-only": [
+    "publicCancelAppointmentAction",
+  ],
+  "app/clients/assisted-intake-entry": [
+    "handOffAssistedIntakeAction", "saveAssistedIntakeStepAction",
+  ],
+  "app/clients/treatment-image-upload-idempotent": [
+    "uploadTreatmentImageAction",
   ],
   "app/dashboard/attention-dismiss-wiring": [
     "dismissAttentionAction", "restoreAttentionAction",
@@ -59,8 +89,35 @@ export const concurrentWrites = {
   "app/finish-visit-and-waive-fee": [
     "finishVisitAndWaiveFeeAction", "waiveAppointmentFeeAction",
   ],
+  "app/hon11-open-checkout-chart-action": [
+    "openCheckoutChartAction",
+  ],
+  "app/intake/booking-intake-deferred-consent": [
+    "submitBookingIntakeAction",
+  ],
+  "app/intake/diabetes-thyroid-submit-gate": [
+    "saveIntakeStepAction", "submitIntakeAction",
+  ],
+  "app/invitation/accept-chooser": [
+    "acceptChosenInvitationAction",
+  ],
+  "app/invitation/accept-completion": [
+    "acceptInvitationAction",
+  ],
+  "app/invitation/accept-offer": [
+    "acceptOfferAction",
+  ],
+  "app/machines/machine-setup-actions": [
+    "recordBlockMachineIdentityAction", "recordSetupSubmissionAction",
+  ],
   "app/portal/card-replace-in-flight-charge": [
     "createCardSetupIntentAction",
+  ],
+  "app/portal/consent-stale-form-integrity": [
+    "signConsentFormAction",
+  ],
+  "app/portal/finish-booking-intake": [
+    "finishBookingAction",
   ],
   "app/portal/notification-actions": [
     "saveReminderChoice",
@@ -185,8 +242,23 @@ export const concurrentWrites = {
     "noTimesWorkAction", "requestInvitationProofAction", "submitInvitationProofAction",
     "timesDontWorkAction",
   ],
+  "app/reschedule/token-delivery-and-post-commit": [
+    "rescheduleAppointmentViaTokenAction",
+  ],
+  "app/selfserve-invitation-and-page-review": [
+    "markBookingPageReviewedAction",
+  ],
   "app/sessions/convert-multiplex-actions": [
     "convertAreaToMultiplexAction", "finishMultiplexSwitchAction",
+  ],
+  "app/sessions/prepare-final-amount-authority": [
+    "prepareSessionPaymentChargeAction",
+  ],
+  "app/sessions/prepare-session-payment-tax": [
+    "cancelReadySessionPaymentAction",
+  ],
+  "app/settings/data/export-emission-parity": [
+    "exportStudioDataAction",
   ],
   "app/settings/google-calendar-destination-actions": [
     "chooseDestinationModeAction", "provisionDedicatedCalendarAction", "selectOwnedCalendarAction",
@@ -201,8 +273,14 @@ export const concurrentWrites = {
   "app/settings/import/import-partial-failure-characterization": [
     "confirmImportAction",
   ],
+  "app/settings/machine-switch-actions": [
+    "saveStudioMachinesAction",
+  ],
   "app/settings/new-studio-texts": [
     "setWaitlistTextsAction",
+  ],
+  "app/settings/platform-fee-acceptance": [
+    "acceptPlatformFeeAction",
   ],
   "app/settings/subscription-cancel-period-end": [
     "changeSubscription",
@@ -219,20 +297,32 @@ export const concurrentWrites = {
   "app/signup-sign-in-limits": [
     "confirmOwnerCode", "startOwnerSignIn",
   ],
+  "app/support-access/support-access": [
+    "requestSupportAction",
+  ],
   "app/visit-payment-actions": [
     "prepareSplitCardPaymentAction",
     "cancelSplitCardAttemptAction", "confirmTransferAction", "recheckCardRefundAction",
     "recordExternalPaymentAction", "refundCardPaymentAction", "refundExternalPaymentAction",
     "resolveRefundReviewAction", "startSplitBillAction", "voidTransferAction",
   ],
+  "desk/desk-booking-actions": [
+    "bookDeskOpeningAction",
+  ],
   "lib/booking/first-visit-card": [
     "beginFirstVisitCard",
+  ],
+  "lib/calendar/move-appointment-actions": [
+    "moveAppointmentAction",
   ],
   "lib/intake/studio-questions": [
     "saveStudioQuestions",
   ],
   "lib/portal/profile": [
-    "changeProfilePhoto",
+    "changeProfilePhoto", "saveProfile",
+  ],
+  "lib/staff-welcome": [
+    "completeStaffWelcome",
   ],
   "lib/subscriptions/another-studio-checkout": [
     "beginAnotherStudioCheckout", "beginStudioCheckout",
@@ -249,98 +339,8 @@ export const concurrentWrites = {
 } as const;
 
 export const successfulWrites = {
-  "app/admin/taxes": [
-    "emailOwnersAction", "endTaxAction", "startTaxAction",
-  ],
-  "app/auth/login-code-action": [
-    "verifyLoginCodeAction",
-  ],
-  "app/auth/login-rate-limit": [
-    "requestPractitionerMagicLinkAction",
-  ],
-  "app/book/new-client-waitlist-durable-commit": [
-    "submitNewClientBookingWaitlistAction",
-  ],
-  "app/calendar/cancel-notification-log-bounded": [
-    "cancelAppointmentAction",
-  ],
-  "app/calendar/check-practitioner": [
-    "reassignOpenAppointmentAction",
-  ],
-  "app/calendar/finish-completion-contract": [
-    "markAppointmentCompleteAction",
-  ],
-  "app/cancel/free-consult-waitlist-only": [
-    "publicCancelAppointmentAction",
-  ],
-  "app/clients/assisted-intake-entry": [
-    "handOffAssistedIntakeAction", "saveAssistedIntakeStepAction",
-  ],
-  "app/clients/capture-stage-ui": [
-    "uploadTreatmentImageAction",
-  ],
-  "app/hon11-open-checkout-chart-action": [
-    "openCheckoutChartAction",
-  ],
-  "app/intake/booking-intake-deferred-consent": [
-    "submitBookingIntakeAction",
-  ],
-  "app/intake/diabetes-thyroid-submit-gate": [
-    "saveIntakeStepAction", "submitIntakeAction",
-  ],
-  "app/invitation/accept-chooser": [
-    "acceptChosenInvitationAction",
-  ],
-  "app/invitation/accept-completion": [
-    "acceptInvitationAction",
-  ],
-  "app/invitation/accept-offer": [
-    "acceptOfferAction",
-  ],
   "app/machines/machine-setup-actions": [
-    "recordBlockMachineIdentityAction", "recordReadingsAction", "recordSetupSubmissionAction",
-  ],
-  "app/portal/consent-stale-form-integrity": [
-    "signConsentFormAction",
-  ],
-  "app/portal/finish-booking-intake": [
-    "finishBookingAction",
-  ],
-  "app/reschedule/token-delivery-and-post-commit": [
-    "rescheduleAppointmentViaTokenAction",
-  ],
-  "app/selfserve-invitation-and-page-review": [
-    "markBookingPageReviewedAction",
-  ],
-  "app/sessions/prepare-final-amount-authority": [
-    "prepareSessionPaymentChargeAction",
-  ],
-  "app/sessions/prepare-session-payment-tax": [
-    "cancelReadySessionPaymentAction",
-  ],
-  "app/settings/data/export-emission-parity": [
-    "exportStudioDataAction",
-  ],
-  "app/settings/machine-switch-actions": [
-    "saveStudioMachinesAction",
-  ],
-  "app/settings/platform-fee-acceptance": [
-    "acceptPlatformFeeAction",
-  ],
-  "app/support-access/support-access": [
-    "requestSupportAction",
-  ],
-  "desk/desk-booking-actions": [
-    "bookDeskOpeningAction",
-  ],
-  "lib/calendar/move-appointment-actions": [
-    "moveAppointmentAction",
-  ],
-  "lib/portal/profile": [
-    "saveProfile",
-  ],
-  "lib/staff-welcome": [
-    "completeStaffWelcome",
+    "recordReadingsAction",
   ],
 } as const;
 

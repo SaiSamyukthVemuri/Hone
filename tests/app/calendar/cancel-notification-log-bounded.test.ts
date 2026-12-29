@@ -1,8 +1,10 @@
+import { commandRace, replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildCancellationEmail } from "@/lib/email/templates/appointment";
 import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL, expectNoPractitionerEmail } from "../../lib/email/practitioner-name-leak-helpers";
 const { PHONE, EMAIL } = vi.hoisted(() => ({ PHONE: "+1 555 010 0199", EMAIL: "leak.probe@example.test" }));
 const state = vi.hoisted(() => ({
+  cancel: vi.fn(),
   sendCancellationEmail: vi.fn<(params: Record<string, unknown>) => Promise<unknown>>(),
   practitioner: { id: "p-1", display_name: "Synthetic Ana" as string | null, email: "ana@example.test", role: "owner" },
 }));
@@ -15,7 +17,7 @@ vi.mock("@/lib/supabase/queries", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ rpc: async () => ({ data: "cancelled", error: null }) }),
+  createAdminClient: () => ({ rpc: async () => { await gate?.arrive(); return state.cancel(); } }),
 }));
 vi.mock("@/lib/supabase/server", () => {
   const rows: Record<string, unknown> = {
@@ -63,6 +65,7 @@ function logged(spy: { mock: { calls: unknown[][] } }): string {
 }
 let errorSpy: { mock: { calls: unknown[][] }; mockClear: () => void; mockRestore: () => void };
 beforeEach(() => {
+  state.cancel.mockReset().mockResolvedValue({ data: "cancelled", error: null });
   state.sendCancellationEmail.mockReset();
   state.practitioner.display_name = "Synthetic Ana";
   state.practitioner.email = "ana@example.test";
@@ -133,4 +136,15 @@ describe("HON-48 cancellation: the client email never names the cancelling pract
     await cancelAppointmentAction(form());
     expect(state.sendCancellationEmail.mock.calls[0][0].actorName).toBe("Synthetic Ana");
   });
+});
+
+let gate: ReturnType<typeof commandRace> | undefined;
+afterEach(() => { gate = undefined; });
+it("[seed 7005] both staff cancellations succeed and the winner alone sends the client email", async () => {
+  const race = gate = commandRace();
+  state.cancel.mockResolvedValueOnce({ data: "cancelled" }).mockResolvedValueOnce({ data: "already_cancelled" });
+  state.sendCancellationEmail.mockResolvedValue({ ok: true });
+  expect(await replayPair(() => race.invoke(() => cancelAppointmentAction(form())))).toEqual([{ ok: true }, { ok: true }]);
+  expect(state.cancel).toHaveBeenCalledTimes(2);
+  expect(state.sendCancellationEmail).toHaveBeenCalledTimes(1);
 });

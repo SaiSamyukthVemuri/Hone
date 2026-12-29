@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -63,6 +64,7 @@ const scenario = {
   fetchError: null as null | { code: string; message: string },
 };
 
+let racing = false;
 const ownerEmail = vi.fn(async (): Promise<{ ok: true } | { ok: false; error: string; retryable: boolean }> => ({ ok: true }));
 const recoveryAlert = vi.fn(async () => undefined);
 
@@ -161,7 +163,7 @@ const admin = {
   },
   async rpc(fn: string, args: Record<string, unknown>) {
     rpcCalls.push({ fn, args });
-    return scenario.rpcError ? { data: null, error: scenario.rpcError } : { data: [{ result: scenario.cancelResult }], error: null };
+    return scenario.rpcError ? { data: null, error: scenario.rpcError } : { data: [{ result: racing && rpcCalls.length > 1 ? "already_cancelled" : scenario.cancelResult }], error: null };
   },
 };
 
@@ -473,4 +475,15 @@ describe("MSG007 public cancellation failure diagnostics", () => {
       expect(rpcCalls).toHaveLength(path === "rpc" ? 1 : 0); expect(writes).toEqual([]);
     } finally { log.mockRestore(); }
   });
+});
+
+it("[seed 7008] only the newly cancelled result notifies the owner", async () => {
+  racing = true;
+  try {
+    const pair = await replayPair(() => publicCancelAppointmentAction(cancelForm()));
+    expect(pair.filter(r => r.ok)).toHaveLength(1);
+    expect(rpcCalls).toHaveLength(2);
+    expect(ownerEmail).toHaveBeenCalledTimes(1);
+    expect(writes).toEqual([]);
+  } finally { racing = false; }
 });

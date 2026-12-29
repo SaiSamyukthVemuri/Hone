@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
 
@@ -139,6 +140,7 @@ const admin = {
   },
   async rpc(fn: string, args: Record<string, unknown>) {
     rpcCalls.push({ fn, args });
+    if (racing && rpcCalls.length > 1) return { data: [{ result: "appointment_not_found" }], error: null };
     if (scenario.rpcError) return { data: null, error: scenario.rpcError };
     return { data: [scenario.rpcResult ?? successRow()], error: null };
   },
@@ -272,6 +274,7 @@ beforeEach(() => {
 
 // ===========================================================================
 
+let racing = false;
 describe("0171 — the reschedule does not commit without a deliverable credential", () => {
   it("REFUSES before the command when the client lookup errors", async () => {
     scenario.clientLookupError = { code: "57014", message: "canceling statement" };
@@ -596,4 +599,16 @@ describe("HON-48 reschedule: the client confirmation never names the practitione
     expectNoPractitionerEmail(renderClientConfirmation(sentEmails[0].practitionerDisplayName as string));
   });
 
+});
+
+it("[seed 7020] only the winning reschedule produces successor links and a notice", async () => {
+  racing = true;
+  try {
+    const pair = await replayPair(() => rescheduleAppointmentViaTokenAction(form()));
+    expect(pair.filter(result => result.ok)).toHaveLength(1);
+    expect(rpcCalls).toHaveLength(2);
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0].cancellationUrl).toContain("RAW-SUCCESSOR-TOKEN");
+    expect(notifications).toHaveLength(1);
+  } finally { racing = false; }
 });
