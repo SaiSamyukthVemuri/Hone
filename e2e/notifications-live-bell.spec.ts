@@ -97,8 +97,7 @@ const storedSeen = (page: Page) =>
     return raw ? (JSON.parse(raw) as { viewer: string | null; seen: string[] }) : null;
   }, SEEN_KEY);
 
-// Each case sets up its OWN state (studio, members, rows, sessions) and the cases are independent (no serial mode), so one failure can never
-// hide another.
+test.describe.configure({ mode: "parallel" });
 
 test.afterEach(async () => {
   for (const c of ctxs.splice(0)) await c.close();
