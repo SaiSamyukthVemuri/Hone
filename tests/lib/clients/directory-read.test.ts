@@ -89,7 +89,7 @@ describe("directory reads", () => {
       { client_id: "a", status: "submitted", created_at: "2030-01-01T00:00:00Z" },
       { client_id: "b", status: "submitted", created_at: "2030-01-01T00:00:00Z" },
     ];
-    const ok = fake(() => ({ data: rows, error: null }));
+    const ok = fake(() => ({ data: rows, error: null, count: rows.length }));
     expect(await readCurrentIntake(ok.supabase, "s")).toEqual(new Map([["a", "reviewed"], ["b", "submitted"]]));
     expect(ok.calls[0].cols).toBe("client_id, status, created_at");
     expect(ok.calls[0].ops).toEqual(expect.arrayContaining([["is", ["deleted_at", null]]]));

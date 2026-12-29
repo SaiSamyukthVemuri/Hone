@@ -10,6 +10,7 @@ import { getNewClientAdmissionMode } from "@/lib/booking/new-client-admission";
 import { newClientWaitlistCommitIsDurable } from "@/lib/booking/new-client-waitlist-durability-bridge";
 import { createClient } from "@/lib/supabase/server";
 import { hasActiveWaitlistEntries } from "@/lib/waitlist/operator-queue-presence";
+import { ownerCanChoosePlan, readFreeAccessNotice } from "@/lib/commercial/owner-agreement";
 import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
 import { billingRuntimeEnabled } from "@/lib/subscriptions/plans";
 import type { SettingsNavContext, SettingsNavEntry } from "./nav";
@@ -139,9 +140,11 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     href: "/settings/subscription",
     roles: OWNER,
     visibleWhen: async ({ studio }) => {
-      if (!billingRuntimeEnabled(process.env)) return false;
-      const { billing, error } = await readOwnerBilling(studio.id);
-      return Boolean(billing || error);
+      if (billingRuntimeEnabled(process.env)) {
+        const { billing, error } = await readOwnerBilling(studio.id);
+        if (billing || error) return true;
+      }
+      return (await ownerCanChoosePlan()) || (await readFreeAccessNotice(studio.id)) !== null;
     },
     reachableWhenHidden: false,
     order: 105,
@@ -161,6 +164,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
   },
   { id: "import", group: "studio", label: "Import", href: "/settings/import", roles: OWNER, order: 130 },
   { id: "data", group: "studio", label: "Data", href: "/settings/data", roles: OWNER, order: 140 },
+  { id: "support-access", group: "studio", label: "Support access", href: "/settings/support-access", roles: OWNER, order: 150 },
 ];
 
 export const getSettingsNavigation = cache(

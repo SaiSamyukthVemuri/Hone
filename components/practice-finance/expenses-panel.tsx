@@ -15,6 +15,7 @@ import { money, shortDate } from "@/lib/practice-finance/format";
 import { currencyLabel } from "@/lib/practice-finance/money-text";
 import type { RecurringExpense } from "@/lib/practice-finance/recurring";
 import { RECURRING_FREQUENCIES } from "@/lib/practice-finance/recurring";
+import { countsPart, type StripeFeeBook } from "@/lib/practice-finance/stripe-fees";
 
 import type { PracticeFinanceApi } from "./api";
 import { Notice } from "./bits";
@@ -30,9 +31,10 @@ function download(name: string, text: string) {
 }
 
 export function ExpensesPanel({
-  api, currency, expenses, recurring, categories, start, end, onChange, onEdit, inbox, onUseReceipt, onDiscarded,
+  api, stripeFees = null, currency, expenses, recurring, categories, start, end, onChange, onEdit, inbox, onUseReceipt, onDiscarded,
 }: {
   api: PracticeFinanceApi;
+  stripeFees?: StripeFeeBook | null;
   currency: string;
   expenses: readonly PracticeExpense[];
   recurring: readonly RecurringExpense[];
@@ -67,7 +69,7 @@ export function ExpensesPanel({
       .sort((a, b) => b.incurredOn.localeCompare(a.incurredOn) || b.createdAt.localeCompare(a.createdAt));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- label derives from categories, already listed
   }, [expenses, query, category, receipts, start, end, categories]);
-  const counted = visible.reduce((a, e) => a + expenseParts(e, categories).filter((p) => p.kind === "operating" && (!category || p.categoryKey === category)).reduce((x, p) => x + p.costCents, 0), 0);
+  const counted = visible.reduce((a, e) => a + expenseParts(e, categories).filter((p) => p.kind === "operating" && countsPart(e, p, stripeFees) && (!category || p.categoryKey === category)).reduce((x, p) => x + p.costCents, 0), 0);
   const missing = visible.filter((e) => e.receiptId === null).length;
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const splitSelected = visible.filter((e) => selected.has(e.id) && e.lines && e.lines.length >= 2).length;
@@ -104,7 +106,7 @@ export function ExpensesPanel({
           <option value="missing">Missing a receipt</option>
           <option value="kept">Receipt kept</option>
         </select>
-        <Button onClick={() => download(`expenses-${start}-to-${end}.csv`, expenseLedgerCsv(visible, (e) => (e.receiptId ? `receipts/${e.incurredOn}-${e.id.slice(0, 8)}` : null), categories))}>Download CSV</Button>
+        <Button onClick={() => download(`expenses-${start}-to-${end}.csv`, expenseLedgerCsv(visible, (e) => (e.receiptId ? `receipts/${e.incurredOn}-${e.id.slice(0, 8)}` : null), categories, stripeFees))}>Download CSV</Button>
       </div>
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
       <p className="text-sm text-fg-muted">{visible.length} expense{visible.length === 1 ? "" : "s"}, {money(counted, currency)} in operating costs{missing ? `. ${missing} without a receipt.` : "."}</p>
@@ -145,6 +147,7 @@ export function ExpensesPanel({
                     <span className="sm:hidden">{shortDate(e.incurredOn)}</span>
                     <span>{e.lines && e.lines.length >= 2 ? `Split: ${e.lines.map((l) => label(l.categoryKey)).join(", ")}` : label(e.categoryKey)}</span>
                     {e.description && e.vendor ? <span className="truncate">{e.description}</span> : null}
+                    {expenseParts(e, categories).every((p) => countsPart(e, p, stripeFees)) ? null : e.stripeFeeOverlap === "same" ? <span>already in Stripe&apos;s records, not added</span> : <StatusPill tone="warning">Not added: check in Profit and loss</StatusPill>}
                     {e.recurringTemplateId ? <span>repeats</span> : null}
                     {e.businessUsePercent < 100 ? <span>{e.businessUsePercent}% business</span> : null}
                     {e.receiptId ? <span>receipt kept</span> : <StatusPill tone="warning">No receipt</StatusPill>}

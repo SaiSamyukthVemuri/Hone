@@ -22,6 +22,7 @@ import { EndIdentityForm } from "@/components/end-identity-form";
 import { BlockDraftScope } from "@/components/block-draft-scope";
 import { keptDraftLines } from "@/components/kept-block-draft";
 import { ChartLeaveGuard } from "@/components/charting-leave-guard";
+import { savedAreaOf } from "@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form";
 import { SessionBlocksView } from "@/app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view";
 import { endBlockDrafts, enterBlockDraftScope } from "@/lib/sessions/block-draft-scope";
 import { writeBlockDraft, type StoredBlockDraft } from "@/lib/sessions/block-draft-store";
@@ -122,6 +123,56 @@ describe.each(["new", "current"] as const)("unsaved settings-block text in the %
     expect(blockActions.updateTreatmentAreaWithEntryAction.mock.calls[0][0]).toMatchObject({ blockId: "b1", readings: { comments: TEXT } });
     expect(kept()).toHaveLength(0);
   });
+
+  it("still lets the practitioner restore a literal new area explicitly when no area appeared", async () => {
+    const draft = {
+      base: [], noteFormat: "literal" as const, savedAt: "2026-11-06T09:01:00.000Z",
+      machineKind: "none" as const, fields: { ...EMPTY_BLOCK_DRAFT, comments: "A,B" },
+    };
+    enterBlockDraftScope(FIRST);
+    expect(writeBlockDraft({ scope: FIRST, clientId: "c1", sessionId: "s1", blockId: null }, draft)).toBe(true);
+    await open(view);
+    expect(q("kept-block-draft")!.dataset.restorable).toBe("true");
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe("");
+    await press(q("kept-block-draft-restore"));
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe("A,B");
+    expect(saves()).toBe(0);
+  });
+
+  for (const edit of [true, false]) {
+    it.each([
+      ["A,B", "A, B", []],
+      [" 1 ", "1", []],
+      ["Coarse hair, note", "note", ["Coarse hair"]],
+    ] as const)(`retains a literal ${edit ? "edit" : "new area"} when the chart displays %s differently`, async (saved, typed, chips) => {
+      const row = block({
+        electrolysis_entries: [{
+          id: "e1", session_id: "s1", block_id: "b1", deleted_at: null,
+          created_at: block().updated_at, comments: saved, observation_chips: [],
+        }],
+      });
+      const { fields } = savedAreaOf(row as unknown as Parameters<typeof savedAreaOf>[0]);
+      const draft = {
+        base: edit ? ["block:2026-11-06T09:00:00.000Z", "pass:e1"] : [],
+        noteFormat: "literal" as const, savedAt: "2026-11-06T09:01:00.000Z", machineKind: "none" as const,
+        fields: { ...fields, comments: typed, observationChips: [...chips] },
+      };
+      enterBlockDraftScope(FIRST);
+      const key = { scope: FIRST, clientId: "c1", sessionId: "s1", blockId: edit ? "b1" : null };
+      expect(writeBlockDraft(key, draft)).toBe(true);
+      const stored = sessionStorage.getItem(kept()[0]);
+      expect(stored).not.toBeNull();
+
+      // The page checks a kept draft before the practitioner opens the form.
+      await open(view, { blocks: [row] });
+      expect(kept()).toHaveLength(1);
+      expect(sessionStorage.getItem(kept()[0])).toBe(stored);
+      expect(q("kept-block-draft")!.dataset.restorable).toBe("false");
+      expect(q("kept-block-draft-text")!.textContent).toContain(typed);
+      expect(q("kept-block-draft-restore")).toBeNull();
+      expect(saves()).toBe(0);
+    });
+  }
 
   it("refuses to restore over an area that changed since, but still shows the text to copy", async () => {
     await open(view, { blocks: [block()] });

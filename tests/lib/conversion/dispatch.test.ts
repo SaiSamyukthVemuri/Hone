@@ -72,7 +72,6 @@ function params(over: Record<string, unknown> = {}) {
     eventTimeUnixSeconds: 1_780_000_000,
     consentGranted: true,
     email: "jane@example.com",
-    serviceModality: "electrolysis",
     eventSourceUrl: "https://hone.care/book/willow",
     ...over,
   };

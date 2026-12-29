@@ -11,6 +11,7 @@ const CRON_DOC = read("docs/08_EMAIL_SMS_AND_CRON.md");
 
 const IN_VERCEL: Record<string, string> = {
   "/api/cron/subscription-changes": "* * * * *",
+  "/api/cron/subscription-compare": "15 12 * * *",
   "/api/cron/subscription-emails": "*/5 * * * *",
   "/api/cron/subscription-retention": "30 3 * * *",
 };
@@ -43,7 +44,7 @@ describe("subscription jobs have a scheduler", () => {
     const existing = { ...off, HONE_BILLING_RUNTIME_ENABLED: "true" };
     expect(billingRuntimeEnabled(existing)).toBe(true);
     expect(isSelfServeCheckoutEnabled(existing)).toBe(false);
-    for (const name of ["subscription-changes", "subscription-emails"]) {
+    for (const name of ["subscription-changes", "subscription-compare", "subscription-emails"]) {
       expect(read(`app/api/cron/${name}/route.ts`)).toMatch(/if \(!billingRuntimeEnabled\(process\.env\)\) return/);
     }
   });

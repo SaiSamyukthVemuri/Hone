@@ -10,7 +10,15 @@ const MACHINE_KINDS = ["none", "legacy", "native"] as const;
 export type BlockMachineKind = (typeof MACHINE_KINDS)[number];
 
 export type BlockDraftKey = { scope: string; clientId: string; sessionId: string; blockId: string | null };
-export type StoredBlockDraft = { base: string[]; savedAt: string; machineKind: BlockMachineKind; fields: BlockDraft; readings?: KeptReadings; readingsOnly?: boolean };
+export type StoredBlockDraft = {
+  base: string[];
+  savedAt: string;
+  machineKind: BlockMachineKind;
+  fields: BlockDraft;
+  noteFormat?: "literal";
+  readings?: KeptReadings;
+  readingsOnly?: boolean;
+};
 
 const storageKey = (k: BlockDraftKey) => `${BLOCK_DRAFT_PREFIX}${k.scope}|${k.clientId}|${k.sessionId}|${k.blockId ?? "new"}`;
 
@@ -52,13 +60,17 @@ function parseStored(raw: string): StoredBlockDraft | null {
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;
-  const { base, savedAt, machineKind, fields, readings: rawReadings, readingsOnly } = parsed as Record<string, unknown>;
+  const { base, savedAt, machineKind, fields, noteFormat, readings: rawReadings, readingsOnly } = parsed as Record<string, unknown>;
   if (!isStrings(base) || typeof savedAt !== "string" || Number.isNaN(Date.parse(savedAt))) return null;
   const kind = MACHINE_KINDS.find((k) => k === machineKind);
   const draft = parseFields(fields);
   const readings = rawReadings === undefined ? undefined : parseKeptReadings(rawReadings);
   if (!kind || !draft || readings === null) return null;
-  return { base, savedAt, machineKind: kind, fields: draft, ...(readings ? { readings, readingsOnly: readingsOnly === true } : {}) };
+  return {
+    base, savedAt, machineKind: kind, fields: draft,
+    ...(noteFormat === "literal" ? { noteFormat } : {}),
+    ...(readings ? { readings, readingsOnly: readingsOnly === true } : {}),
+  };
 }
 
 export function readBlockDraft(key: BlockDraftKey): StoredBlockDraft | null {
@@ -99,14 +111,22 @@ export function draftStillCurrent(stored: Pick<StoredBlockDraft, "base">, saved:
 
 // Constraint: the server derives the first three from areas and observations; the last two compare unordered.
 const COMPARED_APART = new Set<string>(["primaryArea", "side", "reactionType", "observationChips", "areas"]);
-const plain = (v: unknown): string => {
+const NUMERIC_FIELDS = new Set<keyof BlockDraft>([
+  "energyLevel", "minutes", "thermolysisIntensityPercent", "thermolysisDurationSeconds",
+  "galvanicMa", "galvanicDurationSeconds", "unitsOfLye", "pulseCount", "pulseDelay",
+  "hairsTreated", "toleranceRating",
+]);
+const normalizedNumber = (v: unknown): string => {
   const s = String(v ?? "").trim();
   return s !== "" && Number.isFinite(Number(s)) ? String(Number(s)) : s;
 };
-const unordered = (list: readonly string[]): string => [...list].sort().join("|");
+const unordered = (list: readonly string[]): string => JSON.stringify([...list].sort());
 
 export function draftMatchesSaved(draft: BlockDraft, saved: BlockDraft): boolean {
-  return (Object.keys(draft) as (keyof BlockDraft)[]).every((k) => COMPARED_APART.has(k) || plain(draft[k]) === plain(saved[k]))
+  return (Object.keys(draft) as (keyof BlockDraft)[]).every((k) =>
+    COMPARED_APART.has(k) || draft[k] === saved[k]
+    || (NUMERIC_FIELDS.has(k) && normalizedNumber(draft[k]) === normalizedNumber(saved[k]))
+  )
     && unordered(draft.observationChips) === unordered(saved.observationChips)
     && unordered(draft.areas.map((a) => `${a.area.trim()}:${a.laterality}`)) === unordered(saved.areas.map((a) => `${a.area.trim()}:${a.laterality}`));
 }
@@ -114,6 +134,7 @@ export function draftMatchesSaved(draft: BlockDraft, saved: BlockDraft): boolean
 export function readUnsavedBlockDraft(key: BlockDraftKey, saved: readonly SavedArea[]): StoredBlockDraft | null {
   const stored = readBlockDraft(key);
   if (!stored) return null;
+  if (stored.noteFormat === "literal") return stored;
   const { readings } = stored;
   const alreadySaved = saved.some((s) => !stored.base.includes(s.version) && draftMatchesSaved(stored.fields, s.fields)
     && (!readings || (s.recorded !== undefined && readingsReachedChart(readings, s.recorded))));
