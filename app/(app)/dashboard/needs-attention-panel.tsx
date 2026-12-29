@@ -170,7 +170,7 @@ export function NeedsAttentionPanel({
   unpaidAll = false,
   unpaidHrefs = { all: "?unpaid=all", recent: "?" },
 }: {
-  needs: NeedsAttention;
+  needs: Pick<NeedsAttention, "clients" | "studioItems" | "unavailableChecks" | "detailsWindow" | "notReturnedCount">;
   dismissed?: ReadonlyArray<DismissedRow>;
   isOwner?: boolean;
   dismissalsEnabled?: boolean;
