@@ -78,6 +78,15 @@ describe("deliverStudioWelcome", () => {
     return { calls, send, deps: { rpc, transport: { emails: { send } }, origin } };
   }
 
+  it("omits the generated email name while the owner still has to name the studio", async () => {
+    const h = harness({ claimed: { ...claim, owner_name: "delivered+welcome", studio_name: "delivered+welcome's studio" } });
+    expect(await deliverStudioWelcome(claim.studio, h.deps)).toBe("sent");
+    const [mail] = h.send.mock.calls[0] as unknown as [{ subject: string; text: string; html: string }];
+    expect(mail.subject).toBe("Welcome to Hone");
+    expect(mail.text + mail.html).not.toContain("delivered+welcome");
+    expect(mail.text).toContain("Finish setting up");
+  });
+
   it("sends once under the row's delivery key and settles it as sent", async () => {
     const h = harness();
     expect(await deliverStudioWelcome(claim.studio, h.deps)).toBe("sent");
