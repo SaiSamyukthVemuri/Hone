@@ -43,8 +43,11 @@ Two operator writes, then everything else is the owner's. Rehearsed end to end
 **SAM — operator-only. Laura cannot do either of these; both are refused at the
 database with `42501 insufficient_privilege`.**
 
-1. Create the **studio row** (§2.1, or the `/admin/studios/new` wizard).
+1. Create the **studio row** (§2.1).
 2. Create Laura's **owner `pending_invitations` row** (§2.2).
+
+**`/admin/studios/new` does both, with the agreement (§2.0). Use it.** The SQL stays as
+the record of what those two rows are.
 
 **No feature flag is part of this.** `practitioner_capacity_enabled`,
 `practitioner_capacity_booking_enabled` and `onboarding_v2_enabled` all default
@@ -83,7 +86,55 @@ consultation service alongside it.
 
 ## 2. Setup checklist
 
-> New Studio Wizard (PR #254): the operator-only `/admin/studios/new` page now performs the two writes in §2.1 + §2.2 for you — `isAdmin`-gated (the `ADMIN_EMAILS` allowlist, fail-closed in production), via the service-role client, validating slug uniqueness + a non-duplicate pending invite, inserting a `studios` row (name/owner_email/slug/timezone only — fees NULL, no Stripe) and an `owner` `pending_invitations` row, and showing the booking URL + this setup checklist on success. It does NOT insert a practitioner (the owner is provisioned at first sign-in, §2.3 — by the application under migration 0141, **not** by `handle_new_user()`, which 0141 made a NO-OP), send any email, or touch payments. The wizard is the convenient path; the SQL below remains the source of truth for exactly what it writes and the approval discipline still applies to anything outside it. Wizard quirk: a studio-less operator reaches `/admin` via the PR #254 isAdmin middleware carve-out, so after first sign-in they may land on `/no-access` and must navigate to `/admin` (or `/admin/studios/new`) directly. Discoverability (PR #255): the wizard now has a **Create new studio** card + nav link on the `/admin` Admin Console, which also shows a payment-status banner (now **mode-aware**; older builds showed a flat "Live payments are disabled." string — superseded, see [current-state](./production/current-state.md)), studio counts, and a per-studio setup-health table (owner invite status, Owner/Services/Availability flags) — operational metadata only, no client data — so you can see at a glance which studios are set up or still need services/availability before go-live. Per-studio detail (PR #256): `/admin/studios/[id]` shows that studio's metadata + aggregate counts (practitioners/clients/services/appointments/imported-memory) + setup-health flags ONLY — no client names or client/clinical/payment details — so verifying a studio's setup never exposes its clients. For client-level verification use the in-app studio surfaces (signed in as the studio's own practitioner) or the read-only SQL probes in §3, not the admin console.
+### 2.0 New studio in Admin (the normal way, migrations 0599 and 0600)
+
+Admin, **New studio**, five steps:
+
+1. **Studio information.** Owner, place, timezone, booking address, notes for Hone.
+2. **Subscription plan.** Solo or Studio. "Different team size" changes who fits, never the price.
+3. **Commercial arrangement.** Complimentary, grandfathered, free until a date, or internal.
+4. **Payment and activation.** No payment method. Card options are not available yet.
+5. **Review and send.** The whole agreement and the exact email.
+
+**Save draft** makes no studio and sends nothing; the draft waits under **Onboarding**.
+**Create without sending** makes the studio; send later from its page. **Create studio and
+send invitation** makes the studio, the owner invitation, the agreement and one email
+together. A second click never makes a second studio. While the owner is paying for a Hone plan,
+nothing is created or sent: wait 35 minutes, so that payment cannot go to this studio.
+
+The owner opens the email, signs in with the invited address, reads the same agreement and
+accepts it with the Terms and Privacy Policy. The studio opens. The invitation works for 14
+days, for that studio and that person only.
+
+**The studio page, Agreement.** Send again, withdraw, change the offer (before the owner
+accepts), extend free time, make complimentary. **Delivery uncertain** means the email provider
+gave no answer: ask the owner before sending again. Hone never does that by itself.
+
+**When free time ends.** The owner sees a note from two weeks before. Seven days after the last
+free day, new bookings and new charts stop. Records, export and booked visits stay. Nothing is
+charged and nothing is deleted.
+
+**Studios from before 0599** have no agreement. Nothing about them changes.
+
+**End complimentary access.** On the studio page, only for a studio without a paid plan whose access
+is complimentary. Choose the last day (91 days away or later), write why, read the exact email, type
+the studio's name. One email goes to the address an active owner signs in with. Hone refuses it until
+that owner can choose a plan on this site. If the email does not go out, nothing ends: send it again
+while 90 days are left. After the last day, new bookings and new charts stop; records, export and
+visits booked before stay, and nothing is charged. **Keep complimentary access** takes the end back
+at any time, also after that day; the owner gets no email about it. Never start an end for a studio
+that has another written agreement with Hone. The studio that Hone runs for itself has no mark here.
+
+**An owner chooses a plan for the studio they have** (migration 0601). Settings, Subscription, for an
+owner without a subscription and only while self-serve plans are open for them. Clients, team and
+records stay. A team that does not fit the plan is refused before payment. A payment that no longer
+fits when it arrives is held: with `resolve-held-signup` it can go to that studio or be released,
+never to another one. Cancelling later stops new bookings and charts at the end of the paid month.
+
+**Outside production** the invitation goes only to the email provider's test inbox and to the
+addresses in `HONE_INVITE_TEST_RECIPIENTS` (comma separated). Any other address shows "Not sent".
+
+> History, replaced by §2.0. New Studio Wizard (PR #254): the operator-only `/admin/studios/new` page now performs the two writes in §2.1 + §2.2 for you — `isAdmin`-gated (the `ADMIN_EMAILS` allowlist, fail-closed in production), via the service-role client, validating slug uniqueness + a non-duplicate pending invite, inserting a `studios` row (name/owner_email/slug/timezone only — fees NULL, no Stripe) and an `owner` `pending_invitations` row, and showing the booking URL + this setup checklist on success. It does NOT insert a practitioner (the owner is provisioned at first sign-in, §2.3 — by the application under migration 0141, **not** by `handle_new_user()`, which 0141 made a NO-OP), send any email, or touch payments. The wizard is the convenient path; the SQL below remains the source of truth for exactly what it writes and the approval discipline still applies to anything outside it. Wizard quirk: a studio-less operator reaches `/admin` via the PR #254 isAdmin middleware carve-out, so after first sign-in they may land on `/no-access` and must navigate to `/admin` (or `/admin/studios/new`) directly. Discoverability (PR #255): the wizard now has a **Create new studio** card + nav link on the `/admin` Admin Console, which also shows a payment-status banner (now **mode-aware**; older builds showed a flat "Live payments are disabled." string — superseded, see [current-state](./production/current-state.md)), studio counts, and a per-studio setup-health table (owner invite status, Owner/Services/Availability flags) — operational metadata only, no client data — so you can see at a glance which studios are set up or still need services/availability before go-live. Per-studio detail (PR #256): `/admin/studios/[id]` shows that studio's metadata + aggregate counts (practitioners/clients/services/appointments/imported-memory) + setup-health flags ONLY — no client names or client/clinical/payment details — so verifying a studio's setup never exposes its clients. For client-level verification use the in-app studio surfaces (signed in as the studio's own practitioner) or the read-only SQL probes in §3, not the admin console.
 
 ### 2.1 Create the studio row (production write: show SQL, get approval first)
 

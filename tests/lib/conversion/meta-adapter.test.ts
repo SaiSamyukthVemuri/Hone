@@ -12,7 +12,6 @@ function event(over: Partial<ConversionEvent> = {}): ConversionEvent {
     eventId: "hone_booking_appt_9",
     eventTimeUnixSeconds: 1_780_000_000,
     email: "Jane.Doe@Gmail.com",
-    serviceCategory: "electrolysis",
     eventSourceUrl: "https://hone.care/book/willow-electrolysis",
     ...over,
   };
@@ -44,17 +43,6 @@ describe("meta adapter — buildPayload", () => {
     expect(json).not.toContain(sha256Hex("14165551234"));
     expect(json).not.toContain(sha256Hex("4165551234"));
     expect(json).not.toContain("4165551234");
-  });
-  it("sends only a GENERIC service_category — a free-text name collapses to 'other'", () => {
-    const clean = metaAdapter.buildPayload(event({ serviceCategory: "electrolysis" }), config)!;
-    expect((clean.body as { data: Array<{ custom_data: unknown }> }).data[0].custom_data).toEqual({
-      service_category: "electrolysis",
-    });
-    const leaky = metaAdapter.buildPayload(event({ serviceCategory: "Brazilian Electrolysis" }), config)!;
-    expect((leaky.body as { data: Array<{ custom_data: { service_category: string } }> }).data[0].custom_data).toEqual({
-      service_category: "other",
-    });
-    expect(JSON.stringify(leaky)).not.toMatch(/brazilian/i);
   });
   it("returns null for events it does not map (only booking_confirmed today)", () => {
     for (const name of ["lead_submitted", "booking_started", "appointment_completed", "client_converted", "referral_created"] as const) {

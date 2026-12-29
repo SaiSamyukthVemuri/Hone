@@ -138,10 +138,10 @@ describe("the tab's settings-block draft store (HON-263)", () => {
     expect(draftStillCurrent({ base: [] }, at("a"))).toBe(false);
   });
 
-  it("text that did reach the chart is not called unsaved, but any difference keeps it", () => {
+  it("recognizes exact text and equivalent numeric readings in a newer chart version", () => {
     const typed = { ...EMPTY_BLOCK_DRAFT, comments: ` ${TEXT} `, minutes: "05", energyLevel: "12.0", machineFrequency: "27.12 MHz",
       observationChips: ["B", "A"], areas: [{ area: "Chin", laterality: "left" as const }] };
-    const inChart = { ...typed, comments: TEXT, minutes: "5", energyLevel: "12", primaryArea: "Chin", side: "left", observationChips: ["A", "B"] };
+    const inChart = { ...typed, minutes: "5", energyLevel: "12", primaryArea: "Chin", side: "left", observationChips: ["A", "B"] };
     const keepTyped = () => writeBlockDraft(A, stored({ fields: typed }));
     keepTyped();
     expect(readUnsavedBlockDraft(A, [{ version: "v2", fields: inChart }])).toBeNull();

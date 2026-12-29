@@ -239,7 +239,7 @@ describe("LeadAlertsCard: retry feedback and paging edges (HON-84 review P3)", (
     );
     expect(html).not.toMatch(/Showing 0/);
     expect(html).toContain("No failed alerts on this page.");
-    expect(html).toContain('href="/admin?leadAlertsFailedPage=1#lead-alerts"');
+    expect(html).toContain('href="/admin/leads?leadAlertsFailedPage=1#lead-alerts"');
     expect(html).not.toContain("leadAlertsFailedPage=4");
   });
 });

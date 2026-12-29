@@ -2,10 +2,13 @@
 // Only three things are fake: Stripe's servers (fake-stripe.ts), the mail provider (the mailbox below), and who is signed
 // in. The store is either the real local database (tests/db) or memory-store.ts.
 
+import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import net from "node:net";
 import { expect, vi } from "vitest";
-import { FakeStripe, SOLO_PRICE, STUDIO_PRICE, type StripeEvent } from "./fake-stripe";
-import { FALSE_ALARM_ON_OLD_EVENTS, OWNER_STEPS, type Delivery, type OwnerEmail, type Plan, type Scenario, type Status, type Step } from "./scenarios";
+import { formatBillingDate } from "@/lib/subscriptions/billing-deadline";
+import { chargeConsentValue, planChangeConsentValue } from "@/lib/subscriptions/charge-consent";
+import { FakeStripe, SOLO_PRICE, STUDIO_PRICE, taxOn, type StripeEvent, type TaxPlace } from "./fake-stripe";
+import { OWNER_STEPS, type Delivery, type OwnerEmail, type Plan, type Scenario, type Status, type Step } from "./scenarios";
 
 export type Owner = { id: string; email: string };
 type Reply = { data: unknown; error: unknown };
@@ -63,8 +66,8 @@ class Mailbox {
 }
 
 const OWNER_EMAILS: readonly [OwnerEmail | "welcome", RegExp][] = [
-  ["welcome", /^Welcome to Hone/],
-  ["receipt", /subscription receipt$/],
+  ["welcome", /^\[Test\] Welcome to Hone/],
+  ["receipt", /subscription receipt$|payment went through$|subscription is active( again)?$/],
   ["payment failed", /payment failed$/],
   ["bookings paused", /are paused in Hone$/],
   ["cancellation scheduled", /subscription ends on /],
@@ -91,7 +94,7 @@ type Shipped = {
   emailJob: (request: Request) => Promise<Response>;
   signUp: (form: FormData) => Promise<unknown>;
   change: (studio: string, version: string | null, form: FormData) => Promise<unknown>;
-  restart: (studio: string) => Promise<unknown>;
+  restart: (studio: string, form: FormData) => Promise<unknown>;
   sign: (payload: string) => string;
 };
 let shipped: Shipped;
@@ -188,23 +191,100 @@ export type Outcome = {
   charges: { amount: number; number: string }[];
   ownerEmails: string[];
   receiptsFor: string[];
+  /** The money lines of every receipt and unpaid notice, in the order sent. */
+  amountsTold: string[][];
   operatorEmails: string[];
 };
 
 export class Rehearsal {
-  readonly stripe = new FakeStripe();
+  readonly stripe: FakeStripe;
   readonly mailbox = new Mailbox();
   /** Every event Stripe has sent, so a test can send one again. */
   readonly history: StripeEvent[] = [];
   private waiting: StripeEvent[] = [];
   private owner!: Owner;
 
-  constructor(private readonly store: RehearsalStore, private readonly plan: Plan, private readonly delivery: Delivery) {}
+  constructor(private readonly store: RehearsalStore, private readonly plan: Plan, private readonly delivery: Delivery, place: TaxPlace = "no sales tax") {
+    this.stripe = new FakeStripe(place);
+  }
 
-  async run(steps: readonly Step[]): Promise<Outcome> {
+  private async begin(): Promise<void> {
     this.owner = await this.store.newOwner();
     Object.assign(stage, { stripe: this.stripe, mailbox: this.mailbox, owner: this.owner, client: this.store.signedIn(this.owner), studio: null });
     for (const [name, value] of Object.entries(rehearsalEnv(this.owner))) vi.stubEnv(name, value);
+  }
+
+  /** One press of one request at a time, for a test that decides the order itself. */
+  async meet(): Promise<void> {
+    await this.begin();
+  }
+  pressOnce(plan: Plan = this.plan): Promise<string> {
+    return press(() => this.signUp(plan));
+  }
+  pressRestart(): Promise<string> {
+    return press(() => this.restart());
+  }
+  async endsAtOnce(): Promise<void> {
+    stage.studio = (await this.store.ending(this.owner)).studios[0];
+    await this.cancelInStripe();
+  }
+  /** The buyer pays this page, if Stripe still takes it, and Stripe tells Hone at once. */
+  async payAndTell(page: string): Promise<void> {
+    this.stripe.payCheckout(page);
+    const events = this.stripe.takeEvents();
+    this.history.push(...events);
+    for (const event of events) for (let round = 0; (await this.post(event)) !== 200; round++) if (round === 5) throw new Error("Hone keeps refusing " + event.type);
+  }
+
+  /** The buyer pays while Hone's setting for the plan's price is wrong. Returns what the owner was sent by then. */
+  async payWhilePriceSettingIsWrong(): Promise<string[]> {
+    await this.begin();
+    await this.perform("signs up and pays");
+    vi.stubEnv(this.priceSetting, "price_rehearsalWrong");
+    this.waiting.push(...this.stripe.takeEvents());
+    await this.arrive();
+    return this.mailbox.to(this.owner.email).map((mail) => mail.subject);
+  }
+
+  /** The owner presses the button, once or as two presses at the same moment, and is sent to these pages. */
+  async pressPay(): Promise<string[]> {
+    return this.press(() => this.signUp());
+  }
+
+  async pay(pages: readonly string[]): Promise<void> {
+    this.payEach(pages);
+    this.waiting.push(...this.stripe.takeEvents());
+    await this.arrive();
+  }
+
+  /** The operator gives the money back and cancels in Stripe, and Stripe tells Hone. */
+  async cancelInStripe(): Promise<void> {
+    this.stripe.cancelNow(this.stripe.latestSubscription());
+    this.waiting.push(...this.stripe.takeEvents());
+    await this.arrive();
+  }
+
+  /** Hone starts to sell another price while this studio still pays the old one, and then the studio renews. */
+  async renewAfterNewPrice(earlier: string): Promise<Outcome> {
+    const paid = this.plan === "solo" ? SOLO_PRICE : STUDIO_PRICE;
+    vi.stubEnv(this.priceSetting, "price_rehearsalNew");
+    vi.stubEnv("HONE_STRIPE_EARLIER_PRICES", earlier.replace("PAID", paid));
+    await this.perform("renews");
+    this.waiting.push(...this.stripe.takeEvents());
+    await this.arrive();
+    return this.outcome();
+  }
+
+  correctPriceSetting(): void {
+    vi.stubEnv(this.priceSetting, this.plan === "solo" ? SOLO_PRICE : STUDIO_PRICE);
+  }
+
+  private get priceSetting(): string {
+    return this.plan === "solo" ? "HONE_STRIPE_PRICE_SOLO" : "HONE_STRIPE_PRICE_STUDIO";
+  }
+
+  async run(steps: readonly Step[]): Promise<Outcome> {
+    await this.begin();
     for (const step of steps) {
       if (OWNER_STEPS.has(step) || step === "seven days pass") await this.arrive();
       await this.perform(step);
@@ -224,6 +304,7 @@ export class Rehearsal {
       charges: this.stripe.charges.map(({ amount, number }) => ({ amount, number })),
       ownerEmails: owner.map(kindOf),
       receiptsFor: owner.filter((mail) => kindOf(mail) === "receipt").map((mail) => /Invoice (\S+)/.exec(mail.text)?.[1] ?? "no invoice number"),
+      amountsTold: owner.map((mail) => mail.text.split("\n").filter((l) => /^(Subtotal|Tax|Total|Credit used|Amount paid|Outstanding on this invoice): /.test(l))).filter((told) => told.length > 0),
       operatorEmails: this.mailbox.to(OPERATOR).map((mail) => mail.subject),
     };
   }
@@ -259,7 +340,7 @@ export class Rehearsal {
     return response.status;
   }
 
-  private async runJobs(): Promise<void> {
+  protected async runJobs(): Promise<void> {
     for (let n = 0; n < (this.delivery === "repeated" ? 2 : 1); n++) {
       const headers = { authorization: "Bearer " + CRON_SECRET };
       const emails = await shipped.emailJob(new Request(ORIGIN + "/api/cron/subscription-emails", { headers }));
@@ -271,12 +352,22 @@ export class Rehearsal {
     return Promise.all(Array.from({ length: this.delivery === "repeated" ? 2 : 1 }, () => press(action)));
   }
 
-  private signUp(): Promise<unknown> {
+  private signUp(plan: Plan = this.plan): Promise<unknown> {
     const form = new FormData();
-    form.set("plan", this.plan);
-    form.set("consent", "on");
+    form.set("plan", plan);
+    this.agree(form, plan);
     form.set("country", "US");
     return shipped.signUp(form);
+  }
+
+  private agree(form: FormData, plan: Plan): FormData {
+    form.set("charge_consent", chargeConsentValue(plan));
+    form.set("consent", POLICY_PUBLISHED_ON);
+    return form;
+  }
+
+  private async restart(): Promise<unknown> {
+    return shipped.restart(stage.studio!, this.agree(new FormData(), (await this.store.ending(this.owner)).plan));
   }
 
   private async change(target: Plan | "cancel" | "resume"): Promise<void> {
@@ -285,6 +376,10 @@ export class Rehearsal {
     const form = new FormData();
     form.set("target", target);
     if (target === "cancel") form.set("confirm", "cancel-at-period-end");
+    if (target === "solo" || target === "studio") {
+      const startsOn = formatBillingDate(this.stripe.renewsAt(this.stripe.latestSubscription()), null);
+      form.set("charge_consent", planChangeConsentValue(target, startsOn));
+    }
     if (target === "solo") {
       const { data: impact } = await client.rpc("my_hone_solo_impact", { p_studio: stage.studio });
       form.set("teamVersion", (impact as { version: string }).version);
@@ -322,11 +417,13 @@ export class Rehearsal {
       case "card is fixed": return this.stripe.retry(subscription, "good");
       case "paid period ends": return this.stripe.endPeriod(subscription);
       case "Stripe gives up": return this.stripe.giveUp(subscription);
+      case "gets a month of credit": return this.stripe.giveCredit(subscription, "one month");
+      case "gets $10 of credit": return this.stripe.giveCredit(subscription, 1000);
       case "seven days pass": return this.store.passGracePeriod(this.owner);
       case "changes plan": return this.change((await this.store.ending(this.owner)).plan === "solo" ? "studio" : "solo");
       case "cancels": return this.change("cancel");
       case "undoes the cancellation": return this.change("resume");
-      case "comes back and pays": return this.payEach(await this.press(() => shipped.restart(stage.studio!)));
+      case "comes back and pays": return this.payEach(await this.press(() => this.restart()));
     }
   }
 }
@@ -335,22 +432,78 @@ function lasting({ ending: { studios, plan, status, newBookings }, ...rest }: Ou
   return { ...rest, ending: { studios, plan, status, newBookings } };
 }
 
-/** After every old event is sent once more: nothing changed, and no operator alert but the known false ones. */
-export function expectNothingNew(after: Outcome, before: Outcome, scenario: Scenario): void {
+/** A first payment Hone refused because of its own wrong setting: corrected, then sent again from Stripe, it opens one studio. */
+export async function expectOneStudioAfterTheCorrection(rehearsal: Rehearsal, plan: Plan): Promise<void> {
+  expect(await rehearsal.payWhilePriceSettingIsWrong(), "emails while the payment is refused").toEqual([]);
+  rehearsal.correctPriceSetting();
+  await rehearsal.send(rehearsal.history);
+  const outcome = await rehearsal.outcome();
+  expect(outcome.ending, "ending").toMatchObject({ studios: [expect.any(String)], plan, status: "active", operatorAlerts: ["paid_invoice_unrecognized_for_operator"] });
+  expect(outcome.charges.map((c) => c.amount), "charges").toEqual([AMOUNT[plan]]);
+  expect(outcome.ownerEmails.toSorted(), "owner emails").toEqual(["receipt", "welcome"]);
+  await rehearsal.send(rehearsal.history);
+  expect(await rehearsal.outcome(), "the same event once more").toEqual(outcome);
+}
+
+/** Refused, then refunded and canceled in Stripe: only that lets the same buyer in again, once, and the first payment never counts. */
+export async function expectOneStudioAfterStartingAgain(rehearsal: Rehearsal, plan: Plan): Promise<void> {
+  const told = (pages: string[]) => [...new Set(pages.map((to) => new URL(to, ORIGIN).searchParams.get("reason")))];
+  await rehearsal.payWhilePriceSettingIsWrong();
+  rehearsal.correctPriceSetting();
+  const [refused] = rehearsal.stripe.subscriptions.values();
+  for (const status of ["active", "past_due", "unpaid", "incomplete"] as const) {
+    Object.assign(refused, { status });
+    expect(told(await rehearsal.pressPay()), "while the first subscription is " + status).toEqual(["confirming-payment"]);
+  }
+  expect(rehearsal.stripe.sessions.size, "Checkouts before Stripe says it is over").toBe(1);
+  await rehearsal.cancelInStripe();
+  // Constraint: two presses at the same moment have two fair orders. The second may start after the first has closed the old purchase; then it gets the one new Checkout (null).
+  const first = told(await rehearsal.pressPay());
+  expect(first, "the first press after it").toContain("checkout-expired");
+  expect(first.filter((reason) => reason !== "checkout-expired" && reason !== null), "no other answer").toEqual([]);
+  const pages = await rehearsal.pressPay();
+  expect(rehearsal.stripe.sessions.size, "one new Checkout for two presses").toBe(2);
+  await rehearsal.pay(pages);
+  const outcome = await rehearsal.outcome();
+  expect(outcome.ending, "ending").toMatchObject({ studios: [expect.any(String)], plan, status: "active" });
+  expect(outcome.charges.map((c) => c.amount), "the refunded charge and the new one").toEqual([AMOUNT[plan], AMOUNT[plan]]);
+  expect(outcome.receiptsFor, "the receipt is for the new one").toEqual([outcome.charges[1].number]);
+  await rehearsal.send(rehearsal.history);
+  const after = await rehearsal.outcome();
+  expect(lasting(after), "every old event once more, the refused payment too").toEqual(lasting(outcome));
+  expect(after.ending.operatorAlerts, "the operator hears of the old payment again, it opens nothing")
+    .toEqual([...outcome.ending.operatorAlerts, "paid_invoice_refused_for_operator"]);
+}
+
+/** After every old event is sent once more: nothing changed, and no operator is alarmed. */
+export function expectNothingNew(after: Outcome, before: Outcome): void {
   expect(lasting(after), "what old events must not change").toEqual(lasting(before));
-  expect(after.ending.operatorAlerts.toSorted(), "operator alerts after old events").toEqual(FALSE_ALARM_ON_OLD_EVENTS.get(scenario.name) ?? []);
+  expect(after.ending.operatorAlerts.toSorted(), "operator alerts after old events").toEqual([]);
 }
 
 const AMOUNT = { solo: 4900, studio: 9900 } as const;
 
 /** The whole promise in one place: one studio, one charge per bill, one email per fact, and no false alarm. */
-export function expectOnce(outcome: Outcome, scenario: Scenario, plan: Plan, delivery: Delivery): void {
+export function expectOnce(outcome: Outcome, scenario: Scenario, plan: Plan, delivery: Delivery, place: TaxPlace = "no sales tax"): void {
   const other: Plan = plan === "solo" ? "studio" : "solo";
   const late = delivery === "delayed" || delivery === "out of order";
   const emails = late ? scenario.emails.filter((kind) => !scenario.notSentWhenLate?.includes(kind)) : scenario.emails;
   expect(outcome.ending.studios, "studios").toHaveLength(1);
-  expect(outcome.charges.map((c) => c.amount), "charges").toEqual(scenario.charges.map((which) => AMOUNT[which === "first plan" ? plan : other]));
+  const bills = scenario.charges.map((which) => {
+    const base = AMOUNT[which === "other plan" ? other : plan];
+    const total = base + taxOn(base, place);
+    return { base, total, credit: which.includes("(all") ? total : which.includes("($10") ? 1000 : 0 };
+  });
+  const dollars = (cents: number) => "$" + (cents / 100).toFixed(2) + " USD";
+  const receipt = ({ base, total, credit }: (typeof bills)[number]) => [
+    "Subtotal: " + dollars(base), "Tax: " + dollars(total - base), "Total: " + dollars(total), ...(credit > 0 ? ["Credit used: " + dollars(credit)] : []),
+    "Amount paid: " + dollars(total - credit),
+  ];
+  expect(outcome.charges.map((c) => c.amount), "charges").toEqual(bills.map((bill) => bill.total - bill.credit));
   expect(outcome.receiptsFor.toSorted(), "one receipt for each charge").toEqual(outcome.charges.map((c) => c.number).toSorted());
+  const [receipts, unpaid] = [outcome.amountsTold.filter((told) => told.length > 1), outcome.amountsTold.filter((told) => told.length === 1)];
+  expect(receipts.map(String).toSorted(), "amounts on the receipts").toEqual(bills.map((bill) => String(receipt(bill))).toSorted());
+  for (const [line] of unpaid) expect(line, "amount on the unpaid notice").toBe("Outstanding on this invoice: " + dollars(AMOUNT[plan] + taxOn(AMOUNT[plan], place)));
   expect(outcome.ownerEmails.filter((kind) => kind !== "receipt").toSorted(), "owner emails").toEqual(["welcome", ...emails].toSorted());
   expect(outcome.operatorEmails, "operator emails").toEqual([expect.stringMatching(/^Paid Hone studio created/)]);
   expect(outcome.ending, "ending").toMatchObject({

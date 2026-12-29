@@ -8,6 +8,13 @@ export const SOLO_PRICE = "price_rehearsalSolo";
 export const STUDIO_PRICE = "price_rehearsalStudio";
 const AMOUNTS: Record<string, number> = { [SOLO_PRICE]: 4900, [STUDIO_PRICE]: 9900 };
 const MONTH = 30 * 86_400;
+/** What Stripe Tax adds on top, by where the buyer is. Ontario's amounts are the ones Stripe's test mode gave. */
+export const TAX_PLACES = {
+  "no sales tax": { country: "US", state: "OR", percent: 0 },
+  "13% tax": { country: "CA", state: "ON", percent: 13 },
+} as const;
+export type TaxPlace = keyof typeof TAX_PLACES;
+export const taxOn = (amount: number, place: TaxPlace) => Math.round((amount * TAX_PLACES[place].percent) / 100);
 
 type Params = { [key: string]: Params | string | undefined };
 type Metadata = Record<string, string>;
@@ -16,16 +23,16 @@ export type StripeEvent = { id: string; type: string; created: number; livemode:
 export type Charge = { invoice: string; number: string; customer: string; amount: number; price: string; reason: string };
 
 type Session = {
-  id: string; status: "open" | "complete"; url: string; expires_at: number; created: number; price: string;
-  customer: string | null; metadata: Metadata; subscription: string | null;
+  id: string; status: "open" | "complete" | "expired"; url: string; expires_at: number; created: number; price: string;
+  customer: string | null; metadata: Metadata; subscription: string | null; tax: boolean;
 };
 type Subscription = {
-  id: string; status: "active" | "past_due" | "canceled"; customer: string; item: string; price: string;
-  period: { start: number; end: number }; cancel_at_period_end: boolean; reason: string | null; metadata: Metadata;
+  id: string; status: "active" | "past_due" | "unpaid" | "incomplete" | "canceled"; customer: string; item: string; price: string;
+  period: { start: number; end: number }; cancel_at_period_end: boolean; reason: string | null; metadata: Metadata; tax: boolean;
 };
 type Invoice = {
   id: string; number: string; subscription: string; customer: string; reason: string; status: "open" | "paid";
-  price: string; amount: number; created: number; paid_at: number | null; period: { start: number; end: number };
+  price: string; amount: number; tax: number; credit: number; created: number; paid_at: number | null; period: { start: number; end: number };
 };
 
 // Stripe ids carry no hyphens; an id with them is redacted from a stored alert.
@@ -56,8 +63,12 @@ export class FakeStripe {
   readonly sessions = new Map<string, Session>();
   readonly subscriptions = new Map<string, Subscription>();
   readonly invoices = new Map<string, Invoice>();
+  /** What each customer has left of a credit given by hand in Stripe. */
+  private readonly credits = new Map<string, number>();
   private outbox: StripeEvent[] = [];
   private readonly answered = new Map<string, { request: string; body: unknown }>();
+
+  constructor(private readonly place: TaxPlace = "no sales tax") {}
 
   /** Events Stripe has produced since the last call, oldest first. */
   takeEvents(): StripeEvent[] {
@@ -68,15 +79,16 @@ export class FakeStripe {
 
   // ---- What the buyer and the calendar do ----
 
-  /** The buyer pays an open Checkout page. A page already paid cannot be paid again. */
+  /** The buyer pays an open Checkout page. A page already paid or closed cannot be paid. */
   payCheckout(url: string): void {
     const session = [...this.sessions.values()].find((s) => s.url === url);
     if (!session) throw new Error("the buyer was sent to a page Stripe never made: " + url);
-    if (session.status === "complete") return;
+    if (session.status !== "open") return;
     const start = nowSeconds();
     const sub: Subscription = {
       id: newId("sub"), status: "active", customer: session.customer ?? newId("cus"), item: newId("si"), price: session.price,
       period: { start, end: start + MONTH }, cancel_at_period_end: false, reason: null, metadata: { ...session.metadata },
+      tax: session.tax,
     };
     this.subscriptions.set(sub.id, sub);
     Object.assign(session, { status: "complete", customer: sub.customer, subscription: sub.id });
@@ -89,6 +101,18 @@ export class FakeStripe {
     const id = [...this.subscriptions.keys()].at(-1);
     if (!id) throw new Error("nobody has paid yet");
     return id;
+  }
+
+  /** Someone gives the customer a credit in Stripe: a number of cents, or what the next month costs with its tax. */
+  giveCredit(id: string, cents: number | "one month"): void {
+    const sub = this.subscription(id);
+    const month = AMOUNTS[sub.price] + (sub.tax ? taxOn(AMOUNTS[sub.price], this.place) : 0);
+    this.credits.set(sub.customer, cents === "one month" ? month : cents);
+    this.emit("customer.updated", { id: sub.customer });
+  }
+
+  renewsAt(id: string): number {
+    return this.subscription(id).period.end;
   }
 
   renew(id: string, card: "good" | "declined"): void {
@@ -118,6 +142,11 @@ export class FakeStripe {
 
   giveUp(id: string): void {
     this.end(id, "payment_failed");
+  }
+
+  /** An operator cancels at once in Stripe. */
+  cancelNow(id: string): void {
+    this.end(id, "cancellation_requested");
   }
 
   // ---- What the Stripe SDK asks ----
@@ -151,6 +180,21 @@ export class FakeStripe {
     if (url.hostname !== "api.stripe.com") throw new Error("the rehearsal has no network: " + url.hostname);
     if (method === "GET" && kind === "prices") return this.priceBody(id);
     if (method === "GET" && kind === "invoices" && id) return this.invoiceBody(id);
+    if (method === "GET" && kind === "invoices") {
+      const newestFirst = [...this.invoices.values()].filter((i) => i.subscription === url.searchParams.get("subscription")).reverse();
+      const after = newestFirst.findIndex((i) => i.id === url.searchParams.get("starting_after")) + 1;
+      const data = newestFirst.slice(after).map((i) => this.invoiceBody(i.id));
+      return { object: "list", url: "/v1/invoices", has_more: false, data };
+    }
+    if (method === "POST" && url.pathname === "/v1/test_helpers/test_clocks") return { id: newId("clock"), object: "test_helpers.test_clock", status: "ready" };
+    if (method === "POST" && url.pathname === "/v1/customers") return { id: newId("cus"), object: "customer", livemode: false };
+    if (method === "GET" && kind === "customers" && id) {
+      return { id, object: "customer", livemode: false, invoice_settings: { default_payment_method: null }, default_source: null, tax_ids: { object: "list", data: [] } };
+    }
+    if (method === "GET" && kind === "subscriptions" && !id) {
+      const data = [...this.subscriptions.values()].filter((s) => s.customer === url.searchParams.get("customer")).map((s) => this.subscriptionBody(s));
+      return { object: "list", url: "/v1/subscriptions", has_more: false, data };
+    }
     if (kind === "subscriptions" && id) {
       if (method === "POST") this.update(this.subscription(id), params);
       return this.subscriptionBody(this.subscription(id));
@@ -160,6 +204,12 @@ export class FakeStripe {
       const customer = url.searchParams.get("customer");
       const data = [...this.sessions.values()].filter((s) => !customer || s.customer === customer).map((s) => this.sessionBody(s));
       return { object: "list", url: "/v1/checkout/sessions", has_more: false, data };
+    }
+    if (method === "POST" && /^\/v1\/checkout\/sessions\/\w+\/expire$/.test(url.pathname)) {
+      const session = this.sessions.get(url.pathname.split("/")[4]);
+      if (session?.status !== "open") throw new Refusal(400, "resource_missing", "Only an open Checkout Session can be expired.");
+      session.status = "expired";
+      return this.sessionBody(session);
     }
     if (method === "GET" && url.pathname.startsWith("/v1/checkout/sessions/")) {
       const session = this.sessions.get(url.pathname.split("/")[4]);
@@ -174,8 +224,13 @@ export class FakeStripe {
       id: newId("cs_test"), status: "open", url: "https://checkout.stripe.com/c/pay/" + randomUUID(), created: nowSeconds(),
       expires_at: Number(params.expires_at), price: String(line.price), customer: (params.customer as string) ?? null,
       metadata: (params.subscription_data as Params).metadata as Metadata, subscription: null,
+      tax: (params.automatic_tax as Params).enabled === "true",
     };
     if (session.expires_at < session.created + 30 * 60) throw new Refusal(400, "parameter_invalid", "expires_at must be at least 30 minutes away.");
+    // As at Stripe: a known customer's tax needs the address from this Checkout, and it is only saved when asked for.
+    if (session.tax && session.customer && (params.customer_update as Params | undefined)?.address !== "auto") {
+      throw new Refusal(400, "customer_tax_location_invalid", "Automatic tax calculation in Checkout requires a valid address on the Customer.");
+    }
     this.sessions.set(session.id, session);
     return session;
   }
@@ -202,16 +257,20 @@ export class FakeStripe {
     const id = newId("in");
     const invoice: Invoice = {
       id, number: "R-" + id.slice(-10).toUpperCase(), subscription: sub.id, customer: sub.customer, reason, status: "open",
-      price: sub.price, amount: AMOUNTS[sub.price], created: nowSeconds(), paid_at: null, period: { ...sub.period },
+      price: sub.price, amount: AMOUNTS[sub.price], tax: sub.tax ? taxOn(AMOUNTS[sub.price], this.place) : 0, credit: 0, created: nowSeconds(), paid_at: null, period: { ...sub.period },
     };
     this.invoices.set(id, invoice);
     return invoice;
   }
 
   private collect(invoice: Invoice): void {
+    const total = invoice.amount + invoice.tax;
+    const held = this.credits.get(invoice.customer) ?? 0;
+    invoice.credit = Math.min(held, total);
+    this.credits.set(invoice.customer, held - invoice.credit);
     invoice.status = "paid";
     invoice.paid_at = nowSeconds();
-    this.charges.push({ invoice: invoice.id, number: invoice.number, customer: invoice.customer, amount: invoice.amount, price: invoice.price, reason: invoice.reason });
+    this.charges.push({ invoice: invoice.id, number: invoice.number, customer: invoice.customer, amount: total - invoice.credit, price: invoice.price, reason: invoice.reason });
     const sub = this.subscription(invoice.subscription);
     if (sub.status === "past_due") sub.status = "active";
     this.emitInvoice("invoice.paid", invoice);
@@ -244,14 +303,16 @@ export class FakeStripe {
     if (!(id in AMOUNTS)) throw new Refusal(404, "resource_missing", "No such price: '" + id + "'");
     return {
       id, object: "price", active: true, currency: "usd", unit_amount: AMOUNTS[id], type: "recurring", livemode: false,
-      recurring: { interval: "month", interval_count: 1 }, currency_options: { usd: {} },
+      recurring: { interval: "month", interval_count: 1 }, currency_options: { usd: {} }, tax_behavior: "exclusive", product: { id: "prod_" + id.slice(6), tax_code: "txcd_10103001" },
     };
   }
 
   private subscriptionBody(sub: Subscription): Record<string, unknown> {
     return {
       id: sub.id, object: "subscription", status: sub.status, customer: sub.customer, livemode: false,
+      collection_method: "charge_automatically", pause_collection: null, default_payment_method: null, default_source: null,
       cancel_at_period_end: sub.cancel_at_period_end, cancel_at: sub.cancel_at_period_end ? sub.period.end : null,
+      automatic_tax: { enabled: sub.tax, disabled_reason: null },
       cancellation_details: { reason: sub.reason }, metadata: { ...sub.metadata }, pending_update: null, schedule: null,
       items: {
         object: "list", has_more: false,
@@ -264,14 +325,23 @@ export class FakeStripe {
     const invoice = this.invoices.get(id);
     if (!invoice) throw new Refusal(404, "resource_missing", "No such invoice: '" + id + "'");
     const paid = invoice.status === "paid";
+    const total = invoice.amount + invoice.tax;
+    const { country, state } = TAX_PLACES[this.place];
+    const { tax: automatic } = this.subscription(invoice.subscription);
     return {
       id, object: "invoice", livemode: false, number: invoice.number, customer: invoice.customer, billing_reason: invoice.reason,
       parent: { subscription_details: { subscription: invoice.subscription } }, status: invoice.status, created: invoice.created,
-      currency: "usd", subtotal: invoice.amount, total: invoice.amount, total_taxes: [],
-      amount_paid: paid ? invoice.amount : 0, amount_remaining: paid ? 0 : invoice.amount,
+      currency: "usd", subtotal: invoice.amount, total, total_discount_amounts: [],
+      total_taxes: automatic ? [{
+        amount: invoice.tax, tax_behavior: "exclusive", taxability_reason: invoice.tax > 0 ? "standard_rated" : "not_subject_to_tax",
+        tax_rate_details: { tax_rate: { object: "tax_rate", country, state: country === "US" ? state : null, tax_type: country === "US" ? "sales_tax" : "hst" } },
+      }] : [],
+      automatic_tax: { enabled: automatic, status: automatic ? "complete" : null, disabled_reason: null }, customer_address: { country, state },
+      starting_balance: -invoice.credit, ending_balance: 0, pre_payment_credit_notes_amount: 0,
+      amount_paid: paid ? total - invoice.credit : 0, amount_remaining: paid ? 0 : total,
       status_transitions: { paid_at: invoice.paid_at }, hosted_invoice_url: "https://invoice.stripe.com/i/" + id,
       lines: { object: "list", has_more: false, data: [{ pricing: { price_details: { price: invoice.price } }, period: invoice.period }] },
-      payments: { object: "list", has_more: false, data: paid ? [{ status: "paid", currency: "usd", amount_paid: invoice.amount, payment: { type: "payment_intent" } }] : [] },
+      payments: { object: "list", has_more: false, data: paid && total > invoice.credit ? [{ status: "paid", currency: "usd", amount_paid: total - invoice.credit, payment: { type: "payment_intent" } }] : [] },
     };
   }
 

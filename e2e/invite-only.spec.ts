@@ -74,7 +74,7 @@ test.describe("no-studio authenticated user is gated", () => {
     if (CHECKOUT_ON) {
       // Checkout on: /no-access is where a signed-in person with no studio buys one. Neither plan nor country is
       // chosen for them.
-      await expect(page.getByRole("heading", { name: "Start your studio", level: 1 })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Review your subscription", level: 1 })).toBeVisible();
       for (const name of [/^Solo/, /^Studio/, /^Canada/, /^United States/]) {
         await expect(page.getByRole("radio", { name })).not.toBeChecked();
       }
@@ -128,7 +128,7 @@ test.describe("self-serve signup is dark by default (HON-70)", () => {
 
     await page.goto("/pricing");
     await expect(
-      page.getByText(/there is no self-service checkout/i),
+      page.getByText(/sign-up is by invitation for now/i),
     ).toBeVisible();
     await expect(page.locator('a[href^="/signup"]')).toHaveCount(0);
   });
@@ -146,15 +146,15 @@ test.describe("self-serve signup is dark by default (HON-70)", () => {
       els.map((e) => e.getAttribute("href")),
     );
     expect(hrefs.sort()).toEqual(["/signup?plan=solo", "/signup?plan=studio"]);
-    await expect(page.getByText(/there is no self-service checkout/i)).toHaveCount(0);
+    await expect(page.getByText(/sign-up is by invitation for now/i)).toHaveCount(0);
 
     await page.goto("/signup?plan=solo");
     // Only ever an owned local stack: playwright.config.ts loads e2e/helpers/local-env.ts,
     // whose paired-target guard (#879) refuses anything else before a test runs.
     expect(new URL(page.url()).origin).toBe(E2E_APP_ORIGIN);
     await expect(page.getByRole("heading", { name: "Start your studio", level: 1 })).toBeVisible();
-    await expect(page.getByText(/Solo · \$49 USD\/month/)).toBeVisible();
-    await expect(page.getByText(/studio details after payment/i)).toBeVisible();
+    await expect(page.getByText(/Solo, \$49 USD\/month/)).toBeVisible();
+    await expect(page.getByRole("list", { name: "Sign-up steps" }).locator("[aria-current=step]")).toContainText("Account");
     // No price id, no Stripe session, no studio creation on this page.
     await expect(page.locator("body")).not.toContainText(/price_|checkout\.stripe/i);
 
@@ -164,8 +164,8 @@ test.describe("self-serve signup is dark by default (HON-70)", () => {
     // Sam (6 Dec): "Change plan" changes the selection in place and keeps what was typed.
     await page.getByRole("button", { name: "Change plan" }).click();
     // Choosing a plan closes the list at once, so click rather than check (check() waits to see the radio checked).
-    await page.getByRole("radio", { name: /Studio · \$99 USD\/month/ }).click();
-    await expect(page.getByText(/Studio · \$99 USD\/month/)).toBeVisible();
+    await page.getByRole("radio", { name: /Studio, \$99 USD\/month/ }).click();
+    await expect(page.getByText(/Studio, \$99 USD\/month/)).toBeVisible();
     await expect(page.getByLabel("Email address")).toHaveValue(address);
     await page.getByRole("button", { name: /send me a code/i }).click();
     await expect(page.getByRole("status")).toContainText(/check your email/i);

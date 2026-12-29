@@ -194,11 +194,11 @@ describe("arguments and the Stripe end date", () => {
 });
 
 describe("HON-249: the key decides the mode, and the subscription must be in it", () => {
-  it("sk_test_ is test, sk_live_ is live, and anything else fails closed", () => {
-    expect(billingLivemodeFromKey("sk_test_x")).toBe(false);
-    expect(billingLivemodeFromKey("sk_live_x")).toBe(true);
-    for (const bad of [undefined, "", "rk_live_x", "rk_test_x", "pk_live_x", "live"]) {
-      expect(() => billingLivemodeFromKey(bad)).toThrow(/sk_test_ or sk_live_/);
+  it("sk_test_ and rk_test_ are test, sk_live_ and rk_live_ are live, and anything else fails closed", () => {
+    for (const key of ["sk_test_x", "rk_test_x"]) expect(billingLivemodeFromKey(key)).toBe(false);
+    for (const key of ["sk_live_x", "rk_live_x"]) expect(billingLivemodeFromKey(key)).toBe(true);
+    for (const bad of [undefined, "", "rk_x", "pk_live_x", "live"]) {
+      expect(() => billingLivemodeFromKey(bad)).toThrow(/must be a Stripe server key/);
     }
   });
   it("under a live key a live subscription is resolved and replayed", async () => {

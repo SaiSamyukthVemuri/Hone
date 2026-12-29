@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { verifyAuthUser, adminQuery, closePool, userQuery } from "./helpers/harness";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import type { BillingSubscription } from "@/lib/subscriptions/billing-client";
-import { ENV_ON, SOLO_PRICE, subscription } from "../lib/subscriptions/helpers/fake-billing-client";
+import { ENV_ON, SOLO_PRICE, subscription, untaxed } from "../lib/subscriptions/helpers/fake-billing-client";
 
 // 0505: when Stripe cancels a subscription after its payment retries are exhausted (cancellation_details.reason
 // 'payment_failed'), the owner is owed exactly one 'payment_canceled' email. An owner's own cancellation is not.
@@ -57,7 +57,7 @@ async function deliver(type: string, objectId: string, opts: { subscription?: st
 function invoiceFor(sub: BillingSubscription, over: Record<string, unknown> = {}) {
   return {
     id: "in_" + randomUUID(), live: false, subscription: sub.id, customer: sub.customer, reason: "subscription_cycle",
-    status: "paid", currency: "usd", total: 4900, amountPaid: 4900, collected: 4900, price: SOLO_PRICE, ...over,
+    status: "paid", currency: "usd", ...untaxed(), price: SOLO_PRICE, ...over,
   };
 }
 

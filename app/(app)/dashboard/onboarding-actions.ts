@@ -80,14 +80,17 @@ export async function setOnboardingStepAction(
 export async function saveStudioDetailsAction(
   studioName: string,
   ownerName: string,
+  address?: string,
 ): Promise<OnboardingActionResult> {
   const ctx = await requireOnboardingOwner();
   if (!ctx) return NOT_ALLOWED;
   const name = typeof studioName === "string" ? studioName.trim() : "";
   const owner = typeof ownerName === "string" ? ownerName.trim() : "";
   if (!name || name.length > 100 || !owner || owner.length > 100) return { ok: false, error: "invalid" };
+  const place = typeof address === "string" ? address.trim() : undefined;
+  if (place && place.length > 300) return { ok: false, error: "address_too_long" };
   const supabase = await createClient();
-  const { error } = await supabase.from("studios").update({ name }).eq("id", ctx.studioId);
+  const { error } = await supabase.from("studios").update({ name, ...(place === undefined ? {} : { address: place || null }) }).eq("id", ctx.studioId);
   if (error) return { ok: false, error: "save_failed" };
   const profile = await supabase.rpc("update_own_practitioner_profile", {
     p_studio_id: ctx.studioId,
@@ -103,11 +106,7 @@ export async function acknowledgeWelcomeAction(): Promise<OnboardingActionResult
   const ctx = await requireOnboardingOwner();
   if (!ctx) return NOT_ALLOWED;
   const res = await markStepAdvanced(ctx.studioId, "welcome", "timezone");
-  captureServerEvent({
-    actor: { kind: "user", id: ctx.practitionerId },
-    event: "onboarding_wizard_started",
-    properties: { studio_id: ctx.studioId },
-  });
+  captureServerEvent("onboarding_wizard_started");
   return res;
 }
 
@@ -164,11 +163,7 @@ export async function completeOnboardingAction(): Promise<OnboardingActionResult
   }
 
   if (res.transitioned) {
-    captureServerEvent({
-      actor: { kind: "user", id: ctx.practitionerId },
-      event: "onboarding_wizard_completed",
-      properties: { studio_id: ctx.studioId },
-    });
+    captureServerEvent("onboarding_wizard_completed");
   }
 
   revalidatePath("/dashboard");
