@@ -104,8 +104,10 @@ export async function deliverStudioWelcome(studioId: string | null, deps: Studio
     return "not_configured";
   }
   const local = claim.recipient.split("@")[0].toLowerCase();
+  const starter = claim.owner_name?.trim().toLowerCase() || local;
+  const studio = claim.studio_name?.trim().toLowerCase();
   const placeholder = claim.source === "paid" && !claim.invited &&
-    claim.studio_name?.trim().toLowerCase() === local + "'s studio";
+    (studio === starter.slice(0, 89) + "'s studio" || studio === starter.slice(0, 85) + "'s new studio");
   const mail = buildStudioWelcomeEmail({
     studioId: claim.studio,
     studioName: placeholder ? "" : claim.studio_name ?? "",
