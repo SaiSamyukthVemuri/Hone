@@ -2,7 +2,7 @@ import "server-only";
 import { Redis } from "@upstash/redis";
 import { CRON_INTERVAL_MINUTES } from "@/lib/cron/reminder-schedule";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { recordOpsAlert } from "@/lib/ops/alerts";
+import { recordOpsAlertDurably } from "@/lib/ops/alerts";
 
 const HEARTBEAT_KEY = "reminder_cron:last_success";
 const HEARTBEAT_TTL_SECONDS = 60 * 60 * 24;
@@ -493,12 +493,12 @@ export async function recordReminderSchedulerHealthAlert(
     };
   }
 
-  await recordOpsAlert({
+  const result = await recordOpsAlertDurably({
     severity: plan.severity,
     event: plan.event,
     message: reminderSchedulerAlertMessage(status),
     route: HEALTH_ALERT_ROUTE,
     safeDetails: reminderSchedulerAlertSafeDetails(status, nowMs),
-  });
-  return { status: status.status, alerted: true, deduped: false };
+  }, { dedupeKey: { after: "resolution" } });
+  return { status: status.status, alerted: result !== "duplicate", deduped: result === "duplicate" };
 }

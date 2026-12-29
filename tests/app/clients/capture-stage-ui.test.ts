@@ -13,8 +13,14 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: vi.fn(async () => undefined) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: vi.fn(() => ({
+    rpc: async () => ({ data: { existing: null, bound: true }, error: null }),
+    from: () => {
+      const query = { select: () => query, eq: () => query, maybeSingle: async () => ({ data: null, error: null }) };
+      return query;
+    },
     storage: {
       from: vi.fn(() => ({
+        exists: async () => ({ data: true, error: null }),
         upload: vi.fn(async () => ({ error: null })),
         remove: vi.fn(async () => ({ error: null })),
       })),
@@ -66,6 +72,7 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { CHANGED_ELSEWHERE_MESSAGE } from "@/lib/sessions/changed-elsewhere";
 function uploadForm(extra: Record<string, string>): FormData {
   const fd = new FormData();
+  fd.set("uploadId", "a6e2dde4-1903-43ae-8ada-5c53eb2c1029");
   fd.set("clientId", CLIENT);
   for (const [k, v] of Object.entries(extra)) fd.set(k, v);
   fd.set("file", new File([Buffer.from("jpeg-bytes")], "synthetic.jpg", { type: "image/jpeg" }));

@@ -1,5 +1,7 @@
 "use server";
 
+import { submissionId } from "@/lib/actions/submission";
+
 import { waitUntilMinimumElapsed } from "@/lib/portal/login-timing";
 import { limitPortalLinkIp, limitPortalLinkRecipient } from "@/lib/rate-limit/public";
 import { headers } from "next/headers";
@@ -146,6 +148,7 @@ export async function requestReplacementPortalLink(
     const recipient = await limitPortalLinkRecipient(email);
     if (!recipient.allowed) return "requested";
     await issuePortalMagicLink(admin, {
+      submissionId: submissionId(formData, "portal-recovery", link.studio_id, link.client_id),
       studioId: link.studio_id,
       clientId: link.client_id,
       email,

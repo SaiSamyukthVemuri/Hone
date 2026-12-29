@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { useMemo, useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -65,6 +67,7 @@ export function PortalMessagesCard({
     [replies],
   );
   const [open, setOpen] = useState(false);
+  const beginSubmission = useSubmissionId();
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -97,6 +100,7 @@ export function PortalMessagesCard({
     }
     const fd = new FormData();
     fd.set("client_id", clientId);
+    const completeSubmission = beginSubmission(fd);
     fd.set("subject", trimSubject);
     fd.set("body", trimBody);
     setError(null);
@@ -106,6 +110,7 @@ export function PortalMessagesCard({
         setError(r.error);
         return;
       }
+      completeSubmission();
       setSubject("");
       setBody("");
       setOpen(false);

@@ -1,4 +1,5 @@
 import "server-only";
+import { matchesSubmission, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildConsentTemplateSnapshot } from "./template-snapshot";
 import { dbErrorCode } from "@/lib/logging/error-class";
@@ -18,6 +19,7 @@ export type ConsentSignatureInteraction = {
 };
 
 export type RecordConsentSignatureInput = {
+  signatureId: string;
   admin: SupabaseClient;
   identity: ConsentSignatureIdentity;
   interaction: ConsentSignatureInteraction;
@@ -30,6 +32,7 @@ export type RecordConsentSignatureResult =
   | {
       ok: true;
       signatureId: string;
+      superseded?: boolean;
       templateId: string;
       formType: string;
       templateVersion: number;
@@ -50,6 +53,7 @@ export type ConsentSignatureRejection =
   | "photo_response_missing"
   | "stale_template"
   | "stale_form_type"
+  | "submission_conflict"
   | "insert_failed";
 
 const NAME_MIN = 1;
@@ -176,24 +180,53 @@ export async function recordConsentSignature(
     responseLabelSnapshot = null;
   }
 
+  const signature = {
+    id: input.signatureId,
+    studio_id: identity.studioId,
+    client_id: identity.clientId,
+    template_id: template.id,
+    template_title_snapshot: snapshot.templateTitleSnapshot,
+    template_body_snapshot: snapshot.templateBodySnapshot,
+    template_version: snapshot.templateVersion,
+    template_hash: snapshot.templateHash,
+    signature_name: signatureName,
+    response,
+    response_label_snapshot: responseLabelSnapshot,
+  };
   const { data: created, error: insertErr } = await admin
     .from("client_consent_signatures")
-    .insert({
-      studio_id: identity.studioId,
-      client_id: identity.clientId,
-      template_id: template.id,
-      template_title_snapshot: snapshot.templateTitleSnapshot,
-      template_body_snapshot: snapshot.templateBodySnapshot,
-      template_version: snapshot.templateVersion,
-      template_hash: snapshot.templateHash,
-      signature_name: signatureName,
-      ip_hash: input.ipHash,
-      user_agent_hash: input.userAgentHash,
-      response,
-      response_label_snapshot: responseLabelSnapshot,
-    })
+    .insert({ ...signature, ip_hash: input.ipHash, user_agent_hash: input.userAgentHash })
     .select("id")
     .single();
+  if (insertErr?.code === "23505") {
+    // Security: A retry from another device must preserve the original signing evidence.
+    const { data: saved, error } = await admin.from("client_consent_signatures")
+      .select("id, studio_id, client_id, template_id, template_title_snapshot, template_body_snapshot, template_version, template_hash, signature_name, response, response_label_snapshot")
+      .eq("studio_id", identity.studioId)
+      .eq("client_id", identity.clientId)
+      .eq("id", input.signatureId)
+      .maybeSingle();
+    if (error || !saved) return reject("insert_failed", ERR_INSERT);
+    if (!matchesSubmission(saved, signature)) return reject("submission_conflict", SUBMISSION_CONFLICT.error);
+    let superseded = false;
+    if (template.form_type === "card_authorization") {
+      // Constraint: Repair a missed pointer refresh only for the most recent signature.
+      const { data: latest, error: latestError } = await admin.from("client_consent_signatures")
+        .select("id")
+        .eq("studio_id", identity.studioId)
+        .eq("client_id", identity.clientId)
+        .eq("template_id", template.id)
+        .order("signed_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (latestError || !latest) return reject("insert_failed", ERR_GENERIC);
+      superseded = latest.id !== saved.id;
+    }
+    return {
+      ok: true, superseded, signatureId: saved.id, templateId: template.id,
+      formType: template.form_type, templateVersion: snapshot.templateVersion,
+    };
+  }
   if (insertErr || !created) {
     console.error(
       JSON.stringify({

@@ -1,3 +1,4 @@
+import { replayPair } from "../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const { guard, rpc, refresh, card } = vi.hoisted(() => ({ card: vi.fn(), guard: vi.fn(), rpc: vi.fn(), refresh: vi.fn() }));
 vi.mock("@/lib/booking/verify-saved-card", () => ({ verifyDeskBookingCard: card }));
@@ -139,4 +140,13 @@ describe("receptionist booking", () => {
     expect(guard).toHaveBeenCalledTimes(4);
     expect(rpc).not.toHaveBeenCalled();
   });
+});
+
+it("[seed 7028] two desks competing for the last opening return one confirmed appointment", async () => {
+  rpc.mockResolvedValueOnce({ data: [{ result: "created", appointment_id: id(9) }], error: null })
+    .mockResolvedValueOnce({ data: [{ result: "opening_unavailable" }], error: null });
+  const results = await replayPair(() => bookDeskOpeningAction(request));
+  expect(results.filter(result => result.ok)).toHaveLength(1);
+  expect(rpc.mock.calls[0]).toEqual(rpc.mock.calls[1]);
+  expect(refresh.mock.calls.filter(([path]) => path === "/desk")).toHaveLength(1);
 });

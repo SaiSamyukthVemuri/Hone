@@ -19,7 +19,7 @@ vi.mock("@/lib/supabase/server", () => ({
 const { addElectrolysisEntryAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/actions");
 const form = (o: Record<string, string>) => {
   const f = new FormData();
-  const base: Record<string, string> = { session_id: "s1", client_id: "c1", block_id: "b1", areas: JSON.stringify(["Upper lip"]), observation_chips: "[]", mode: "blend", apilus_modality: "Picoblend", ...o };
+  const base: Record<string, string> = { submission_id: "synthetic-pass", session_id: "s1", client_id: "c1", block_id: "b1", areas: JSON.stringify(["Upper lip"]), observation_chips: "[]", mode: "blend", apilus_modality: "Picoblend", ...o };
   for (const [k, v] of Object.entries(base)) f.set(k, v);
   return f;
 };

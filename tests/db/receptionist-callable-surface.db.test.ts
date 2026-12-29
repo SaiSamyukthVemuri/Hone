@@ -309,6 +309,13 @@ beforeAll(async () => {
   await adminQuery(
     `insert into public.studio_intake_questions (studio_id, questions) values ($1,'[]'::jsonb)`, [A.studioId],
   );
+  // Use an occupied receipt so the role checks exercise real read and mutation denial.
+  await adminQuery(
+    `insert into public.clinical_pass_receipts
+       (studio_id, actor_user_id, operation, submission_id, payload_digest, block_id, entry_id)
+     values ($1,$2,'electrolysis',$3,sha256('synthetic'::bytea),$4,$5)`,
+    [A.studioId, A.userId, randomUUID(), blockId, randomUUID()],
+  );
   // The Hone subscription record (0387-0389, 0602) for studio A, so the owner-only commands have a real paid row to reach and the five tables below hold a row.
   const attemptId = randomUUID();
   await adminQuery(

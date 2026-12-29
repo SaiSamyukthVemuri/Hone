@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import type { StoredBlockDraft } from "@/lib/sessions/block-draft-store";
 import { getSessionBlockCount, getSessionBlocksWithFacts, seedE2eDraftElectrolysisSession, seedE2eMember, seedE2eStudio } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 
@@ -66,16 +67,13 @@ const visitDraft = (page: Page, sessionId: string, format?: "legacy" | "literal"
     const key = Object.keys(window.sessionStorage).find((key) =>
       key.startsWith("hone:block-draft:") && key.endsWith(`|${sessionId}|new`));
     if (!key) return null;
-    const draft = JSON.parse(window.sessionStorage.getItem(key)!) as {
-      noteFormat?: "literal";
-      fields: { comments: string };
-    };
+    const draft = JSON.parse(window.sessionStorage.getItem(key)!) as StoredBlockDraft;
     if (format) {
       if (format === "literal") draft.noteFormat = format;
       else delete draft.noteFormat;
       window.sessionStorage.setItem(key, JSON.stringify(draft));
     }
-    return draft.fields.comments;
+    return { text: draft.fields.comments, machineKind: draft.machineKind, noteFormat: draft.noteFormat };
   }, { sessionId, format });
 
 for (const example of [
@@ -96,11 +94,11 @@ for (const example of [
       await other.goto(url);
       await other.getByRole("button", { name: "Chin", exact: true }).click();
       await notes(other).fill("1");
-      await expect.poll(() => visitDraft(other, sessionId), { timeout: T }).toBe("1");
+      await expect.poll(() => visitDraft(other, sessionId), { timeout: T }).toMatchObject({ text: "1" });
 
       await page.getByRole("button", { name: "Chin", exact: true }).click();
       await notes(page).fill(example.text);
-      await expect.poll(() => visitDraft(page, sessionId), { timeout: T }).toBe(example.text);
+      await expect.poll(() => visitDraft(page, sessionId), { timeout: T }).toMatchObject({ text: example.text });
       await page.reload();
       await expect(kept(page)).toHaveAttribute("data-restorable", "true", { timeout: T });
       await expect(notes(page)).toHaveValue("");
@@ -108,8 +106,12 @@ for (const example of [
       await expect(notes(page)).toHaveValue(example.text);
       await expect(kept(page)).toHaveCount(0);
       expect(await getSessionBlockCount(sessionId)).toBe(0);
-      await expect.poll(() => visitDraft(page, sessionId), { timeout: T }).toBe(example.text);
-      expect(await visitDraft(page, sessionId, example.format)).toBe(example.text);
+      // The seeded studio's machine setup rewrites the restored draft, dropping a newer writer's tag.
+      await expect.poll(() => visitDraft(page, sessionId), { timeout: T }).toMatchObject({
+        text: example.text,
+        machineKind: "legacy",
+      });
+      expect(await visitDraft(page, sessionId, example.format)).toMatchObject({ text: example.text });
 
       await other.getByTestId("save-treatment-area").click();
       await expect(other.getByTestId("save-treatment-area")).toHaveCount(0, { timeout: T });
@@ -119,11 +121,15 @@ for (const example of [
 
     const saved = await getSessionBlocksWithFacts(sessionId);
     expect(saved).toMatchObject([{ comments: "1" }]);
+    expect(await visitDraft(page, sessionId)).toMatchObject({
+      text: example.text,
+      noteFormat: example.format === "literal" ? "literal" : undefined,
+    });
     await page.reload();
     await expect(kept(page)).toHaveAttribute("data-restorable", "false", { timeout: T });
     await expect(page.getByTestId("kept-block-draft-restore")).toHaveCount(0);
     await expect(page.getByTestId("kept-block-draft-text").getByText(example.text, { exact: true })).toBeVisible();
-    expect(await visitDraft(page, sessionId)).toBe(example.text);
+    expect(await visitDraft(page, sessionId)).toMatchObject({ text: example.text });
     expect(await getSessionBlocksWithFacts(sessionId)).toEqual(saved);
 
     if (example.format === "legacy") {
@@ -136,7 +142,7 @@ for (const example of [
     } else {
       await page.goto("/dashboard");
       await page.getByRole("button", { name: /^Open (account|navigation) menu$/ }).first().click();
-      expect(await visitDraft(page, sessionId)).toBe(example.text);
+      expect(await visitDraft(page, sessionId)).toMatchObject({ text: example.text });
       await page.getByRole("button", { name: "Sign out" }).first().click();
       await page.waitForURL(/\/login/, { timeout: T });
     }

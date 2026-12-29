@@ -1,5 +1,7 @@
 "use server";
 
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
+
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -83,8 +85,9 @@ export async function addSterileItemRecordAction(
   const probeKey = resolveProbeKeyField(formData);
   if (!probeKey.ok) return probeKey;
   const supabase = await createClient();
-  const { error } = await supabase.from("record_keeping_sterile_items").insert({
-    studio_id: studioId,
+  const id = submissionId(formData, "record_keeping_sterile_items", studioId, practitionerId);
+  if (!id) return SUBMISSION_REQUIRED;
+  const values = {
     date_purchased: datePurchased,
     item_description: itemDescription,
     manufacturer_name: str(formData.get("manufacturer_name"), 200),
@@ -94,8 +97,20 @@ export async function addSterileItemRecordAction(
     date_discarded: dateStr(formData.get("date_discarded")) || null,
     notes: str(formData.get("notes")) || null,
     probe_key: probeKey.value,
+  };
+  const { error } = await supabase.from("record_keeping_sterile_items").insert({
+    id,
+    studio_id: studioId,
     created_by_practitioner_id: practitionerId,
+    ...values,
   });
+  if (error?.code === "23505") {
+    const { data, error: lookupError } = await supabase.from("record_keeping_sterile_items")
+      .select("date_purchased, item_description, manufacturer_name, amount_purchased, lot_number, expiry_date, date_discarded, notes, probe_key")
+      .eq("id", id).eq("studio_id", studioId).eq("created_by_practitioner_id", practitionerId).maybeSingle();
+    if (!lookupError && data && !matchesSubmission(data, values)) return SUBMISSION_CONFLICT;
+    if (!lookupError && data) return { ok: true };
+  }
   if (error) return { ok: false, error: GENERIC_ERROR };
   revalidatePath("/records");
   return { ok: true };
@@ -130,20 +145,33 @@ export async function addDisinfectantRecordAction(
     formData,
     operatorFallback,
   );
+  const id = submissionId(formData, "record_keeping_disinfectants", studioId, practitionerId);
+  if (!id) return SUBMISSION_REQUIRED;
+  const values = {
+    date_prepared: datePrepared,
+    disinfectant_name: name,
+    concentration: str(formData.get("concentration"), 100),
+    discard_due_date: discardDue || null,
+    date_discarded: discarded || null,
+    operator_practitioner_id: operator.operator_practitioner_id,
+    operator_name: operator.operator_name,
+    notes: str(formData.get("notes")) || null,
+  };
   const { error } = await supabase
     .from("record_keeping_disinfectants")
     .insert({
+      id,
       studio_id: studioId,
-      date_prepared: datePrepared,
-      disinfectant_name: name,
-      concentration: str(formData.get("concentration"), 100),
-      discard_due_date: discardDue || null,
-      date_discarded: discarded || null,
-      operator_practitioner_id: operator.operator_practitioner_id,
-      operator_name: operator.operator_name,
-      notes: str(formData.get("notes")) || null,
       created_by_practitioner_id: practitionerId,
+      ...values,
     });
+  if (error?.code === "23505") {
+    const { data, error: lookupError } = await supabase.from("record_keeping_disinfectants")
+      .select("date_prepared, disinfectant_name, concentration, discard_due_date, date_discarded, operator_practitioner_id, operator_name, notes")
+      .eq("id", id).eq("studio_id", studioId).eq("created_by_practitioner_id", practitionerId).maybeSingle();
+    if (!lookupError && data && !matchesSubmission(data, values)) return SUBMISSION_CONFLICT;
+    if (!lookupError && data) return { ok: true };
+  }
   if (error) return { ok: false, error: GENERIC_ERROR };
   revalidatePath("/records");
   return { ok: true };
@@ -169,20 +197,33 @@ export async function addExposureIncidentRecordAction(
     };
   }
   const supabase = await createClient();
+  const id = submissionId(formData, "record_keeping_exposure_incidents", studioId, practitionerId);
+  if (!id) return SUBMISSION_REQUIRED;
+  const values = {
+    incident_date: incidentDate,
+    exposed_person_full_name: exposedName,
+    exposed_person_address: str(formData.get("exposed_person_address"), 400),
+    exposed_person_phone: str(formData.get("exposed_person_phone"), 60),
+    exposure_details: str(formData.get("exposure_details")),
+    action_taken: str(formData.get("action_taken")),
+    staff_involved_name: str(formData.get("staff_involved_name"), 200),
+    notes: str(formData.get("notes")) || null,
+  };
   const { error } = await supabase
     .from("record_keeping_exposure_incidents")
     .insert({
+      id,
       studio_id: studioId,
-      incident_date: incidentDate,
-      exposed_person_full_name: exposedName,
-      exposed_person_address: str(formData.get("exposed_person_address"), 400),
-      exposed_person_phone: str(formData.get("exposed_person_phone"), 60),
-      exposure_details: str(formData.get("exposure_details")),
-      action_taken: str(formData.get("action_taken")),
-      staff_involved_name: str(formData.get("staff_involved_name"), 200),
-      notes: str(formData.get("notes")) || null,
       created_by_practitioner_id: practitionerId,
+      ...values,
     });
+  if (error?.code === "23505") {
+    const { data, error: lookupError } = await supabase.from("record_keeping_exposure_incidents")
+      .select("incident_date, exposed_person_full_name, exposed_person_address, exposed_person_phone, exposure_details, action_taken, staff_involved_name, notes")
+      .eq("id", id).eq("studio_id", studioId).eq("created_by_practitioner_id", practitionerId).maybeSingle();
+    if (!lookupError && data && !matchesSubmission(data, values)) return SUBMISSION_CONFLICT;
+    if (!lookupError && data) return { ok: true };
+  }
   if (error) return { ok: false, error: GENERIC_ERROR };
   revalidatePath("/records");
   return { ok: true };

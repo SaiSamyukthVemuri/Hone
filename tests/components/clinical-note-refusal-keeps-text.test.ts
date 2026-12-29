@@ -19,7 +19,11 @@ describe("a clinical note the server refuses (PERF-12)", () => {
     ["without draft autosave", undefined],
     ["with draft autosave", { scope: "p:s", save: async () => ({ status: "ok", revision: 1, savedAt: "t", generation: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }), discard: async () => ({ ok: true }) }],
   ])("keeps the typed text visible after the refusal, %s", async (_label, draftActions) => {
-    const addAction = vi.fn(async () => ({ ok: false as const, code: "error" as const, error: "That did not save." }));
+    const keys: FormDataEntryValue[] = [];
+    const addAction = vi.fn(async (fd: FormData) => {
+      keys.push(...fd.getAll("submission_id"));
+      return { ok: false as const, code: "error" as const, error: "That did not save." };
+    });
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = createRoot(host);
@@ -43,6 +47,10 @@ describe("a clinical note the server refuses (PERF-12)", () => {
     });
     expect(addAction).toHaveBeenCalledTimes(1);
     expect(host.textContent).toMatch(/did not save/i);
+    await act(async () => { host.querySelector("form")!.requestSubmit(); });
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
     expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Skin calm, mild redness at the chin.");
     await act(async () => root.unmount());
     host.remove();

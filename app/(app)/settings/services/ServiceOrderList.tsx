@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { createContext, useContext, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import {
   applyServiceMove,
@@ -25,15 +27,18 @@ export type OrderRow = {
 
 type MenuGroup = { label: string; ids: string[] };
 const CREATE = "new";
-const SavedServiceContext = createContext<{ onSaved: (id: string, name: string) => void; setSaving: (id: string, saving: boolean) => void }>({ onSaved: () => {}, setSaving: () => {} });
+const SavedServiceContext = createContext<{ createSubmissionId?: string; onSaved: (id: string, name: string) => void; setSaving: (id: string, saving: boolean) => void }>({ onSaved: () => {}, setSaving: () => {} });
 
-export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, children }: {
+export function ServiceSaveForm({ serviceId = CREATE, initialSubmissionId, title, saveAction, children }: {
+  initialSubmissionId?: string;
   serviceId?: string;
   title: string;
   saveAction: (data: FormData) => Promise<ActionResult>;
   children: React.ReactNode;
 }) {
-  const { onSaved, setSaving } = useContext(SavedServiceContext);
+  const { onSaved, setSaving, createSubmissionId } = useContext(SavedServiceContext);
+  const [draftId] = useState(createSubmissionId ?? initialSubmissionId);
+  const beginSubmission = useSubmissionId(draftId);
   const submitting = useRef(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -49,6 +54,7 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
         event.stopPropagation();
         if (submitting.current) return;
         const data = new FormData(event.currentTarget);
+        const completeSubmission = creating ? beginSubmission(data) : null;
         submitting.current = true;
         setPending(true);
         setSaving(serviceId, true);
@@ -56,7 +62,10 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
         try {
           const result = await saveAction(data);
           if (isActionFailure(result)) setFailed(result.error);
-          else onSaved(serviceId, String(data.get("name") ?? "").trim());
+          else {
+            completeSubmission?.();
+            onSaved(serviceId, String(data.get("name") ?? "").trim());
+          }
         } catch (err) {
           setFailed(actionFailureMessage(err, "Could not save this service. Your edits are still here. Check your connection and try again."));
         } finally {
@@ -66,6 +75,7 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
         }
       }}
     >
+      {creating && draftId && <input type="hidden" name="submission_id" value={draftId} />}
       <fieldset disabled={pending} className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
           <div className="min-w-0 flex-1 basis-32">
@@ -100,7 +110,7 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
   const [mobileEditor, setMobileEditor] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
   const [visited, setVisited] = useState(() => new Set([first]));
-  const [formKeys, setFormKeys] = useState<Record<string, number>>({});
+  const [formKeys, setFormKeys] = useState<Record<string, string>>({});
   const [savingIds, setSavingIds] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState("");
   useEffect(() => {
@@ -172,6 +182,11 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
   const displayGroups = hiddenIds.length
     ? [...menuGroups, { label: "Hidden from booking", ids: hiddenIds }]
     : menuGroups;
+
+  function resetEditor(id: string) {
+    const key = crypto.randomUUID();
+    setFormKeys((keys) => ({ ...keys, [id]: key }));
+  }
 
   function selectService(id: string) {
     setSelected(id);
@@ -268,11 +283,11 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
             </div>
           ))}
         </section>
-        <SavedServiceContext.Provider value={{ setSaving: (id, on) => setSavingIds((ids) => (ids[id] === on || (!on && !ids[id]) ? ids : { ...ids, [id]: on })), onSaved: (id, name) => {
+        <SavedServiceContext.Provider value={{ createSubmissionId: formKeys[CREATE], setSaving: (id, on) => setSavingIds((ids) => (ids[id] === on || (!on && !ids[id]) ? ids : { ...ids, [id]: on })), onSaved: (id, name) => {
           const panel = document.getElementById(`service-editor-${id}`);
           const listHidden = !document.getElementById("service-order")?.getClientRects().length;
           const returnFocus = panel && !panel.hidden && listHidden;
-          setFormKeys((keys) => ({ ...keys, [id]: (keys[id] ?? 0) + 1 }));
+          resetEditor(id);
           setNotice(id === CREATE ? `Added ${name} to your booking menu.` : `Saved changes to ${name}.`);
           setMobileEditor((open) => open === id ? null : open);
           if (returnFocus) focusMenu(id);
@@ -299,7 +314,7 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
                       </div>}
                       <Button size="sm" variant="quiet" type="button" disabled={savingIds[id] === true} aria-disabled={savingIds[id] === true} data-testid={`discard-edits-${id}`} title={savingIds[id] ? "Saving… wait for the save to finish" : undefined} onClick={() => {
                         if (savingIds[id]) return;
-                        setFormKeys((keys) => ({ ...keys, [id]: (keys[id] ?? 0) + 1 }));
+                        resetEditor(id);
                         setMobileEditor(null);
                         setNotice("Edits discarded.");
                         focusMenu(id);

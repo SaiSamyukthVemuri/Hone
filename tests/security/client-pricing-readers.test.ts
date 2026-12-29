@@ -8,8 +8,10 @@ import { join } from "node:path";
 
 const ROOT = join(__dirname, "..", "..");
 const DIRS = ["app", "lib", "components"];
+const CLIENT_ACTIONS = "app/(app)/clients/[id]/actions.ts";
 // User-client readers that are owner-gated by their callers (viewerIsOwner / role === "owner" checks).
 export const OWNER_GATED = new Set([
+  CLIENT_ACTIONS,
   "app/(app)/settings/data/actions.ts",
   "lib/dashboard/unpaid-attention.ts",
   "lib/supabase/queries.ts",
@@ -52,6 +54,13 @@ describe("client_pricing readers (finance M2)", () => {
 
   it("every select is on the service role or in an owner-gated file", () => {
     expect(badReaders(hits)).toEqual([]);
+  });
+
+  it("only the owner's add-price action may read back its own submission in the mixed client actions file", () => {
+    const text = files.find(f => f.file === CLIENT_ACTIONS)!.text;
+    const action = text.split("export async function addClientPricingAction(")[1].split("export async function ")[0];
+    expect(hits.filter(h => h.file === CLIENT_ACTIONS && h.op === "select")).toHaveLength(1);
+    expect(action).toMatch(/if \(practitioner\.role !== "owner"\) return actionFailed\([\s\S]*?\.from\("client_pricing"\)\s*\.select\("id, service_name, price_cents, notes"\)\.eq\("id", id\)\.eq\("studio_id", studio.id\)\.eq\("client_id", clientId\)/);
   });
 
   it("negative control: a user-client select in a non-gated file IS flagged", () => {

@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // THE SERVER-SIDE GATE for the diabetes / thyroid subtype, driven through the
@@ -589,4 +590,20 @@ describe("0246 real public action snapshot boundary", () => {
     expect((await submitIntakeAction({ token: "good", expectedRevision: "0", responses: completeAnswers() })).ok).toBe(false);
     expect(JSON.stringify(db)).toBe(before);
   });
+});
+
+it("[seed 7013] saving and submitting each consume exactly one displayed revision", async () => {
+  const before = Number(storedRow().revision);
+  const saves = await replayPair(() => saveIntakeStepAction({
+    token: "good", expectedRevision: String(before), step: 1, responses: { preferred_name: "Demo" },
+  }));
+  expect(saves.filter(r => r.ok)).toHaveLength(1);
+  expect(Number(storedRow().revision)).toBe(before + 1);
+  const submits = await replayPair(() => submitIntakeAction({
+    token: "good", expectedRevision: String(before + 1),
+    responses: completeAnswers({ medical_conditions: ["diabetes"], diabetes_type: "gestational" }),
+  }));
+  expect(submits.some(r => r.ok)).toBe(true);
+  expect(storedRow()).toMatchObject({ status: "submitted", revision: before + 2 });
+  expect(storedResponses().diabetes_type).toBe("gestational");
 });

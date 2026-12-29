@@ -1,5 +1,6 @@
 "use server";
 
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 import { recordClientArchiveAudit } from "@/lib/audit/governed-writes";
 
 import { redirect } from "next/navigation";
@@ -39,13 +40,6 @@ async function assertClientVisible(
     .maybeSingle();
   if (error) throw new Error(`Failed to load client: ${dbErrorCode(error)}`);
   if (!data) throw new Error("Client not found.");
-}
-
-async function isClientVisible(
-  studioId: string,
-  clientId: string,
-): Promise<boolean> {
-  return (await visibleClientId(studioId, clientId)) !== null;
 }
 
 async function visibleClientId(
@@ -300,9 +294,14 @@ export async function updateClientAction(
       .maybeSingle();
     if (readError) return { ok: false, error: NOT_SAVED_ERROR };
     if (!stored) return { ok: false, error: "Client not found." };
-    const conflicts = describeConflicts(plan, stored as unknown as Record<string, unknown>);
-    if (conflicts.length === 0) return { ok: false, error: NOT_SAVED_ERROR };
-    return { ok: false, error: CHANGED_BY_SOMEONE_ELSE_ERROR, conflicts };
+    const current = stored as unknown as Record<string, unknown>;
+    const alreadySaved = plan.conditions.every(({ key, guard, value }) =>
+      current[key] === (guard ? value : plan.patch[key]));
+    if (!alreadySaved) {
+      const conflicts = describeConflicts(plan, current);
+      if (conflicts.length === 0) return { ok: false, error: NOT_SAVED_ERROR };
+      return { ok: false, error: CHANGED_BY_SOMEONE_ELSE_ERROR, conflicts };
+    }
   }
 
   if (savedInline) revalidatePath("/clients");
@@ -323,12 +322,12 @@ export async function archiveClientAction(formData: FormData): Promise<void> {
 
   const supabase = await createClient();
   const nowIso = new Date().toISOString();
-  const { error } = await supabase
+  const { count, error } = await supabase
     .from("clients")
     .update({
       archived_at: nowIso,
       archived_by: practitioner.id,
-    })
+    }, { count: "exact" })
     .eq("id", clientId)
     .eq("studio_id", studio.id)
     .is("archived_at", null);
@@ -336,18 +335,20 @@ export async function archiveClientAction(formData: FormData): Promise<void> {
     throw new Error(`Failed to archive client: ${dbErrorCode(error)}`);
   }
 
-  const { error: auditErr } = await recordClientArchiveAudit({
-    expectedStudioId: studio.id, clientId, change: "archive", archivedAt: nowIso,
-  });
-  if (auditErr) {
-    safeLog.error(
-      JSON.stringify({
-        event: "client_archive_audit_failed",
-        clientId,
-        code: dbErrorCode(auditErr, ["audit_write_unavailable"]),
-        timestamp: new Date().toISOString(),
-      }),
-    );
+  if (count === 1) {
+    const { error: auditErr } = await recordClientArchiveAudit({
+      expectedStudioId: studio.id, clientId, change: "archive", archivedAt: nowIso,
+    });
+    if (auditErr) {
+      safeLog.error(
+        JSON.stringify({
+          event: "client_archive_audit_failed",
+          clientId,
+          code: dbErrorCode(auditErr, ["audit_write_unavailable"]),
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    }
   }
 
   revalidatePath(`/clients/${clientId}`);
@@ -361,7 +362,7 @@ export async function unarchiveClientAction(formData: FormData): Promise<ActionR
     return actionFailed("That client could not be found. Reload the page and try again.");
   }
 
-  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  const { studio } = await getCurrentPractitionerWithStudio();
   try {
     await assertClientVisible(studio.id, clientId);
   } catch {
@@ -369,12 +370,12 @@ export async function unarchiveClientAction(formData: FormData): Promise<ActionR
   }
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { count, error } = await supabase
     .from("clients")
     .update({
       archived_at: null,
       archived_by: null,
-    })
+    }, { count: "exact" })
     .eq("id", clientId)
     .eq("studio_id", studio.id)
     .not("archived_at", "is", null);
@@ -382,18 +383,20 @@ export async function unarchiveClientAction(formData: FormData): Promise<ActionR
     return actionFailed(userFacingDbFailure("unarchive the client", error, "unarchive_client_failed"));
   }
 
-  const { error: auditErr } = await recordClientArchiveAudit({
-    expectedStudioId: studio.id, clientId, change: "unarchive",
-  });
-  if (auditErr) {
-    safeLog.error(
-      JSON.stringify({
-        event: "client_unarchive_audit_failed",
-        clientId,
-        code: dbErrorCode(auditErr, ["audit_write_unavailable"]),
-        timestamp: new Date().toISOString(),
-      }),
-    );
+  if (count === 1) {
+    const { error: auditErr } = await recordClientArchiveAudit({
+      expectedStudioId: studio.id, clientId, change: "unarchive",
+    });
+    if (auditErr) {
+      safeLog.error(
+        JSON.stringify({
+          event: "client_unarchive_audit_failed",
+          clientId,
+          code: dbErrorCode(auditErr, ["audit_write_unavailable"]),
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    }
   }
 
   revalidatePath(`/clients/${clientId}`);
@@ -417,14 +420,27 @@ export async function addClientPricingAction(formData: FormData): Promise<Action
   await assertClientVisible(studio.id, clientId);
 
   const supabase = await createClient();
+  const id = submissionId(formData, "client-price", studio.id, practitioner.id);
+  if (!id) return SUBMISSION_REQUIRED;
+  const notes = nullableString(formData.get("notes"));
   const { error } = await supabase.from("client_pricing").insert({
+    id,
     studio_id: studio.id,
     client_id: clientId,
     service_name: serviceName,
     price_cents: priceCents,
-    notes: nullableString(formData.get("notes")),
+    notes,
   });
 
+  if (error?.code === "23505") {
+    const { data: existing, error: lookupError } = await supabase.from("client_pricing")
+      .select("id, service_name, price_cents, notes").eq("id", id).eq("studio_id", studio.id).eq("client_id", clientId).maybeSingle();
+    if (!lookupError && existing && !matchesSubmission(existing, { service_name: serviceName, price_cents: priceCents, notes })) return SUBMISSION_CONFLICT;
+    if (!lookupError && existing) {
+      revalidatePath(`/clients/${clientId}`);
+      return ACTION_OK;
+    }
+  }
   if (error) return actionFailed(userFacingDbFailure("add the price", error, "add_client_pricing_failed"));
   revalidatePath(`/clients/${clientId}`);
   return ACTION_OK;
@@ -465,12 +481,25 @@ export async function addClientTagAction(formData: FormData): Promise<ActionResu
   await assertClientVisible(studio.id, clientId);
 
   const supabase = await createClient();
+  const id = submissionId(formData, "client-tag", studio.id, practitioner.id);
+  if (!id) return SUBMISSION_REQUIRED;
   const { error } = await supabase.from("client_tags").insert({
+    id,
     studio_id: studio.id,
     client_id: clientId,
     label,
     created_by: practitioner.id,
   });
+  if (error?.code === "23505") {
+    const { data: existing, error: lookupError } = await supabase.from("client_tags")
+      .select("id, label").eq("id", id).eq("studio_id", studio.id).eq("client_id", clientId)
+      .eq("created_by", practitioner.id).is("deleted_at", null).maybeSingle();
+    if (!lookupError && existing && !matchesSubmission(existing, { label })) return SUBMISSION_CONFLICT;
+    if (!lookupError && existing) {
+      revalidatePath(`/clients/${clientId}`);
+      return ACTION_OK;
+    }
+  }
   if (error) return actionFailed(userFacingDbFailure("add the tag", error, "add_client_tag_failed"));
   revalidatePath(`/clients/${clientId}`);
   return ACTION_OK;

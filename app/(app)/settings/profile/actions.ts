@@ -1,5 +1,6 @@
 "use server";
 
+import { SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -68,22 +69,24 @@ export type CalendarFeedResult =
   | { ok: true; token: string }
   | { ok: false; error: string };
 
-export async function rotateCalendarFeedTokenAction(): Promise<CalendarFeedResult> {
+export async function rotateCalendarFeedTokenAction(requestId?: string): Promise<CalendarFeedResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) {
     return { ok: false, error: "Inactive practitioners cannot manage feeds." };
   }
+  if (typeof requestId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) return SUBMISSION_REQUIRED;
   const supabase = await createClient();
   const token = generateCalendarFeedToken();
   const tokenHash = hashCalendarFeedToken(token);
   const { data: rotatedId, error } = await supabase.rpc(
-    "set_own_calendar_feed_token_hash",
-    { p_studio_id: studio.id, p_token_hash: tokenHash },
+    "rotate_own_calendar_feed_token_once",
+    { p_studio_id: studio.id, p_token_hash: tokenHash, p_request_id: requestId },
   );
   if (error || !rotatedId) {
     return {
       ok: false,
-      error: "Could not generate a new calendar feed URL. Try again.",
+      error: "This request may have already changed your calendar link. If you did not receive it, generate a new one.",
     };
   }
   revalidatePath("/settings/profile");

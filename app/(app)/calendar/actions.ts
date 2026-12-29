@@ -3,6 +3,8 @@
 import { loadAftercareOverrides, resolveVisitAftercare } from "@/lib/postcare/visit-aftercare";
 import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
 import { BILLING_LOCK_STAFF_MESSAGE, billingLockOwnerMessage, isBillingLockError } from "@/lib/subscriptions/lock-message";
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
+
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
@@ -610,10 +612,13 @@ export async function createClientForCalendarBookingAction(
   }
 
   const supabase = await createClient();
+  const id = submissionId(formData, "calendar-client", studio.id, practitioner.id);
+  if (!id) return SUBMISSION_REQUIRED;
   const { data, error } = await supabase
     .from("clients")
     .insert({
       studio_id: studio.id,
+      id,
       name,
       email,
       phone,
@@ -623,6 +628,13 @@ export async function createClientForCalendarBookingAction(
     .select("id, name, email, phone, pronouns")
     .single();
 
+  if (error?.code === "23505") {
+    const { data: client, error: lookupError } = await supabase.from("clients")
+      .select("id, name, email, phone, pronouns").eq("id", id).eq("studio_id", studio.id)
+      .eq("created_by", practitioner.id).is("archived_at", null).maybeSingle();
+    if (!lookupError && client && !matchesSubmission(client, { name, email, phone, pronouns })) return SUBMISSION_CONFLICT;
+    if (!lookupError && client) return { ok: true, client };
+  }
   if (error || !data) {
     logBookingDbError("create_client", "insert", dbErrorCode(error));
     return { ok: false, error: "Could not create the client. Please try again." };

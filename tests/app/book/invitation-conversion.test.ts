@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
@@ -1014,4 +1015,13 @@ describe("the practitioner notification names the client by display name (invita
     expect(notifications[0].body).not.toContain("Lookup Pref");
     expect(loaderReads).toEqual([ADOPTED_ID]);
   });
+});
+
+it("[seed 6702] simultaneous redemptions convert one entry without an ordinary fallback booking", async () => {
+  const results = await replayPair(() => publicBookAppointmentAction(invited()));
+  expect(results.filter(result => result.ok)).toHaveLength(1);
+  expect(queue.status).toBe("converted");
+  expect(queue.convertedClientId).toBe(NEW_CLIENT_ID);
+  expect(ordinaryBookings()).toHaveLength(0);
+  expect(conversions()).toHaveLength(0);
 });

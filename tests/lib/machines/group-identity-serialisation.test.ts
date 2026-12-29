@@ -51,9 +51,12 @@ describe("the TEXT door is sent both parameters, one of them null", () => {
   it("recordSetupGroup passes the pair straight through", () => {
     const body = slice(
       QUERIES,
-      'db.rpc("record_treatment_setup_group", {',
-      "p_channels: input.channels,",
+      "export async function recordSetupGroup(",
+      'if (error?.code === "HN409")',
     );
+    expect(body).toContain("const args = {");
+    expect(body).toContain('db.rpc("record_treatment_setup_group_once", { ...args, p_request: input.requestId })');
+    expect(body).toContain('db.rpc("record_treatment_setup_group", args)');
     expect(body).toMatch(/p_group_key: input\.groupKey,/);
     expect(body).toMatch(/p_new_group_ref: input\.newGroupRef,/);
   });

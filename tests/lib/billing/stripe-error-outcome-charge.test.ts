@@ -829,3 +829,44 @@ describe("B3 review: each guard of the refused-resend rule is needed", () => {
     }
   });
 });
+
+it("[seed 5101] reconciles a charge after Stripe accepted it and the response timed out", async () => {
+  const seed = 5101;
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 9, 12) + seed });
+  try {
+    const charges = new Map<string, string>();
+    const intent = { id: `pi_${seed}`, latest_charge: `ch_${seed}`, amount: AMOUNT, currency: "cad", status: "succeeded" };
+    const provider = async (_url: unknown, init?: RequestInit) => {
+      const key = new Headers(init?.headers).get("idempotency-key");
+      if (!key) throw new Error("Missing idempotency key");
+      const payload = String(init?.body);
+      if (!charges.has(key)) {
+        charges.set(key, payload);
+        throw new DOMException("Timed out after capture", "TimeoutError");
+      }
+      if (charges.get(key) !== payload) {
+        return Response.json({ error: { type: "idempotency_error", message: "Payload changed" } }, { status: 400 });
+      }
+      return Response.json(intent);
+    };
+    h.sdk = new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(provider), maxNetworkRetries: 0 });
+    h.claimUpdatedAt = new Date().toISOString();
+    expect(await run()).toMatchObject({ ok: false, outcome: "needs_manual_review" });
+    expect(charges.size).toBe(1);
+    expect(h.updates).toEqual([]);
+    h.claimResult = "already_pending";
+    h.rows.payment_charge_attempts = { ...ATTEMPT_ROW, status: "pending_stripe", stripe_idempotency_key: h.createKeys[0] };
+    vi.setSystemTime(Date.now() + 3_600_000);
+    expect(await run()).toMatchObject({ ok: true, committedNow: true, stripePaymentIntentId: intent.id });
+    expect(h.updates).toEqual([expect.objectContaining({
+      status: "succeeded", stripe_payment_intent_id: intent.id, stripe_charge_id: intent.latest_charge,
+    })]);
+    h.rows.payment_charge_attempts = { ...ATTEMPT_ROW, ...h.updates[0] };
+    expect(await run()).toMatchObject({ ok: true, committedNow: false, stripePaymentIntentId: intent.id });
+    expect(h.createKeys).toEqual(Array(2).fill(`hone:session_payment:${ATTEMPT}:v1`));
+    expect(charges.size).toBe(1);
+    expect(h.updates).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -1,5 +1,7 @@
 "use server";
 
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
+
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -25,6 +27,11 @@ function fdStr(formData: FormData, key: string): string {
 export type ConsentTemplateResult =
   | { ok: true; templateId: string }
   | { ok: false; error: string };
+
+function savedTemplate(templateId: string): ConsentTemplateResult {
+  revalidatePath("/settings/consent");
+  return { ok: true, templateId };
+}
 
 export async function createConsentTemplateAction(
   formData: FormData,
@@ -53,9 +60,12 @@ export async function createConsentTemplateAction(
   }
 
   const admin = createAdminClient();
+  const id = submissionId(formData, "consent-template", studio.id, practitioner.id);
+  if (!id) return SUBMISSION_REQUIRED;
   const { data: created, error } = await admin
     .from("consent_form_templates")
     .insert({
+      id,
       studio_id: studio.id,
       title,
       description: description.length > 0 ? description : null,
@@ -67,6 +77,13 @@ export async function createConsentTemplateAction(
     })
     .select("id")
     .single();
+  if (error?.code === "23505") {
+    const { data: existing, error: lookupError } = await admin.from("consent_form_templates")
+      .select("id, title, description, body, form_type").eq("id", id).eq("studio_id", studio.id)
+      .eq("created_by_practitioner_id", practitioner.id).maybeSingle();
+    if (!lookupError && existing && !matchesSubmission(existing, { title, description: description || null, body, form_type: formType })) return SUBMISSION_CONFLICT;
+    if (!lookupError && existing) return savedTemplate(existing.id);
+  }
   if (error || !created) {
     console.error(
       JSON.stringify({
@@ -78,8 +95,7 @@ export async function createConsentTemplateAction(
     return { ok: false, error: "Couldn't save the template. Please try again." };
   }
 
-  revalidatePath("/settings/consent");
-  return { ok: true, templateId: created.id };
+  return savedTemplate(created.id);
 }
 
 export async function updateConsentTemplateAction(
@@ -112,31 +128,32 @@ export async function updateConsentTemplateAction(
 
   const admin = createAdminClient();
 
-  const { data: existing } = await admin
+  const values = { title, description: description || null, body, form_type: formType };
+  const changed = { ok: false, error: "Someone just edited this template. Reload to see their changes." } as const;
+  const readTemplate = () => admin
     .from("consent_form_templates")
-    .select("version")
+    .select("version, title, description, body, form_type")
     .eq("id", id)
     .eq("studio_id", studio.id)
     .maybeSingle();
-  if (!existing) {
-    return { ok: false, error: "Template not found." };
-  }
+  const { data: existing, error: readError } = await readTemplate();
+  if (readError) return { ok: false, error: "Could not check the template. Reload and try again." };
+  if (!existing) return { ok: false, error: "Template not found." };
+  if (matchesSubmission(existing, values)) return savedTemplate(id);
+  const expectedVersion = formData.get("expected_version");
+  if (expectedVersion !== null && expectedVersion !== String(existing.version)) return changed;
 
   const { data: updated, error } = await admin
     .from("consent_form_templates")
-    .update({
-      title,
-      description: description.length > 0 ? description : null,
-      body,
-      form_type: formType,
-      version: existing.version + 1,
-    })
+    .update({ ...values, version: existing.version + 1 })
     .eq("id", id)
     .eq("studio_id", studio.id)
     .eq("version", existing.version)
     .select("id");
   if (!error && (updated ?? []).length === 0) {
-    return { ok: false, error: "Someone just edited this template. Reload to see their changes." };
+    const { data: winner, error: checkError } = await readTemplate();
+    if (checkError) return { ok: false, error: "Could not confirm the save. Reload to see the latest template." };
+    if (!winner || !matchesSubmission(winner, values)) return changed;
   }
   if (error) {
     console.error(
@@ -150,8 +167,7 @@ export async function updateConsentTemplateAction(
     return { ok: false, error: "Couldn't update the template." };
   }
 
-  revalidatePath("/settings/consent");
-  return { ok: true, templateId: id };
+  return savedTemplate(id);
 }
 
 export type ConsentTemplateStatusResult =

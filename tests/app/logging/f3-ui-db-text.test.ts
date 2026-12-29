@@ -59,6 +59,7 @@ function expectNoLeak(result: unknown, text = logs.text()) {
 }
 function form(entries: Record<string, string>): FormData {
   const f = new FormData();
+  f.set("submission_id", "synthetic-plan");
   for (const [k, v] of Object.entries(entries)) f.set(k, v);
   return f;
 }
@@ -78,7 +79,7 @@ async function plans() {
 }
 function failAt(table: string, verb: string, error: Hostile): void {
   world.script = (t, v) => {
-    if (t === "treatment_plans" && v === "select") return { data: PLAN_OK, error: null };
+    if (t === "treatment_plans" && v === "select") return { data: table === t && verb === "insert" ? null : PLAN_OK, error: null };
     if (t === "clients" && v === "select") return { data: { id: "c1" }, error: null };
     if (t === table && v === verb) return { data: null, error };
     return { data: v === "select" ? null : [], error: null };

@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -212,10 +213,10 @@ describe("sending", () => {
 
   const together = async () => {
     const input = { mode: "send", shown: await shown(), phrase: termsNoticePhrase(2, V) };
-    await settle(Promise.all([termsNoticeAction(input), termsNoticeAction(input)]));
+    await settle(replayPair(() => termsNoticeAction(input)));
     return h.sent.map((m) => m.to).sort();
   };
-  it("two operators at once: each owner gets one", async () => {
+  it("[seed 6710] two operators at once: each owner gets one", async () => {
     expect(await together()).toEqual(["ana@studio.ca", "bea@studio.ca"]);
   });
   it("negative control: without the once-only rule of the database the same two presses send twice", async () => {
@@ -320,4 +321,20 @@ describe("what the provider says later", () => {
     expect(h.alert).toHaveBeenCalledTimes(1);
     expect(h.sent).toHaveLength(4);
   });
+});
+
+it("[seed 6711] a repeated choice leaves one exclusion and mails only the included owner", async () => {
+  expect(await replayPair(() => termsNoticeChoiceAction({ userId: "u-Ana", leaveOut: true }))).toEqual(["saved", "saved"]);
+  expect(await send(1)).toMatchObject({ tally: { sent: 1 } });
+  expect(h.sent.map(message => message.to)).toEqual(["bea@studio.ca"]);
+});
+
+it("[seed 6712] repeated delivery observations do not resend a notice", async () => {
+  await send(2);
+  h.events = { re_1: "delivered", re_2: "delivered" };
+  const results = await settle(replayPair(() => termsNoticeDeliveryAction()));
+  expect(results.map(result => result.status)).toEqual(["read", "read"]);
+  expect(rows().map(row => row.state)).toEqual(["delivered", "delivered"]);
+  expect(h.sent).toHaveLength(2);
+  expect(h.alert).not.toHaveBeenCalled();
 });

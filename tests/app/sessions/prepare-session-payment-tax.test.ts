@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 vi.mock("@/lib/billing/prepared-charge-expiry", async (actual) => ({ ...(await actual<object>()), isPreparedChargeExpired: () => false, expireStalePreparedCharges: async () => ({ ok: true, expired: 0 }) }));
@@ -35,12 +36,18 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         if (table === "payment_charge_attempts") db.inserted.push(payload);
         return { select: () => ({ single: async () => ({ data: { id: "attempt-plain" }, error: null }) }) };
       };
-      q.update = () => q;
+      let update = false;
+      q.update = () => { update = true; return q; };
       const chain = () => q;
       q.select = chain;
       q.eq = chain;
       q.is = chain;
-      q.maybeSingle = async () => ({ data: db.readyRow, error: null });
+      q.maybeSingle = async () => {
+        const row = db.readyRow;
+        if (update && row?.status === "cancelled") return { data: null, error: null };
+        if (update && row) db.readyRow = { ...row, status: "cancelled" };
+        return { data: row, error: null };
+      };
       return q;
     },
     rpc: async (name: string, args: Record<string, unknown>) => {
@@ -226,4 +233,17 @@ describe("changing the amount of a prepared taxed payment", () => {
     fd.set("session_id", "sess-1");
     expect(await cancelReadySessionPaymentAction(fd)).toEqual({ ok: true, previousAmountCents: 8000 });
   });
+});
+
+it("[seed 7023] the conditional cancellation releases the untaxed subtotal once", async () => {
+  db.readyRow = { id: "attempt-taxed", amount_cents: 8800, subtotal_cents: 8000 };
+  const pair = await replayPair(() => {
+    const fd = new FormData();
+    fd.set("attempt_id", "attempt-taxed");
+    fd.set("session_id", "sess-1");
+    return cancelReadySessionPaymentAction(fd);
+  });
+  expect(pair).toContainEqual({ ok: true, previousAmountCents: 8000 });
+  expect(pair).toContainEqual({ ok: false, error: expect.stringContaining("already cancelled") });
+  expect(db.readyRow).toMatchObject({ status: "cancelled" });
 });

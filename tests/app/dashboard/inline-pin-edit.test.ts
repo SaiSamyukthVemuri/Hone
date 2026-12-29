@@ -169,7 +169,7 @@ describe("inline dashboard pinned notes", () => {
     act(() => button("Add pinned note for Morgan").click());
     type("Available after 4 pm");
     await act(async () => button("Save pinned note").click());
-    expect(Object.fromEntries(add.mock.calls[0][0] as FormData)).toEqual({ client_id: "client", text: "Available after 4 pm" });
+    expect(Object.fromEntries(add.mock.calls[0][0] as FormData)).toEqual({ client_id: "client", text: "Available after 4 pm", submission_id: expect.stringMatching(/^.+$/) });
     expect(edit).not.toHaveBeenCalled();
     expect(host.querySelector("textarea")).toBeNull();
   });

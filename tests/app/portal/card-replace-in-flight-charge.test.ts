@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, expect, it, vi } from "vitest";
 
 // Sam, 16 Dec 2026 (#2301): replacing a card must not disrupt or redirect a
@@ -17,11 +18,24 @@ vi.mock("@/lib/portal/session", () => ({
   getCurrentPortalSession: async () => ({ studioId: "studio-1", clientId: "client-1" }),
 }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
-vi.mock("@/lib/stripe/setup-intent", () => ({
-  createCardOnFileSetupIntent: async () => {
-    h.setupIntentCalls += 1;
-    return { ok: true, clientSecret: "seti_secret", setupIntentId: "seti_1" };
-  },
+const intents = new Map<string, string>();
+let loseResponse = false;
+vi.mock("@/lib/stripe/studio-platform", () => ({
+  requireStripeForStudio: async () => ({ setupIntents: {
+    create: async (params: { customer: string }, options: { stripeAccount: string; idempotencyKey: string }) => {
+      expect(params.customer).toBe("cus_test");
+      expect(options.stripeAccount).toBe("acct_test");
+      h.setupIntentCalls++;
+      const key = options.idempotencyKey;
+      expect(key).toBeTruthy();
+      if (!intents.has(key)) intents.set(key, "seti_" + (intents.size + 1));
+      if (loseResponse) throw new Error("Response lost after create");
+      return { id: intents.get(key), client_secret: "test-secret" };
+    },
+  } }),
+}));
+vi.mock("@/lib/stripe/setup-intent", async actual => ({
+  ...await actual<typeof import("@/lib/stripe/setup-intent")>(),
   getOrCreateStripeCustomerForCardOnFile: async () => {
     h.customerCalls += 1;
     return { ok: true, stripeCustomerId: "cus_test" };
@@ -51,6 +65,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 const { createCardSetupIntentAction } = await import("@/app/portal/payment-method-actions");
 
 beforeEach(() => {
+  intents.clear();
+  loseResponse = false;
   h.setupIntentCalls = 0;
   h.customerCalls = 0;
   h.attempts = [];
@@ -59,7 +75,7 @@ beforeEach(() => {
 
 it("refuses to start a replacement while a charge on the current card is in flight", async () => {
   h.attempts = [{ id: "attempt-1" }];
-  const result = await createCardSetupIntentAction();
+  const result = await createCardSetupIntentAction(nonce);
   expect(result).toEqual({ ok: false, error: expect.stringContaining("payment on your current card is still processing") });
   expect(h.setupIntentCalls).toBe(0);
   expect(h.customerCalls).toBe(0);
@@ -74,13 +90,48 @@ it("refuses to start a replacement while a charge on the current card is in flig
 
 it("fails closed when the in-flight check cannot be read", async () => {
   h.attempts = null;
-  const result = await createCardSetupIntentAction();
+  const result = await createCardSetupIntentAction(nonce);
   expect(result.ok).toBe(false);
   expect(h.setupIntentCalls).toBe(0);
 });
 
 it("starts the replacement when no charge is in flight (control)", async () => {
-  const result = await createCardSetupIntentAction();
+  const result = await createCardSetupIntentAction(nonce);
   expect(result.ok).toBe(true);
   expect(h.setupIntentCalls).toBe(1);
+});
+
+const nonce = "11111111-1111-4111-8111-111111111111";
+const another = "22222222-2222-4222-8222-222222222222";
+
+it("[seed 6361] a timeout after SetupIntent creation and an hour-late retry reuse one attempt", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 10, 1) + 6361 });
+  try {
+    loseResponse = true;
+    expect(await createCardSetupIntentAction(nonce)).toMatchObject({ ok: false });
+    expect(intents.size).toBe(1);
+    loseResponse = false;
+    vi.setSystemTime(Date.now() + 3_600_000);
+    const results = await replayPair(() => createCardSetupIntentAction(nonce));
+    expect(intents.size).toBe(1);
+    expect(results).toMatchObject(Array(2).fill({ ok: true, setupIntentId: "seti_1" }));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("[seed 6362] two different changes to the card in the same minute get separate forms", async () => {
+  const keys = [nonce, another];
+  const result = await replayPair(() => createCardSetupIntentAction(keys.shift()!));
+  expect(intents.size).toBe(2);
+  expect(result).toContainEqual(expect.objectContaining({ ok: true, setupIntentId: "seti_1" }));
+  expect(result).toContainEqual(expect.objectContaining({ ok: true, setupIntentId: "seti_2" }));
+});
+
+it("[seed 6363] an older card form cannot issue an untracked setup request", async () => {
+  for (const id of [undefined, "", "invalid"]) {
+    expect(await createCardSetupIntentAction(id)).toMatchObject({ ok: false, error: expect.stringMatching(/Refresh/) });
+  }
+  expect(h.customerCalls).toBe(0);
+  expect(h.setupIntentCalls).toBe(0);
 });

@@ -72,6 +72,22 @@ export async function setCurrentStep(
   return upsertOwner(studioId, { current_step: stepKey, status: "in_progress" });
 }
 
+export async function acknowledgeWelcome(studioId: string): Promise<{ ok: boolean; transitioned: boolean }> {
+  const db = await createClient();
+  const { error: seedError } = await db.from("studio_onboarding").upsert(
+    { studio_id: studioId },
+    { onConflict: "studio_id", ignoreDuplicates: true },
+  );
+  if (seedError) return { ok: false, transitioned: false };
+  const { data, error } = await db.from("studio_onboarding")
+    .update({ completed_steps: ["welcome"], current_step: "timezone", status: "in_progress" })
+    .eq("studio_id", studioId)
+    .eq("completed_steps", "{}")
+    .is("completed_at", null)
+    .select("studio_id");
+  return { ok: !error, transitioned: !error && data?.length === 1 };
+}
+
 export async function markStepAdvanced(
   studioId: string,
   stepKey: OnboardingStepKey,

@@ -82,6 +82,28 @@ describe("the customer-resource universe is exactly what the rule says", () => {
     expect(exposed.rows).toEqual([]);
   });
 
+  it("limits the private retry schemas to the reviewed receipts with RLS and no direct API access", async () => {
+    const inventory = await adminQuery(
+      `select n.nspname || '.' || c.relname as receipt, c.relkind, c.relrowsecurity,
+              exists (select from (values ('anon'),('authenticated'),('service_role')) as roles(role_name)
+                       where has_schema_privilege(role_name, n.oid, 'USAGE,CREATE')
+                          or has_table_privilege(role_name, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                          or has_any_column_privilege(role_name, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')) as exposed
+         from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname in ('action_replay_internal','waitlist_proof_internal')
+          and c.relkind in ('r','p','v','m','f')
+        order by n.nspname collate "C", c.relname collate "C"`,
+    );
+    expect(inventory.rows).toEqual([
+      "action_replay_internal.demo_submissions",
+      "action_replay_internal.intake_requests",
+      "action_replay_internal.intake_resends",
+      "action_replay_internal.photo_uploads",
+      "action_replay_internal.receipts",
+      "waitlist_proof_internal.receipts",
+    ].map(receipt => ({ receipt, relkind: "r", relrowsecurity: true, exposed: false })));
+  });
+
   it("keeps the Books helper schema free of studio records", async () => {
     const data = await adminQuery(
       `select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace

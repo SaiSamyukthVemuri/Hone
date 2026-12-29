@@ -7,7 +7,7 @@ const db = vi.hoisted(() => ({
   memoryFailures: 0,
   batchCompleteFails: false,
   batchCompleteZeroRows: false,
-  next: 1,
+  loseResponse: false,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -20,61 +20,36 @@ vi.mock("@/lib/supabase/queries", () => ({
 vi.mock("@/lib/import/operator-assist", async (orig) => ({ ...(await orig<object>()), isImportOperator: async () => true }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    from(table: "clients" | "import_batches" | "imported_treatment_memories") {
-      const rows = table === "clients" ? db.clients : table === "import_batches" ? db.batches : db.memories;
-      let op: "select" | "insert" | "update" = "select";
-      let inserted: Row[] = [];
-      let patch: Row = {};
-      const chain: Record<string, unknown> = {
-        select: () => chain,
-        eq: (_c: string, v: unknown) => {
-          if (op === "update") {
-            inserted = rows.filter((r) => r.id === v && !(db.batchCompleteZeroRows && "completed_at" in patch));
-            for (const r of inserted) Object.assign(r, patch);
-          }
-          return chain;
-        },
-        insert: (v: Row | Row[]) => {
-          op = "insert";
-          const list = Array.isArray(v) ? v : [v];
-          if (table === "imported_treatment_memories" && db.memoryFailures > 0) {
-            db.memoryFailures -= 1;
-            inserted = [];
-            (chain as { _err?: unknown })._err = { code: "XX000" };
-            return chain;
-          }
-          inserted = list.map((r) => ({ ...r, id: `id${db.next++}` }));
-          rows.push(...inserted);
-          return chain;
-        },
-        update: (p: Row) => {
-          op = "update";
-          patch = p;
-          if (table === "import_batches" && db.batchCompleteFails && "completed_at" in p) {
-            (chain as { _err?: unknown })._err = { code: "XX000" };
-            patch = {};
-          }
-          return chain;
-        },
-        single: () => Promise.resolve({ data: inserted[0] ?? null, error: null }),
-        then: (f: (v: unknown) => unknown, r?: (e: unknown) => unknown) =>
-          Promise.resolve(
-            op === "select"
-              ? { data: rows, error: null }
-              : { data: inserted, error: (chain as { _err?: unknown })._err ?? null },
-          ).then(f, r),
-      };
-      return chain;
+    from(table: string) {
+      expect(table).toBe("clients");
+      return { select: () => ({ eq: async () => ({ data: [...db.clients], error: null }) }) };
+    },
+    rpc: async (name: string, args: { p_batch: string; p_digest: string; p_clients: Row[]; p_memories: Row[]; p_warnings: number }) => {
+      expect(name).toBe("commit_quick_import_once");
+      const prior = db.batches.find(row => row.id === args.p_batch);
+      if (prior) return prior.digest === args.p_digest ? { data: prior.receipt } : { error: { code: "HN409" } };
+      if (!args.p_clients.length) return { data: { empty: true } };
+      if (db.memoryFailures > 0) {
+        db.memoryFailures--;
+        return { error: { code: "XX000" } };
+      }
+      if (db.batchCompleteFails || db.batchCompleteZeroRows) return { error: { code: "P0001" } };
+      const receipt = { positions: args.p_clients.map(row => row.position), memories: args.p_memories.length, warnings: args.p_warnings };
+      db.batches.push({ id: args.p_batch, completed_at: new Date().toISOString(), digest: args.p_digest, receipt });
+      db.clients.push(...args.p_clients);
+      db.memories.push(...args.p_memories);
+      if (db.loseResponse) { db.loseResponse = false; return { error: { code: "57014" } }; }
+      return { data: receipt };
     },
   }),
 }));
 const CSV = "client_name,email,treatment_area\nSynthetic One,one@example.test,Upper lip\nSynthetic Two,two@example.test,Chin";
-const reset = () => Object.assign(db, { clients: [], batches: [], memories: [], memoryFailures: 0, batchCompleteFails: false, batchCompleteZeroRows: false, next: 1 });
+const reset = () => Object.assign(db, { clients: [], batches: [], memories: [], memoryFailures: 0, batchCompleteFails: false, batchCompleteZeroRows: false, loseResponse: false });
 beforeEach(() => reset());
-describe("confirmImportAction on partial failure (today's behaviour)", () => {
+describe("confirmImportAction on interrupted transactions", () => {
   it("a happy import creates the clients, their memories, and marks the batch completed", async () => {
     const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
-    const r = await confirmImportAction(CSV, "other");
+    const r = await confirmImportAction(CSV, "other", "first");
     expect(r.ok).toBe(true);
     expect(db.clients).toHaveLength(2);
     expect(db.memories).toHaveLength(2);
@@ -104,7 +79,7 @@ describe("confirmImportAction on partial failure (today's behaviour)", () => {
 
     const corrected = text.replace("2023-02-29", "").replace("31/04/2024", "30/04/2024").replace("2024-06-31", "2024-06-30");
     expect(await previewImportAction(corrected)).toMatchObject({ ok: true });
-    expect(await confirmImportAction(corrected, "other")).toMatchObject({ ok: true });
+    expect(await confirmImportAction(corrected, "other", "fixed")).toMatchObject({ ok: true });
     expect(db.clients).toMatchObject([
       { date_of_birth: null },
       { date_of_birth: "1996-02-29" },
@@ -115,63 +90,45 @@ describe("confirmImportAction on partial failure (today's behaviour)", () => {
     ]);
     expect(db.batches[0].completed_at).toBeTruthy();
   });
-  it("when the memory insert fails twice: the batch is voided, the CLIENTS REMAIN, no memories exist, the answer is an error (rollback voids history only)", async () => {
-    db.memoryFailures = 2;
+  it.each([
+    [6902, "one history failure", () => { db.memoryFailures = 1; }],
+    [6903, "two history failures", () => { db.memoryFailures = 2; }],
+    [6904, "failed completion", () => { db.batchCompleteFails = true; }],
+    [6905, "zero-row completion", () => { db.batchCompleteZeroRows = true; }],
+  ] as const)("[seed %i] %s leaves no orphan clients and a retry restores all histories", async (seed, _fault, fail) => {
     const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
-    const r = await confirmImportAction(CSV, "other");
-    expect(r.ok).toBe(false);
-    expect(r.ok === false && r.error).toContain("2 client(s) were created, but their imported treatment history could not be saved");
-    expect(db.batches[0].voided_at).toBeTruthy();
-    expect(db.batches[0].completed_at).toBeUndefined();
-    expect(db.clients).toHaveLength(2);
-    expect(db.memories).toHaveLength(0);
-  });
-  it("when the memory insert fails once: the single retry succeeds and the import completes", async () => {
-    db.memoryFailures = 1;
-    const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
-    const r = await confirmImportAction(CSV, "other");
-    expect(r.ok).toBe(true);
-    expect(db.memories).toHaveLength(2);
-  });
-  it("a retry after a memory failure SKIPS the already-created clients as duplicates, so their history is never imported (lost partial-import history)", async () => {
-    db.memoryFailures = 2;
-    const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
-    await confirmImportAction(CSV, "other");
-    const again = await confirmImportAction(CSV, "other");
-    expect(again.ok).toBe(false);
-    expect(again.ok === false && again.error).toContain("Every row matched an existing client");
-    expect(db.clients).toHaveLength(2);
-    expect(db.memories).toHaveLength(0);
+    fail();
+    const run = () => confirmImportAction(CSV, "other", String(seed));
+    do {
+      expect(await run()).toMatchObject({ ok: false });
+      expect([db.batches, db.clients, db.memories]).toEqual([[], [], []]);
+    } while (db.memoryFailures);
+    db.batchCompleteFails = db.batchCompleteZeroRows = false;
+    expect(await run()).toMatchObject({ ok: true, summary: { clientsCreated: 2, memoriesCreated: 2 } });
+    expect(db.memories.map(memory => memory.client_id)).toEqual(db.clients.map(client => client.id));
     expect(db.batches).toHaveLength(1);
+    expect(db.batches[0].completed_at).toBeTruthy();
   });
-  it("when only the final completed_at update fails: the import is reported as NOT complete (with a do-not-rerun sentence), the data stays, and the batch is neither completed nor voided", async () => {
-    db.batchCompleteFails = true;
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+  it("[seed 6906] a lost response still returns the first receipt after the plan now skips every client", async () => {
     const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
-    const r = await confirmImportAction(CSV, "other");
-    expect(r.ok).toBe(false);
-    expect(r.ok === false && r.error).toMatch(/could not be marked complete\. Do not run it again/);
-    const line = String(log.mock.calls.at(-1)?.[0]);
-    expect(line).toContain("import_batch_completion_mark_failed");
-    expect(line).not.toMatch(/one@example|Synthetic/);
-    log.mockRestore();
-    expect(db.clients).toHaveLength(2);
-    expect(db.memories).toHaveLength(2);
-    expect(db.batches[0].completed_at).toBeUndefined();
-    expect(db.batches[0].voided_at).toBeUndefined();
+    const run = () => confirmImportAction(CSV, "other", "6906");
+    db.loseResponse = true;
+    expect((await run()).ok).toBe(false);
+    expect(await run()).toMatchObject({ ok: true, summary: { clientsCreated: 2, memoriesCreated: 2, duplicatesSkipped: 0 } });
+    expect((await confirmImportAction(CSV.replace("Chin", "Leg"), "other", "6906")).ok).toBe(false);
+    expect((await confirmImportAction(CSV, "other")).ok).toBe(false);
+    expect([db.batches.length, db.clients.length, db.memories.length]).toEqual([1, 2, 2]);
   });
-  it("when the completed_at update matches ZERO rows (no error): treated as a failed completion mark, with the same sentence and a distinct 'no_rows' code in the log", async () => {
-    db.batchCompleteZeroRows = true;
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
-    const r = await confirmImportAction(CSV, "other");
-    expect(r.ok).toBe(false);
-    expect(r.ok === false && r.error).toMatch(/could not be marked complete\. Do not run it again/);
-    const line = String(log.mock.calls.at(-1)?.[0]);
-    expect(line).toContain("import_batch_completion_mark_failed");
-    expect(line).toContain("no_rows");
-    log.mockRestore();
-    expect(db.batches[0].completed_at).toBeUndefined();
-    expect(db.batches[0].voided_at).toBeUndefined();
-  });
+});
+
+it("[seed 6901] two matching imports write one batch, two clients and two histories", async () => {
+  const { replayPair } = await import("../../../helpers/replay");
+  const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
+  const [a, b] = await replayPair(() => confirmImportAction(CSV, "other", "6901"));
+  expect(db.batches).toHaveLength(1);
+  expect(db.clients).toHaveLength(2);
+  expect(db.memories).toHaveLength(2);
+  expect(a).toMatchObject({ ok: true });
+  expect(b).toEqual(a);
 });

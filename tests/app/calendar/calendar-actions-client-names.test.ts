@@ -37,6 +37,7 @@ vi.mock("@/lib/supabase/server", () => ({
 import { createClientForCalendarBookingAction } from "@/app/(app)/calendar/actions";
 function form(name: string): FormData {
   const f = new FormData();
+  f.set("submission_id", crypto.randomUUID());
   f.set("name", name);
   return f;
 }

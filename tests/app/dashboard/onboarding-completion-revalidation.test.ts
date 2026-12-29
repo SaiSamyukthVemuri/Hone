@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { replayPair } from "../../helpers/replay";
 
 // Server-authoritative onboarding completion. completeOnboarding /
 // markCelebrationShown must NOT trust the client's claim that setup is finished:
@@ -174,4 +175,16 @@ describe("markCelebrationShownAction — live-completion guard + idempotent", ()
     expect(res).toEqual({ ok: false, error: "not_allowed" });
     expect(celebrate).not.toHaveBeenCalled();
   });
+});
+
+it("[seed 6202] completion and celebration replay never announce a second completion", async () => {
+  setCaller("owner", true);
+  setSignals(true);
+  setRow(null);
+  complete.mockResolvedValueOnce({ ok: true, transitioned: true }).mockResolvedValueOnce({ ok: true, transitioned: false });
+  expect(await replayPair(completeOnboardingAction)).toEqual([{ ok: true }, { ok: true }]);
+  setRow("2026-01-02T00:00:00Z");
+  expect(await replayPair(markCelebrationShownAction)).toEqual([{ ok: true }, { ok: true }]);
+  expect(event.mock.calls).toEqual([["onboarding_wizard_completed"]]);
+  expect(celebrate.mock.calls).toEqual(Array(2).fill(["user-1", "studio-1"]));
 });

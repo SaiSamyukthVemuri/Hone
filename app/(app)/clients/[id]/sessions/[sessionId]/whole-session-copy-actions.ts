@@ -1,5 +1,7 @@
 "use server";
 
+import { stableUuidV8 } from "@/lib/db/stable-uuid";
+
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -257,7 +259,7 @@ export async function commitWholeSessionCopyAction(input: {
     p_target_session_id: input.sessionId,
     p_practitioner_id: practitioner.id,
     p_specs: normalized.specs,
-    p_idempotency_key: input.idempotencyKey,
+    p_idempotency_key: stableUuidV8("session-copy", studio.id, practitioner.id, input.idempotencyKey),
     p_expected_source_fingerprint: input.sourceFingerprint,
     p_expected_source_session_id: input.sourceSessionId,
   });

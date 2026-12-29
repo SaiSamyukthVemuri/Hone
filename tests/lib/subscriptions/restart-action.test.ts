@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { restartSubscription } from "@/app/(app)/settings/subscription/actions";
@@ -192,4 +193,14 @@ it("a plan that is no longer the one shown opens no Checkout", async () => {
   await expect(restart()).rejects.toThrow("error=restart");
   expect(h.consents).not.toHaveBeenCalled();
   expect(s.calls.createCheckoutSession).toHaveLength(0);
+});
+
+it("[seed 6353] two restart callers reuse the exact attempt and expiry used in the provider key", async () => {
+  const s = stripe();
+  const active = intent("restart-pair", 20);
+  database(active);
+  await replayPair(() => expect(restart()).rejects.toThrow("redirect " + checkoutUrl));
+  expect(s.calls.createCheckoutSession).toHaveLength(2);
+  expect(s.calls.createCheckoutSession[0]).toEqual(s.calls.createCheckoutSession[1]);
+  expect(s.calls.createCheckoutSession[0]).toMatchObject({ attemptId: active.id, expiresAt: active.created + 31 * 60 });
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { buttonClasses } from "@/components/ui/button";
 import { useState, useTransition } from "react";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
@@ -55,6 +57,7 @@ export function ConsentTemplatesEditor({
   setLiveAction: ActionStatus;
   setBookingRequirementAction?: ActionStatus;
 }) {
+  const beginSubmission = useSubmissionId();
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -141,11 +144,13 @@ export function ConsentTemplatesEditor({
           initial={null}
           onCancel={() => setAdding(false)}
           onSubmit={async (fd) => {
+            const completeSubmission = beginSubmission(fd);
             const r = await createAction(fd);
             if (!r.ok) {
               setError(r.error);
               return false;
             }
+            completeSubmission();
             setAdding(false);
             return true;
           }}
@@ -331,6 +336,7 @@ function TemplateForm({
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [body, setBody] = useState(initial?.body ?? "");
+  const [editingVersion] = useState(initial?.version);
   const [formType, setFormType] = useState<ConsentTemplateFormType>(
     initial?.form_type ?? "treatment_consent",
   );
@@ -365,6 +371,7 @@ function TemplateForm({
     }
     setError(null);
     const fd = new FormData();
+    if (editingVersion !== undefined) fd.set("expected_version", String(editingVersion));
     fd.set("title", t);
     fd.set("description", description.trim());
     fd.set("body", b);
@@ -381,7 +388,7 @@ function TemplateForm({
         {mode === "create" ? "New consent form" : "Edit consent form"}
         {mode === "edit" && initial && (
           <span className="ml-2 text-[11px] text-neutral-500">
-            currently v{initial.version} (saving bumps to v{initial.version + 1})
+            Editing v{editingVersion}
           </span>
         )}
       </p>

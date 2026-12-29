@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { replayPair } from "../../helpers/replay";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -314,4 +315,11 @@ describe("the card", () => {
   it("no em dash in any of the words", () => {
     expect(JSON.stringify({ ...copy })).not.toContain(String.fromCharCode(8212));
   });
+});
+
+it("[seed 7026] concurrent acceptance binds both writes to one actor, rate and wording", async () => {
+  expect(await replayPair(() => answer())).toEqual([{ ok: true }, { ok: true }]);
+  const writes = s.rpcs.filter(call => call.name === "accept_studio_platform_fee");
+  expect(writes.map(call => call.args)).toEqual([SAVED(), SAVED()]);
+  expect(s.stripe).toBe(0);
 });

@@ -1,6 +1,7 @@
 "use server";
 
 import { CHANGED_ELSEWHERE_RELOAD_MESSAGE, isChangedElsewhere } from "@/lib/sessions/changed-elsewhere";
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 import { revalidatePath } from "next/cache";
 import { mapSessionCommandError } from "@/lib/sessions/session-command-errors";
 import { createClient } from "@/lib/supabase/server";
@@ -181,22 +182,41 @@ export async function createTreatmentPlanAction(
   }
   if (!client) return { ok: false, error: "Client not found." };
 
+  const id = submissionId(formData, "treatment-plan", studio.id, practitioner.id);
+  if (!id) return SUBMISSION_REQUIRED;
+  const values = {
+    name,
+    suggested_visit_count: suggested,
+    primary_area: primaryArea,
+    treatment_areas: treatmentAreas,
+    estimated_timeline_months_min: tlMinParsed.value,
+    estimated_timeline_months_max: tlMaxParsed.value,
+  };
   const { data: createdPlan, error } = await supabase
     .from("treatment_plans")
     .insert({
+      id,
       client_id: clientId,
       studio_id: studio.id,
-      name,
-      suggested_visit_count: suggested,
       status: "active",
       created_by_practitioner_id: practitioner.id,
-      primary_area: primaryArea,
-      treatment_areas: treatmentAreas,
-      estimated_timeline_months_min: tlMinParsed.value,
-      estimated_timeline_months_max: tlMaxParsed.value,
+      ...values,
     })
     .select("id")
     .single();
+  if (error?.code === "23505") {
+    const { data: existing, error: lookupError } = await supabase.from("treatment_plans")
+      .select("name, suggested_visit_count, primary_area, treatment_areas, estimated_timeline_months_min, estimated_timeline_months_max")
+      .eq("id", id).eq("studio_id", studio.id).eq("client_id", clientId)
+      .eq("created_by_practitioner_id", practitioner.id).eq("status", "active").maybeSingle();
+    if (!lookupError && existing && !matchesSubmission(existing, values)) return SUBMISSION_CONFLICT;
+    if (!lookupError && existing) {
+      const { data: stages, error: stageError } = await supabase.from("treatment_plan_stages")
+        .select("id").eq("studio_id", studio.id).eq("plan_id", id).limit(1);
+      if (!stageError && stages?.length) return { ok: true };
+      return { ok: false, error: "Plan setup is not confirmed yet. Refresh to check the plan." };
+    }
+  }
   if (error || !createdPlan) {
     return {
       ok: false,
@@ -362,13 +382,13 @@ async function verifyPlanForCurrentStudio(
   clientId: string,
   requireActive: boolean,
 ): Promise<
-  | { ok: true; studioId: string; planStudioId: string }
+  | { ok: true; studioId: string; planStudioId: string; practitionerId: string }
   | { ok: false; error: string }
 > {
   if (!planId) return { ok: false, error: "Missing plan id." };
   if (!clientId) return { ok: false, error: "Missing client id." };
 
-  const { studio } = await getCurrentPractitionerWithStudio();
+  const { studio, practitioner } = await getCurrentPractitionerWithStudio();
   const supabase = await createClient();
   const { data: plan, error } = await supabase
     .from("treatment_plans")
@@ -386,7 +406,7 @@ async function verifyPlanForCurrentStudio(
   if (requireActive && plan.status !== "active") {
     return { ok: false, error: "This plan is closed and cannot be edited." };
   }
-  return { ok: true, studioId: studio.id, planStudioId: plan.studio_id };
+  return { ok: true, studioId: studio.id, planStudioId: plan.studio_id, practitionerId: practitioner.id };
 }
 
 export async function updateTreatmentPlanNotesAction(
@@ -574,17 +594,30 @@ export async function createTreatmentPlanStageAction(
     .maybeSingle();
   const nextSortOrder = (maxRow?.sort_order ?? 0) + 1;
 
-  const { error } = await supabase.from("treatment_plan_stages").insert({
-    plan_id: planId,
-    studio_id: check.planStudioId,
-    sort_order: nextSortOrder,
+  const id = submissionId(formData, "treatment-plan-stage", check.studioId, check.practitionerId);
+  if (!id) return SUBMISSION_REQUIRED;
+  const values = {
     name,
     how_often_unit: howOftenRaw,
     visit_length_minutes: visitLength,
     stage_length_value: stageLengthValue,
     stage_length_unit: stageLengthUnitRaw,
     notes,
+  };
+  let { error } = await supabase.from("treatment_plan_stages").insert({
+    id,
+    plan_id: planId,
+    studio_id: check.planStudioId,
+    sort_order: nextSortOrder,
+    ...values,
   });
+  if (error?.code === "23505") {
+    const { data, error: lookupError } = await supabase.from("treatment_plan_stages")
+      .select("name, how_often_unit, visit_length_minutes, stage_length_value, stage_length_unit, notes")
+      .eq("id", id).eq("studio_id", check.studioId).eq("plan_id", planId).maybeSingle();
+    if (!lookupError && data && !matchesSubmission(data, values)) return SUBMISSION_CONFLICT;
+    if (!lookupError && data) error = null;
+  }
   if (error) {
     return { ok: false, error: userFacingDbFailure("add the stage", error, "treatment_plan_stage_add_failed") };
   }

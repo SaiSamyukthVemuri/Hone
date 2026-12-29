@@ -1,3 +1,5 @@
+import { afterEach } from "vitest";
+import { commandRace, replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const APPT = "aaaaaaaa-0000-4000-8000-000000000001";
 const STUDIO = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -56,7 +58,11 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       return q;
     },
     rpc: async (fn: string, args: Record<string, unknown>) => {
+      if (fn === "claim_postcare_send") await gate?.arrive();
       h.rpcs.push({ fn, args });
+      if (fn === "claim_postcare_send" && h.rpcs.filter(c => c.fn === fn).length > 1) {
+        return { data: [{ result: "already_claimed" }], error: null };
+      }
       if (fn === "claim_postcare_send") return { data: [{ result: "claimed", claimed_at: CLAIM_TOKEN, send_attempts: 1 }], error: null };
       if (fn === "settle_postcare_send") return { data: [{ result: "settled" }], error: null };
       return { data: null, error: null };
@@ -106,4 +112,18 @@ describe("Finish appointment in an opted-in studio (auto_on_complete)", () => {
     expect(h.rpcs.filter((c) => MONEY.test(c.fn))).toEqual([]);
     expect(h.tables.filter((t) => MONEY.test(t))).toEqual([]);
   });
+});
+
+let gate: ReturnType<typeof commandRace> | undefined;
+afterEach(() => { gate = undefined; });
+it("[seed 7007] competing completions with one postcare claim settle a single delivery", async () => {
+  const race = gate = commandRace();
+  h.mode = "auto_on_complete";
+  const pair = await replayPair(() => race.invoke(() => markAppointmentCompleteAction(form())));
+  expect(pair).toEqual([{ ok: true }, { ok: true }]);
+  expect(h.rpcs.filter(c => c.fn === "mark_appointment_complete")).toHaveLength(2);
+  expect(h.rpcs.filter(c => c.fn === "claim_postcare_send")).toHaveLength(2);
+  expect(h.sendPostcare).toHaveBeenCalledTimes(1);
+  expect(h.rpcs.filter(c => c.fn === "settle_postcare_send")).toHaveLength(1);
+  expect(h.rpcs.filter(c => MONEY.test(c.fn))).toEqual([]);
 });

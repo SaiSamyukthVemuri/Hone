@@ -34,6 +34,7 @@ import { createOAuthState } from "@/lib/google-calendar/state";
 import { ConnectionWriteError } from "@/lib/google-calendar/store-write-error";
 import {
   beginDedicatedProvisioningAttempt,
+  releaseRefusedCalendarAttempt,
   designateStudioCalendarOwner,
   disconnectConnection,
   getOwnConnectionMetadata,
@@ -292,21 +293,7 @@ export async function provisionDedicatedCalendarAction(
   const token = await mintAccessToken(studio.id, practitioner.id);
   if (!token.ok) return { ok: false, error: token.error };
 
-  let attemptToken = existing.provisioningAttemptToken;
-  if (!attemptToken) {
-    const fresh = randomUrlToken(24);
-    const claim = await beginDedicatedProvisioningAttempt(studio.id, practitioner.id, fresh);
-    if (claim.ok) {
-      attemptToken = fresh;
-    } else {
-      const reread = await getOwnConnectionMetadata(studio.id, practitioner.id);
-      attemptToken = reread?.provisioningAttemptToken ?? null;
-      if (!attemptToken) {
-        return { ok: false, error: "Couldn't start calendar creation. Please try again." };
-      }
-    }
-  }
-
+  const attemptToken = existing.provisioningAttemptToken ?? randomUrlToken(24);
   const rec = await findCalendarsByDescriptionToken(token.accessToken, attemptToken);
   if (!rec.ok) {
     return { ok: false, error: "Couldn't verify calendar creation. Please try again." };
@@ -326,12 +313,23 @@ export async function provisionDedicatedCalendarAction(
     return { ok: true };
   }
 
+  // Constraint: A missing list entry cannot disprove a previous creation. Only a fresh claim may POST.
+  if (existing.provisioningAttemptToken) {
+    return { ok: false, error: "Google hasn't confirmed the calendar yet. Check again later. If it stays missing, contact support." };
+  }
+  const claim = await beginDedicatedProvisioningAttempt(studio.id, practitioner.id, attemptToken);
+  if (!claim.ok) return { ok: false, error: "Couldn't confirm calendar creation. Check again shortly." };
   const created = await createSecondaryCalendar(token.accessToken, {
     summary: DEDICATED_CALENDAR_NAME,
     description: provisioningDescription(attemptToken),
   });
   if (!created.ok) {
-    return { ok: false, error: "Couldn't create the calendar on Google. Please try again." };
+    if (/^calendar_create_http_(400|401|403|429)$/.test(created.reason)) {
+      const released = await releaseRefusedCalendarAttempt(studio.id, practitioner.id, attemptToken);
+      if (!released) return { ok: false, error: "Google declined calendar creation. Contact support before trying again." };
+      return { ok: false, error: "Google declined calendar creation. Check your permissions and try again." };
+    }
+    return { ok: false, error: "Couldn't confirm calendar creation. Check again shortly." };
   }
   const post = await findCalendarsByDescriptionToken(token.accessToken, attemptToken);
   if (post.ok && post.calendarIds.length > 1) {

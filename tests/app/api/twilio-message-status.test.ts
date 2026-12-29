@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import crypto from "node:crypto";
+import { replayPair } from "@/tests/helpers/replay";
+import { signTwilio } from "@/tests/lib/sms/helpers/sign-twilio";
 import { readFileSync } from "node:fs";
 type RpcCall = { fn: string; args: Record<string, unknown> };
 const h: {
@@ -10,7 +11,12 @@ const h: {
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc(fn: string, args: Record<string, unknown>) {
+      const replay = h.calls.some((c) => c.args.p_message_id === args.p_message_id &&
+        c.args.p_provider_message_sid === args.p_provider_message_sid && c.args.p_status === args.p_status);
       h.calls.push({ fn, args });
+      if (replay && !h.answer.error && Array.isArray(h.answer.data)) {
+        return Promise.resolve({ data: [{ ...h.answer.data[0], result: "stale" }], error: null });
+      }
       return Promise.resolve(h.answer);
     },
   }),
@@ -28,11 +34,6 @@ const ROW = "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10";
 const SID = `SM${"a1".repeat(16)}`;
 const STUDIO = "4f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b";
 const APPT = "9e8d7c6b-5a49-4382-a716-152433221100";
-function sign(url: string, params: Record<string, string>): string {
-  let payload = url;
-  for (const key of Object.keys(params).sort()) payload += key + params[key];
-  return crypto.createHmac("sha1", TOKEN).update(payload).digest("base64");
-}
 function callback(
   params: Record<string, string>,
   opts: { query?: string; signedQuery?: string; signature?: string | null; tamperBody?: boolean } = {},
@@ -40,7 +41,7 @@ function callback(
   const query = opts.query ?? `?m=${ROW}`;
   const signedUrl = `${BASE}/api/twilio/message-status${opts.signedQuery ?? query}`;
   const requestUrl = `https://hone-internal.vercel.app/api/twilio/message-status${query}`;
-  const signature = opts.signature === undefined ? sign(signedUrl, params) : opts.signature;
+  const signature = opts.signature === undefined ? signTwilio(TOKEN, signedUrl, params) : opts.signature;
   const sent = opts.tamperBody ? { ...params, MessageStatus: "delivered" } : params;
   const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded" };
   if (signature !== null) headers["x-twilio-signature"] = signature;
@@ -163,6 +164,13 @@ describe("a verified callback is applied once, to the row it names", () => {
   });
 });
 describe("a failed delivery is the one fact an operator must see", () => {
+  it("acknowledges same-millisecond failures twice but raises only one warning", async () => {
+    h.answer = updated("undelivered");
+    const responses = await replayPair(() => callback(twilio("undelivered", { ErrorCode: "30003" })));
+    expect(responses.map((r) => r.status)).toEqual([200, 200]);
+    expect(h.calls).toHaveLength(2);
+    expect(h.alerts).toMatchObject([{ event: "sms_delivery_failed", safeDetails: { sms_message_id: ROW } }]);
+  });
   it("undelivered raises ONE studio- and appointment-attributed warning with safe details", async () => {
     h.answer = updated("undelivered");
     await callback(twilio("undelivered", { ErrorCode: "30003" }));

@@ -174,6 +174,23 @@ describe("holds", () => {
     }
   }, 40_000);
 
+  it("seed 6401 returns the same hold and never revives one replaced by a later choice", async () => {
+    const key = randomUUID();
+    const reserve = (time: string, id = key) => adminQuery(
+      "select * from public.hold_portal_slot_once($1,$2,$3,$4,$5)", [B.studioId, B.clientId, serviceId, time, id],
+    ).then(r => r.rows[0]);
+    const start = startsAt(5, 10);
+    const [a,b] = await Promise.all([reserve(start), reserve(start)]);
+    expect(a.result).toBe("created");
+    expect(b).toEqual(a);
+    await expect(reserve(startsAt(5, 12))).rejects.toMatchObject({ code: "HN409" });
+    const next = await reserve(startsAt(5, 12), randomUUID());
+    expect(next.result).toBe("created");
+    expect((await reserve(start)).result).toBe("slot_held");
+    const rows = await adminQuery("select id from public.public_booking_holds where client_id=$1 and released_at is null and consumed_at is null", [B.clientId]);
+    expect(rows.rows).toEqual([{ id: next.hold_id }]);
+  });
+
   it("keeps one open hold per client, releases on request, and lets others take an expired hold's time", async () => {
     const first = await hold(B.clientId, startsAt(5, 10));
     const second = await hold(B.clientId, startsAt(5, 12));

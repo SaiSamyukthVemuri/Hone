@@ -91,7 +91,7 @@ type Settlement = {
   providerError?: string;
 };
 
-export function settlementFor(outcome: WaitlistSendOutcome): Settlement {
+export function settlementFor(outcome: WaitlistSendOutcome, attempt = 1): Settlement {
   if (outcome.status === "accepted") {
     return { outcome: "accepted", messageId: outcome.messageId };
   }
@@ -118,10 +118,12 @@ export function settlementFor(outcome: WaitlistSendOutcome): Settlement {
     case null:
       return { outcome: "retry", errorCode: "provider_exception" };
     default:
-      return TERMINAL_PROVIDER_REFUSALS.has(outcome.code)
-        ? { outcome: "fail", errorCode: "provider_rejected", providerError: outcome.code }
-        :
-          { outcome: "retry", errorCode: "provider_unavailable", providerError: outcome.code };
+      if (!TERMINAL_PROVIDER_REFUSALS.has(outcome.code)) {
+        return { outcome: "retry", errorCode: "provider_unavailable", providerError: outcome.code };
+      }
+      // Constraint: Only a known-unsent failure may get a fresh key without operator confirmation.
+      const uncertain = attempt > 1 || outcome.code === "invalid_idempotent_request";
+      return { outcome: "fail", errorCode: uncertain ? "provider_exception" : "provider_rejected", providerError: outcome.code };
   }
 }
 
@@ -189,15 +191,6 @@ export type LeadAlertAttemptResult =
 
 type AttemptBounds = { db: AbortSignal; send: AbortSignal };
 
-function cancellableTransport(transport: IdempotentEmailTransport, signal: AbortSignal): IdempotentEmailTransport {
-  return {
-    emails: {
-      send: (payload, options) =>
-        transport.emails.send(payload, { ...options, signal } as { idempotencyKey?: string }),
-    },
-  };
-}
-
 function rpc(admin: SupabaseClient, fn: string, args: Record<string, unknown> | undefined, signal: AbortSignal | null) {
   const call = admin.rpc(fn, args);
   return signal ? call.abortSignal(signal) : call;
@@ -262,7 +255,7 @@ async function settle(
         severity: "warning",
         event: "platform_lead_alert_failed",
         message:
-          "A new-lead alert email could not be sent. The lead is saved; it is listed in Admin under Leads.",
+          "Delivery of a new-lead alert email could not be confirmed. The lead is saved in /admin. Check the inbox before sending again.",
         route: "lead-alerts",
         safeDetails: {
           alert_id: row.alert_id,
@@ -352,7 +345,6 @@ async function claimAndSend(
   }
 
   const send = bounds?.send ?? null;
-  const transport = send ? cancellableTransport(ready.transport, send) : ready.transport;
   const settlements: Settlement[] = await Promise.all(
     ready.recipients.map(async (recipient): Promise<Settlement> => {
       let outcome: WaitlistSendOutcome;
@@ -360,13 +352,14 @@ async function claimAndSend(
         outcome = { status: "ambiguous", reason: "timeout" };
       } else {
         outcome = await sendOnceWithIdempotencyKey(
-          transport,
+          ready.transport,
           { from: message.from, to: recipient, subject: message.subject, html: message.html, text: message.text },
           recipientKey(row.idempotency_key, recipient),
+          send,
         );
         if (send?.aborted && outcome.status !== "accepted") outcome = { status: "ambiguous", reason: "timeout" };
       }
-      return settlementFor(outcome);
+      return settlementFor(outcome, row.attempt);
     }),
   );
   const decided = combineSettlements(settlements);
@@ -398,7 +391,8 @@ export function combineSettlements(list: readonly Settlement[]): {
 } {
   const accepted = list.filter((x) => x.outcome === "accepted");
   const retry = list.find((x) => x.outcome === "retry");
-  const fail = list.find((x) => x.outcome === "fail");
+  const fail = list.find((x) => x.outcome === "fail" && x.errorCode === "provider_exception")
+    ?? list.find((x) => x.outcome === "fail");
   const failedCount = list.length - accepted.length;
   const base = { acceptedCount: accepted.length, failedCount, failedCode: (retry ?? fail)?.errorCode ?? null };
   if (failedCount === 0) {

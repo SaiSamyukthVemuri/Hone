@@ -35,7 +35,7 @@ const ERR_TRY_AGAIN = "Couldn't start the card setup. Please try again.";
 const ERR_CHARGE_IN_PROGRESS =
   "A payment on your current card is still processing. You can replace your card once it finishes. Your current card stays on file.";
 
-export async function createCardSetupIntentAction(): Promise<CreateCardSetupIntentResult> {
+export async function createCardSetupIntentAction(submissionId?: string): Promise<CreateCardSetupIntentResult> {
   const session = await getCurrentPortalSession();
   if (!session) return { ok: false, error: ERR_SESSION_EXPIRED };
 
@@ -109,6 +109,11 @@ export async function createCardSetupIntentAction(): Promise<CreateCardSetupInte
     return { ok: false, error: ERR_STUDIO_NOT_READY };
   }
 
+  if (typeof submissionId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionId)) {
+    return { ok: false, error: "Refresh this page before trying to add your card again." };
+  }
+
   const customer = await getOrCreateStripeCustomerForCardOnFile({
     admin,
     studioId: session.studioId,
@@ -131,6 +136,7 @@ export async function createCardSetupIntentAction(): Promise<CreateCardSetupInte
   }
 
   const setup = await createCardOnFileSetupIntent({
+    submissionId,
     studioId: session.studioId,
     clientId: session.clientId,
     stripeAccountId: settings.stripe_account_id as string,

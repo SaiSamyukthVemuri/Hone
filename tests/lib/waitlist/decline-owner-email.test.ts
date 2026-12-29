@@ -1,9 +1,16 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { replayPair } from "@/tests/helpers/replay";
+import { GET } from "@/app/api/cron/waitlist-decline-owner-email/route";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
 vi.mock("server-only", () => ({}));
+const cron = vi.hoisted(() => ({ admin: vi.fn(), transport: vi.fn(), retention: vi.fn() }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: cron.admin }));
+vi.mock("@/lib/waitlist/retention-run", () => ({ runRetentionForCron: cron.retention }));
+vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.example.test" }));
+vi.mock("@/lib/email/client", () => ({ FROM_ADDRESS: "test@example.invalid", getResendTransport: cron.transport }));
 const status = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/waitlist/followups-owner", () => ({ readFollowUpStatuses: status }));
 import { dispatchDeclineOwnerEmail, getDeclineEmailStatus } from "@/lib/waitlist/decline-owner-email";
@@ -128,6 +135,30 @@ describe("activation", () => {
   });
 });
 describe("one email to each current verified owner", () => {
+  it("concurrent cron replays claim, send and settle a held owner email once", async () => {
+    const w = world();
+    const { row } = w.owner();
+    cron.admin.mockReturnValue(w.admin);
+    cron.transport.mockReturnValue(w.transport);
+    cron.retention.mockResolvedValue({ ok: true, erasedAnswers: 0 });
+    vi.stubEnv("CRON_SECRET", "synthetic-cron");
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    try {
+      const pair = await replayPair(() => GET(new Request("https://example.invalid/api/cron/waitlist-decline-owner-email", {
+        headers: { authorization: "Bearer synthetic-cron" },
+      })));
+      expect(pair.map((r) => r.status)).toEqual([200, 200]);
+      const summaries = await Promise.all(pair.map((r) => r.json()));
+      expect(summaries.map((s) => s.sent).sort()).toEqual([0, 1]);
+      expect(w.sends).toHaveLength(1);
+      expect(row).toMatchObject({ status: "sent", attempt_count: 1, provider_message_id: "msg-1" });
+      expect(cron.retention).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("sends once per owner row, to that owner's confirmed address, and records it", async () => {
     const w = world(); const a = w.owner(); const b = w.owner();
     expect(await w.run({ invitationId: INV })).toMatchObject({ sent: 2, failed: 0 });

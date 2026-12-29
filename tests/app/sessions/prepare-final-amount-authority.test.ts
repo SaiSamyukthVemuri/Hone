@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/billing/prepared-charge-expiry", async (actual) => ({ ...(await actual<object>()), isPreparedChargeExpired: () => false, expireStalePreparedCharges: async () => ({ ok: true, expired: 0 }) }));
 
@@ -66,7 +67,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       q.insert = (payload: Record<string, unknown>) => {
-        if (table === "payment_charge_attempts") inserted.push(payload);
+        if (table === "payment_charge_attempts") {
+          if (inserted.some(row => row.session_id === payload.session_id)) {
+            return { select: () => ({ single: async () => ({ data: null, error: { code: "23505" } }) }) };
+          }
+          inserted.push(payload);
+        }
         return {
           select: () => ({
             single: async () => ({ data: { id: "attempt-new" }, error: null }),
@@ -778,4 +784,12 @@ describe("P1 #4369182087 · displayed currency must equal the verified jurisdict
     expect(inserted).toHaveLength(0);
     if (!res.ok) expect(res.error).toMatch(/currency shown for this charge no longer matches/i);
   });
+});
+
+it("[seed 7022] the session uniqueness race produces one ready payment at the quoted amount", async () => {
+  const pair = await replayPair(() => prepareSessionPaymentChargeAction(form({ final: "120.00" })));
+  expect(pair.filter(r => r.ok)).toEqual([{ ok: true, attemptId: "attempt-new" }]);
+  expect(pair).toContainEqual({ ok: false, error: expect.stringContaining("already prepared") });
+  expect(inserted).toHaveLength(1);
+  expect(inserted[0]).toMatchObject({ amount_cents: 12000, status: "ready" });
 });

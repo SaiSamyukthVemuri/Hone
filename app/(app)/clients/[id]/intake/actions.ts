@@ -18,7 +18,8 @@ import {
   generateIntakeLinkUrl,
   stampIntakeLinkIssued,
 } from "@/lib/intake/queries";
-import { sendIntakeUpdateRequestToClient } from "@/lib/email/send-appointment";
+import { submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
+import { intakeEmailDigest, sendIntakeUpdateRequestToClient } from "@/lib/email/send-appointment";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import {
   findInvalidChoiceAnswers,
@@ -309,6 +310,9 @@ export async function requestIntakeUpdateAction(
 
   const auth = await loadAuthorisedClient(clientId);
   if (!auth.ok) return auth;
+  const requestId = submissionId(formData, "intake-request", auth.studioId, auth.practitionerId);
+  if (!requestId) return SUBMISSION_REQUIRED;
+  if (sendEmail && !auth.client.email) return { ok: false, error: "This client has no email on file. Use Copy link instead." };
   if (sendEmail) {
     const reqRl = await limitPractitionerClientEmail({
       action: "intake_request",
@@ -323,52 +327,36 @@ export async function requestIntakeUpdateAction(
     }
   }
 
+  const created = await issueStaffIntake(auth, requestId, false, sendEmail);
+  if (!created.ok) return created;
+  if (sendEmail && auth.client.email) {
+    const studioRes = await loadStudioForReissue(auth.studioId);
+    if (!studioRes.ok) return studioRes;
+    return deliverIntake(createAdminClient(), requestId, auth, created.intakeId, auth.client.email, studioRes.studio.name);
+  }
+  return created;
+}
+
+async function issueStaffIntake(
+  auth: Extract<Awaited<ReturnType<typeof loadAuthorisedClient>>, { ok: true }>,
+  requestId: string, assisted: boolean, sendEmail: boolean,
+): Promise<IntakeReissueResult> {
+  const clientId = auth.client.id;
   const created = await createIntakeRequestForClient({
     studioId: auth.studioId,
     clientId: auth.client.id,
     requestedBy: auth.practitionerId,
+    request: { id: requestId, assisted, email: sendEmail ? auth.client.email : null },
     appOrigin: getRequiredAppOrigin(),
   });
   if (!created) {
     return { ok: false, error: "Could not create the new intake request." };
   }
 
-  let emailSent = false;
-  if (sendEmail && auth.client.email) {
-    const studioRes = await loadStudioForReissue(auth.studioId);
-    if (studioRes.ok) {
-      const result = await sendIntakeUpdateRequestToClient({
-        intakeId: created.id,
-        clientEmail: auth.client.email,
-        studioName: studioRes.studio.name,
-        intakeUrl: created.url,
-      });
-      emailSent = result.ok;
-      if (!result.ok) {
-        safeLog.error(
-          JSON.stringify({
-            event: "intake_reissue_email_failed",
-            error: result.error,
-            retryable: result.retryable,
-            timestamp: new Date().toISOString(),
-          }),
-        );
-      }
-    }
-  }
-
-  await stampIntakeLinkIssued(createAdminClient(), created.id, {
-    emailed: emailSent,
-  });
-
+  if (created.conflict) return SUBMISSION_CONFLICT;
   revalidatePath(`/clients/${clientId}`);
   revalidatePath(`/clients/${clientId}/intake`);
-  return {
-    ok: true,
-    intakeId: created.id,
-    intakeUrl: created.url,
-    emailSent,
-  };
+  return { ok: true, intakeId: created.id, intakeUrl: created.url, emailSent: false };
 }
 
 export async function getIntakeLinkAction(
@@ -435,6 +423,8 @@ export async function resendIntakeEmailAction(
 
   const auth = await loadAuthorisedClient(clientId);
   if (!auth.ok) return auth;
+  const requestId = submissionId(formData, "intake-resend", auth.studioId, auth.practitionerId);
+  if (!requestId) return SUBMISSION_REQUIRED;
   const resendRl = await limitPractitionerClientEmail({
     action: "intake_resend",
     practitionerId: auth.practitionerId,
@@ -479,35 +469,54 @@ export async function resendIntakeEmailAction(
   const studioRes = await loadStudioForReissue(auth.studioId);
   if (!studioRes.ok) return studioRes;
 
-  const url = generateIntakeLinkUrl(intake.id, getRequiredAppOrigin());
-  const result = await sendIntakeUpdateRequestToClient({
-    intakeId: intake.id,
-    clientEmail: auth.client.email,
-    studioName: studioRes.studio.name,
-    intakeUrl: url,
+  return deliverIntake(createAdminClient(), requestId, auth, intake.id, auth.client.email, studioRes.studio.name);
+}
+
+async function deliverIntake(
+  admin: ReturnType<typeof createAdminClient>,
+  requestId: string, auth: { studioId: string; practitionerId: string; client: { id: string } },
+  intakeId: string, clientEmail: string, studioName: string,
+): Promise<IntakeReissueResult> {
+  const origin = getRequiredAppOrigin();
+  const scope = {
+    p_studio_id: auth.studioId, p_actor_id: auth.practitionerId,
+    p_client_id: auth.client.id, p_intake_id: intakeId, p_request_id: requestId,
+  };
+  const message = { intakeId, clientEmail, studioName };
+  const render = (at: number) => ({ ...message, intakeUrl: generateIntakeLinkUrl(intakeId, origin, at) });
+  const now = Date.now();
+  const { data: receipt, error } = await admin.rpc("reserve_intake_resend", {
+    ...scope, p_issued_at: new Date(now).toISOString(), p_payload_digest: intakeEmailDigest(render(now)),
   });
-  if (!result.ok) {
-    safeLog.error(
-      JSON.stringify({
-        event: "intake_reissue_email_failed",
-        error: result.error,
-        retryable: result.retryable,
-        timestamp: new Date().toISOString(),
-      }),
-    );
-    return { ok: false, error: "Could not send the email. Please try again." };
+  const uncertain = {
+    ok: false, error: "Could not confirm the send. Retry here to check the same request.",
+  } as const;
+  if (error?.code === "HN409") return SUBMISSION_CONFLICT;
+  if (error || !receipt || !Number.isFinite(Date.parse(receipt.issued_at))) return uncertain;
+  const email = render(Date.parse(receipt.issued_at));
+  const digest = intakeEmailDigest(email);
+  if (digest !== receipt.digest) return SUBMISSION_CONFLICT;
+  const success = { ok: true, intakeId, intakeUrl: email.intakeUrl, emailSent: true } as const;
+  if (receipt.settled === true) return success;
+  if (receipt.expired !== false || receipt.settled !== false) {
+    return { ok: false, error: "This send can no longer be retried safely. Check delivery before refreshing to start a new send." };
+  }
+  const result = await sendIntakeUpdateRequestToClient({ ...email, idempotencyKey: `intake-resend/${requestId}` });
+  if (!result.ok || typeof result.messageId !== "string" || !result.messageId.trim()) {
+    logIntakeActionFailure("intake_reissue_email_failed", {
+      code: result.ok ? "missing_message_id" : result.error,
+    });
+    return uncertain;
   }
 
-  await stampIntakeLinkIssued(createAdminClient(), intake.id, {
-    emailed: true,
-  });
-
-  return {
-    ok: true,
-    intakeId: intake.id,
-    intakeUrl: url,
-    emailSent: true,
-  };
+  const settled = await admin.rpc("settle_intake_resend", { ...scope, p_payload_digest: digest });
+  if (settled.error || settled.data !== true) {
+    logIntakeActionFailure("intake_resend_settlement_failed", {
+      code: settled.error ? dbErrorCode(settled.error) : "unconfirmed",
+    });
+    return uncertain;
+  }
+  return success;
 }
 
 export type AssistedSaveResult =
@@ -702,31 +711,10 @@ export async function startAssistedIntakeAction(
   const auth = await loadAuthorisedClient(clientId);
   if (!auth.ok) return { ok: false, error: START_NOT_PERMITTED };
 
-  const supabase = await createClient();
-  const { data: existing, error: existingErr } = await supabase
-    .from("client_intake_forms")
-    .select("id")
-    .eq("studio_id", auth.studioId)
-    .eq("client_id", auth.client.id)
-    .is("deleted_at", null)
-    .eq("status", "in_progress")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (existingErr) {
-    logIntakeActionFailure("start_assisted_intake_lookup_failed", {
-      code: dbErrorCode(existingErr),
-    });
-    return { ok: false, error: START_DB_FAILURE };
-  }
-  if (existing) {
-    return { ok: true, intakeId: existing.id as string };
-  }
-
-  const fd = new FormData();
-  fd.set("client_id", auth.client.id);
-  fd.set("send_email", "false");
-  const created = await requestIntakeUpdateAction(fd);
+  // Constraint: Bind even a resumed intake so a retry after submission cannot create a replacement.
+  const requestId = submissionId(formData, "intake-assisted", auth.studioId, auth.practitionerId);
+  if (!requestId) return SUBMISSION_REQUIRED;
+  const created = await issueStaffIntake(auth, requestId, true, false);
   if (!created.ok) {
     logIntakeActionFailure("start_assisted_intake_create_failed", {
       note: "delegated intake creation refused",

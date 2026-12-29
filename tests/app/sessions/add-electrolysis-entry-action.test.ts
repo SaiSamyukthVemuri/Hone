@@ -73,6 +73,7 @@ function fd(opts: {
   comments?: string;
 } = {}): FormData {
   const f = new FormData();
+  f.set("submission_id", "synthetic-pass");
   f.set("session_id", "s1");
   f.set("client_id", "c1");
   if (!opts.omitBlockId) f.set("block_id", "b1");

@@ -1,5 +1,6 @@
 "use server";
 
+import { submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
@@ -382,13 +383,17 @@ export async function claimNextWaitlistEntriesAction(formData: FormData): Promis
     throw new Error("Could not identify the signed-in practitioner.");
   }
 
+  const requestId = submissionId(formData, "claim-next", studio.id, actorUserId);
+  if (!requestId) throw new Error(SUBMISSION_REQUIRED.error);
   const admin = createAdminClient();
-  const { data, error } = await admin.rpc("claim_new_client_waitlist_entries", {
+  const { data, error } = await admin.rpc("claim_new_client_waitlist_entries_once", {
+    p_request_id: requestId,
     p_studio_id: studio.id,
     p_actor_user_id: actorUserId,
     p_count: count,
   });
 
+  if (error?.code === "HN409") throw new Error(SUBMISSION_CONFLICT.error);
   const rows = Array.isArray(data) ? (data as Array<{ result?: unknown }>) : null;
   const refused = rows?.find(
     (r) => typeof r.result === "string" && r.result !== "claimed",

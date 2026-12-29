@@ -18,7 +18,7 @@ describe("addLaserEntryAction — calls create_laser_entry", () => {
   });
   it("preserves its equipment-params shaping and zone requirement", () => {
     expect(body).toMatch(/p_equipment_params:/);
-    expect(body).toMatch(/Object\.keys\(equipmentParams\)\.length > 0 \? equipmentParams : null/);
+    expect(body).toMatch(/equipmentParams: Record<string, string> = \{ _submission_id: key \}/);
     expect(body).toMatch(/if \(!zone\) return actionFailed\("Enter the treatment zone, then add the entry again\."\)/);
   });
   it("preserves its error message and revalidation contract", () => {

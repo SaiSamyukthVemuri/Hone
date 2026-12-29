@@ -166,7 +166,7 @@ describe.each([
     h.lookup.mockResolvedValue({ data: { id: CLIENT }, error: null });
     const update = { eq: vi.fn(), is: vi.fn(), not: vi.fn() };
     update.eq.mockReturnValue(update);
-    update.is.mockResolvedValue({ error: null }); update.not.mockResolvedValue({ error: null });
+    update.is.mockResolvedValue({ error: null, count: 1 }); update.not.mockResolvedValue({ error: null, count: 1 });
     h.writes.mockReset(); h.writes.mockReturnValue(update);
     h.audit.mockResolvedValue({ error: null });
     h.redirect.mockImplementation(() => { throw NAV; });
@@ -213,7 +213,7 @@ describe.each([
     const commit = async () => {
       committedState = { ...h.writes.mock.calls[0]![0] };
       sequence.push("committed");
-      return { error: null };
+      return { error: null, count: 1 };
     };
     update.is.mockImplementation(commit); update.not.mockImplementation(commit);
     const rejectAfterCommit = async () => {
@@ -250,7 +250,7 @@ describe.each([
     let committedState: Record<string, unknown> | null = null;
     const commit = async () => {
       committedState = { ...h.writes.mock.calls[0]![0] };
-      return { error: null };
+      return { error: null, count: 1 };
     };
     update.is.mockImplementation(commit); update.not.mockImplementation(commit);
     h.audit.mockImplementation(async () => {

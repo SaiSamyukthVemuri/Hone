@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { useState, useTransition } from "react";
 import { requestPortalMagicLinkAction } from "./actions";
 
@@ -11,6 +13,7 @@ export function PortalLoginForm({
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const beginSubmission = useSubmissionId();
   const [pending, startTransition] = useTransition();
 
   function submit(e: React.FormEvent) {
@@ -22,9 +25,11 @@ export function PortalLoginForm({
     if (studioSlug) {
       fd.set("studio_slug", studioSlug);
     }
+    const completeSubmission = beginSubmission(fd);
     startTransition(async () => {
       const r = await requestPortalMagicLinkAction(fd);
       if (r.ok) {
+        completeSubmission();
         setMessage(r.message);
         setEmail("");
       } else {

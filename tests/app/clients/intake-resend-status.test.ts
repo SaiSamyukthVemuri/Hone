@@ -102,12 +102,16 @@ describe("stamping helper + every mint path stamps metadata", () => {
     expect(body("openIntakeForInlineView")).not.toMatch(/stampIntakeLinkIssued|intake_link_/);
     expect(body("openIntakeLink")).not.toMatch(/stampIntakeLinkIssued|intake_link_/);
   });
-  it("resend email stamps emailed=true; copy link stamps emailed=false", () => {
-    expect(ACTIONS).toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), intake\.id, \{\s*emailed: true,?\s*\}\)/);
+  it("confirmed resends settle the durable send count and copying only stamps the link", () => {
+    expect(ACTIONS).toContain('admin.rpc("settle_intake_resend", { ...scope, p_payload_digest: digest })');
+    expect(ACTIONS).toContain("settled.error || settled.data !== true");
+    expect(ACTIONS).not.toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), intake\.id, \{\s*emailed: true/);
     expect(ACTIONS).toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), intake\.id, \{\s*emailed: false,?\s*\}\)/);
   });
-  it("request-update stamps emailed only when actually emailed", () => {
-    expect(ACTIONS).toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), created\.id, \{\s*emailed: emailSent,?\s*\}\)/);
+  it("the initial email and the resend share the same settlement path", () => {
+    expect(ACTIONS).toContain("deliverIntake(createAdminClient(), requestId, auth, created.intakeId, auth.client.email");
+    expect(ACTIONS).toContain("deliverIntake(createAdminClient(), requestId, auth, intake.id, auth.client.email");
+    expect(ACTIONS).not.toContain("stampIntakeLinkIssued(createAdminClient(), created.id");
   });
   it("no raw token stored + no token/PII logging in the stamp", () => {
     expect(QUERIES).not.toMatch(/intake_link_token|token:/);

@@ -1,5 +1,6 @@
 "use server";
 
+import { submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -12,11 +13,11 @@ export type TaxActionResult = { ok: true } | { ok: false; error: string };
 const TRY_AGAIN = "We couldn't save the tax. Please try again.";
 const CONFIRM_RATE = "Confirm that the rate is correct before saving.";
 
-async function ownerStudio(): Promise<{ id: string; timezone: string } | { error: string }> {
+async function ownerStudio(): Promise<{ id: string; timezone: string; actor: string } | { error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return { error: "Only the studio owner can change taxes." };
   if (!(await studioTaxesEnabled(studio.id))) return { error: "Taxes are not available for this studio yet." };
-  return { id: studio.id, timezone: studio.timezone };
+  return { id: studio.id, timezone: studio.timezone, actor: practitioner.id };
 }
 
 function text(formData: FormData, key: string): string {
@@ -41,15 +42,19 @@ export async function createStudioTaxAction(formData: FormData): Promise<TaxActi
   if (!isCalendarDate(effectiveFrom)) return { ok: false, error: "Enter the date the tax starts." };
   if (formData.get("rate_confirmed") !== "on") return { ok: false, error: CONFIRM_RATE };
 
+  const key = submissionId(formData, "create-tax", studio.id, studio.actor);
+  if (!key) return SUBMISSION_REQUIRED;
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("create_studio_tax", {
+    const { data, error } = await supabase.rpc("create_studio_tax_once", {
+      p_request_id: key,
       p_studio_id: studio.id,
       p_label: label,
       p_rate_milli_pct: rate.value,
       p_effective_from: effectiveFrom,
       p_rate_confirmed: true,
     });
+    if (error?.code === "HN409") return SUBMISSION_CONFLICT;
     const result = firstRow(data)?.result;
     if (!error && result === "not_confirmed") return { ok: false, error: CONFIRM_RATE };
     if (error || result !== "created") return { ok: false, error: TRY_AGAIN };

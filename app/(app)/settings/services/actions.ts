@@ -1,13 +1,14 @@
 "use server";
 
 import { parseServiceAftercare } from "@/lib/postcare/visit-aftercare";
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
+
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { isServiceColorKey } from "@/lib/calendar/service-colors";
 import { isMissingColumnError } from "@/lib/db/missing-column";
 import { isServiceMove, type ServiceMove } from "@/lib/booking/service-order";
-import { dbErrorCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action-result";
 
@@ -67,10 +68,10 @@ async function nextStudioSortOrder(studioId: string): Promise<{ ok: true; value:
 
 const OWNER_ONLY_MESSAGE = "Only the studio owner can change services.";
 
-async function assertOwner(): Promise<{ ok: true; studioId: string } | { ok: false; error: string }> {
+async function assertOwner(): Promise<{ ok: true; studioId: string; practitionerId: string } | { ok: false; error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return { ok: false, error: OWNER_ONLY_MESSAGE };
-  return { ok: true, studioId: studio.id };
+  return { ok: true, studioId: studio.id, practitionerId: practitioner.id };
 }
 
 const NAME_REQUIRED = "Enter the service name, then save again.";
@@ -92,22 +93,32 @@ export async function createServiceAction(formData: FormData): Promise<ActionRes
   const sort_order = next.value;
 
   const supabase = await createClient();
-  const base = {
-    studio_id: studioId,
+  const id = submissionId(formData, "service", studioId, owner.practitionerId);
+  const values = {
     name,
     description: nullable(formData.get("description")),
     default_duration_minutes: duration,
     price_cents: parsePriceCents(formData.get("price_dollars")),
     modality,
-    sort_order,
-    active: true,
     pre_care_instructions: nullable(formData.get("pre_care_instructions")),
   };
+  const base = { id, studio_id: studioId, sort_order, active: true, ...values };
   const calendar_color = parseCalendarColor(formData.get("calendar_color"));
   if (calendar_color === null) return actionFailed(COLOR_INVALID);
+  if (!id) return SUBMISSION_REQUIRED;
   let { error } = await supabase.from("services").insert({ ...base, calendar_color });
-  if (error && isMissingColumnError(error, "calendar_color")) {
+  const legacy = error && isMissingColumnError(error, "calendar_color");
+  if (legacy) {
     ({ error } = await supabase.from("services").insert(base));
+  }
+  if (error?.code === "23505") {
+    const submitted = legacy ? values : { ...values, calendar_color };
+    const services = supabase.from("services");
+    const columns = "name, description, default_duration_minutes, price_cents, modality, pre_care_instructions";
+    const lookup = legacy ? services.select(columns) : services.select(`${columns}, calendar_color`);
+    const { data, error: lookupError } = await lookup.eq("id", id).eq("studio_id", studioId).maybeSingle();
+    if (!lookupError && data && !matchesSubmission(data, submitted)) return SUBMISSION_CONFLICT;
+    if (!lookupError && data) error = null;
   }
   if (error) return actionFailed(userFacingDbFailure("add the service", error, "add_service_failed"));
   revalidatePath("/settings/services");

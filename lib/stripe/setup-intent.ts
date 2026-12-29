@@ -146,8 +146,10 @@ export async function createCardOnFileSetupIntent(params: {
   stripeAccountId: string;
   stripeCustomerId: string;
   cardAuthorizationSignatureId: string;
-  bookingHoldId?: string;
-}): Promise<SetupIntentResult> {
+} & (
+  | { bookingHoldId: string; submissionId?: never }
+  | { bookingHoldId?: never; submissionId: string }
+)): Promise<SetupIntentResult> {
   const stripe = await requireStripeForStudio(params.studioId, "existing_account");
   const livemode = inferStripeLivemode();
   try {
@@ -169,7 +171,7 @@ export async function createCardOnFileSetupIntent(params: {
         stripeAccount: params.stripeAccountId,
         idempotencyKey: params.bookingHoldId
           ? `first_visit_card:${params.bookingHoldId}:${params.cardAuthorizationSignatureId}`
-          : `card_on_file:${params.studioId}:${params.clientId}:${params.cardAuthorizationSignatureId}:${Math.floor(Date.now() / 60_000)}`,
+          : `card_on_file:${params.studioId}:${params.clientId}:${params.submissionId}`,
       },
     );
     const clientSecret = setupIntent.client_secret;

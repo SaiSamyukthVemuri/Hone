@@ -1,3 +1,4 @@
+import { commandRace, replayPair } from "../../helpers/replay";
 import { afterEach, describe, expect, it, vi } from "vitest";
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const CLIENT = "22222222-2222-2222-2222-222222222222";
@@ -5,10 +6,13 @@ const OTHER_CLIENT = "33333333-3333-3333-3333-333333333333";
 const PRACT = "44444444-4444-4444-4444-444444444444";
 const UPLOAD_ID = "5b0e8d1c-7f3a-4c2e-9a6b-1d2e3f405162";
 const SESSION = "66666666-6666-4666-8666-666666666666";
-type Row = { id: string; studio_id: string; client_id: string; session_id: string | null; session_block_id: string | null; deleted_at: string | null; storage_path: string; capture_stage?: string | null };
+type Row = { uploaded_by: string; id: string; studio_id: string; client_id: string; session_id: string | null; session_block_id: string | null; deleted_at: string | null; storage_path: string; capture_stage?: string | null };
 const rows = new Map<string, Row>();
 const objects = new Map<string, Buffer>();
 const removed: string[] = [];
+let uploadRace: ReturnType<typeof commandRace> | undefined;
+const bindings = new Map<string, string>();
+let imageBytes = "sanitized-bytes";
 let insertRaceOnce = false;
 let beforeRemove: (() => Promise<void>) | null = null;
 let beforeInsert: (() => Promise<void>) | null = null;
@@ -74,12 +78,12 @@ vi.mock("@/lib/supabase/server", () => ({
       }
       if (insertRaceOnce) {
         insertRaceOnce = false;
-        rows.set(id, { id, studio_id: STUDIO, client_id: String(p.p_client_id), session_id: null, session_block_id: null, deleted_at: null, storage_path: String(p.p_storage_path) });
+        rows.set(id, { uploaded_by: PRACT, id, studio_id: STUDIO, client_id: String(p.p_client_id), session_id: null, session_block_id: null, deleted_at: null, storage_path: String(p.p_storage_path) });
         return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
       }
       if (rows.has(id)) return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
       rows.set(id, {
-        id,
+        uploaded_by: PRACT, id,
         studio_id: STUDIO,
         client_id: String(p.p_client_id),
         session_id: (p.p_session_id as string | null) ?? null,
@@ -94,18 +98,33 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: vi.fn(() => ({
     from: vi.fn((table: string) => chainFor(table)),
+    rpc: async (name: string, args: { p_image: string; p_digest: string }) => {
+      expect(name).toBe("reserve_treatment_image_upload");
+      expect(args.p_digest).toMatch(/^[a-f0-9]{64}$/);
+      const id = args.p_image;
+      const previous = bindings.get(id);
+      const existing = rows.get(id) ?? null;
+      const binding = JSON.stringify(args);
+      if (previous && previous !== binding) return { error: { code: "HN409" }, data: null };
+      if (!existing) bindings.set(id, binding);
+      return { data: { existing, bound: bindings.has(id) }, error: null };
+    },
     storage: {
       from: vi.fn(() => ({
         upload: vi.fn(async (path: string, bytes: Buffer, opts: { upsert?: boolean }) => {
+          await uploadRace?.arrive();
           if (objects.has(path) && !opts?.upsert) {
             return { error: { statusCode: "409", error: "Duplicate", message: "The resource already exists" } };
           }
-          if (restoreFails && opts?.upsert) {
+          if (restoreFails && rows.size > 0) {
             return { error: { statusCode: "503", error: "Unavailable", message: "Service unavailable" } };
           }
           objects.set(path, bytes);
           return { error: null };
         }),
+        download: vi.fn(async (path: string) => ({
+          data: objects.has(path) ? new Blob([new Uint8Array(objects.get(path)!)]) : null, error: null,
+        })),
         exists: vi.fn(async (path: string) => ({ data: objects.has(path), error: null })),
         remove: vi.fn(async (paths: string[]) => {
           if (beforeRemove) {
@@ -127,7 +146,7 @@ vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: vi.fn(async () => {}) }));
 vi.mock("@/lib/images/treatment-image-sanitize", () => ({
   sanitizeTreatmentImage: vi.fn(async () => ({
     ok: true,
-    bytes: Buffer.from("sanitized-bytes"),
+    bytes: Buffer.from(imageBytes),
     contentType: "image/jpeg",
   })),
 }));
@@ -145,6 +164,9 @@ function formData(uploadId: string | null = UPLOAD_ID, clientId = CLIENT, stage?
 }
 const EXPECTED_PATH = `${STUDIO}/${CLIENT}/${UPLOAD_ID}.jpg`;
 afterEach(() => {
+  imageBytes = "sanitized-bytes";
+  uploadRace = undefined;
+  bindings.clear();
   rows.clear();
   objects.clear();
   removed.length = 0;
@@ -205,18 +227,15 @@ describe("upload retry with the same upload id", () => {
   it("refuses an upload id that is not a UUID, before any storage write", async () => {
     for (const bad of ["../../etc", "not-a-uuid", `${UPLOAD_ID}/x`, ""]) {
       const res = await uploadTreatmentImageAction(formData(bad));
-      if (bad === "") {
-        expect(res).toEqual({ ok: true });
-      } else {
-        expect(res.ok).toBe(false);
-      }
+      expect(res.ok).toBe(false);
+      expect(objects.size).toBe(0);
     }
     expect([...objects.keys()].every((p) => !p.includes("..") && !p.includes("not-a-uuid"))).toBe(true);
   });
-  it("without an upload id (a page from before this change) the server still mints one", async () => {
-    expect(await uploadTreatmentImageAction(formData(null))).toEqual({ ok: true });
-    expect(rows.size).toBe(1);
-    expect([...rows.keys()][0]).not.toBe(UPLOAD_ID);
+  it("without an upload id the legacy page must refresh before storing anything", async () => {
+    expect(await uploadTreatmentImageAction(formData(null))).toMatchObject({ ok: false, error: expect.stringContaining("refresh") });
+    expect(rows.size).toBe(0);
+    expect(objects.size).toBe(0);
   });
 });
 describe("same-id attempts never leave a recorded photo without its object", () => {
@@ -312,4 +331,61 @@ describe("a same-id retry keeps the capture-stage outcome", () => {
     expect(await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "before"))).toEqual({ ok: true, labelNotSaved: true });
     expect(rows.size).toBe(1);
   });
+});
+
+it("[seed 7010] one upload id from two tabs leaves one stored object and one photo", async () => {
+  const race = uploadRace = commandRace();
+  expect(await replayPair(() => race.invoke(() => uploadTreatmentImageAction(formData())))).toEqual([{ ok: true }, { ok: true }]);
+  expect(rows.size).toBe(1);
+  expect(objects.size).toBe(1);
+  expect(removed).toEqual([]);
+});
+
+it("[seed 7110] keyless photo submissions cannot create duplicates", async () => {
+  const results = await replayPair(() => uploadTreatmentImageAction(formData(null)));
+  expect(rows.size).toBe(0);
+  expect(objects.size).toBe(0);
+  expect(results.every(r => !r.ok)).toBe(true);
+});
+
+it("[seed 7210] an in-flight or recorded photo is never replaced with other bytes or rebound to another actor", async () => {
+  const prior = Buffer.from("another photo");
+  objects.set(EXPECTED_PATH, prior);
+  expect((await uploadTreatmentImageAction(formData())).ok).toBe(false);
+  expect(objects.get(EXPECTED_PATH)).toEqual(prior);
+  expect(rows.size).toBe(0);
+  objects.clear();
+  expect((await uploadTreatmentImageAction(formData())).ok).toBe(true);
+  objects.set(EXPECTED_PATH, prior);
+  expect((await uploadTreatmentImageAction(formData())).ok).toBe(false);
+  expect(objects.get(EXPECTED_PATH)).toEqual(prior);
+  objects.set(EXPECTED_PATH, Buffer.from("sanitized-bytes"));
+  rows.get(UPLOAD_ID)!.uploaded_by = "another";
+  expect((await uploadTreatmentImageAction(formData())).ok).toBe(false);
+  expect(removed).toEqual([]);
+  expect(rows.size).toBe(1);
+});
+
+it("[seed 7310] storage loss cannot turn an old upload ID into permission to replace a photo", async () => {
+  expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
+  objects.delete(EXPECTED_PATH);
+  imageBytes = "different-bytes";
+  expect((await uploadTreatmentImageAction(formData())).ok).toBe(false);
+  expect(objects.size).toBe(0);
+  expect(rows.size).toBe(1);
+  imageBytes = "sanitized-bytes";
+  expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
+  expect(objects.get(EXPECTED_PATH)).toEqual(Buffer.from("sanitized-bytes"));
+  expect(rows.size).toBe(1);
+});
+
+it("[seed 7410] missing legacy bytes have to be verified before an operator restores them", async () => {
+  expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
+  bindings.clear();
+  expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
+  objects.clear();
+  expect(await uploadTreatmentImageAction(formData())).toMatchObject({ ok: false, error: expect.stringContaining("support") });
+  expect(objects.size).toBe(0);
+  expect(rows.size).toBe(1);
+  expect(bindings.size).toBe(0);
 });

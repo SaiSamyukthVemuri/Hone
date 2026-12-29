@@ -1,3 +1,5 @@
+import { createGoogleRestClient } from "@/lib/google-calendar/sync/google-rest-client";
+import { drainCalendarSyncQueue, type WorkerRoutePorts } from "@/lib/google-calendar/sync/worker-runtime";
 import { describe, expect, it, vi } from "vitest";
 import { buildEventMarker, deriveEventId } from "@/lib/google-calendar/sync/event-id";
 import type { GoogleError } from "@/lib/google-calendar/sync/errors";
@@ -6,7 +8,7 @@ import type { SyncOperationContext } from "@/lib/google-calendar/sync/handler";
 import type { ClaimedJob, JobResult } from "@/lib/google-calendar/sync/job-result";
 import { OpsStoreError } from "@/lib/google-calendar/sync/link-transition-store";
 import type { AppointmentState, LinkRow, OpsLinkStore, TransitionArgs, TransitionResult } from "@/lib/google-calendar/sync/link-transition-store";
-import { createCalendarSyncOperations, type OperationDeps } from "@/lib/google-calendar/sync/operations";
+import { createCalendarSyncOperations } from "@/lib/google-calendar/sync/operations";
 const STUDIO = "s1";
 const CONN = "c1";
 const APPT = "a1";
@@ -68,6 +70,10 @@ function store(opts: StoreOpts = {}) {
     transition: vi.fn(async (a: TransitionArgs): Promise<TransitionResult> => {
       calls.push(a);
       if (opts.transitionResult) return opts.transitionResult(a);
+      if (a.action === "mark_deleted" && active?.id === a.linkId) {
+        byId.set(active.id, { ...active, deletedAt: "now", syncStatus: "deleted" });
+        active = null;
+      }
       if (a.action === "rotate_for_recreate") {
         if (active) byId.set(active.id, { ...active, deletedAt: "now", syncStatus: "deleted" });
         const fresh = { ...(opts.link as LinkRow), id: "fresh-link", googleEventId: null, googleEtag: null, googleIcalUid: null, lastHoneVersion: 0, syncStatus: "pending", deletedAt: null };
@@ -113,7 +119,7 @@ describe("create / placeholder create-and-bind", () => {
     expect(r.insertEvent).not.toHaveBeenCalled();
     expect(r.getEvent).not.toHaveBeenCalled();
   });
-  it("409 duplicate -> GET live+marker -> ADOPT via PATCH of the current payload, then bind (never bind as-found)", async () => {
+  it("409 duplicate with marker but incomplete payload requires PATCH before binding", async () => {
     const r = rest({ insertEvent: vi.fn(async () => conflict()), getEvent: vi.fn(async () => evOk(evMarker(LINK_ID), "etag-get")) });
     const { store: st, calls } = store({ link: link(), appt: appt() });
     const res = await run("event.create", { rest: r, store: st }, ctx());
@@ -473,5 +479,124 @@ describe("operation calendar alignment (§3/§4-8)", () => {
     const c: SyncOperationContext = { job: job(), accessToken: "at", connection: { writeCalendarId: null } as never };
     expect((await run("event.create", { rest: r, store: st }, c))).toEqual({ code: "retry_ineligible", errorCode: "calendar_alignment" });
     expect(r.insertEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("calendar fault recovery", () => {
+  it.each([
+    [2101, "event.create"],
+    [2102, "event.update"],
+  ] as const)("[seed %i] %s response lost after Google commits", async (seed, opType) => {
+    const id = `link-${seed}`;
+    const eventId = deriveEventId(STUDIO, id);
+    const updating = opType === "event.update";
+    const original = updating ? { googleEventId: eventId, googleEtag: "old", lastHoneVersion: 2 } : {};
+    const { store: st, calls } = store({ link: link({ id, ...original }), appt: appt() });
+    let remote: Record<string, unknown> | null = updating ? evMarker(id, { etag: "old" }) : null;
+    const mutations: string[] = [];
+    const client = createGoogleRestClient({
+      fetchImpl: async (_url, init) => {
+        if (init?.method === "GET") {
+          return Response.json({ ...remote, start: { dateTime: "2026-07-15T14:00:00+00:00", timeZone: "UTC" } });
+        }
+        if (init?.method === "POST" && remote) return Response.json({}, { status: 409 });
+        if (init?.method === "PATCH" && new Headers(init.headers).get("If-Match") !== remote?.etag) {
+          return Response.json({}, { status: 412 });
+        }
+        mutations.push(String(init?.method));
+        remote = { ...remote, ...JSON.parse(String(init?.body)), status: "confirmed", etag: `accepted-${mutations.length}` };
+        if (mutations.length === 1) throw new DOMException("lost acknowledgement", "AbortError");
+        return Response.json(remote);
+      },
+    });
+    const attempt = (n: number) => run(opType, { store: st, rest: client }, ctx({ opType, attempts: n, claimToken: `claim-${n}` }));
+    if (updating) expect(await attempt(1)).toMatchObject({ code: "retry_transient", errorCode: "network_timeout" });
+    expect(await attempt(updating ? 2 : 1)).toEqual({ code: "ok" });
+    expect(await attempt(3)).toEqual({ code: "ok_noop_superseded" });
+    expect(mutations).toEqual([updating ? "PATCH" : "POST"]);
+    expect(remote).toMatchObject({ id: eventId, status: "confirmed", start: { dateTime: "2026-07-15T14:00:00.000Z" } });
+    expect(calls.map(c => c.action)).toEqual([updating ? "update_confirmed" : "bind_confirmed"]);
+    expect(await st.loadLinkById(id)).toMatchObject({
+      googleEventId: eventId, googleEtag: "accepted-1", lastHoneVersion: 3, syncStatus: "synced",
+    });
+  });
+
+  it("repairs drift after a timeout even when the ownership marker and times match", async () => {
+    const { store: st } = store({ link: link(), appt: appt() });
+    let remote: Record<string, unknown> = {};
+    const client = rest({
+      insertEvent: async ({ event }) => {
+        remote = { ...event, status: "confirmed", visibility: "public" };
+        return netTimeout();
+      },
+      getEvent: async () => evOk(remote, "changed"),
+      patchEvent: vi.fn<GoogleRestClient["patchEvent"]>(async ({ event }) => {
+        remote = { ...remote, ...event };
+        return evOk(remote, "fixed");
+      }),
+    });
+    expect(await run("event.create", { store: st, rest: client }, ctx())).toEqual({ code: "ok" });
+    expect(client.patchEvent).toHaveBeenCalledOnce();
+    expect(remote.visibility).toBe("private");
+    expect(await st.loadLinkById(LINK_ID)).toMatchObject({ googleEtag: "fixed", syncStatus: "synced" });
+  });
+
+  it("[seed 2103] cancellation before a stale create never resurrects the appointment", async () => {
+    const seed = 2103;
+    const id = `link-${seed}`;
+    const { store: st, calls } = store({
+      link: link({ id }), appt: appt({ status: "cancelled", syncVersion: seed }),
+    });
+    const client = rest();
+    const deps = { rest: client, store: st };
+    const cancel = ctx({ opType: "event.delete", payload: { sync_version: seed, hone_link_id: id } });
+    const create = ctx({ id: "older", payload: { sync_version: seed - 1 } });
+    expect(await run("event.delete", deps, cancel)).toEqual({ code: "ok_noop_tombstone_deleted" });
+    expect(await run("event.create", deps, create)).toEqual({ code: "ok_noop_superseded" });
+    expect(await run("event.delete", deps, cancel)).toEqual({ code: "ok_noop_tombstone_deleted" });
+    expect(await st.loadLinkById(id)).toMatchObject({ syncStatus: "deleted", googleEventId: null });
+    expect(calls.map(c => c.action)).toEqual(["mark_deleted"]);
+    expect(client.insertEvent).not.toHaveBeenCalled();
+    expect(client.patchEvent).not.toHaveBeenCalled();
+    expect(client.deleteEvent).not.toHaveBeenCalled();
+  });
+
+  it("[seed 2104] restart after a committed claim and before the first API call", async () => {
+    const seed = 2104;
+    let now = Date.UTC(2026, 6, 15) + seed;
+    let lease = 0;
+    let attempts = 0;
+    let done = false;
+    const id = `link-${seed}`;
+    const client = rest({ insertEvent: vi.fn(async () => evOk(evMarker(id))) });
+    const { store: st, calls } = store({ link: link({ id }), appt: appt() });
+    const ports: WorkerRoutePorts = {
+      rng: () => (seed % 100) / 100,
+      async claim() {
+        if (done || now < lease) return [];
+        lease = now + 300_000;
+        attempts++;
+        return [job({ attempts, claimToken: `claim-${attempts}`, leaseExpiresAt: new Date(lease).toISOString() })];
+      },
+      handle: claimed => run(claimed.opType, { rest: client, store: st }, { ...ctx(), job: claimed }),
+      async record(result) {
+        if (result.claimToken !== `claim-${attempts}`) return "stale_token";
+        done = result.ok;
+        lease = 0;
+        return done ? "done" : "pending";
+      },
+    };
+    const drain = () => drainCalendarSyncQueue(ports, { startedAt: now, deadlineMs: now + 50_000, now: () => now });
+    const [abandoned] = await ports.claim(1);
+    now = Date.parse(abandoned.leaseExpiresAt) - 1;
+    expect(await drain()).toMatchObject({ no_work: true });
+    expect(client.insertEvent).not.toHaveBeenCalled();
+    now++;
+    expect(await drain()).toMatchObject({ recorded_done: 1, record_errors: 0 });
+    expect(await drain()).toMatchObject({ no_work: true });
+    expect({ attempts, done, lease }).toEqual({ attempts: 2, done: true, lease: 0 });
+    expect(client.insertEvent).toHaveBeenCalledOnce();
+    expect(calls.map(c => c.claimToken)).toEqual(["claim-2"]);
+    expect(await st.loadLinkById(id)).toMatchObject({ googleEventId: deriveEventId(STUDIO, id), syncStatus: "synced" });
   });
 });

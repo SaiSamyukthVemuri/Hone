@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { CONSENT_COOKIE, encodeChoice } from "@/lib/tracking-consent/choice";
 import { GET as ingestGET, POST as ingestPOST } from "@/app/ingest/[...path]/route";
 import { POST as monitoringPOST } from "@/app/monitoring/route";
+import { replayPair } from "@/tests/helpers/replay";
 import {
   MAX_PROXY_BODY_BYTES,
   SENTRY_DSN_HOST,
@@ -86,6 +87,17 @@ function expectNothingFromTheBrowser(c: Captured, page: string): void {
   expect(wire).not.toContain("auth-token");
 }
 describe("/ingest (PostHog): only allowlisted headers leave", () => {
+  it("relays concurrent deliveries with the same event UUID intact", async () => {
+    routeFetchToCapture();
+    const body = JSON.stringify({ event: "test", uuid: "88888888-2222-4333-8444-555555555555" });
+    const responses = await replayPair(() => ingestPOST(
+      new Request("https://hone.care/ingest/e/", { method: "POST", headers: browserHeaders(PAGES[0]), body }),
+      { params: Promise.resolve({ path: ["e"] }) },
+    ));
+    expect(responses.map(r => r.status)).toEqual([200, 200]);
+    expect(captured.map(c => c.body.toString())).toEqual([body, body]);
+    for (const c of captured) expectNothingFromTheBrowser(c, PAGES[0]);
+  });
   for (const page of PAGES) {
     it(`POST /flags and /e from ${page.split("?")[0]}: no Referer, Cookie, Origin, IP or id; body byte-identical`, async () => {
       routeFetchToCapture();
@@ -170,6 +182,16 @@ describe("/monitoring (Sentry tunnel): only the envelope body leaves, only for H
   const envelope = (dsn: string) =>
     `${JSON.stringify({ event_id: "9f2c5e1d7a6b4c3e8f0a1b2c3d4e5f60", dsn })}\n{"type":"event"}\n{"message":"x"}\n`;
   const OWN_DSN = `https://publickey@${SENTRY_DSN_HOST}/${SENTRY_PROJECT_ID}`;
+  it("relays concurrent deliveries with the same envelope event_id intact", async () => {
+    routeFetchToCapture();
+    const body = envelope(OWN_DSN);
+    const responses = await replayPair(() => monitoringPOST(
+      new Request("https://hone.care/monitoring", { method: "POST", headers: browserHeaders(PAGES[0]), body }),
+    ));
+    expect(responses.map(r => r.status)).toEqual([200, 200]);
+    expect(captured.map(c => c.body.toString())).toEqual([body, body]);
+    for (const c of captured) expectNothingFromTheBrowser(c, PAGES[0]);
+  });
   for (const page of PAGES) {
     it(`an envelope from ${page.split("?")[0]} reaches Sentry's envelope endpoint without the browser's headers`, async () => {
       routeFetchToCapture();

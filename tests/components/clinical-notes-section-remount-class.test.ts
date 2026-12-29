@@ -94,6 +94,22 @@ describe("a Save that finishes after the card was remounted reaches the replacem
 describe("the saved-note bus (Insurance P3s)", () => {
   const props = () => ({ clientId: C, sections: [section(NOTES)], addAction: noop, reviseAction: noop, drafts: [] as never, draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G1 })) as never, discard: (async () => ({ ok: true })) as never } });
   const saved = (clientId: string, kind: string, target: string, body: string) => ({ key: { clientId, kind, target } as never, note: { ...note(NEW, "2026-11-20T00:00:00Z"), body, client_id: clientId, kind }, authorName: "P" });
+  it("clinical-05 a delayed duplicate receipt cannot close a new editor or inflate its history", async () => {
+    const { host, root } = await render(props());
+    try {
+      const receipt = saved(C, "consultation", "new", "FIRST SAVE");
+      await act(async () => { publishSaved("p:s", receipt); });
+      await click(button(host, "Add note"));
+      const editor = host.querySelector("textarea");
+      expect(editor).toBeTruthy();
+      await act(async () => { publishSaved("p:s", receipt); });
+      expect(host.querySelector("textarea")).toBe(editor);
+      expect(host.textContent).not.toContain("3 of 4 entries");
+      expect(host.textContent).not.toContain("2 shown");
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
   it("a Save published for a different client or a different kind leaves the card unchanged", async () => {
     const { host, root } = await render(props());
     const before = host.textContent;

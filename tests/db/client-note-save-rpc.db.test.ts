@@ -6,6 +6,7 @@ let a: SeededStudio;
 let b: SeededStudio;
 let colleague: { userId: string; practitionerId: string };
 const ADD = `select public.add_client_clinical_note($1, $2, $3, $4::text[], $5, $6, $7) as id`;
+const ADD_ONCE = `select public.add_client_clinical_note($1, $2, $3, $4::text[], $5, $6, $7, $8) as id`;
 const BUDGET = `select public.upsert_client_budget_context($1, $2, $3, $4)`;
 const DIRECT = `insert into public.client_clinical_notes (client_id, studio_id, practitioner_id, kind, body, supersedes_note_id) values ($1, $2, $3, $4, $5, $6) returning id`;
 beforeAll(async () => {
@@ -111,6 +112,9 @@ describe("gates: studio and practitioner come from the session, never an argumen
         msg = (e as Error).message;
       }
       expect(c, label).toBe("42501");
+      await expect(asUser(user, q => q(ADD_ONCE, [
+        a.clientId, "consultation", "CLINICAL SECRET TEXT", [], null, null, null, randomUUID(),
+      ])), label).rejects.toMatchObject({ code: "42501" });
       expect(msg, label).not.toContain("CLINICAL SECRET TEXT");
     }
     expect((await adminQuery(`select count(*)::int n from public.client_clinical_notes where body = 'CLINICAL SECRET TEXT'`)).rows[0].n).toBe(0);
@@ -152,16 +156,16 @@ describe("budget upsert: with and without a draft", () => {
   });
 });
 describe("shape and grants", () => {
-  it("both wrappers are SECURITY INVOKER with a pinned search_path", async () => {
+  it("both clinical note signatures and budget are SECURITY INVOKER with a pinned search_path", async () => {
     const rows = (await adminQuery(`select proname, prosecdef, proconfig from pg_proc where proname in ('add_client_clinical_note','upsert_client_budget_context')`)).rows;
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     for (const r of rows) {
       expect(r.prosecdef, r.proname).toBe(false);
       expect((r.proconfig as string[]).join(",")).toContain("search_path=pg_catalog, pg_temp");
     }
   });
   it("execute: authenticated only (anon, service_role and public hold nothing)", async () => {
-    for (const fn of ["public.add_client_clinical_note(uuid,text,text,text[],timestamptz,uuid,uuid)", "public.upsert_client_budget_context(uuid,text,text,uuid)"]) {
+    for (const fn of ["public.add_client_clinical_note(uuid,text,text,text[],timestamptz,uuid,uuid)", "public.add_client_clinical_note(uuid,text,text,text[],timestamptz,uuid,uuid,uuid)", "public.upsert_client_budget_context(uuid,text,text,uuid)"]) {
       for (const [role, want] of [["anon", false], ["service_role", false], ["authenticated", true]] as const) {
         expect((await adminQuery(`select has_function_privilege($1, $2::regprocedure, 'execute') as h`, [role, fn])).rows[0].h, `${fn} ${role}`).toBe(want);
       }
@@ -178,5 +182,52 @@ describe("shape and grants", () => {
     expect(d.fields).toEqual({ body: "d" });
     expect(d.generation).toBe(g);
     expect(d.ended_generation).toBeNull();
+  });
+});
+
+describe("clinical-04 durable append-only note receipts", () => {
+  it("without an autosave draft, concurrent and delayed retries preserve one note per author and intent", async () => {
+    const key = randomUUID();
+    const save = (user = a.userId, nonce = key, body = "sample", supersedes: string | null = null) =>
+      asUser(user, async q => (await q(ADD_ONCE, [
+        a.clientId, "consultation", body, [], null, supersedes, null, nonce,
+      ])).rows[0].id as string);
+    const [first, replay] = await Promise.all([save(), save()]);
+    expect(first).toBeTruthy();
+    expect(replay).toBe(first);
+    expect(await save()).toBe(first);
+    await expect(save(a.userId, key, "changed")).rejects.toMatchObject({ code: "HN409" });
+    const colleagueId = await save(colleague.userId);
+    const repeated = await save(a.userId, randomUUID());
+    const revise = () => save(a.userId, key, "revised", first);
+    const [revision, retry] = await Promise.all([revise(), revise()]);
+    expect(retry).toBe(revision);
+    expect(new Set([first, colleagueId, repeated, revision]).size).toBe(4);
+    expect(await note(first)).toMatchObject({ body: "sample", practitioner_id: a.practitionerId });
+    expect(await note(colleagueId)).toMatchObject({ body: "sample", practitioner_id: colleague.practitionerId });
+    expect(await note(revision)).toMatchObject({ body: "revised", supersedes_note_id: first });
+    const { rows } = await adminQuery(
+      "select count(*)::int as n from public.client_clinical_notes where client_id = $1 and body in ('sample', 'revised', 'changed')",
+      [a.clientId],
+    );
+    expect(rows[0].n).toBe(4);
+  });
+
+  it("a lost response cannot clear a newer draft or let another key reuse the ended generation", async () => {
+    const generation = randomUUID();
+    const key = randomUUID();
+    const save = (nonce = key) => asUser(a.userId, async q => (await q(ADD_ONCE, [
+      a.clientId, "skin_hair_analysis", "sample with draft", ["Chin"], "2025-01-02T00:00:00Z", null, generation, nonce,
+    ])).rows[0].id as string);
+    const first = await save();
+    const next = randomUUID();
+    await adminQuery(`update public.client_note_drafts set generation=$3, fields='{"body":"newer"}'::jsonb,
+      cleared_at=null, ended_generation=null where client_id=$1 and practitioner_id=$2 and kind='skin_hair_analysis' and target='new'`,
+    [a.clientId, a.practitionerId, next]);
+    expect(await save()).toBe(first);
+    await expect(save(randomUUID())).rejects.toMatchObject({ code: "HN131" });
+    expect(await draft(a, a.practitionerId, "skin_hair_analysis", "new")).toMatchObject({
+      generation: next, fields: { body: "newer" }, cleared_at: null,
+    });
   });
 });

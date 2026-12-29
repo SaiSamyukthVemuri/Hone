@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
+
 import { displayArea } from "@/lib/sessions/display-area";
 import { buttonClasses } from "@/components/ui/button";
 import { cx } from "@/components/ui/control-base";
@@ -192,6 +194,7 @@ function KindCard({
   const [busy, setBusy] = useState(false);
   const [confirmOrphan, setConfirmOrphan] = useState<StoredNoteDraft | null>(null);
   const [total, setTotal] = useState(section.total);
+  const knownNoteIds = useRef(new Set(section.notes.map(note => note.id)));
   const initialOpen = (): OpenForm => {
     const mine = (drafts ?? []).filter((d) => d.key.kind === section.kind);
     const fresh = mine.find((d) => d.key.target === "new");
@@ -260,6 +263,8 @@ function KindCard({
   const history = sortNotes(notes).filter((n) => !latest || n.id !== latest.id);
 
   function handleSaved(note: ClientClinicalNote, authorName: string | null, savedTarget?: string) {
+    if (knownNoteIds.current.has(note.id)) return;
+    knownNoteIds.current.add(note.id);
     setNotes((prev) => {
       const merged: ClinicalNoteWithAuthor[] = [
         ...prev.filter((n) => n.id !== note.id),
@@ -549,9 +554,11 @@ function NoteForm({
     if (!typed && !locked) return Promise.resolve<SaveOutcome>({ status: "nothing" });
     return Promise.resolve<SaveOutcome>({ status: "held", message: "This note is not saved yet. Save it or cancel it first." });
   });
+  const beginSubmission = useSubmissionId();
   const [state, formAction] = useActionState(
     async (_prev: FormState, formData: FormData): Promise<FormState> => {
       try {
+        beginSubmission(formData);
         const result = await action(formData);
         if (result.ok) {
           draft.settle();

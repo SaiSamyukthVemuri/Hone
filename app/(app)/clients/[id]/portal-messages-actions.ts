@@ -1,5 +1,7 @@
 "use server";
 
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
+
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -110,9 +112,12 @@ export async function createPortalMessageAction(
     };
   }
 
+  const id = submissionId(formData, "portal-message", studio.id, practitioner.id);
+  if (!id) return SUBMISSION_REQUIRED;
   const { data: created, error: insertErr } = await admin
     .from("client_portal_messages")
     .insert({
+      id,
       studio_id: studio.id,
       client_id: clientId,
       created_by_practitioner_id: practitioner.id,
@@ -122,6 +127,13 @@ export async function createPortalMessageAction(
     })
     .select("id")
     .single();
+  if (insertErr?.code === "23505") {
+    const { data: existing, error: lookupError } = await admin.from("client_portal_messages")
+      .select("id, notification_email_sent_at, subject, body").eq("id", id).eq("studio_id", studio.id)
+      .eq("client_id", clientId).eq("created_by_practitioner_id", practitioner.id).maybeSingle();
+    if (!lookupError && existing && !matchesSubmission(existing, { subject, body })) return SUBMISSION_CONFLICT;
+    if (!lookupError && existing) return { ok: true, messageId: existing.id, emailSent: Boolean(existing.notification_email_sent_at) };
+  }
   if (insertErr || !created) {
     safeLog.error(
       JSON.stringify({
@@ -260,7 +272,8 @@ export async function archivePortalMessageAction(
     })
     .eq("id", messageId)
     .eq("studio_id", studio.id)
-    .eq("client_id", clientId);
+    .eq("client_id", clientId)
+    .is("archived_at", null);
   if (error) {
     safeLog.error(
       JSON.stringify({

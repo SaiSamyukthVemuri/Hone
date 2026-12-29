@@ -63,6 +63,16 @@ it("shows each invalid field and keeps confirmation unavailable until corrected 
     expect(previewImportAction).toHaveBeenLastCalledWith(corrected);
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(button("Confirm import")?.disabled).toBe(false);
+    vi.mocked(confirmImportAction)
+      .mockRejectedValueOnce(new Error("lost response"))
+      .mockResolvedValueOnce({ ok: false, error: "Still checking" });
+    await act(async () => button("Confirm import")!.click());
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Retry here");
+    await act(async () => button("Confirm import")!.click());
+    const calls = vi.mocked(confirmImportAction).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual([corrected, "paper_card", expect.stringMatching(/^[0-9a-f-]{36}$/)]);
+    expect(calls[1]).toEqual(calls[0]);
   } finally {
     act(() => root.unmount());
     host.remove();

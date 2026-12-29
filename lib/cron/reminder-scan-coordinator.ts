@@ -17,6 +17,7 @@ const ATTEMPTS_PER_PASS = 50;
 const MAX_PASS_BYTES = 448;
 const MAX_ROTATION_BYTES = 256;
 const PREFIX = "reminder_scan:v1:";
+const HELD = Symbol("held");
 const LOCK = `${PREFIX}lock`;
 const ROTATION = `${PREFIX}rotation`;
 const checkpointKey = (pass: ReminderScanPass) => `${PREFIX}checkpoint:${pass}`;
@@ -127,10 +128,16 @@ export function createReminderScanCoordinator(redis: ReminderScanRedis | null, n
     return r[1] === "" || r[1] == null ? null : decode(r[1]);
   }
   return {
-    async acquire(): Promise<string | null> {
+    async acquire(): Promise<string | typeof HELD | null> {
       if (!redis) return null;
       const token = newToken();
-      try { return await bounded(redis.set(LOCK, token, { nx: true, ex: REMINDER_SCAN_LEASE_SECONDS })) === "OK" ? token : null; } catch { return null; }
+      try {
+        const reply = await bounded(redis.set(LOCK, token, { nx: true, ex: REMINDER_SCAN_LEASE_SECONDS }));
+        if (reply === null) return HELD;
+        return reply === "OK" ? token : null;
+      } catch {
+        return null;
+      }
     },
     async rotation(token: string): Promise<Rotation & { missing?: true }> {
       const raw = await read(token, ROTATION);
@@ -172,7 +179,7 @@ type Handling = { kind: "processed" | "skipped" | "claim_unavailable"; attempted
 type ScanFailureStage = "acquire" | "rotation" | "checkpoint" | "renew" | "save" | "read" | "validate" | "handler";
 type ScanFailureCategory = "read_timeout" | "rejected_query" | "invalid_row" | "handler_error" | "invalid_handler_result" | "claim_unavailable" | "coordination_unavailable" | "coordination_error" | "coordination_timeout" | "checkpoint_invalid";
 type BatchResult = {
-  kind: "complete" | "partial" | "unavailable";
+  kind: "complete" | "partial" | "unavailable" | "held";
   reason: "complete" | "work_budget" | "deadline" | "checkpoint_reset" | "coverage_unconfirmed" | "pass_held" | "coordination" | "read_or_handler" | "claim_unavailable";
   scanned: number;
   attempted: number;
@@ -211,6 +218,7 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
       failure: { stage, category, ...(sqlState ? { sqlState } : {}) } };
   };
   const token = await ports.coordinator.acquire();
+  if (token === HELD) return { ...result, kind: "held", reason: "coordination" };
   if (!token) return unavailable("coordination", "coordination_unavailable");
   const finish = (kind: BatchResult["kind"], reason: BatchResult["reason"]) => ({ ...result, kind, reason });
   const save = (pass: ReminderScanPass, state: Checkpoint, rotation: Rotation) => {

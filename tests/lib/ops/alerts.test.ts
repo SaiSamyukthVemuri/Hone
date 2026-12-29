@@ -305,6 +305,12 @@ describe("MSG-007 real ops alert sink preserves first-party lineage and scrubs e
     await expect(recordOpsAlertDurably(input())).resolves.toBe(persisted);
     expect(sink.order).toEqual(["insert", "dispatch"]);
   });
+  it("rejects conflicting alert identities before inserting or dispatching", async () => {
+    const legacy = { ...input(), dedupeKey: "legacy" };
+    await expect(recordOpsAlertDurably(legacy, { dedupeKey: "attempt:reason" })).resolves.toBe(false);
+    await expect(recordOpsAlertDurably(legacy, { dedupeKey: { after: "resolution" } })).resolves.toBe(false);
+    expect(sink.order).toEqual([]);
+  });
   it("distinguishes a duplicate delivery from an insert failure, retaining the critical fallback", async () => {
     const opts = { dedupeKey: "attempt:reason" };
     sink.mode = "duplicate";

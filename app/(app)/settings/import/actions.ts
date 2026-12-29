@@ -2,22 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { dbErrorCode } from "@/lib/logging/error-class";
+import { hash } from "node:crypto";
+import { stableUuidV8 } from "@/lib/db/stable-uuid";
+import { SUBMISSION_REQUIRED, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import {
   buildImportPlan,
-  clientIdentityKey,
   findImportDateErrors,
-  normalizeEmail,
-  normalizeName,
-  normalizePhone,
   parseImportText,
   toClientInsertFields,
   toMemoryInsertFields,
   validSourceType,
   type ExistingClient,
   type ImportDateError,
-  type PlannedGroup,
 } from "@/lib/import/quick-import";
 import {
   isImportOperator,
@@ -158,23 +155,10 @@ export async function previewImportAction(text: string): Promise<PreviewResult> 
   return { ok: true, preview: toPreview(plan) };
 }
 
-function clientSignature(c: {
-  email: string | null;
-  phone: string | null;
-  name: string;
-  date_of_birth: string | null;
-}): string {
-  return clientIdentityKey({
-    email: normalizeEmail(c.email),
-    phone: normalizePhone(c.phone),
-    name: normalizeName(c.name),
-    dateOfBirth: c.date_of_birth,
-  });
-}
-
 export async function confirmImportAction(
   text: string,
   sourceTypeRaw: string,
+  requestId?: string,
 ): Promise<ConfirmResult> {
   const gate = await ownerContext();
   if ("error" in gate) return { ok: false, error: gate.error };
@@ -191,151 +175,58 @@ export async function confirmImportAction(
   }
   const invalidDates = dateFailure(parsed.rows);
   if (invalidDates) return invalidDates;
+  if (typeof requestId !== "string" || !requestId.trim() || !ctx.userId) return SUBMISSION_REQUIRED;
+  const batchId = stableUuidV8("quick-import", ctx.studioId, ctx.userId, requestId);
+  const digest = hash("sha256", JSON.stringify([sourceType, text]));
   const supabase = await createClient();
   const existing = await loadExistingClients(ctx.studioId);
   const plan = buildImportPlan(parsed, existing);
+  const clientId = (position: number) => stableUuidV8("quick-import-client", batchId, String(position));
+  const clients = plan.groups.flatMap(({ action, group }, position) =>
+    action === "skip_duplicate" ? [] : [{ ...toClientInsertFields(group), id: clientId(position), position }],
+  );
+  const memories = clients.flatMap(({ id, position }) =>
+    plan.groups[position].group.rows.flatMap(row => {
+      const memory = toMemoryInsertFields(row, sourceType);
+      return memory ? [{ ...memory, client_id: id }] : [];
+    }),
+  );
 
-  const toCreate = plan.groups.filter((g) => g.action !== "skip_duplicate");
-  const duplicatesSkipped = plan.duplicateGroups;
-
-  if (toCreate.length === 0) {
-    return {
-      ok: false,
-      error:
-        duplicatesSkipped > 0
-          ? "Every row matched an existing client, so nothing was imported."
-          : "There were no importable rows.",
-    };
+  // Constraint: After a lost commit response the same clients may all look like duplicates.
+  const { data, error } = await supabase.rpc("commit_quick_import_once", {
+    p_studio: ctx.studioId, p_practitioner: ctx.practitionerId, p_batch: batchId,
+    p_digest: digest, p_source: sourceType, p_rows: parsed.rows.length,
+    p_warnings: plan.warningGroups, p_clients: clients, p_memories: memories,
+  });
+  if (error?.code === "HN409") return SUBMISSION_CONFLICT;
+  if (error?.code === "23505") {
+    return { ok: false, error: "A client already exists. Preview again to check for duplicates." };
   }
-
-  const { data: batch, error: batchErr } = await supabase
-    .from("import_batches")
-    .insert({
-      studio_id: ctx.studioId,
-      source_type: sourceType,
-      source_label: "CSV/TSV import",
-      row_count: parsed.rows.length,
-      created_by: ctx.userId || null,
-    })
-    .select("id")
-    .single();
-  if (batchErr || !batch) {
-    return { ok: false, error: "Could not start the import. Please try again." };
+  if (!error && data?.empty === true) {
+    return { ok: false, error: plan.duplicateGroups > 0
+      ? "Every row matched an existing client, so nothing was imported."
+      : "There were no importable rows." };
   }
-  const batchId = batch.id as string;
-
-  const softVoidBatch = async (reason: string): Promise<boolean> => {
-    const { error } = await supabase
-      .from("import_batches")
-      .update({
-        voided_at: new Date().toISOString(),
-        voided_by: ctx.userId || null,
-        void_reason: reason,
-      })
-      .eq("id", batchId);
-    return !error;
-  };
-
-  const clientInserts = toCreate.map((g) => ({
-    ...toClientInsertFields(g.group),
-    studio_id: ctx.studioId,
-    created_by: ctx.practitionerId,
-  }));
-  const { data: createdClients, error: clientErr } = await supabase
-    .from("clients")
-    .insert(clientInserts)
-    .select("id, name, email, phone, date_of_birth");
-  if (clientErr || !createdClients) {
-    await softVoidBatch("Client creation failed during import.");
-    const isDuplicate = clientErr?.code === "23505";
-    return {
-      ok: false,
-      error: isDuplicate
-        ? "An email in your paste already matches an existing client. Remove duplicate emails and try again, nothing was imported."
-        : "No clients were imported because of a database error. Nothing was imported.",
-    };
+  const receipt = data as { positions: number[]; memories: number; warnings: number } | null;
+  if (error || !receipt || !Array.isArray(receipt.positions) || !receipt.positions.length ||
+      !receipt.positions.every(index => Number.isInteger(index) && plan.groups[index]) ||
+      !Number.isInteger(receipt.memories) || !Number.isInteger(receipt.warnings)) {
+    return { ok: false, error: "We couldn’t confirm the import. Retry here with the same details." };
   }
-
-  const idBySignature = new Map<string, string>();
-  for (const c of createdClients as ExistingClient[]) {
-    idBySignature.set(clientSignature(c), c.id);
-  }
-
-  const memoryInserts: Record<string, unknown>[] = [];
-  for (const g of toCreate as PlannedGroup[]) {
-    const clientId = idBySignature.get(g.group.key);
-    if (!clientId) continue;
-    for (const row of g.group.rows) {
-      const mem = toMemoryInsertFields(row, sourceType);
-      if (!mem) continue;
-      memoryInserts.push({
-        ...mem,
-        studio_id: ctx.studioId,
-        client_id: clientId,
-        import_batch_id: batchId,
-        imported_by: ctx.userId || null,
-      });
-    }
-  }
-
-  if (memoryInserts.length > 0) {
-    let memErr = (
-      await supabase.from("imported_treatment_memories").insert(memoryInserts)
-    ).error;
-    if (memErr) {
-      memErr = (
-        await supabase.from("imported_treatment_memories").insert(memoryInserts)
-      ).error;
-    }
-    if (memErr) {
-      const voided = await softVoidBatch(
-        "Imported memory creation failed during import.",
-      );
-      return {
-        ok: false,
-        error: `${createdClients.length} client(s) were created, but their imported treatment history could not be saved${voided ? " (the import was voided)" : ""}. Re-importing will skip these clients, so their history must be added separately: please contact support if this persists.`,
-      };
-    }
-  }
-
-  const { data: completedRows, error: completeErr } = await supabase
-    .from("import_batches")
-    .update({ completed_at: new Date().toISOString() })
-    .eq("id", batchId)
-    .select("id");
-  const completionFailed = Boolean(completeErr) || (completedRows?.length ?? 0) === 0;
-
   revalidatePath("/clients");
-
-  if (completionFailed) {
-    console.error(
-      JSON.stringify({
-        event: "import_batch_completion_mark_failed",
-        code: completeErr ? dbErrorCode(completeErr) : "no_rows",
-        studioId: ctx.studioId,
-        batchId,
-        timestamp: new Date().toISOString(),
-      }),
-    );
-    return {
-      ok: false,
-      error: `${createdClients.length} client(s) and their treatment history were imported, but the import could not be marked complete. Do not run it again; tell Hone support.`,
-    };
-  }
-
   return {
     ok: true,
     summary: {
       batchId,
-      clientsCreated: createdClients.length,
-      memoriesCreated: memoryInserts.length,
-      duplicatesSkipped,
+      clientsCreated: receipt.positions.length,
+      memoriesCreated: receipt.memories,
+      duplicatesSkipped: plan.groupedClients - receipt.positions.length,
       groupedClients: plan.groupedClients,
-      warningGroups: plan.warningGroups,
+      warningGroups: receipt.warnings,
       rowsNotImported: plan.errorRows,
-      createdClients: (createdClients as { id: string; name: string }[])
-        .slice(0, 100)
-        .map((c) => ({ id: c.id, name: c.name })),
+      createdClients: receipt.positions.slice(0, 100).map(position => ({
+        id: clientId(position), name: plan.groups[position].fullName,
+      })),
     },
   };
 }

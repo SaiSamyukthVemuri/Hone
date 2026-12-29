@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -737,4 +738,27 @@ describe("the earliest real instant of a local date", () => {
     expect(calls[0].args.p_joined_at).toBeNull();
   });
 
+});
+
+it.each([
+  [6223, addWaitlistEntryAction, "created"],
+  [6224, importLegacyWaitlistEntryAction, "imported"],
+] as const)("[seed %i] independent submissions cannot create two active queue entries", async (_, action, success) => {
+  arrangeRpc({ get data() { return calls.length === 1 ? rows(success) : [{ result: "already_waiting", entry_id: null }]; } });
+  const result = await replayPair(() => action(form({
+    name: "Ada", email: "ada@example.test", provenance: "operator_supplied", joined_at: "2025-03-04",
+  })));
+  expect(result).toContainEqual({ ok: true });
+  expect(result).toContainEqual({ ok: false, message: expect.stringMatching(/already waiting/) });
+  expect(calls).toHaveLength(2);
+  expect(calls[0]).toEqual(calls[1]);
+  expect(tableTouches).toEqual([]);
+});
+
+it("[seed 6225] stating the same availability twice confirms the original preference", async () => {
+  arrangeRpc({ get data() { return calls.length === 1 ? "stated" : "confirmed"; } });
+  const result = await replayPair(() => setWaitlistAvailabilityAction(form({ entry_id: ENTRY, preference: "weekends" })));
+  expect(result).toEqual([{ ok: true }, { ok: true }]);
+  expect(calls).toHaveLength(2);
+  expect(calls[0]).toEqual(calls[1]);
 });

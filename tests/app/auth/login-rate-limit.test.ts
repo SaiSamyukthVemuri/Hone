@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   lookup: vi.fn(),
@@ -335,4 +336,12 @@ describe("sign-in code: guesses are limited per address, whatever the visitor's 
     await verifyLoginCodeAction("jane.doe@example.com", "12ab");
     expect(h.codeLimit).not.toHaveBeenCalled();
   });
+});
+
+it("[seed 7003] two link requests competing for the last allowed send return one delivery and a cooldown", async () => {
+  h.linkLimit.mockResolvedValueOnce({ allowed: true }).mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 60 });
+  const result = await replayPair(() => requestPractitionerMagicLinkAction("jane.doe@example.com"));
+  expect(result).toContainEqual({ ok: true });
+  expect(result).toContainEqual({ ok: false, error: RATE_LIMIT_MESSAGE });
+  expect(h.signInWithOtp).toHaveBeenCalledTimes(1);
 });

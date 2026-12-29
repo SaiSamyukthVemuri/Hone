@@ -1,5 +1,7 @@
 "use server";
 
+import { submissionId } from "@/lib/actions/submission";
+
 import { waitUntilMinimumElapsed } from "@/lib/portal/login-timing";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -110,6 +112,7 @@ export async function requestPortalMagicLinkAction(
       logSanitized("portal_login_portal_off", {});
       continue;
     }
+    const id = submissionId(formData, "portal-login", match.studioId, match.clientId);
     const rawToken = generateRawToken();
     const tokenHash = hashToken(rawToken);
     const expiresAt = new Date(Date.now() + MAGIC_LINK_TTL_MS);
@@ -117,6 +120,7 @@ export async function requestPortalMagicLinkAction(
     const { error: insertErr } = await admin
       .from("client_portal_magic_links")
       .insert({
+        id,
         studio_id: match.studioId,
         client_id: match.clientId,
         token_hash: tokenHash,
@@ -125,6 +129,7 @@ export async function requestPortalMagicLinkAction(
         created_ip_hash: ipHash,
         user_agent_hash: uaHash,
       });
+    if (id && insertErr?.code === "23505") continue;
     if (insertErr) {
       logSanitized("portal_login_magic_insert_failed", {
         code: dbErrorCode(insertErr),
