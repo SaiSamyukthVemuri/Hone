@@ -26,9 +26,9 @@ describe("CI-COST-02 records pre-flight", () => {
     expect(cfg).toContain('exclude: ["node_modules/**", ".next/**", "tests/db/**"]');
     for (const f of SUITES) expect(readFileSync(path.join(ROOT, f), "utf8").length, f).toBeGreaterThan(0);
   });
-  it("is a no-op on push: every step is pull_request-only, so the heavy lanes still run on production", () => {
+  it("runs each step on PRs and queue candidates and remains a no-op on push", () => {
     expect(pre.steps.length).toBeGreaterThan(0);
-    for (const s of pre.steps) expect(s.if, s.name).toBe("${{ github.event_name == 'pull_request' }}");
+    for (const s of pre.steps) expect(s.if, s.name).toBe("${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}");
   });
   it("every heavy lane needs it, and no required job's needs changed", () => {
     for (const j of HEAVY) expect(jobs[j].needs, j).toEqual(["changes", "records-preflight", "validate"]);
@@ -72,7 +72,7 @@ describe("CI-COST-03 heavy lanes wait for validate", () => {
     }
   });
   it("a failed or skipped pre-flight, or a failed `changes`, skips the lanes on every event", () => {
-    for (const event of ["pull_request", "push"]) {
+    for (const event of ["pull_request", "merge_group", "push"]) {
       for (const bad of ["failure", "skipped", "cancelled"]) {
         expect(gate({ event, ...ok, preflight: bad }), `${event} preflight ${bad}`).toBe(false);
         expect(gate({ event, ...ok, changes: bad }), `${event} changes ${bad}`).toBe(false);

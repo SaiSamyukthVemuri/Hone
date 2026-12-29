@@ -13,6 +13,7 @@
 #
 # Triggers:
 #   * pull_request (every PR, against any base branch)
+#   * merge_group (full suite on the exact queue candidate)
 #   * push to the production branch: claude/build-hone-saas-hOex7 until it is renamed, and main after (both are listed so the rename needs no CI gap;
 #     GitHub Actions filters do not follow a branch rename. The old name is removed in the post-rename cleanup PR).
 #
@@ -30,6 +31,8 @@ on:
     branches:
       - claude/build-hone-saas-hOex7
       - main
+  merge_group:
+    types: [checks_requested]
 
 # CI-HARDEN-01B. Least privilege, asserted rather than assumed.
 #
@@ -66,7 +69,7 @@ permissions:
 # is cancelled and nothing waits to be replaced.
 # Nightly/manual concurrency is separate (see nightly.yml).
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('hone-pr-ci-{0}', github.event.pull_request.number) || format('hone-ci-push-{0}', github.sha) }}
+  group: ${{ github.event_name == 'pull_request' && format('hone-pr-ci-{0}', github.event.pull_request.number) || format('hone-ci-{0}-{1}', github.event_name, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # TEST-PORT-01. Locally each git worktree DERIVES a candidate app port, and Hone
@@ -178,7 +181,9 @@ jobs:
             # every lane that file belongs to (Codex P1 4297335910).
             git diff --name-only --no-renames "$MB" "$HEAD_SHA" > changed.txt || true
           else
-            # PUSH (and any other non-PR event): what this push SHIPPED, i.e.
+            # Only pushes have a diff here. The queue always passes an empty
+            # list to both selectors to force the full matrix and all browser specs.
+            # PUSH: what this push SHIPPED, i.e.
             # the diff from the previous tip. `git show --name-only` on a merge
             # commit prints its COMBINED diff - only files touched on BOTH sides
             # - so a production merge that shipped route handlers but shared one
@@ -197,7 +202,7 @@ jobs:
             SHA="${{ github.sha }}"
             BEFORE="${{ github.event.before }}"
             BASE=""
-            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+            if [ "${{ github.event_name }}" = "push" ] && [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
                && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null \
                && git merge-base --is-ancestor "$BEFORE" "$SHA" 2>/dev/null; then
               BASE="$BEFORE"
@@ -522,7 +527,7 @@ jobs:
   # unchanged. A skipped heavy lane that its diff needs still fails closed: the
   # aggregator on skipped shards.
   #
-  # PRs only. On a production push CANONICAL_FRESHNESS is `enforce`, and a stale
+  # PRs and merge groups. On a production push CANONICAL_FRESHNESS is `enforce`, and a stale
   # record there must not cost the merge commit its browser and DB proof. So on
   # push every step is skipped, the job succeeds at once, and the heavy lanes run
   # exactly as before. Docs-only diffs skip it with validate; their heavy lanes
@@ -563,7 +568,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -571,18 +576,18 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Node.js
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "24.22.1"
           cache: "npm"
 
       - name: Install dependencies
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         run: npm ci
 
       - name: Ledger and release-receipt suites
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         run: npx vitest run tests/docs/canonical-production-facts.test.ts tests/ci/pr-release-receipt.test.ts
         env:
           # Identical to validate's Unit tests step.
@@ -2775,8 +2780,7 @@ jobs:
   # storage preflight before anything could self-skip, then runs the
   # storage-dependent DB file and the two storage photo specs. The specs set
   # bypassCSP in the test browser because the local stack serves storage over
-  # http; the app CSP is not touched. Not required: no job needs it, the
-  # aggregator does not read it and branch protection does not name it.
+  # http; the app CSP is not touched. Only the merge queue gate needs it.
   #
   # The extended term is ANDed with browser_run. `changes` emits
   # browser_extended=true for an EMPTY selection too (its "no groups means the
@@ -3043,11 +3047,8 @@ jobs:
   # the mounted-keyboard/focus cases for the three modal dialogs (photo preview,
   # DoneCharting warning, quick checkout) in WebKit, the engine behind iPad
   # Safari. Playwright's Linux WebKit is not Safari: a case that hits an engine
-  # limit is annotated in its spec, never silently skipped. NOT REQUIRED and NOT AGGREGATED: no branch
-  # protection rule names it and `browser-e2e` does not need it, so a WebKit
-  # failure is evidence for the HON-62 owner, never a merge block. A separate
-  # job rather than a step in the targeted shards, so the required lane's
-  # projects, sharding, budget and aggregator are untouched.
+  # limit is annotated in its spec, never silently skipped. Only the merge
+  # queue gate needs this lane. PRs retain the separate browser aggregator.
   #
   # Runs when the HON-62 spec is selected, on a payment change, and on every
   # full-matrix run. It also runs on every extended production push - extended
@@ -3288,3 +3289,35 @@ jobs:
           path: junit-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  merge-group-suite:
+    name: merge queue full suite
+    if: ${{ always() && github.event_name == 'merge_group' }}
+    needs: [changes, validate, records-preflight, db-integration, browser-e2e-shard, browser-e2e, payment-browser-e2e, mobile-completion-e2e, google-browser-e2e, storage-photos, webkit-hon-62]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Require full coverage on the queued commit
+        env:
+          CHECKS: ${{ toJSON(needs) }}
+        run: |
+          node <<'JS'
+          const checks = JSON.parse(process.env.CHECKS);
+          const plan = checks.changes.outputs;
+          const shards = JSON.parse(plan.browser_shards);
+          if (plan.full_matrix_required !== "true" || plan.docs_only !== "false" ||
+              plan.browser_extended !== "true" || plan.browser_run !== "true" ||
+              plan.browser_shard_total !== plan.browser_extended_shards ||
+              !Array.isArray(shards) || shards.length === 0 || String(shards.length) !== plan.browser_shard_total ||
+              shards.some((shard, i) => shard !== i + 1)) {
+            console.error("::error::Merge queue requires the full matrix and all extended browser shards");
+            process.exitCode = 1;
+          }
+          if (Object.keys(checks).length !== 11) throw new Error("Missing merge queue prerequisites");
+          for (const [job, check] of Object.entries(checks)) {
+            if (check.result !== "success") {
+              console.error(`::error::${job} did not pass (${check.result ?? "missing"})`);
+              process.exitCode = 1;
+            }
+          }
+          JS

@@ -1011,7 +1011,7 @@ describe("PR CI — path-aware lane selection", () => {
     if (raw.includes("${{")) return raw.replace(/\$\{\{\s*(.*?)\s*\}\}/g, (_m, e) => String(run(e))); // text with embedded expressions
     return raw === "true" ? true : raw === "false" ? false : raw; // a literal
   };
-  const ctx = (event: "push" | "pull_request", sha: string, pr?: number): GhCtx => ({
+  const ctx = (event: "push" | "pull_request" | "merge_group", sha: string, pr?: number): GhCtx => ({
     event_name: event,
     sha,
     ref: "refs/heads/claude/build-hone-saas-hOex7",
@@ -1027,6 +1027,10 @@ describe("PR CI — path-aware lane selection", () => {
     if (g(p1) === g(p2)) problems.push("two pushes share a group: GitHub keeps one pending run per group, so a newer merge replaces an older one");
     if (x(p1) !== false) problems.push("a push run is cancelled when another run in its group starts");
     if (x(p2) !== false) problems.push("a second push run is cancelled when another run in its group starts");
+    const queued = ctx("merge_group", p1.sha);
+    if (g(queued) === g(p1) || g(queued) === g(ctx("merge_group", p2.sha)) || x(queued) !== false) {
+      problems.push("queue candidates must run independently of one another and of production pushes");
+    }
     const a = ctx("pull_request", "c".repeat(40), 77);
     const b = ctx("pull_request", "d".repeat(40), 77);
     if (g(a) !== g(b)) problems.push("two heads of the same PR do not share a group, so a superseded head is not cancelled");
@@ -1413,19 +1417,19 @@ describe("the browser shards keep the tracked supabase/config.toml", () => {
   });
 });
 
-describe("HON-62: the WebKit time-input job is separate, scoped and never required", () => {
+describe("HON-62: the WebKit time-input job gates only merge groups", () => {
   type Step = { name?: string; id?: string; if?: string; uses?: string; run?: string; with?: Record<string, string>; env?: Record<string, string>; "timeout-minutes"?: number };
   type Job = { name?: string; needs?: string | string[]; if?: string; "timeout-minutes"?: number; steps: Step[] };
   const jobs = (yaml.load(CI) as { jobs: Record<string, Job> }).jobs;
   const job = jobs["webkit-hon-62"];
   const CONFIG = readFileSync("playwright.config.ts", "utf8");
 
-  it("exists, and neither the aggregator nor any other job depends on it", () => {
+  it("only the queue gate depends on WebKit", () => {
     expect(job, "webkit-hon-62 job").toBeDefined();
     expect(job.name).toMatch(/not required/);
     for (const [name, other] of Object.entries(jobs)) {
       const needs = [other.needs ?? []].flat();
-      expect(needs, `${name} must not need webkit-hon-62`).not.toContain("webkit-hon-62");
+      expect(needs.includes("webkit-hon-62"), name).toBe(name === "merge-group-suite");
     }
   });
 
@@ -1585,7 +1589,7 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(CONFIG).toMatch(/testMatch: \/\(availability-hours-editor\|webkit-time-input-key-probe\)\\\.spec\\\.ts\$\//);
   });
 
-  it("no required check is weakened or renamed: the aggregator's name and needs are exactly production's, and only webkit-hon-62 is a new job", () => {
+  it("keeps the production aggregator and all existing jobs alongside the queue gate", () => {
     const agg = jobs["browser-e2e"] as Job;
     expect(agg.name).toBe("browser e2e (local stack)");
     expect(agg.needs).toEqual(["changes", "browser-e2e-shard", "canonical-record"]);
@@ -1594,12 +1598,14 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
       // aggregated either, and validate re-runs its two files.
       // postmerge-proof (HON-73) is push-only and SHADOW: nothing needs it, and
       // tests/ci/postmerge-proof.test.ts pins that no job reads its outputs.
-      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "postmerge-proof", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
+      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "merge-group-suite", "mobile-completion-e2e", "payment-browser-e2e", "postmerge-proof", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
     );
-    for (const [name, def] of Object.entries(jobs)) {
-      const needs = ([] as string[]).concat((def as Job).needs ?? []);
-      expect(needs, `${name} must not need webkit-hon-62`).not.toContain("webkit-hon-62");
-    }
+    const gate = jobs["merge-group-suite"];
+    expect(gate.name).toBe("merge queue full suite");
+    expect(gate.if).toBe("${{ always() && github.event_name == 'merge_group' }}");
+    expect(gate.steps).toHaveLength(1);
+    expect(gate.steps[0].if).toBeUndefined();
+    expect(gate.steps[0].env).toEqual({ CHECKS: "${{ toJSON(needs) }}" });
   });
 
   it("its hard timeout exceeds the ~10 min target plus the bounded 6 min install", () => {
@@ -1607,7 +1613,7 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
   });
 });
 
-describe("E-GAPS: the storage photo job is separate, storage-backed and never required", () => {
+describe("E-GAPS: the storage photo job is storage-backed and gates only merge groups", () => {
   const STORAGE_SPECS = [
     "e2e/fett-photos-thumbnail-recovery.spec.ts",
     "e2e/treatment-image-upload-formats.spec.ts",
@@ -1623,12 +1629,14 @@ describe("E-GAPS: the storage photo job is separate, storage-backed and never re
   const JOB = next === -1 ? rest : rest.slice(0, next + 1);
   const code = (text: string) => text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
 
-  it("exists, is named not required, and no job (the aggregator included) needs it", () => {
+  it("keeps the advisory name and is consumed only by the queue gate", () => {
     expect(start, "storage-photos job").toBeGreaterThan(-1);
     expect(JOB).toContain("    name: storage photos (not required)\n");
-    expect(CI).not.toMatch(/needs:[^\n]*storage-photos/);
-    expect(CI).not.toMatch(/^ {6}- storage-photos$/m);
-    expect(code(CI.replace(JOB, ""))).not.toMatch(/storage-photos/);
+    const { jobs } = yaml.load(code(CI)) as { jobs: Record<string, { needs?: string | string[] }> };
+    for (const [name, job] of Object.entries(jobs)) {
+      expect([job.needs ?? []].flat().includes("storage-photos"), name).toBe(name === "merge-group-suite");
+      if (name !== "storage-photos" && name !== "merge-group-suite") expect(JSON.stringify(job)).not.toContain("storage-photos");
+    }
   });
 
   it("requires Storage for the dedicated job and Books shards only, including retries", () => {

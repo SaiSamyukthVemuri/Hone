@@ -15,12 +15,16 @@
   ],
   "not_required": [
     {
+      "name": "merge queue full suite",
+      "reason": "Require this context when enabling the merge queue. It verifies all lanes on merge groups only."
+    },
+    {
       "name": "canonical production record (docs-only)",
       "reason": "Runs only for docs-only diffs; the browser e2e (local stack) aggregator needs it, so it is enforced through that check."
     },
     {
       "name": "storage photos (not required)",
-      "reason": "Storage-backed photo specs; CI starts Supabase without storage-api, so this lane is advisory by design."
+      "reason": "Storage-backed photo specs are advisory on PRs and mandatory in the merge queue gate."
     },
     {
       "name": "post-merge proof (shadow, skips nothing)",
@@ -28,7 +32,7 @@
     },
     {
       "name": "webkit time inputs (HON-62, not required)",
-      "reason": "HON-62 WebKit probe; reports evidence only and no other job needs it."
+      "reason": "HON-62 WebKit probe is advisory on PRs and mandatory in the merge queue gate."
     }
   ]
 }

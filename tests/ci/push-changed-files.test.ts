@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 vi.setConfig({ testTimeout: 60_000 });
@@ -99,6 +100,60 @@ function classifyWithCli(dir: string): Record<string, string> {
   );
 }
 const SHIPPED = ["app/ingest/route.ts", "docs/03_SECURITY_AND_PRIVACY.md"];
+describe("merge queue full suite", () => {
+  const yaml = createRequire(path.resolve("package.json"))("js-yaml");
+  const { on, jobs } = yaml.load(CI_YML) as {
+    on: Record<string, unknown>;
+    jobs: Record<string, { needs: string[] }>;
+  };
+  const gate = jobs["merge-group-suite"];
+  const run = (checks: object) => spawnSync("bash", ["-c", stepScript("Require full coverage on the queued commit")], {
+    env: { ...process.env, CHECKS: JSON.stringify(checks) }, encoding: "utf8",
+  });
+
+  it("requests every lane except the docs-only duplicate and push-only shadow", () => {
+    expect(on.merge_group).toEqual({ types: ["checks_requested"] });
+    const outside = ["canonical-record", "postmerge-proof", "merge-group-suite"];
+    expect([...gate.needs].sort()).toEqual(Object.keys(jobs).filter((id) => !outside.includes(id)).sort());
+  });
+
+  it("ignores a valid diff base and rejects a plan hiding an application change, even with green jobs", () => {
+    const { dir, before, sha } = repoWithMerge();
+    expect(git(dir, "diff", "--name-only", before, sha)).toContain("app/ingest/route.ts");
+    expect(runStep(dir, { event: "merge_group", before, sha })).toEqual([]);
+    symlinkSync(path.join(ROOT, "scripts"), path.join(dir, "scripts"));
+    const output = path.join(dir, "browser-output");
+    execFileSync("bash", ["-c", stepScript("Select browser groups")], {
+      cwd: dir, env: { ...process.env, GITHUB_OUTPUT: output },
+    });
+    const browser = Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map((line) => line.split("=")));
+    const outputs = { ...classify(dir), ...browser };
+    const green = Object.fromEntries(gate.needs.map((id) => [id, { result: "success" }]));
+    const checks = { ...green, changes: { result: "success", outputs } };
+    expect(run(checks).status).toBe(0);
+    for (const id of gate.needs) {
+      const result = run({ ...checks, [id]: { result: "skipped", outputs } });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(id + " did not pass");
+    }
+    const failed = run({ ...checks, "storage-photos": { result: "failure" }, "webkit-hon-62": { result: "cancelled" } });
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain("storage-photos did not pass");
+    expect(failed.stderr).toContain("webkit-hon-62 did not pass");
+    expect(run({ ...checks, validate: undefined }).status).toBe(1);
+    const narrowed = (change: Record<string, string>) =>
+      run({ ...checks, changes: { result: "success", outputs: { ...outputs, ...change } } });
+    expect(narrowed({ browser_shards: "[1,1,3]" }).status).toBe(1);
+    expect(narrowed({ browser_extended: "false" }).status).toBe(1);
+    writeFileSync(path.join(dir, "changed.txt"), "docs/03_SECURITY_AND_PRIVACY.md\n");
+    const hidden = classify(dir);
+    expect(hidden.docs_only).toBe("true");
+    const refused = narrowed(hidden);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("Merge queue requires the full matrix");
+  });
+});
+
 describe("push: a production merge lists what it SHIPPED", () => {
   it("CONTROL: the old command lists only the shared doc, which the classifier calls DOCS-ONLY (lanes skipped)", () => {
     const { dir, sha } = repoWithMerge();
