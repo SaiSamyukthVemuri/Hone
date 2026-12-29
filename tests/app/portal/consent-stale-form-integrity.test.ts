@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
 type Row = Record<string, unknown>;
@@ -16,9 +17,11 @@ function makeBuilder(table: keyof typeof db) {
   const filters: Array<(r: Row) => boolean> = [];
   let op: "select" | "insert" = "select";
   let inserted: Row | null = null;
+  let newestFirst = false;
   function run() {
     if (op === "insert") {
       const row = { id: `sig-${db[table].length + 1}`, ...inserted };
+      if (db[table].some(saved => saved.id === row.id)) return { data: [], error: { code: "23505" } };
       db[table].push(row);
       return { data: [row], error: null };
     }
@@ -29,6 +32,8 @@ function makeBuilder(table: keyof typeof db) {
   }
   const builder: Record<string, unknown> = {
     select: () => builder,
+    order: () => { newestFirst = true; return builder; },
+    limit: () => builder,
     insert: (p: Row) => {
       op = "insert";
       inserted = p;
@@ -41,7 +46,7 @@ function makeBuilder(table: keyof typeof db) {
     maybeSingle: () => {
       const res = run();
       const rows = (res.data ?? []) as Row[];
-      return Promise.resolve({ data: rows[0] ?? null, error: res.error });
+      return Promise.resolve({ data: (newestFirst ? rows.at(-1) : rows[0]) ?? null, error: res.error });
     },
     single: () => {
       const res = run();
@@ -65,10 +70,9 @@ vi.mock("@/lib/portal/session", () => ({
   getCurrentPortalSession: async () => session.value,
 }));
 vi.mock("@/lib/portal/tokens", () => ({ hashFingerprint: () => null }));
+const refresh = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
 vi.mock("@/lib/payment-methods/refresh-card-authorization-pointer", () => ({
-  refreshActiveCardAuthorizationPointersForSignature: async () => ({
-    ok: true,
-  }),
+  refreshActiveCardAuthorizationPointersForSignature: refresh,
 }));
 const { signConsentFormAction } = await import("@/app/portal/consent-actions");
 const STALE_MESSAGE =
@@ -95,6 +99,7 @@ function renderedHashV1(over: Partial<{ title: string; body: string; version: nu
 }
 function form(fields: Record<string, string>) {
   const fd = new FormData();
+  fd.set("submission_id", "signature-7018");
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
   return fd;
 }
@@ -430,4 +435,42 @@ describe("7. the pre-existing shape validations are unchanged", () => {
     expect(res.ok).toBe(false);
     expect(db.client_consent_signatures).toHaveLength(0);
   });
+});
+
+it("[seed 7018] one portal signing intent creates one immutable signature and both tabs see its id", async () => {
+  seedTemplate();
+  const pair = await replayPair(() => signConsentFormAction(signPayload({ submission_id: "signature-7018" })));
+  expect(db.client_consent_signatures).toHaveLength(1);
+  expect(pair[0]).toMatchObject({ ok: true });
+  expect(pair[1]).toEqual(pair[0]);
+});
+
+it("[seed 7118] a new signature is deliberate, a changed retry or legacy form cannot append evidence", async () => {
+  seedTemplate();
+  const first = await signConsentFormAction(signPayload());
+  expect(first.ok).toBe(true);
+  expect((await signConsentFormAction(signPayload({ signature_name: "Another name" }))).ok).toBe(false);
+  const old = signPayload();
+  old.delete("submission_id");
+  expect((await signConsentFormAction(old)).ok).toBe(false);
+  expect(db.client_consent_signatures).toHaveLength(1);
+  const second = await signConsentFormAction(signPayload({ submission_id: "intentional" }));
+  expect(second.ok).toBe(true);
+  expect(second).not.toEqual(first);
+  expect(await signConsentFormAction(signPayload())).toEqual(first);
+  expect(db.client_consent_signatures).toHaveLength(2);
+});
+
+it("[seed 7218] an old card consent retry cannot move the pointer back after re-signing", async () => {
+  seedTemplate({ form_type: "card_authorization" });
+  const sign = (submission_id: string) => signConsentFormAction(signPayload({ submission_id, rendered_form_type: "card_authorization" }));
+  const first = await sign("first");
+  const second = await sign("second");
+  expect(first.ok && second.ok).toBe(true);
+  refresh.mockClear();
+  expect(await sign("first")).toEqual(first);
+  expect(refresh).not.toHaveBeenCalled();
+  expect(await sign("second")).toEqual(second);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(db.client_consent_signatures).toHaveLength(2);
 });

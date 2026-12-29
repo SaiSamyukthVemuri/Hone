@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 const WHO = vi.hoisted(() => ({ role: "owner" as string }));
@@ -112,4 +113,13 @@ describe("the studio machine save action (module scope: nothing captured from a 
     expect(src.startsWith('"use server";')).toBe(true);
     expect(src.match(/^export (?!async function)/gm)).toBeNull();
   });
+});
+
+it("[seed 7025] two tabs set the same default without switching any other model", async () => {
+  RPC.answers = ["changed", "unchanged"];
+  const results = await replayPair(() => actions.saveStudioMachinesAction({ enabled: [PUR, SEN], defaultModel: SEN }));
+  const writes = RPC.calls.filter(call => call.fn !== "get_studio_machine_choices");
+  const target = { fn: "set_studio_machine_default", args: { p_studio: "studio-1", p_model: SEN } };
+  expect(writes).toEqual([target, target]);
+  expect(results.every(result => result.ok)).toBe(true);
 });

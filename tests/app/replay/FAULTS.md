@@ -227,13 +227,33 @@ together. Seed 6906 checks the first receipt after a lost response, even
 when a fresh preview would now skip every client. A changed paste under
 that key is refused. Reuse the same preview for a retry.
 
+## Concurrent forms and storage
+
+Seeds 7001–7031 exercise action pairs for tax, login, scheduling, photos,
+intake, invitations, consent, machines, payments, exports and settings.
+These include deliberate repeat downloads and provider or database outcomes
+such as one successful claim and one stale request. They check the caller
+contract. The tests do not independently establish a provider's or command's
+implementation of those outcomes.
+
+- 7018 previously appended two portal signatures. Consent now reuses a scoped
+  signature ID. Booking uses the hold, client and template snapshot. 7118 checks
+  a changed name, an old form and a deliberate new signature. 7218 protects
+  a newer card authorization from an earlier receipt.
+- 7110 previously wrote two photos for a legacy form without an upload ID.
+  It now asks for a refresh. 7010 covers a real overlap at the storage call.
+  7210 rejects different stored bytes and a different uploader. The comparison
+  adds a download only on recovery. A missing original object has no stored
+  bytes to compare and needs the original retry file.
+- 7101 exercises both retries of a tax notice. 7117 exercises a machine pick.
+
 ## Scope of the evidence
 
 At main b9a2cb4a5c the [census](action-census.test.ts) exercises 399 exports
 twice at frozen time with dependencies unavailable. The [fixture index](action-fixtures.ts)
-maps 351 writes to success tests. Of these, 314 have successful paired fixtures
-and 37 have ordinary success tests alongside the outage pair. There are also
-47 reads and one disabled export. The earlier 305 included 260 retained writes (237 paired),
+maps 351 writes to success tests. Of these, 350 have successful paired fixtures.
+The single-group machine reading action still has a separate success test. There are also
+47 reads and one disabled export. The earlier 305 included 260 retained writes (259 paired),
 39 reads, one disabled export and five removed exports. New exports account for
 the difference. An index entry establishes where to look for a success test.
 It cannot prove database isolation or exactly-once delivery.

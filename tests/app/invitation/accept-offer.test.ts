@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildStatement } from "@/lib/commercial/statement";
@@ -148,4 +149,15 @@ describe("accepting", () => {
     data.set("invitation_id", INVITE);
     expect((await acceptChosenInvitationAction(null, data))?.error).toContain("agreement to read first");
   });
+});
+
+it("[seed 7016] concurrent agreement acceptance targets a single offer, owner and studio", async () => {
+  await replayPair(async () => {
+    await expect(acceptOfferAction(null, form())).rejects.toThrow("REDIRECT:/dashboard");
+  });
+  const acceptance = { fn: "accept_studio_offer", args: { p_user: "user-1", p_agreement: OFFER } };
+  expect(h.adminCalls).toEqual([acceptance, acceptance]);
+  expect(h.selected).toEqual([S, S]);
+  // The alert worker claims by account independently of dashboard navigation.
+  expect(new Set(h.alerts.mock.calls.map(([id]) => id))).toEqual(new Set(["user-1"]));
 });

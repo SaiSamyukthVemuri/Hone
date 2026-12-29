@@ -1,5 +1,6 @@
 "use server";
 
+import { submissionId, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPortalSession } from "@/lib/portal/session";
@@ -43,9 +44,12 @@ export async function signConsentFormAction(
     return { ok: false, error: "Your portal session has expired." };
   }
 
+  const signatureId = submissionId(formData, "portal-consent", session.studioId, session.clientId);
+  if (!signatureId) return SUBMISSION_REQUIRED;
   const hdrs = await headers();
 
   const result = await recordConsentSignature({
+    signatureId,
     admin: createAdminClient(),
     identity: { studioId: session.studioId, clientId: session.clientId },
     interaction: {
@@ -65,6 +69,7 @@ export async function signConsentFormAction(
   }
 
   if (result.formType === "card_authorization") {
+    if (result.superseded) return { ok: true, signatureId };
     const refresh = await refreshActiveCardAuthorizationPointersForSignature({
       studioId: session.studioId,
       clientId: session.clientId,

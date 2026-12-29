@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const ctx = vi.hoisted(() => ({
   result: null as unknown,
@@ -109,4 +110,15 @@ describe("invitation completion requires an explicit command success", () => {
     expect(await acceptInvitationAction(null, consented())).toEqual(failed);
     expect(ctx.clearSelection).not.toHaveBeenCalled();
   });
+});
+
+it("[seed 7015] the original and already linked result open the same dashboard for the same account", async () => {
+  ctx.rpc.mockResolvedValueOnce({ data: { status: "linked" }, error: null })
+    .mockResolvedValueOnce({ data: { status: "already_linked" }, error: null });
+  await replayPair(async () => {
+    await expect(acceptInvitationAction(null, consented())).rejects.toThrow("REDIRECT:/dashboard");
+  });
+  expect(ctx.rpc).toHaveBeenCalledTimes(2);
+  expect(ctx.rpc.mock.calls[0]).toEqual(ctx.rpc.mock.calls[1]);
+  expect(ctx.clearSelection).not.toHaveBeenCalled();
 });

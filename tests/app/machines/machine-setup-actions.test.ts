@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -550,6 +551,19 @@ describe("a 3G first-slice mode is offered, and saved, only once its contract is
 });
 
 describe("recordSetupSubmissionAction sends ONE call for the whole save", () => {
+  it("[seed 7017] two setup saves send the same group, reading and submission identity", async () => {
+    synthDevice();
+    DB.rpcResult = { submission_id: "sub-1", groups: 1, readings: 1, reused: false };
+    const pair = await replayPair(() => actions.recordSetupSubmissionAction({
+      ...ROUTE, blockId: "block-1", machineId: "dev-1", modeKey: "galvanic",
+      idempotencyKey: "save-key-0001",
+      groups: [{ groupKey: "g1", newGroupRef: null, channels: [1, 2], readings: [READING(120)] }],
+    }));
+    expect(pair.every(r => r.ok)).toBe(true);
+    const calls = DB.calls.filter(c => c.fn === "record_setup_submission_with_identity");
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual(calls[1]);
+  });
   it("sends every group, with its own channels, in one RPC", async () => {
     synthDevice();
     DB.rpcResult = {
@@ -2084,6 +2098,15 @@ describe("recordBlockMachineIdentityAction checks the choice against the unit's 
     DB.rpcResult = RECEIPT("v2");
   });
 
+  it("[seed 7117] concurrent machine picks agree on one command and receipt", async () => {
+    arrangeUnit();
+    const pair = await replayPair(() => actions.recordBlockMachineIdentityAction(base));
+    expect(pair[0].ok).toBe(true);
+    expect(pair[1]).toEqual(pair[0]);
+    const commands = DB.calls.filter(c => c.fn === "record_block_machine_identity");
+    expect(commands).toHaveLength(2);
+    expect(commands[0]).toEqual(commands[1]);
+  });
   it("CONTROL: a supported mode on a registered unit is saved, and the command is called once with it", async () => {
     arrangeUnit();
     const out = await actions.recordBlockMachineIdentityAction(base);

@@ -19,9 +19,6 @@
     "loadMoveSlotsAction { data: appt } from(\"appointments\")",
     "moveAppointmentAction { data: appt } from(\"appointments\")"
   ],
-  "app/(app)/clients/[id]/images/actions.ts": [
-    "ensureObject { data: present } from(?)"
-  ],
   "app/(app)/clients/[id]/images/page.tsx": [
     "<anonymous> { data } from(?)",
     "<anonymous> { data } from(?)"
