@@ -1,3 +1,4 @@
+import type { DirectorySupabase } from "@/lib/clients/directory-read";
 import { randomUUID } from "node:crypto";
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createSupabaseClient, type Session } from "@supabase/supabase-js";
@@ -166,5 +167,38 @@ describe("DAT-001: the client directory past the real row ceiling", () => {
     if (archived.ok) {
       expect(archived.results.some((r) => r.type === "client")).toBe(false);
     }
+  }, 60_000);
+  it("reads intake past a full timestamp tie, scoped to the studio and the requested clients", async () => {
+    const { readCurrentIntake } = await import("@/lib/clients/directory-read");
+    const { createClient } = await import("@/lib/supabase/server");
+    const db = (await createClient()) as unknown as DirectorySupabase;
+    const [first, beyond, extra] = [...activeIds];
+    const [neighbour] = [...neighbourIds];
+    if (!first || !beyond || !extra || !neighbour) throw new Error("Missing directory fixtures");
+    await adminQuery(
+      `insert into public.client_intake_forms (studio_id, client_id, status, created_at)
+       select $1, $2, 'in_progress', now() - interval '1 hour' from generate_series(1, 1000)`,
+      [studioId, first],
+    );
+    await adminQuery(
+      `insert into public.client_intake_forms (studio_id, client_id, status, created_at, submitted_at)
+       select studio_id, id, 'submitted', now() - interval '1 day', now() - interval '1 day'
+         from public.clients where id = any($1::uuid[])`,
+      [[first, beyond, extra, neighbour]],
+    );
+    await adminQuery(
+      `insert into public.client_intake_forms (studio_id, client_id, status, created_at, deleted_at)
+       values ($1, $2, 'in_progress', now(), now())`,
+      [studioId, beyond],
+    );
+
+    const all = await readCurrentIntake(db, studioId);
+    expect(all?.get(first)).toBe("in_progress");
+    expect(all?.get(beyond)).toBe("submitted");
+    expect(all?.get(extra)).toBe("submitted");
+    expect(all?.has(neighbour)).toBe(false);
+
+    const visible = await readCurrentIntake(db, studioId, [first, beyond]);
+    expect(visible).toEqual(new Map([[first, "in_progress"], [beyond, "submitted"]]));
   }, 60_000);
 });
