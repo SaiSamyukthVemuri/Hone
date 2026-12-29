@@ -7,6 +7,7 @@ import type { MoneyRows } from "@/lib/finance/statement-money-read";
 
 import { FORMER_TEAM_MEMBER_LABEL, UNATTRIBUTED_LABEL, UNNAMED_TEAM_MEMBER_LABEL } from "./copy";
 import type { Figure, FigureRead, ReadFailure } from "./figure";
+import { buildFollowUpReview, type FollowUpReview } from "./follow-up-review";
 import {
   averagePaidPerVisit,
   classifyMoney,
@@ -77,7 +78,7 @@ export type OverviewInput = {
   followThrough: FigureRead<FollowThroughData>;
   classesRead: readonly PriceEvidenceClass[];
   names?: NameLookup;
-  clients?: { sort: ClientSort; chip: ClientChip; page: number; lifetimeHistory: FigureRead<WindowData> };
+  clients?: { studioId?: string; sort: ClientSort; chip: ClientChip; page: number; lifetimeHistory: FigureRead<WindowData> };
   sources?: FigureRead<ReadonlyMap<string, string | null>>;
 };
 
@@ -125,6 +126,7 @@ export type OverviewView = {
   noNextBooking: Figure<{ count: number }>;
   namedClients: Figure<NamedClients>;
   clientsTable?: Figure<ClientsTable>;
+  followUpReview?: FollowUpReview | null;
   clientsReconciliation?: Figure<{ clientsPaidCents: number; noClientPaidCents: number; completedVisitsCents: number; differenceCents: number }>;
   beyondUsual: Figure<{ count: number; notEnoughHistory: number }>;
   sources?: Figure<SourcesTable>;
@@ -329,19 +331,22 @@ const factsOf = (rows: readonly AssembleAppointment[], timezone: string): VisitF
   return facts;
 };
 
-function historyFigures(input: OverviewInput, currentData: WindowData): Pick<OverviewView, "returning" | "interval" | "noNextBooking" | "beyondUsual"> {
+function historyFigures(input: OverviewInput, currentData: WindowData): Pick<OverviewView, "returning" | "interval" | "noNextBooking" | "beyondUsual" | "followUpReview"> {
   const w = input.period.current;
   const tz = input.timezone;
   const todayLocal = localDateString(new Date(input.nowIso), tz);
   const failedHistory = input.history.ok ? null : unavailable(input.history.reason);
   const failedFollow = input.followThrough.ok ? null : unavailable(input.followThrough.reason);
 
+  let followUpReview: FollowUpReview | null = null;
+  let reviewIds: Set<string> | null = null;
   let returning: Figure<ReturningSplit> = failedHistory ?? unavailable("read_failed");
   let interval: Figure<StudioInterval> = failedHistory ?? unavailable("read_failed");
   if (input.history.ok) {
     const all = [...factsOf(input.history.value.appointments, tz), ...factsOf(currentData.appointments, tz)];
     const completedAll = visitsOf(all);
     const seen = new Set(activeClientIds(visitsOf(all, input.filter), w));
+    if (input.clients?.studioId) reviewIds = seen;
     returning = { available: true, value: splitReturning([...completedAll.filter((v) => v.clientId !== null && seen.has(v.clientId))], w) };
     const before = new Set(completedAll.filter((v) => v.clientId !== null && v.localDate < w.startLocal).map((v) => v.clientId as string));
     const returningIds = new Set([...seen].filter((id) => before.has(id)));
@@ -361,8 +366,14 @@ function historyFigures(input: OverviewInput, currentData: WindowData): Pick<Ove
     const histories = clientHistories(everyone.filter((v) => v.clientId !== null && counted.has(v.clientId)), todayLocal);
     const b = beyondUsualInterval({ histories, clientsWithFutureBooking: future, todayLocal });
     beyond = { available: true, value: { count: b.clientIds.length, notEnoughHistory: b.notEnoughHistory.length } };
+    if (reviewIds && input.names?.ok && input.clients?.studioId) {
+      followUpReview = buildFollowUpReview({
+        studioId: input.clients.studioId, todayLocal, seen: reviewIds, names: input.names.names,
+        histories, future, beyond: new Set(b.clientIds),
+      });
+    }
   }
-  return { returning, interval, noNextBooking: next, beyondUsual: beyond };
+  return { returning, interval, noNextBooking: next, beyondUsual: beyond, ...(input.clients?.studioId ? { followUpReview } : {}) };
 }
 
 export function candidateClientIds(

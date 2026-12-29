@@ -1553,3 +1553,13 @@ On an isolated stack, check a prior pilot, a nonmember and a brand new studio wi
 2. Check that a practitioner can change views and reopen a saved MultiPlex treatment under Thermolysis. Verify the receptionist cannot access the chart and unpublished modes stay unavailable.
 3. Confirm the platform admin has no Rollouts link and an old bookmark redirects to the overview. A studio member must be refused.
 4. Compare tax collection states, previous receipts and settings before and after. Rehearse the down script and reapply. Verify that a later emergency Off survives a retry.
+
+## Studio planning
+
+Use a disposable synthetic studio on desktop and phone. Check [model assumptions](./features/studio-planning.md) before comparing figures.
+
+1. Open a client area with six dates of the same side and modality. Compare both groups of three and verify shared measurements are withheld. Change one date to a different side and verify no combined trend appears.
+2. As owner, open Analytics → Clients. Check booked and unbooked totals across the four return intervals. A future confirmed appointment removes a client from follow-up. A one-date client has no interval. Verify names in the panel stay out of print.
+3. Open Waitlist without planning, then choose a consultation and open the forecast. Check the 28-day window. Vary treatment hours and the target percentage. Blank or invalid values produce no suggestion. The round cannot exceed waiting entries, open invitations or funded starts.
+4. Verify sparse samples withhold estimates. For a synthetic studio with a completed one-hour visit every day for 84 days and the same one-hour booking tomorrow, the 30-day typical estimate is 30 hours. Confirmed time is one hour. Check currency, 90-day results and unchanged forecasts when editing intake.
+5. Confirm direct links to both analytics pages refuse a non-owner. Verify no changes to invitations, appointments, records, payments or outbound messages. Review with a second studio to confirm counts stay separate.

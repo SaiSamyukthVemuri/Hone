@@ -20,11 +20,12 @@ Owners open [Monthly review](./features/monthly-review.md) from Analytics → So
 
 | Surface | What she can do |
 |---|---|
-| `/financials/analytics/waitlist` | Owner-only invitation outcomes, provider acceptance, current wait times and consultation capacity. See [Waitlist Analytics](./features/waitlist-analytics.md) for metric definitions and unavailable forecasts. |
+| `/financials/analytics/waitlist` | Owner-only invitation outcomes, provider acceptance, current wait times and consultation capacity. See [Waitlist Analytics](./features/waitlist-analytics.md) for definitions and [Studio planning](./features/studio-planning.md) for 28-day intake and 30/90-day revenue scenarios. |
+| `/financials/analytics/clients` | Owners can review rebooking by time since last visit and clients beyond their usual return interval. |
 | `/dashboard` | See today's appointments and a needs-attention block (intakes awaiting review, payments readiness). |
 | `/calendar` and `/calendar/[id]` | Browse day, week and month schedules. Find a service opening by date and practitioner, or start a rebooking from appointment details. Drag to book; drag to block; mark complete / no-show; record session blocks (treatment area + duration + settings + notes). |
 | `/desk` (enabled receptionist desk) | Find a service opening, identify an existing client by preferred name or masked contact hint, and confirm the booking. |
-| `/clients` and `/clients/[id]` | Client list, pinned notes, tags, allergies, Fitzpatrick type, intake history, session history. |
+| `/clients` and `/clients/[id]` | Client list, pinned notes, tags, allergies, Fitzpatrick type, intake history, session history and comparisons across six treatment dates for each area, side and modality. |
 | Treatment plans (`/clients/[id]`) | Multi-area plans with timeline. Status: in-progress, paused. |
 | Postcare email send | One-click send from session detail. |
 | Portal messages | Send messages to a client and receive replies; mark threads reviewed. |

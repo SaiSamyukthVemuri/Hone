@@ -370,7 +370,7 @@ describe("the Overview read: parameters", () => {
   });
 });
 describe("the Clients tab read", () => {
-  const clients = { sort: "spend" as const, chip: "all" as const, page: 1 };
+  const clients = { studioId: studio.id, sort: "spend" as const, chip: "all" as const, page: 1 };
   const run = async (role: string, res: Record<string, Result | Result[]>) => {
     const { client, calls } = recording(res);
     const { loadOverview } = await import("@/lib/business-analytics/server/overview-read");
@@ -395,6 +395,8 @@ describe("the Clients tab read", () => {
     const v = view(r);
     expect(v.clientsTable?.available).toBe(true);
     expect(v.clientsTable?.value?.rows.map((x) => x.name)).toEqual(["Rowan Client"]);
+    expect(v).toMatchObject({ followUpReview: { unbookedWithoutInterval: 1, total: 0 } });
+    expect(JSON.stringify(v)).not.toContain(studio.id);
     expect(JSON.stringify(v)).not.toContain('"c1"');
     expect(v.clientsReconciliation?.available).toBe(true);
   });
@@ -423,6 +425,8 @@ describe("the Clients tab read", () => {
     expect(v.clientsTable?.available).toBe(true);
     expect(v.clientsTable?.value?.lifetime.available).toBe(false);
     expect(v.clientsTable?.value?.rows.map((x) => x.name)).toEqual(["Rowan Client"]);
+    expect(v).toMatchObject({ followUpReview: { unbookedWithoutInterval: 1, total: 0 } });
+    expect(JSON.stringify(v)).not.toContain(studio.id);
     expect(v.clientsTable?.value?.rows[0].lifetimePaidCents).toBeNull();
   });
 });

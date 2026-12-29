@@ -56,6 +56,14 @@ page nor interpreted as structured reasons. Total treatment-hours occupancy,
 availability matching and the waitlist size needed to sustain full occupancy
 are not inferred from consultation slots.
 
+**Plan intake and forecast revenue** opens [Studio planning](./studio-planning.md)
+on demand. It selects a 28-day capacity window and uses owner-supplied treatment
+hours, recorded treatment demand and a separate invitation sample with at least
+28 days of follow-up. The existing 30-day invitation metrics stay unchanged.
+The planning read uses appointment and service records and receives only
+counts for the invitation sample. Changing the assumptions has no effect on
+the invitation allowance, the calendar or the revenue scenarios.
+
 Linked booking counts use the existing `waitlist_invitation_booking_counts`
 command when available. Its deployment dependency is unchanged. Until it is
 available, issued/outcome figures still work and booking figures say **Not

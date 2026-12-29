@@ -1204,6 +1204,14 @@ for (const viewport of [{ width: 1440, height: 900 }, PHONE]) {
     await planner.getByRole("button", { name: "Show capacity", exact: true }).click();
     await expect(page).toHaveURL(/\/financials\/analytics\/waitlist\?.*days=14/);
     await expect(planner.getByLabel("Look ahead")).toHaveValue("14");
+    const forecast = page.getByRole("heading", { name: "Service revenue forecast" });
+    await expect(forecast).toHaveCount(0);
+    await page.getByRole("link", { name: "Plan intake and forecast revenue" }).click();
+    await expect(forecast).toBeVisible();
+    await expect(planner.getByLabel("Look ahead")).toHaveValue("28");
+    await expect(page.getByRole("heading", { name: "New client capacity" })).toBeVisible();
+    await expect(page.getByText("Needs 24 completed visits", { exact: false })).toHaveCount(2);
+    await expect(page.getByLabel("Treatment hours over 28 days")).toHaveCount(0);
     await expect(page.getByText("Invitations issued in the last 30 days", { exact: false })).toBeVisible();
     const geometry = await page.locator("main").evaluate((main) => ({ width: main.clientWidth, scrollWidth: main.scrollWidth }));
     expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width + 1);
@@ -1219,4 +1227,7 @@ test("a practitioner cannot read Waitlist analytics by navigating directly", asy
   await expect(page.getByText(/Only the studio owner can (see|open) [Aa]nalytics\./)).toBeVisible();
   await expect(page.getByRole("heading", { name: "From invitation to booking" })).toHaveCount(0);
   await expect(page.getByRole("form", { name: "Consultation capacity" })).toHaveCount(0);
+  await page.goto("/financials/analytics/waitlist?plan=1");
+  await expect(page.getByText(/Only the studio owner can (see|open) [Aa]nalytics\./)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Service revenue forecast" })).toHaveCount(0);
 });

@@ -19,6 +19,7 @@ import {
 import { clientsQuery, type ClientsParams } from "@/lib/business-analytics/clients-params";
 import type { ClientChip, ClientSort, ClientsTableRow } from "@/lib/business-analytics/clients-table";
 import { FIGURE_UNAVAILABLE_COPY, type Figure } from "@/lib/business-analytics/figure";
+import type { FollowUpReview } from "@/lib/business-analytics/follow-up-review";
 import { formatWhole } from "@/lib/business-analytics/money-format";
 import type { OverviewView } from "@/lib/business-analytics/overview-model";
 import { overviewQuery, type OverviewParams } from "@/lib/business-analytics/overview-params";
@@ -78,6 +79,63 @@ export function followUp(r: ClientsTableRow): string {
   if (r.hasNextBooking === false) parts.push("No next booking");
   if (r.beyondUsual === true) parts.push("Beyond usual interval");
   return parts.length ? parts.join(", ") : r.hasNextBooking === null ? "Not available" : "None";
+}
+
+const RETURN_BANDS = [
+  ["days0To29", "0–29 days"],
+  ["days30To59", "30–59 days"],
+  ["days60To89", "60–89 days"],
+  ["days90Plus", "90+ days"],
+] as const;
+
+function FollowUpPanel({ review, today, reviewHref }: { review: FollowUpReview | null; today: string; reviewHref: string }) {
+  if (!review) return <p className="text-sm text-fg-muted">Follow-up review needs complete visit and booking history.</p>;
+  return (
+    <details className="rounded-xl border border-line bg-surface px-4">
+      <summary className={cx("min-h-11 cursor-pointer py-3 text-sm font-medium", FOCUS_RING)}>
+        Follow-up review ({review.total})
+      </summary>
+      <div className="space-y-3 pb-4 text-sm">
+        <p className="text-fg-muted">
+          As of {shownDate(today)}, we flag clients without a next booking when their gap exceeds {DEFAULT_BEYOND_USUAL_FACTOR} times their usual interval. Check for a pause or completed treatment before following up.
+        </p>
+        {review.total > 0 && (
+          <>
+            <ul className="divide-y divide-line">
+              {review.highlights.map((row, i) => (
+                <li className="flex flex-wrap items-baseline justify-between gap-x-3 py-2" key={i}>
+                  <span className="min-w-0 break-words font-medium">{row.name}</span>
+                  <span className="tabular-nums text-fg-muted">
+                    {row.daysSince} days since last visit · usually {plural(Number(row.usualDays.toFixed(1)), "day", "days")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {review.total > review.highlights.length && (
+              <PendingLink className={BUTTON} href={reviewHref}>Review all {review.total} clients</PendingLink>
+            )}
+          </>
+        )}
+        {review.unbookedWithoutInterval > 0 && (
+          <p className="text-fg-muted">{plural(review.unbookedWithoutInterval, "unbooked client has", "unbooked clients have")} only one visit date. No interval to compare yet.</p>
+        )}
+        <h3 className="font-medium">Rebooking by time since last visit</h3>
+        <p className="text-xs text-fg-muted">All listed clients seen in this period, before table filters. We use each client’s latest completed visit and any confirmed future booking across the studio.</p>
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {RETURN_BANDS.map(([key, label]) => {
+            const { booked, unbooked } = review.cohorts[key];
+            const total = booked + unbooked;
+            return (
+              <div key={key}>
+                <dt className="text-xs text-fg-muted">{label}</dt>
+                <dd className="font-medium tabular-nums">{total ? `${booked} of ${total} booked` : "No clients"}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      </div>
+    </details>
+  );
 }
 
 export function ClientsScreen({ view, params, clients, notices, practitionerOptions, format }: ClientsScreenProps) {
@@ -147,6 +205,7 @@ export function ClientsScreen({ view, params, clients, notices, practitionerOpti
         <div className="space-y-3 print:hidden" data-print-hidden="">
           {table.available ? (
             <>
+              <FollowUpPanel review={view.followUpReview ?? null} today={view.asOfLocal} reviewHref={href({ chip: "beyond_usual", page: 1 })} />
               <nav aria-label="Filter clients" className="flex flex-wrap gap-2">
                 {CHIPS.map(({ chip, label }) => {
                   const n = chip === "all" ? table.value.chipCounts.all : chip === "no_next_booking" ? table.value.chipCounts.noNextBooking : table.value.chipCounts.beyondUsual;

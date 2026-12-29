@@ -28,7 +28,8 @@ export default async function AnalyticsClientsPage({ searchParams }: { searchPar
   const clients = parsed.ok ? parsed.params : { sort: "spend" as const, chip: "all" as const, page: 1 };
   const clientNotices = parsed.ok ? parsed.notices : [];
 
-  const read = await timed("analytics.domain", () => loadOverview(practitioner, studio, currency, raw, { strict: false, clients }, new Date()));
+  const reviewClients = { ...clients, studioId: studio.id };
+  const read = await timed("analytics.domain", () => loadOverview(practitioner, studio, currency, raw, { strict: false, clients: reviewClients }, new Date()));
   if (read.access !== "granted") return null;
   if (!read.ok && read.reason === "period_invalid") return <OverviewInvalidPeriod params={read.params} notices={read.notices} practitionerOptions={read.practitionerOptions} />;
   if (!read.ok) {
