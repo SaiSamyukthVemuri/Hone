@@ -5,6 +5,7 @@ import {
   clearBlockDraft,
   draftStillCurrent,
   editDraftBase,
+  markUnconfirmedCreate,
   readBlockDraft,
   readUnsavedBlockDraft,
   writeBlockDraft,
@@ -143,6 +144,49 @@ describe("the tab's settings-block draft store (HON-263)", () => {
     expect(draftStillCurrent({ base: editDraftBase(null, firstPassId) }, [{ version: "", firstPassId }])).toBe(false);
     expect(draftStillCurrent({ base: editDraftBase("v1", "") }, [{ version: "v1", firstPassId: "" }])).toBe(false);
     expect(base).not.toContain("v1");
+  });
+
+  it("only reconciles a matching new literal area for an unconfirmed create of that draft", () => {
+    const key = { ...A, blockId: null };
+    const draft = stored({ noteFormat: "literal", base: [] });
+    const match = [{ version: "created", fields: draft.fields }];
+    expect(writeBlockDraft(key, draft)).toBe(true);
+    expect(readUnsavedBlockDraft(key, match)).toEqual(draft);
+    expect(draftStillCurrent(draft, match)).toBe(false);
+    markUnconfirmedCreate(key, draft);
+    expect(readUnsavedBlockDraft(key, [{ version: "other", fields: { ...draft.fields, comments: "different" } }])).toEqual({ ...draft, unconfirmedCreate: true });
+    expect(readUnsavedBlockDraft(key, match)).toBeNull();
+    expect(readBlockDraft(key)).toBeNull();
+  });
+
+  it("never marks a newer draft, a discarded draft or a signed-out draft from a late answer", () => {
+    const key = { ...A, blockId: null };
+    const first = stored({ noteFormat: "literal", base: [] });
+    const second = { ...first, savedAt: "2026-12-20T10:01:00.000Z" };
+    expect(writeBlockDraft(key, second)).toBe(true);
+    markUnconfirmedCreate(key, first);
+    expect(readBlockDraft(key)).toEqual(second);
+    clearBlockDraft(key);
+    markUnconfirmedCreate(key, second);
+    expect(sessionStorage.length).toBe(0);
+    expect(writeBlockDraft(key, second)).toBe(true);
+    endBlockDrafts();
+    markUnconfirmedCreate(key, second);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("keeps the original draft at the size limit or when writing the marker fails", () => {
+    const key = { ...A, blockId: null };
+    const draft = stored({ noteFormat: "literal", base: [] });
+    const room = MAX_STORED_BLOCK_DRAFT_CHARS - JSON.stringify(draft).length;
+    const full = { ...draft, fields: { ...draft.fields, comments: TEXT + "a".repeat(room) } };
+    expect(writeBlockDraft(key, full)).toBe(true);
+    markUnconfirmedCreate(key, full);
+    expect(readBlockDraft(key)).toEqual(full);
+    expect(writeBlockDraft(key, draft)).toBe(true);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    markUnconfirmedCreate(key, draft);
+    expect(readBlockDraft(key)).toEqual(draft);
   });
 
   it("does not dismiss a draft merely because a different pass has identical content", () => {

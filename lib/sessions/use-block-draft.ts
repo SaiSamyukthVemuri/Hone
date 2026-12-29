@@ -6,6 +6,7 @@ import { enterBlockDraftScope } from "@/lib/sessions/block-draft-scope";
 import type { BlockDraft } from "@/lib/sessions/block-draft";
 import {
   clearBlockDraft,
+  markUnconfirmedCreate,
   readUnsavedBlockDraft,
   writeBlockDraft,
   type BlockDraftKey,
@@ -38,7 +39,7 @@ export function useBlockDraft({ key, saved, base, fields, machineKind, typed, re
   const dirty = typed || Boolean(readings?.edited);
   const [offer, setOffer] = useState<StoredBlockDraft | null | undefined>(undefined);
   const finished = useRef(false);
-  const written = useRef(false);
+  const written = useRef<StoredBlockDraft | null>(null);
   const savedRef = useRef(saved);
   savedRef.current = saved;
   const keyJson = key ? JSON.stringify(key) : null;
@@ -56,16 +57,23 @@ export function useBlockDraft({ key, saved, base, fields, machineKind, typed, re
   const current = JSON.stringify({ base, machineKind, fields, noteFormat: "literal", ...(readings ? { readings: readings.readings, readingsOnly: !typed } : {}) });
   useEffect(() => {
     // Constraint: an offered draft stays as it was until the practitioner restores or discards it.
-    written.current = false;
+    written.current = null;
     if (keyJson === null || offer !== null || finished.current) return;
     const k = JSON.parse(keyJson) as BlockDraftKey;
-    if (dirty) written.current = writeBlockDraft(k, { ...(JSON.parse(current) as Omit<StoredBlockDraft, "savedAt">), savedAt: new Date().toISOString() });
-    else clearBlockDraft(k);
+    if (dirty) {
+      const value = { ...(JSON.parse(current) as Omit<StoredBlockDraft, "savedAt">), savedAt: new Date().toISOString() };
+      if (writeBlockDraft(k, value)) written.current = value;
+    } else clearBlockDraft(k);
   }, [keyJson, offer, dirty, current]);
 
   return {
     offer: offer ?? null,
-    isKept: () => written.current,
+    isKept: () => written.current !== null,
+    captureCreateDraft: () => {
+      const submitted = written.current;
+      if (!key || !submitted || finished.current) return null;
+      return () => markUnconfirmedCreate(key, submitted);
+    },
     settleOffer: () => setOffer(null),
     finish: () => {
       // Constraint: a form closed before its kept draft was read, or with it undecided, leaves it stored.

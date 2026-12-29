@@ -17,6 +17,7 @@ export type StoredBlockDraft = {
   machineKind: BlockMachineKind;
   fields: BlockDraft;
   noteFormat?: "literal";
+  unconfirmedCreate?: true;
   readings?: KeptReadings;
   readingsOnly?: boolean;
 };
@@ -61,7 +62,7 @@ function parseStored(raw: string): StoredBlockDraft | null {
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;
-  const { base, savedAt, machineKind, fields, noteFormat, readings: rawReadings, readingsOnly } = parsed as Record<string, unknown>;
+  const { base, savedAt, machineKind, fields, noteFormat, unconfirmedCreate, readings: rawReadings, readingsOnly } = parsed as Record<string, unknown>;
   if (!isStrings(base) || typeof savedAt !== "string" || Number.isNaN(Date.parse(savedAt))) return null;
   const kind = MACHINE_KINDS.find((k) => k === machineKind);
   const draft = parseFields(fields);
@@ -70,6 +71,7 @@ function parseStored(raw: string): StoredBlockDraft | null {
   return {
     base, savedAt, machineKind: kind, fields: draft,
     ...(noteFormat === "literal" ? { noteFormat } : {}),
+    ...(unconfirmedCreate === true ? { unconfirmedCreate } : {}),
     ...(readings ? { readings, readingsOnly: readingsOnly === true } : {}),
   };
 }
@@ -110,6 +112,20 @@ export function writeBlockDraft(key: BlockDraftKey, value: StoredBlockDraft): bo
     // Constraint: an older copy must not be offered later as if it were the latest text.
     clearBlockDraft(key);
     return false;
+  }
+}
+
+// Constraint: an identical area in another tab cannot establish that this submission succeeded.
+export function markUnconfirmedCreate(key: BlockDraftKey, submitted: StoredBlockDraft): void {
+  if (key.blockId !== null || !isBlockDraftScope(key.scope) || submitted.noteFormat !== "literal") return;
+  try {
+    const s = tabStorage();
+    const name = storageKey(key);
+    if (!s || s.getItem(name) !== JSON.stringify(submitted)) return;
+    const raw = JSON.stringify({ ...submitted, unconfirmedCreate: true });
+    if (raw.length <= MAX_STORED_BLOCK_DRAFT_CHARS) s.setItem(name, raw);
+  } catch {
+    return;
   }
 }
 
@@ -164,6 +180,7 @@ export function draftMatchesSaved(draft: BlockDraft, saved: BlockDraft): boolean
 export function readUnsavedBlockDraft(key: BlockDraftKey, saved: readonly SavedArea[]): StoredBlockDraft | null {
   const stored = readBlockDraft(key);
   if (!stored) return null;
+  if (key.blockId === null && stored.noteFormat === "literal" && !stored.unconfirmedCreate) return stored;
   const { readings } = stored;
   const alreadySaved = saved.some((s) => sameDraftTarget(stored.base, s) && !hasDraftVersion(stored.base, s)
     && draftMatchesSaved(stored.fields, s.fields)

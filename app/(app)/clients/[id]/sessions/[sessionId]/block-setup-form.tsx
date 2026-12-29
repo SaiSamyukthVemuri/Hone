@@ -1347,6 +1347,7 @@ export function BlockSetupForm({
       const bareKey = attachedSetup ? null : (bareCreateKeyRef.current ??= crypto.randomUUID());
       createAttemptRef.current ??= { identity: identityDraftRef.current, unresolved: false };
       const attemptIdentity = createAttemptRef.current.identity;
+      const markUnconfirmed = kept.captureCreateDraft();
       const res = await createTreatmentAreaWithEntryAction({
         clientId,
         sessionId,
@@ -1386,6 +1387,7 @@ export function BlockSetupForm({
       });
       if (!res.ok) {
         if ("unresolved" in res && res.unresolved) {
+          markUnconfirmed?.();
           createAttemptRef.current.unresolved = true;
           setError(res.error);
           setSaveUnresolved(true);

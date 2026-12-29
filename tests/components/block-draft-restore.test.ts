@@ -468,6 +468,43 @@ describe("what ends a kept draft", () => {
     expect(kept()).toHaveLength(0);
   });
 
+  it.each(["new", "current"] as const)("keeps an unsubmitted new area for copying when a second tab saves identical text in the %s view", async (view) => {
+    await open(view);
+    await openNew();
+    await type("1");
+    await leave();
+    const [key] = kept();
+    const before = sessionStorage.getItem(key);
+    expect(before).toContain('"comments":"1"');
+    const other = block({
+      primary_area: null, side: null,
+      electrolysis_entries: [{ id: "e1", created_at: "2026-11-06T10:00:00.000Z", comments: "1", observation_chips: [], deleted_at: null }],
+    });
+    await open(view, { blocks: [other] });
+    expect(q("kept-block-draft")?.getAttribute("data-restorable")).toBe("false");
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain("1");
+    expect(sessionStorage.getItem(key)).toBe(before);
+    expect(saves()).toBe(0);
+  });
+
+  it("keeps a refused create when a different tab saves the same text", async () => {
+    blockActions.createTreatmentAreaWithEntryAction.mockResolvedValueOnce({ ok: false, error: "Refused." });
+    await open("new");
+    await type(TEXT);
+    await press(q("save-treatment-area"));
+    await leave();
+    const other = block({
+      primary_area: null, side: null,
+      electrolysis_entries: [{ id: "e1", created_at: "2026-11-06T10:00:00.000Z", comments: TEXT, observation_chips: [], deleted_at: null }],
+    });
+    await open("new", { blocks: [other] });
+    expect(kept()).toHaveLength(1);
+    expect(q("kept-block-draft-text")!.textContent).toContain(TEXT);
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(saves()).toBe(1);
+  });
+
   it("a create whose answer was lost is not offered back when the chart already holds it", async () => {
     blockActions.createTreatmentAreaWithEntryAction.mockRejectedValueOnce(new Error("network"));
     await open("new");
