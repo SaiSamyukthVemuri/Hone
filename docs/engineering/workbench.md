@@ -52,6 +52,8 @@ node scripts/eng/overlap.mjs --snapshot "$work/pulls.json" > "$work/pairs.json"
 node scripts/eng/workbench.mjs queue --snapshot "$work/pulls.json" --overlap "$work/pairs.json" --html > "$work/offline.html"
 ~~~
 
+Live mode reads the latest 100 production-apply workflow runs once per queue. It looks for the newest matching pull request number, head, base and branch names in the workflow's PR associations. Missing associations or runs outside this window leave production evidence unknown. Documentation-only changes may skip records preflight. The stable browser check remains required.
+
 The overlap import is optional and requires matching full revisions for the entire selection. Without that report, Git conflicts are unchecked. File overlap and Git ancestry never automatically supersede a PR. A partial replacement needs an explicit note preserving the remaining changes.
 
 Use --plan plan.json for a private array of OPS decisions. Each entry names a number and full head. Add a hold string for a pause or partial replacement, an after array of objects containing number and head for review order, or a supersededBy object containing number and head for an explicit whole-PR replacement. All related PRs must be in the input. Stale references, duplicate entries or cycles stop the report. No instructions are written back.

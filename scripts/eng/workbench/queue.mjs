@@ -32,22 +32,41 @@ function metadata(fetch, number) {
     draft: p.draft, title: p.title, count: p.changed_files };
 }
 
-function evidenceFor(p, fetch) {
+function applyEvidence(p, runs) {
+  const latest = runs.filter(run => run?.event === "pull_request_target" &&
+    run.path === ".github/workflows/production-apply-evidence.yml" && run.repository?.full_name === DEFAULT_REPO &&
+    Number.isSafeInteger(run.id) && Number.isSafeInteger(run.run_number) &&
+    Array.isArray(run.pull_requests) && run.pull_requests.some(pr => pr?.number === p.number &&
+      pr.head?.sha === p.head && pr.head.ref === p.headRef && pr.base?.ref === p.baseRef && pr.base.sha === p.base))
+    .sort((a, b) => b.run_number - a.run_number)[0];
+  if (!latest) return { state: "unknown" };
+  return { run: latest.id, state: latest.status === "completed" ? latest.conclusion ?? "unknown" : "pending" };
+}
+
+function evidenceFor(p, fetch, apply) {
   const facts = collectFacts({ pr: p.number, fetcher: fetch });
   if (facts.head !== p.head || facts.pullRequest.baseSha !== p.base ||
       facts.pullRequest.state !== "open" || facts.pullRequest.isDraft !== p.draft) {
     throw new Error("Could not confirm the same revision for #" + p.number);
   }
   const { ci, review, findings, unavailable } = summarize(facts);
-  const required = buildPlan(p.files).lanes.filter(l => l.run).map(l => l.lane);
-  required.push("records pre-flight (ledger + receipt)", "production apply evidence");
+  const plan = buildPlan(p.files);
+  const required = plan.lanes.filter(l => l.run).map(l => l.lane);
+  if (!plan.classification.docs_only) required.push("records pre-flight (ledger + receipt)");
   if (!required.includes("browser e2e (local stack)")) required.push("browser e2e (local stack)");
   const checks = Array.isArray(facts.checkRuns.value) ? facts.checkRuns.value : [];
   const missing = required.filter(name => !checks.some(c => c.headSha === p.head && c.name === name &&
     c.status === "completed" && c.conclusion === "success"));
+  if (apply.state === "unknown") missing.push("production apply evidence");
+  else if (apply.state === "pending") ci.pending.push("production apply evidence");
+  else if (apply.state !== "success") ci.failing.push("production apply evidence");
   const incomplete = missing.length || unavailable.length || checks.some(c => c.headSha !== p.head);
+  let status = ci.status;
+  if (ci.failing.length) status = "RED";
+  else if (ci.pending.length) status = "PENDING";
+  else if (incomplete) status = "UNKNOWN";
   return {
-    ci: ci.status === "GREEN" && incomplete ? "UNKNOWN" : ci.status,
+    ci: status, apply,
     review: review.status, fresh: findings.fresh, carried: findings.carried,
     unavailable: unavailable.map(u => u.surface), missing, failed: ci.failing, pending: ci.pending,
   };
@@ -161,7 +180,9 @@ export function liveQueue(ids, options = {}, fetch = ghFetcher()) {
     }
     return { ...p, files: changes.flatMap(c => c.previous_filename ? [c.previous_filename, c.filename] : [c.filename]) };
   }));
-  for (const p of pulls) evidence.set(p.number, evidenceFor(p, fetch));
+  const workflow = fetch("repos/{repo}/actions/workflows/production-apply-evidence.yml/runs?event=pull_request_target&per_page=100");
+  const runs = workflow.ok && Array.isArray(workflow.data?.workflow_runs) ? workflow.data.workflow_runs : [];
+  for (const p of pulls) evidence.set(p.number, evidenceFor(p, fetch, applyEvidence(p, runs)));
   for (const pin of pins) {
     if (JSON.stringify(pin) !== JSON.stringify(metadata(fetch, pin.number))) {
       throw new Error("PR #" + pin.number + " moved. Refresh and retry.");

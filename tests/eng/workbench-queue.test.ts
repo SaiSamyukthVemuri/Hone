@@ -12,10 +12,16 @@ const second = { ...first, number: 2, title: "Follow-up", base: b, head: c, base
 const overlap = { inputs: [first, second], pairs: [{ pair: [1, 2], merge: "clean", included: 1, identical: ["app/a.ts"], sameResult: [], different: [] }] };
 const actor = { id: 199175422, login: "chatgpt-codex-connector[bot]", type: "Bot" };
 const expected = ["changed-path detection", "typecheck / lint / build / test / safety gates",
-  "records pre-flight (ledger + receipt)", "production apply evidence", "browser e2e (local stack)"];
+  "records pre-flight (ledger + receipt)", "browser e2e (local stack)"];
 const runs = expected.map(name => ({ name, status: "completed", head_sha: b, conclusion: "success" }));
 
-function github(options: { move?: boolean; checks?: typeof runs; total?: number; draft?: boolean;
+const applyRun = {
+  id: 77, run_number: 30, status: "completed", conclusion: "success", event: "pull_request_target",
+  path: ".github/workflows/production-apply-evidence.yml", repository: { full_name: "SaiSamyukthVemuri/Hone" },
+  head_sha: a, pull_requests: [{ number: 1, head: { sha: b, ref: "topic" }, base: { sha: a, ref: "main" } }],
+};
+
+function github(options: { apply?: unknown[] | null; docs?: boolean; move?: boolean; checks?: typeof runs; total?: number; draft?: boolean;
   reviewer?: number; unavailable?: boolean; count?: number; currentFinding?: boolean; priorReview?: boolean } = {}) {
   const repo = { full_name: "SaiSamyukthVemuri/Hone" };
   let reads = 0;
@@ -27,6 +33,10 @@ function github(options: { move?: boolean; checks?: typeof runs; total?: number;
         head: { sha: reads === 3 && options.move ? c : b, ref: "topic", repo }, base: { sha: a, ref: "main", repo },
         changed_files: options.count ?? 1 } };
     }
+    if (path === "repos/{repo}/actions/workflows/production-apply-evidence.yml/runs?event=pull_request_target&per_page=100") {
+      return options.apply === null ? { ok: false } : { ok: true, data: { workflow_runs: options.apply ?? [applyRun] } };
+    }
+    if (options.docs && path.endsWith("/files?per_page=100")) return { ok: true, data: [[{ filename: "docs/engineering/workbench.md" }]] };
     if (path.endsWith("/files?per_page=100")) return { ok: true, data: [[{ filename: "scripts/a.mjs", previous_filename: "scripts/b.mjs" }]] };
     if (path.endsWith("/reviews")) return options.unavailable ? { ok: false, reason: "unavailable" } : { ok: true, data: [[{
       id: 1, user: { ...actor, id: options.reviewer ?? actor.id }, commit_id: options.priorReview ? a : b, body: "Didn't find any major issues",
@@ -104,6 +114,29 @@ describe("OPS queue", () => {
     const checks = runs.map(row => ({ ...row, conclusion: "failure" }));
     expect(liveQueue([1], {}, github({ checks })).rows[0].status).toBe("ACTION");
   }, 15_000);
+
+  it("binds the latest production workflow to the PR identity, base branch and head, independently of head checks", () => {
+    const read = (apply: unknown[] | null) => liveQueue([1], {}, github({ apply })).rows[0];
+    expect(read([applyRun]).evidence.apply).toEqual({ run: 77, state: "success" });
+    const pr = applyRun.pull_requests[0];
+    for (const bad of [null, [], [{ ...applyRun, event: "push" }], [{ ...applyRun, path: "other.yml" }],
+      [{ ...applyRun, pull_requests: [] }], [{ ...applyRun, pull_requests: [{ ...pr, number: 2 }] }],
+      [{ ...applyRun, pull_requests: [{ ...pr, head: { sha: c, ref: "topic" } }] }],
+      [{ ...applyRun, pull_requests: [{ ...pr, base: { sha: a, ref: "other" } }] }]]) {
+      expect(read(bad).status).toBe("UNKNOWN");
+    }
+    const newer = { ...applyRun, id: 78, run_number: 31, conclusion: "failure" };
+    expect(read([applyRun, newer]).status).toBe("ACTION");
+    expect(read([{ ...newer, status: "in_progress" }, applyRun]).status).toBe("RUNNING");
+  });
+
+  it("allows a skipped records preflight only for docs while requiring the browser aggregator", () => {
+    const checks = runs.map(row => row.name.startsWith("records") ? { ...row, conclusion: "skipped" } : row);
+    expect(liveQueue([1], {}, github({ checks })).rows[0].status).toBe("UNKNOWN");
+    const docs = checks.filter(row => !row.name.startsWith("typecheck"));
+    expect(liveQueue([1], {}, github({ docs: true, checks: docs })).rows[0].status).toBe("OPS_REVIEW");
+    expect(liveQueue([1], {}, github({ docs: true, checks: docs.slice(0, -1) })).rows[0].status).toBe("UNKNOWN");
+  });
 
   it("stops when a live branch moves or the file list is incomplete", () => {
     expect(() => liveQueue([1], {}, github({ move: true }))).toThrow(/moved/);
