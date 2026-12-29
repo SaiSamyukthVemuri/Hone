@@ -1,0 +1,10 @@
+{
+  "pr": 2713,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0718_visit_replay_payload.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Apply the guarded visit payment and refund command replacements to reject mismatched retries.",
+  "release_receipt": "01-ops/2713-release-receipt.json"
+}

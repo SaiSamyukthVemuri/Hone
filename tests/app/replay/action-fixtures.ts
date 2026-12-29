@@ -128,6 +128,9 @@ export const concurrentWrites = {
   ],
   "app/visit-payment-actions": [
     "prepareSplitCardPaymentAction",
+    "cancelSplitCardAttemptAction", "confirmTransferAction", "recheckCardRefundAction",
+    "recordExternalPaymentAction", "refundCardPaymentAction", "refundExternalPaymentAction",
+    "resolveRefundReviewAction", "startSplitBillAction", "voidTransferAction",
   ],
   "lib/intake/studio-questions": [
     "saveStudioQuestions",
@@ -325,11 +328,6 @@ export const successfulWrites = {
   ],
   "app/support-access/support-access": [
     "requestSupportAction",
-  ],
-  "app/visit-payment-actions": [
-    "cancelSplitCardAttemptAction", "confirmTransferAction", "recheckCardRefundAction",
-    "recordExternalPaymentAction", "refundCardPaymentAction", "refundExternalPaymentAction",
-    "resolveRefundReviewAction", "startSplitBillAction", "voidTransferAction",
   ],
   "desk/desk-booking-actions": [
     "bookDeskOpeningAction",
