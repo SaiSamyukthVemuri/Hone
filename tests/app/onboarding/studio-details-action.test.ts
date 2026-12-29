@@ -52,6 +52,17 @@ describe("saveStudioDetailsAction", () => {
     ]);
   });
 
+  it("saves the public address only when the owner changed it, and can clear it", async () => {
+    for (const [address, saved] of [[" 1 Main St, Ottawa ", "1 Main St, Ottawa"], [" ", null]] as const) {
+      S.updates = [];
+      expect(await saveStudioDetailsAction("A", "B", address)).toEqual({ ok: true });
+      expect(S.updates[0].values).toEqual({ name: "A", address: saved });
+    }
+    S.updates = [];
+    expect((await saveStudioDetailsAction("A", "B", "x".repeat(301))).ok).toBe(false);
+    expect(S.updates).toEqual([]);
+  });
+
   it("refuses a non-owner or a studio outside the onboarding flow, writing nothing", async () => {
     S.role = "practitioner";
     expect((await saveStudioDetailsAction("A", "B")).ok).toBe(false);

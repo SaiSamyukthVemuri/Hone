@@ -25,7 +25,7 @@ export async function BookingPageReviewSection({ studioId }: { studioId: string 
           <span>Hidden from search until reviewed.</span>
           <button
             type="submit"
-            className="inline-flex min-h-[40px] items-center justify-center rounded-md border border-neutral-300 px-4 py-2 font-medium"
+            className="inline-flex min-h-[40px] items-center justify-center rounded-md border border-line-strong px-4 py-2 font-medium"
           >
             Mark booking page reviewed
           </button>

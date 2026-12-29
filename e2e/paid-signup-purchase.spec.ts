@@ -1,6 +1,6 @@
 import { test, expect, type Frame, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type Stripe from "stripe";
 import { openStripeTestClient } from "../scripts/lib/stripe-test-client.mjs";
@@ -98,13 +98,13 @@ async function signInWithMagicLink(page: Page, email: string) {
 }
 
 /** Chooses the studio's country inside `form`. The choice is required and nothing is chosen for the buyer. */
-async function chooseCountry(form: Locator, country: Country) {
+async function chooseCountry(form: Locator, country: Country, kept: Country | null = null) {
   const choice = form.getByRole("group", { name: "Where is your studio?" });
   if (!COUNTRY_CHOICE) {
     await expect(choice).toHaveCount(0);
     return;
   }
-  for (const option of COUNTRIES) await expect(choice.getByRole("radio", { name: new RegExp(option.label) })).not.toBeChecked();
+  for (const option of COUNTRIES) await expect(choice.getByRole("radio", { name: new RegExp(option.label) })).toBeChecked({ checked: option === kept });
   await choice.getByRole("radio", { name: new RegExp(country.label) }).check();
 }
 
@@ -120,6 +120,23 @@ async function checkoutFormFrame(page: Page): Promise<Frame> {
   throw new Error("Stripe Checkout's card form did not appear");
 }
 
+/** Stripe Tax needs the whole billing address. Oregon has no sales tax, so the amount does not depend on the test account's registrations. */
+async function fillBillingAddress(page: Page, form: Frame) {
+  const box = (name: RegExp) => form.getByRole("textbox", { name }).first();
+  await form.getByRole("combobox", { name: /country/i }).first().selectOption("US");
+  const byHand = form.getByText("Enter address manually");
+  const line = () => form.getByRole("combobox", { name: /address line 1|^address/i }).or(box(/address line 1|^address/i)).first();
+  await line().click();
+  await line().pressSequentially("1221 S", { delay: 60 });
+  await byHand.click({ timeout: 5_000 }).catch(() => undefined);
+  await line().fill("1221 SW 4th Ave");
+  await page.keyboard.press("Escape");
+  await box(/city/i).fill("Portland");
+  await box(/postal|zip/i).fill("97204");
+  await form.getByRole("combobox", { name: /state/i }).first().selectOption("OR");
+  await page.keyboard.press("Tab");
+}
+
 async function payOnStripeCheckout(page: Page): Promise<string> {
   await page.waitForURL(/^https:\/\/checkout\.stripe\.com\//, { timeout: 60_000 });
   const sessionId = /\/(cs_test_[A-Za-z0-9]+)/.exec(page.url())?.[1];
@@ -129,12 +146,12 @@ async function payOnStripeCheckout(page: Page): Promise<string> {
   await form.locator('input[name="expiry"]').fill("12 / 34");
   await form.locator('input[name="cvc"]').fill("123");
   await form.locator('input[name="name"]').fill("E2E Buyer");
-  await form.locator('select[name="country"]').selectOption("US");
-  const postal = form.locator('input[name="postalCode"]');
-  await expect(postal).toBeVisible();
-  await postal.fill("10001");
-  await form.getByTestId("payment-form-submit-button").click();
-  await page.waitForURL((url) => url.origin === E2E_APP_ORIGIN, { timeout: 90_000 });
+  await fillBillingAddress(page, form);
+  // Stripe drops a press while it works out the tax for the address. Pressing again is safe: a session is paid once at most.
+  await expect(async () => {
+    if (new URL(page.url()).origin !== E2E_APP_ORIGIN) await form.getByTestId("payment-form-submit-button").click({ timeout: 2_000 }).catch(() => undefined);
+    await page.waitForURL((url) => url.origin === E2E_APP_ORIGIN, { timeout: 15_000 });
+  }).toPass({ timeout: 120_000 });
   return sessionId as string;
 }
 
@@ -210,6 +227,8 @@ async function userId(email: string): Promise<string> {
   return row.id;
 }
 
+// Constraint: Kappa answers 404 to every cron call (middleware.ts), so there the webhook alone sends the emails.
+const SCHEDULER = readFileSync(path.join(__dirname, "../next.config.ts"), "utf8").includes('KAPPA_OWNER_ACCEPTANCE: "true"') ? 404 : 200;
 /** The welcome is sent by the webhook's own drain or, behind older queued welcomes, by the scheduler; either way once. */
 async function expectOneWelcome(mark: ResendLedgerMark, email: string) {
   const welcomes = () => readResendLedger(mark, { to: email }).filter((m) => m.subject.startsWith("Welcome to Hone"));
@@ -217,10 +236,10 @@ async function expectOneWelcome(mark: ResendLedgerMark, email: string) {
     fetch(`${E2E_APP_ORIGIN}/api/cron/subscription-emails`, { headers: { authorization: `Bearer ${E2E_WEB_SERVER_ENV.CRON_SECRET}` } });
   const deadline = Date.now() + 90_000;
   while (welcomes().length === 0 && Date.now() < deadline) {
-    expect((await runScheduler()).status).toBe(200);
+    expect((await runScheduler()).status).toBe(SCHEDULER);
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  expect((await runScheduler()).status).toBe(200);
+  expect((await runScheduler()).status).toBe(SCHEDULER);
   expect(welcomes().map((m) => m.mode)).toEqual(["success"]);
 }
 
@@ -256,11 +275,14 @@ for (const plan of PLANS) {
       const mark = markResendLedger();
 
       await signUpWithEmailCode(page, email, plan);
-      await expect(page.getByRole("heading", { name: "Start your studio" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Review your subscription" })).toBeVisible();
+      await expect(page.getByRole("list", { name: "Sign-up steps" }).locator("[aria-current=step]")).toContainText("Review");
       const form = page.locator("form", { has: page.getByRole("button", { name: "Continue to Stripe" }) });
-      await expect(form.getByRole("radio", { name: new RegExp(`^${plan.label} ·`) })).toBeChecked();
+      await expect(form.getByRole("heading", { name: `Hone ${plan.label}` })).toBeVisible();
       await chooseCountry(form, country);
-      await form.getByLabel(/I agree to the current/).check();
+      await expect(form.getByRole("status")).toHaveText(country.code === "CA" ? "Your clients pay in CAD. Hone bills you in USD." : "Your clients and your Hone subscription use USD.");
+      await form.getByLabel(/I authorize Hone Care, Inc\. to charge the amount shown today/).check();
+      await form.getByLabel(/I confirm that I am authorized to subscribe/).check();
       await form.getByRole("button", { name: "Continue to Stripe" }).click();
       const sessionId = await payOnStripeCheckout(page);
       await expect(page).toHaveURL(/\/no-access\?reason=confirming-payment/);
@@ -300,7 +322,8 @@ for (const plan of PLANS) {
       const another = page.locator("form", { has: page.getByRole("button", { name: "Continue to payment for a new studio" }) });
       await another.getByLabel(/I want a separate, additional studio/).check();
       await chooseCountry(another, country);
-      await another.getByLabel(/I agree to the current/).check();
+      await another.getByLabel(/I authorize Hone Care, Inc\. to charge the amount shown today/).check();
+      await another.getByLabel(/I confirm that I am authorized to subscribe/).check();
       await another.getByRole("button", { name: "Continue to payment for a new studio" }).click();
       const sessionId = await payOnStripeCheckout(page);
       await expect(page).toHaveURL(new RegExp(`/signup\\?plan=${plan.key}&reason=confirming-payment`));
@@ -333,9 +356,10 @@ test("a buyer who leaves Checkout and comes back resumes the same session; after
   const runId = randomUUID().slice(0, 8);
   const email = `success+restart-${runId}@harness.local`;
   const form = page.locator("form", { has: page.getByRole("button", { name: "Continue to Stripe" }) });
-  async function continueToStripe() {
-    await chooseCountry(form, country);
-    await form.getByLabel(/I agree to the current/).check();
+  async function continueToStripe(kept: Country | null = null) {
+    await chooseCountry(form, country, kept);
+    await form.getByLabel(/I authorize Hone Care, Inc\. to charge the amount shown today/).check();
+    await form.getByLabel(/I confirm that I am authorized to subscribe/).check();
     await form.getByRole("button", { name: "Continue to Stripe" }).click();
   }
 
@@ -358,12 +382,12 @@ test("a buyer who leaves Checkout and comes back resumes the same session; after
   await page.goto(`/no-access?plan=${plan.key}`);
   await continueToStripe();
   await page.waitForURL(/\/no-access\?reason=checkout-expired&plan=studio/);
-  await expect(page.getByRole("alert").filter({ hasText: /checkout expired/ })).toHaveText(
-    "Your previous checkout expired. Choose your plan again.",
+  await expect(page.getByRole("alert").filter({ hasText: /checkout has ended/ })).toHaveText(
+    "Your previous checkout has ended. Choose your plan again.",
   );
 
   // Starting again opens a new session, and paying it provisions exactly one studio.
-  await continueToStripe();
+  await continueToStripe(country);
   const second = await payOnStripeCheckout(page);
   expect(second).not.toBe(first);
   const rows = await attempts(email);
@@ -371,6 +395,41 @@ test("a buyer who leaves Checkout and comes back resumes the same session; after
   const payload = await invoicePaidEvent(second);
   await deliverWithReplays(payload);
   expect(await purchaseState(rows[1].id, await userId(email), JSON.parse(payload).id)).toMatchObject({ state: "paid", owned_studios: 1, members: 1 });
+});
+
+test("another plan and country close the earlier payment page first, and the payment belongs to the new choice", async ({ page }) => {
+  const email = `success+replace-${randomUUID().slice(0, 8)}@harness.local`;
+  const form = page.locator("form", { has: page.getByRole("button", { name: "Continue to Stripe" }) });
+  async function agreeAndContinue() {
+    await form.getByLabel(/I authorize Hone Care, Inc\. to charge the amount shown today/).check();
+    await form.getByLabel(/I confirm that I am authorized to subscribe/).check();
+    await form.getByRole("button", { name: "Continue to Stripe" }).click();
+  }
+  await signUpWithEmailCode(page, email, PLANS[0]);
+  await chooseCountry(form, COUNTRIES[1]);
+  await agreeAndContinue();
+  await page.waitForURL(/^https:\/\/checkout\.stripe\.com\//, { timeout: 60_000 });
+  const first = /\/(cs_test_[A-Za-z0-9]+)/.exec(page.url())?.[1] as string;
+
+  await page.goto("/no-access?plan=solo&country=US");
+  await form.getByRole("button", { name: "Change plan" }).click();
+  await form.getByRole("radio", { name: /^Studio, \$99/ }).check();
+  await chooseCountry(form, COUNTRIES[0], COUNTRIES[1]);
+  await agreeAndContinue();
+  const second = await payOnStripeCheckout(page);
+  expect(second).not.toBe(first);
+  expect((await stripe().checkout.sessions.retrieve(first)).status).toBe("expired");
+
+  const rows = await attempts(email);
+  expect(rows.map((r) => [r.state, r.plan, r.session_id])).toEqual([["expired", "solo", first], ["open", "studio", second]]);
+  const consents = await sql(
+    "select attempt_id, plan, price_minor from public.hone_checkout_consents where kind = 'recurring_charge' and attempt_id = any($1) order by price_minor", [rows.map((r) => r.id)]);
+  expect(consents.map((c) => [c.attempt_id, c.plan, c.price_minor])).toEqual([[rows[0].id, "solo", 4900], [rows[1].id, "studio", 9900]]);
+  const payload = await invoicePaidEvent(second);
+  await deliverWithReplays(payload);
+  expect(await purchaseState(rows[1].id, await userId(email), JSON.parse(payload).id)).toMatchObject({
+    state: "paid", owned_studios: 1, members: 1, payment_country: "CA", payment_currency: "cad",
+  });
 });
 
 test("the country is required: nothing is chosen for the buyer and checkout does not start without one", async ({ page }) => {
@@ -381,7 +440,8 @@ test("the country is required: nothing is chosen for the buyer and checkout does
   const form = page.locator("form", { has: page.getByRole("button", { name: "Continue to Stripe" }) });
   const choice = form.getByRole("group", { name: "Where is your studio?" });
   for (const option of COUNTRIES) await expect(choice.getByRole("radio", { name: new RegExp(option.label) })).not.toBeChecked();
-  await form.getByLabel(/I agree to the current/).check();
+  await form.getByLabel(/I authorize Hone Care, Inc\. to charge the amount shown today/).check();
+  await form.getByLabel(/I confirm that I am authorized to subscribe/).check();
   await form.getByRole("button", { name: "Continue to Stripe" }).click();
   await expect(page).toHaveURL(/\/no-access\?plan=solo$/);
   expect(await attempts(email)).toEqual([]);

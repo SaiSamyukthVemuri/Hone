@@ -43,11 +43,11 @@ A studio's marketing config is per-provider, not a shared Hone-wide pixel:
 - `event_name`
 - `event_time`
 - `event_id` (deterministic, booking-derived)
-- `event_source_url`
+- `event_source_url` (Hone's booking address only, without the studio's page name)
 - hashed email — only if consent and configuration permit
-- generic `service_category` only (e.g. `consultation` / `electrolysis` / `laser` / `other`)
 
 **Forbidden (never send to any provider):**
+- the type of treatment or service, also not as a generic `service_category`
 - client name
 - phone number, hashed or raw
 - raw email / phone in logs

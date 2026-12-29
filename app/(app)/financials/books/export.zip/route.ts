@@ -10,6 +10,8 @@ import { monthSegments } from "@/lib/practice-finance/period";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { checkCurrency, mismatchSummary } from "@/lib/practice-finance/currency";
 import { hasUnpostedExpenses } from "@/lib/practice-finance/recurring";
+import { checkFeesForOwner, exportCheckProblem } from "@/lib/practice-finance/owner-fee-check";
+import { booksStripeFeesOn, loadStripeFees } from "@/lib/practice-finance/stripe-records";
 import { readRecurring, readCategories, readExpenses, readIncome, readRevenueBook } from "@/lib/practice-finance/repository";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { createClient } from "@/lib/supabase/server";
@@ -17,6 +19,7 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 const NO_STORE = { "Cache-Control": "no-store, private" } as const;
 const refuse = (status: number, error: string, problems: string[] = []) => NextResponse.json({ error, problems }, { status, headers: NO_STORE });
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -53,12 +56,21 @@ export async function GET(request: NextRequest) {
   const check = checkCurrency({ currency, expenses, income });
   if (check.status !== "ok") return refuse(409, "currency_mismatch", [mismatchSummary(check) ?? "Currencies don't match."]);
   const revenue = await readRevenueBook(who, j.jurisdiction.currency, monthSegments(period).map((s) => s.month), supabase);
-  const pnl = buildProfitAndLoss({ currency, period, revenue, expenses, categories, income });
+  let stripeFees = null;
+  let unread: string | null = null;
+  if (booksStripeFeesOn()) {
+    unread = exportCheckProblem(await checkFeesForOwner(who.studio, Date.now() + 20_000));
+    const loaded = await loadStripeFees(supabase, who.studio);
+    if (!loaded) return refuse(503, "incomplete", ["Stripe's fee records couldn't be read."]);
+    stripeFees = loaded.book;
+  }
+  const pnl = buildProfitAndLoss({ currency, period, revenue, expenses, categories, income, stripeFees });
   if (!pnl.ok) {
     return refuse(409, "incomplete", [pnl.reason === "revenue_unavailable"
       ? `Treatment revenue couldn't be read for ${pnl.months.join(", ")}.`
       : `Revenue for ${pnl.months.join(", ")} can only be exported for whole months.`]);
   }
+  if (unread && pnl.total.paymentFees) return refuse(503, "incomplete", [unread]);
 
   let payments;
   try {
@@ -89,7 +101,7 @@ export async function GET(request: NextRequest) {
   const built = buildAccountantExport({
     studioName: who.studio.name, currency, taxLabel: j.jurisdiction.country === "CA" ? "GST/HST" : "Sales tax", pnl, expenses,
     payments: payments.rows,
-    receiptFiles, categories, income,
+    receiptFiles, categories, income, stripeFees: stripeFees ? { book: stripeFees, todayLocal: today } : null,
     outstanding: { status: "not_available", reason: "The Outstanding list (#2399) is not on Hone main yet." },
   });
   if (!built.ok) return refuse(409, "incomplete", built.problems);

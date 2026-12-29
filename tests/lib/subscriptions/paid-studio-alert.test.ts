@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   alertAfterBillingApply,
   drainPaidSignupAlert,
+  heldPurchaseMessage,
   paidSignupAlertSettled,
   renderPaidStudioAlert,
   type PaidSignupAlertClaim,
@@ -166,8 +167,25 @@ describe("after a billing invoice is applied (webhook)", () => {
     expect(stored.mock.calls).toEqual([[{
       event: "paid_signup_held_for_operator",
       stripeEventId: "evt_held",
-      details: { attempt_id: ATTEMPT, subscription_id: "sub_held", invoice_id: "in_held" },
+      message: heldPurchaseMessage(null),
+      details: { attempt_id: ATTEMPT, subscription_id: "sub_held", invoice_id: "in_held", reason: "not_read" },
     }]]);
+  });
+
+  it("each hold reason names an action that the held-signup command accepts for it", () => {
+    const say = (reason: string, intent = "first") => heldPurchaseMessage({ reason, intent, studio: null });
+    const reasons = ["ambiguous_studio", "studio_currency", "seat_limit", "owner_works_elsewhere", "studio_unavailable", "studio_has_agreement"];
+    for (const reason of reasons) for (const intent of ["first", "existing"]) {
+      const words = say(reason, intent);
+      expect(words, reason).toContain("within three days");
+      expect(words, reason).toContain("cancel the subscription and refund every payment in Stripe, then release the purchase");
+      expect(words, reason).not.toMatch(/undefined|could not read|has no studio/);
+      expect(words.length).toBeLessThan(2000);
+    }
+    expect(new Set(reasons.map((reason) => say(reason))).size).toBe(reasons.length);
+    // Linking is refused for these; a new studio is always refused for a purchase that names its own studio.
+    for (const reason of ["studio_currency", "studio_unavailable", "studio_has_agreement"]) expect(say(reason)).toMatch(/cannot be linked/);
+    for (const reason of reasons.filter((r) => !["ambiguous_studio", "owner_works_elsewhere", "studio_has_agreement"].includes(r))) expect(say(reason, "existing"), reason).not.toMatch(/new studio/);
   });
 
   it("a HELD alert that cannot be stored fails the delivery, so Stripe redelivers it", async () => {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 import { E2E_APP_ORIGIN, E2E_WEB_SERVER_ENV } from "./e2e/helpers/local-env";
+import { CONSENT_COOKIE, encodeChoice } from "./lib/tracking-consent/choice";
 
 // Browser E2E lane (PR #227). One browser (Chromium), one core flow
 // (the treatment-memory loop), against a LOCAL Next dev server and
@@ -41,6 +42,12 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }], ["junit", { outputFile: `junit-results/playwright-${process.pid}.xml`, includeProjectInTestName: true }]] : "list",
   use: {
     baseURL: E2E_APP_ORIGIN,
+    // Every spec is a visitor who chose "Essential only", so the suite also proves a no
+    // breaks nothing. cookie-consent.spec.ts starts without an answer.
+    storageState: {
+      cookies: [{ name: CONSENT_COOKIE, value: encodeChoice([], new Date()), domain: new URL(E2E_APP_ORIGIN).hostname, path: "/", expires: -1, httpOnly: false, secure: false, sameSite: "Lax" }],
+      origins: [],
+    },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

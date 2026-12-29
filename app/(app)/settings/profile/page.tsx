@@ -3,6 +3,7 @@ import { ProfileForm } from "./ProfileForm";
 import { ColorPicker } from "./ColorPicker";
 import { CalendarFeedCard } from "./CalendarFeedCard";
 import { GoogleCalendarCard } from "./GoogleCalendarCard";
+import { PrivacyChoiceCard } from "./PrivacyChoiceCard";
 import { getOwnConnectionReadiness } from "@/lib/google-calendar/connection";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 
@@ -38,6 +39,7 @@ export default async function ProfileSettingsPage() {
           isOwner={practitioner.role === "owner"}
         />
       )}
+      <PrivacyChoiceCard />
     </section>
   );
 }

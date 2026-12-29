@@ -39,7 +39,7 @@ vi.mock("@/lib/supabase/server", () => ({
           return { data: [{ client_id: "c1", starts_at: "2030-01-02T10:00:00Z" }], error: null };
         }
         if (table === "client_intake_forms") {
-          return { data: [{ client_id: "c1", status: "submitted", created_at: "2026-01-01T10:00:00Z" }], error: null };
+          return { count: 1, data: [{ client_id: "c1", status: "submitted", created_at: "2026-01-01T10:00:00Z" }], error: null };
         }
         if (table === "sessions") return { data: [{ client_id: "c1", started_at: "2026-01-01T10:00:00Z" }], error: null };
         return { data: table === "clients" && !afterColumn ? clients() : [], error: null };

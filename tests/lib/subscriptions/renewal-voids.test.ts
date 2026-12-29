@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { acceptBillingInvoice, type PaidInvoiceCommand } from "@/lib/subscriptions/paid-signup";
 import { reconcileVoidedRenewals, type RenewalVoidDeps } from "@/lib/subscriptions/renewal-voids";
 import type { BillingEvent } from "@/lib/subscriptions/billing-client";
-import { ENV_ON, SOLO_PRICE, subscription } from "./helpers/fake-billing-client";
+import { ENV_ON, SOLO_PRICE, subscription, untaxed } from "./helpers/fake-billing-client";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const ATTEMPT = "22222222-2222-4222-8222-222222222222";
@@ -139,7 +139,7 @@ function webhook(kind: "invoice.paid" | "invoice.payment_failed", result: string
   const paid = kind === "invoice.paid";
   const invoice = {
     id: "in_b", subscription: "sub_a", customer: "cus_a", reason: "subscription_cycle", status: paid ? "paid" : "open",
-    currency: "usd", total: 4900, amountPaid: paid ? 4900 : 0, collected: paid ? 4900 : 0, live: false, price: SOLO_PRICE,
+    currency: "usd", ...untaxed(), amountPaid: paid ? 4900 : 0, collected: paid ? 4900 : 0, live: false, price: SOLO_PRICE,
   };
   const event: BillingEvent = {
     id: "evt_b", type: kind, created: 1_800_000_000, livemode: false,

@@ -21,6 +21,10 @@
       "schedule": "0 11 * * *"
     },
     {
+      "path": "/api/cron/books-stripe-fees",
+      "schedule": "30 11 * * *"
+    },
+    {
       "path": "/api/cron/sweep-note-drafts",
       "schedule": "0 4 * * *"
     },
@@ -35,6 +39,10 @@
     {
       "path": "/api/cron/subscription-changes",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/subscription-compare",
+      "schedule": "15 12 * * *"
     },
     {
       "path": "/api/cron/subscription-emails",

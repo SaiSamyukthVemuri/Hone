@@ -2,10 +2,11 @@
 // plan (for example a renewal paid at a price that has since been rotated) returned 200 with no record and no alert,
 // so the buyer paid for nothing and the studio could stay locked. It must reach an operator, durably.
 
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { acceptBillingInvoice, type PaidInvoiceCommand } from "@/lib/subscriptions/paid-signup";
 import type { BillingEvent } from "@/lib/subscriptions/billing-client";
-import { ENV_ON, SOLO_PRICE, subscription } from "./helpers/fake-billing-client";
+import { ENV_ON, SOLO_PRICE, subscription, untaxed } from "./helpers/fake-billing-client";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const ATTEMPT = "22222222-2222-4222-8222-222222222222";
@@ -17,7 +18,7 @@ function setup(over: Record<string, unknown> = {}, stored = true) {
   );
   const invoice = {
     id: "in_a", subscription: "sub_a", customer: "cus_a", reason: "subscription_cycle", status: "paid", currency: "usd",
-    total: 4900, amountPaid: 4900, collected: 4900, live: false, price: "price_retiredSolo" as string | null, ...over,
+    ...untaxed(), live: false, price: "price_retiredSolo" as string | null, ...over,
   };
   const event: BillingEvent = {
     id: "evt_a", type: "invoice.paid", created: 1_800_000_000, livemode: false,
@@ -34,7 +35,8 @@ describe("a collected invoice Hone does not recognise reaches an operator", () =
   it.each([
     ["an unknown price", {}, "unrecognized_price"],
     ["another currency", { price: SOLO_PRICE, currency: "cad" }, "unrecognized_currency"],
-    ["another total", { price: SOLO_PRICE, total: 5900, amountPaid: 5900, collected: 5900 }, "unrecognized_amount"],
+    ["another base amount", { price: SOLO_PRICE, ...untaxed(5900) }, "unrecognized_amount"],
+    ["a total its parts do not add up to", { price: SOLO_PRICE, total: 5900, amountPaid: 5900, collected: 5900 }, "unrecognized_total"],
   ])("a paid renewal at %s records one alert and applies nothing", async (_c, over, reason) => {
     const s = setup(over);
     expect(await s.run()).toBe(200);
@@ -69,5 +71,15 @@ describe("a collected invoice Hone does not recognise reaches an operator", () =
     expect(await s.run()).toBe(200);
     expect(s.apply).toHaveBeenCalledTimes(1);
     expect(s.report).not.toHaveBeenCalled();
+  });
+});
+
+describe("what the operator is told to do is possible", () => {
+  const route = readFileSync("app/api/billing/webhook/route.ts", "utf8");
+  it("every program a billing alert names exists", () => {
+    expect((route.match(/scripts\/[\w./-]+\.\w+/g) ?? []).filter((path) => !existsSync(path))).toEqual([]);
+  });
+  it("a refused payment is put right by correcting Hone's setting and sending the event again, or by a refund", () => {
+    expect(/paid_invoice_unrecognized_for_operator:\s*"([^"]+)"/.exec(route)![1]).toMatch(/correct it\. Then open the invoice\.paid event in Stripe within 15 days and press Resend.*cancel the subscription and refund the payment/);
   });
 });
