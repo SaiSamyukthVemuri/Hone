@@ -19,6 +19,9 @@ export const concurrentWrites = {
   "app/dashboard/onboarding-completion-revalidation": [
     "completeOnboardingAction", "markCelebrationShownAction",
   ],
+  "app/portal/card-replace-in-flight-charge": [
+    "createCardSetupIntentAction",
+  ],
   "app/portal/notification-actions": [
     "saveReminderChoice",
   ],
@@ -160,6 +163,9 @@ export const concurrentWrites = {
     "recordExternalPaymentAction", "refundCardPaymentAction", "refundExternalPaymentAction",
     "resolveRefundReviewAction", "startSplitBillAction", "voidTransferAction",
   ],
+  "lib/booking/first-visit-card": [
+    "beginFirstVisitCard",
+  ],
   "lib/intake/studio-questions": [
     "saveStudioQuestions",
   ],
@@ -278,9 +284,6 @@ export const successfulWrites = {
   "app/machines/machine-setup-actions": [
     "recordBlockMachineIdentityAction", "recordReadingsAction", "recordSetupSubmissionAction",
   ],
-  "app/portal/card-replace-in-flight-charge": [
-    "createCardSetupIntentAction",
-  ],
   "app/portal/consent-stale-form-integrity": [
     "signConsentFormAction",
   ],
@@ -338,9 +341,6 @@ export const successfulWrites = {
   ],
   "desk/desk-booking-actions": [
     "bookDeskOpeningAction",
-  ],
-  "lib/booking/first-visit-card": [
-    "beginFirstVisitCard",
   ],
   "lib/calendar/move-appointment-actions": [
     "moveAppointmentAction",

@@ -96,10 +96,20 @@ export function PortalPaymentMethodForm({
         ? `Saving a new card will replace the current card on file for ${studio}. By saving this new card, you authorize ${studio} to charge it for amounts you have agreed to pay under ${studio}'s booking, cancellation, no-show, and payment policies, including approved appointment charges, no-show fees, late-cancellation fees, or other disclosed and authorized fees.`
         : copy.introCopy;
 
+  // A retry after a lost response must reuse the same Stripe setup intent.
+  // Mounting a fresh form for a different card starts an independent request.
+  const setupRequest = useRef<string | null>(null);
+  const opening = useRef(false);
   function onClickAddCard() {
+    if (opening.current) return;
+    const requestId = setupRequest.current ??= crypto.randomUUID();
+    opening.current = true;
     setStart({ kind: "starting" });
     void (async () => {
-      const r = await createCardSetupIntentAction();
+      const r = await createCardSetupIntentAction(requestId).catch(() => ({
+        ok: false as const, error: copy.startErrorMessage,
+      }));
+      opening.current = false;
       if (!r.ok) {
         setStart({ kind: "error", message: r.error });
         return;

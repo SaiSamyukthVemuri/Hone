@@ -180,6 +180,7 @@ describe("Stripe customer provisioning returns a closed detail", () => {
     createCustomer.mockImplementation(async () => { throw Object.assign(new Error(HOSTILE), { type: "StripeInvalidRequestError", code: "parameter_invalid_empty" }); });
     const { createCardOnFileSetupIntent } = await import("@/lib/stripe/setup-intent");
     const r = await createCardOnFileSetupIntent({
+      submissionId: "11111111-1111-4111-8111-111111111111",
       studioId: "studio_synthetic",
       clientId: "client_synthetic",
       stripeAccountId: "acct_synthetic",

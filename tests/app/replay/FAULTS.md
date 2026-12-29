@@ -129,6 +129,22 @@ billing portal sessions and checks that opening a hosted invoice only reads
 it. This invoice redirect is classified as a read. Seed 6355 checks that
 concurrent period-end cancellations process one change.
 
+## Card setup
+
+- Seed 6361 lost the response after Stripe accepted a SetupIntent. The
+  minute-based key changed on retry and the provider simulator created two
+  intents. The mounted portal form now retains a random submission ID across
+  transport errors. The browser check repeats the click an hour later.
+- Seed 6362 started two deliberate card changes in one minute. They got the
+  same intent before the fix. New forms now get separate provider keys scoped
+  to the studio and client.
+- Seed 6363 rejects a missing or malformed ID before provisioning. Seed 6364
+  checks that the booking flow continues to use the hold and signature, and
+  resumes a bound setup without creating another one.
+
+These tests cover retries of the same form within the provider key lifetime.
+A fresh form represents a new card setup. No card numbers are used.
+
 ## Public leads and independent browser sessions
 
 Seed 6601 produced two leads and two alerts from the same demo request in the
@@ -157,16 +173,16 @@ fixtures supply the database responses for a winner and a replay.
 
 At main b9a2cb4a5c the [census](action-census.test.ts) exercises 399 exports
 twice at frozen time with dependencies unavailable. The [fixture index](action-fixtures.ts)
-maps 351 writes to success tests. Of these, 270 have successful paired fixtures
-and 81 have ordinary success tests alongside the outage pair. There are also
-47 reads and one disabled export. The earlier 305 included 260 retained writes (213 paired),
+maps 351 writes to success tests. Of these, 272 have successful paired fixtures
+and 79 have ordinary success tests alongside the outage pair. There are also
+47 reads and one disabled export. The earlier 305 included 260 retained writes (214 paired),
 39 reads, one disabled export and five removed exports. New exports account for
 the difference. An index entry establishes where to look for a success test.
 It cannot prove database isolation or exactly-once delivery.
 
 The worker exit test terminates a real child process with simulated storage and
 transport. Provider tests use controlled substitutes. Separate disposable PGlite
-0.6.4 checks executed 0711–0717 and their rollbacks with synthetic dependencies.
+0.6.4 checks executed 0711–0719 and their rollbacks with synthetic dependencies.
 They reproduced the pre-fix portal and tax duplicates and exercised replay,
 conflict and recovery. These checks use a single PostgreSQL session. Before
 release, run the native database tests including concurrent connections and
