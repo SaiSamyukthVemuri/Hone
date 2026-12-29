@@ -48,3 +48,10 @@ it("the line on the setup and Settings pages shows only while the owner can use 
   m.offered.mockRejectedValue(new Error("down"));
   expect(await TextsToTurnOn({ studioId: "studio-1" })).toBeNull();
 });
+
+it("a missing client configuration leaves the Settings and setup pages usable with no texting offer", async () => {
+  m.admin.mockImplementationOnce(() => { throw new Error("unavailable"); });
+  expect(await TextsToTurnOn({ studioId: "studio-1" })).toBeNull();
+  expect(m.offered).not.toHaveBeenCalled();
+  expect(m.rpc).not.toHaveBeenCalled();
+});
