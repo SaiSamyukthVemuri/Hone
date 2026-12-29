@@ -507,12 +507,13 @@ never a blanket reset or email-domain deletion.
   SHA-pinned `docker/login-action`, and only those jobs declare job-level
   `permissions: { contents: read, packages: read }`. That exact shape is the
   only credential use `tests/ci/ci-config.test.ts` exempts; any other token,
-  scope, registry or secret is still refused. The login is held across ONE
-  step only: a direct pinned-CLI `supabase start` (no checked-out script), then
-  an `if: always()` `docker logout ghcr.io`. A failed start falls through to a
-  single credential-free retry step, where `supabase-start-bind-retry.sh
-  --after-failed-start` retries once only on the port-bind signature in the
-  first start's log. No step that runs a package manager, node or a
+  scope, registry or secret is still refused. The login covers only the
+  inline image pre-pull and direct pinned-CLI `supabase start`, followed by
+  `if: always()` logout (conditional on the stack in nightly). In `ci.yml`,
+  reserve ports 54320–54329 against automatic allocation before checkout,
+  preserve existing reservations and fail on the first start error. Only
+  nightly uses the credential-free bind retry after logout.
+  No step that runs a package manager, node or a
   repository script (`npm ci` included) may precede the login in its job, so no
   PR-controlled process exists while the credential does (Codex P2 4353990804,
   4354172124, 4354428027).

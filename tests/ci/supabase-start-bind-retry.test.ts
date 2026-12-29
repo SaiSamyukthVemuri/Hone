@@ -28,9 +28,9 @@ exit "$(cat "${dir}/rc$n" 2>/dev/null || echo 0)"
 `,
   );
   chmodSync(fake, 0o755);
-  const docker = path.join(dir, "docker");
-  writeFileSync(docker, "#!/usr/bin/env bash\nexit 0\n");
-  chmodSync(docker, 0o755);
+  for (const command of ["docker", "sudo", "ss"]) {
+    writeFileSync(path.join(dir, command), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+  }
   const res = spawnSync("bash", [SCRIPT, ...args], {
     encoding: "utf8",
     env: {
@@ -119,11 +119,11 @@ describe("--after-failed-start: the retry decision from a prior start's log", ()
     expect(run([], ["--after-failed-start", prior(BIND_ERROR), "supabase", "db", "reset"]).rc).toBe(2);
   });
 });
-describe("workflow wiring", () => {
+describe("nightly workflow wiring", () => {
   const workflows = [".github/workflows/ci.yml", ".github/workflows/nightly.yml"].map(
     (f) => [f, readFileSync(path.join(ROOT, f), "utf8")] as const,
   );
-  it("every `supabase start` is a direct logged-in call paired with ONE credential-free retry", () => {
+  it("only nightly pairs a direct logged-in call with ONE credential-free retry", () => {
     const LOG = '"$RUNNER_TEMP/supabase-start.log"';
     let direct = 0;
     for (const [file, text] of workflows) {
@@ -138,11 +138,11 @@ describe("workflow wiring", () => {
         if (d) firsts.push(d[1]);
         if (r) retries.push(r[1]);
       }
-      expect(retries, file).toEqual(firsts);
+      expect(retries, file).toEqual(file.endsWith("/nightly.yml") ? firsts : []);
       expect(text, file).toContain(LOG);
       direct += firsts.length;
     }
-    expect(direct).toBeGreaterThanOrEqual(6);
+    expect(direct).toBe(8);
   });
   it("the wrapper wraps nothing else: no reset or test step is retried", () => {
     for (const [file, text] of workflows) {

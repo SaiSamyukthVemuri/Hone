@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
-type Step = { name: string; run?: string; uses?: string; id?: string };
+type Step = { run?: string; uses?: string };
 type Job = { "runs-on": string; steps: Step[] };
 const yaml = createRequire(path.resolve("package.json"))("js-yaml") as { load(source: string): unknown };
 const ci = readFileSync(".github/workflows/ci.yml", "utf8");
@@ -42,7 +42,7 @@ describe("Supabase on hosted CI", () => {
     const result = spawnSync("bash", ["-eo", "pipefail", "-c", `
       supabase() { echo "address already in use" >&2; return 42; }
       ${start.run!.replace("${{env.BROWSER_EXCLUDE}}", ordinary)}
-    `], { encoding: "utf8", env: { RUNNER_TEMP: dir } });
+    `], { encoding: "utf8", env: { NODE_ENV: "test", RUNNER_TEMP: dir } });
     expect(result.status).toBe(42);
     expect(readFileSync(path.join(dir, "supabase-start.log"), "utf8")).toBe("address already in use\n");
   });
@@ -72,7 +72,7 @@ function reserve(before: string, after: string, deny = "") {
       : > written
     }
     ${reservation.run}
-  `], { cwd: dir, encoding: "utf8", env: { PATH: dir, BEFORE: before, AFTER: after, DENY: deny } });
+  `], { cwd: dir, encoding: "utf8", env: { NODE_ENV: "test", PATH: dir, BEFORE: before, AFTER: after, DENY: deny } });
 }
 
 describe("Linux automatic port reservation", () => {
@@ -86,15 +86,15 @@ describe("Linux automatic port reservation", () => {
     expect(result.stdout).toContain("54320-54329");
   });
 
-  it.each(["read", "write", "readback"])("fails closed on denied %s", (deny) => {
+  it.each([["read", 4], ["write", 6], ["readback", 3]] as const)("fails closed on denied %s", (deny, code) => {
     const result = reserve("80", "80,54320-54329", deny);
-    expect(result.status).not.toBe(0);
+    expect(result.status).toBe(code);
     if (deny === "read") expect(result.stdout).toBe("");
   });
 
   it.each(["", "54320-54329", "80,54320-54321,54323-54329", "80,54320-54328"])(
     "rejects incomplete readback %s", (after) => {
-      expect(reserve("80", after).status).not.toBe(0);
+      expect(reserve("80", after).status).toBe(1);
     },
   );
 });

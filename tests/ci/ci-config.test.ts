@@ -1222,25 +1222,22 @@ describe("D7b: Supabase-starting jobs pull ghcr.io images authenticated, read-on
       const conds = (s: string) => s.match(/^\s+if:.*$/gm) ?? [];
       expect(conds(login)).toEqual(conds(setup));
       expect(conds(login)).toEqual(_n === "ci.yml" ? [] : ["        if: matrix.needs_supabase"]);
-      // Codex P2 4353990804: the credential lives in ~/.docker/config.json, so
-      // the ONLY step between login and logout is the Supabase start, and the
-      // logout runs even when that start fails.
-      // Codex P2 4354172124: that start is a DIRECT pinned-CLI call, never a
-      // checked-out script; its failure falls through to ONE retry step that
-      // runs the repo's wrapper only AFTER the logout.
-      // CI-REGISTRY (OPS 2026-10-27): the one step allowed between the login and
-      // the start is the image pre-pull, inline and credential-neutral (see the
-      // CI-REGISTRY describe below for its exact contract).
+      // D7b permits only the inline image pre-pull and direct pinned CLI call
+      // before unconditional logout (Codex P2 4353990804, 4354172124).
       expect(steps[at + 1]).toMatch(/^      - name: Pre-pull Supabase images \(bounded back-off; ghcr, then ECR or Docker Hub, by digest\)\n/);
       const start = steps[at + 2];
       expect(start).toMatch(/^      - name: (Start local Supabase|Bring up the database)/);
       expect(start).toMatch(/\n        id: sb_start\n/);
-      expect(start).toMatch(/\n        continue-on-error: true\n        shell: bash\n        run: supabase start\b[^\n]* 2>&1 \| tee "\$RUNNER_TEMP\/supabase-start\.log"\n/);
+      expect(start).toMatch(/\n        shell: bash\n        run: supabase start\b[^\n]* 2>&1 \| tee "\$RUNNER_TEMP\/supabase-start\.log"\n/);
       expect(start.replace(/^\s*#.*$/gm, "")).not.toMatch(/scripts\/|\bbash scripts|\bnpm |\bnode |\.sh\b/);
       const cond = _n === "ci.yml" ? "always()" : "always() && matrix.needs_supabase";
       expect(steps[at + 3]).toMatch(new RegExp(`^      - name: Log out of ghcr\\.io \\(D7b\\)\\n        if: ${cond.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n        run: docker logout ghcr\\.io\\n`));
-      const retryIf = _n === "ci.yml" ? "steps.sb_start.outcome == 'failure'" : "matrix.needs_supabase && steps.sb_start.outcome == 'failure'";
-      expect(steps[at + 4]).toContain(`      - name: Retry Supabase start once on a port-bind collision (no credential)\n        if: ${retryIf}\n        run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start`);
+      if (_n === "nightly.yml") {
+        expect(start).toContain("        continue-on-error: true\n        shell: bash");
+        expect(steps[at + 4]).toContain(`      - name: Retry Supabase start once on a port-bind collision (no credential)\n        if: matrix.needs_supabase && steps.sb_start.outcome == 'failure'\n        run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start`);
+      } else {
+        expect(start).not.toContain("continue-on-error");
+      }
     }
     expect((body().match(/uses: docker\/login-action@/g) ?? []).length).toBe(setups.length);
     expect((body().match(/run: docker logout ghcr\.io/g) ?? []).length).toBe(setups.length);
@@ -1251,8 +1248,8 @@ describe("D7b: Supabase-starting jobs pull ghcr.io images authenticated, read-on
 describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGEST with a bounded back-off and a verified registry fallback", () => {
   // Run 40540979643 (and 40524759962): after a successful D7b login the start
   // pulled ~10 images in a burst and ghcr.io answered `toomanyrequests ...
-  // allowed: 44000/minute`; docker and the CLI do not retry and the bind-retry
-  // step (correctly) refuses. The pre-pull (Team's #1193 mechanism) pulls each
+  // allowed: 44000/minute`; docker and the CLI do not retry.
+  // The pre-pull (Team's #1193 mechanism) pulls each
   // image ahead of the start. Insurance PEER-1200-SUPPLY: a tag-only fallback
   // re-tagged as the expected image is a substitution, so EVERY pull is by the
   // digest in a committed, reviewed table, and nothing is tagged unverified.
@@ -1382,11 +1379,11 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
     });
   });
 
-  it("the bind-retry step, the logout and the direct start are unchanged", () => {
+  it("every setup has a logout and only nightly has a bind retry", () => {
     for (const body of [CI, NIGHTLY]) {
       const n = (body.match(/uses: supabase\/setup-cli@/g) ?? []).length;
       expect((body.match(/run: docker logout ghcr\.io/g) ?? []).length).toBe(n);
-      expect((body.match(/scripts\/ci\/supabase-start-bind-retry\.sh --after-failed-start/g) ?? []).length).toBe(n);
+      expect((body.match(/scripts\/ci\/supabase-start-bind-retry\.sh --after-failed-start/g) ?? []).length).toBe(body === NIGHTLY ? n : 0);
     }
   });
 });
@@ -1631,22 +1628,22 @@ describe("E-GAPS: the storage photo job is separate, storage-backed and never re
     expect(code(CI.replace(JOB, ""))).not.toMatch(/storage-photos/);
   });
 
-  it("requires Storage for the dedicated job and Books shards only, including retries", () => {
+  it("requires Storage for the dedicated job and Books shards only", () => {
     const base = "studio,imgproxy,realtime,edge-runtime,logflare,vector";
     const ordinary = base + ",storage-api";
     const token = "${{env.BROWSER_EXCLUDE}}";
     const browser = CI.split("\n  browser-e2e-shard:\n")[1].split(/^  [a-z0-9_-]+:$/m)[0];
     const condition = "(needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'e2e/books-acceptance.spec.ts'))";
     expect(browser).toContain("BROWSER_EXCLUDE: ${{ " + condition + " && '" + base + "' || '" + ordinary + "' }}");
-    expect(code(browser).split(token)).toHaveLength(4);
+    expect(code(browser).split(token)).toHaveLength(3);
     expect(code(CI.replace(browser, ""))).not.toContain(token);
     const starts = (s: string) => code(s).match(/supabase start -x [^\s]+/g) ?? [];
     const storage = "supabase start -x " + base;
-    expect(starts(JOB)).toEqual([storage, storage]);
+    expect(starts(JOB)).toEqual([storage]);
     for (const exclude of [base, ordinary]) {
       const resolved = CI.replaceAll(token, exclude);
-      expect(starts(browser.replaceAll(token, exclude))).toEqual(Array(2).fill("supabase start -x " + exclude));
-      expect(starts(resolved).filter((x) => !x.endsWith(",storage-api"))).toEqual(Array(exclude === base ? 4 : 2).fill(storage));
+      expect(starts(browser.replaceAll(token, exclude))).toEqual(["supabase start -x " + exclude]);
+      expect(starts(resolved).filter((x) => !x.endsWith(",storage-api"))).toEqual(Array(exclude === base ? 2 : 1).fill(storage));
     }
   });
 
