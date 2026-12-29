@@ -123,7 +123,7 @@ export function ExpenseForm({
   const [dupes, setDupes] = useState<ExpenseDuplicateHit[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [repeat, setRepeat] = useState<{ on: boolean; frequency: string; endDate: string }>({ on: false, frequency: "m", endDate: "" });
-  const requestId = useRef<string>(crypto.randomUUID());
+  const [clientRequestId] = useState(() => crypto.randomUUID());
   const scheduleLock = useRef(false);
   const [scheduleNotice, setScheduleNotice] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -186,7 +186,7 @@ export function ExpenseForm({
     if (repeat.on && !editing) {
       scheduleLock.current = true;
       try {
-        const r = await api.saveRecurring({ clientRequestId: requestId.current, frequency: repeat.frequency, firstDate: form.incurredOn, endDate: repeat.endDate || null, form });
+        const r = await api.saveRecurring({ clientRequestId, frequency: repeat.frequency, firstDate: form.incurredOn, endDate: repeat.endDate || null, form });
         if (r.ok) onSaved(r.created);
         else if (r.saved) setScheduleNotice(r.message);
         else {
@@ -200,7 +200,7 @@ export function ExpenseForm({
       }
       return;
     }
-    const r = await api.saveExpense({ ...(editing ? { id: editing.id } : {}), clientRequestId: requestId.current, form });
+    const r = await api.saveExpense({ ...(editing ? { id: editing.id } : {}), clientRequestId, form });
     setBusy(false);
     if (!r.ok) { if (r.errors) setErrors(r.errors); if (r.lineErrors) setLineErrors(r.lineErrors); if (r.message) setWarnings([r.message]); return; }
     onSaved([r.expense]);

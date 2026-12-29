@@ -115,16 +115,17 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
     return () => window.removeEventListener("hashchange", followOrderLink);
   }, []);
 
-  const [order, setOrder] = useState<string[]>(() => rows.map((r) => r.id));
+  const incomingIds = rows.map((r) => r.id);
+  const incoming = incomingIds.join(",");
+  const [order, setOrder] = useState(incomingIds);
   const [optimisticOrder, setOptimisticOrder] = useOptimistic(order);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const serverOrderRef = useRef<string>(rows.map((r) => r.id).join(","));
+  const serverOrderRef = useRef(incoming);
 
-  const incoming = rows.map((r) => r.id).join(",");
   if (incoming !== serverOrderRef.current && !pending) {
     serverOrderRef.current = incoming;
-    setOrder(rows.map((r) => r.id));
+    setOrder(incomingIds);
   }
 
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -284,7 +285,7 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
           <div className="border-b border-line px-2 @[670px]/services:hidden">
             <Button size="sm" variant="quiet" type="button" onClick={() => { setMobileEditor(null); focusMenu(current); }}>← Services list</Button>
           </div>
-          {[...rows.map((r) => r.id), CREATE].map((id) => {
+          {[...incomingIds, CREATE].map((id) => {
             const row = byId.get(id);
             const isCurrent = current === id;
             return (

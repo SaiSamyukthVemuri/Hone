@@ -40,6 +40,9 @@ export function PortalHomeLayout(props: Props) {
   const careTitle = sectionTitle("care");
   const careDescription = formatPortalCopy(presentation.sections.find(s => s.id === "care")!.description, context);
   const recordsTitle = sectionTitle("records");
+  const visitDate = props.recentVisits?.length
+    ? new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: props.timezone })
+    : null;
   return (
     <main className={styles.portal} data-testid="studio-portal">
       <a href="#portal-content" className={styles.skip}>Skip to portal content</a>
@@ -67,11 +70,11 @@ export function PortalHomeLayout(props: Props) {
               <section className={styles.paper}>
                 <h2>Recent appointments</h2>
                 {props.recentVisits === null ? <p role="status">We couldn’t load your visit history. Reload to try again.</p>
-                  : !props.recentVisits.length ? <p>No past appointments yet.</p>
+                  : !visitDate ? <p>No past appointments yet.</p>
                   : <ul>{props.recentVisits.map((visit, index) => (
                     <li key={index} className={styles.history}>
                       <div><strong>{visit.serviceName}</strong> · {visit.minutes} min
-                        <p>{new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: props.timezone }).format(new Date(visit.startsAt))}</p>
+                        <p>{visitDate.format(new Date(visit.startsAt))}</p>
                       </div>
                       <span className={styles.badge} data-tone={visit.status === "completed" ? "done" : undefined}>{visit.status === "completed" ? "Completed" : "Cancelled"}</span>
                     </li>

@@ -186,7 +186,7 @@ function KindCard({
   draftActions?: DraftActions;
 }) {
   const [notes, setNotes] = useState<ClinicalNoteWithAuthor[]>(
-    withDerivedSupersede(section.notes),
+    () => withDerivedSupersede(section.notes),
   );
   const [orphanGone, setOrphanGone] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -196,9 +196,8 @@ function KindCard({
     const mine = (drafts ?? []).filter((d) => d.key.kind === section.kind);
     const fresh = mine.find((d) => d.key.target === "new");
     if (fresh) return { mode: "add" };
-    const derived = withDerivedSupersede(section.notes);
-    const rev = mine.find((d) => derived.some((n) => n.id === d.key.target));
-    const note = rev ? derived.find((n) => n.id === rev.key.target) : undefined;
+    const rev = mine.find((d) => notes.some((n) => n.id === d.key.target));
+    const note = rev ? notes.find((n) => n.id === rev.key.target) : undefined;
     if (note) return { mode: "revise", note };
     return autoOpenAdd ? { mode: "add" } : null;
   };
