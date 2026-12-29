@@ -1,6 +1,6 @@
 "use server";
 
-import { matchesSubmission, submissionId, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -128,6 +128,7 @@ export async function createPortalMessageReplyAction(
   }
 
   const id = submissionId(formData, "portal-reply", session.studioId, session.clientId);
+  if (!id) return SUBMISSION_REQUIRED;
   const { data: created, error: insertErr } = await admin
     .from("client_portal_message_replies")
     .insert({
@@ -140,7 +141,7 @@ export async function createPortalMessageReplyAction(
     })
     .select("id")
     .single();
-  if (id && insertErr?.code === "23505") {
+  if (insertErr?.code === "23505") {
     const { data: existing, error: lookupError } = await admin.from("client_portal_message_replies")
       .select("id, notification_email_sent_at, body").eq("id", id).eq("studio_id", session.studioId)
       .eq("client_id", session.clientId).eq("message_id", parent.id).maybeSingle();

@@ -89,6 +89,7 @@ const JANET: Row = {
 
 function form(fields: Record<string, string>): FormData {
   const fd = new FormData();
+  fd.set("submission_id", crypto.randomUUID());
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
   return fd;
 }

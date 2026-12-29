@@ -3,7 +3,7 @@
 import { loadAftercareOverrides, resolveVisitAftercare } from "@/lib/postcare/visit-aftercare";
 import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
 import { BILLING_LOCK_STAFF_MESSAGE, billingLockOwnerMessage, isBillingLockError } from "@/lib/subscriptions/lock-message";
-import { matchesSubmission, submissionId, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
@@ -613,6 +613,7 @@ export async function createClientForCalendarBookingAction(
 
   const supabase = await createClient();
   const id = submissionId(formData, "calendar-client", studio.id, practitioner.id);
+  if (!id) return SUBMISSION_REQUIRED;
   const { data, error } = await supabase
     .from("clients")
     .insert({
@@ -627,7 +628,7 @@ export async function createClientForCalendarBookingAction(
     .select("id, name, email, phone, pronouns")
     .single();
 
-  if (id && error?.code === "23505") {
+  if (error?.code === "23505") {
     const { data: client, error: lookupError } = await supabase.from("clients")
       .select("id, name, email, phone, pronouns").eq("id", id).eq("studio_id", studio.id)
       .eq("created_by", practitioner.id).is("archived_at", null).maybeSingle();

@@ -41,7 +41,9 @@ it("appends a new service after the last position even if a form submits an earl
   };
   db.select.mockReturnValue(query);
   db.insert.mockResolvedValue({ error: null });
-  await createServiceAction(olderForm());
+  const data = olderForm();
+  data.set("submission_id", crypto.randomUUID());
+  await createServiceAction(data);
   expect(query.eq).toHaveBeenCalledWith("studio_id", "test-studio");
   expect(db.insert).toHaveBeenCalledWith(expect.objectContaining({ sort_order: 90 }));
 });

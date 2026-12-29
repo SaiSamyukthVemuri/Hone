@@ -1,7 +1,7 @@
 "use server";
 
 import { CHANGED_ELSEWHERE_RELOAD_MESSAGE, isChangedElsewhere } from "@/lib/sessions/changed-elsewhere";
-import { matchesSubmission, submissionId, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 import { revalidatePath } from "next/cache";
 import { mapSessionCommandError } from "@/lib/sessions/session-command-errors";
 import { createClient } from "@/lib/supabase/server";
@@ -183,6 +183,7 @@ export async function createTreatmentPlanAction(
   if (!client) return { ok: false, error: "Client not found." };
 
   const id = submissionId(formData, "treatment-plan", studio.id, practitioner.id);
+  if (!id) return SUBMISSION_REQUIRED;
   const values = {
     name,
     suggested_visit_count: suggested,
@@ -203,7 +204,7 @@ export async function createTreatmentPlanAction(
     })
     .select("id")
     .single();
-  if (id && error?.code === "23505") {
+  if (error?.code === "23505") {
     const { data: existing, error: lookupError } = await supabase.from("treatment_plans")
       .select("name, suggested_visit_count, primary_area, treatment_areas, estimated_timeline_months_min, estimated_timeline_months_max")
       .eq("id", id).eq("studio_id", studio.id).eq("client_id", clientId)
@@ -594,6 +595,7 @@ export async function createTreatmentPlanStageAction(
   const nextSortOrder = (maxRow?.sort_order ?? 0) + 1;
 
   const id = submissionId(formData, "treatment-plan-stage", check.studioId, check.practitionerId);
+  if (!id) return SUBMISSION_REQUIRED;
   const values = {
     name,
     how_often_unit: howOftenRaw,
@@ -609,7 +611,7 @@ export async function createTreatmentPlanStageAction(
     sort_order: nextSortOrder,
     ...values,
   });
-  if (id && error?.code === "23505") {
+  if (error?.code === "23505") {
     const { data, error: lookupError } = await supabase.from("treatment_plan_stages")
       .select("name, how_often_unit, visit_length_minutes, stage_length_value, stage_length_unit, notes")
       .eq("id", id).eq("studio_id", check.studioId).eq("plan_id", planId).maybeSingle();

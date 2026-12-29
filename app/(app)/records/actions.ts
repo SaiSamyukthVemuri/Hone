@@ -1,6 +1,6 @@
 "use server";
 
-import { matchesSubmission, submissionId, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -86,6 +86,7 @@ export async function addSterileItemRecordAction(
   if (!probeKey.ok) return probeKey;
   const supabase = await createClient();
   const id = submissionId(formData, "record_keeping_sterile_items", studioId, practitionerId);
+  if (!id) return SUBMISSION_REQUIRED;
   const values = {
     date_purchased: datePurchased,
     item_description: itemDescription,
@@ -103,7 +104,7 @@ export async function addSterileItemRecordAction(
     created_by_practitioner_id: practitionerId,
     ...values,
   });
-  if (id && error?.code === "23505") {
+  if (error?.code === "23505") {
     const { data, error: lookupError } = await supabase.from("record_keeping_sterile_items")
       .select("date_purchased, item_description, manufacturer_name, amount_purchased, lot_number, expiry_date, date_discarded, notes, probe_key")
       .eq("id", id).eq("studio_id", studioId).eq("created_by_practitioner_id", practitionerId).maybeSingle();
@@ -145,6 +146,7 @@ export async function addDisinfectantRecordAction(
     operatorFallback,
   );
   const id = submissionId(formData, "record_keeping_disinfectants", studioId, practitionerId);
+  if (!id) return SUBMISSION_REQUIRED;
   const values = {
     date_prepared: datePrepared,
     disinfectant_name: name,
@@ -163,7 +165,7 @@ export async function addDisinfectantRecordAction(
       created_by_practitioner_id: practitionerId,
       ...values,
     });
-  if (id && error?.code === "23505") {
+  if (error?.code === "23505") {
     const { data, error: lookupError } = await supabase.from("record_keeping_disinfectants")
       .select("date_prepared, disinfectant_name, concentration, discard_due_date, date_discarded, operator_practitioner_id, operator_name, notes")
       .eq("id", id).eq("studio_id", studioId).eq("created_by_practitioner_id", practitionerId).maybeSingle();
@@ -196,6 +198,7 @@ export async function addExposureIncidentRecordAction(
   }
   const supabase = await createClient();
   const id = submissionId(formData, "record_keeping_exposure_incidents", studioId, practitionerId);
+  if (!id) return SUBMISSION_REQUIRED;
   const values = {
     incident_date: incidentDate,
     exposed_person_full_name: exposedName,
@@ -214,7 +217,7 @@ export async function addExposureIncidentRecordAction(
       created_by_practitioner_id: practitionerId,
       ...values,
     });
-  if (id && error?.code === "23505") {
+  if (error?.code === "23505") {
     const { data, error: lookupError } = await supabase.from("record_keeping_exposure_incidents")
       .select("incident_date, exposed_person_full_name, exposed_person_address, exposed_person_phone, exposure_details, action_taken, staff_involved_name, notes")
       .eq("id", id).eq("studio_id", studioId).eq("created_by_practitioner_id", practitionerId).maybeSingle();

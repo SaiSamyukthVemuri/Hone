@@ -2,8 +2,8 @@
 
 import { useRef } from "react";
 
-export function useSubmissionId() {
-  const pending = useRef<string | null>(null);
+export function useSubmissionId(initialId?: string) {
+  const pending = useRef<string | null>(initialId ?? null);
   return (fd: FormData) => {
     const id = pending.current ??= crypto.randomUUID();
     fd.set("submission_id", id);

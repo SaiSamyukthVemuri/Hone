@@ -1,6 +1,6 @@
 "use server";
 
-import { matchesSubmission, submissionId, SUBMISSION_CONFLICT } from "@/lib/actions/submission";
+import { matchesSubmission, submissionId, SUBMISSION_CONFLICT, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -113,6 +113,7 @@ export async function createPortalMessageAction(
   }
 
   const id = submissionId(formData, "portal-message", studio.id, practitioner.id);
+  if (!id) return SUBMISSION_REQUIRED;
   const { data: created, error: insertErr } = await admin
     .from("client_portal_messages")
     .insert({
@@ -126,7 +127,7 @@ export async function createPortalMessageAction(
     })
     .select("id")
     .single();
-  if (id && insertErr?.code === "23505") {
+  if (insertErr?.code === "23505") {
     const { data: existing, error: lookupError } = await admin.from("client_portal_messages")
       .select("id, notification_email_sent_at, subject, body").eq("id", id).eq("studio_id", studio.id)
       .eq("client_id", clientId).eq("created_by_practitioner_id", practitioner.id).maybeSingle();
