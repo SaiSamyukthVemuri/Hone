@@ -1,5 +1,6 @@
 "use server";
 
+import { submissionId, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { sendEmailSafely } from "@/lib/email/send-appointment";
@@ -18,7 +19,7 @@ const SIGNUP_LINK_TTL_MS = 60 * 60 * 1000;
 
 export type BookingSignupResult = { ok: true; message: string } | { ok: false; error: string };
 
-const SENT = "Check your email. We sent a secure link to continue your booking.";
+const SENT = "Use the secure link in your email to continue booking. If it hasn’t arrived, request another link.";
 
 function log(event: string, detail: Record<string, unknown> = {}) {
   console.error(JSON.stringify({ event, ...detail, timestamp: new Date().toISOString() }));
@@ -69,8 +70,11 @@ export async function requestBookingSignupAction(formData: FormData): Promise<Bo
     return { ok: true, message: SENT };
   }
 
+  const id = submissionId(formData, "booking-signup", studio.id, email);
+  if (!id) return SUBMISSION_REQUIRED;
   const rawToken = generateRawToken();
   const { error } = await admin.from("client_portal_signup_links").insert({
+    id,
     studio_id: studio.id,
     token_hash: hashToken(rawToken),
     email_normalized: email,
@@ -82,6 +86,10 @@ export async function requestBookingSignupAction(formData: FormData): Promise<Bo
     created_ip_hash: hashFingerprint(clientIp(hdrs)),
     user_agent_hash: hashFingerprint(hdrs.get("user-agent")),
   });
+  if (error?.code === "23505") {
+    await waitUntilMinimumElapsed(startedAt);
+    return { ok: true, message: SENT };
+  }
   if (error) {
     log("booking_signup_insert_failed", { code: dbErrorCode(error) });
     await waitUntilMinimumElapsed(startedAt);

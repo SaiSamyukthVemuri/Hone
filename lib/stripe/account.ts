@@ -108,12 +108,15 @@ export async function createOrLoadConnectedAccountForStudio(
       studioId,
       stripeError: extractStripeError(err),
     });
-    await markProvisioningFailed(
-      admin,
-      claim,
-      extractStripeErrorCode(err),
-      "stripe_accounts_create_failed",
-    );
+    // Constraint: after a lost response, only a pending lease preserves the Stripe key on takeover (0103).
+    if (definitiveAccountRejection(err)) {
+      await markProvisioningFailed(
+        admin,
+        claim,
+        extractStripeErrorCode(err),
+        "stripe_accounts_create_failed",
+      );
+    }
     throw new Error("Stripe could not create the connected account.");
   }
 
@@ -469,6 +472,13 @@ function extractStripeError(err: unknown): Record<string, unknown> {
     };
   }
   return { type: "unknown" };
+}
+
+function definitiveAccountRejection(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const { type, statusCode } = err as { type?: unknown; statusCode?: unknown };
+  return (statusCode === 400 && type === "StripeInvalidRequestError") ||
+    (statusCode === 402 && type === "StripeCardError");
 }
 
 function extractStripeErrorCode(err: unknown): string {

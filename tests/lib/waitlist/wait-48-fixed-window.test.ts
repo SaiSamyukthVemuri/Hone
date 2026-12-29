@@ -129,7 +129,7 @@ describe("THE OTHER TWO CLOCKS ARE NOT THIS CLOCK", () => {
     });
     const { beginRecipientProof } = await import("@/lib/booking/waitlist-invitation");
     await beginRecipientProof("a".repeat(64));
-    const call = rpc.mock.calls.find(([n]) => n === "begin_waitlist_invitation_proof");
+    const call = rpc.mock.calls.find(([n]) => n === "begin_waitlist_invitation_proof_once");
     expect(call, "the proof command was never called").toBeTruthy();
     const args = call![1] as Record<string, unknown>;
     expect(args.p_ttl_minutes).toBeTypeOf("number");

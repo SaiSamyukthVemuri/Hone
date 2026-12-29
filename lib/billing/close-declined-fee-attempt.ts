@@ -107,7 +107,7 @@ export async function closeDeclinedFeeAttempt(args: {
     return unclear("cancel_response_not_canceled_uncaptured", "critical", { stripe_payment_intent_id: piId });
   }
 
-  const { data: updated, error: writeError } = await admin
+  const close = admin
     .from("payment_charge_attempts")
     .update({ stripe_status: "canceled" })
     .eq("id", row.id as string)
@@ -116,8 +116,26 @@ export async function closeDeclinedFeeAttempt(args: {
     .eq("status", "failed")
     .eq("stripe_payment_intent_id", piId)
     .is("charged_at", null)
-    .is("stripe_charge_id", null)
-    .select("id");
+    .is("stripe_charge_id", null);
+  const { data: updated, error: writeError } = await (row.stripe_status == null
+    ? close.is("stripe_status", null)
+    : close.eq("stripe_status", row.stripe_status)).select("id");
+  if (!writeError && updated?.length === 0) {
+    const { data: current, error: readError } = await admin
+      .from("payment_charge_attempts")
+      .select("stripe_status")
+      .eq("id", args.attemptId)
+      .eq("studio_id", args.studioId)
+      .eq("stripe_livemode", livemode)
+      .eq("status", "failed")
+      .eq("stripe_payment_intent_id", piId)
+      .is("charged_at", null)
+      .is("stripe_charge_id", null)
+      .maybeSingle();
+    if (!readError && current?.stripe_status === "canceled") {
+      return { ok: true, outcome: "already_closed", appointmentId: (row.appointment_id as string | null) ?? null };
+    }
+  }
   if (writeError || !updated || updated.length !== 1) {
     return unclear("persist_failed", "critical", { stripe_payment_intent_id: piId });
   }

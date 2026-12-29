@@ -3925,3 +3925,46 @@ describe("WAIT-03 — a redeemed invitation that produces an appointment CONVERT
     expect((await entryState(o.entryId)).status).toBe("invited");
   });
 });
+
+describe("0714 — waitlist proof request replay", () => {
+  async function request(token: string, key: string | null, ttl = 15) {
+    const response = await adminQuery(
+      "select * from public.begin_waitlist_invitation_proof_once($1, $2, $3)",
+      [token, ttl, key],
+    );
+    return response.rows[0];
+  }
+  it.each([6221, 6222])("[seed %i] concurrent requests return at most one usable challenge", async seed => {
+    const offer = await seedOffer(`once-${seed}`);
+    const key = seed === 6221 ? randomUUID() : null;
+    const pair = await Promise.all([request(offer.token, key), request(offer.token, key)]);
+    expect(pair.map(r => r.result).sort()).toEqual(["challenge_issued", "challenge_pending"]);
+    const minted = pair.find(r => r.result === "challenge_issued");
+    const pending = pair.find(r => r.result === "challenge_pending");
+    expect(pending).toMatchObject({
+      raw_challenge: null, delivery_contact: null, challenge_id: null, issued_at: null,
+      expires_at: minted.expires_at,
+    });
+    expect((await request(offer.token, key, 16)).result).toBe("invalid_input");
+    expect((await completeProof(offer.token, minted.raw_challenge)).result).toBe("verified");
+    if (key) {
+      expect((await request(offer.token, key)).result).toBe("superseded");
+      expect((await invitationRow(offer.invitationId)).proof_capability_hash).toBeTruthy();
+    }
+  });
+  it("[seed 6229] a fresh resend recovers a crash before delivery without releasing a prior code", async () => {
+    const offer = await seedOffer("crash-retry");
+    const key = randomUUID();
+    const lost = await request(offer.token, key);
+    expect(lost.result).toBe("challenge_issued");
+    const retry = await request(offer.token, randomUUID());
+    expect(retry.result).toBe("challenge_issued");
+    expect(retry.challenge_id).not.toBe(lost.challenge_id);
+    const stale = await request(offer.token, key);
+    expect(stale).toMatchObject({ result: "superseded", raw_challenge: null, delivery_contact: null });
+    expect((await completeProof(offer.token, lost.raw_challenge)).result).toBe("wrong_challenge");
+    expect((await completeProof(offer.token, retry.raw_challenge)).result).toBe("verified");
+    const other = await seedOffer("isolated-retry");
+    expect((await request(other.token, key)).result).toBe("challenge_issued");
+  });
+});

@@ -34,6 +34,7 @@ export function InvitationContainer({
   const [typedPhone, setTypedPhone] = useState("");
   const [pending, startTransition] = useTransition();
   const epoch = useRef(0);
+  const proofRequest = useRef<string | null>(null);
 
   const applyState = useCallback((next: InvitationViewState) => {
     setState(next);
@@ -104,7 +105,9 @@ export function InvitationContainer({
       state.stage.kind === "verifying" ||
       state.stage.kind === "failed")
       ? { maskedContact: state.stage.maskedContact, expiresAt: state.stage.expiresAt }
-      : { maskedContact: "", expiresAt: "" };
+      : state.kind === "proof" && state.stage.kind === "requested"
+        ? { maskedContact: "your email address", expiresAt: state.stage.expiresAt }
+        : { maskedContact: "", expiresAt: "" };
 
   return (
     <InvitationScreen
@@ -115,7 +118,18 @@ export function InvitationContainer({
       pending={pending}
       onSelectSlot={(slot) => setSelectedSlotStart(slot.start)}
       onRetry={() => run(() => loadInvitationAction(token))}
-      onRequestCode={() => run(() => requestInvitationProofAction(token))}
+      onRequestCode={() => {
+        if (proofRequest.current) return;
+        const requestId = crypto.randomUUID();
+        proofRequest.current = requestId;
+        run(async () => {
+          try {
+            return await requestInvitationProofAction(token, requestId);
+          } finally {
+            proofRequest.current = null;
+          }
+        });
+      }}
       onSubmitCode={(code: string) =>
         run(() => submitInvitationProofAction(token, code, proofContext))
       }

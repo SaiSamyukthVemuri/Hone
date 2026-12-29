@@ -44,6 +44,7 @@ export type RecoverableProofFailure =
 export type ProofStage =
   | { kind: "required" }
   | { kind: "requesting" }
+  | { kind: "requested"; expiresAt: string }
   | { kind: "sent"; maskedContact: string; expiresAt: string }
   | { kind: "verifying"; maskedContact: string; expiresAt: string; submittedCode: string }
   | {
@@ -282,6 +283,8 @@ export function deriveInvitationViewState(ctx: RecipientContext): InvitationView
 
 export function proofStageFromBegin(outcome: BeginProofOutcome): ProofStage {
   switch (outcome.kind) {
+    case "challenge_pending":
+      return { kind: "requested", expiresAt: outcome.expiresAt };
     case "challenge_issued":
       return { kind: "sent", maskedContact: outcome.maskedContact, expiresAt: outcome.expiresAt };
     case "unavailable":
