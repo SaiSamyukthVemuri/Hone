@@ -1,4 +1,4 @@
-import { concurrentWrites, disabledActions, readOnlyActions, successfulWrites } from "./action-fixtures";
+import { concurrentWrites, disabledActions, readOnlyActions } from "./action-fixtures";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import * as admin from "@/lib/supabase/admin-server";
@@ -184,14 +184,12 @@ it("requires a replay suite or an explicit read-only decision for each HTTP hand
 
 it("classifies every action exactly once and keeps each write tied to a positive fixture", () => {
   const classified: string[] = [...readOnlyActions, ...disabledActions];
-  for (const suites of [concurrentWrites, successfulWrites]) {
-    for (const [suite, names] of Object.entries(suites)) {
-      const fixture = readFileSync(`tests/${suite}.test.ts`, "utf8");
-      if (suites === concurrentWrites) expect(fixture, suite).toContain("replayPair(");
-      for (const name of names) {
-        classified.push(name);
-        expect(fixture, suite).toContain(name);
-      }
+  for (const [suite, names] of Object.entries(concurrentWrites)) {
+    const fixture = readFileSync(`tests/${suite}.test.ts`, "utf8");
+    expect(fixture, suite).toContain("replayPair(");
+    for (const name of names) {
+      classified.push(name);
+      expect(fixture, suite).toContain(name);
     }
   }
   expect(new Set(classified).size).toEqual(classified.length);

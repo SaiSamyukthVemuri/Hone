@@ -72,7 +72,48 @@ assert.equal(await settle("a"), true);
 assert.equal((await reserve()).settled, true);
 assert.equal((await q("select intake_link_send_count n from client_intake_forms")).n, 1);
 console.log("0717 reserve, digest conflict, interruption, replay passed");
+// Keep the actual 0223 single-group command. Its scope and capture helpers
+// stand in for the catalogue and chart rows in the native database suite.
+const machines = up("0223_machine_inventory_and_setup_readings");
+const groupStart = machines.indexOf("create or replace function public.record_treatment_setup_group(");
+const groupSql = machines.slice(groupStart, machines.indexOf("$$;", groupStart) + 3);
+const receipts = "0726_single_group_receipts";
+await pg.exec(`
+create table captures (group_key text primary key, reading_count integer);
+create function public.assert_setup_scope(uuid,uuid,uuid,uuid,
+  out o_studio uuid, out o_practitioner uuid, out o_profile_id text, out o_profile_version integer, out o_installed_options text[])
+  language sql as $$select '${studio}'::uuid,'${actor}'::uuid,'fixture',1,'{}'::text[]$$;
+create function public.mint_setup_group_keys(uuid,integer) returns text[]
+  language sql as $$select array[gen_random_uuid()::text]$$;
+create function public.record_setup_group_in_scope(uuid,uuid,uuid,uuid,text,integer,text[],text,text,smallint[],jsonb,uuid,text[],boolean)
+  returns integer language sql as $$insert into public.captures values($9,jsonb_array_length($11)) returning reading_count$$;
+${groupSql}
+`);
+const group = (request, value = 12) => q(
+  `select public.record_treatment_setup_group${request ? "_once" : ""}(
+    $1,$2,'test',null,array[1]::smallint[],$3::jsonb,$4,$5,'group'${request ? ",$6" : ""}) n`,
+  [client, studio, JSON.stringify([{ value }]), actor, intake, ...(request ? [request] : [])],
+);
+const count = async () => (await q("select count(*)::int n from captures")).n;
+await group();
+await group();
+assert.equal(await count(), 2);
+console.log("7217 reproduced two captures from one group request");
+await pg.exec(up(receipts));
+await pg.exec("begin");
+await group(key);
+await pg.exec("rollback");
+assert.equal(await count(), 2);
+assert.equal((await group(key)).n, 1);
+assert.equal((await group(key)).n, 1);
+await assert.rejects(group(key, 13), { code: "HN409" });
+assert.equal(await count(), 3);
+await group(uuid());
+assert.equal(await count(), 4);
+await pg.exec(down(receipts));
+assert.equal(await count(), 4);
+console.log("7217 verified one group after rollback and retries, conflict and deliberate repeat");
 await pg.exec(down(mail));
 await pg.exec(down(ledger));
-console.log("both rollbacks passed");
+console.log("command rollbacks passed");
 await pg.close();
