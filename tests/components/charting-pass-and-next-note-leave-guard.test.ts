@@ -204,12 +204,12 @@ describe("switching client profile sections with unsaved notes", () => {
     expect(push).toHaveBeenCalledTimes(1);
   });
 
-  async function personal() {
+  async function personal(privateWarnings = "") {
     push.mockClear();
     const action = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
     const check = vi.fn().mockResolvedValue({ matched: "saved" });
     await mount(profile(createElement(ClientPersonalNotesEditor, {
-      clientId: "c1", initial: { personal_notes: "original", private_warnings: "" }, action, checkAction: check,
+      clientId: "c1", initial: { personal_notes: "original", private_warnings: privateWarnings }, action, checkAction: check,
     })));
     return { action, check };
   }
@@ -233,6 +233,34 @@ describe("switching client profile sections with unsaved notes", () => {
     await click("Photos");
     expect(push).toHaveBeenCalledOnce();
     expect(action).toHaveBeenCalledOnce();
+  });
+
+  it("protects the pending removal of a closed warning after confirming notes alone", async () => {
+    const { action, check } = await personal("synthetic original warning");
+    await click("Edit personal notes");
+    await type(host!.querySelector("textarea")!, "new note");
+    await click("Save");
+    const details = host!.querySelector("details")!;
+    const toggle = (open: boolean) => act(async () => {
+      details.open = open;
+      details.dispatchEvent(new Event("toggle"));
+    });
+    await toggle(true);
+    await type(details.querySelector("textarea")!, "");
+    await toggle(false);
+    await click("Check save");
+    expect(check).toHaveBeenCalledOnce();
+    expect(registeredGuardCount()).toBe(1);
+    expect(details.textContent).toContain("Unsaved changes");
+    expect(document.body.textContent).not.toContain("synthetic original warning");
+    await click("Photos");
+    expect(push).not.toHaveBeenCalled();
+    await click("Stay");
+    await click("Save");
+    expect(action).toHaveBeenCalledOnce();
+    expect(registeredGuardCount()).toBe(1);
+    await toggle(true);
+    expect(details.querySelector("textarea")!.value).toBe("");
   });
 
   it("keeps a closed warning draft private while asking about leaving", async () => {

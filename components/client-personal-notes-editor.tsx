@@ -78,6 +78,7 @@ export function ClientPersonalNotesEditor({
 
   const shownWarnings = warningsNeedRefresh ? "" :
     currentSave && !currentSave.warningUnverified ? currentSave.private_warnings : initial.private_warnings;
+  const hasUnsavedWarnings = warningsDraft !== null && (warningsNeedRefresh || warningsDraft !== shownWarnings);
   const [notesChanged, setNotesChanged] = useState(false);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const [state, formAction, pending] = useActionState(
@@ -201,7 +202,7 @@ export function ClientPersonalNotesEditor({
     >
       <ChartLeaveGuard dirty={
         pending || checking || (editing && notesChanged) ||
-        (warningsDraft !== null && warningsDraft !== shownWarnings)
+        hasUnsavedWarnings
       } />
       <input type="hidden" name="client_id" value={clientId} />
 
@@ -316,14 +317,14 @@ export function ClientPersonalNotesEditor({
             )}
           </div>
         )}
-        {!warningsOpen && warningsDraft !== null && warningsDraft !== shownWarnings && (
+        {!warningsOpen && hasUnsavedWarnings && (
           <p className="mt-1 text-[11px] text-neutral-500">
             Unsaved changes. They are kept and saved with Save.
           </p>
         )}
       </details>
 
-      {(editing || warningsOpen || state.status !== "idle" || (warningsDraft !== null && warningsDraft !== shownWarnings)) && (
+      {(editing || warningsOpen || state.status !== "idle" || hasUnsavedWarnings) && (
       <footer className="flex items-center justify-end gap-3">
         {(state.status === "error" || checking) && (
           <p
@@ -343,7 +344,7 @@ export function ClientPersonalNotesEditor({
             Cancel
           </button>
         )}
-        {(checking || editing || warningsOpen || (warningsDraft !== null && warningsDraft !== shownWarnings)) && <SaveButton checking={checking} pending={pending} />}
+        {(checking || editing || warningsOpen || hasUnsavedWarnings) && <SaveButton checking={checking} pending={pending} />}
       </footer>
       )}
     </form>
