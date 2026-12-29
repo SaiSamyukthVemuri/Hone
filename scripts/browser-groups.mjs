@@ -319,6 +319,12 @@ export const VITEST_TEST_FILE = /^tests\/.+\.test\.tsx?$/;
 
 export const PUBLIC_BOOKING_PATTERNS = [/^app\/book\//, /^lib\/booking\//];
 
+const ADDITIONAL_GROUPS = [
+  { group: "marketing", pattern: /^app\/(features|resources)\// },
+  { group: "portal", pattern: /^app\/reschedule\// },
+  { group: "owner_admin", pattern: /^app\/\(app\)\/clients\/\[id\]\/[^/]+\.tsx$/ },
+];
+
 const PATH_TO_GROUP = [
   { group: "owner_admin", patterns: [/^app\/\(app\)\/financials\/books\//, /^(lib|components)\/practice-finance\//, /^lib\/vendor\/freshbos\//] },
   { group: "intake", patterns: [/intake/i] },
@@ -342,6 +348,7 @@ export function specsForGroups(groups) {
   for (const g of groups) {
     for (const s of BROWSER_GROUPS[g]?.specs ?? []) out.add(s);
   }
+  if (groups.includes("sessions")) out.add("mobile-ux.spec.ts");
   return [...out].sort();
 }
 
@@ -470,6 +477,13 @@ export function selectBrowserGroups(files, opts = {}) {
     return { groups: [], extended: false, reason: "no browser-affecting paths" };
   }
 
+  for (const { group, pattern } of ADDITIONAL_GROUPS) {
+    const file = pathList.find((f) => pattern.test(f));
+    if (file && !groups.has(group)) {
+      why.push(`${group} <- ${file}`);
+      groups.add(group);
+    }
+  }
   groups.add("smoke");
   return { groups: [...groups].sort(), extended: false, reason: why.join("; ") };
 }

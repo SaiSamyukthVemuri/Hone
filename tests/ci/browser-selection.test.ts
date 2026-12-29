@@ -284,12 +284,13 @@ describe("browser selection is UNCHANGED by the timeout-margin fix", () => {
     // Now 82 (was 81): probe-reselect-v11.spec.ts (HON-305: Reselect this probe in Charting V11 adds a new probe entry from the same eligible lot and explains an ineligible one, at 1440, 810 and 390) joined `sessions` beside the other probe specs. RECORDED AS A DECISION per the note above. It is REQUIRED. Cost: three cases in the chromium project, one seeded studio each, two saves each: about 2 minutes.
     // Now 85 (was 84): personal-sounds.spec.ts (HON-106: sounds stay off until chosen, one sound for two open tabs, one shared mute, mute stops playback) joined `calendar` beside the live bell. RECORDED AS A DECISION per the note above. It is REQUIRED. Cost: two cases in the chromium project, one seeded studio each: about 2 minutes.
     // 83 (was 82): sterile-lot-used-up.spec.ts (HON-307: a probe lot marked used up in Records leaves In stock and Reselect, with the reason, and Undo restores it, at 1440, 810 and 390) joined `sessions` beside the other probe specs. RECORDED AS A DECISION per the note above. It is REQUIRED. Cost: three cases in the chromium project, one seeded studio each: about 2 minutes.
-    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(89);
     // Now 89 (was 88): walk-in-link-and-visit-aftercare.spec.ts (a walk-in chart is linked once and checked out, and aftercare for one visit changes that visit only, at 1440, 820 and 390) joined `sessions`. RECORDED AS A DECISION per the note above. REQUIRED. Cost: about 4 minutes.
     // Now 88 (was 86): default-machine-unit.spec.ts (HON-8: an area saved with the default machine switches to MultiPlex and back, after a reload and from a copied visit) and start-visit-warnings.spec.ts (allergies and last-visit cautions stand first where a visit starts) joined `sessions` beside the other charting specs. RECORDED AS A DECISION per the note above. They are REQUIRED. Cost: about 6 minutes together.
     // Now 86 (was 85): unsaved-block-draft-restore.spec.ts (HON-263: unsaved settings-block text is offered after a reload, restored without saving, and never reaches the next practitioner on the same tab) joined `sessions` beside the other charting specs. RECORDED AS A DECISION per the note above. It is REQUIRED.
     // Now 76 (was 75): calendar-feed-feedback.spec.ts (HON-124 item 7: hover, pressed and keyboard focus on the Settings > Profile calendar-feed card, never making or showing a feed link, and the 44px floor under a coarse pointer) joined `calendar`, the group a change to app/(app)/settings/profile/CalendarFeedCard.tsx selects. RECORDED AS A DECISION per the note above. It is REQUIRED, not opt-in. Cost, MEASURED on an owned stack and recorded in the pull request: five short cases in the chromium project (desktop, 390 px, a studio with no feed, and two touch-emulated height checks), each a seeded studio, a login and one profile page: about 2 minutes in all.
-    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(89);
+    const selected = specsForGroups(["calendar", "sessions", "smoke"]);
+    expect(selected).toContain("mobile-ux.spec.ts");
+    expect(selected).toHaveLength(90);
   });
 
   it("attributable app code still narrows, so the fail-safe did not swallow targeting", () => {
@@ -571,5 +572,36 @@ describe("HON-73: unit-test filenames select no browser group", () => {
     // The control: the payment suite really does reach tests/ (its DB fixture), so the scan is not vacuous.
     expect(reached.some((f) => f.startsWith(path.join("tests", "db", "helpers")))).toBe(true);
     expect(reached.filter((f) => /\.test\.tsx?$/.test(f))).toEqual([]);
+  });
+});
+
+describe("regression coverage when only production code changes", () => {
+  it("keeps extended coverage for an otherwise unmapped feature", () => {
+    expect(plan("app/features/unmapped/page.tsx").browser.extended).toBe(true);
+  });
+
+  it.each([
+    ["app/features/charting-records/page.tsx", "marketing-pages.spec.ts"],
+    ["app/features/booking-calendar/page.tsx", "marketing-pages.spec.ts"],
+    ["app/reschedule/[token]/RescheduleForm.tsx", "portal-cards-reschedule-notifications.spec.ts"],
+    ["app/(app)/clients/[id]/ProfilePortalLinkButton.tsx", "client-profile-tabs.spec.ts"],
+    ["app/(app)/clients/[id]/sessions/[sessionId]/DoneChartingButton.tsx", "mobile-ux.spec.ts"],
+    ["app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "mobile-ux.spec.ts"],
+  ])("%s runs %s even alongside another targeted change", (file, spec) => {
+    const { browser } = plan(file, "app/(app)/calendar/CalendarToolbar.tsx");
+    expect(browser.extended || browser.specs.includes(spec)).toBe(true);
+  });
+
+  it.each([
+    "app/(app)/calendar/[id]/page.tsx",
+    "app/(app)/calendar/AppointmentLifecycleActions.tsx",
+    "components/checkout-button.tsx",
+    "components/completed-visit-checkout.tsx",
+    "components/use-dialog-keyboard.ts",
+  ])("exercises appointment completion and checkout for %s", (file) => {
+    const p = plan(file);
+    expect(laneRuns(p, "mobile completion")).toBe(true);
+    expect(laneRuns(p, "payment browser")).toBe(true);
+    expect(p.full_matrix_required).toBe(false);
   });
 });

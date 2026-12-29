@@ -222,6 +222,13 @@ export function classify(files, deps = dependenciesFor()) {
       out[k] = true;
     }
   }
+  if (!out.full_matrix_required) {
+    const { appointmentUI } = surfaceClosures(REPO_ROOT);
+    if (list.some((f) => appointmentUI.has(f))) {
+      out.mobile = true;
+      out.payment = true;
+    }
+  }
   Object.assign(out, laneSurfaces(list, out.full_matrix_required, dbDeps));
   return out;
 }
@@ -301,6 +308,10 @@ const closureCache = new Map();
 function surfaceClosures(root) {
   if (closureCache.has(root)) return closureCache.get(root);
   const out = {
+    appointmentUI: new Set(
+      [...forwardClosure(root, ["app/(app)/calendar/[id]/page.tsx"])]
+        .filter((f) => f.endsWith(".tsx") || f.startsWith("components/")),
+    ),
     storageClosure: forwardClosure(root, [STORAGE_DB_TEST]),
     webkitClosure: new Set([...forwardClosure(root, WEBKIT_PAYMENT_SEEDS), ...reverseClosure(root, WEBKIT_PAYMENT_SEEDS)]),
   };
