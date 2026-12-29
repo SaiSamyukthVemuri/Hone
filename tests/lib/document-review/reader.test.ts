@@ -64,10 +64,13 @@ describe("Local reader boundaries", () => {
       const timeout = run();
       vi.advanceTimersByTime(90001);
       await expect(timeout).rejects.toThrow();
+      const noMatch = scan(image, true, new AbortController().signal);
+      send!({ text: "" });
+      expect(await noMatch).toBe("");
       const retry = run();
       send!({ text: "Chin" });
       expect(await retry).toBe("Chin");
-      expect(terminate).toHaveBeenCalledTimes(4);
+      expect(terminate).toHaveBeenCalledTimes(5);
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();

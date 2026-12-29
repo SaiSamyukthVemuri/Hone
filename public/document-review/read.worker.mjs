@@ -1,3 +1,5 @@
+import { checkedLine } from "./handwriting.mjs";
+
 const base = "/document-review/v1/";
 function local(path, init) {
   const url = new URL(path, self.location.origin);
@@ -12,7 +14,7 @@ async function bytes(name) {
   return response.arrayBuffer();
 }
 
-async function printText(image) {
+async function printText(image, singleLine) {
   const { default: create } = await import("./v1/tesseract.mjs");
   const engine = await create({ wasmBinary: await bytes("tesseract.wasm"), printErr() {}, print() {} });
   engine.FS.writeFile("eng.traineddata", new Uint8Array(await bytes("eng.traineddata")));
@@ -21,10 +23,15 @@ async function printText(image) {
   try {
     if (!pixels || api.Init(null, "eng", 1) !== 0) throw new Error("Reader unavailable");
     engine.HEAPU8.set(image.data, pixels);
-    api.SetPageSegMode(6);
-    api.SetImage(pixels, image.width, image.height, 4, image.width * 4);
-    api.SetSourceResolution(300);
-    return api.GetUTF8Text().trim();
+    function read(mode) {
+      api.SetPageSegMode(mode);
+      api.SetImage(pixels, image.width, image.height, 4, image.width * 4);
+      api.SetSourceResolution(300);
+      const text = api.GetUTF8Text().trim();
+      return { text, score: api.MeanTextConf() };
+    }
+    if (!singleLine) return read(6).text;
+    return [read(7), read(8)];
   } finally {
     api.End();
     engine.destroy(api);
@@ -48,7 +55,7 @@ async function handwriting(image) {
     session_options: { enableCpuMemArena: false, enableMemPattern: false, graphOptimizationLevel: "basic" },
   });
   const line = new RawImage(image.data, image.width, image.height, 4).rgb();
-  const [result] = await read(line, { max_new_tokens: 64, do_sample: false });
+  const [result] = await read(line, { max_new_tokens: 40, do_sample: false });
   return result.generated_text.trim();
 }
 
@@ -57,7 +64,8 @@ self.onmessage = async ({ data }) => {
   try {
     const { image, handwritten } = data;
     if (!(image instanceof ImageData) || image.width * image.height > 4000000) throw new Error("Invalid image");
-    const text = await (handwritten ? handwriting(image) : printText(image));
+    const readings = await printText(image, handwritten);
+    const text = handwritten ? await checkedLine(readings, () => handwriting(image)) : readings;
     self.postMessage({ text });
   } catch {
     self.postMessage({ failed: true });

@@ -34,6 +34,7 @@ export default function Reader({ kind, selected, onApply, close }: ReviewProps &
   const [text, setText] = useState("");
   const [check, setCheck] = useState<Check>();
   const [line, setLine] = useState(kind === "card" ? "Client" : "");
+  const [suggestion, setSuggestion] = useState<string>();
   const [top, setTop] = useState(0);
   const [bottom, setBottom] = useState(100);
   const busy = stage === "loading" || stage === "reading";
@@ -48,6 +49,7 @@ export default function Reader({ kind, selected, onApply, close }: ReviewProps &
 
   function change(next: string) {
     setCheck(undefined);
+    setSuggestion(undefined);
     setError("");
     setText(next);
   }
@@ -88,15 +90,28 @@ export default function Reader({ kind, selected, onApply, close }: ReviewProps &
       if (!pixels) throw new Error();
       const result = await scan(pixels, !!line, control.signal);
       if (control.signal.aborted) return;
-      const next = line ? [text.trim(), line + ": " + result.replace(/[\r\n]+/g, " ")].filter(Boolean).join("\n") : result;
-      if (next.length > 24000) throw new Error();
-      change(next);
-      setCheck({ review: reviewText(kind, next, selected), confirmed: false });
+      if (line) {
+        if (result) setSuggestion(result);
+        else setError("No reliable match. Enter this line by hand.");
+        return;
+      }
+      change(result);
+      setCheck({ review: reviewText(kind, result, selected), confirmed: false });
     } catch {
       if (!control.signal.aborted) setError("Couldn’t read this image. Try a clearer crop or enter the text below.");
     } finally {
       if (!control.signal.aborted) setStage("ready");
     }
+  }
+  function addLine() {
+    if (!line || !suggestion?.trim() || busy) return;
+    const next = [text.trim(), line + ": " + suggestion.trim()].filter(Boolean).join("\n");
+    if (next.length > 24000) {
+      setError("There is too much text. Check this card manually.");
+      return;
+    }
+    change(next);
+    setCheck({ review: reviewText(kind, next, selected), confirmed: false });
   }
   const fields = check?.review.fields ?? [];
   const values = Object.fromEntries(fields.map(field => [field.key, field.value]));
@@ -122,7 +137,7 @@ export default function Reader({ kind, selected, onApply, close }: ReviewProps &
           style={{ top: top + "%", bottom: (100 - bottom) + "%" }} />}
       </div>
       {hasImage && kind === "card" && (
-        <fieldset className="grid gap-2" disabled={busy}>
+        <fieldset className="grid gap-2" disabled={busy || suggestion !== undefined}>
           <label>Read as
             <select className={fieldControlClass()} value={line} onChange={e => setLine(e.target.value)}>
               {cardLabels.map(label => <option key={label} value={label}>Handwritten {label.toLowerCase()}</option>)}
@@ -130,7 +145,7 @@ export default function Reader({ kind, selected, onApply, close }: ReviewProps &
             </select>
           </label>
           {line && <>
-            <p className="text-xs text-fg-muted">Fit the band to one handwritten value. Add each line to the draft, then correct any mistakes.</p>
+            <p className="text-xs text-fg-muted">Fit the band to one handwritten value. Check the result against the image before adding it.</p>
             <label className="grid gap-1">Top of line<input type="range" min={0} max={99} value={top}
               onChange={e => setTop(Math.min(Number(e.target.value), bottom - 1))} /></label>
             <label className="grid gap-1">Bottom of line<input type="range" min={1} max={100} value={bottom}
@@ -147,14 +162,25 @@ export default function Reader({ kind, selected, onApply, close }: ReviewProps &
             else setStage("ready");
           }}>Cancel</Button>
         </div>
-      ) : hasImage && <Button disabled={!line && !!text} onClick={() => void read()}>{line ? "Add handwritten line" : "Read image"}</Button>}
+      ) : suggestion !== undefined ? (
+        <div className="grid gap-2">
+          <label className="grid gap-1 font-medium">Check the handwritten {line.toLowerCase()}
+            <input className={fieldControlClass()} autoComplete="off" spellCheck={false} value={suggestion}
+              maxLength={160} onChange={e => setSuggestion(e.target.value)} />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={!suggestion.trim()} onClick={addLine}>Add checked line</Button>
+            <Button variant="quiet" onClick={() => setSuggestion(undefined)}>Discard line</Button>
+          </div>
+        </div>
+      ) : hasImage && <Button disabled={!line && !!text} onClick={() => void read()}>{line ? "Read handwritten line" : "Read image"}</Button>}
       {error && <p role="alert" className="text-fg">{error}</p>}
       <label className="grid gap-1 font-medium">Document text
-        <textarea aria-label="Document text" autoComplete="off" spellCheck={false} value={text} maxLength={24000} rows={5} disabled={busy}
+        <textarea aria-label="Document text" autoComplete="off" spellCheck={false} value={text} maxLength={24000} rows={5} disabled={busy || suggestion !== undefined}
           className={fieldControlClass({ className: "font-normal" })} placeholder={example[kind]} onChange={e => change(e.target.value)} />
       </label>
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || !text.trim()} onClick={() => setCheck({ review: reviewText(kind, text, selected), confirmed: false })}>Check fields</Button>
+        <Button disabled={busy || suggestion !== undefined || !text.trim()} onClick={() => setCheck({ review: reviewText(kind, text, selected), confirmed: false })}>Check fields</Button>
         <Button variant="quiet" onClick={reset}>Clear</Button>
       </div>
       {check && (

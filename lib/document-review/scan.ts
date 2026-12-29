@@ -71,6 +71,11 @@ export function scan(image: ImageData, handwritten: boolean, signal: AbortSignal
     worker.onmessageerror = stop;
     worker.onmessage = ({ data }) => {
       const text = data?.text;
+      if (handwritten && text === "") {
+        finish();
+        resolve("");
+        return;
+      }
       if (typeof text !== "string" || !text.trim() || text.length > 24000) return stop();
       finish();
       resolve(text.trim());

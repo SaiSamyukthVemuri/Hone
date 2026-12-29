@@ -8,6 +8,24 @@ import { execFileSync } from "node:child_process";
 import { documentWorkerHeaders } from "../../lib/document-review/policy.ts";
 import { buildGlobalSecurityHeaders } from "../../lib/security/headers.ts";
 
+import { checkedLine } from "../../public/document-review/handwriting.mjs";
+
+const uncertain = [{ text: "Short", score: 35 }, { text: "Shart", score: 59 }];
+assert.equal(await checkedLine(uncertain, async () => "Unrelated words"), "");
+assert.equal(await checkedLine(uncertain, async () => "Short"), "Short");
+assert.equal(await checkedLine([{ text: "a b c d e f", score: 98 }], async () => "a b c d e f"), "");
+const ink = {
+  Chin: [169,"M52 16 C43 5 21 21 18 41 Q16 69 50 51 M73 12 L61 56 Q81 15 89 36 L86 56 M106 33 L101 55 M110 19 L111 20 M123 30 L118 55 Q141 11 145 39 L143 56"],
+  Arm: [174,"M11 56 L43 14 Q47 25 49 55 M21 42 L53 42 M69 34 L63 56 Q76 24 88 34 M101 31 L95 56 Q114 13 118 42 L115 56 Q135 12 140 42 Q139 59 150 51"],
+  Lee: [136,"M37 11 Q29 29 18 55 L54 54 M58 45 Q78 42 76 33 C71 22 47 51 62 55 Q71 59 81 50 M88 45 Q112 37 105 31 C93 26 81 51 95 55 Q104 57 115 50"],
+  Lip: [127,"M38 14 Q26 27 19 53 L52 53 M70 29 L63 52 M73 15 L74 16 M89 31 L76 69 M86 41 C114 3 119 61 85 51"],
+};
+const additional = {
+  Jaw: [154,"M23 14 Q37 11 54 12 M42 15 Q41 55 27 58 Q14 61 13 47 M83 36 C76 22 60 36 59 48 Q58 69 85 29 Q78 63 89 53 M100 32 Q99 79 118 34 Q125 81 140 28"],
+  Neck: [154,"M16 56 Q22 36 23 12 L45 54 L54 11 M63 46 Q88 39 78 31 Q68 27 62 46 Q60 64 82 52 M111 33 C98 18 75 69 108 51 M130 12 L118 56 M142 29 L123 43 L139 56"],
+  Leg: [129,"M38 12 L24 54 L55 54 M60 45 Q86 37 77 31 Q67 25 60 45 Q55 61 78 51 M109 37 Q103 24 93 35 C77 62 101 57 112 30 L103 61 Q96 80 79 64"],
+  Brow: [198,"M23 13 L17 55 M21 14 C55 9 54 32 24 33 C67 24 55 61 13 54 M68 32 L64 55 Q75 26 89 33 M109 31 C98 21 82 56 101 56 C113 57 125 31 109 31 M130 31 Q131 78 151 35 Q159 74 179 29"],
+};
 const cases = [
   ["machine", "Senior 3G\nThermo Flash\nH.F. time 0.04 s\nH.F. intensity 32%\nPulse 2",
     { model: "Senior 3G", mode: "Thermo Flash", hf_pulse_time: "0.04", hf_intensity: "32", pulse_count: "2" }],
@@ -28,6 +46,8 @@ const cases = [
   ["card", "Client: Lee Park\nArea: Chin\nLast visit: 2026-11-25\nProbe: F3\nReaction: Mild",
     { client_name: "Lee Park", treatment_area: "Chin", last_visit_date: "2026-11-25", probe_type: "F3", reaction: "Mild" }],
   ["card", "Chin", { treatment_area: "Chin" }, true],
+  ...Object.keys(ink).map(word => ["card", word, { treatment_area: word }, true, ink[word]]),
+  ...Object.keys(additional).map(word => ["card", word, { treatment_area: word }, true, additional[word], true]),
 ];
 const dir = mkdtempSync(join(tmpdir(), "hone-scan-"));
 const requests = [];
@@ -80,9 +100,9 @@ try {
   let page = await startBrowser();
   assert.equal(requests.some(path => path.includes("/document-review/")), false);
   const button = name => page.getByRole("button", { name, exact: true });
-  let expected = 0, correct = 0, extras = 0;
-  for (const [index, [kind, lines, fields, handwritten]] of cases.entries()) {
-    if (handwritten && process.env.HONE_OCR_SMALL_RUNNER) {
+  let expected = 0, correct = 0, extras = 0, abstained = 0;
+  for (const [index, [kind, lines, fields, handwritten, strokes, challenge]] of cases.entries()) {
+    if (handwritten && (!strokes || challenge) && process.env.HONE_OCR_SMALL_RUNNER) {
       // Constraint: The smaller test host cannot retain both engines in the same browser process.
       await browser.close();
       page = await startBrowser();
@@ -92,22 +112,51 @@ try {
     await page.locator("button[aria-expanded=false]").click();
     const doc = page.getByRole("textbox", { name: "Document text" });
     await expect(doc).toHaveValue("");
-    const image = await page.evaluate(({ handwritten, lines }) => {
+    const image = await page.evaluate(({ handwritten, lines, strokes }) => {
       const c = document.createElement("canvas");
-      c.width = handwritten ? 180 : 690;
-      c.height = handwritten ? 72 : Math.max(270, 30 + 48 * lines.split("\n").length);
+      c.width = strokes ? strokes[0] * 2 : handwritten ? 180 : 690;
+      c.height = strokes ? 154 : handwritten ? 72 : Math.max(270, 30 + 48 * lines.split("\n").length);
       const x = c.getContext("2d");
       x.fillStyle = "white";
       x.fillRect(0, 0, c.width, c.height);
+      if (strokes) {
+        x.scale(2, 2);
+        x.lineWidth = 3.5;
+        x.strokeStyle = "#122952";
+        x.lineCap = x.lineJoin = "round";
+        x.stroke(new Path2D(strokes[1]));
+        return c.toDataURL().split(",")[1];
+      }
       x.fillStyle = "black";
       x.font = handwritten ? "italic 52px serif" : "32px Arial";
       lines.split("\n").forEach((line, i) => x.fillText(line, 18, 50 + 48 * i));
       return c.toDataURL().split(",")[1];
-    }, { handwritten, lines });
+    }, { handwritten, lines, strokes });
     await page.locator("input[type=file]").setInputFiles({ name: "synthetic.png", mimeType: "image/png", buffer: Buffer.from(image, "base64") });
     if (kind === "card") await page.locator("fieldset select").selectOption(handwritten ? "Area" : "");
     const start = performance.now();
-    await button(handwritten ? "Add handwritten line" : "Read image").click();
+    const before = requests.length;
+    await button(handwritten ? "Read handwritten line" : "Read image").click();
+    if (handwritten) {
+      const suggestion = page.getByLabel("Check the handwritten area");
+      await expect.poll(async () => errors[0] || await suggestion.count() || await page.getByRole("alert").count(),
+        { timeout: 95000, intervals: [100, 250, 500] }).toBeTruthy();
+      assert.deepEqual(errors, []);
+      await expect(doc).toHaveValue("");
+      await expect(page.locator("[data-field]")).toHaveCount(0);
+      if (challenge && await page.getByRole("alert").isVisible()) {
+        await expect(page.getByRole("alert")).toHaveText("No reliable match. Enter this line by hand.");
+        await expect(button("Add checked line")).toHaveCount(0);
+        expected += 1;
+        abstained += 1;
+        console.log(JSON.stringify({ kind, sample: "drawn", expectedWord: lines, abstained: true,
+          modelRequested: requests.slice(before).some(path => path.endsWith(".onnx")), ms: Math.round(performance.now() - start) }));
+        await button("Close and clear").click();
+        continue;
+      }
+      await expect(suggestion).toBeVisible();
+      await button("Add checked line").click();
+    }
     await expect.poll(async () => errors[0] || (await doc.inputValue() ? "read" : "waiting"),
       { timeout: 95000, intervals: [100, 250, 500] }).not.toBe("waiting");
     assert.deepEqual(errors, []);
@@ -117,7 +166,8 @@ try {
     expected += Object.keys(fields).length;
     correct += matches;
     extras += Object.keys(result).filter(key => !Object.hasOwn(fields, key)).length;
-    console.log(JSON.stringify({ kind, engine: handwritten ? "TrOCR synthetic italic" : "Tesseract synthetic print",
+    console.log(JSON.stringify({ kind, sample: strokes ? "drawn" : handwritten ? "italic" : "print",
+      modelRequested: requests.slice(before).some(path => path.endsWith(".onnx")),
       matches, expected: Object.keys(fields).length, ms: time, text: await doc.inputValue(), result }));
     if (kind === "machine") {
       await doc.fill(lines.replace(/\d+%|0\.45 mA/, "123%"));
@@ -144,10 +194,11 @@ try {
     }
     await expect(doc).toHaveCount(0);
   }
-  console.log(JSON.stringify({ correct, expected, extras, unexpected: errors, requests: requests.length }));
+  console.log(JSON.stringify({ correct, expected, abstained, extras, unexpected: errors, requests: requests.length }));
   assert.deepEqual(errors, []);
   assert.equal(extras, 0);
-  assert.equal(correct, expected, "Check each synthetic OCR mismatch above");
+  assert.equal(correct, expected - abstained, "Check each synthetic OCR mismatch above");
+  assert.ok(abstained <= 1, "At least three of the four additional words must be read exactly");
 } finally {
   await browser?.close();
   server.close();
