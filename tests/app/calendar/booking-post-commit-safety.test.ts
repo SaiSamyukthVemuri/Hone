@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 const cardGate = vi.hoisted(() => ({ mode: null as "test" | null, verify: vi.fn() }));
 vi.mock("@/lib/booking/verify-saved-card", () => ({ verifySavedBookingCard: cardGate.verify }));
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -289,4 +290,15 @@ it("checks a staff booking before any appointment or confirmation and allows a v
   expect(await bookFor()).toEqual({ ok: true, appointmentId: "appointment" });
   expect(cardGate.verify.mock.calls).toEqual(Array(2).fill(["studio", "client", "test"]));
   expect(booking.rpc).toHaveBeenCalledTimes(1);
+});
+
+it("[seed 6701] only the winning appointment confirms and publishes analytics", async () => {
+  booking.rpc.mockResolvedValueOnce({ data: [{ result: "created", appointment_id: "appointment" }], error: null })
+    .mockResolvedValueOnce({ data: [{ result: "time_unavailable", appointment_id: "" }], error: null });
+  const results = await replayPair(() => bookFor());
+  expect(results.filter(result => result.ok)).toEqual([{ ok: true, appointmentId: "appointment" }]);
+  expect(booking.rpc).toHaveBeenCalledTimes(2);
+  expect(booking.clientEmail).toHaveBeenCalledTimes(1);
+  expect(booking.practitionerEmail).toHaveBeenCalledTimes(1);
+  expect(booking.event.mock.calls.filter(([name]) => name === "appointment_booked")).toHaveLength(1);
 });

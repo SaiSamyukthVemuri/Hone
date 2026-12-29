@@ -1,4 +1,5 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { replayPair } from "../../helpers/replay";
+import { describe, expect, it, vi, beforeEach, onTestFinished } from "vitest";
 
 // B8 / 0177 — sendPostcareEmailAction, BEHAVIOURALLY.
 //
@@ -441,4 +442,20 @@ describe("manual send after a visit change saved just before the claim", () => {
     expect(res.ok, JSON.stringify(res)).toBe(true);
     expect(state.provider[0]).toMatchObject({ aftercareText: "Saved just now." });
   });
+});
+
+it("[seed 6704] a competing postcare claim sends and settles once", async () => {
+  const mocked = await import("@/lib/supabase/admin-server");
+  const actual = await vi.importActual<typeof mocked>("@/lib/supabase/admin-server");
+  const fallback = vi.spyOn(actual, "createAdminClient").mockImplementation(mocked.createAdminClient);
+  onTestFinished(() => fallback.mockRestore());
+  state.onClaim = () => {
+    if (claims().length > 1) state.claim = { data: [{ result: "already_claimed", claimed_at: null }], error: null };
+  };
+  const results = await replayPair(() => sendPostcareEmailAction(fd()));
+  expect(results.filter(result => result.ok)).toHaveLength(1);
+  expect(claims()).toHaveLength(2);
+  expect(state.provider).toHaveLength(1);
+  expect(settles()).toHaveLength(1);
+  expect(state.directDml).toHaveLength(0);
 });

@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Synthetic data only. An owner invitation lasts 14 days (0447). When it expired or was cancelled, nobody could invite the
@@ -121,8 +122,8 @@ describe("Send a new invitation", () => {
     expect(live()[0].display_name).toBe("Ada");
   });
 
-  it("pressing it twice at once makes one invitation and sends one email", async () => {
-    const results = await Promise.all([sendNewOwnerInvitationAction("studio-1"), sendNewOwnerInvitationAction("studio-1")]);
+  it("[seed 6708] pressing it twice at once makes one invitation and sends one email", async () => {
+    const results = await replayPair(() => sendNewOwnerInvitationAction("studio-1"));
     expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(live()).toHaveLength(1);
     expect(h.deliver).toHaveBeenCalledTimes(1);
@@ -187,4 +188,13 @@ describe("Send a new invitation", () => {
     expect(await resendWelcomeEmailAction("studio-1")).toEqual({ ok: false, error: "The owner's invitation no longer works. Send a new invitation instead." });
     expect(h.deliver).not.toHaveBeenCalled();
   });
+});
+
+it("[seed 6709] a competing welcome claim cannot renew the invitation again", async () => {
+  h.invites = [invite()];
+  h.deliver.mockResolvedValueOnce("sent").mockResolvedValueOnce("already_in_progress");
+  const results = await replayPair(() => resendWelcomeEmailAction("studio-1"));
+  expect(results.map(result => result.status).sort()).toEqual(["already_in_progress", "sent"]);
+  expect(live()).toHaveLength(1);
+  expect(h.rpcs).toHaveLength(0);
 });

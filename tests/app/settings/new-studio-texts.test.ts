@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -82,4 +83,11 @@ describe("a studio created after that waits for the texting release", () => {
     expect(await setStudioSmsSettingsAction(reminders())).toEqual({ ok: true });
     expect(st.updates).toHaveLength(1);
   });
+});
+
+it("[seed 6713] repeated waitlist opt-in leaves the reminder switches untouched", async () => {
+  st.studio = studio(EXISTING);
+  expect(await replayPair(() => setWaitlistTextsAction(waitlist(true)))).toEqual([{ ok: true }, { ok: true }]);
+  expect(st.updates.length).toBeGreaterThan(0);
+  expect(Object.assign({}, st.studio, ...st.updates)).toEqual(studio(EXISTING, { send_waitlist_invitation_sms: true }));
 });
