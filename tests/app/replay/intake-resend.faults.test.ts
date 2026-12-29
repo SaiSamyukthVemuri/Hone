@@ -9,6 +9,7 @@ const intake = { id: "intake", status: "in_progress", intake_link_send_count: 0 
 const issues = new Map<string, { id: string; issued_at: string; digest: string | null }>();
 const effects = new Map<string, string>();
 const receipts = new Map<string, { issued_at: string; digest: string; settled: boolean }>();
+let existingAssisted: string | null = null;
 let loseResponse = false;
 let loseSettlement = false;
 const send = vi.fn(async (payload: unknown, options?: { idempotencyKey: string }) => {
@@ -38,7 +39,7 @@ const db = {
       },
       order() { lookingForOpen = true; return this; }, limit() { return this; },
       select() { return this; }, eq() { return this; }, is() { return this; },
-      maybeSingle: async () => ({ data: lookingForOpen ? null : table === "clients" ? client : table === "studios" ? studio : intake }),
+      maybeSingle: async () => ({ data: lookingForOpen ? existingAssisted && { id: existingAssisted } : table === "clients" ? client : table === "studios" ? studio : intake }),
       update(patch: object) { Object.assign(intake, patch); return this; },
     };
   },
@@ -46,7 +47,9 @@ const db = {
     expect(JSON.stringify(args)).not.toMatch(/@|\/intake\//);
     const key = args.p_request_id;
     if (fn === "issue_staff_intake_once") {
-      const row = issues.get(key) ?? { id: crypto.randomUUID(), issued_at: new Date().toISOString(), digest: args.p_email_digest };
+      const prior = issues.get(key);
+      if (prior?.id === "already-open" && !existingAssisted) return { error: { code: "HN409" } };
+      const row = prior ?? { id: existingAssisted ?? crypto.randomUUID(), issued_at: new Date().toISOString(), digest: args.p_email_digest };
       if (row.digest !== args.p_email_digest) return { error: { code: "HN409" } };
       issues.set(key, row);
       return { data: row };
@@ -79,6 +82,7 @@ beforeEach(() => {
   vi.stubEnv("INTAKE_SIGNING_SECRET", "synthetic-intake-test-fixture-only");
   client.email = "client@example.test";
   intake.intake_link_send_count = 0;
+  existingAssisted = null;
   loseResponse = loseSettlement = false;
   issues.clear(); effects.clear(); receipts.clear(); send.mockClear();
 });
@@ -178,4 +182,15 @@ it.each(["provider response", "database settlement"])("[seed 6504] initial send 
   expect(effects.size).toBe(1);
   expect(intake.intake_link_send_count).toBe(1);
   expect([...receipts.values()].map(row => row.settled)).toEqual([true]);
+});
+
+it("[seed 6505] retry after the resumed intake was submitted cannot create a replacement", async () => {
+  existingAssisted = "already-open";
+  const issue = () => startAssistedIntakeAction(staffForm("6505"));
+  expect(await issue()).toEqual({ ok: true, intakeId: existingAssisted });
+  existingAssisted = null;
+  vi.advanceTimersByTime(3_600_000);
+  expect(await issue()).toMatchObject({ ok: false });
+  expect([...issues.values()].map(row => row.id)).toEqual(["already-open"]);
+  expect(send).not.toHaveBeenCalled();
 });

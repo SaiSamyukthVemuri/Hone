@@ -2,9 +2,9 @@
   "pr": 2716,
   "runtime": true,
   "migrations": [
-    "supabase/migrations/0720_intake_request_receipts.sql"
+    "supabase/migrations/0730_intake_request_receipts.sql"
   ],
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "Apply 0720 after 0716 and 0717 so staff intake creation and email settlement are available before runtime.",
+  "deploy_before_apply_reason": "Apply 0730 after 0716 and 0717 so staff intake creation and email settlement are available before runtime.",
   "release_receipt": "01-ops/2716-release-receipt.json"
 }

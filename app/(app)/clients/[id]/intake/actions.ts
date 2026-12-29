@@ -711,27 +711,7 @@ export async function startAssistedIntakeAction(
   const auth = await loadAuthorisedClient(clientId);
   if (!auth.ok) return { ok: false, error: START_NOT_PERMITTED };
 
-  const supabase = await createClient();
-  const { data: existing, error: existingErr } = await supabase
-    .from("client_intake_forms")
-    .select("id")
-    .eq("studio_id", auth.studioId)
-    .eq("client_id", auth.client.id)
-    .is("deleted_at", null)
-    .eq("status", "in_progress")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (existingErr) {
-    logIntakeActionFailure("start_assisted_intake_lookup_failed", {
-      code: dbErrorCode(existingErr),
-    });
-    return { ok: false, error: START_DB_FAILURE };
-  }
-  if (existing) {
-    return { ok: true, intakeId: existing.id as string };
-  }
-
+  // Constraint: Bind even a resumed intake so a retry after submission cannot create a replacement.
   const requestId = submissionId(formData, "intake-assisted", auth.studioId, auth.practitionerId);
   if (!requestId) return SUBMISSION_REQUIRED;
   const created = await issueStaffIntake(auth, requestId, true, false);

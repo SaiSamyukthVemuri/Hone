@@ -166,9 +166,13 @@ beforeEach(() => {
   createAdminClientSpy.mockReset();
   createAdminClientSpy.mockReturnValue({});
   createIntakeRequestForClient.mockReset();
-  createIntakeRequestForClient.mockResolvedValue({
-    id: NEW_INTAKE,
-    url: "https://app.example.test/intake/tok-secret",
+  createIntakeRequestForClient.mockImplementation(async ({ studioId, clientId, request }) => {
+    expect(request.assisted).toBe(true);
+    const result = await makeFakeSupabase(state).from("client_intake_forms").select("id")
+      .eq("studio_id", studioId).eq("client_id", clientId).eq("status", "in_progress")
+      .is("deleted_at", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (result.error) return null;
+    return { id: result.data?.id ?? NEW_INTAKE, url: "https://app.example.test/intake/tok-secret" };
   });
   generateIntakeLinkUrl.mockReset();
   generateIntakeLinkUrl.mockReturnValue("https://app.example.test/intake/tok-secret");
@@ -211,7 +215,8 @@ describe("2. duplicate safety", () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.intakeId).toBe(OPEN_INTAKE);
-    expect(createIntakeRequestForClient).not.toHaveBeenCalled();
+    expect(createIntakeRequestForClient).toHaveBeenCalledTimes(1);
+    expect(state.intakes).toEqual([intakeRow()]);
   });
   it("a submitted or reviewed record is not reused — a fresh one is created", async () => {
     for (const status of ["submitted", "reviewed"]) {
@@ -294,7 +299,8 @@ describe("4. failure behaviour", () => {
     if (res.ok) return;
     expect(res.error).not.toMatch(/permission denied|relation|42501|PGRST/i);
     expect(res.error).toMatch(/Please try again/);
-    expect(createIntakeRequestForClient).not.toHaveBeenCalled();
+    expect(createIntakeRequestForClient).toHaveBeenCalledTimes(1);
+    expect(state.intakes).toEqual([]);
   });
 });
 const ROOT = process.cwd();

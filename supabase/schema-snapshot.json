@@ -2,8 +2,8 @@
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
     "count": 395,
-    "last": "0720_intake_request_receipts.sql",
-    "sha256": "c8c5c5e8f3b9f9117fc4f0d0771c7d41519ed71eafd8497b445d18237171eaf4"
+    "last": "0730_intake_request_receipts.sql",
+    "sha256": "7c79ab8a2464c6121af8b617f87b5d5d94b9d721dc8de4edeca2e38687038ea1"
   },
   "public": {
     "tables": [
