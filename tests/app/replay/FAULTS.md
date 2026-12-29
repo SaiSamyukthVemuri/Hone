@@ -1,7 +1,7 @@
 # Delivery and retry regression seeds
 
 Run all seeded cases with `npm run test:faults`. Run one with
-`npm run test:faults -- -t 'seed 3106'`. Run the surrounding tests with
+`npm run test:replay -- -t 'seed 3106'`. Run the surrounding replay tests with
 `npm run test:faults`.
 
 Each seed selects a fixed fault schedule and supplies fixture data such as a key,
@@ -96,7 +96,7 @@ send. The tests do not establish that every recipient received the message.
 | books-01, books-20, books-21 | Controls for a new purchase, missing metadata and changed receipt bytes | A new key permits another purchase. An hour-late retry repairs metadata without replacing the file. |
 | 6201 | A second wizard start duplicated analytics and could reopen completed work | One start, no regression. |
 | 6221, 6222 | Replaying a waitlist proof issued another challenge | Reuse the challenge and respect supersession. |
-| 6233 | Claiming two waitlist entries consumed four | A retry returns the original batch. |
+| 6233 | Claiming two waitlist entries consumed four | A retry consumes no further entries. |
 | 6234, 6235 | Recurring break creation, including the inactive case | Exactly one rule for either value. |
 | 6236, 6237 | Double feed rotation and duplicate studio tax IDs | Rotate once without saving a plaintext token. Create one tax. |
 | 6301 through 6303 | Repeated charge analytics for ordinary and split charges, duplicate fee alerts | Record a single effect for the winning transition. |
@@ -126,3 +126,25 @@ release, run the native database tests including concurrent connections and
 role checks, browser tests with independent sessions, and provider sandbox
 recovery checks on the assembled candidate. Keep ambiguous deliveries under
 review until the provider outcome is known.
+
+## Integration notes for OPS
+
+A dry merge against main b9a2cb4a5c included #2690 and its contention tests.
+Keep the Stripe, Twilio, security and HON-109 work ahead of these drafts.
+The following open changes overlapped at review time. Recheck after they land.
+
+- #2668 changes split card preparation. Keep the displayed-balance check for
+  fresh intent as well as currency, appointment and amount validation when
+  re-reading the winning attempt after a lost insert race.
+- #2421 changes inbound SMS. Keep the check for a lifted stop before iterating
+  matched clients and the update result check before emitting effects.
+  Reconcile the 0710 test, permission registry and derived migration files.
+- #2670 touches VisitBooking and the portal rebooking tests. Retain the
+  submission key across transport retries and keep the new booking validation.
+- Both HON-109 branches (#2685 and #2686) merged cleanly in the dry run.
+
+A warmed local measurement of the actual submissionId helper over seven
+20,000-call batches took 7.47 microseconds per call at the median. This excludes
+network and database latency. Measure those separately on the release candidate,
+especially the current-account lookup for Stripe account events, the conditional
+onboarding update and the intake reservation before email dispatch.
