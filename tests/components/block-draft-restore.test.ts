@@ -25,7 +25,7 @@ import { ChartLeaveGuard } from "@/components/charting-leave-guard";
 import { savedAreaOf } from "@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form";
 import { SessionBlocksView } from "@/app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view";
 import { endBlockDrafts, enterBlockDraftScope } from "@/lib/sessions/block-draft-scope";
-import { writeBlockDraft, type StoredBlockDraft } from "@/lib/sessions/block-draft-store";
+import { editDraftBase, writeBlockDraft, type StoredBlockDraft } from "@/lib/sessions/block-draft-store";
 import { EMPTY_BLOCK_DRAFT } from "@/lib/sessions/block-draft";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -52,6 +52,9 @@ function Probe() {
 async function open(view: "new" | "current", o: { scope?: string; blocks?: unknown[]; extra?: ReactNode } = {}) {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
+  await renderView(view, o);
+}
+async function renderView(view: "new" | "current", o: { scope?: string; blocks?: unknown[]; extra?: ReactNode } = {}) {
   await act(async () => root!.render(
     h(ChartingViewContext.Provider, { value: { view, setView: vi.fn(), notice: null } },
       h(ChartingVisitSaveProvider, null, h(Probe), o.extra,
@@ -93,6 +96,205 @@ beforeEach(() => {
 afterEach(leave);
 
 describe.each(["new", "current"] as const)("unsaved settings-block text in the %s view (HON-263)", (view) => {
+  const literal = "No pus, redness, slight swelling";
+  const findings = ["Redness (erythema)", "Slight swelling (edema)"];
+  const withNote = (comments = literal) => block({
+    electrolysis_entries: [{
+      id: "e1", session_id: "s1", block_id: "b1", deleted_at: null,
+      created_at: block().updated_at, comments, observation_chips: [],
+    }],
+  });
+  const oldDraft = (comments: string, observationChips: string[]) => {
+    enterBlockDraftScope(FIRST);
+    const key = { scope: FIRST, clientId: "c1", sessionId: "s1", blockId: "b1" };
+    expect(writeBlockDraft(key, {
+      base: [block().updated_at], savedAt: "2026-11-06T10:01:00.000Z", machineKind: "none",
+      fields: {
+        ...EMPTY_BLOCK_DRAFT,
+        primaryArea: "Upper lip", areas: [{ area: "Upper lip", laterality: "midline" }],
+        minutes: "15", comments, observationChips,
+      },
+    })).toBe(true);
+  };
+
+  const pass = (id: string, comments: string, hairs: number) => ({
+    id, session_id: "s1", block_id: "b1", deleted_at: null, created_at: block().updated_at,
+    comments, hairs_treated: hairs, observation_chips: ["Fine hair"],
+  });
+
+  it.each([
+    ["replaced", true, true],
+    ["removed", true, false],
+    ["added", false, true],
+  ] as const)("keeps an interrupted edit for copying when the first pass was %s at the same area version", async (_case, hadPass, hasPass) => {
+    const initial = block({ electrolysis_entries: hadPass ? [pass("a", "Original", 14)] : [] });
+    await open(view, { blocks: [initial] });
+    await press(q("edit-area-b1"));
+    await type(TEXT);
+    await leave();
+
+    const latest = block({ electrolysis_entries: hasPass ? [pass("b", "Replacement", 4)] : [] });
+    await open(view, { blocks: [latest] });
+    expect(q("kept-block-draft")!.dataset.restorable).toBe("false");
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain(TEXT);
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe(hasPass ? "Replacement" : "");
+    await press(q("save-treatment-area"));
+    expect(saves()).toBe(0);
+    expect(kept()).toHaveLength(1);
+    await leave();
+    await open(view, { blocks: [latest] });
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain(TEXT);
+    expect(saves()).toBe(0);
+  });
+
+  it.each([true, false])("cannot reapply findings from an older edit after a pass disappears, with successor %s", async (hasPass) => {
+    oldDraft("No pus", findings);
+    const latest = block({ electrolysis_entries: hasPass ? [pass("b", "Plain replacement", 4)] : [] });
+    await open(view, { blocks: [latest] });
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain("Unconfirmed observations");
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe(hasPass ? "Plain replacement" : "");
+    await press(q("save-treatment-area"));
+    expect(saves()).toBe(0);
+    await press(q("kept-block-draft-discard"));
+    await confirmYes();
+    await press(q("save-treatment-area"));
+    expect(saves()).toBe(1);
+    expect(blockActions.updateTreatmentAreaWithEntryAction.mock.calls[0][0]).toMatchObject({
+      firstEntryId: hasPass ? "b" : null,
+      readings: { observationChips: hasPass ? ["Fine hair"] : [] },
+    });
+  });
+
+  it("refuses an offered edit if the first pass changes before restoration", async () => {
+    const initial = block({ electrolysis_entries: [pass("a", "Original", 14)] });
+    const updated = block({ electrolysis_entries: [pass("b", "Replacement", 4)] });
+    await open(view, { blocks: [initial] });
+    await press(q("edit-area-b1"));
+    await type(TEXT);
+    await leave();
+    await open(view, { blocks: [initial] });
+    expect(q("kept-block-draft-restore")).not.toBeNull();
+    await renderView(view, { blocks: [updated] });
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain(TEXT);
+    await press(q("save-treatment-area"));
+    expect(saves()).toBe(0);
+  });
+
+  it("refuses a restored edit when the pass changes before Save", async () => {
+    const initial = block({ electrolysis_entries: [pass("a", "Original", 14)] });
+    const updated = block({ electrolysis_entries: [pass("b", "Replacement", 4)] });
+    await open(view, { blocks: [initial] });
+    await press(q("edit-area-b1"));
+    await type(TEXT);
+    await leave();
+    await open(view, { blocks: [initial] });
+    await press(q("kept-block-draft-restore"));
+    await renderView(view, { blocks: [updated] });
+    await press(q("save-treatment-area"));
+    expect(saves()).toBe(0);
+    expect(kept()).toHaveLength(1);
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe(TEXT);
+  });
+
+  it("keeps the original pass identity if a refresh replaced it while typing", async () => {
+    const initial = block({ electrolysis_entries: [pass("a", "Original", 14)] });
+    const latest = block({ electrolysis_entries: [pass("b", "Replacement", 4)] });
+    await open(view, { blocks: [initial] });
+    await press(q("edit-area-b1"));
+    await type(TEXT);
+    await renderView(view, { blocks: [latest] });
+    await type(TEXT + " after refresh");
+    await leave();
+    await open(view, { blocks: [latest] });
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain(TEXT + " after refresh");
+    await press(q("save-treatment-area"));
+    expect(saves()).toBe(0);
+  });
+
+  it("keeps a pre-update draft that split a note into findings for review only", async () => {
+    oldDraft("No pus", findings);
+    await open(view, { blocks: [withNote()] });
+    expect(q("kept-block-draft")!.dataset.restorable).toBe("false");
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft")!.textContent).toContain("older draft");
+    const copy = q("kept-block-draft-text")!.textContent;
+    for (const text of ["15", "No pus", "Unconfirmed observations", ...findings]) expect(copy).toContain(text);
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe(literal);
+    await press(q("save-treatment-area"));
+    expect(saves()).toBe(0);
+    expect(kept()).toHaveLength(1);
+    await press(q("kept-block-draft-discard"));
+    await confirmYes();
+    await press(q("save-treatment-area"));
+    expect(blockActions.updateTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
+    expect(blockActions.updateTreatmentAreaWithEntryAction.mock.calls[0][0]).toMatchObject({
+      readings: { comments: literal, observationChips: [] },
+    });
+  });
+
+  it("keeps unsaved wording and removals available even if an old draft contains no findings", async () => {
+    oldDraft("New wording", []);
+    await open(view, { blocks: [withNote()] });
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain("New wording");
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe(literal);
+    await leave();
+    await open(view, { blocks: [withNote()] });
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain("New wording");
+    expect(kept()).toHaveLength(1);
+    expect(saves()).toBe(0);
+  });
+
+  it("keeps an unbound older edit for copying even when the current note is plain", async () => {
+    oldDraft("Practitioner edit", ["Fine hair"]);
+    await open(view, { blocks: [withNote("Plain note")] });
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain("Practitioner edit");
+    expect(q("kept-block-draft-text")!.textContent).toContain("Fine hair");
+    await press(q("save-treatment-area"));
+    expect(saves()).toBe(0);
+    expect(kept()).toHaveLength(1);
+  });
+
+  it("restores an edit bound to the same pass when the saved note is plain", async () => {
+    await open(view, { blocks: [withNote("Plain note")] });
+    await press(q("edit-area-b1"));
+    await type("Practitioner edit");
+    await press(q("obs-chip-Fine hair"));
+    await leave();
+    await open(view, { blocks: [withNote("Plain note")] });
+    await press(q("kept-block-draft-restore"));
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe("Practitioner edit");
+    expect(saves()).toBe(0);
+    await press(q("save-treatment-area"));
+    expect(blockActions.updateTreatmentAreaWithEntryAction.mock.calls[0][0]).toMatchObject({
+      readings: { comments: "Practitioner edit", observationChips: ["Fine hair"] },
+    });
+  });
+
+  it("restores a current draft even when the saved note used to be split into findings", async () => {
+    const blocks = [withNote()];
+    await open(view, { blocks });
+    await press(q("edit-area-b1"));
+    await type("Practitioner edit");
+    await press(q("obs-chip-Fine hair"));
+    await leave();
+    await open(view, { blocks });
+    await press(q("kept-block-draft-restore"));
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe("Practitioner edit");
+    expect(saves()).toBe(0);
+    await press(q("save-treatment-area"));
+    expect(blockActions.updateTreatmentAreaWithEntryAction.mock.calls[0][0]).toMatchObject({
+      readings: { comments: "Practitioner edit", observationChips: ["Fine hair"] },
+    });
+  });
+
   it("a new area's text is offered on return, restored on request and never saved by the restore", async () => {
     await open(view);
     await openNew();
@@ -174,6 +376,23 @@ describe.each(["new", "current"] as const)("unsaved settings-block text in the %
     });
   }
 
+  it.each([
+    ["001", "1"],
+    ["  First line\nSecond line  ", "First line\nSecond line"],
+  ])("keeps the unsaved note %j for review when the newer note is %j", async (typed, saved) => {
+    await open(view, { blocks: [withNote("Earlier note")] });
+    await press(q("edit-area-b1"));
+    await type(typed);
+    await leave();
+    await open(view, { blocks: [{ ...withNote(saved), updated_at: "2026-11-06T11:30:00.000Z" }] });
+    expect(kept()).toHaveLength(1);
+    expect(q("kept-block-draft")!.dataset.restorable).toBe("false");
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain(typed);
+    expect(q<HTMLTextAreaElement>("additional-notes")!.value).toBe(saved);
+    expect(saves()).toBe(0);
+  });
+
   it("refuses to restore over an area that changed since, but still shows the text to copy", async () => {
     await open(view, { blocks: [block()] });
     await press(q("edit-area-b1"));
@@ -247,6 +466,43 @@ describe("what ends a kept draft", () => {
     expect(kept()).toHaveLength(1);
     await press(q("save-treatment-area"));
     expect(kept()).toHaveLength(0);
+  });
+
+  it.each(["new", "current"] as const)("keeps an unsubmitted new area for copying when a second tab saves identical text in the %s view", async (view) => {
+    await open(view);
+    await openNew();
+    await type("1");
+    await leave();
+    const [key] = kept();
+    const before = sessionStorage.getItem(key);
+    expect(before).toContain('"comments":"1"');
+    const other = block({
+      primary_area: null, side: null,
+      electrolysis_entries: [{ id: "e1", created_at: "2026-11-06T10:00:00.000Z", comments: "1", observation_chips: [], deleted_at: null }],
+    });
+    await open(view, { blocks: [other] });
+    expect(q("kept-block-draft")?.getAttribute("data-restorable")).toBe("false");
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain("1");
+    expect(sessionStorage.getItem(key)).toBe(before);
+    expect(saves()).toBe(0);
+  });
+
+  it("keeps a refused create when a different tab saves the same text", async () => {
+    blockActions.createTreatmentAreaWithEntryAction.mockResolvedValueOnce({ ok: false, error: "Refused." });
+    await open("new");
+    await type(TEXT);
+    await press(q("save-treatment-area"));
+    await leave();
+    const other = block({
+      primary_area: null, side: null,
+      electrolysis_entries: [{ id: "e1", created_at: "2026-11-06T10:00:00.000Z", comments: TEXT, observation_chips: [], deleted_at: null }],
+    });
+    await open("new", { blocks: [other] });
+    expect(kept()).toHaveLength(1);
+    expect(q("kept-block-draft-text")!.textContent).toContain(TEXT);
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(saves()).toBe(1);
   });
 
   it("a create whose answer was lost is not offered back when the chart already holds it", async () => {
@@ -381,7 +637,7 @@ describe("a shared iPad", () => {
 describe("what a restore puts back", () => {
   const keep = (over: Partial<StoredBlockDraft> & { fields: StoredBlockDraft["fields"] }) => {
     enterBlockDraftScope(FIRST);
-    writeBlockDraft({ scope: FIRST, clientId: "c1", sessionId: "s1", blockId: "b1" }, { base: [block().updated_at], savedAt: "2026-12-20T10:00:00.000Z", machineKind: "none", ...over });
+    writeBlockDraft({ scope: FIRST, clientId: "c1", sessionId: "s1", blockId: "b1" }, { base: editDraftBase(block().updated_at, null), noteFormat: "literal", savedAt: "2026-12-20T10:00:00.000Z", machineKind: "none", ...over });
   };
   const sent = () => blockActions.updateTreatmentAreaWithEntryAction.mock.calls[0][0];
 
