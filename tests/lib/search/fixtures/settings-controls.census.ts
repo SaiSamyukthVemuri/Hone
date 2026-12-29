@@ -385,10 +385,10 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
   },
   {
     page: "/settings/subscription",
-    label: "Tax ID",
+    label: "Billing address and tax ID",
     role: "owner",
     decision: "excluded",
-    reason: "Tax ID management depends on the studio's eligibility and its Stripe portal configuration.",
+    reason: "It depends on the studio's eligibility and its Stripe portal configuration.",
   },
   {
     page: "/settings/subscription",
@@ -594,6 +594,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     role: "owner",
     decision: "searchable",
     entryId: "settings-data-delete",
+  },
+  {
+    page: "/settings/support-access",
+    label: "Support access",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-support-access",
   },
   {
     page: "/settings/launch",

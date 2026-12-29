@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { Client } from "pg";
-import { adminQuery, asUser, closePool, resolveLocalDbUrl } from "./helpers/harness";
+import { parkedOrSettled } from "./helpers/waitlist-concurrency";
+import { adminQuery, adminTx, asUser, closePool, type UserQuery } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 const created: string[] = [];
 async function visit(opts: { completed?: boolean; on?: boolean } = {}): Promise<PaymentScenario> {
@@ -19,15 +19,23 @@ async function visit(opts: { completed?: boolean; on?: boolean } = {}): Promise<
   return s;
 }
 afterAll(async () => {
-  for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
-  await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'split_payments' and studio_id = any($1::uuid[])`, [created]).catch(() => undefined);
-  await closePool();
+  const failures: unknown[] = [];
+  try {
+    await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'split_payments' and studio_id = any($1::uuid[])`, [created])
+      .catch((err) => failures.push(err));
+    for (const id of created) await cleanupPaymentScenario(id).catch((err) => failures.push(err));
+  } finally {
+    await closePool().catch((err) => failures.push(err));
+  }
+  if (failures.length) throw new AggregateError(failures, "Visit payment fixture cleanup failed");
 });
-const asOwner = <T,>(s: PaymentScenario, fn: (q: (t: string, p?: unknown[]) => Promise<{ rows: any[] }>) => Promise<T>) => asUser(s.practitionerUserId, fn);
+const asOwner = <T,>(s: PaymentScenario, fn: (q: UserQuery) => Promise<T>) => asUser(s.practitionerUserId, fn);
 const ensure = (s: PaymentScenario, final: number | null = null, reason: string | null = null) =>
   asOwner(s, (q) => q(`select * from public.ensure_visit_bill($1,$2,$3,$4,false)`, [s.studioId, s.appointmentId, final, reason])).then((r) => r.rows[0]);
+const payIn = (q: UserQuery, s: PaymentScenario, method: string, cents: number, submission = randomUUID()) =>
+  q(`select * from public.record_visit_external_payment($1,$2,$3,$4,$5,null)`, [s.studioId, s.appointmentId, method, cents, submission]).then((r) => r.rows[0]);
 const pay = (s: PaymentScenario, method: string, cents: number, submission = randomUUID()) =>
-  asOwner(s, (q) => q(`select * from public.record_visit_external_payment($1,$2,$3,$4,$5,null)`, [s.studioId, s.appointmentId, method, cents, submission])).then((r) => r.rows[0]);
+  asOwner(s, (q) => payIn(q, s, method, cents, submission));
 const confirm = (s: PaymentScenario, id: string) => asOwner(s, (q) => q(`select * from public.confirm_visit_external_payment($1,$2)`, [s.studioId, id])).then((r) => r.rows[0]);
 const voidIt = (s: PaymentScenario, id: string, reason = "synthetic void") =>
   asOwner(s, (q) => q(`select * from public.void_visit_external_payment($1,$2,$3)`, [s.studioId, id, reason])).then((r) => r.rows[0]);
@@ -39,8 +47,8 @@ const position = (s: PaymentScenario) =>
   asOwner(s, (q) => q(`select * from public.get_visit_payment_position($1,$2)`, [s.studioId, s.appointmentId])).then((r) => r.rows[0]);
 let tokenSeq = 0;
 const token = () => `${Date.now().toString(36)}${(tokenSeq++).toString(36)}${randomUUID().slice(0, 6)}`;
-const card = (s: PaymentScenario, cents: number, status: "ready" | "succeeded" = "succeeded", submission: string | null = null) =>
-  adminQuery(
+const card = (s: PaymentScenario, cents: number, status: "ready" | "succeeded" = "succeeded", submission: string | null = null, run: UserQuery = adminQuery) =>
+  run(
     `insert into public.payment_charge_attempts
        (studio_id, charge_reason, client_id, session_id, appointment_id, created_by_practitioner_id, amount_cents, currency, status, stripe_livemode, stripe_account_id,
         client_payment_method_id, card_authorization_signature_id, stripe_payment_intent_id, stripe_charge_id, charged_at, submission_id)
@@ -122,6 +130,42 @@ describe("0394 splitting one visit: $100 card, $50 cash, $75 transfer", () => {
     expect(await collected(s)).toBe(10000);
   });
 });
+async function backend(q: UserQuery): Promise<number> {
+  await q("set local statement_timeout = '6s'");
+  return (await q("select pg_backend_pid() as pid")).rows[0].pid;
+}
+
+async function compete<T>(
+  hold: (q: UserQuery) => Promise<unknown>,
+  start: (identify: (q: UserQuery) => Promise<void>) => Promise<T>,
+  beforeCommit?: (q: UserQuery) => Promise<unknown>,
+): Promise<T> {
+  const started = Promise.withResolvers<number>();
+  const inflight: Promise<T>[] = [];
+  try {
+    const { pending } = await adminTx(async (q) => {
+      const holder = await backend(q);
+      await hold(q);
+      const pending = start(async (waiter) => { started.resolve(await backend(waiter)); });
+      inflight.push(pending);
+      void pending.then(
+        () => started.reject(new Error("Contender completed before identifying its connection")),
+        (cause) => started.reject(new Error("Contender failed before identifying its connection", { cause })),
+      );
+      const waiter = await started.promise;
+      expect(waiter).not.toBe(holder);
+      expect(await parkedOrSettled(waiter, pending, 4_000)).toBe("parked");
+      const blockers = await adminQuery("select pg_blocking_pids($1) as ids", [waiter]);
+      expect(blockers.rows).toEqual([{ ids: [holder] }]);
+      await beforeCommit?.(q);
+      return { pending };
+    });
+    return await pending;
+  } finally {
+    await Promise.allSettled(inflight);
+  }
+}
+
 describe("0394 a pending transfer RESERVES its amount (both click orders and a real race)", () => {
   async function reserved() {
     const s = await visit();
@@ -157,6 +201,34 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
       expect((await attempts(s)).length).toBe(1);
     }
   });
+  it("a card and a transfer for the last $75 at the same moment, many times: exactly one holds it and the bill never passes $225", async () => {
+    for (let i = 0; i < 4; i += 1) {
+      const s = await visit();
+      await ensure(s);
+      await card(s, 15000);
+      const [t, k] = await Promise.allSettled([pay(s, "paid_e_transfer", 7500), card(s, 7500, "ready")]);
+      const transfer = t.status === "fulfilled" ? t.value.result : String(t.reason);
+      const cardAnswer = k.status === "fulfilled" ? "made" : k.reason.code;
+      expect(["recorded + PY001", "exceeds_balance + made"]).toContain(`${transfer} + ${cardAnswer}`);
+      expect(await collected(s)).toBe(22500);
+    }
+  });
+  it("card first, overlap FORCED: a transfer sent while the card is still being written waits for it, then is refused and records nothing", async () => {
+    const s = await visit();
+    await ensure(s);
+    await card(s, 15000);
+    const transfer = await compete(
+      (q) => card(s, 7500, "ready", null, q),
+      (identify) => asOwner(s, async (q) => {
+        await identify(q);
+        return payIn(q, s, "paid_e_transfer", 7500);
+      }),
+    );
+    expect(transfer.result).toBe("exceeds_balance");
+    expect((await adminQuery(`select 1 from public.visit_external_payments where studio_id=$1`, [s.studioId])).rowCount).toBe(0);
+    expect((await attempts(s)).map((a) => [a.amount_cents, a.status])).toEqual([[15000, "succeeded"], [7500, "ready"]]);
+    expect(await collected(s)).toBe(22500);
+  });
   it("two cards racing for the last $75 of a visit: exactly one is made", async () => {
     const s = await visit();
     await ensure(s);
@@ -167,23 +239,17 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
   });
   it("overlap is FORCED, not hoped for: while another transaction holds the visit's lock, a card waits behind it, then is refused", async () => {
     const { s, transferId } = await reserved();
-    const holder = new Client({ connectionString: resolveLocalDbUrl() });
-    await holder.connect();
-    try {
-      await holder.query("begin");
-      await holder.query("select pg_advisory_xact_lock(public.appointment_settlement_lock_key($1))", [s.appointmentId]);
-      let settled = false;
-      const attempt = card(s, 7500, "ready").then(() => "made", (e) => e.code as string).finally(() => { settled = true; });
-      await new Promise((r) => setTimeout(r, 700));
-      expect(settled).toBe(false);
-      await holder.query("update public.visit_external_payments set state = 'confirmed', confirmed_by_practitioner_id = recorded_by_practitioner_id where id = $1", [transferId]);
-      await holder.query("commit");
-      expect(await attempt).toBe("PY002");
-      expect(await collected(s)).toBe(22500);
-      expect((await attempts(s)).length).toBe(1);
-    } finally {
-      await holder.end();
-    }
+    const result = await compete(
+      (q) => q("select pg_advisory_xact_lock(public.appointment_settlement_lock_key($1))", [s.appointmentId]),
+      (identify) => adminTx(async (q) => {
+        await identify(q);
+        return card(s, 7500, "ready", null, q);
+      }).then(() => "made", (e) => e.code as string),
+      (q) => q("update public.visit_external_payments set state = 'confirmed', confirmed_by_practitioner_id = recorded_by_practitioner_id where id = $1", [transferId]),
+    );
+    expect(result).toBe("PY002");
+    expect(await collected(s)).toBe(22500);
+    expect((await attempts(s)).length).toBe(1);
   });
   it("a void releases the $75: one $75 card then succeeds, exactly once", async () => {
     const { s, transferId } = await reserved();

@@ -10,6 +10,7 @@ const subRetrieve = vi.fn();
 const subUpdate = vi.fn();
 vi.mock("stripe", () => ({
   default: class {
+    on() {}
     prices = { retrieve };
     checkout = { sessions: { create } };
     subscriptions = { retrieve: subRetrieve, update: subUpdate };
@@ -39,6 +40,7 @@ function stripePrice(id: string, currencyOptions?: Record<string, object>) {
     livemode: false,
     unit_amount: id === STUDIO ? PLANS.studio.unitAmount : PLANS.solo.unitAmount,
     recurring: { interval: "month", interval_count: 1 },
+    tax_behavior: "exclusive", product: { tax_code: "txcd_10103001" },
     ...(currencyOptions ? { currency_options: currencyOptions } : {}),
   };
 }
@@ -97,7 +99,7 @@ describe("checkout reads the price with its currency_options", () => {
     retrieve.mockImplementation(async (id: string) => stripePrice(id, { usd: {} }));
     const result = await checkout();
     expect(result.ok).toBe(true);
-    expect(retrieve).toHaveBeenCalledWith(SOLO, { expand: ["currency_options"] });
+    expect(retrieve).toHaveBeenCalledWith(SOLO, { expand: ["currency_options", "product"] });
   });
 
   it("refuses a price that can also be charged in another currency, and creates no session", async () => {
@@ -118,7 +120,7 @@ describe("a tier change reads the target price with its currency_options", () =>
   it("refuses a target price offered in another currency, and updates nothing", async () => {
     retrieve.mockImplementation(async (id: string) => stripePrice(id, { usd: {}, eur: {} }));
     await expect(createBillingStripeClient(ENV).applyOwnerChange(CHANGE)).rejects.toThrow("Unexpected tier price");
-    expect(retrieve).toHaveBeenCalledWith(STUDIO, { expand: ["currency_options"] });
+    expect(retrieve).toHaveBeenCalledWith(STUDIO, { expand: ["currency_options", "product"] });
     expect(subUpdate).not.toHaveBeenCalled();
   });
 

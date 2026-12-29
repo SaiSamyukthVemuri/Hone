@@ -5,6 +5,7 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { BooksClient } from "./books-client";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 export const metadata = { title: "Books" };
 
 export default async function BooksPage() {

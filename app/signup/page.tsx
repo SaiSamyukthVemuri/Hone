@@ -1,12 +1,17 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { planPriceLabel, checkoutAllowedFor, isSelfServeCheckoutEnabled, signupPageOpen } from "@/lib/subscriptions/plans";
-import { selectedPlanFromQuery, signedInBuyerPlanChoices } from "@/lib/subscriptions/plan-selection";
+import { planPriceLabel, checkoutAllowedFor, isSelfServeCheckoutEnabled, parsePlanKey, signupPageOpen } from "@/lib/subscriptions/plans";
+import { selectedPlanFromQuery, SIGNUP_CHOICE_COOKIE, signedInBuyerPlanChoices } from "@/lib/subscriptions/plan-selection";
+import { SignupFrame } from "@/components/billing/signup-frame";
+import { cx, INTERACTIVE_CARD } from "@/components/ui/control-base";
+import { botCheckSiteKey } from "@/lib/auth/bot-check";
 import { createClient } from "@/lib/supabase/server";
 import { listActiveStudioMemberships } from "@/lib/supabase/queries";
 import { ExistingStudioChoice } from "./ExistingStudioChoice";
 import { SignupForm } from "./SignupForm";
+import { PrivacyNotice } from "@/app/_components/PrivacyNotice";
 
 export const dynamic = "force-dynamic";
 
@@ -20,12 +25,16 @@ export const metadata: Metadata = {
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ plan?: string | string[]; returning?: string; reason?: string | string[] }>;
+  searchParams: Promise<{ plan?: string | string[]; returning?: string; reason?: string | string[]; code?: string | string[]; error_code?: string | string[] }>;
 }) {
   if (!signupPageOpen(process.env)) notFound();
   const query = await searchParams;
-  const plan = selectedPlanFromQuery(query.plan);
-  const returning = query.returning === "1";
+  const asked = selectedPlanFromQuery(query.plan);
+  const fromEmail = query.code !== undefined || query.error_code !== undefined;
+  const remembered =
+    fromEmail && !asked && query.returning === undefined ? (await cookies()).get(SIGNUP_CHOICE_COOKIE)?.value : undefined;
+  const plan = asked ?? parsePlanKey(remembered);
+  const returning = query.returning === "1" || remembered === "signin";
   const db = await createClient();
   const {
     data: { user },
@@ -42,30 +51,38 @@ export default async function SignupPage({
     const reason = typeof query.reason === "string" ? query.reason : undefined;
     return await ExistingStudioChoice({ plan, studios: owned, reason });
   }
+  // Constraint: an email that also carries a link lands here; the callback signs the buyer in and brings them back.
+  if (typeof query.code === "string") {
+    const back = returning ? "/signup?returning=1" : plan ? "/signup?plan=" + plan : "/signup";
+    redirect("/auth/callback?next=" + encodeURIComponent(back) + "&code=" + encodeURIComponent(query.code));
+  }
   return (
-    <SignupForm
-      plan={returning ? null : plan}
-      mode={returning ? "signin" : "start"}
-      google={isSelfServeCheckoutEnabled(process.env)}
-    />
+    <>
+      <SignupForm
+        plan={returning ? null : plan}
+        mode={returning ? "signin" : "start"}
+        google={isSelfServeCheckoutEnabled(process.env)}
+        linkRefused={query.error_code !== undefined}
+        botCheckKey={botCheckSiteKey(process.env)}
+      />
+      <PrivacyNotice />
+    </>
   );
 }
 
 function PlanChoiceForBuyer() {
   return (
-    <main className="mx-auto grid min-h-screen max-w-md content-center gap-5 px-6">
-      <h1 className="text-3xl font-semibold">Choose your plan</h1>
-      <p>You add your studio details after payment.</p>
+    <SignupFrame step={2} title="Choose your plan">
       <ul className="grid gap-3">
         {signedInBuyerPlanChoices().map((choice) => (
           <li key={choice.plan}>
-            <Link href={choice.href} prefetch={false} className="block rounded border p-3">
-              <strong>{choice.label}</strong>
-              <span className="block text-sm">{planPriceLabel(choice.plan)}</span>
+            <Link href={choice.href} prefetch={false} className={cx("block rounded-xl border border-line-strong bg-surface px-4 py-3 text-sm", INTERACTIVE_CARD)}>
+              <strong className="font-semibold">{choice.label}</strong>
+              <span className="block text-fg-muted">{planPriceLabel(choice.plan)}</span>
             </Link>
           </li>
         ))}
       </ul>
-    </main>
+    </SignupFrame>
   );
 }

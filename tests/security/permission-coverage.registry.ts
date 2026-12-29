@@ -1,29 +1,3 @@
-// The explicit decision for every path that can write or release protected data, held beside the census that finds
-// them (permission-census.ts). permission-coverage.test.ts requires that:
-//   * every exported server action and every HTTP handler of a route file has an entry here, and no entry is stale;
-//   * each entry equals what the code of that entry actually does today (its gate), so a refactor that removes an
-//     owner guard, or adds a service-role client, fails here and is reviewed instead of passing unnoticed;
-//   * every database command the app calls by name is listed, so a new one needs a decision.
-//
-// HOW TO READ AN ENTRY (grammar in permission-census.ts):
-//   observed(keys)      also asks the permission engine, observe only
-//   owner(helper|self)  a non-owner is refused at the top of its body
-//   owner?(helper)      the helper only returns a refusal value; read the entry before relying on it
-//   receptionist(selected_studio) first awaits the active receptionist guard for the selected studio.
-//   staff               reaches the practitioner-and-studio helper. A receptionist is not a practitioner, so none of
-//                       these is reachable by one. NO role distinction is found at the top of the body.
-//   not_staff(class)    no staff session by design; the class is checked against the path
-//   +admin              also uses a service-role client (bypasses row security)
-//
-// LIMITS, stated so nobody reads more into them than is there. The census sees only what an entry does itself, or
-// through a helper it calls at the top level, to three calls deep. "staff" therefore means "no owner guard found
-// there", NOT "any practitioner may do this": a guard nested inside a try whose catch carries on, or one that depends
-// on a condition, is not seen. Read the entry. These owner-only cases were confirmed by hand and read as "staff":
-// updateStudioBookingPrefsAction and updateNewClientAdmissionModeAction (assertOwner inside a try), moveServiceAction.
-// Nothing here says the engine governs an entry: only `observed` entries ask it, and only to record the answer.
-//
-// TO ADD AN ENTRY: write what the code does, in the same words the test derives. A new action, route or database
-// command must be added here, with the gate it really has.
 
 export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "app/(app)/appointment-settlement-actions.ts": {
@@ -32,9 +6,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     finishVisitAndWaiveFeeAction: "owner(self)",
     supersedeAppointmentSettlementAction: "staff",
   },
-  // HON-123 / HON-122. Every action takes its studio and person from the signed-in session through ONE helper that returns null unless the practitioner is
-  // the OWNER (checkout money is owner-only, HON-44), and refuses before any read when it does. "owner?(owner)" is that helper. The three that also use the
-  // service role (prepare, run, receipt) re-derive the studio from the session and scope every row to it.
   "app/(app)/visit-payment-actions.ts": {
     getSplitStateAction: "owner?(owner)",
     startSplitBillAction: "owner?(owner)",
@@ -276,7 +247,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     GET: "owner(self)",
   },
   "app/(app)/financials/books/actions.ts": {
+    answerFeeOverlapAction: "owner(self)",
     bulkCategorizeAction: "owner(self)",
+    checkStripeFeesAction: "owner(self)",
     discardReceiptAction: "owner(self)",
     importHistoryAction: "owner(self)",
     importBatchAction: "owner(self)",
@@ -287,6 +260,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     saveExpenseAction: "owner(self)",
     saveIncomeAction: "owner(self)",
     saveRecurringAction: "owner(self)",
+    setStripeFeesFromAction: "owner(self)",
     uploadReceiptAction: "owner(self)",
     voidExpenseAction: "owner(self)",
     voidIncomeAction: "owner(self)",
@@ -376,6 +350,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     refreshStripeStatusAction: "owner(self)+admin",
     openStripeDashboardAction: "owner(self)+admin",
   },
+  "app/(app)/settings/payments/platform-fee-actions.ts": {
+    acceptPlatformFeeAction: "owner(self)+admin",
+  },
   "app/(app)/settings/payments/cancellation-fee-actions.ts": {
     saveCancellationFeeRulesAction: "staff",
     setCancellationFeeRulesEnabledAction: "staff",
@@ -440,20 +417,22 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     setStudioSmsSettingsAction: "owner(self)",
   },
   "app/(app)/settings/subscription/actions.ts": {
-    changeSubscription: "owner(requireOwnerBilling)",
+    changeSubscription: "owner(requireOwnerBilling)+admin",
     loadOlderInvoices: "owner(requireOwnerBilling)",
     openOwnerBilling: "owner(requireOwnerBilling)",
     payOutstandingInvoice: "owner(requireOwnerBilling)",
     restartSubscription: "owner(requireOwnerBilling)+admin",
     updateBillingCard: "owner(requireOwnerBilling)",
   },
+  "app/(app)/settings/support-access/actions.ts": {
+    answerSupportRequestAction: "owner(self)",
+    stopSupportAccessAction: "owner(self)",
+  },
   "app/(app)/settings/team/actions.ts": {
     invitePractitionerAction: "owner(assertOwner)",
     revokeInvitationAction: "owner(assertOwner)",
     removePractitionerAction: "owner(assertOwner)+admin",
   },
-  // Deactivate or reactivate a front-desk receptionist. The inline owner check runs before any database call, then the service-role command is
-  // scoped to the server-derived studio and owner (see the allowlist entry).
   "app/(app)/settings/team/receptionist-actions.ts": {
     setReceptionistActiveAction: "owner(self)+admin",
   },
@@ -510,6 +489,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(auth)/accept-invitation/actions.ts": {
     acceptInvitationAction: "not_staff(auth)+admin",
     acceptChosenInvitationAction: "not_staff(auth)+admin",
+    acceptOfferAction: "not_staff(auth)+admin",
   },
   "app/(auth)/auth/callback/route.ts": {
     GET: "not_staff(auth)",
@@ -531,6 +511,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     // #1878: an existing owner's explicitly confirmed additional studio; the same gates (verified account, never a
     // receptionist), then 0430's claim_hone_another_studio rechecks ownership and receptionist state in the database.
     beginAnotherStudioCheckout: "not_staff(auth)+admin",
+    // 0601: a plan for the studio the owner has; claim_hone_studio_plan rechecks the active owner of that studio.
+    beginStudioPlanCheckout: "not_staff(auth)+admin",
   },
   "app/actions/demo.ts": {
     submitDemoRequest: "not_staff(public_booking)+admin",
@@ -546,13 +528,59 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     sendTestCriticalAlertAction: "not_staff(platform_admin)",
     resolveOpsAlertAction: "not_staff(platform_admin)+admin",
   },
+  "app/admin/rollouts/actions.ts": {
+    setRolloutModeAction: "not_staff(platform_admin)",
+    addPilotStudioAction: "not_staff(platform_admin)",
+    removePilotStudioAction: "not_staff(platform_admin)",
+  },
+  "app/admin/subscriptions/actions.ts": {
+    settleHeldAction: "not_staff(platform_admin)",
+    recordHeldAgainAction: "not_staff(platform_admin)",
+  },
+  "app/admin/taxes/actions.ts": {
+    startTaxAction: "not_staff(platform_admin)",
+    endTaxAction: "not_staff(platform_admin)",
+    emailOwnersAction: "not_staff(platform_admin)",
+  },
+  "app/admin/terms-notice/actions.ts": {
+    termsNoticeAction: "not_staff(platform_admin)",
+    termsNoticeChoiceAction: "not_staff(platform_admin)",
+    termsNoticeDeliveryAction: "not_staff(platform_admin)",
+  },
   "app/admin/studios/[id]/actions.ts": {
     resendWelcomeEmailAction: "not_staff(platform_admin)+admin",
     sendNewOwnerInvitationAction: "not_staff(platform_admin)+admin",
     markBookingPageReviewedAction: "not_staff(platform_admin)+admin",
   },
+  "app/admin/studios/[id]/agreement-actions.ts": {
+    reviseOfferAction: "not_staff(platform_admin)",
+    sendOfferAction: "not_staff(platform_admin)",
+    withdrawInvitationAction: "not_staff(platform_admin)",
+    extendFreeAccessAction: "not_staff(platform_admin)",
+  },
+  "app/admin/studios/[id]/access-ending-actions.ts": {
+    startAccessEndingAction: "not_staff(platform_admin)",
+    resendAccessEndingAction: "not_staff(platform_admin)",
+    keepAccessAction: "not_staff(platform_admin)",
+  },
+  "app/admin/studios/[id]/support/actions.ts": {
+    requestSupportAction: "not_staff(platform_admin)",
+    stopSupportAction: "not_staff(platform_admin)",
+  },
+  "app/admin/studios/[id]/support/[session]/state/route.ts": {
+    GET: "not_staff(platform_admin)",
+  },
+  "app/admin/studios/[id]/platform-fee-notice-actions.ts": {
+    sendPlatformFeeNoticeAction: "not_staff(platform_admin)",
+    recordPlatformFeeNoticeAction: "not_staff(platform_admin)",
+  },
+  "app/admin/studios/[id]/platform-fee-exemption-actions.ts": {
+    setPlatformFeeExemptionAction: "not_staff(platform_admin)+admin",
+  },
   "app/admin/studios/new/actions.ts": {
-    createStudioWithOwnerInvite: "not_staff(platform_admin)+admin",
+    saveStudioDraftAction: "not_staff(platform_admin)",
+    discardStudioDraftAction: "not_staff(platform_admin)",
+    createStudioAction: "not_staff(platform_admin)",
   },
   "app/api/admin/runtime/route.ts": {
     GET: "not_staff(platform_admin)",
@@ -568,6 +596,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/api/cron/appointment-reminders/route.ts": {
     GET: "not_staff(cron)+admin",
+  },
+  "app/api/cron/books-stripe-fees/route.ts": {
+    GET: "not_staff(cron)",
   },
   "app/api/cron/calendar-reconcile/route.ts": {
     GET: "not_staff(cron)+admin",
@@ -595,6 +626,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/api/cron/subscription-changes/route.ts": {
     GET: "not_staff(cron)",
+  },
+  "app/api/cron/subscription-compare/route.ts": {
+    GET: "not_staff(cron)+admin",
   },
   "app/api/cron/subscription-emails/route.ts": {
     GET: "not_staff(cron)+admin",
@@ -658,8 +692,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/stripe/webhook/route.ts": {
     POST: "not_staff(webhook)+admin",
   },
-  // HON-90: the US platform's endpoint; the same handler, signature-verified with the US platform's own secret.
-  // It holds no database client of its own: the shared handler it delegates to is registered above.
   "app/api/stripe/webhook-us/route.ts": {
     POST: "not_staff(webhook)",
   },
@@ -788,11 +820,18 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     rescheduleAppointmentViaTokenAction: "not_staff(token_link)+admin",
   },
 };
-
-// Database commands the app calls by name (`.rpc("name")`). The set is pinned so a new one needs a decision.
-// permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
-// privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "resolve_active_studio_sms_sender",
+  "open_studio_platform_fee",
+  "accept_studio_platform_fee",
+  "claim_session_payment_with_platform_fee",
+  "platform_fee_accounts",
+  "platform_fee_hone_refund_ids",
+  "platform_fee_taken_back_open",
+  "platform_fee_totals",
+  "record_platform_fee_state",
+  "set_studio_platform_fee_exemption",
+  "studio_took_card_payment",
   "claim_first_visit_stripe_customer",
   "reserve_first_visit_card",
   "booking_card_requirement_met",
@@ -838,6 +877,15 @@ export const RPC_NAMES: readonly string[] = [
   "claim_hone_owner_subscription_notice",
   "claim_hone_paid_signup_alert",
   "claim_hone_restart",
+  "record_hone_checkout_consents",
+  "record_hone_plan_change_consent",
+  "owe_hone_tax_notice",
+  "owe_hone_tax_start",
+  "hone_taxes_announced",
+  "owe_hone_renewal_notice",
+  "claim_hone_purchase_notice",
+  "hone_billing_invoice_known",
+  "hone_studios_of_purchases",
   "claim_hone_signup",
   "hone_owner_signup_state",
   "claim_hone_subscription_change",
@@ -912,6 +960,7 @@ export const RPC_NAMES: readonly string[] = [
   "join_new_client_waitlist_with_phone_and_sms_answer",
   "latest_setup_for_client",
   "list_dismissed_attention",
+  "list_platform_rollout",
   "list_waitlist_times_feedback",
   "mark_appointment_complete",
   "mark_appointment_no_show",
@@ -991,7 +1040,6 @@ export const RPC_NAMES: readonly string[] = [
   "resolve_payment_refund_review",
   "mark_payment_refund_reviewed",
   "get_payment_refund_failure_reviews",
-  "resolve_active_studio_sms_sender",
   "resolve_new_client_waitlist_invitation",
   "resolve_waitlist_invitation_followup",
   "resolve_waitlist_invitation_recipient_identity",
@@ -1007,7 +1055,9 @@ export const RPC_NAMES: readonly string[] = [
   "save_client_card_on_file_ordered",
   "save_client_note_draft",
   "upsert_client_budget_context",
+  "record_practice_stripe_records",
   "replace_practice_budget",
+  "set_practice_stripe_fees_from",
   "sweep_client_note_drafts",
   "save_weekly_availability",
   "set_appointment_notes",
@@ -1024,7 +1074,6 @@ export const RPC_NAMES: readonly string[] = [
   "set_session_treatment_plan",
   "set_sterile_item_used_up",
   "set_studio_managed_appointments",
-  "set_studio_payment_jurisdiction",
   "set_studio_receptionist_active",
   "set_treatment_image_capture_stage",
   "set_treatment_image_note",
@@ -1067,9 +1116,13 @@ export const RPC_NAMES: readonly string[] = [
   "claim_studio_welcome_email",
   "finish_hone_cancel_change",
   "finish_studio_welcome_email",
-  "owe_studio_welcome_email",
   "record_hone_cancel_schedule",
+  "resolve_held_hone_signup",
   "claim_hone_another_studio",
+  "claim_hone_studio_plan",
+  // 0601: a first purchase that now pays for another studio, and why a payment is held. Service-role only.
+  "use_hone_checkout_for_another_studio",
+  "hone_held_purchase",
   // 0526: the webhook's renewal read, voided-renewal and written-off records, all service-role only.
   "read_hone_renewal_invoices_to_reconcile",
   "record_hone_renewal_invoice_voided",
@@ -1078,20 +1131,28 @@ export const RPC_NAMES: readonly string[] = [
   // under the owner lock paid provisioning holds.
   "freeze_studio_welcome_email",
   "hone_admin_invite_studio_owner",
+  // 0599: agreements with Hone. The operator commands run through runCommand (lib/commercial/server.ts), listed under DYNAMIC_RPC_FILES;
+  // their grants are pinned by tests/db/studio-agreements-0599.db.test.ts.
+  "accept_studio_offer",
+  "claim_studio_message",
+  "finish_studio_message",
+  "hone_studio_subscriptions",
+  // 0605: what the Admin pages read, service-role only.
+  "hone_admin_subscriptions",
+  "hone_admin_held_purchases",
+  "hone_admin_studio_facts",
+  // 0606: support access. The owner answers and stops as the signed-in user; the operator reads through the server only.
+  "hone_support_history",
+  "open_support_part",
+  "my_support_notice",
+  "my_support_sessions",
+  "my_access_ending",
+  "my_hone_agreement",
+  "my_studio_offers",
+  // 0607: the email about new Terms. queue_terms_notices and choose_terms_notice run through runCommand like the commands of 0599.
+  "record_terms_notice_delivery",
+  "terms_notice_studios",
 ];
-
-// The real EXECUTE privileges of every database command above, read from a migrated database by
-// tests/db/permission-rpc-privileges.db.test.ts and pinned here. One letter per role, in the order anon, authenticated,
-// service_role ("a", "u", "s", or "-" when the role cannot run it), then "D" for security definer or "I" for invoker.
-// "ABSENT" means no function of that name exists in the public schema of a database built from the repository
-// migrations. The two appointment-email commands are absent on production and in the repository (an unapplied
-// operation authority); the app falls back to the legacy path when the call finds no such function. The client-group
-// commands and set_studio_managed_appointments are ABSENT because their migrations are not in the repository chain
-// yet. When one lands it will no longer be ABSENT and this test fails until its real grants are recorded, which is
-// intended. A second group after
-// a comma is a second overload. A command the signed-in app user can run ("u") is reachable by a
-// receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
-// action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_first_visit_stripe_customer: "--sD",
   reserve_first_visit_card: "--sD",
@@ -1122,7 +1183,9 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   release_public_booking_hold: "--sD",
   confirm_public_booking_hold_with_policy: "--sD",
   upsert_client_budget_context: "-u-I",
+  record_practice_stripe_records: "--sD",
   replace_practice_budget: "-u-I",
+  set_practice_stripe_fees_from: "-u-I",
   add_electrolysis_pass: "-u-D",
   admin_accept_pending_invitation: "--sD,--sD",
   admin_complete_onboarding: "--sD",
@@ -1146,6 +1209,15 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_hone_owner_subscription_notice: "--sD",
   claim_hone_paid_signup_alert: "--sD",
   claim_hone_restart: "--sD",
+  record_hone_checkout_consents: "--sD",
+  record_hone_plan_change_consent: "--sD",
+  owe_hone_tax_notice: "--sD",
+  owe_hone_tax_start: "--sD",
+  hone_taxes_announced: "--sD",
+  owe_hone_renewal_notice: "--sD",
+  claim_hone_purchase_notice: "--sD",
+  hone_billing_invoice_known: "--sD",
+  hone_studios_of_purchases: "--sD",
   claim_hone_signup: "--sD",
   hone_owner_signup_state: "--sD",
   claim_hone_subscription_change: "--sD",
@@ -1154,6 +1226,16 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_postcare_send: "--sD",
   claim_reminder_sms_send: "--sD",
   claim_session_payment_charge_attempt: "--sD",
+  claim_session_payment_with_platform_fee: "--sD",
+  open_studio_platform_fee: "--sD",
+  accept_studio_platform_fee: "--sD",
+  platform_fee_accounts: "--sD",
+  platform_fee_hone_refund_ids: "--sD",
+  platform_fee_taken_back_open: "--sD",
+  platform_fee_totals: "--sD",
+  record_platform_fee_state: "--sD",
+  set_studio_platform_fee_exemption: "--sD",
+  studio_took_card_payment: "--sD",
   claim_sms_send: "--sD",
   claim_stripe_event: "--sD",
   claim_studio_sms_provisioning: "--sD",
@@ -1218,6 +1300,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   join_new_client_waitlist_with_phone_and_sms_answer: "--sD",
   latest_setup_for_client: "-u-I",
   list_dismissed_attention: "-u-D",
+  list_platform_rollout: "--sD",
   list_waitlist_times_feedback: "--sD",
   mark_appointment_complete: "--sD",
   mark_appointment_no_show: "--sD",
@@ -1249,7 +1332,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_block_machine_identity: "-u-D",
   record_calendar_sync_result: "--sD",
   record_client_archive_audit_governed: "--sD",
-  // These desk commands admit only an authenticated, active receptionist of the requested studio.
   receptionist_appointment_contact: "-u-D",
   receptionist_book_opening: "-u-D",
   receptionist_booking_options: "-u-D",
@@ -1263,7 +1345,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_hone_subscription_canceled: "--sD",
   record_hone_subscription_ended: "--sD",
   record_new_client_waitlist_conversion: "--sD",
-  // 0213: service_role only, security definer. The two public lead forms call these through the service-role client; no signed-in or anonymous role can run them.
   record_platform_demo_request: "--sD",
   record_platform_early_access_signup: "--sD",
   record_setup_submission_with_identity: "-u-D",
@@ -1300,7 +1381,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   resolve_payment_refund_review: "-u-D",
   mark_payment_refund_reviewed: "-u-D",
   get_payment_refund_failure_reviews: "-u-D",
-  resolve_active_studio_sms_sender: "--sD",
   resolve_new_client_waitlist_invitation: "--sD",
   resolve_waitlist_invitation_followup: "--sD",
   resolve_waitlist_invitation_recipient_identity: "--sD",
@@ -1316,10 +1396,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   save_client_card_on_file_ordered: "--sD",
   save_weekly_availability: "--sD",
   set_appointment_notes: "--sD",
-  // Retired by 0375: EXECUTE is revoked from every API role (public, anon, authenticated, service_role), so nobody can call it through the
-  // Data API any more ("---D": security definer, no role may run it). It stays in this census because the app still NAMES it in
-  // setClientPortraitAction, which is gated off (clientPortraitEnabled) and refuses before any RPC; if that action is ever enabled it would
-  // fail at the privilege layer, not reach the function. Removing the name from the app is a separate, product-owned change.
   set_client_portrait: "---D",
   set_new_client_admission_mode: "-u-D",
   set_next_session_note: "-u-D,-u-D",
@@ -1335,7 +1411,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   set_sterile_item_used_up: "-u-D",
   set_session_treatment_plan: "-u-D,-u-D",
   set_studio_managed_appointments: "ABSENT",
-  set_studio_payment_jurisdiction: "--sD",
   set_studio_receptionist_active: "--sD",
   set_treatment_image_capture_stage: "-u-D",
   set_treatment_image_note: "-u-D,-u-D",
@@ -1374,20 +1449,46 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_studio_welcome_email: "--sD",
   finish_hone_cancel_change: "--sD",
   finish_studio_welcome_email: "--sD",
-  owe_studio_welcome_email: "--sD",
   record_hone_cancel_schedule: "--sD",
+  resolve_held_hone_signup: "--sD",
   read_hone_renewal_invoices_to_reconcile: "--sD",
   record_hone_renewal_invoice_voided: "--sD",
   record_hone_renewal_invoice_written_off: "--sD",
   claim_hone_another_studio: "--sD",
+  claim_hone_studio_plan: "--sD",
+  use_hone_checkout_for_another_studio: "--sD",
+  hone_held_purchase: "--sD",
   freeze_studio_welcome_email: "--sD",
   hone_admin_invite_studio_owner: "--sD",
   expire_pending_invitations: "--sD",
+  // 0599: revoked from every role, then granted by name.
+  accept_studio_offer: "--sD",
+  claim_studio_message: "--sD",
+  finish_studio_message: "--sD",
+  hone_studio_subscriptions: "--sD",
+  hone_admin_subscriptions: "--sD",
+  hone_admin_held_purchases: "--sD",
+  hone_admin_studio_facts: "--sD",
+  hone_support_history: "--sD",
+  open_support_part: "--sD",
+  my_support_notice: "-u-D",
+  my_support_sessions: "-u-D",
+  my_access_ending: "-u-D",
+  my_hone_agreement: "-u-D",
+  my_studio_offers: "-u-D",
+  // 0607: service-role only.
+  record_terms_notice_delivery: "--sD",
+  terms_notice_studios: "--sD",
+  resolve_active_studio_sms_sender: "--sD",
 };
-
-// Call sites whose command name is not a literal, so the census cannot name the command. Each file is listed and must
-// be read by a person; a new one fails the test.
 export const DYNAMIC_RPC_FILES: readonly string[] = [
+  // Read: run() runs answer_support_request and stop_my_support_access (0606), each named literally. Both are -u-D and check an active owner again.
+  "app/(app)/settings/support-access/actions.ts",
+  // Read: runCommand runs request_support_access and stop_support_access (0606, --sD), the ten operator commands of 0599 (save_studio_draft, discard_studio_draft, create_studio_from_draft, revise_studio_offer,
+  // send_studio_offer, withdraw_studio_invitation, extend_free_access, start_access_ending, resend_access_ending, withdraw_access_ending) and queue_terms_notices and choose_terms_notice of 0607, and queue_platform_fee_notice and record_platform_fee_notice of 0669, each named literally by an action that passed commercialOperator. All are --sD.
+  "lib/commercial/server.ts",
+  // Read: the invitation sender's injected port; it forwards claim_studio_message and finish_studio_message, both listed above.
+  "lib/email/send-studio-invitation.ts",
   "app/(app)/settings/payments/cancellation-fee-actions.ts",
   "app/(app)/settings/waitlist/actions.ts",
   "lib/email/send-appointment.ts",
@@ -1398,14 +1499,12 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   // Read: runs as the SIGNED-IN user; the machine switches settings code (lib/machines/studio-machine-settings.ts) names get_studio_machine_choices / set_studio_machine_model / set_studio_machine_default through it, and the database re-checks an active owner (or practitioner for the read).
   "lib/machines/studio-machine-rpc.ts",
   "lib/platform-leads/alert-delivery.ts",
+  "lib/rollouts/admin-commands.ts",
   "lib/rollouts/charting-rollout.ts",
   "lib/waitlist/followups-owner.ts",
   "lib/waitlist/invitation-booking-summary-read.ts",
   "lib/waitlist/profile-completion-server.ts",
 ];
-
-// Findings from reading the code for the two gaps in the Roles record (read on 23 Nov 2026). Each names its entries; the
-// test checks they exist. They record what was FOUND, and are not a statement that anything is fixed.
 export const FINDINGS: ReadonlyArray<{ id: string; entries: readonly string[]; found: string }> = [
   {
     id: "messaging-per-send-role",

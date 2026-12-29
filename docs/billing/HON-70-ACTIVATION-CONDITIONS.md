@@ -7,6 +7,68 @@ separate decision from activation.
 
 Where the flag is defined: `isSelfServeCheckoutEnabled` in `lib/subscriptions/plans.ts`.
 
+## State of every condition, 25 December 2026
+
+This table is the current answer; the sections below keep the original wording. "Database test" means a test in `tests/db`.
+The order of activation is in [ACTIVATION-RUNBOOK.md](ACTIVATION-RUNBOOK.md).
+
+**Blocks the first invited buyer**
+
+| Condition | State | Proof, or what is left |
+|---|---|---|
+| Restricted key | completed in code, sandbox proof open | `tests/lib/subscriptions/billing-mode.test.ts`, `key-refusal.test.ts`; run the key check with an `rk_test_` key, or use an `sk_live_` key |
+| U-7, R-3, S-2 Terms and privacy | completed in code, publication open | `terms-before-money.test.ts`, `tests/app/policies`; the owner approves and publishes |
+| Invite-only hook (0433) | owner configuration | if the Auth hook is on, a buyer without an invitation gets no account. Read it: it must be off. The operator now gets the alert `signup_new_account_refused` (`tests/app/signup-sign-in-limits.test.ts`) |
+| RL-3, U-1 hosted email limits | owner configuration | see "Owner configuration" |
+| Sign-in emails show the code | owner configuration | see "Owner configuration" |
+| W-1 one event, one effect; one open purchase; user checked in the database | completed | `tests/db/paid-studio-signup.db.test.ts`, `paid-signup-lifecycle.db.test.ts`, `subscription-lifecycle-rehearsal.db.test.ts` |
+| Studio opened after payment, once | completed | the same three, `paid-signup-one-studio-rules.db.test.ts`, `nine-webhook-events.test.ts` |
+| Payment recovery | completed | `lifecycle-rehearsal.test.ts`, `tests/app/settings/subscription-payment-recovery.test.ts`, `tests/db/subscription-pause-keeps-records.db.test.ts` |
+| U-2 a user without a studio | completed | `tests/db/no-studio-user-surface.db.test.ts`; the hosted reading of the same surface is owner configuration |
+| N-3 such a user lands on `/no-access` | completed | `tests/app/auth-callback-redirect.test.ts`, `invite-only-auth.test.ts` |
+| S-3 bound to the user id, never the email | completed | `webhook.test.ts`, `accept-billing-invoice.test.ts` |
+| G-1 test key only until approved | completed | mode by key prefix, each mode refuses the other: `billing-mode.test.ts`, `billing-webhook-wrong-key.test.ts` |
+| G-2 signature first | completed | `billing-route.test.ts` |
+| W-2, Privacy W-1, R-2 nothing private logged or stored | completed | `key-refusal.test.ts`, `tests/db/hone-billing-privacy-retention.db.test.ts`, `deadlock-retry.test.ts` |
+| R-2 double payment | completed | one session per purchase; what is not recognized goes on hold with an alert: `held-purchase-alert.test.ts` |
+| `second_open_subscription` | completed, decided differently | an owner may buy a second studio on purpose; anything else is held for the operator |
+
+**Before public sign-up, not for one invited buyer** (while only the list is on, an address that is not on it gets no code)
+
+| Condition | State | Proof, or what is left |
+|---|---|---|
+| RL-1 limiter by address and IP | completed | `tests/app/signup-sign-in-limits.test.ts`, `billing-acceptance-signup.test.ts` |
+| RL-2 limiter down | completed: during real public sales closed for new addresses, open for existing accounts | `tests/app/signup-sign-in-limits.test.ts`, `tests/lib/rate-limit` |
+| RL-4, U-1 bot protection | completed in code, configuration open | Cloudflare Turnstile is in every form that sends a code (`tests/lib/auth`, `tests/app/auth`). With a live key public sale stays closed until `HONE_TURNSTILE_SITE_KEY` is a real key. The owner makes the widget and enters its secret in Supabase, Attack Protection. Order: the site key and a redeploy first, then Supabase, then the public switch |
+| Invite-only hook, public part | owner decision | keep the hook off, or open `self_serve_open`, a production database change that lets anyone create an account |
+| G-4, K-2 the flag-on browser run | run it once more on the release version | `e2e/paid-signup-purchase.spec.ts` |
+
+**Owner configuration**
+
+| What | Where | What to read or set |
+|---|---|---|
+| Email limit | Supabase, Authentication, Rate Limits | **read by the owner, 25 December 2026:** 100 emails an hour, shared by sign-in, invitations and sign-up. Enough for invited buyers. Before public sign-up the owner decides about a higher number, because a rush there would also stop sign-in codes of existing studios |
+| Other limits | the same page | **read:** 30 sign-up or link requests and 30 code checks for each IP in 5 minutes |
+| SMTP | Supabase, Authentication, Emails, SMTP settings | **done:** custom SMTP on, 60 seconds between two emails to one address |
+| Hook | Supabase, Authentication, Hooks, "before user created" | off |
+| New accounts | Supabase, Authentication, Sign In / Providers | "Allow new users to sign up" on, also for email |
+| Email text | Supabase, Authentication, Emails, "Confirm signup" and "Magic Link" | both contain `{{ .Token }}` |
+| N-1 | Supabase, Authentication, Users | whether an address that never typed its code leaves a user |
+
+Alerts when an email limit is reached exist: `auth_email_send_cap_reached`, `auth_provider_request_rate_limited` (`tests/app/auth/login-rate-limit.test.ts`).
+
+**Later improvements**
+
+| Condition | State |
+|---|---|
+| RL-5 counts | refusals and provider limits are logged without address or IP; a count of all attempts is not kept |
+| N-1 a rule for users who never confirmed | an unfinished purchase is deleted after 30 days; the sign-in user is not |
+| N-2, U-6 | done: only the plan name is in the address, the plan is chosen again after the code |
+| U-4, U-5, C-2 | known limits of source tests; the real boundary is the database test and `stripe-separation.test.ts` |
+| G-3 | accepted: a GET answers 405 |
+| G-5 | done: one bounded log line |
+| Google sign-up refused by the hook | only with public sign-up; no alert yet |
+
 ## Controlled live acceptance: three switches
 
 These let named buyers buy while public signup stays off, and keep billing running for studios that
@@ -21,10 +83,10 @@ have already paid. All three are defined in `lib/subscriptions/plans.ts`.
 * **List format.** Entries are trimmed and lowercased. Empty segments are skipped and duplicates count
   once. Matching is exact: no wildcards and no plus-tag stripping.
 * **The list fails closed.** One malformed entry voids the whole list. A Vercel deployment other than
-  Production ignores the list.
-* **The runtime flag behaves like the public flag in every environment.** It opens no sale. It only
-  answers events and runs jobs for subscriptions Hone already created. Where a Preview gets it is
-  decided by that environment's configuration, the same as the public flag.
+  Production ignores the list and the public flag.
+* **A Preview never sells.** The public flag, the list and the restart are ignored there. The runtime flag alone
+  works in every environment. It opens no sale: it only answers events and runs jobs for subscriptions Hone
+  already created. Keep it unset on Previews, because they use the production database.
 * **The three functions.**
   * `checkoutAllowedFor(email)` is the public flag, or the email is on the list. It is checked on the
     typed email before any sign-in code is sent, at `/no-access`, and on the verified session email
@@ -37,7 +99,7 @@ have already paid. All three are defined in `lib/subscriptions/plans.ts`.
   * A signed-in unlisted user gets a 404 at `/signup` and the unchanged invite-only page at
     `/no-access`.
   * A signed-out visitor sees the email form while the list is set.
-* **Launch.** Set `HONE_BILLING_RUNTIME_ENABLED=true` together with the list.
+* **Launch.** Set `HONE_BILLING_RUNTIME_ENABLED=true` first and prove the webhook, then set the list.
 * **Kill switch for new sales.** Unset or empty the list and redeploy. Every new checkout is then
   refused and `/signup` is a 404. Studios that have paid keep their renewals, payment failures,
   cancellations, notices and billing settings, because the runtime flag stays on.

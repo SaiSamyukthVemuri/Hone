@@ -262,7 +262,7 @@ async function settle(
         severity: "warning",
         event: "platform_lead_alert_failed",
         message:
-          "A new-lead alert email could not be sent. The lead is saved; it appears in the lead list in /admin.",
+          "A new-lead alert email could not be sent. The lead is saved; it is listed in Admin under Leads.",
         route: "lead-alerts",
         safeDetails: {
           alert_id: row.alert_id,
@@ -556,7 +556,7 @@ export async function sweepPlatformLeadAlerts(
           {
             severity: "warning",
             event: "platform_lead_alerts_expired",
-            message: `${summary.expired} new-lead alert email(s) were never sent and have expired. The leads are saved; they appear in the lead list in /admin.`,
+            message: `${summary.expired} new-lead alert email(s) were never sent and have expired. The leads are saved; they are listed in Admin under Leads.`,
             route: "lead-alerts",
             safeDetails: { count: summary.expired },
           },

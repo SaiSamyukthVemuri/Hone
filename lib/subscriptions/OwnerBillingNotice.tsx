@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { readOwnerAgreement } from "@/lib/commercial/owner-agreement";
 import { formatBillingDeadline } from "./billing-deadline";
 import { readOwnerBilling } from "./owner-billing";
 import { billingRuntimeEnabled } from "./plans";
@@ -10,6 +11,8 @@ export async function OwnerBillingNotice({ studioId, timeZone }: { studioId: str
   let message: string;
   let action: string;
   if (billing.status === "canceled") {
+    // Constraint: free access given after the cancellation has its own notice, OwnerFreeTimeNotice.
+    if (await readOwnerAgreement(studioId).catch(() => null)) return null;
     message = "New bookings and chart entries are paused because the subscription was canceled.";
     action = "Restart subscription";
   } else if (billing.status === "paused" && billing.deadline) {

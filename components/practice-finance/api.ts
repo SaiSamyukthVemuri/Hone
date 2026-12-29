@@ -1,9 +1,10 @@
 import type { BudgetPlan } from "@/lib/practice-finance/budgets";
 import type { CategorySet } from "@/lib/practice-finance/categories";
 import type { ImportBatch } from "@/lib/practice-finance/data";
-import type { ExpenseFormInput, PracticeExpense } from "@/lib/practice-finance/expense";
+import type { ExpenseFormInput, FeeOverlap, PracticeExpense } from "@/lib/practice-finance/expense";
 import type { ExternalIncome, ExternalIncomeInput } from "@/lib/practice-finance/income";
 import type { RecurringExpense } from "@/lib/practice-finance/recurring";
+import type { StripeFeeBook } from "@/lib/practice-finance/stripe-fees";
 import type { ReceiptFields } from "@/lib/vendor/freshbos/receipt-normalize";
 
 export type SaveExpenseResult =
@@ -24,6 +25,8 @@ export type SaveRecurringInput = { clientRequestId: string; frequency: string; f
 
 export type ImportInput = { clientRequestId: string; source: string; expenses: ExpenseFormInput[]; income: ExternalIncomeInput[] };
 
+export type FeesResult = { ok: true; fees: StripeFeeBook; message?: string } | { ok: false; message: string };
+
 export type Done = { ok: true } | { ok: false; message: string };
 
 type ImportInputs = Parameters<typeof import("@/lib/practice-finance/notion-import").planImport>[0];
@@ -43,4 +46,7 @@ export interface PracticeFinanceApi {
   voidIncome(id: string): Promise<Done>;
   importBatch(input: ImportInput): Promise<{ ok: true; batch: ImportBatch; expenses: PracticeExpense[]; income: ExternalIncome[] } | { ok: false; message: string }>;
   reverseBatch(batchId: string): Promise<Done>;
+  setStripeFeesFrom(from: string | null): Promise<FeesResult>;
+  checkStripeFees(): Promise<FeesResult>;
+  answerFeeOverlap(ids: string[], answer: FeeOverlap): Promise<{ ok: true; updated: PracticeExpense[] } | { ok: false; message: string }>;
 }

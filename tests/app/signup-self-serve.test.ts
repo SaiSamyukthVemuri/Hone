@@ -22,7 +22,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
-  cookies: async () => ({ get: () => undefined, delete: () => undefined }),
+  cookies: async () => ({ get: () => undefined, delete: () => undefined, set: () => undefined }),
 }));
 vi.mock("@/lib/app-origin", () => ({
   getRequiredAppOrigin: () => "https://app.example.test",
@@ -36,7 +36,7 @@ describe("pricing page: flag OFF is untouched, flag ON adds account CTAs", () =>
     ).toEqual([]);
     const page = strip(read("app/pricing/page.tsx")).replace(/\s+/g, " ");
     expect(page).toContain(
-      "Prices are in US dollars (USD). Setup and payment activation happen during guided onboarding; there is no self-service checkout.",
+      "All prices are in US dollars. Any tax that applies is added at checkout. Sign-up is by invitation for now, and we set up your studio with you. An invitation does not start a paid plan.",
     );
     expect(page).toMatch(/planChoices\.length === 0 \?/);
   });
@@ -86,7 +86,7 @@ describe("/signup page and middleware", () => {
     const f = read("app/signup/SignupForm.tsx");
     expect(f).toContain("Continue with Google");
     expect(f).toContain("Send me a code");
-    expect(f).toContain('autoComplete="one-time-code"');
+    expect(f).toContain("{...EMAIL_CODE_FIELD}");
     expect(read("supabase/templates/sign-in.html")).toContain("{{ .Token }}");
   });
 });
@@ -118,7 +118,7 @@ describe("owner signup", () => {
     const rpc = vi.fn();
     createClientMock.mockResolvedValue({ auth, rpc });
     const { confirmOwnerCode } = await import("@/app/signup/actions");
-    expect(await confirmOwnerCode("solo", "owner@example.test", "123456")).toEqual({
+    expect(await confirmOwnerCode("solo", "owner@example.test", "12345678")).toEqual({
       ok: false,
       error: "That code is invalid or expired. Try again or request a new code.",
     });
@@ -148,7 +148,7 @@ describe("owner signup", () => {
       false,
     );
     expect(
-      await confirmOwnerCode("signin", "owner@example.test", "123456"),
+      await confirmOwnerCode("signin", "owner@example.test", "12345678"),
     ).toEqual({ ok: true, destination: "/dashboard" });
   });
 
@@ -181,16 +181,16 @@ describe("owner signup", () => {
         "owner@example.test",
       );
       expect(
-        await confirmOwnerCode(plan, "owner@example.test", "123456"),
+        await confirmOwnerCode(plan, "owner@example.test", "12345678"),
       ).toEqual({ ok: true, destination: "/no-access?plan=" + plan });
       expect(auth.verifyOtp).toHaveBeenCalledWith({
         email: "owner@example.test",
         type: "email",
-        token: "123456",
+        token: "12345678",
       });
       rpc.mockResolvedValueOnce({ data: { status: "acceptance_required" } });
       expect(
-        await confirmOwnerCode(plan, "owner@example.test", "123456"),
+        await confirmOwnerCode(plan, "owner@example.test", "12345678"),
       ).toEqual({ ok: true, destination: "/accept-invitation" });
     },
   );

@@ -5,17 +5,19 @@ import type { Studio } from "@/lib/types/database";
 // Sam (6 Dec, #1878): Settings > Subscription. Cancel is a red destructive action that takes effect at the END of the paid
 // period; the team keeps access until then; the exact end date is shown; the owner can undo it before that date. Migration 0430.
 
-const h = vi.hoisted(() => ({ rpc: vi.fn(), ids: vi.fn(), actor: vi.fn(), process: vi.fn(), profile: vi.fn() }));
+const h = vi.hoisted(() => ({ rpc: vi.fn(), ids: vi.fn(), actor: vi.fn(), process: vi.fn(), profile: vi.fn(), consent: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: h.actor }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   auth: { getUser: async () => ({ data: { user: { id: "owner-1" } } }) },
   rpc: (fn: string, args: unknown) => h.rpc(fn, args),
 }) }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: (fn: string, args: unknown) => h.ids(fn, args) }) }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
+  rpc: (fn: string, args: unknown) => fn === "record_hone_plan_change_consent" ? h.consent(args) : h.ids(fn, args),
+}) }));
 vi.mock("@/lib/subscriptions/subscription-change", () => ({ processSubscriptionChange: h.process }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({
-  createBillingStripeClient: () => ({ billingProfile: h.profile, billingInvoices: async () => ({ rows: [], next: null }), canEditTaxId: async () => false }),
+  createBillingStripeClient: () => ({ billingProfile: h.profile, billingInvoices: async () => ({ rows: [], next: null }), canEditTaxDetails: async () => false }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -46,6 +48,7 @@ beforeEach(() => {
   });
   h.ids.mockResolvedValue({ data: { customer: "cus_1", subscription: "sub_1", invoice: null }, error: null });
   h.process.mockResolvedValue("scheduled");
+  h.consent.mockResolvedValue({ data: true, error: null });
   h.profile.mockResolvedValue({ hasMethod: true, taxIds: [], renews: 1798200000, ends: null });
 });
 
@@ -56,7 +59,8 @@ const form = (entries: Record<string, string>) => {
   for (const [k, v] of Object.entries(entries)) f.set(k, v);
   return f;
 };
-const page = async () => renderToStaticMarkup(await SubscriptionPage({ searchParams: Promise.resolve({}) }));
+const toSolo = (startsOn = "December 25, 2026") => form({ target: "solo", charge_consent: "plan change 2026-12-26.solo." + startsOn });
+const page = async (query = {}) => renderToStaticMarkup(await SubscriptionPage({ searchParams: Promise.resolve(query) }));
 
 describe("cancel at the end of the period", () => {
   it("cancels only with the explicit period-end confirmation, and never immediately", async () => {
@@ -83,7 +87,14 @@ describe("cancel at the end of the period", () => {
 
   it("a tier change while a cancellation is scheduled asks for the undo first", async () => {
     decision = { result: "cancel_scheduled" };
-    await expect(changeSubscription(studio.id, "chg-1", form({ target: "solo" }))).rejects.toThrow("?error=cancel_scheduled");
+    await expect(changeSubscription(studio.id, "chg-1", toSolo())).rejects.toThrow("?error=cancel_scheduled");
+    // Stripe has no renewal date then, so the owner still hears the reason and not a general error.
+    h.profile.mockResolvedValue({ hasMethod: true, taxIds: [], renews: null, ends: 1798218000 });
+    status = { ...active, cancel_at: "2026-12-25T17:00:00Z" };
+    await expect(changeSubscription(studio.id, "chg-1", toSolo())).rejects.toThrow("?error=cancel_scheduled");
+    status = { ...active, overdue: true };
+    await expect(changeSubscription(studio.id, "chg-1", toSolo())).rejects.toThrow("?error=overdue");
+    expect(requests).toHaveLength(1);
   });
 
   it("the page offers a red period-end cancellation that names the date the team keeps access until", async () => {
@@ -127,6 +138,84 @@ describe("cancel at the end of the period", () => {
     status = { ...active, status: "past_due", overdue: true, deadline: "2026-12-14T19:40:00Z" };
     const html = await page();
     expect(html).toContain("Pay before Dec 14, 2026, 2:40 PM EST to keep new bookings and chart entries available.");
+  });
+});
+
+describe("a plan change is confirmed with the price, the date and the cancellation, and the confirmation is saved first", () => {
+  it("saves the exact words for this change and this owner, then carries it out", async () => {
+    h.process.mockImplementation(async () => { expect(h.consent).toHaveBeenCalledTimes(1); return "applied"; });
+    await expect(changeSubscription(studio.id, "chg-1", toSolo())).rejects.toThrow("redirect /settings/subscription?notice=change");
+    expect(h.consent).toHaveBeenCalledWith({
+      p_change: "chg-2", p_user: "owner-1", p_plan: "solo", p_price_minor: 4900, p_price_currency: "usd", p_charge_version: "plan change 2026-12-26",
+      p_charge_text: "By confirming, you authorize Hone Care, Inc. to charge your card $49 USD every month for the Solo plan, plus any tax that applies, " +
+        "starting December 25, 2026, until you cancel. There is no charge or credit today. Your subscription renews automatically every month, " +
+        "and we charge your card each time, until you cancel. You can cancel at any time in Settings, Subscription, and keep full access until " +
+        "the end of your current paid billing period.",
+    });
+  });
+
+  it("a dearer plan is not requested without the ticked box, and with it the owner's own words are saved", async () => {
+    status = { ...active, plan: "solo" };
+    await expect(changeSubscription(studio.id, "chg-1", form({ target: "studio" }))).rejects.toThrow("redirect /settings/subscription?error=charge&plan=studio");
+    expect([requests, h.consent.mock.calls]).toEqual([[], []]);
+    expect(await page({ error: "charge", plan: "studio" })).toContain("Please confirm the monthly charge for your plan.");
+    h.process.mockResolvedValue("applied");
+    await expect(changeSubscription(studio.id, "chg-1", form({ target: "studio", charge_consent: "plan change 2026-12-26.studio.December 25, 2026" }))).rejects.toThrow("?notice=change");
+    expect(h.consent.mock.calls[0][0]).toMatchObject({
+      p_change: "chg-2", p_user: "owner-1", p_plan: "studio", p_price_minor: 9900,
+      p_charge_text: expect.stringContaining("I authorize Hone Care, Inc. to charge my card $99 USD every month for the Studio plan"),
+    });
+  });
+
+  it("asks for a new look when the words, the plan or the date are not the ones of today, and requests nothing", async () => {
+    for (const wrong of [form({ target: "solo" }), toSolo("November 25, 2026"), form({ target: "studio", charge_consent: String(toSolo().get("charge_consent")) })]) {
+      await expect(changeSubscription(studio.id, "chg-1", wrong)).rejects.toThrow("?error=stale");
+    }
+    h.profile.mockRejectedValue(new Error("Stripe is away"));
+    await expect(changeSubscription(studio.id, "chg-1", toSolo())).rejects.toThrow("?error=change");
+    expect(requests).toEqual([]);
+    expect(h.consent).not.toHaveBeenCalled();
+  });
+
+  it.each([["refused", { data: false, error: null }], ["an error", { data: null, error: { message: "x" } }]])(
+    "a confirmation that could not be saved (%s) still lets the database drop the request, and the owner is told the plan was not changed", async (_label, answer) => {
+      h.consent.mockResolvedValue(answer);
+      for (const outcome of ["idle", "refused"]) {
+        h.process.mockResolvedValue(outcome);
+        await expect(changeSubscription(studio.id, "chg-1", toSolo())).rejects.toThrow("redirect /settings/subscription?error=unsaved&to=solo");
+      }
+      h.process.mockRejectedValue(new Error("the database is away"));
+      await expect(changeSubscription(studio.id, "chg-1", toSolo())).rejects.toThrow("?error=unsaved&to=solo");
+      expect(h.process).toHaveBeenCalledTimes(3);
+      expect(h.process).toHaveBeenCalledWith("chg-2");
+    });
+
+  it("when only the answer to the save was lost and the change went through, it does not say the opposite", async () => {
+    h.consent.mockRejectedValue(new Error("timeout"));
+    h.process.mockResolvedValue("applied");
+    await expect(changeSubscription(studio.id, "chg-1", toSolo())).rejects.toThrow("?notice=change");
+  });
+
+  it("the page says not changed, never processing, until the plan really is the new one", async () => {
+    const told = "We couldn’t save your confirmation, so your plan was not changed. Please try again.";
+    const query = { error: "unsaved", to: "solo" };
+    expect(await page(query)).toContain(told);
+    status = { ...active, pending: "solo" };
+    const waiting = await page(query);
+    expect(waiting).toContain(told);
+    expect(waiting).not.toContain("Your tier change is processing");
+    expect(await page()).toContain("If this message goes away and your plan is the same, the change was not made and you can try again.");
+    status = { ...active, plan: "solo" };
+    const done = await page(query);
+    expect(done).toContain("Solo plan");
+    expect(done).not.toContain("not changed");
+  });
+
+  it("cancel and undo ask for no charge confirmation and save none", async () => {
+    await expect(changeSubscription(studio.id, "chg-1", form({ target: "cancel", confirm: "cancel-at-period-end" }))).rejects.toThrow("?notice=cancel");
+    await expect(changeSubscription(studio.id, "chg-1", form({ target: "resume" }))).rejects.toThrow("?notice=resume");
+    expect(h.consent).not.toHaveBeenCalled();
+    expect(h.profile).not.toHaveBeenCalled();
   });
 });
 
