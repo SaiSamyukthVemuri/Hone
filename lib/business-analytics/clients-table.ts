@@ -1,6 +1,6 @@
 import { type Figure, type ReadFailure } from "./figure";
 import { usableName, type NameLookup } from "./named-clients";
-import { compareClients, pageClients, type ClientRow, type RankBy, RANK_BYS } from "./visit-metrics";
+import { pageClients, type ClientRow, type RankBy, RANK_BYS } from "./visit-metrics";
 
 export const CLIENTS_PAGE_SIZE = 25;
 export const MAX_CLIENTS_PAGE = 10_000;
@@ -58,22 +58,23 @@ export type ClientsTable = {
   periodMoney: { available: true } | { available: false; reason: ReadFailure };
 };
 
-export function rankClientsTable(args: {
+export type ClientsTotals = Pick<ClientsTable, "seen" | "notListed" | "listed" | "chipCounts" | "paidAcrossSeenCents" | "seenWithoutConfirmedPayment">;
+
+type TotalsInput = {
   figures: readonly ClientTableFigure[];
   lookup: NameLookup;
-  sort: ClientSort;
   chip: ClientChip;
-  page: number;
-  pageSize?: number;
-  lifetimeFailure: ReadFailure | null;
+  lifetimeFailure?: ReadFailure | null;
   historyFailure?: ReadFailure | null;
   periodMoneyFailure?: ReadFailure | null;
-}): Figure<ClientsTable> {
+};
+
+type Listed = ClientRow & { f: ClientTableFigure };
+
+function prepareClients(args: TotalsInput): Figure<{ totals: ClientsTotals; listed: Listed[] }> {
   if (!args.lookup.ok) return { available: false, reason: "read_failed" };
-  const pageSize = args.pageSize ?? CLIENTS_PAGE_SIZE;
   const names = args.lookup.names;
 
-  type Listed = ClientRow & { f: ClientTableFigure };
   const listed: Listed[] = [];
   for (const f of args.figures) {
     if (f.periodVisits < 1) continue;
@@ -93,9 +94,34 @@ export function rankClientsTable(args: {
   };
   if (args.chip === "no_next_booking" && !nextKnown) return { available: false, reason: "read_failed" };
   if (args.chip === "beyond_usual" && !beyondKnown) return { available: false, reason: "read_failed" };
-  const afterChip = args.chip === "no_next_booking" ? listed.filter((r) => r.f.hasNextBooking === false) : args.chip === "beyond_usual" ? listed.filter((r) => r.f.beyondUsual === true) : listed;
+  const totals = {
+    seen: counted.length,
+    notListed: counted.length - listed.length,
+    listed: listed.length,
+    chipCounts,
+    paidAcrossSeenCents: args.periodMoneyFailure ? null : counted.reduce((n, f) => n + (f.periodPaidCents ?? 0), 0),
+    seenWithoutConfirmedPayment: args.periodMoneyFailure ? null : counted.filter((f) => f.periodPaidCents === null).length,
+  };
+  return { available: true, value: { totals, listed } };
+}
 
-  const paged = pageClients(afterChip, args.sort, args.page, pageSize);
+export function clientsTableTotals(args: TotalsInput): Figure<ClientsTotals> {
+  const result = prepareClients(args);
+  return result.available ? { available: true, value: result.value.totals } : result;
+}
+
+export function rankClientsTable(args: TotalsInput & {
+  sort: ClientSort;
+  page: number;
+  pageSize?: number;
+  lifetimeFailure: ReadFailure | null;
+}): Figure<ClientsTable> {
+  const result = prepareClients(args);
+  if (!result.available) return result;
+  const { totals, listed } = result.value;
+  const historyFailed = (args.historyFailure ?? null) !== null;
+  const afterChip = args.chip === "no_next_booking" ? listed.filter((r) => r.f.hasNextBooking === false) : args.chip === "beyond_usual" ? listed.filter((r) => r.f.beyondUsual === true) : listed;
+  const paged = pageClients(afterChip, args.sort, args.page, args.pageSize ?? CLIENTS_PAGE_SIZE);
   const byKey = new Map(afterChip.map((r) => [r.clientId, r.f]));
   const rows: ClientsTableRow[] = paged.rows.map((r, i) => {
     const f = byKey.get(r.clientId) as ClientTableFigure;
@@ -118,10 +144,10 @@ export function rankClientsTable(args: {
     value: {
       sort: args.sort,
       chip: args.chip,
-      seen: counted.length,
-      notListed: counted.length - listed.length,
-      listed: listed.length,
-      chipCounts,
+      seen: totals.seen,
+      notListed: totals.notListed,
+      listed: totals.listed,
+      chipCounts: totals.chipCounts,
       shown: afterChip.length,
       page: paged.page,
       pageCount: paged.pageCount,
@@ -131,8 +157,8 @@ export function rankClientsTable(args: {
       lifetime: args.lifetimeFailure === null ? { available: true } : { available: false, reason: args.lifetimeFailure },
       history: args.historyFailure ? { available: false, reason: args.historyFailure } : { available: true },
       periodMoney: args.periodMoneyFailure ? { available: false, reason: args.periodMoneyFailure } : { available: true },
-      paidAcrossSeenCents: args.periodMoneyFailure ? null : counted.reduce((n, f) => n + (f.periodPaidCents ?? 0), 0),
-      seenWithoutConfirmedPayment: args.periodMoneyFailure ? null : counted.filter((f) => f.periodPaidCents === null).length,
+      paidAcrossSeenCents: totals.paidAcrossSeenCents,
+      seenWithoutConfirmedPayment: totals.seenWithoutConfirmedPayment,
     },
   };
 }
