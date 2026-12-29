@@ -344,22 +344,24 @@ export async function BookingView({
         <input type="hidden" name="view" value="link" />
         <FormDirtyGuard name="booking-link" token={Date.now().toString(36)} />
         <label id="booking-slug" className="flex scroll-mt-24 flex-col gap-1.5">
-          <span className="text-sm font-medium">Booking URL slug</span>
+          <span id="booking-slug-label" className="text-sm font-medium">Booking URL slug</span>
           <div className="flex items-stretch">
             <span className="inline-flex items-center rounded-l-md border border-r-0 border-neutral-300 bg-neutral-50 px-3 text-xs text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
               {appOrigin.replace(/^https?:\/\//, "")}/book/
             </span>
             <input
               name="slug"
+              aria-labelledby="booking-slug-label"
+              aria-describedby="booking-slug-hint"
               defaultValue={studio.slug}
               required
               pattern="[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?"
               className="w-full rounded-r-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
             />
           </div>
-          <span className="text-xs text-neutral-500">
+          <span id="booking-slug-hint" className="text-xs text-neutral-500">
             Use lowercase letters, numbers and hyphens. Changing the slug breaks
-            booking links you’ve shared.
+            links you’ve already shared.
           </span>
         </label>
 
