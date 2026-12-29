@@ -252,6 +252,8 @@ describe("switching client profile sections with unsaved notes", () => {
     expect(check).toHaveBeenCalledOnce();
     expect(registeredGuardCount()).toBe(1);
     expect(details.textContent).toContain("Unsaved changes");
+    expect(details.textContent).not.toContain("saved with Save");
+    expect(host!.querySelector('[role="alert"]')!.textContent).toContain("another tab");
     expect(document.body.textContent).not.toContain("synthetic original warning");
     await click("Photos");
     expect(push).not.toHaveBeenCalled();

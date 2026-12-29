@@ -139,6 +139,9 @@ export function ClientPersonalNotesEditor({
         setWarningsDraft(null);
       }
       setOpened(changedNotes || changedWarnings || warningsPanel.current?.open ? snapshot : null);
+      if (warningUnverified && changedWarnings) {
+        return { status: "error", message: "Your warning edits are unsaved. Keep this tab open and review the client in another tab." };
+      }
       if (changedNotes || changedWarnings) return { status: "error", message: "You have newer edits. Review them and press Save." };
       setEditing(false);
       return { status: "saved", at: Date.now() };
@@ -319,7 +322,9 @@ export function ClientPersonalNotesEditor({
         )}
         {!warningsOpen && hasUnsavedWarnings && (
           <p className="mt-1 text-[11px] text-neutral-500">
-            Unsaved changes. They are kept and saved with Save.
+            {warningsNeedRefresh
+              ? "Unsaved changes. Keep this tab open while you review the client in another tab."
+              : "Unsaved changes. They are kept and saved with Save."}
           </p>
         )}
       </details>
