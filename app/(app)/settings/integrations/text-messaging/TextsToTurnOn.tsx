@@ -8,7 +8,6 @@ export async function TextsToTurnOn({ studioId }: { studioId: string }) {
     const offered = await ownerCanTurnOnTexts(createAdminClient(), studioId);
     return offered ? <TurnOnTexts /> : null;
   } catch {
-    // This optional prompt must also tolerate a failure while creating the client.
     return null;
   }
 }

@@ -37,7 +37,6 @@ async function accountsToAsk(admin: SupabaseClient, account: TwilioAccount): Pro
   const key = await subaccountKey(account.accountSid, { admin });
   if (!key.ok) return null;
   const own = { accountSid: account.accountSid, authToken: key.authToken };
-  // An unavailable shared history cannot clear a STOP while it still affects this sender.
   return sharedNumberReach() === "over" ? [own] : [own, legacy];
 }
 

@@ -11,8 +11,6 @@ export function inboundWord(body: string): InboundWord {
   return isFreeTextOptOut(body) ? "plain_stop" : null;
 }
 
-// The shared account accepts every opt-out the provider history reader checks.
-// Keep its existing HELP wording and never send a new automatic reply to a plain request.
 export function wordForAccount(body: string, account: TwilioAccount): InboundWord {
   const word = inboundWord(body);
   if (account.owner !== "legacy") return word;

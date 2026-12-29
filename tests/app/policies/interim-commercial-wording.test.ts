@@ -99,9 +99,11 @@ describe("nothing in the Terms or the Privacy Policy is invented, missing or fal
 });
 
 // A published version keeps its text. While the text is a draft it may change under its draft day, and the hash changes with it.
-it("the text is the one of the draft of December 25, 2026", () => {
+it("keeps the published Terms and the December 30 texting release privacy wording", () => {
   const dated = /(before )(?:[A-Z][a-z]+ \d+, \d{4}, )?(the publication date of these Terms)|((?:on or after|SMS Terms last updated) )[A-Z][a-z]+ \d+, \d{4}/g;
   const note = /(?:These Terms were|This policy was) updated on .*?(?:its arrangement with us|information we already hold)\. /;
   const hash = (page: string) => createHash("sha256").update(page.replace(note, "").replace(dated, "$1$2$3")).digest("hex").slice(0, 16);
-  expect({ terms: hash(TERMS), privacy: hash(PRIVACY) }).toEqual({ terms: "3b0fa17e04e3b429", privacy: "c60d8045ac0aae20" });
+  const sharedOptOut = "Hone's shared number honours the same opt-out words and plain requests. Hone sends no confirmation from the shared number when you opt out.";
+  expect(PRIVACY).toContain(sharedOptOut);
+  expect({ terms: hash(TERMS), privacy: hash(PRIVACY) }).toEqual({ terms: "3b0fa17e04e3b429", privacy: "03e13245ecd174a2" });
 });
