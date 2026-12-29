@@ -21,7 +21,7 @@ vi.mock("@/lib/supabase/queries", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => { throw new Error("no database in this test"); } }));
 vi.mock("@/lib/admin", () => ({ isAdmin: () => false }));
-vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: vi.fn() }));
+vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: vi.fn() }));
 vi.mock("@/lib/settings/nav-registry", () => ({ showWaitlistInPrimaryNav: async () => false }));
 vi.mock("@/app/(app)/page-studio-actions", () => ({ pageStudioStatusAction: vi.fn() }));
 vi.mock("@/app/(auth)/no-access/actions", () => ({ switchStudioAction: vi.fn() }));

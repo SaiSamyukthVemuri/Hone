@@ -24,6 +24,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
+import { readFreeAccessNotice } from "@/lib/commercial/owner-agreement";
 import {
   type BillingPauseOwnerReason,
   type SessionStartRefusal,
@@ -88,7 +89,8 @@ export default async function NewSessionPage({
   let billingOwnerReason: BillingPauseOwnerReason | null = null;
   if (refusal === "billing_paused" && practitioner.role === "owner") {
     const { billing } = await readOwnerBilling(studio.id);
-    billingOwnerReason = billing?.canceled_at ? "canceled" : "unpaid";
+    const free = !billing || billing.canceled_at ? await readFreeAccessNotice(studio.id) : null;
+    billingOwnerReason = free ? "free_access_ended" : billing?.canceled_at ? "canceled" : "unpaid";
   }
 
   const appointmentLinkable =

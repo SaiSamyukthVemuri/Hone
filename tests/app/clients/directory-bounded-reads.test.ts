@@ -18,6 +18,7 @@ vi.mock("@/lib/supabase/server", () => ({
       q.in = (col: string) => { if (col === "client_id") call.scoped = true; return q; };
       q.gt = () => { afterId = true; return q; };
       q.range = async () => ({
+        count: table === "client_intake_forms" ? 0 : null,
         data: table === "clients" && !afterId
           ? [{ id: "c1", name: "Visible Name", pronouns: null, email: null, phone: null, archived_at: null }]
           : [],

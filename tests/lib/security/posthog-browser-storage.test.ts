@@ -2,13 +2,17 @@
 // @vitest-environment-options {"url":"https://app.hone.example.com/"}
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import posthog from "posthog-js";
+import { startPostHog } from "@/lib/analytics/posthog-browser";
+import { saveBrowserChoice } from "@/lib/tracking-consent/browser-choice";
+import { CONSENT_COOKIE } from "@/lib/tracking-consent/choice";
 
 // Privacy Policy section 7 says Hone's cookies are for authentication, session
 // and security only. posthog-js defaults to `persistence: "localStorage+cookie"`,
 // which writes a 365-day `ph_<token>_posthog` cookie and localStorage on every
 // page, clinical and token routes included; `before_send` drops the events
 // there but not the storage. This runs the real instrumentation-client.ts on a
-// clinical route and checks the browser holds nothing from PostHog afterwards.
+// clinical route, then the real PostHog start with a yes, and checks the browser
+// holds nothing from PostHog afterwards.
 // Browsers that ran the old default still hold that state, so the first test
 // seeds it the way posthog-js wrote it and checks the next load removes it.
 // The host has a parent domain so the SDK's cross-subdomain cookie
@@ -98,16 +102,37 @@ describe("PostHog writes nothing to browser storage", () => {
     }
   });
 
-  it("instrumentation-client on a clinical route leaves no cookie, localStorage or sessionStorage", async () => {
+  it("does not start without a yes: not on page load, not when asked", async () => {
     await import("@/instrumentation-client");
+    await startPostHog();
+    saveBrowserChoice([]);
+    await startPostHog();
+    expect(posthog.__loaded).toBe(false);
+  });
+
+  it("after a yes it runs and leaves only Hone's own choice in the browser", async () => {
+    saveBrowserChoice(["analytics"]);
+    await startPostHog();
     posthog.capture("$pageview");
     window.dispatchEvent(new Event("pagehide"));
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(posthog.__loaded).toBe(true);
-    expect(document.cookie).toBe("");
+    expect(cookieNames()).toEqual([CONSENT_COOKIE]);
     expect(storageKeys(localStorage)).toEqual([]);
     expect(storageKeys(sessionStorage)).toEqual([]);
+  });
+
+  it("a withdrawn yes stops the running SDK at the next event and removes leftovers", () => {
+    const beforeSend = posthog.config.before_send as (e: unknown) => unknown;
+    window.history.replaceState({}, "", "/pricing");
+    const event = { event: "$pageview", properties: { $current_url: "https://app.hone.example.com/pricing", $pathname: "/pricing" } };
+    expect(beforeSend(structuredClone(event))).not.toBeNull();
+    localStorage.setItem(LEGACY_COOKIE, "left");
+    saveBrowserChoice([]);
+    expect(beforeSend(structuredClone(event))).toBeNull();
+    expect(storageKeys(localStorage)).toEqual([]);
+    window.history.replaceState({}, "", CLINICAL_PATH);
   });
 
   it("NEGATIVE CONTROL: the SDK default persistence does write the ph_<token>_posthog cookie", () => {

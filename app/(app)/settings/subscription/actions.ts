@@ -12,6 +12,11 @@ import { hostedInvoiceUrl } from "@/lib/subscriptions/hosted-invoice-url";
 import { readOwnerBilling, readOwnerProviderIds } from "@/lib/subscriptions/owner-billing";
 import { billingRuntimeEnabled, parsePlanKey, restartCheckoutAllowed } from "@/lib/subscriptions/plans";
 import { matchesBillingMode } from "@/lib/subscriptions/billing-mode";
+import { readNextChargeDate } from "@/lib/subscriptions/next-charge-date";
+import {
+  chargeConsentGiven, costsMore, planChangeConsentValue, recordCheckoutConsents, recordPlanChangeConsent,
+} from "@/lib/subscriptions/charge-consent";
+import { policyConsentGiven, policyInForce, PolicyVersionNotSaved } from "@/lib/subscriptions/policy-consent";
 
 const billingPath = "/settings/subscription";
 
@@ -22,7 +27,7 @@ async function requireOwnerBilling(expectedStudio: string) {
   const { billing, error } = await readOwnerBilling(studio.id);
   const ids = billing ? await readOwnerProviderIds(studio.id) : null;
   if (error || !billing || !ids) redirect(billingPath + "?error=billing");
-  return { ...billing, ...ids };
+  return { ...billing, ...ids, studio };
 }
 
 async function openPortal(billing: Awaited<ReturnType<typeof requireOwnerBilling>>, updateCard = false) {
@@ -84,11 +89,18 @@ export async function loadOlderInvoices(studioId: string, cursor: string) {
 }
 
 export async function changeSubscription(studioId: string, version: string | null, form: FormData) {
-  await requireOwnerBilling(studioId);
+  const billing = await requireOwnerBilling(studioId);
   const target = form.get("target");
   const cancel = target === "cancel";
-  if (cancel ? form.get("confirm") !== "cancel-at-period-end" : target !== "resume" && !parsePlanKey(target))
+  const plan = parsePlanKey(target);
+  if (cancel ? form.get("confirm") !== "cancel-at-period-end" : target !== "resume" && !plan)
     redirect(billingPath + "?error=change");
+  const from = parsePlanKey(billing.plan);
+  if (plan && !from) redirect(billingPath + "?error=change");
+  if (plan && from && costsMore(from, plan) && !form.has("charge_consent")) redirect(billingPath + "?error=charge&plan=" + plan);
+  const startsOn = plan && (await readNextChargeDate(billing, billing.studio));
+  if (plan && !startsOn) redirect(billingPath + "?error=" + (billing.cancel_at ? "cancel_scheduled" : billing.overdue ? "overdue" : "change"));
+  if (plan && startsOn && form.get("charge_consent") !== planChangeConsentValue(plan, startsOn)) redirect(billingPath + "?error=stale");
   const db = await createClient();
   const { data, error } = await db.rpc("request_hone_subscription_change", {
     p_studio: studioId, p_target: target, p_version: version, p_team_version: form.get("teamVersion") ?? null,
@@ -96,17 +108,27 @@ export async function changeSubscription(studioId: string, version: string | nul
   if (error || !data) redirect(billingPath + "?error=change");
   const { result, id } = data;
   if (["billing_owner", "team_changed", "stale", "overdue", "cancel_scheduled"].includes(result)) redirect(billingPath + "?error=" + result);
+  let unsaved = false;
+  if (result === "pending" && plan && from && startsOn) {
+    const { data: { user } } = await db.auth.getUser();
+    unsaved = !user || !(await recordPlanChangeConsent(createAdminClient(), { change: id, user: user.id, from, plan, startsOn }).then(() => true, () => false));
+  }
   let outcome = result;
   if (result === "pending") {
     try { outcome = await processSubscriptionChange(id); } catch { outcome = "pending"; }
   }
   revalidatePath("/", "layout");
+  if (unsaved && outcome !== "applied") redirect(billingPath + "?error=unsaved&to=" + plan);
   redirect(billingPath + (outcome === "refused" ? "?error=change" : "?notice=" + (cancel ? "cancel" : target === "resume" ? "resume" : "change")));
 }
 
-export async function restartSubscription(studioId: string) {
-  await requireOwnerBilling(studioId);
+export async function restartSubscription(studioId: string, form: FormData) {
+  const billing = await requireOwnerBilling(studioId);
   if (!restartCheckoutAllowed(process.env)) redirect(billingPath + "?error=restart");
+  const plan = parsePlanKey(billing.plan);
+  if (!plan || !chargeConsentGiven(form.get("charge_consent"), plan)) redirect(billingPath + "?error=charge");
+  if (!policyConsentGiven(form.get("consent"))) redirect(billingPath + "?error=consent");
+  if (!policyInForce(process.env)) redirect(billingPath + "?error=terms");
   const db = await createClient();
   const { data: { user } } = await db.auth.getUser();
   if (!user) redirect("/login");
@@ -116,7 +138,8 @@ export async function restartSubscription(studioId: string) {
     const { data, error } = await admin.rpc("claim_hone_restart", {
       p_studio: studioId, p_user: user!.id, p_expired: expired,
     });
-    if (error || !data) throw new Error("restart_unavailable");
+    if (error || !data || data.plan !== plan) throw new Error("restart_unavailable");
+    await recordCheckoutConsents(admin, { attempt: data.attempt, user: user!.id, restart: data.id, plan: plan! });
     return data;
   }
   let destination = billingPath + "?error=restart";
@@ -137,7 +160,7 @@ export async function restartSubscription(studioId: string) {
       await create(intent);
     } else {
       const session = await client.findAttemptSession({ ...intent, session: null });
-      if (session?.status === "complete") destination = billingPath + "?notice=restarting";
+      if (session?.status === "complete" && !session.purchaseEnded) destination = billingPath + "?notice=restarting";
       else if (session?.status === "open") {
         if (session.url && (session.expires_at ?? 0) > now + 60) destination = session.url;
       } else if (now - intent.created >= 120) {
@@ -145,6 +168,8 @@ export async function restartSubscription(studioId: string) {
         if (fresh.id !== intent.id) await create(fresh);
       }
     }
-  } catch {  }
+  } catch (error) {
+    if (error instanceof PolicyVersionNotSaved) destination = billingPath + "?error=terms";
+  }
   redirect(destination);
 }

@@ -7,11 +7,12 @@ import type { DrillQuery } from "@/lib/practice-finance/drill";
 import { columnLabel, money, monthLabel, percentFromBp, rangeText } from "@/lib/practice-finance/format";
 import { sameLastYear } from "@/lib/practice-finance/period";
 import { BOTTOM_LINE_LABEL, type PnlColumn, type ProfitAndLossResult } from "@/lib/practice-finance/profit-and-loss";
+import { FEE_TAX_KEY, FEE_TAX_LABEL, feeText, HONE_FEE_KEY, HONE_FEE_LABEL, honeMissing, NET_AFTER_FEES_LABEL, RECORDED_FEE_KEY, RECORDED_FEE_LABEL, STRIPE_FEE_KEY, STRIPE_FEE_LABEL, stripeMissing, type MissingFees, type PeriodFees } from "@/lib/practice-finance/stripe-fees";
 
 import { Notice } from "./bits";
 import { PeriodRefused } from "./period-refused";
 
-type Row = { label: string; pick: (c: PnlColumn) => string; strong?: boolean; indent?: boolean; drill?: (c: PnlColumn) => { q: DrillQuery; total: number } };
+type Row = { label: string; pick: (c: PnlColumn) => string; strong?: boolean; indent?: boolean; drill?: (c: PnlColumn) => { q: DrillQuery; total: number } | null };
 
 export function ProfitLossPanel({ result, elapsed, lastYear: ly, knownWholeOnly = [], taxLabel, onDrill }: { result: ProfitAndLossResult; elapsed: PnlColumn | null; lastYear: PnlColumn | null; knownWholeOnly?: readonly string[]; taxLabel: string; onDrill?: (q: DrillQuery, title: string, total: number) => void }) {
   const [monthly, setMonthly] = useState(true);
@@ -23,15 +24,36 @@ export function ProfitLossPanel({ result, elapsed, lastYear: ly, knownWholeOnly 
   for (const c of [...pnl.columns, pnl.total]) for (const l of c.operating) cats.set(l.key, l.label);
   const ext = new Map<string, string>();
   for (const c of [...pnl.columns, pnl.total]) for (const l of c.externalIncome) ext.set(l.key, l.label);
+  const feeRow = (label: string, key: string, cents: (c: PnlColumn) => number, missing?: (f: PeriodFees) => MissingFees): Row => {
+    const pick = (c: PnlColumn) => {
+      if (!c.paymentFees && key !== RECORDED_FEE_KEY) return "Not used";
+      const shown = money(-cents(c), cur);
+      return missing ? feeText(cents(c), missing(c.paymentFees!), shown) : shown;
+    };
+    return {
+      label, indent: true, pick,
+      drill: (c) => (cents(c) === 0 && pick(c) !== money(0, cur) ? null : { q: { kind: "spending", start: c.start, end: c.end, categoryKey: key }, total: cents(c) }),
+    };
+  };
+  const shown = [...pnl.columns, pnl.total, ...(ly ? [ly] : [])];
+  const automatic = pnl.total.paymentFees !== null;
+  const feeRows: Row[] = [
+    feeRow(STRIPE_FEE_LABEL, STRIPE_FEE_KEY, (c) => c.paymentFees?.stripeCents ?? 0, stripeMissing),
+    ...(shown.some((c) => c.paymentFees?.honeCount) ? [feeRow(HONE_FEE_LABEL, HONE_FEE_KEY, (c) => c.paymentFees?.honeCents ?? 0, honeMissing)] : []),
+    ...(shown.some((c) => c.paymentFees?.taxCents) ? [feeRow(FEE_TAX_LABEL, FEE_TAX_KEY, (c) => c.paymentFees?.taxCents ?? 0)] : []),
+    ...(shown.some((c) => c.recordedFeesCents) ? [feeRow(RECORDED_FEE_LABEL, RECORDED_FEE_KEY, (c) => c.recordedFeesCents)] : []),
+    { label: NET_AFTER_FEES_LABEL, pick: (c) => money(c.netAfterFeesCents, cur), strong: true },
+  ];
   const rows: Row[] = [
     { label: "Collected for treatments", pick: (c) => money(c.grossCollectedCents, cur), drill: (c) => ({ q: { kind: "income", start: c.start, end: c.end, source: "hone", gross: true }, total: c.grossCollectedCents }) },
     { label: "Refunds", pick: (c) => money(-c.refundsCents, cur), indent: true },
     ...[...ext.entries()].map(([key, label]) => ({ label: `${label}, recorded outside Hone`, pick: (c: PnlColumn) => money(c.externalIncome.find((l) => l.key === key)?.cents ?? 0, cur), drill: (c: PnlColumn) => ({ q: { kind: "income" as const, start: c.start, end: c.end, source: "external" as const, categoryKey: key, gross: true }, total: c.externalIncome.find((l) => l.key === key)?.cents ?? 0 }) })),
     ...(!taxInclusive ? [{ label: `${taxLabel} collected`, pick: (c: PnlColumn) => money(-(c.taxCollectedCents ?? 0), cur), indent: true }] : []),
     { label: taxInclusive ? `Net revenue, ${taxLabel} included` : "Net revenue", pick: (c) => money(c.netRevenueCents, cur), strong: true },
+    ...(automatic ? feeRows : []),
     ...[...cats.entries()].map(([key, label]) => ({ label, indent: true, pick: (c: PnlColumn) => money(-(c.operating.find((l) => l.key === key)?.cents ?? 0), cur), drill: (c: PnlColumn) => ({ q: { kind: "spending" as const, start: c.start, end: c.end, categoryKey: key }, total: c.operating.find((l) => l.key === key)?.cents ?? 0 }) })),
     { label: "Operating expenses", pick: (c) => money(-c.operatingTotalCents, cur), strong: true },
-    { label: pnl.total.feeLabel ?? "Payment processing fees", pick: (c) => money(-c.processingFeesCents, cur), drill: (c) => ({ q: { kind: "spending", start: c.start, end: c.end, categoryKey: "processing_fees" }, total: c.processingFeesCents }) },
+    ...(automatic ? [] : [{ label: pnl.total.feeLabel ?? "Payment processing fees", pick: (c: PnlColumn) => money(-c.processingFeesCents, cur), drill: (c: PnlColumn) => ({ q: { kind: "spending" as const, start: c.start, end: c.end, categoryKey: "processing_fees" }, total: c.processingFeesCents }) }]),
     { label: taxInclusive ? `Cash surplus, ${taxLabel} included` : BOTTOM_LINE_LABEL.estimated_operating_profit, pick: (c) => money(c.bottomLineCents, cur), strong: true },
     { label: "Profit margin", pick: (c) => percentFromBp(c.marginBp) || "None" },
   ];
@@ -66,8 +88,8 @@ export function ProfitLossPanel({ result, elapsed, lastYear: ly, knownWholeOnly 
                 <th scope="row" className={cx("sticky left-0 bg-surface px-3 py-2 text-left font-[inherit]", r.indent && "pl-6 font-normal text-fg-muted")}>{r.label}</th>
                 {cols.map((c) => (
                   <td key={c.key} className="px-3 py-2 text-right tabular-nums">
-                    {r.drill && onDrill ? (
-                      <button type="button" onClick={() => { const d = r.drill!(c); onDrill(d.q, `${r.label}, ${columnLabel(c)}`, d.total); }} className={cx("rounded-sm underline decoration-line-strong underline-offset-4 hover:decoration-fg", FOCUS_RING)} aria-label={`${r.label}, ${columnLabel(c)}: ${r.pick(c)}. Show transactions`}>{r.pick(c)}</button>
+                    {r.drill?.(c) && onDrill ? (
+                      <button type="button" onClick={() => { const d = r.drill!(c)!; onDrill(d.q, `${r.label}, ${columnLabel(c)}`, d.total); }} className={cx("rounded-sm underline decoration-line-strong underline-offset-4 hover:decoration-fg", FOCUS_RING)} aria-label={`${r.label}, ${columnLabel(c)}: ${r.pick(c)}. Show transactions`}>{r.pick(c)}</button>
                     ) : r.pick(c)}
                   </td>
                 ))}

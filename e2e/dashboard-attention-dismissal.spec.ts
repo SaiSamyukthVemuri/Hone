@@ -75,11 +75,14 @@ async function expectNoAmount(page: Page) {
   await expect(main).not.toContainText(AMOUNT);
   expect(await main.innerHTML(), "no amount in hover text, labels or other attributes").not.toMatch(/[$€£]\s?\d|\bCAD\b|\bUSD\b|Cents/);
 }
+// Until React moves a streamed part into place it sits in a hidden container, where innerText has no line breaks.
+const tileOnPage = (page: Page) => expect(page.getByTestId("tile-attention")).toBeVisible({ timeout: T });
 const panel = (page: Page) => page.locator("#needs-attention-list");
 const dismissIn = (page: Page, clientName: string) => page.locator(`li[data-attention-client]`).filter({ hasText: clientName }).getByTestId("attention-dismiss").first();
 async function openDashboard(page: Page, path = "/dashboard") {
   await page.goto(path);
   await showOverview(page);
+  await tileOnPage(page);
   await expect(page.getByTestId("tile-attention").locator("strong")).toHaveText(/^\d+$/, { timeout: T });
   await showAllAttention(page);
 }
@@ -122,6 +125,7 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     const afterTwo = { clients: start.clients - 1, items: start.items - 2 };
     await expect.poll(() => counts(page), { timeout: T }).toEqual(afterTwo);
     await reloadDashboard(page);
+    await tileOnPage(page);
     await expect.poll(() => counts(page), { timeout: T }).toEqual(afterTwo);
     await expect(unpaidItemOf(page, unpaid.name)).toHaveCount(0);
     await expect(unpaidItemOf(page, partial.name)).toHaveCount(1);

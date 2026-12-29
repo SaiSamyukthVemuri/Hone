@@ -1,4 +1,6 @@
+import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { chargeConsentValue } from "@/lib/subscriptions/charge-consent";
 
 // Sam, 7 Dec. AUD1878-06: a pending invitation does not block a self-serve purchase (the database side is
 // tests/db/paid-signup-team-invitations-0437.db.test.ts). AUD1878-07: a self-serve studio's booking page is noindex
@@ -86,6 +88,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 }));
 
 beforeEach(() => {
+  vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_fixture");
   S.gate = { receptionist: false, receptionistKind: null, ownerInvitationStudio: null };
   S.claims = 0;
   S.review = { data: null, error: null };
@@ -102,7 +105,8 @@ async function checkout(): Promise<string> {
   const { beginStudioCheckout } = await import("@/app/(auth)/no-access/checkout-action");
   const f = new FormData();
   f.set("plan", "solo");
-  f.set("consent", "on");
+  f.set("charge_consent", chargeConsentValue("solo"));
+  f.set("consent", POLICY_PUBLISHED_ON);
   f.set("country", "US");
   try {
     await beginStudioCheckout(f);

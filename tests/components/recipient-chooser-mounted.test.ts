@@ -30,7 +30,12 @@ const typeInto = (el: HTMLInputElement, value: string) => {
 };
 const click = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
 const button = (h: HTMLElement, label: RegExp) => [...h.querySelectorAll("button")].find((b) => label.test(b.textContent ?? ""))!;
-const posted = (h: HTMLElement) => [...h.querySelectorAll<HTMLInputElement>('input[type="hidden"][name="entryId"]')].map((i) => i.value);
+const posted = (h: HTMLElement) => {
+  const ids = new FormData(h.querySelector("form")!).getAll("entryId");
+  const hidden = h.querySelectorAll<HTMLInputElement>('input[type="hidden"][name="entryId"]');
+  expect([...hidden].map((input) => input.value)).toEqual(ids);
+  return ids;
+};
 describe("RecipientChooser, mounted", () => {
   it("Enter in the search box is default-prevented, so it can never submit the form", () => {
     const h = mount(20);
@@ -49,9 +54,35 @@ describe("RecipientChooser, mounted", () => {
     expect(expected.length).toBeGreaterThan(50);
     expect(h.querySelectorAll('li input[type="checkbox"]')).toHaveLength(50);
     click(button(h, new RegExp(`Select all ${expected.length} matching`)));
-    const ids = posted(h);
-    expect(ids.sort()).toEqual([...expected].sort());
+    expect(posted(h)).toEqual(expected);
     expect(h.querySelector('[data-testid="chooser-count"]')!.textContent).toContain(`${expected.length} selected in all`);
+  });
+  it("keeps selection order and focus through bulk changes and a candidate refresh", () => {
+    const h = mount(4, { pageSize: 2, initialSelected: ["e2", "e0", "e2"] });
+    expect(posted(h)).toEqual(["e2", "e0"]);
+    const all = button(h, /Select all 4 listed/);
+    all.focus();
+    click(all);
+    expect(document.activeElement).toBe(all);
+    expect(posted(h)).toEqual(["e2", "e0", "e1", "e3"]);
+
+    click(button(h, /Clear this page/));
+    const search = h.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.focus();
+    const refreshed = createElement(RecipientChooser, { candidates: many(3).reverse(), pageSize: 2 });
+    act(() => root!.render(createElement("form", null, refreshed)));
+    expect(document.activeElement).toBe(search);
+    expect(posted(h)).toEqual(["e2", "e3"]);
+    click(button(h, /Select all 3 listed/));
+    expect(posted(h)).toEqual(["e2", "e3", "e1", "e0"]);
+
+    const clear = button(h, /Clear everything/);
+    clear.focus();
+    click(clear);
+    expect(document.activeElement).toBe(clear);
+    expect(posted(h)).toEqual([]);
+    click(button(h, /Select all 3 listed/));
+    expect(posted(h)).toEqual(["e2", "e1", "e0"]);
   });
   it("Select this page selects only the visible page, and the selection survives going to the next page", () => {
     const h = mount(120);

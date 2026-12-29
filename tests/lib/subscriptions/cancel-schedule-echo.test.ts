@@ -87,6 +87,7 @@ vi.mock("@/lib/subscriptions/billing-client", () => ({
       id: "sub_1", livemode: false, status: "active", customer: "cus_1",
       metadata: { hone_attempt_id: ATTEMPT, hone_user_id: S.sub.user },
       cancel_at: S.sub.cancelAt, cancel_at_period_end: false, items: [{ current_period_end: CANCEL_AT }],
+      automatic_tax: { enabled: true, disabled_reason: null },
     }),
   }),
 }));

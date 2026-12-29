@@ -1,407 +1,209 @@
-// HON-87 gap map (#1878): the admin "new studio" action is the path the
-// operator uses during onboarding calls. new-studio-wizard.test.ts reads its
-// source text; this file RUNS createStudioWithOwnerInvite against a filtering
-// fake of the service-role client and asserts what it writes.
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-type Row = Record<string, unknown>;
-type Filter = { op: "eq" | "ilike"; col: string; val: unknown };
-
+type Args = Record<string, unknown>;
 const h = vi.hoisted(() => ({
-  tables: {} as Record<string, Row[]>,
-  writes: [] as Array<{ table: string; op: string; value: unknown }>,
-  rpc: vi.fn(),
-  log: vi.fn<(entry: Record<string, unknown>) => Promise<void>>(async () => undefined),
-  ownerState: { owned_studios: 0, open_attempt: false, paid_attempt: false } as Record<string, unknown> | null,
-  ownerStateError: null as { message: string } | null,
-  failInsert: null as string | null,
-  // 0430's hone_admin_invite_studio_owner: the owner check-and-invite under the owner lock shared with paid provisioning.
-  invite: { data: "invited", error: null } as { data: unknown; error: { message: string } | null },
-  user: { id: "operator-1", email: "operator@example.test" } as { id: string; email: string } | null,
-  admin: true,
-  send: vi.fn(async () => ({ data: { id: "email-1" }, error: null })),
+  user: null as { id: string; email: string } | null,
+  calls: [] as { fn: string; args: Record<string, unknown> }[],
+  answers: {} as Record<string, unknown>,
+  rows: {} as Record<string, unknown>,
+  unread: "",
+  log: vi.fn<(...args: unknown[]) => Promise<undefined>>(async () => undefined),
+  send: vi.fn<(...args: unknown[]) => Promise<{ data: { id: string }; error: null }>>(async () => ({ data: { id: "re_1" }, error: null })),
 }));
-
-function matches(row: Row, f: Filter): boolean {
-  const v = row[f.col];
-  if (f.op === "eq") return v === f.val;
-  const pattern = String(f.val).replace(/\\([\\%_])/g, "$1").toLowerCase();
-  return typeof v === "string" && v.toLowerCase() === pattern;
-}
-
-function builder(table: string) {
-  const filters: Filter[] = [];
-  let insertValue: Row | null = null;
-  let deleting = false;
-  const rows = () => (h.tables[table] ?? []).filter((r) => filters.every((f) => matches(r, f)));
-  const result = () => {
-    if (insertValue) {
-      if (h.failInsert === table) return { data: null, error: { message: "insert refused" } };
-      const row = { id: table + "-" + ((h.tables[table]?.length ?? 0) + 1), ...insertValue };
-      (h.tables[table] ??= []).push(row);
-      return { data: row, error: null };
-    }
-    if (deleting) {
-      const keep = (h.tables[table] ?? []).filter((r) => !filters.every((f) => matches(r, f)));
-      h.tables[table] = keep;
-      return { data: null, error: null };
-    }
-    return { data: rows(), error: null };
-  };
-  const b = {
-    select: () => b,
-    eq: (col: string, val: unknown) => (filters.push({ op: "eq", col, val }), b),
-    ilike: (col: string, val: unknown) => (filters.push({ op: "ilike", col, val }), b),
-    in: () => b,
-    limit: () => b,
-    insert: (value: Row) => {
-      insertValue = value;
-      h.writes.push({ table, op: "insert", value });
-      return b;
-    },
-    upsert: (value: Row, options?: unknown) => {
-      h.writes.push({ table, op: "upsert", value: { value, options } });
-      return b;
-    },
-    delete: () => {
-      deleting = true;
-      h.writes.push({ table, op: "delete", value: null });
-      return b;
-    },
-    maybeSingle: async () => {
-      const r = result();
-      return { data: Array.isArray(r.data) ? (r.data[0] ?? null) : r.data, error: r.error };
-    },
-    single: async () => {
-      const r = result();
-      return { data: Array.isArray(r.data) ? (r.data[0] ?? null) : r.data, error: r.error };
-    },
-    then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve(result()).then(ok, bad),
-  };
-  return b;
-}
-
-// The welcome email's own commands (0141, 0430). The real send-welcome module runs against them; only the provider is fake.
-const WELCOME_RPC: Record<string, (args: Row) => unknown> = {
-  owe_studio_welcome_email: () => true,
-  claim_welcome_email_attempt: () => "attempt-1",
-  record_welcome_email_result: () => true,
-  claim_studio_welcome_email: (args) => {
-    const studio = (h.tables.studios ?? []).find((s) => s.id === args.p_studio);
-    return {
-      studio: args.p_studio, studio_name: studio?.name, plan: "studio", source: "admin", recipient: studio?.owner_email,
-      owner_name: "Test Owner", invited: true, delivery_key: "key-1", lease: "lease-1",
-    };
-  },
-  freeze_studio_welcome_email: (args) => args.p_payload,
-  finish_studio_welcome_email: () => true,
-};
-
-vi.mock("next/navigation", () => ({
-  redirect: (url: string) => {
-    throw new Error("REDIRECT " + url);
-  },
-}));
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({ auth: { getUser: async () => ({ data: { user: h.user } }) } }),
-}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND"); } }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: h.user }, error: null }) } }) }));
+vi.mock("@/lib/admin", () => ({ isAdmin: (u: { email: string } | null) => u?.email === "operator@example.test" }));
+vi.mock("@/lib/audit/admin-actions", () => ({ logAdminAction: h.log }));
+vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: vi.fn() }));
+vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://twin.example.test" }));
+vi.mock("@/lib/email/client", () => ({ FROM_ADDRESS: "Hone <hello@example.test>", getResendTransport: () => ({ emails: { send: h.send } }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
-    from: (t: string) => builder(t),
-    rpc: (fn: string, args: unknown) => {
-      if (fn === "hone_owner_signup_state") {
-        const r = { data: h.ownerStateError ? null : h.ownerState, error: h.ownerStateError };
-        return { single: async () => r, then: (ok: (v: unknown) => unknown) => Promise.resolve(r).then(ok) };
+    from: (table: string) => {
+      const b: Args = {};
+      for (const key of ["select", "eq", "order", "limit"]) b[key] = () => b;
+      b.maybeSingle = async () => (table === h.unread ? { data: null, error: { code: "57014" } } : { data: h.rows[table] ?? null, error: null });
+      return b;
+    },
+    rpc: async (fn: string, args: Args) => {
+      h.calls.push({ fn, args });
+      const answer = h.answers[fn];
+      if (answer instanceof Error) return { data: null, error: { message: answer.message, code: "HN012" } };
+      if (answer !== undefined) return { data: answer, error: null };
+      if (fn === "claim_studio_message") {
+        const message = h.calls.map((c) => c.args.p_message).find((m) => m && typeof m === "object");
+        return { data: { id: args.p_message, lease: "l1", payload: message }, error: null };
       }
-      if (fn === "hone_admin_invite_studio_owner") {
-        h.writes.push({ table: "rpc:" + fn, op: "rpc", value: args });
-        const r = h.invite;
-        if (r.data === "invited") h.writes.push({ table: "pending_invitations", op: "invite", value: args });
-        return { then: (ok: (v: unknown) => unknown) => Promise.resolve(r).then(ok) };
-      }
-      h.writes.push({ table: "rpc:" + fn, op: "rpc", value: args });
-      if (fn in WELCOME_RPC) return Promise.resolve({ data: WELCOME_RPC[fn](args as Row), error: null });
-      return { single: async () => h.rpc(fn, args) };
+      return { data: fn === "finish_studio_message" ? args.p_outcome : null, error: null };
     },
   }),
 }));
-vi.mock("@/lib/admin", () => ({ isAdmin: () => h.admin }));
-vi.mock("@/lib/audit/admin-actions", () => ({ logAdminAction: (e: Record<string, unknown>) => h.log(e) }));
-vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: vi.fn() }));
-vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
-vi.mock("@/lib/email/client", () => ({
-  FROM_ADDRESS: "Hone <hello@example.test>",
-  getResendTransport: () => ({ emails: { send: h.send } }),
-}));
 
-const OWNER = "new.owner@example.test";
-// Outside production the welcome email goes only to this provider test domain, so a send here is not refused earlier.
-const INBOX = "delivered+new-owner@resend.dev";
+import { createStudioAction, discardStudioDraftAction, saveStudioDraftAction } from "@/app/admin/studios/new/actions";
+import { extendFreeAccessAction, reviseOfferAction, sendOfferAction, withdrawInvitationAction } from "@/app/admin/studios/[id]/agreement-actions";
+import { EMPTY_FORM, type StudioForm } from "@/lib/commercial/offer";
+import { buildStatement } from "@/lib/commercial/statement";
+import { buildStudioInvitationEmail } from "@/lib/email/templates/studio-invitation";
 
-function form(over: Record<string, string | null> = {}) {
-  const base: Record<string, string | null> = {
-    name: "Test Studio",
-    slug: "test-studio-hon87",
-    owner_display_name: "Test Owner",
-    owner_email: OWNER,
-    timezone: "America/New_York",
-    booking_description: "",
-    address: "",
-    payment_country: "US",
-    billing_arrangement: "pilot_agreement",
-    plan: "studio",
-    ...over,
-  };
-  const fd = new FormData();
-  for (const [k, v] of Object.entries(base)) if (v !== null) fd.set(k, v);
-  return fd;
-}
-
-async function run(fd: FormData): Promise<string> {
-  const { createStudioWithOwnerInvite } = await import("@/app/admin/studios/new/actions");
-  try {
-    await createStudioWithOwnerInvite(fd);
-  } catch (e) {
-    return (e as Error).message;
-  }
-  return "returned";
-}
-
-const inserts = (table: string) => h.writes.filter((w) => w.table === table && w.op === "insert");
-const invites = () => h.writes.filter((w) => w.table === "pending_invitations" && w.op === "invite");
-const welcomeWrites = () => h.writes.filter((w) => w.table.replace("rpc:", "") in WELCOME_RPC);
+const ID = "11111111-1111-4111-8111-111111111111", OFFER = "22222222-2222-4222-8222-222222222222", MSG = "33333333-3333-4333-8333-333333333333";
+const form: StudioForm = {
+  ...EMPTY_FORM, name: "Example Studio", slug: "example-studio", ownerFirstName: "Test", ownerLastName: "Owner", ownerEmail: "owner@resend.dev",
+  country: "CA", region: "BC", timezone: "America/Vancouver", plan: "studio", arrangement: "complimentary", internalNotes: "Private to Hone",
+};
+const create = (over: Partial<Parameters<typeof createStudioAction>[0]> = {}) => createStudioAction({ draftId: ID, revision: 0, form, send: true, secondStudio: false, ...over });
+const names = () => h.calls.map((c) => c.fn);
 
 beforeEach(() => {
-  h.tables = {};
-  h.writes = [];
-  h.failInsert = null;
   h.user = { id: "operator-1", email: "operator@example.test" };
-  h.admin = true;
-  h.log.mockClear();
-  h.ownerState = { owned_studios: 0, open_attempt: false, paid_attempt: false };
-  h.ownerStateError = null;
-  h.invite = { data: "invited", error: null };
-  h.send.mockClear();
-  h.rpc.mockReset();
-  h.rpc.mockResolvedValue({
-    data: { out_result: "initialized", out_payment_country: "US", out_payment_currency: "usd" },
-    error: null,
-  });
+  h.calls = [];
+  h.unread = "";
+  h.answers = { create_studio_from_draft: { status: "created", studio_id: ID, agreement_id: OFFER, message_id: MSG } };
+  h.rows = {
+    studios: { name: "Example Studio", slug: "example-studio", timezone: "America/Vancouver", address: null, owner_email: "Owner@resend.dev" },
+    hone_studio_accounts: { owner_first_name: "Test", business_country: "CA", region: "BC" },
+    hone_studio_agreements: {
+      id: OFFER, version: 1, state: "sent", plan: "studio", practitioner_limit: 4, receptionist_limit: 1, arrangement: "free_until", free_through: "2090-06-30", grace_days: 7,
+      statement: buildStatement({ plan: "studio", practitioners: 4, receptionists: 1, arrangement: "free_until", freeThrough: "2090-06-30" }, false),
+    },
+  };
+  vi.clearAllMocks();
 });
 
-describe("admin new studio: what one submission writes", () => {
-  it("a US owner gets ONE studio, US/usd recorded before the ONE owner invitation", async () => {
-    const out = await run(form());
-    expect(out).toMatch(/^REDIRECT \/admin\/studios\/new\?created=studios-1$/);
-    expect(inserts("studios")).toHaveLength(1);
-    expect(inserts("studios")[0].value).toMatchObject({ owner_email: OWNER, slug: "test-studio-hon87" });
-    const order = h.writes.map((w) => w.table);
-    expect(order.indexOf("rpc:set_studio_payment_jurisdiction")).toBeLessThan(order.indexOf("pending_invitations"));
-    expect(h.rpc).toHaveBeenCalledWith(
-      "set_studio_payment_jurisdiction",
-      expect.objectContaining({ p_studio_id: "studios-1", p_payment_country: "US", p_payment_currency: "usd" }),
-    );
-    // Codex P2 4818364629: the ONE owner invitation comes from the atomic owner check-and-invite, never a direct insert.
-    expect(inserts("pending_invitations")).toHaveLength(0);
-    expect(invites()).toHaveLength(1);
-    expect(invites()[0].value).toEqual({ p_studio: "studios-1", p_email: OWNER, p_display_name: "Test Owner", p_second_studio: false });
-  });
-
-  // The form says "Leave off to create the studio silently". An owed row would be sent later by the five-minute job, so
-  // with the box off none may be recorded either.
-  it("guided onboarding off: the studio and invitation are created, no email is sent and none is owed", async () => {
-    expect(await run(form({ owner_email: INBOX }))).toMatch(/created=studios-1$/);
-    expect(invites()).toHaveLength(1);
+describe("who may run an operator command", () => {
+  const commands: [string, () => Promise<unknown>][] = [
+    ["save", () => saveStudioDraftAction(ID, 0, form)],
+    ["discard", () => discardStudioDraftAction(ID)],
+    ["create", () => create()],
+    ["revise", () => reviseOfferAction({ studioId: ID, base: OFFER, form, send: true, secondStudio: false })],
+    ["send", () => sendOfferAction({ studioId: ID, agreementId: OFFER, after: null, secondStudio: false })],
+    ["withdraw", () => withdrawInvitationAction(ID, OFFER)],
+    ["extend", () => extendFreeAccessAction({ studioId: ID, base: OFFER, until: null, reason: "Agreed" })],
+  ];
+  it.each(commands)("%s: refuses a studio owner and a signed-out visitor before any database command, and records the try", async (_name, run) => {
+    for (const user of [{ id: "owner-1", email: "owner@example.test" }, null]) {
+      h.user = user;
+      await expect(run()).rejects.toThrow("Not authorized.");
+    }
+    expect(h.calls).toEqual([]);
     expect(h.send).not.toHaveBeenCalled();
-    expect(welcomeWrites()).toEqual([]);
+    expect(h.log.mock.calls.map(([entry]) => (entry as Args).outcome)).toEqual(["blocked", "blocked"]);
   });
+});
 
-  it("guided onboarding on: ONE Welcome to Hone email is owed, sent and recorded, after the invitation", async () => {
-    expect(await run(form({ owner_email: INBOX, enable_onboarding_v2: "on" }))).toMatch(/created=studios-1$/);
-    expect(welcomeWrites().map((w) => [w.table, w.value])).toEqual([
-      ["rpc:owe_studio_welcome_email", { p_studio: "studios-1", p_plan: "studio" }],
-      ["rpc:claim_studio_welcome_email", { p_studio: "studios-1" }],
-      ["rpc:claim_welcome_email_attempt", { p_studio_id: "studios-1" }],
-      ["rpc:freeze_studio_welcome_email", expect.objectContaining({ p_studio: "studios-1" })],
-      ["rpc:finish_studio_welcome_email", { p_studio: "studios-1", p_lease: "lease-1", p_sent: true }],
-      ["rpc:record_welcome_email_result", { p_studio_id: "studios-1", p_attempt_id: "attempt-1", p_status: "sent" }],
-    ]);
-    const order = h.writes.map((w) => w.table);
-    expect(order.indexOf("rpc:owe_studio_welcome_email")).toBeGreaterThan(order.indexOf("pending_invitations"));
-    expect(h.send).toHaveBeenCalledTimes(1);
-    expect(h.send).toHaveBeenCalledWith(
-      expect.objectContaining({ to: INBOX, subject: "Welcome to Hone, Test Studio" }),
-      { idempotencyKey: "hone-studio-welcome/key-1" },
-    );
-  });
-
-  it("no studio, no welcome email: a refused or failed setup owes nothing", async () => {
-    h.invite = { data: null, error: { message: "invite failed" } };
-    await run(form({ enable_onboarding_v2: "on" }));
-    h.admin = false;
-    await run(form({ enable_onboarding_v2: "on" }));
-    expect(welcomeWrites()).toEqual([]);
-  });
-
-  it("a currency the server did not confirm deletes the studio and invites no one", async () => {
-    h.rpc.mockResolvedValue({
-      data: { out_result: "initialized", out_payment_country: "US", out_payment_currency: "cad" },
-      error: null,
+describe("create", () => {
+  it("sends the previewed email once, to the owner, for the studio with the draft's id", async () => {
+    expect(await create()).toEqual({ status: "created", studioId: ID, mail: "sent" });
+    const preview = buildStudioInvitationEmail({
+      studioId: ID, studioName: "Example Studio", ownerFirstName: "Test", origin: "https://twin.example.test",
+      statement: buildStatement({ plan: "studio", practitioners: 3, receptionists: 1, arrangement: "complimentary", freeThrough: null }, false),
     });
-    expect(await run(form())).toMatch(/error=.*payment%20country/);
-    expect(invites()).toHaveLength(0);
-    expect(h.writes.map((w) => w.table)).not.toContain("rpc:hone_admin_invite_studio_owner");
-    expect(h.tables.studios ?? []).toHaveLength(0);
+    expect(h.send).toHaveBeenCalledTimes(1);
+    expect(h.send.mock.calls[0][0]).toMatchObject({ to: "owner@resend.dev", subject: preview.subject, html: preview.html, text: preview.text });
+    expect(h.calls[0].args).toMatchObject({ p_studio: ID, p_draft: ID, p_second_studio: false, p_actor: "operator-1", p_actor_email: "operator@example.test" });
+    expect(JSON.stringify(h.calls[0].args.p_message)).not.toContain("Private to Hone");
   });
 
-  it("an unsupported country is refused before any write", async () => {
-    expect(await run(form({ payment_country: "GB" }))).toMatch(/error=/);
-    expect(h.writes).toHaveLength(0);
+  it("without sending: no message is made and no email goes out", async () => {
+    h.answers.create_studio_from_draft = { status: "created", studio_id: ID, agreement_id: OFFER, message_id: null };
+    expect(await create({ send: false })).toEqual({ status: "created", studioId: ID, mail: null });
+    expect(h.calls[0].args.p_message).toBeNull();
+    expect(names()).toEqual(["create_studio_from_draft"]);
   });
 
-  it.each(["", null])("a missing payment country (%j) is refused before any write: no studio without a currency", async (country) => {
-    expect(await run(form({ payment_country: country }))).toMatch(/^REDIRECT \/admin\/studios\/new\?error=/);
-    expect(h.writes).toHaveLength(0);
+  it("a mail failure keeps the studio and is reported", async () => {
+    h.send.mockRejectedValueOnce(new Error("socket"));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await create()).toEqual({ status: "created", studioId: ID, mail: "uncertain" });
   });
 
-  it("Canada records CA/cad; the currency always follows the country", async () => {
-    h.rpc.mockResolvedValue({ data: { out_result: "initialized", out_payment_country: "CA", out_payment_currency: "cad" }, error: null });
-    await run(form({ payment_country: "CA" }));
-    expect(h.rpc).toHaveBeenCalledWith("set_studio_payment_jurisdiction", expect.objectContaining({ p_payment_country: "CA", p_payment_currency: "cad" }));
-  });
-
-  it.each([
-    ["no billing arrangement", { billing_arrangement: null }],
-    ["an unknown billing arrangement", { billing_arrangement: "free_forever" }],
-    ["no plan", { plan: null }],
-    ["an unknown plan", { plan: "enterprise" }],
-  ])("%s is refused before any write", async (_name, over) => {
-    expect(await run(form(over))).toMatch(/^REDIRECT \/admin\/studios\/new\?error=/);
-    expect(h.writes).toHaveLength(0);
-  });
-
-  it("records the explicit billing arrangement and plan with the created studio", async () => {
-    await run(form({ billing_arrangement: "complimentary", plan: "solo" }));
-    const done = h.log.mock.calls.map((c) => c[0]).find((e) => e.outcome === "succeeded");
-    expect(done?.metadata).toMatchObject({ billing_arrangement: "complimentary", plan: "solo", second_studio: false });
-  });
-
-  it.each([
-    ["an error", { data: null, error: { message: "invite failed" } }],
-    ["an answer it does not know", { data: "maybe", error: null }],
-    ["a refusal", { data: "refused", error: null }],
-  ])("a failed invitation (%s) deletes the studio it just created", async (_label, answer) => {
-    h.invite = answer;
-    expect(await run(form({ enable_onboarding_v2: "on" }))).toMatch(/error=/);
-    expect(h.tables.studios ?? []).toHaveLength(0);
-    expect(invites()).toHaveLength(0);
-    expect(welcomeWrites()).toEqual([]);
-  });
-
-  it("a second submission for an owner with a pending invitation creates nothing (mixed case)", async () => {
-    h.tables.pending_invitations = [{ id: "i1", email: "New.Owner@Example.test", status: "pending" }];
-    expect(await run(form({ slug: "another-slug" }))).toMatch(/error=.*pending%20invitation/);
-    expect(inserts("studios")).toHaveLength(0);
-  });
-
-  it("a taken slug creates nothing", async () => {
-    h.tables.studios = [{ id: "s0", slug: "test-studio-hon87" }];
-    expect(await run(form())).toMatch(/error=.*already%20taken/);
-    expect(inserts("studios")).toHaveLength(0);
-  });
-
-  it("a non-operator is refused before any write", async () => {
-    h.admin = false;
-    expect(await run(form())).toBe("Not authorized.");
-    expect(h.writes).toHaveLength(0);
+  it("checks the form on the server and passes refusals on", async () => {
+    expect(await create({ form: { ...form, plan: "" } })).toEqual({ status: "invalid", errors: { plan: "Choose a plan." } });
+    expect(h.calls).toEqual([]);
+    for (const [answer, result] of [
+      [{ status: "needs_confirmation", revision: 1 }, { status: "needs_confirmation", revision: 1 }],
+      [{ status: "checkout_open", revision: 1 }, { status: "checkout_open", revision: 1 }],
+      [{ status: "already_created", studio_id: ID }, { status: "already_created", studioId: ID }],
+      [{ status: "slug_taken", revision: 1 }, { status: "invalid", errors: { slug: expect.any(String) }, revision: 1 }],
+      [{ status: "changed" }, { status: "changed" }],
+    ] as const) {
+      h.answers.create_studio_from_draft = answer;
+      expect(await create()).toEqual(result);
+    }
+    h.answers.create_studio_from_draft = new Error("relation secret_table");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await create()).toEqual({ status: "failed" });
+    expect(h.send).not.toHaveBeenCalled();
   });
 });
 
-// HON-87 (Sam, 6 Dec): a second studio for the same owner is never a side effect. When the email already owns a studio,
-// or has an open, held or paid self-serve purchase, the action refuses UNLESS the operator explicitly confirms a second
-// studio; with that confirmation it proceeds and records it. There is no permanent one-studio limit.
-// The operator picked the studio's timezone on the form, so the owner is not asked to confirm it again in onboarding.
-// A paid studio gets no such row (tests/migrations/paid-provisioning-leaves-timezone.test.ts), so its owner still is.
-describe("admin new studio: the operator's timezone counts as confirmed", () => {
-  const premarks = () => h.writes.filter((w) => w.table === "studio_onboarding" && w.op === "upsert");
-
-  it("marks the new studio's onboarding timezone step done, before the owner is invited", async () => {
-    await run(form({ enable_onboarding_v2: "on" }));
-    expect(premarks()).toEqual([
-      {
-        table: "studio_onboarding",
-        op: "upsert",
-        value: { value: { studio_id: "studios-1", completed_steps: ["timezone"] }, options: { onConflict: "studio_id" } },
-      },
-    ]);
-    const order = h.writes.map((w) => w.table);
-    expect(order.indexOf("studio_onboarding")).toBeGreaterThan(order.indexOf("studios"));
-    expect(order.indexOf("studio_onboarding")).toBeLessThan(order.indexOf("pending_invitations"));
-  });
-
-  it("writes nothing to onboarding when no studio is created", async () => {
-    h.failInsert = "studios";
-    await run(form());
-    h.admin = false;
-    await run(form());
-    expect(premarks()).toEqual([]);
+describe("drafts", () => {
+  it("saving creates no studio and sends nothing, whatever is missing", async () => {
+    h.answers.save_studio_draft = { status: "saved", revision: 3 };
+    expect(await saveStudioDraftAction(ID, 2, { ...EMPTY_FORM, name: "Half" })).toEqual({ status: "saved", revision: 3 });
+    expect(names()).toEqual(["save_studio_draft"]);
+    expect(h.send).not.toHaveBeenCalled();
+    h.answers.save_studio_draft = { status: "changed" };
+    expect(await saveStudioDraftAction(ID, 2, EMPTY_FORM)).toEqual({ status: "changed" });
+    expect(await saveStudioDraftAction("nope", 0, EMPTY_FORM)).toEqual({ status: "failed" });
   });
 });
 
-describe("admin new studio: an owner who already has a studio or a purchase", () => {
-  it.each([
-    ["an owned studio", { owned_studios: 1, open_attempt: false, paid_attempt: false }],
-    ["an open Checkout", { owned_studios: 0, open_attempt: true, paid_attempt: false }],
-    ["a paid self-serve studio", { owned_studios: 1, open_attempt: false, paid_attempt: true }],
-  ])("with %s and no confirmation: refused before any write, saying how to proceed", async (_name, state) => {
-    h.ownerState = state;
-    const out = await run(form());
-    expect(out).toMatch(/^REDIRECT \/admin\/studios\/new\?error=/);
-    expect(decodeURIComponent(out)).toMatch(/second studio/i);
-    expect(h.writes).toHaveLength(0);
+describe("an offer that exists", () => {
+  it("changing it keeps the studio's own name, country and timezone, whatever was posted", async () => {
+    h.answers.revise_studio_offer = { status: "revised", agreement_id: OFFER, message_id: MSG };
+    const r = await reviseOfferAction({ studioId: ID, base: OFFER, form: { ...form, name: "Other", country: "US", region: "NY", timezone: "UTC", plan: "solo" }, send: true, secondStudio: false });
+    expect(r).toEqual({ status: "revised", mail: "sent" });
+    expect(h.calls[0].args).toMatchObject({ p_base: OFFER, p_details: { name: "Example Studio", business_country: "CA", timezone: "America/Vancouver" }, p_terms: { plan: "solo", practitioner_limit: 1 } });
   });
 
-  it.each([
-    ["an owned studio", { owned_studios: 1, open_attempt: false, paid_attempt: false }],
-    ["an open Checkout", { owned_studios: 0, open_attempt: true, paid_attempt: false }],
-  ])("with %s and the explicit confirmation: ONE new studio, recorded as a second studio", async (_name, state) => {
-    h.ownerState = state;
-    expect(await run(form({ confirm_second_studio: "yes" }))).toMatch(/created=studios-1$/);
-    expect(inserts("studios")).toHaveLength(1);
-    const done = h.log.mock.calls.map((c) => c[0]).find((e) => e.outcome === "succeeded");
-    expect(done?.metadata).toMatchObject({ second_studio: true });
+  it("sending again uses the stored agreement and names the newest message on the screen", async () => {
+    h.answers.send_studio_offer = { status: "queued", message_id: MSG };
+    expect(await sendOfferAction({ studioId: ID, agreementId: OFFER, after: MSG, secondStudio: false })).toEqual({ status: "queued", mail: "sent" });
+    expect(h.calls[0].args).toMatchObject({ p_after_message: MSG, p_message: { to: "owner@resend.dev", text: expect.stringContaining("June 30, 2090") } });
+    h.answers.send_studio_offer = { status: "in_progress" };
+    expect(await sendOfferAction({ studioId: ID, agreementId: OFFER, after: MSG, secondStudio: false })).toEqual({ status: "in_progress" });
+    h.answers.send_studio_offer = { status: "checkout_open" };
+    expect(await sendOfferAction({ studioId: ID, agreementId: OFFER, after: MSG, secondStudio: false })).toEqual({ status: "checkout_open" });
+    expect(h.send).toHaveBeenCalledTimes(1);
   });
 
-  it("an owner with nothing yet needs no confirmation", async () => {
-    expect(await run(form())).toMatch(/created=studios-1$/);
+  it("a changed or longer offer names Hone's fee as it is for this studio, and is not made when that cannot be read", async () => {
+    h.answers.revise_studio_offer = { status: "revised", agreement_id: OFFER, message_id: null };
+    h.answers.extend_free_access = { status: "extended", agreement_id: OFFER };
+    const revise = () => reviseOfferAction({ studioId: ID, base: OFFER, form, send: false, secondStudio: false });
+    const extend = () => extendFreeAccessAction({ studioId: ID, base: OFFER, until: null, reason: "Agreed by phone" });
+    h.rows.studio_platform_fee_exemptions = { exempt: true };
+    await revise();
+    await extend();
+    expect(h.calls.map((c) => JSON.stringify(c.args.p_terms))).toEqual([expect.stringContaining("Your studio is exempt from"), expect.stringContaining("Your studio is exempt from")]);
+    h.calls = [];
+    h.unread = "studio_platform_fee_settings";
+    expect([await revise(), await extend()]).toEqual([{ status: "failed" }, { status: "failed" }]);
+    expect(h.calls).toEqual([]);
   });
 
-  // Codex P2 4818364629: the page's check above and the invitation are separate requests, so a paid signup can complete in
-  // between. The invitation is made under the owner lock that paid provisioning holds, after re-reading what this email
-  // owns or is buying (0430). A purchase seen only there refuses the invitation unless the operator confirmed a second
-  // studio, and the studio just made is deleted: no second studio as a side effect, no welcome email.
-  it("a purchase that appeared after the page's check: the studio just made is deleted and the operator is asked to confirm", async () => {
-    h.invite = { data: "needs_confirmation", error: null };
-    const out = await run(form({ enable_onboarding_v2: "on" }));
-    expect(out).toMatch(/^REDIRECT \/admin\/studios\/new\?error=/);
-    expect(decodeURIComponent(out)).toMatch(/second studio/i);
-    expect(h.tables.studios ?? []).toHaveLength(0);
-    expect(invites()).toHaveLength(0);
-    expect(welcomeWrites()).toEqual([]);
-    const failed = h.log.mock.calls.map((c) => c[0]).find((e) => e.outcome === "failed");
-    expect(failed?.metadata).toMatchObject({ reason: "owner_needs_confirmation" });
+  it("sending an older offer again keeps the words it was saved with, whatever the fee is now", async () => {
+    const old = "Hone takes no fee on them today. Hone's fee of 0.5% can start only after you accept it in Hone.";
+    const row = h.rows.hone_studio_agreements as { statement: { sentences: string[] } };
+    row.statement = { ...row.statement, sentences: [old] };
+    h.rows.studio_platform_fee_exemptions = { exempt: true };
+    h.answers.send_studio_offer = { status: "queued", message_id: MSG };
+    await sendOfferAction({ studioId: ID, agreementId: OFFER, after: MSG, secondStudio: false });
+    const { text } = h.calls[0].args.p_message as { text: string };
+    expect(text).toContain(old);
+    expect(text).not.toContain("exempt");
   });
 
-  it("the operator's explicit second-studio confirmation is passed to the owner check-and-invite", async () => {
-    h.ownerState = { owned_studios: 1, open_attempt: false, paid_attempt: false };
-    expect(await run(form({ confirm_second_studio: "yes" }))).toMatch(/created=studios-1$/);
-    expect(invites()[0].value).toMatchObject({ p_second_studio: true });
-  });
-
-  it("an unreadable owner state fails closed before any write", async () => {
-    h.ownerStateError = { message: "db" };
-    expect(await run(form())).toMatch(/error=/);
-    expect(h.writes).toHaveLength(0);
+  it("free time only gets longer, with a reason, and keeps plan and seats", async () => {
+    h.answers.extend_free_access = { status: "extended", agreement_id: OFFER };
+    const extend = (until: string | null, reason = "Agreed by phone") => extendFreeAccessAction({ studioId: ID, base: OFFER, until, reason });
+    expect(await extend("2090-06-30")).toMatchObject({ status: "invalid", field: "until" });
+    expect(await extend(null, " ")).toMatchObject({ status: "invalid", field: "reason" });
+    expect(h.calls).toEqual([]);
+    expect(await extend("2090-07-01")).toEqual({ status: "extended" });
+    expect(await extend(null)).toEqual({ status: "extended" });
+    expect(h.calls.map((c) => c.args.p_terms)).toMatchObject([{ arrangement: "free_until", free_through: "2090-07-01", practitioner_limit: 4 }, { arrangement: "complimentary", free_through: null, practitioner_limit: 4 }]);
+    expect(h.send).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { hasLivePendingInvitation } from "@/lib/studios/owner-invite-conflict";
 
@@ -22,15 +21,5 @@ describe("admin new-studio owner check under per-studio pending invitations (044
     expect(hasLivePendingInvitation(null, NOW)).toBe(false);
     expect(hasLivePendingInvitation([{}], NOW)).toBe(true);
     expect(hasLivePendingInvitation([{ expires_at: null }], NOW)).toBe(true);
-  });
-
-  it("the action reads every pending row (no maybeSingle), passes them to the check, and never shows raw error text", () => {
-    const src = readFileSync("app/admin/studios/new/actions.ts", "utf8");
-    const i = src.indexOf('.from("pending_invitations")');
-    const query = src.slice(i, src.indexOf(";", i));
-    expect(query).toContain('.eq("status", "pending")');
-    expect(query).not.toContain("maybeSingle");
-    expect(src).toContain("hasLivePendingInvitation(pendingInvites, new Date())");
-    expect(src).not.toMatch(/dupErr\.message/);
   });
 });

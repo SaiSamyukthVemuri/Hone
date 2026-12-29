@@ -29,7 +29,8 @@ describe("the acceptance list at Hone's canonical production address", () => {
   it.each([
     ["a test key", TEST_KEY],
     ["no billing key", {}],
-    ["a restricted live key", { HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_abc" }],
+    ["a restricted test key", { HONE_BILLING_STRIPE_SECRET_KEY: "rk_test_abc" }],
+    ["a publishable live key", { HONE_BILLING_STRIPE_SECRET_KEY: "pk_live_abc" }],
   ])("admits no one with %s", (_label, key) => {
     const env = { ...PRODUCTION, ...LIST, ...key };
     expect(checkoutAllowedFor(env, buyer)).toBe(false);
@@ -37,8 +38,8 @@ describe("the acceptance list at Hone's canonical production address", () => {
     expect(signupPageOpen(env)).toBe(false);
   });
 
-  it("admits the listed buyer with a live key", () => {
-    const env = { ...PRODUCTION, ...LIST, ...LIVE_KEY };
+  it.each(["sk_live_abc", "rk_live_abc"])("admits the listed buyer with the live key %s", (key) => {
+    const env = { ...PRODUCTION, ...LIST, HONE_BILLING_STRIPE_SECRET_KEY: key };
     expect(checkoutAllowedFor(env, buyer)).toBe(true);
     expect(signupPageOpen(env)).toBe(true);
   });
