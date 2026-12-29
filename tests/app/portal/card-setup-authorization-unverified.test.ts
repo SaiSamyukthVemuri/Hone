@@ -88,13 +88,13 @@ beforeEach(() => {
 });
 describe("portal add-card on an unverifiable authorization", () => {
   it("refuses without creating a SetupIntent", async () => {
-    const res = await createCardSetupIntentAction();
+    const res = await createCardSetupIntentAction("11111111-1111-4111-8111-111111111111");
     expect(res.ok).toBe(false);
     expect(h.setupIntentCalls).toBe(0);
     expect(h.writes).toEqual([]);
   });
   it("does not tell the client they are unsigned, and does not ask them to re-sign", async () => {
-    const res = await createCardSetupIntentAction();
+    const res = await createCardSetupIntentAction("11111111-1111-4111-8111-111111111111");
     const message = res.ok ? "" : res.error;
     expect(message).not.toMatch(/re-?sign/i);
     expect(message).not.toMatch(/unsigned|has not signed|not signed/i);
@@ -105,7 +105,7 @@ describe("portal add-card on an unverifiable authorization", () => {
   });
   it("CONTROL: the SetupIntent tripwire fires when authorization IS current", async () => {
     h.cardAuthKind = "signed_current";
-    await expect(createCardSetupIntentAction()).rejects.toBeInstanceOf(
+    await expect(createCardSetupIntentAction("11111111-1111-4111-8111-111111111111")).rejects.toBeInstanceOf(
       Tripwire,
     );
     expect(h.setupIntentCalls).toBe(1);

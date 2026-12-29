@@ -10,16 +10,23 @@ const instant = Date.UTC(2026, 11, 1) + 6603;
 const entry = `
   import React from "react";
   import { createRoot } from "react-dom/client";
+  import { PortalPaymentMethodForm } from "@/app/portal/PortalPaymentMethodForm";
   import { DemoForm } from "@/app/_components/DemoForm";
   import { ServiceSaveForm } from "@/app/(app)/settings/services/ServiceOrderList";
   const service = React.createElement(ServiceSaveForm, {
     initialSubmissionId: "${initial}", title: "Test service",
     saveAction: data => window.submitIntent("service", Object.fromEntries(data), Date.now()),
   }, React.createElement("input", { name: "name", defaultValue: "Consultation" }));
-  createRoot(document.querySelector("main")).render(location.pathname === "/demo" ? React.createElement(DemoForm) : service);
+  const card = React.createElement(PortalPaymentMethodForm, { publishableKey: "test" });
+  createRoot(document.querySelector("main")).render(location.pathname === "/card" ? card
+    : location.pathname === "/demo" ? React.createElement(DemoForm) : service);
 `;
 const stubs = new Map([
   ["replay-entry", entry],
+  ["./payment-method-actions", 'export const createCardSetupIntentAction = id => window.submitIntent("card", id, Date.now()); export const confirmCardPersistedAction = () => { throw Error("unexpected confirmation") }'],
+  ["@stripe/react-stripe-js", 'export const Elements = () => "Payment form ready", PaymentElement = () => null, useElements = () => null, useStripe = () => null'],
+  ["@stripe/stripe-js", 'export const loadStripe = async () => null'],
+  ["next/navigation", 'export const useRouter = () => ({})'],
   ["@/app/actions/demo", 'export const submitDemoRequest = data => window.submitIntent("demo", data, Date.now())'],
   ["@/lib/analytics/public-event", "export const trackPublicEvent = () => {}"],
   ["./actions", "export const moveServiceAction = () => { throw Error('unexpected move') }"],
@@ -51,7 +58,7 @@ async function open(context, path, submit) {
   await page.exposeFunction("submitIntent", submit);
   await page.goto("https://fixture.invalid/" + path);
   await page.addScriptTag({ content: script });
-  await page.locator("form").waitFor();
+  await page.locator(path === "card" ? "button" : "form").first().waitFor();
   return page;
 }
 
@@ -60,7 +67,7 @@ const double = page => page.locator("form").evaluate(form => {
   form.requestSubmit();
 });
 
-test("6603 shared service intent across tabs and sessions, 6604 lost demo answer", { timeout: 45000 }, async t => {
+test("6603 shared service intent across tabs and sessions, 6604 lost demo answer, 6361 lost card setup answer", { timeout: 45000 }, async t => {
   const desktop = await chromium.launch();
   t.after(() => desktop.close());
   const mobile = await webkit.launch();
@@ -113,4 +120,23 @@ test("6603 shared service intent across tabs and sessions, 6604 lost demo answer
   await demo.locator("form").waitFor({ state: "detached" });
   assert.ok(keys[0]);
   assert.deepEqual(keys, [keys[0], keys[0]]);
+
+  const attempts = [];
+  const card = await open(session, "card", async (op, id) => {
+    attempts.push(id);
+    if (attempts.length === 1) throw Error("SetupIntent answer lost");
+    return { ok: true, clientSecret: "test", setupIntentId: "seti_1", stripeAccountId: "acct_test" };
+  });
+  const start = () => card.getByRole("button", { name: "Add card on file" }).evaluate(button => {
+    button.click();
+    button.click();
+  });
+  await start();
+  await card.getByRole("button", { name: "Try again" }).click();
+  assert.equal(attempts.length, 1);
+  await card.clock.setFixedTime(instant + 3_600_000);
+  await start();
+  await card.getByText("Payment form ready").waitFor();
+  assert.ok(attempts[0]);
+  assert.deepEqual(attempts, [attempts[0], attempts[0]]);
 });

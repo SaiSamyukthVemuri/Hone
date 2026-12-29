@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const stub = vi.hoisted(() => ({
@@ -51,6 +52,25 @@ describe("first-visit card setup", () => {
     expect(await checkFirstVisitCard(intent.id, "h")).toBe("rejected");
     expect(stub.setup).not.toHaveBeenCalled();
     expect(stub.customer).not.toHaveBeenCalled();
+  });
+
+  it("[seed 6364] concurrent first visit card forms target one hold and one bound intent", async () => {
+    let bound: string | null = null;
+    stub.rpc.mockImplementation(async (name, args) => {
+      expect(name).toBe("reserve_first_visit_card");
+      if (!args.p_intent) return { data: { intent: bound } };
+      if (bound && args.p_intent !== bound) return { error: { code: "HN409" } };
+      bound = args.p_intent;
+      return { data: { intent: bound } };
+    });
+    const results = await replayPair(() => beginFirstVisitCard("h"));
+    expect(results).toMatchObject(Array(2).fill({ kind: "ready", setupIntentId: intent.id }));
+    expect(bound).toBe(intent.id);
+    expect(stub.setup).toHaveBeenCalled();
+    for (const [args] of stub.setup.mock.calls) expect(args).toMatchObject({ bookingHoldId: "h", cardAuthorizationSignatureId: "sig" });
+    stub.setup.mockClear();
+    expect(await beginFirstVisitCard("h")).toMatchObject({ kind: "ready", setupIntentId: intent.id });
+    expect(stub.setup).not.toHaveBeenCalled();
   });
 
   it("uses only the booking capability and holds back the secret until binding succeeds",async()=>{
