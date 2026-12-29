@@ -11,38 +11,37 @@ remain canonical.
 
 ## Local setup
 
+Use Node.js 24.22.1, as in [CI](./.github/workflows/ci.yml).
+
 ```bash
 git clone https://github.com/SaiSamyukthVemuri/Hone.git
 cd Hone
 npm ci
-cp .env.local.example .env.local         # fill in real values
-npm run dev                                # http://localhost:3000
+cp .env.local.example .env.local  # set development values before starting
+npm run dev                       # http://localhost:3000
 ```
 
-Required environment variables are documented in [docs/10_DEPLOYMENT_AND_ENV.md](./docs/10_DEPLOYMENT_AND_ENV.md). Missing variables fail loudly in production but tolerate sensible defaults in dev.
+Required environment variables are documented in [docs/10_DEPLOYMENT_AND_ENV.md](./docs/10_DEPLOYMENT_AND_ENV.md). Use local services and test credentials. Keep `.env.local` out of Git.
 
 ## Branching
 
-- Branch off the default branch `claude/build-hone-saas-hOex7`.
-- Use a short, descriptive branch name: `claude/cancellation-reason-insight`, `claude/manual-fee-test-charge`, etc.
+- Start from the latest `origin/main`. Run `git fetch origin` and then `git switch -c fix/calendar-hours origin/main`, substituting a short name for your change.
+- Target the default branch, `main`, when opening the PR.
 - One PR per feature. Resist mixing schema changes, security changes, and product changes in one PR.
 
 ## Required commands before opening a PR
 
 ```bash
-npm run typecheck
-npm run lint
-npm run build
-npm test
-git diff --check
-npm run check:stripe-gates
-```
-
-Or run them together as one command:
-
-```bash
+npm run ci:plan -- --json
 npm run ci
+git diff --check
 ```
+
+The [ci script](./package.json) runs `npm run typecheck`, `npm run lint`,
+`npm run build`, `npm test`, `npm run check:stripe-gates` and
+`npm run check:migration-extensions`. Check staged changes with
+`git diff --cached --check`. After committing, follow the [delivery sequence](./CLAUDE.md#1-the-delivery-sequence--verify-the-committed-tree-not-the-working-tree)
+and run `npm run verify:prepush` on the clean checkout. Run the separate integration checks selected for your change.
 
 All applicable checks must pass. A preview is unnecessary only for a verified documentation-only change meeting every condition below.
 
@@ -58,9 +57,22 @@ For all other changes, satisfy the preview requirement with either a `READY` Ver
 - Before each merge recheck the pinned head, base and result tree. Require successful CI on each current head, clean independent Codex review, all other required reviews and resolved conversations. Pin the expected head when merging. Record and compare the actual merge commit and tree before advancing. Stop on mismatch.
 - This alternative satisfies only the preview requirement. All required hosted checks, branch protections, manual smoke, security, privacy, cost, migration and production approval gates remain binding. It grants no deployment or activation authority.
 
-GitHub Actions runs the same set automatically on every PR and every push to `claude/build-hone-saas-hOex7` (see `.github/workflows/ci.yml`, added in PR #154). A failing CI check blocks merge; do not merge a PR with a red workflow even if the local run passed.
+### CI and draft PRs
 
-CI does NOT replace the manual smoke catalogue in [docs/12_SMOKE_TESTS.md](./docs/12_SMOKE_TESTS.md). Browser flows (Stripe Elements, portal sign-in, public booking), real Resend / Twilio sends, real Stripe test charges, and live webhook delivery cannot be exercised in CI; they live in manual smoke.
+[GitHub Actions](./.github/workflows/ci.yml) runs on PR creation, updates,
+reopening and marking a PR ready. The workflow also handles pushes to `main`.
+The changed paths and check results determine which jobs run.
+
+If the `DRAFT-DEFERRED` step fails in `browser e2e (local stack)`, required
+checks are waiting for the PR to leave draft. Mark it ready when you want that
+coverage. The `ready_for_review` event starts the checks on that commit.
+Repeating the draft run will defer the same work. Investigate other
+failures separately. All required checks must pass before merging.
+
+[Playwright checks public booking](./e2e/public-booking-slot-read-failure.spec.ts)
+when slots load, when the read fails and when a client retries. Follow the
+[manual smoke catalogue](./docs/12_SMOKE_TESTS.md) for live provider checks,
+including Stripe Elements, email, SMS and webhook delivery.
 
 ## Engineering standards
 

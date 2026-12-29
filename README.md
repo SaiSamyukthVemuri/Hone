@@ -6,32 +6,35 @@ Built by [Saltkiln](https://saltkiln.com). Pilot studio: **Willow Electrolysis**
 
 ## Status
 
-> **Reconciled 2026-07-27.** Migration state is not restated here: `npm run migration:state`
-> derives the repository max and the next free number, and
-> [docs/production/migration-state.json](docs/production/migration-state.json) records what
-> production has applied (`0158` is permanently skipped). Last runtime-bearing
-> application HEAD **`96b28d62a5f3b9acd67d00b24c80caebd6a66e5d`** (PR #478 merge, whole-session
-> copy), serving `hone.care`. One live studio with real clients: **Willow Electrolysis**.
->
-> This table is a **summary**. When it and the canonical documents disagree, the canonical
-> documents plus the live verifier win. **No capability is "live" merely because a table,
-> migration, component, route or flag exists** — read the status words precisely.
+Use the [production record](./docs/production/current-state.md#reconciliation-header)
+for the last recorded runtime commit and deployment evidence. To identify the build
+serving `hone.care` now, [verify the deployment and its alias](./docs/11_RUNBOOK.md#after-every-deploy).
+A merge to `main` alone does not establish which build is serving traffic.
+
+Run `npm run migration:state` for the repository maximum and next free migration.
+The [hosted migration record](./docs/production/migration-state.json) tracks the
+last verified production state. Check the [migration ledger](./docs/production/migration-ledger.md)
+for the order of application and any gaps.
 
 ### Read these in order
 
 | # | Document | What it gives you |
 |---|---|---|
-| 1 | **[docs/production/current-state.md](./docs/production/current-state.md)** | The canonical concise snapshot of what Hone is today |
+| 1 | **[docs/production/current-state.md](./docs/production/current-state.md)** | Dated snapshot of the application and deployment evidence |
 | 2 | [docs/production/capability-register.md](./docs/production/capability-register.md) | Per-capability status matrix with direct evidence |
 | 3 | [docs/production/known-limitations.md](./docs/production/known-limitations.md) | Verified residual limitations, with owner and next gate |
-| 4 | [docs/production/migration-ledger.md](./docs/production/migration-ledger.md) | Migration facts, apply order, 0157 detail |
+| 4 | [docs/production/migration-ledger.md](./docs/production/migration-ledger.md) | Migration history and apply order |
 | 5 | Domain + runbook docs | Deeper architecture and operating detail (map below) |
 | 6 | [docs/14_AI_HANDOFF.md](./docs/14_AI_HANDOFF.md) | **Historical** dated chronology — read only when you need the order events happened |
 
 Also: [release changelog](./docs/production/release-changelog.md) ·
 [migration-first runbook](./docs/runbooks/migration-first-process.md).
 
-### Current posture at a glance
+### Historical rollout summary (July 2026)
+
+The July rollout used application revision `96b28d62` from PR #478.
+The counts, release holds and acceptance notes in this section describe that rollout.
+Check the [capability register](./docs/production/capability-register.md) for later changes.
 
 - **Deployed, enabled, human acceptance PENDING:** the Phase A charting correction (unified
   *Treatment observations & skin response* box, galvanic-intensity retirement, exact
@@ -49,9 +52,6 @@ Also: [release changelog](./docs/production/release-changelog.md) ·
 - **Held:** live manual no-show/late-cancel fees · public-booking card collection · public
   practitioner selection and assignment.
 - **Deferred by product decision (2026-07-27):** the direct new-client consultation booking route.
-- **Next:** the **deep production / security / code audit** (not yet performed against this
-  baseline). Chloe's acceptance testing is also outstanding but is **independent** — it does
-  not block the audit.
 
 | Surface | State |
 |---|---|
@@ -96,15 +96,32 @@ Independent electrologists and small permanent-hair-removal studios. The current
 
 ## Quick start for developers
 
+Use Node.js 24.22.1 to match [CI](./.github/workflows/ci.yml) and start from `main`. Use development credentials in
+`.env.local`. See [local setup](./CONTRIBUTING.md#local-setup) for configuration.
+
 ```bash
 git clone https://github.com/SaiSamyukthVemuri/Hone.git
 cd Hone
 npm ci
-cp .env.local.example .env.local       # fill in the values
-npm run dev                              # http://localhost:3000
+cp .env.local.example .env.local  # set development values before starting
+npm run dev                       # http://localhost:3000
 ```
 
-Required commands before opening a PR:
+### Check a change
+
+Run `npm run ci:plan -- --json` for your diff. To compare two examples without editing files, use the following commands.
+
+```bash
+npm run ci:plan -- --files README.md
+npm run ci:plan -- --files lib/clients/directory-query.ts
+```
+
+The first plan selects documentation checks. The second selects application checks
+and extended browser coverage. The [workflow](./.github/workflows/ci.yml) decides
+what runs on GitHub. A failed `DRAFT-DEFERRED` step means required coverage is
+waiting for the [ready-for-review event](./CONTRIBUTING.md#ci-and-draft-prs).
+
+Run `npm run ci` or run its [six commands](./package.json) individually.
 
 ```bash
 npm run typecheck
@@ -112,16 +129,38 @@ npm run lint
 npm run build
 npm test
 npm run check:stripe-gates
-git diff --check
+npm run check:migration-extensions
 ```
 
-Or the shortcut that chains the first five:
+Run `git diff --check` separately. Follow the [pre-push and review steps](./CONTRIBUTING.md#required-commands-before-opening-a-pr).
 
-```bash
-npm run ci
-```
+### Choose a test suite
 
-GitHub Actions runs the same set on every PR and every push to the default branch (`.github/workflows/ci.yml`, PR #154), plus a separate `db-integration` job (PR #220/#221) that applies the FULL migration chain from scratch to a local Supabase Postgres, runs the DB/RLS behavior tests (`npm run test:db`: cross-studio isolation, audit immutability + triggers, clinical delete posture, double-booking constraint, claim RPCs, exposure owner tier), and runs the generated types drift check (`npm run check:db-types`), and a separate `browser-e2e` job (PR #227) that runs the Playwright suite — **44 specs under `e2e/`** — against a local production build and the full local Supabase stack, plus `payment-browser-e2e`, `mobile-completion-e2e` and `google-browser-e2e` lanes (`npm run test:e2e` locally). CI does not replace the manual smoke catalogue in [docs/12_SMOKE_TESTS.md](./docs/12_SMOKE_TESTS.md); browser flows, real Resend / Twilio sends, real Stripe Elements, and real webhook delivery still live there.
+[Vitest](./vitest.config.ts) discovers `tests/**/*.test.ts` outside `tests/db/`.
+For one file, run `npm test -- tests/lib/clients/directory-query.test.ts`.
+
+Before any database reset, follow [local DB testing](./docs/engineering/local-db-testing.md)
+to identify the pinned CLI and verify that you own the isolated stack.
+The `db-integration` job runs `npm run test:db` for `tests/db/**/*.db.test.ts`
+under [the database configuration](./vitest.db.config.ts) and
+`npm run check:db-types` for schema drift.
+
+| Browser suite | Local command |
+|---|---|
+| [Chromium](./e2e/) | `npm run test:e2e` |
+| [Payment with fake Stripe](./e2e-payment/) | `npm run test:e2e:payment` |
+| [Mobile completion](./e2e-mobile/) | `npm run test:e2e:mobile` |
+| [Google Calendar with a fake provider](./e2e-google/) | `npm run test:e2e:google` |
+
+The stable `browser e2e (local stack)` result aggregates change detection,
+browser shards and the canonical production record check. Storage photos and WebKit
+time inputs report separately.
+
+Before concurrent runs, use `npm run e2e:resources` to see the worktree port and
+shared resources. [Playwright](./playwright.config.ts) checks the local schema
+before and after the run. A schema change can invalidate passing browser tests.
+Confirm which stack ran before retrying. For failures, inspect the screenshot
+and `trace.zip` under `test-results/`. Open the trace with `npx playwright show-trace`.
 
 ## Required services
 
@@ -139,12 +178,14 @@ Environment variables: see [`.env.local.example`](./.env.local.example) for the 
 
 ## Documentation map
 
-**Start with the canonical production set** — see "Read these in order" under
-[Status](#status) above:
+Start with the [production records](#status). For edits, use the
+[documentation maintenance map](./docs/15_DOCS_MAINTENANCE.md) and run
+`npm test -- tests/docs`. The [documentation checks](./tests/docs/docs-drift-pr226.test.ts)
+verify the `db-integration` job and both commands, `npm run test:db` and `npm run check:db-types`.
 
 | File | Audience | Topic |
 |---|---|---|
-| [docs/production/current-state.md](./docs/production/current-state.md) | **Everyone — read first** | Canonical snapshot of what Hone is today |
+| [docs/production/current-state.md](./docs/production/current-state.md) | **Everyone — read first** | Dated production snapshot and deployment evidence |
 | [docs/production/capability-register.md](./docs/production/capability-register.md) | Engineers, auditors, operators, investors | Per-capability status matrix with evidence |
 | [docs/production/known-limitations.md](./docs/production/known-limitations.md) | Reviewers, operators | Verified residual limitations, owners, next gates |
 | [docs/production/migration-ledger.md](./docs/production/migration-ledger.md) | Developers, auditors | Migration facts and applied status |
