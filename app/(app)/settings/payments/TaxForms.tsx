@@ -1,5 +1,6 @@
 "use client";
 
+import { useSubmissionId } from "@/components/use-submission-id";
 import { useRef, useState, useTransition } from "react";
 import type { TaxCardRow } from "@/lib/billing/tax/settings-card";
 import { useRouter } from "next/navigation";
@@ -9,6 +10,7 @@ import { disableTaxCollectionAction, confirmTaxCollectionAction, createStudioTax
 
 export function NewTaxForm() {
   const router = useRouter();
+  const identify = useSubmissionId();
   const formRef = useRef<HTMLFormElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -21,6 +23,7 @@ export function NewTaxForm() {
       onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
+        const finish = identify(data);
         setError(null);
         startTransition(async () => {
           const result = await createStudioTaxAction(data);
@@ -28,6 +31,7 @@ export function NewTaxForm() {
             setError(result.error);
             return;
           }
+          finish();
           formRef.current?.reset();
           router.refresh();
         });

@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 390,
-    "last": "0715_portal_hold_replay.sql",
-    "sha256": "53c9e21a100330882d3a1d725d0e013aa7cd0d76c28f0d5d2588ec19fc1a3ac9"
+    "count": 392,
+    "last": "0717_intake_resend_receipts.sql",
+    "sha256": "6da38e93401d25c81222f8c014f21aad581f54bfaa7266171c98265d69191b1b"
   },
   "public": {
     "tables": [
@@ -325,6 +325,7 @@
       "claim_hone_subscription_notice",
       "claim_manual_fee_charge_attempt",
       "claim_new_client_waitlist_entries",
+      "claim_new_client_waitlist_entries_once",
       "claim_new_client_waitlist_entries_ordered",
       "claim_new_client_waitlist_entry",
       "claim_owner_signup_alerts",
@@ -417,9 +418,11 @@
       "create_public_appointment_v2",
       "create_public_booking_hold",
       "create_recurring_break_rule_and_materialize",
+      "create_recurring_break_rule_once",
       "create_session_block_with_areas",
       "create_studio_from_draft",
       "create_studio_tax",
+      "create_studio_tax_once",
       "create_taxed_session_charge_attempt",
       "create_treatment_image_metadata",
       "create_treatment_image_with_details",
@@ -854,6 +857,7 @@
       "resend_access_ending",
       "reserve_client_id_photo_path",
       "reserve_first_visit_card",
+      "reserve_intake_resend",
       "resolve_active_studio_sms_sender",
       "resolve_delivery_incident",
       "resolve_double_charge_incident",
@@ -874,6 +878,7 @@
       "review_platform_lead_alert",
       "revise_studio_offer",
       "revoke_waitlist_preference_grant",
+      "rotate_own_calendar_feed_token_once",
       "run_waitlist_retention_cleanup",
       "sale_tax_columns_guard",
       "sale_tax_lines_guard",
@@ -932,6 +937,7 @@
       "set_updated_at_now",
       "set_waitlist_entry_availability",
       "settle_email_message",
+      "settle_intake_resend",
       "settle_platform_lead_alert",
       "settle_postcare_send",
       "settle_sms_message",

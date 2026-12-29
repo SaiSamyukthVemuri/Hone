@@ -4,11 +4,12 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAdmin } from "@/lib/admin";
-import { recordOpsAlert } from "@/lib/ops/alerts";
+import { claimOpsAlertOnce } from "@/lib/ops/alerts";
+import { submissionId, SUBMISSION_REQUIRED } from "@/lib/actions/submission";
 import { logAdminAction } from "@/lib/audit/admin-actions";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-export async function sendTestCriticalAlertAction(): Promise<void> {
+export async function sendTestCriticalAlertAction(formData: FormData): Promise<void> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -17,7 +18,10 @@ export async function sendTestCriticalAlertAction(): Promise<void> {
     throw new Error("Unauthorized.");
   }
 
-  await recordOpsAlert({
+  const dedupeKey = submissionId(formData, "test-critical-alert", "platform", user.id);
+  if (!dedupeKey) throw new Error(SUBMISSION_REQUIRED.error);
+  const claim = await claimOpsAlertOnce({
+    dedupeKey,
     severity: "critical",
     event: "smoke_test_critical_alert_app_path",
     message: "PR #195 app-path smoke test critical alert",
@@ -28,6 +32,7 @@ export async function sendTestCriticalAlertAction(): Promise<void> {
     },
   });
 
+  if (claim === "unrecorded") throw new Error("Could not confirm the test alert. Check Operations before trying again.");
   revalidatePath("/admin/ops-alerts");
 }
 
@@ -82,7 +87,7 @@ export async function resolveOpsAlertAction(
       ? (practitionerRows[0] as { id: string }).id
       : null;
 
-  const { error } = await admin
+  const { data: resolved, error } = await admin
     .from("ops_alerts")
     .update({
       resolved_at: new Date().toISOString(),
@@ -90,7 +95,8 @@ export async function resolveOpsAlertAction(
       resolution_note: note,
     })
     .eq("id", alertId)
-    .is("resolved_at", null);
+    .is("resolved_at", null)
+    .select("id");
   if (error) {
     await logAdminAction({
       actorUserId: user.id,
@@ -104,15 +110,17 @@ export async function resolveOpsAlertAction(
     throw new Error(`Failed to resolve the alert: ${dbErrorCode(error)}`);
   }
 
-  await logAdminAction({
-    actorUserId: user.id,
-    actorEmail: user.email ?? null,
-    targetType: "ops_alert",
-    targetId: alertId,
-    action: "ops_alert_resolved",
-    outcome: "succeeded",
-    metadata: { has_resolution_note: note != null },
-  });
+  if (resolved?.length === 1) {
+    await logAdminAction({
+      actorUserId: user.id,
+      actorEmail: user.email ?? null,
+      targetType: "ops_alert",
+      targetId: alertId,
+      action: "ops_alert_resolved",
+      outcome: "succeeded",
+      metadata: { has_resolution_note: note != null },
+    });
+  }
 
   revalidatePath("/admin/ops-alerts");
 }

@@ -224,8 +224,9 @@ export async function getIntakeHistoryForClient(
 export function generateIntakeLinkUrl(
   intakeId: string,
   appOrigin: string,
+  issuedAt = Date.now(),
 ): string {
-  const expires = new Date(Date.now() + INTAKE_LINK_TTL_DAYS * 24 * 60 * 60 * 1000);
+  const expires = new Date(issuedAt + INTAKE_LINK_TTL_DAYS * 24 * 60 * 60 * 1000);
   const token = generateIntakeToken(intakeId, expires);
   return `${appOrigin}/intake/${token}`;
 }

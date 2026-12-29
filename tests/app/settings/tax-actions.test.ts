@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -45,7 +46,7 @@ function form(fields: Record<string, string>): FormData {
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
 }
-const VALID = { label: "HST", rate: "13", effective_from: "2027-01-01", rate_confirmed: "on" };
+const VALID = { submission_id: "one-tax", label: "HST", rate: "13", effective_from: "2027-01-01", rate_confirmed: "on" };
 
 beforeEach(() => {
   h.role = "owner";
@@ -64,7 +65,7 @@ describe("createStudioTaxAction", () => {
   it("creates the tax through create_studio_tax with the parsed rate", async () => {
     expect(await createStudioTaxAction(form({ ...VALID, rate: "9.975" }))).toEqual({ ok: true });
     expect(revalidate).toHaveBeenCalledWith("/settings/payments/taxes");
-    expect(h.calls).toEqual([{ fn: "create_studio_tax", args: { p_studio_id: "s1", p_label: "HST", p_rate_milli_pct: 9975, p_effective_from: "2027-01-01", p_rate_confirmed: true } }]);
+    expect(h.calls).toEqual([{ fn: "create_studio_tax_once", args: { p_request_id: expect.any(String), p_studio_id: "s1", p_label: "HST", p_rate_milli_pct: 9975, p_effective_from: "2027-01-01", p_rate_confirmed: true } }]);
   });
 
   it("refuses a rate the owner has not confirmed, on the server, without calling the command (Sam, 7 Dec (b))", async () => {
@@ -319,4 +320,16 @@ describe("Owner responsibility for studio tax", () => {
     h.result = [{ result: "stale" }];
     expect((await confirmTaxCollectionAction(form(accepted))).ok).toBe(false);
   });
+});
+
+it("seed 6237 binds a tax submission to one request across concurrent calls and preserves deliberate repeats", async () => {
+  const pair = await replayPair(() => createStudioTaxAction(form(VALID)));
+  expect(pair).toEqual([{ ok: true }, { ok: true }]);
+  const ids = () => h.calls.map(call => call.args.p_request_id);
+  expect(ids()[0]).toEqual(expect.any(String));
+  expect(new Set(ids()).size).toBe(1);
+  await createStudioTaxAction(form({ ...VALID, submission_id: "another" }));
+  expect(new Set(ids()).size).toBe(2);
+  expect((await createStudioTaxAction(form({ ...VALID, submission_id: "" }))).ok).toBe(false);
+  expect(h.calls).toHaveLength(3);
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import type { StudioRecurringBreakRule } from "@/lib/types/database";
 import { formatClockLabel, type TimeFormat } from "@/lib/booking/tz";
 import {
@@ -86,6 +86,7 @@ export function RecurringBreaksSection({
 }: Props) {
   const defaultScope =
     viewScope.kind === "practitioner" ? viewScope.practitionerId : "";
+  const submissionId = useRef<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [label, setLabel] = useState(DEFAULT_LABEL);
   const [days, setDays] = useState<number[]>(DEFAULT_DAYS);
@@ -110,6 +111,7 @@ export function RecurringBreaksSection({
   );
 
   function resetForm() {
+    submissionId.current = null;
     setEditingId(null);
     setOpenedKey(null);
     setLabel(DEFAULT_LABEL);
@@ -151,6 +153,10 @@ export function RecurringBreaksSection({
     fd.set("active", active ? "true" : "false");
     if (capacityOn) fd.set("practitioner_id", scope);
     if (editingId) fd.set("id", editingId);
+    else {
+      submissionId.current ??= crypto.randomUUID();
+      fd.set("submission_id", submissionId.current);
+    }
 
     startTransition(async () => {
       try {

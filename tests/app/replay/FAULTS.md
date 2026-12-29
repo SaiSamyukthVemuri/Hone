@@ -1,6 +1,6 @@
 # Delivery and retry regression seeds
 
-Run all seeded cases with `npm run test:faults -- -t 'seed '`. Run one with
+Run all seeded cases with `npm run test:faults`. Run one with
 `npm run test:faults -- -t 'seed 3106'`. Run the surrounding tests with
 `npm run test:faults`.
 
@@ -84,3 +84,45 @@ send. The tests do not establish that every recipient received the message.
 - Seed 6101 exposed an extra version increment on consent-template replay.
   Editors submit the version they loaded. Matching replays converge, while a
   conflicting stale edit leaves the winner unchanged.
+
+## Additional reproductions and controls
+
+| Seed | Observed failure or control | End state to verify |
+| --- | --- | --- |
+| clinical-01 through clinical-04 | Duplicate laser passes, electrolysis passes, standalone blocks and notes without drafts | One retained record per submission. Different contents under a used key cannot replace it. |
+| clinical-05 | A late receipt closed the next note editor | The next draft survives and history contains one entry. |
+| books-04, books-06, books-13 | Repeated import and categorization audits, duplicate receipt upload | One effect per intent. |
+| books-17 through books-19 | Expense, income and recurring submissions accepted changed content | The original survives and the caller sees a conflict. |
+| books-01, books-20, books-21 | Controls for a new purchase, missing metadata and changed receipt bytes | A new key permits another purchase. An hour-late retry repairs metadata without replacing the file. |
+| 6201 | A second wizard start duplicated analytics and could reopen completed work | One start, no regression. |
+| 6221, 6222 | Replaying a waitlist proof issued another challenge | Reuse the challenge and respect supersession. |
+| 6233 | Claiming two waitlist entries consumed four | A retry returns the original batch. |
+| 6234, 6235 | Recurring break creation, including the inactive case | Exactly one rule for either value. |
+| 6236, 6237 | Double feed rotation and duplicate studio tax IDs | Rotate once without saving a plaintext token. Create one tax. |
+| 6301 through 6303 | Repeated charge analytics for ordinary and split charges, duplicate fee alerts | Record a single effect for the winning transition. |
+| 6322, 6324, 6325 | A lost Connect create response, a subsequent database outage or a retry after 25 hours could create another account | Preserve the first claim. Reuse its key inside 20 hours. Require review after that. |
+| 6401 | A late portal replay could invalidate a newer hold | Return the original hold or refuse stale input. |
+| 6402, 6403 | Duplicate signup links and messages, plus a spent-token control | One issuance. Never revive a spent token. |
+| 6501 | Duplicate intake messages, changing expiry and false success after lost settlement | Keep the URL and provider key stable. Settle once, reject recipient changes and flag old ambiguous sends for review. |
+| admin-01 through admin-04 | Duplicate demo and resolution audits, repeat test alerts and sends after a failed claim | One audit per transition and one message per persisted test intent. |
+
+## Scope of the evidence
+
+At main b9a2cb4a5c the [census](action-census.test.ts) exercises 399 exports
+twice at frozen time with dependencies unavailable. The [fixture index](action-fixtures.ts)
+maps 352 writes to success tests. Of these, 237 have successful paired fixtures
+and 115 have ordinary success tests alongside the outage pair. There are also
+46 reads and one disabled export. The earlier 305 included 260 retained writes,
+39 reads, one disabled export and five removed exports. New exports account for
+the difference. An index entry establishes where to look for a success test.
+It cannot prove database isolation or exactly-once delivery.
+
+The worker exit test terminates a real child process with simulated storage and
+transport. Provider tests use controlled substitutes. Separate disposable PGlite
+0.6.4 checks executed 0711–0717 and their rollbacks with synthetic dependencies.
+They reproduced the pre-fix portal and tax duplicates and exercised replay,
+conflict and recovery. These checks use a single PostgreSQL session. Before
+release, run the native database tests including concurrent connections and
+role checks, browser tests with independent sessions, and provider sandbox
+recovery checks on the assembled candidate. Keep ambiguous deliveries under
+review until the provider outcome is known.
