@@ -188,6 +188,16 @@ export const concurrentWrites = {
   "app/sessions/convert-multiplex-actions": [
     "convertAreaToMultiplexAction", "finishMultiplexSwitchAction",
   ],
+  "app/settings/google-calendar-destination-actions": [
+    "chooseDestinationModeAction", "provisionDedicatedCalendarAction", "selectOwnedCalendarAction",
+  ],
+  "app/settings/google-calendar-oauth": [
+    "designateSelfAsCalendarOwnerAction", "disconnectGoogleCalendarAction", "selectWriteCalendarAction",
+    "startGoogleCalendarConnectAction",
+  ],
+  "app/settings/google-calendar-scope-upgrade": [
+    "startGoogleCalendarEventScopeUpgradeAction",
+  ],
   "app/settings/new-studio-texts": [
     "setWaitlistTextsAction",
   ],
@@ -307,16 +317,6 @@ export const successfulWrites = {
   ],
   "app/settings/data/export-emission-parity": [
     "exportStudioDataAction",
-  ],
-  "app/settings/google-calendar-destination-actions": [
-    "chooseDestinationModeAction", "provisionDedicatedCalendarAction", "selectOwnedCalendarAction",
-  ],
-  "app/settings/google-calendar-oauth": [
-    "designateSelfAsCalendarOwnerAction", "disconnectGoogleCalendarAction", "selectWriteCalendarAction",
-    "startGoogleCalendarConnectAction",
-  ],
-  "app/settings/google-calendar-scope-upgrade": [
-    "startGoogleCalendarEventScopeUpgradeAction",
   ],
   "app/settings/import/operator-assisted-gate": [
     "confirmImportAction",

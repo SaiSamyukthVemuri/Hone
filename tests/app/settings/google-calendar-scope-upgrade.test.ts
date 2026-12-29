@@ -1,3 +1,4 @@
+import { replayPair } from "../../helpers/replay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -160,4 +161,18 @@ describe("settings card — B2.4 destination-driven UX source pins", () => {
     expect(src).not.toMatch(/accessToken|refresh_token|codeVerifier/);
     expect(src).not.toMatch(/synchronization is active|sync is on|syncing/i);
   });
+});
+
+it("[seed 6813] two upgrade starts preserve the same chosen scope with independent challenges", async () => {
+  mockCtx();
+  vi.mocked(getOwnConnectionMetadata).mockResolvedValue(conn({ destinationMode: "existing_owned" }));
+  for (const suffix of ["one", "two"]) {
+    vi.mocked(createOAuthState).mockResolvedValueOnce({ ok: true, state: suffix, nonce: suffix, codeChallenge: suffix });
+  }
+  const pair = await replayPair(() => startGoogleCalendarEventScopeUpgradeAction());
+  expect(pair.every(result => result.ok)).toBe(true);
+  expect(jar.set.mock.calls.map(([cookie]) => cookie.value).sort()).toEqual(["one", "two"]);
+  expect(vi.mocked(createOAuthState).mock.calls.map(([args]) => args.destination)).toEqual(Array(2).fill({
+    mode: "existing_owned", requiredScope: CALENDAR_EVENTS_OWNED_SCOPE,
+  }));
 });
