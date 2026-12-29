@@ -217,13 +217,23 @@ Seeds 6810–6813 cover sign-in challenges, disconnect and owner selections.
 Independent authorization starts deliberately issue independent challenges.
 All Google requests in these tests are simulated.
 
+## Quick import
+
+Seed 6901 created two batches from one submission. Seeds 6902–6905 cover
+one or two rejected history writes and failed or zero-row completion.
+Previously a retry could skip clients already inserted and lose their
+history. Migration 0725 commits the batch, clients, history and receipt
+together. Seed 6906 checks the first receipt after a lost response, even
+when a fresh preview would now skip every client. A changed paste under
+that key is refused. Reuse the same preview for a retry.
+
 ## Scope of the evidence
 
 At main b9a2cb4a5c the [census](action-census.test.ts) exercises 399 exports
 twice at frozen time with dependencies unavailable. The [fixture index](action-fixtures.ts)
-maps 351 writes to success tests. Of these, 313 have successful paired fixtures
-and 38 have ordinary success tests alongside the outage pair. There are also
-47 reads and one disabled export. The earlier 305 included 260 retained writes (236 paired),
+maps 351 writes to success tests. Of these, 314 have successful paired fixtures
+and 37 have ordinary success tests alongside the outage pair. There are also
+47 reads and one disabled export. The earlier 305 included 260 retained writes (237 paired),
 39 reads, one disabled export and five removed exports. New exports account for
 the difference. An index entry establishes where to look for a success test.
 It cannot prove database isolation or exactly-once delivery.
@@ -231,7 +241,7 @@ It cannot prove database isolation or exactly-once delivery.
 Seed 3106 terminates a Node worker thread with simulated storage and transport.
 [Seed 6506](../../replay-sql/README.md) kills a child process after a committed
 reservation and reopens file-backed PostgreSQL twice to verify settlement. Provider tests use controlled substitutes. Separate disposable PGlite
-0.6.4 checks executed 0711–0719 and 0724 and their rollbacks with synthetic dependencies.
+0.6.4 checks executed 0711–0719 and 0724–0725 and their rollbacks with synthetic dependencies.
 They reproduced the pre-fix portal and tax duplicates and exercised replay,
 conflict and recovery. These checks use a single PostgreSQL session. Before
 release, run the native database tests including concurrent connections and

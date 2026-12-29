@@ -24,6 +24,7 @@ The native concurrent, permission and full-schema suites are still required.
 | visits | Seeds 6331–6333 against the old commands, the new migration and its reversal |
 | demo | Seed 6601 against the old and new signatures, with lead and alert counts after rollback |
 | intake | Form and email receipts, terminal status, changed recipient and worker exit |
+| import | Atomic history and completion failure, changed paste, wrong actor and receipt replay |
 
 For seed 6506 a child process commits the form and reserves the email in a
 temporary file-backed database, then closes the database connection. The test

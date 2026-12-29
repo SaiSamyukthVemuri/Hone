@@ -395,7 +395,8 @@ export async function releaseRefusedCalendarAttempt(
   practitionerId: string,
   attemptToken: string,
 ): Promise<boolean> {
-  const { data, error } = await createAdminClient().from("calendar_connections")
+  const admin = createAdminClient();
+  const { data, error } = await admin.from("calendar_connections")
     .update({
       destination_provisioning_attempt_token: null,
       destination_provisioning_started_at: null,
