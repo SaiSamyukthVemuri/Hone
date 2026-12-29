@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { makeTmpDir } from "../helpers/tmp-dir";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -55,43 +55,39 @@ describe("Hone source checks", () => {
 const installed = ["depcruise", "ast-grep"].every(tool => existsSync(join(folder, "node_modules/.bin", tool)));
 
 it.runIf(installed)("recognizes real import boundaries and code patterns in a synthetic checkout", () => {
-  const cwd = mkdtempSync(join(tmpdir(), "hone-structure-"));
+  const cwd = makeTmpDir("hone-structure-");
   const write = (file: string, text: string) => {
     mkdirSync(dirname(join(cwd, file)), { recursive: true });
     writeFileSync(join(cwd, file), text);
   };
-  try {
-    write("tsconfig.json", JSON.stringify({ compilerOptions: { paths: { "@/*": ["./*"] } } }));
-    write("app/view.ts", "export const routeValue = 1");
-    write("lib/booking/rules.ts", 'import { routeValue } from "@/app/view"; import { chart } from "../charting/view"; export const policy = chart + routeValue;');
-    write("lib/charting/view.ts", 'import { fee } from "@/lib/billing/charge"; export const chart = fee;');
-    write("lib/billing/charge.ts", 'import { note } from "../clinical-notes/note"; export const fee = note;');
-    write("lib/clinical-notes/note.ts", "export const note = 1");
-    write("lib/charting/types.ts", 'import type { Fee } from "@/lib/billing/charge"; export type Amount = Fee;');
-    write("lib/calendar/days.ts", "const today = new Date().toISOString().slice(0, 10)");
-    write("components/list.tsx", 'const prices = rows.map(n => new Intl.NumberFormat("en").format(n));\nconst cents = Math.round(parseFloat(text) * 100);');
-    write("components/clean.tsx", [
-      "const day = todayInTz(zone);",
-      "const money = parseCadAmountToCents(text, limit);",
-      "const formatter = new Intl.NumberFormat('en');",
-      "const rows = items.map(n => formatter.format(n));",
-      "// Math.round(parseFloat(text) * 100)",
-    ].join("\n"));
-    const moduleUrl = (name: string) => JSON.stringify(pathToFileURL(join(folder, name + ".mjs")).href);
-    const script = [
-      "import { architecture } from " + moduleUrl("architecture") + ";",
-      "import { patterns } from " + moduleUrl("patterns") + ";",
-      "console.log(JSON.stringify([architecture([]), patterns([])]))",
-    ].join("\n");
-    const [boundaries, patterns] = JSON.parse(execFileSync(
-      process.execPath, ["--input-type=module", "-e", script], { cwd, encoding: "utf8", timeout: 30_000 },
-    ));
-    const names = (result: { findings: { rule: string }[] }) => result.findings.map(entry => entry.rule).sort();
-    expect(boundaries.scanned).toEqual(9);
-    expect(names(boundaries)).toEqual(["booking-to-clinical", "clinical-to-payments", "domain-to-route", "payments-to-clinical"]);
-    expect(patterns.scanned).toEqual(9);
-    expect(names(patterns)).toEqual(["formatter-per-row", "studio-today", "typed-amount-cents"]);
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
+  write("tsconfig.json", JSON.stringify({ compilerOptions: { paths: { "@/*": ["./*"] } } }));
+  write("app/view.ts", "export const routeValue = 1");
+  write("lib/booking/rules.ts", 'import { routeValue } from "@/app/view"; import { chart } from "../charting/view"; export const policy = chart + routeValue;');
+  write("lib/charting/view.ts", 'import { fee } from "@/lib/billing/charge"; export const chart = fee;');
+  write("lib/billing/charge.ts", 'import { note } from "../clinical-notes/note"; export const fee = note;');
+  write("lib/clinical-notes/note.ts", "export const note = 1");
+  write("lib/charting/types.ts", 'import type { Fee } from "@/lib/billing/charge"; export type Amount = Fee;');
+  write("lib/calendar/days.ts", "const today = new Date().toISOString().slice(0, 10)");
+  write("components/list.tsx", 'const prices = rows.map(n => new Intl.NumberFormat("en").format(n));\nconst cents = Math.round(parseFloat(text) * 100);');
+  write("components/clean.tsx", [
+    "const day = todayInTz(zone);",
+    "const money = parseCadAmountToCents(text, limit);",
+    "const formatter = new Intl.NumberFormat('en');",
+    "const rows = items.map(n => formatter.format(n));",
+    "// Math.round(parseFloat(text) * 100)",
+  ].join("\n"));
+  const moduleUrl = (name: string) => JSON.stringify(pathToFileURL(join(folder, name + ".mjs")).href);
+  const script = [
+    "import { architecture } from " + moduleUrl("architecture") + ";",
+    "import { patterns } from " + moduleUrl("patterns") + ";",
+    "console.log(JSON.stringify([architecture([]), patterns([])]))",
+  ].join("\n");
+  const [boundaries, patterns] = JSON.parse(execFileSync(
+    process.execPath, ["--input-type=module", "-e", script], { cwd, encoding: "utf8", timeout: 30_000 },
+  ));
+  const names = (result: { findings: { rule: string }[] }) => result.findings.map(entry => entry.rule).sort();
+  expect(boundaries.scanned).toEqual(9);
+  expect(names(boundaries)).toEqual(["booking-to-clinical", "clinical-to-payments", "domain-to-route", "payments-to-clinical"]);
+  expect(patterns.scanned).toEqual(9);
+  expect(names(patterns)).toEqual(["formatter-per-row", "studio-today", "typed-amount-cents"]);
 }, 35_000);

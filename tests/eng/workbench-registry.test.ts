@@ -1,21 +1,18 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { makeTmpDir } from "../helpers/tmp-dir";
 import { execFileSync, spawnSync } from "node:child_process";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 // @ts-expect-error - operator-only Node module
 import { conflicts, inventory, scope, update } from "../../scripts/eng/workbench/registry.mjs";
 
-const roots: string[] = [];
 const plan = { agent: "agent-1", task: "HON-73-reuse", paths: ["lib/example/", "tests/example.test.ts"] };
 const now = Date.parse("2026-01-01T00:00:00Z");
 
 function temp() {
-  const dir = mkdtempSync(join(tmpdir(), "hone-assignment-"));
-  roots.push(dir);
+  const dir = makeTmpDir("hone-assignment-");
   return { dir, branch: "topic", head: "a".repeat(40) };
 }
-afterEach(() => { for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 describe("Hone assignment registry", () => {
   it("keeps the branch, latest commit and assignment until explicitly finished", () => {

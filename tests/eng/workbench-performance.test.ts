@@ -1,23 +1,22 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { makeTmpDir } from "../helpers/tmp-dir";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 // @ts-expect-error - local .mjs utility has no type declarations
 import { doctor, doctorFindings } from "../../scripts/eng/workbench/doctor.mjs";
 // @ts-expect-error - local .mjs utility has no type declarations
 import { performance as inspectTrace } from "../../scripts/eng/workbench/performance.mjs";
 
-const root = mkdtempSync(join(tmpdir(), "hone-trace-"));
+const root = makeTmpDir("hone-trace-");
 function file(value: unknown, name = "trace.json") {
   const path = join(root, name);
   const text = typeof value === "string" ? value : JSON.stringify(value);
   writeFileSync(path, name.endsWith(".gz") ? gzipSync(text) : text);
   return path;
 }
-afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 function event(interactionId: number, overrides: object = {}) {
   return {
