@@ -20,7 +20,7 @@ The native concurrent, permission and full-schema suites are still required.
 | review | Lead email decisions, service role access and one audit event per choice |
 | clinical-books | Replayed notes, laser and electrolysis passes, aborted transactions and import audit counts |
 | waitlist-portal | Recipient supersession and the previous duplicate hold behaviour, including a late retry |
-| commands | Tax, waitlist, calendar, recurring breaks and rolled-back email settlement |
+| commands | Tax, waitlist, calendar, recurring breaks, rolled-back email settlement and duplicate machine readings (7217) |
 | visits | Seeds 6331–6333 against the old commands, the new migration and its reversal |
 | demo | Seed 6601 against the old and new signatures, with lead and alert counts after rollback |
 | intake | Form and email receipts, terminal status, changed recipient and worker exit |

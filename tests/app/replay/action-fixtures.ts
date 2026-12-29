@@ -1,5 +1,5 @@
-// Each write has a positive fixture. Only the first group exercises a
-// concurrent pair. The storage-outage census is independent of both groups.
+// Each write has a positive fixture. Each fixture exercises a concurrent pair.
+// The storage-outage census runs independently.
 export const concurrentWrites = {
   "app/actions/lead-forms-config-failure": [
     "submitDemoRequest", "submitWaitlistEntry",
@@ -108,7 +108,7 @@ export const concurrentWrites = {
     "acceptOfferAction",
   ],
   "app/machines/machine-setup-actions": [
-    "recordBlockMachineIdentityAction", "recordSetupSubmissionAction",
+    "recordBlockMachineIdentityAction", "recordReadingsAction", "recordSetupSubmissionAction",
   ],
   "app/portal/card-replace-in-flight-charge": [
     "createCardSetupIntentAction",
@@ -335,12 +335,6 @@ export const concurrentWrites = {
   ],
   "lib/subscriptions/studio-plan-checkout": [
     "beginStudioPlanCheckout",
-  ],
-} as const;
-
-export const successfulWrites = {
-  "app/machines/machine-setup-actions": [
-    "recordReadingsAction",
   ],
 } as const;
 

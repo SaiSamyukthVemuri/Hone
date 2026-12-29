@@ -247,13 +247,18 @@ implementation of those outcomes.
   bytes to compare and needs the original retry file.
 - 7101 exercises both retries of a tax notice. 7117 exercises a machine pick.
 
+Seed 7217 replayed the original single-group command twice. PostgreSQL
+allocated two groups. Migration 0726 reserves the scoped key after verifying
+the route and actor. The group and receipt commit together. Changing the
+readings under the same key is refused. No mounted UI still calls this older
+action, which now requires an explicit retry key for valid submissions.
+
 ## Scope of the evidence
 
 At main b9a2cb4a5c the [census](action-census.test.ts) exercises 399 exports
 twice at frozen time with dependencies unavailable. The [fixture index](action-fixtures.ts)
-maps 351 writes to success tests. Of these, 350 have successful paired fixtures.
-The single-group machine reading action still has a separate success test. There are also
-47 reads and one disabled export. The earlier 305 included 260 retained writes (259 paired),
+maps all 351 writes to paired positive fixtures. There are also
+47 reads and one disabled export. The earlier 305 included 260 retained writes (260 paired),
 39 reads, one disabled export and five removed exports. New exports account for
 the difference. An index entry establishes where to look for a success test.
 It cannot prove database isolation or exactly-once delivery.
@@ -261,7 +266,7 @@ It cannot prove database isolation or exactly-once delivery.
 Seed 3106 terminates a Node worker thread with simulated storage and transport.
 [Seed 6506](../../replay-sql/README.md) kills a child process after a committed
 reservation and reopens file-backed PostgreSQL twice to verify settlement. Provider tests use controlled substitutes. Separate disposable PGlite
-0.6.4 checks executed 0711–0719 and 0724–0725 and their rollbacks with synthetic dependencies.
+0.6.4 checks executed 0711–0719 and 0724–0726 and their rollbacks with synthetic dependencies.
 They reproduced the pre-fix portal and tax duplicates and exercised replay,
 conflict and recovery. These checks use a single PostgreSQL session. Before
 release, run the native database tests including concurrent connections and

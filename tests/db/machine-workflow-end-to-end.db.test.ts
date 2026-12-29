@@ -637,6 +637,25 @@ describe("MPX-03 · the remembered selection SAVES and RELOADS through the store
 });
 
 describe("MPX-03 · readings SAVE and are RETRIEVED for the chart", () => {
+  it("[seed 7217] concurrent group saves and a lost response leave one immutable reading pair", async () => {
+    const studio = await seedStudio("single-replay");
+    const { blockId, sessionId } = await seedSession(studio);
+    const machineId = await registerSynthetic(studio, "Room 1");
+    const requestId = randomUUID();
+    const save = (channels = [1, 2]) => asDb(studio.userId, db => recordSetupGroup(db, {
+      blockId, machineId, sessionId, requestId, clientId: studio.clientId, modeKey: "galvanic",
+      groupKey: null, newGroupRef: "local", channels, readings: READINGS,
+    }));
+    const outcomes = await Promise.all([save(), save()]);
+    expect(outcomes.every(outcome => outcome.ok && outcome.value === 2)).toBe(true);
+    expect(await save()).toEqual(outcomes[0]);
+    expect(await save([3])).toMatchObject({ ok: false, error: expect.stringContaining("different readings") });
+    const count = await adminQuery(
+      "select count(*)::int n from public.treatment_setup_readings where session_block_id=$1", [blockId],
+    );
+    expect(count.rows[0].n).toBe(2);
+  });
+
   it("saves a group and reads it back for the same block", async () => {
     const studio = await seedStudio("e2e-read");
     const { blockId, sessionId } = await seedSession(studio);
