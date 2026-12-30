@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { removePassFindingAction } from "@/app/(app)/clients/[id]/sessions/[sessionId]/remove-pass-finding-action";
 
 const state = vi.hoisted(() => ({
@@ -13,7 +14,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: state.revalidate }));
-vi.mock("@/lib/supabase/writing-identity", () => ({ resolveWritingIdentity: state.identity }));
+vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: state.identity }));
 vi.mock("@/lib/sessions/session-lineage", () => ({ assertSessionForClient: state.assertSession }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -60,7 +61,7 @@ const readings = {
 };
 const receipt = { data: [{ block_id: input.blockId, entry_id: input.entryId }], error: null };
 function identity(role = "practitioner", active = true) {
-  return { ok: true, value: { practitioner: { role, active }, studio: { id: "studio2" } } };
+  return { practitioner: { role, active }, studio: { id: "studio2" } };
 }
 
 beforeEach(() => {
@@ -106,12 +107,22 @@ describe("remove one saved custom finding from a specific pass", () => {
   });
 
   it.each([
-    { ok: false, error: "Choose a studio" }, identity("owner", false), identity("receptionist"),
+    null, identity("owner", false), identity("receptionist"),
   ])("rejects inactive, unauthorized or unresolved memberships", async (who) => {
     state.identity.mockResolvedValue(who);
     expect((await removePassFindingAction(input)).ok).toBe(false);
     expect(state.rpc).not.toHaveBeenCalled();
   });
+
+  it.each(["studio-switched", "studio-choice-required", "no-active-practitioner"] as const)(
+    "refuses %s before reading the session or calling the command", async (reason) => {
+      state.identity.mockRejectedValue(new IdentityRefusalError(reason, note));
+      const result = await removePassFindingAction(input);
+      expect(result.ok).toBe(false);
+      expect(JSON.stringify(result)).not.toContain(note);
+      expect(state.assertSession).not.toHaveBeenCalled();
+      expect(state.rpc).not.toHaveBeenCalled();
+    });
 
   it("fails closed on a different client or studio without echoing private details", async () => {
     state.assertSession.mockRejectedValue(new Error(note));

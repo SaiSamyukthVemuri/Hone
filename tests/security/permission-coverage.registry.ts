@@ -174,6 +174,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     createTreatmentAreaWithEntryAction: "staff",
     updateTreatmentAreaWithEntryAction: "staff",
   },
+  "app/(app)/clients/[id]/sessions/[sessionId]/remove-pass-finding-action.ts": {
+    removePassFindingAction: "staff",
+  },
   "app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions.ts": {
     convertAreaToMultiplexAction: "staff",
     areaPhotoCountAction: "staff",

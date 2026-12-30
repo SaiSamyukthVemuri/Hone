@@ -77,6 +77,10 @@ const DRAFT_SCOPE = draftScope(IDS.practitioner, IDS.studio);
 
 // Checks that read their input before they read the role need input that is good enough to get that far.
 const INPUT: Record<string, () => unknown[][]> = {
+  removePassFindingAction: () => [[{
+    clientId: IDS.record, sessionId: IDS.record, blockId: IDS.record, entryId: IDS.record,
+    expectedUpdatedAt: "2026-01-01T10:00:00Z", finding: "Custom: Synthetic finding",
+  }]],
   saveCancellationFeeRulesAction: () => [[{ expectedRevision: 1, noticeHours: 48, noticeMode: "percent", noticeValue: 50, sameDayMode: "percent", sameDayValue: 100, policyHash: "a".repeat(64), policyReviewed: true }]],
   setCancellationFeeRulesEnabledAction: () => [[{ expectedRevision: 1, enabled: true }]],
   dismissAttentionAction: () => [["item", "token"]],

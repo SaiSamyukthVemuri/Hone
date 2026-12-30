@@ -32,19 +32,23 @@ export async function resolveWritingIdentity(): Promise<WritingIdentity> {
     }
     return { ok: true, value };
   } catch (cause) {
-    if (cause instanceof IdentityRefusalError && cause.kind === "studio-switched") {
-      return { ok: false, code: "rejected", error: `${studioSwitchedMessage(cause.sessionStudioName)}.` };
-    }
-    if (cause instanceof IdentityRefusalError) {
-      return {
-        ok: false,
-        code: "rejected",
-        error:
-          cause.kind === "studio-choice-required"
-            ? IDENTITY_REFUSED_CHOOSE_STUDIO
-            : IDENTITY_REFUSED_NO_MEMBERSHIP,
-      };
-    }
-    throw cause;
+    return refusedWritingIdentity(cause);
   }
+}
+
+export function refusedWritingIdentity(cause: unknown): Extract<WritingIdentity, { ok: false }> {
+  if (cause instanceof IdentityRefusalError && cause.kind === "studio-switched") {
+    return { ok: false, code: "rejected", error: `${studioSwitchedMessage(cause.sessionStudioName)}.` };
+  }
+  if (cause instanceof IdentityRefusalError) {
+    return {
+      ok: false,
+      code: "rejected",
+      error:
+        cause.kind === "studio-choice-required"
+          ? IDENTITY_REFUSED_CHOOSE_STUDIO
+          : IDENTITY_REFUSED_NO_MEMBERSHIP,
+    };
+  }
+  throw cause;
 }

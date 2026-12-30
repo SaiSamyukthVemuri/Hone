@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { resolveWritingIdentity } from "@/lib/supabase/writing-identity";
+import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { IDENTITY_NOT_SIGNED_IN, refusedWritingIdentity } from "@/lib/supabase/writing-identity";
 import { assertSessionForClient } from "@/lib/sessions/session-lineage";
 import { CUSTOM_PREFIX, customFinding } from "@/lib/sessions/finding-options";
 import { isStaleBlockVersion } from "@/lib/sessions/block-command-errors";
@@ -46,9 +47,14 @@ export async function removePassFindingAction(input: Target): Promise<{ ok: true
       typeof input.finding !== "string" || !input.finding.startsWith(CUSTOM_PREFIX) ||
       customFinding(input.finding.slice(CUSTOM_PREFIX.length)) !== input.finding) return stale;
 
-  const identity = await resolveWritingIdentity();
-  if (!identity.ok) return { ok: false, error: identity.error };
-  const { practitioner, studio } = identity.value;
+  let identity;
+  try {
+    identity = await getCurrentPractitionerWithStudio();
+  } catch (cause) {
+    return { ok: false, error: refusedWritingIdentity(cause).error };
+  }
+  if (!identity) return { ok: false, error: IDENTITY_NOT_SIGNED_IN };
+  const { practitioner, studio } = identity;
   if (!practitioner.active || !["owner", "practitioner"].includes(practitioner.role)) {
     return { ok: false, error: "Only active practitioners can edit sessions." };
   }
