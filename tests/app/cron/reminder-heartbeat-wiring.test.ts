@@ -1,3 +1,4 @@
+import { deploymentSchedules } from "@/tests/helpers/kappa-targets";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -162,10 +163,8 @@ describe("several independent Vercel crons evaluate reminder health (PR OPS-01)"
     );
     expect(callers.length).toBeGreaterThanOrEqual(3);
   });
-  it("every monitor caller is a registered vercel.json cron", () => {
-    const crons: Array<{ path: string; schedule: string }> = JSON.parse(
-      read("vercel.json"),
-    ).crons;
+  it("every monitor caller is registered in the production schedule", () => {
+    const { crons } = deploymentSchedules(read("vercel.json")).production;
     const paths = new Set(crons.map((c) => c.path));
     for (const [name] of INDEPENDENT_MONITOR_ROUTES) {
       expect(paths.has(`/api/cron/${name}`)).toBe(true);

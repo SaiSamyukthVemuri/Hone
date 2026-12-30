@@ -1,3 +1,4 @@
+import { deploymentSchedules } from "@/tests/helpers/kappa-targets";
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +34,7 @@ describe("B2.1 worker core is not activated", () => {
     expect(offenders).toEqual([]);
   });
   it("c3: the calendar crons are registered as DAILY schedules; the worker stays gated by worker_enabled, not by scheduling", () => {
-    const vercel = JSON.parse(readFileSync(join(ROOT, "vercel.json"), "utf8")) as {
+    const vercel = deploymentSchedules(readFileSync(join(ROOT, "vercel.json"), "utf8")).production as {
       crons?: { path: string; schedule: string }[];
     };
     const byPath = new Map((vercel.crons ?? []).map((c) => [c.path, c.schedule]));
@@ -50,7 +51,7 @@ describe("B2.1 worker core is not activated", () => {
     expect(cronRoutes.some((f) => /calendar-reconcile/.test(f))).toBe(true);
     expect(cronRoutes.length).toBe(2);
     const crons =
-      (JSON.parse(readFileSync(join(ROOT, "vercel.json"), "utf8")) as {
+      (deploymentSchedules(readFileSync(join(ROOT, "vercel.json"), "utf8")).production as {
         crons?: { path: string; schedule: string }[];
       }).crons ?? [];
     const byPath = new Map(crons.map((c) => [c.path, c.schedule]));

@@ -1,3 +1,4 @@
+import { deploymentSchedules } from "@/tests/helpers/kappa-targets";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -49,13 +50,13 @@ describe("the backstop route", () => {
     expect(DECLINE_OWNER_EMAIL_ROUTE_MAX_DURATION_SECONDS).toBeLessThanOrEqual(60);
     expect(DECLINE_OWNER_EMAIL_SWEEP_BUDGET_MS + 30_000).toBeLessThan(DECLINE_OWNER_EMAIL_ROUTE_MAX_DURATION_SECONDS * 1000);
   });
-  it("is scheduled in vercel.json", () => {
-    const crons = JSON.parse(read("vercel.json")).crons as Array<{ path: string; schedule: string }>;
+  it("is scheduled in the production config", () => {
+    const crons = deploymentSchedules(read("vercel.json")).production.crons;
     expect(crons.filter((c) => c.path === "/api/cron/waitlist-decline-owner-email")).toHaveLength(1);
   });
   it("every cron runs at most once a day, except the two subscription jobs and the recovery of missed STOP texts, which need a sub-daily cadence on Vercel Pro", () => {
     const SUB_DAILY = new Set(["/api/cron/subscription-changes", "/api/cron/subscription-emails", "/api/cron/sms-inbound-recovery", "/api/cron/texting-setup"]);
-    const crons = JSON.parse(read("vercel.json")).crons as Array<{ path: string; schedule: string }>;
+    const crons = deploymentSchedules(read("vercel.json")).proposal.crons;
     for (const c of crons) {
       if (SUB_DAILY.has(c.path)) continue;
       const [minute, hour, dom, month, dow] = c.schedule.trim().split(/\s+/);

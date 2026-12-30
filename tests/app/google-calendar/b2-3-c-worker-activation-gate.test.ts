@@ -1,3 +1,4 @@
+import { deploymentSchedules } from "@/tests/helpers/kappa-targets";
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -101,7 +102,7 @@ describe("B2.3-c worker activation gate (c2)", () => {
     expect(vercel).not.toMatch(/maxDuration/);
   });
   it("c3: the calendar cron routes are registered as DAILY schedules; dormancy is via worker_enabled/flags, not scheduling", () => {
-    const vercel = JSON.parse(read("vercel.json")) as { crons?: { path: string; schedule: string }[] };
+    const vercel = deploymentSchedules(read("vercel.json")).production as { crons?: { path: string; schedule: string }[] };
     const byPath = new Map((vercel.crons ?? []).map((c) => [c.path, c.schedule]));
     expect(byPath.get("/api/cron/calendar-sync")).toBe(CALENDAR_SYNC_CRON_SCHEDULE);
     expect(byPath.get("/api/cron/calendar-reconcile")).toBe(CALENDAR_RECONCILE_CRON_SCHEDULE);

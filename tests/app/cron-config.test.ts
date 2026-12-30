@@ -1,3 +1,4 @@
+import { deploymentSchedules } from "@/tests/helpers/kappa-targets";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -17,7 +18,7 @@ function read(rel: string): string {
 function codeOnly(src: string): string {
   return src.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
 }
-const VERCEL = JSON.parse(read("vercel.json")) as {
+const VERCEL = deploymentSchedules(read("vercel.json")).production as {
   crons?: { path: string; schedule: string }[];
 };
 const ROUTE = read("app/api/cron/appointment-reminders/route.ts");
@@ -26,7 +27,7 @@ const QUERY = read("lib/cron/reminder-candidate-query.ts");
 const QUERY_CODE = codeOnly(QUERY);
 const TEXTING_CHECK = "/api/cron/sms-campaign-binding-sync";
 const NO_SHOW = read("app/api/cron/no-show-check/route.ts");
-describe("vercel.json cron config (fixes the reported empty-crons bug)", () => {
+describe("production cron contract alongside isolated Kappa", () => {
   const crons = VERCEL.crons ?? [];
   const byPath = new Map(crons.map((c) => [c.path, c.schedule]));
   it("schedules the daily materialize-recurring-breaks cron (allowed on every plan)", () => {
@@ -64,8 +65,10 @@ describe("vercel.json cron config (fixes the reported empty-crons bug)", () => {
     const paths = crons.map((c) => c.path).filter((p) => p !== TEXTING_CHECK);
     expect(paths.length).toBe(new Set(paths).size);
   });
-  it("asks Twilio about waiting numbers three times a day: each entry runs once a day, which every plan allows, and none share an hour", () => {
-    const schedules = crons.filter((c) => c.path === TEXTING_CHECK).map((c) => c.schedule);
+  it("the pending messaging proposal asks Twilio about waiting numbers three times a day: each entry runs once a day, which every plan allows, and none share an hour", () => {
+    expect(crons.some((c) => c.path === TEXTING_CHECK)).toBe(false);
+    const proposed = deploymentSchedules(read("vercel.json")).proposal.crons;
+    const schedules = proposed.filter((c) => c.path === TEXTING_CHECK).map((c) => c.schedule);
     expect(schedules).toEqual(["30 11 * * *", "30 17 * * *", "30 23 * * *"]);
   });
 });

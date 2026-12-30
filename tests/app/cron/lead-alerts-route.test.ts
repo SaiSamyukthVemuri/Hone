@@ -1,3 +1,4 @@
+import { deploymentSchedules } from "@/tests/helpers/kappa-targets";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -84,7 +85,7 @@ describe("GET /api/cron/lead-alerts", () => {
     expect((await GET(request(`Bearer ${SECRET}`))).status).toBe(500);
   });
   it("is registered as a DAILY Vercel cron (the plan's ceiling); more often needs the external scheduler", () => {
-    const vercel = JSON.parse(readFileSync(path.join(process.cwd(), "vercel.json"), "utf8")) as {
+    const vercel = deploymentSchedules(readFileSync(path.join(process.cwd(), "vercel.json"), "utf8")).production as {
       crons?: { path: string; schedule: string }[];
     };
     const entry = (vercel.crons ?? []).find((c) => c.path === "/api/cron/lead-alerts");

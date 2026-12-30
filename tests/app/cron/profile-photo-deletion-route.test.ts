@@ -1,3 +1,4 @@
+import { deploymentSchedules } from "@/tests/helpers/kappa-targets";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/cron/drain-profile-photo-deletions/route";
@@ -96,7 +97,7 @@ describe("independent identification-photo deletion sweep", () => {
   });
 
   it("is registered on the existing daily cron schedule", () => {
-    const vercel = JSON.parse(readFileSync("vercel.json", "utf8")) as { crons: { path: string; schedule: string }[] };
+    const vercel = deploymentSchedules(readFileSync("vercel.json", "utf8")).production as { crons: { path: string; schedule: string }[] };
     expect(vercel.crons.filter(({ path }) => path === "/api/cron/drain-profile-photo-deletions")).toEqual([
       { path: "/api/cron/drain-profile-photo-deletions", schedule: "0 5 * * *" },
     ]);

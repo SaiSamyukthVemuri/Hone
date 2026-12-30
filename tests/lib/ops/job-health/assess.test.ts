@@ -1,3 +1,4 @@
+import { deploymentSchedules } from "@/tests/helpers/kappa-targets";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -109,7 +110,7 @@ describe("reminders", () => {
 });
 
 describe("the job list", () => {
-  const crons = (JSON.parse(readFileSync(path.resolve(__dirname, "../../../../vercel.json"), "utf8")) as { crons: { path: string; schedule: string }[] }).crons;
+  const crons = (deploymentSchedules(readFileSync(path.resolve(__dirname, "../../../../vercel.json"), "utf8")).production as { crons: { path: string; schedule: string }[] }).crons;
   it("every daily job is scheduled in vercel.json at the time shown", () => {
     const byPath = new Map(crons.map((c) => [c.path, c.schedule]));
     for (const job of DAILY_JOBS) expect(byPath.get(jobPath(job.key)), job.key).toBe(job.schedule);
