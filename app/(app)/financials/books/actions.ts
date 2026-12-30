@@ -14,7 +14,7 @@ import { parseMoneyText } from "@/lib/practice-finance/money-text";
 import { checkReceiptUpload, disabledReceiptReader, receiptStorageKey, sha256Hex } from "@/lib/practice-finance/receipt-capture";
 import { recurringDatesValid, finishNewSchedule, recurringFrequencyValid, type RecurringExpense } from "@/lib/practice-finance/recurring";
 import { parseSourceDate } from "@/lib/practice-finance/notion-import";
-import { expenseColumns, expenseFromRow, insertExpense, materializeRecurring, readRecurring, readCategories, readExpenses, readIncome, readTaxPeriods, updateExpense, voidExpense } from "@/lib/practice-finance/repository";
+import { expenseColumns, expenseFromRow, insertExpense, materializeRecurring, readRecurring, readCategories, readExpenses, readImportExpenses, readImportIncome, readTaxPeriods, updateExpense, voidExpense } from "@/lib/practice-finance/repository";
 import { checkFeesForOwner, FEES_UNFINISHED, type OwnerFeeCheck } from "@/lib/practice-finance/owner-fee-check";
 import { booksStripeFeesOn, loadStripeFees } from "@/lib/practice-finance/stripe-records";
 import { createClient } from "@/lib/supabase/server";
@@ -278,8 +278,8 @@ export async function importHistoryAction(studioId: string, start: string, end: 
   if (!who || typeof start !== "string" || typeof end !== "string" || parseSourceDate(start) !== start || parseSourceDate(end) !== end || start > end || end > who.today) return null;
   const db = await createClient();
   const [expenses, income] = await Promise.all([
-    readExpenses(db, who.studio.id, start, end),
-    readIncome(db, who.studio.id, start, end),
+    readImportExpenses(db, who.studio.id, start, end),
+    readImportIncome(db, who.studio.id, start, end),
   ]);
   if (!expenses || !income) return null;
   return {
@@ -338,7 +338,7 @@ export async function importBatchAction(input: ImportInput): Promise<{ ok: true;
   return { ok: true, batch: { id: b.id as string, createdAt: b.created_at as string, source: b.source as string, expenseCount: b.expense_count as number, incomeCount: b.income_count as number, reversedAt: null }, expenses: created, income: createdIncome };
 }
 
-export async function reverseBatchAction(batchId: string): Promise<Done> {
+export async function reverseBatchAction(batchId: string): Promise<Done | { ok: false; message: string; incomplete: true }> {
   const signedIn = await getCurrentPractitionerWithStudio();
   if (signedIn.practitioner.role !== "owner") return REFUSED;
   const who = await studioBooks(signedIn);
@@ -347,7 +347,7 @@ export async function reverseBatchAction(batchId: string): Promise<Done> {
   const now = new Date().toISOString();
   // Constraint: The batch update holds the same row used by inserts and voids both books atomically.
   const b = await supabase.from("practice_import_batches").update({ reversed_at: now, reversed_by: who.practitioner.id }).eq("studio_id", who.studio.id).eq("id", batchId).is("reversed_at", null).select("id").single();
-  if (b.error) return { ok: false, message: "Couldn't undo this import. Refresh to check its current status." };
+  if (b.error || typeof b.data?.id !== "string" || b.data.id.toLowerCase() !== batchId.toLowerCase()) return { ok: false, incomplete: true, message: "We couldn’t confirm whether the import was undone. Reload Books and review Past imports before trying again." };
   revalidatePath("/financials/books");
   return { ok: true };
 }
