@@ -294,6 +294,20 @@ describe("a dropped connection while the tax is read", () => {
     expect(log).not.toHaveBeenCalled();
   });
 
+  it.each(["throw", "return"])("keeps the raw refusal out of both the result and the log (%s)", async (mode) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const failure = { code: "57014", message: "private details", details: "private context" };
+    const rpc = vi.fn(async (name: string) => {
+      if (name === "studio_tax_active") return { data: true, error: null };
+      if (mode === "throw") throw failure;
+      return { data: [{ result: "off", label: null, rate_milli_pct: null }], error: failure };
+    });
+    const result = await loadAppointmentSaleTax(admin(rpc), "studio-1", "appointment-1");
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(["studio_tax_active", "appointment_sale_tax_rate"]);
+    expect(result).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });
+    expect(log.mock.calls).toEqual([[JSON.stringify({ event: "sale_tax_read_refused", step: "rate", code: "57014" })]]);
+  });
+
   it("does not treat an unrecognized service refusal as a dropped request", async () => {
     const { load, calls, logged } = await run({ studio_tax_active: 1 }, { data: null, error: { code: "service_refused" } as never });
     expect(load).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });

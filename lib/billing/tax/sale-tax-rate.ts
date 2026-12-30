@@ -27,19 +27,19 @@ function readFailureCode(error: unknown): string {
 
 // Constraint: the client library repeats a dropped GET itself, but never an rpc; both rpcs here only read.
 // Constraint: no try starts 5 seconds after the first, so a hanging connection is not waited for again.
-async function readAgainIfDropped(read: () => ReturnType<RpcClient["rpc"]>): Promise<{ data: unknown; error: unknown }> {
+async function readAgainIfDropped(read: () => ReturnType<RpcClient["rpc"]>): Promise<{ data: unknown; failure: string | null }> {
   const startedAt = performance.now();
   const attempt = async () => {
     try {
-      return await read();
+      const { data, error } = await read();
+      return error ? { data: null, failure: readFailureCode(error) } : { data, failure: null };
     } catch (error) {
-      if (!TRANSIENT_READ_ERROR.test(readFailureCode(error))) throw error;
-      return { data: null, error };
+      return { data: null, failure: readFailureCode(error) };
     }
   };
   let answer = await attempt();
   for (const wait of READ_RETRY_MS) {
-    if (!answer.error || !TRANSIENT_READ_ERROR.test(readFailureCode(answer.error))) return answer;
+    if (!answer.failure || !TRANSIENT_READ_ERROR.test(answer.failure)) return answer;
     if (performance.now() - startedAt + wait >= READ_RETRY_WINDOW_MS) return answer;
     await new Promise((resolve) => setTimeout(resolve, wait));
     if (performance.now() - startedAt >= READ_RETRY_WINDOW_MS) return answer;
@@ -61,7 +61,7 @@ export async function loadAppointmentSaleTax(
   let step: "active" | "rate" = "active";
   try {
     const active = await readAgainIfDropped(() => admin.rpc("studio_tax_active", { p_studio: studioId }));
-    if (active.error) return refusedRead(step, readFailureCode(active.error));
+    if (active.failure) return refusedRead(step, active.failure);
     if (typeof active.data !== "boolean") return refusedRead(step, "unexpected_shape");
     if (!active.data) return { kind: "off" };
     if (!appointmentId) return REFUSED;
@@ -69,7 +69,7 @@ export async function loadAppointmentSaleTax(
     const rate = await readAgainIfDropped(() =>
       admin.rpc("appointment_sale_tax_rate", { p_studio_id: studioId, p_appointment_id: appointmentId }),
     );
-    if (rate.error) return refusedRead(step, readFailureCode(rate.error));
+    if (rate.failure) return refusedRead(step, rate.failure);
     if (Array.isArray(rate.data) && rate.data.length !== 1) return refusedRead(step, "unexpected_shape");
     const row = (Array.isArray(rate.data) ? rate.data[0] : rate.data) as
       | { result?: unknown; label?: unknown; rate_milli_pct?: unknown }
