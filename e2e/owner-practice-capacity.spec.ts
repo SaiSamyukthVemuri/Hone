@@ -1060,6 +1060,10 @@ test("an owner's mobile menu carries the Business group, and tapping an item clo
   // ANNOUNCED: the group has its accessible name in the accessibility tree.
   expect(await nav.ariaSnapshot()).toContain('group "Business"');
   await expect(nav.getByRole("link", { name: "Capacity", exact: true })).toHaveCount(0);
+  const overview = nav.getByRole("link", { name: "Overview", exact: true });
+  await expect(overview).toHaveCount(1);
+  await expect(overview).toHaveAttribute("href", "/financials/overview");
+  expect((await overview.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   const financials = nav.getByRole("link", { name: "Financials", exact: true });
   await expect(financials).toHaveCount(1);
   await expect(financials).toHaveAttribute("href", "/financials");
@@ -1089,6 +1093,7 @@ test("an owner's mobile menu carries the Business group, and tapping an item clo
     "Clients",
     "Calendar",
     "Records",
+    "Overview",
     "Financials",
     "Statements",
     "Analytics",
