@@ -80,8 +80,16 @@ async function chooseAnotherTime(page: Page, studioId: string, appointmentId: st
   day.setUTCDate(day.getUTCDate() + 2);
   for (let tries = 0; ; tries += 1) {
     // A page that is still starting drops the first change, so the day is chosen again until the page names it.
-    const named = `Available times for ${day.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" })}`;
     await expect(async () => {
+      // The label includes the year outside the browser's current year. The input is a civil day.
+      const currentYear = await page.evaluate(() => new Date().getFullYear());
+      const named = `Available times for ${day.toLocaleDateString("en-US", {
+        timeZone: "UTC",
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        year: day.getUTCFullYear() === currentYear ? undefined : "numeric",
+      })}`;
       await date.fill(day.toISOString().slice(0, 10));
       await expect(page.getByText(named, { exact: true })).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: T });
