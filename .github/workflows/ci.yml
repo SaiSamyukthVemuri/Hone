@@ -422,6 +422,10 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+        env:
+          # NODE-HEAP-02. The whole-tree check outgrew 4096 on 2026-12-23 (run 51273460266: exit 134 twice, no type
+          # error). Measured peak 4754 MB with the other work waiting to merge. Nothing else runs in this step.
+          NODE_OPTIONS: --max-old-space-size=8192
 
       - name: Lint
         run: npm run lint

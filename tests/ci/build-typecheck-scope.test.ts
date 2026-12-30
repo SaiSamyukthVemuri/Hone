@@ -88,6 +88,6 @@ describe("the full typecheck still covers the whole tree", () => {
     const ci = read(".github/workflows/ci.yml");
     const validate = ci.slice(ci.indexOf("\n  validate:"), ci.indexOf("\n  records-preflight:"));
     expect(validate).toMatch(/\n {6}- name: Typecheck\n {8}run: npm run typecheck\n/);
-    expect(read(".github/workflows/nightly.yml")).toMatch(/command: "npm run typecheck && /);
+    expect(read(".github/workflows/nightly.yml")).toMatch(/command: "NODE_OPTIONS=--max-old-space-size=\d+ npm run typecheck && /);
   });
 });
