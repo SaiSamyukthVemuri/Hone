@@ -51,7 +51,34 @@ try {
   assert.equal(client.connection.stream.remoteAddress, "127.0.0.1");
   const history = async () => (await client.query("select version from supabase_migrations.schema_migrations order by version")).rows.map((r) => r.version);
   assert.deepEqual(await history(), versions);
+  const catalog = JSON.parse(readFileSync("tests/fixtures/kappa-review-catalog.json", "utf8"));
+  const file = readFileSync("supabase/schema-snapshot.json");
+  assert.equal(sha256(file), catalog.migrationsSha256);
+  const baseline = JSON.parse(file.toString()).public.functions;
+  const functions = async () => (await client.query(`
+    select distinct p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and not exists (
+      select 1 from pg_depend d
+      where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e'
+    )
+  `)).rows.map((row) => row.proname).sort();
+  const verifyCatalog = async (added) => {
+    assert.deepEqual(await functions(), [...baseline, ...added].sort());
+  };
+  await verifyCatalog([]);
   for (const sql of steps) await client.query(sql);
+  await verifyCatalog(catalog.added);
+  const { rows } = await client.query(`
+    select p.prosrc, p.prosecdef, p.pronargs, p.prorettype = 'integer'::regtype as returns_integer
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = $1
+  `, [catalog.added[0]]);
+  assert.equal(rows.length, 1);
+  const [row] = rows;
+  assert.equal(sha256(row.prosrc), catalog.bodySha256);
+  assert.equal(row.prosecdef, true);
+  assert.equal(row.pronargs, 0);
+  assert.equal(row.returns_integer, true);
   assert.deepEqual(await history(), versions);
   await client.query("notify pgrst, 'reload schema'");
   console.log("Disposable Kappa stack prepared, history unchanged.");

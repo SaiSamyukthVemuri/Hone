@@ -1,0 +1,7 @@
+{
+  "migrationsSha256": "f2178b2b42d428a82b47b603d35bfad5e76610f8f95cd86d13f8760e459e0b45",
+  "added": [
+    "sms_carry_shared_stops_to_approved_senders"
+  ],
+  "bodySha256": "f534a2ae3f589a467098c08c71247c07fe10410d9840c613094d0ef502c25a5b"
+}

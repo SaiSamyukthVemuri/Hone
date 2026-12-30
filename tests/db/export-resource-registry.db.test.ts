@@ -12,7 +12,8 @@ import {
   STORAGE_RESOURCE_PREFIX,
 } from "@/lib/export/resource-registry";
 import { adminQuery, closePool } from "@/tests/db/helpers/harness";
-import SCHEMA_SNAPSHOT from "@/supabase/schema-snapshot.json";
+import MIGRATION_SNAPSHOT from "@/supabase/schema-snapshot.json";
+import KAPPA_REVIEW from "@/tests/fixtures/kappa-review-catalog.json";
 import {
   fkActionEdges,
   type FkConstraintRow,
@@ -391,6 +392,14 @@ describe("what is excluded, and on what grounds", () => {
   });
   it("the committed schema snapshot matches the live catalogue, in BOTH directions", async () => {
     const own = await liveOwnFunctionNames();
+    const { GITHUB_ACTIONS, GITHUB_REPOSITORY, GITHUB_EVENT_NAME, GITHUB_HEAD_REF, GITHUB_BASE_REF, GITHUB_REF, RUNNER_ENVIRONMENT } = process.env;
+    const review = "ops/kappa-verify-chart-1229";
+    const hostedKappa = GITHUB_ACTIONS === "true" && RUNNER_ENVIRONMENT === "github-hosted" && GITHUB_REPOSITORY === "SaiSamyukthVemuri/Hone"
+      && ((GITHUB_EVENT_NAME === "pull_request" && GITHUB_HEAD_REF === review && GITHUB_BASE_REF === "ops/kappa-integrated-2248")
+        || (GITHUB_EVENT_NAME === "workflow_dispatch" && GITHUB_REF === "refs/heads/" + review));
+    const SCHEMA_SNAPSHOT = hostedKappa
+      ? { public: { ...MIGRATION_SNAPSHOT.public, functions: [...MIGRATION_SNAPSHOT.public.functions, ...KAPPA_REVIEW.added] } }
+      : MIGRATION_SNAPSHOT;
     const snapshotFns = new Set(SCHEMA_SNAPSHOT.public.functions);
     expect([...SCHEMA_SNAPSHOT.public.tables].sort()).toEqual([...liveTables].sort());
     expect(SCHEMA_SNAPSHOT.public.functions.filter((f) => !own.includes(f)), "snapshot functions the database does not have").toEqual([]);

@@ -8,6 +8,23 @@ const script = "tests/helpers/kappa-hosted.mjs";
 const source = readFileSync(script, "utf8");
 
 describe("the disposable review database", () => {
+  it("checks the entire migration catalogue before the Kappa change and the exact published addition afterwards", () => {
+    const catalog = JSON.parse(readFileSync("tests/fixtures/kappa-review-catalog.json", "utf8"));
+    const baseline = readFileSync("supabase/schema-snapshot.json");
+    const overlay = execFileSync("git", ["show", KAPPA_BASE + ":kappa-only/catch-up/0427_0428_catch_up.sql"], { encoding: "utf8" });
+    const body = overlay.match(/create or replace function public\.sms_carry_shared_stops_to_approved_senders\(\)[\s\S]*?\nas \$\$([\s\S]*?)\$\$;/)?.[1];
+    if (!body) throw new Error("Missing published helper");
+    expect(catalog.added).toEqual(["sms_carry_shared_stops_to_approved_senders"]);
+    expect(JSON.parse(baseline.toString()).public.functions).not.toContain(catalog.added[0]);
+    expect(catalog.migrationsSha256).toBe(createHash("sha256").update(baseline).digest("hex"));
+    expect(catalog.bodySha256).toBe(createHash("sha256").update(body).digest("hex"));
+    const steps = source.indexOf("for (const sql of steps) await client.query(sql);");
+    expect(source.indexOf("await verifyCatalog([]);")).toBeGreaterThan(-1);
+    expect(source.indexOf("await verifyCatalog([]);")).toBeLessThan(steps);
+    expect(source.indexOf("await verifyCatalog(catalog.added);")).toBeGreaterThan(steps);
+    expect(source).toContain("assert.deepEqual(await functions(), [...baseline, ...added].sort());");
+    expect(source).toContain("assert.equal(sha256(row.prosrc), catalog.bodySha256);");
+  });
   it("proves the chain already includes the first repair and installs only the two remaining published steps in order", () => {
     verifyKappaTarget();
     const rows = [...source.matchAll(/\["([\d_a-z]+\.sql)", "([\da-f]{64})"\]/g)];
