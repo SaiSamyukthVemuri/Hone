@@ -1,6 +1,13 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { InvoiceHistory } from "@/app/(app)/settings/subscription/invoice-history";
 import Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readBillingInvoices, readBillingProfile, readPaymentRecovery } from "@/lib/subscriptions/billing-overview";
+
+vi.mock("@/app/(app)/settings/subscription/actions", () => ({
+  loadOlderInvoices: vi.fn(),
+}));
 
 const stripe = new Stripe("sk_test_local_fixture");
 const customer = { id: "cus_1", livemode: false, invoice_settings: { default_payment_method: null },
@@ -64,6 +71,32 @@ describe("owner billing overview", () => {
     }
   });
 
+  it.each(["truncated", "failed", "different intent", "different currency", "payment mismatch"] as const)(
+    "keeps the previous paid invoice and cursor when its refund read is %s", async problem => {
+      const payment = { payment: { type: "payment_intent", payment_intent: "pi_1" },
+        invoice: problem === "payment mismatch" ? "in_other" : invoice.id,
+        amount_paid: 4900, status: "paid", currency: "usd", livemode: false };
+      const list = vi.mocked(Object.getPrototypeOf(stripe.invoices).list);
+      list.mockResolvedValue({ data: [{ ...invoice, amount_paid: 4900, payments: { data: [payment], has_more: false },
+        parent: { subscription_details: { subscription: "sub_ended" } } }], has_more: true });
+      const refunds = vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list");
+      if (problem === "failed") refunds.mockRejectedValue(new Error("synthetic read failure"));
+      else refunds.mockResolvedValue({ data: [{ amount: 4900, status: "succeeded",
+        payment_intent: problem === "different intent" ? "pi_other" : "pi_1",
+        currency: problem === "different currency" ? "cad" : "usd" }], has_more: problem === "truncated" });
+      const initial = await readBillingInvoices(stripe, customer.id, sub.id, false, "in_recent");
+      expect(refunds).toHaveBeenCalledTimes(problem === "payment mismatch" ? 0 : 1);
+      expect(initial.next).toBe(invoice.id);
+      expect(initial.rows).toHaveLength(1);
+      expect(initial.rows[0]).toMatchObject({ id: invoice.id, status: "paid", former: true, total: 4900,
+        amountPaid: 4900, refunded: null, pdf: invoice.invoice_pdf });
+      const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
+      expect(html).toContain("Refund status unavailable");
+      expect(html).toContain("$49");
+      expect(html).not.toContain(">Refunded<");
+      expect(html).not.toContain("synthetic read failure");
+    });
+
   it.each([[4900, "succeeded", 4900], [900, "succeeded", 900], [4900, "pending", 0], [4900, "failed", 0]] as const)(
     "displays only completed refunds (%i %s)", async (amount, status, expected) => {
       const payment = { payment: { type: "payment_intent", payment_intent: "pi_1" }, invoice: invoice.id,
@@ -76,6 +109,26 @@ describe("owner billing overview", () => {
       expect(refunds).toHaveBeenCalledWith({ payment_intent: "pi_1", limit: 100 });
       expect(page.rows[0]).toMatchObject({ status: "paid", refunded: expected, total: 4900 });
     });
+
+  it.each([
+    [3900, 3900, "Refunded"],
+    [3900, 900, "Paid"],
+    [5500, 4900, "Paid"],
+    [5500, 5500, "Refunded"],
+  ] as const)("compares a %i-cent payment with its %i-cent refund, preserving the invoice total", async (paid, amount, label) => {
+    const payment = { payment: { type: "payment_intent", payment_intent: "pi_1" }, invoice: invoice.id,
+      amount_paid: paid, status: "paid", currency: "usd", livemode: false };
+    vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
+      amount_paid: paid, payments: { data: [payment], has_more: false } }], has_more: false });
+    vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list").mockResolvedValue({
+      data: [{ amount, status: "succeeded", payment_intent: "pi_1", currency: "usd" }], has_more: false });
+    const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
+    expect(initial.rows[0]).toMatchObject({ status: "paid", refunded: amount, total: 4900 });
+    const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
+    expect(html).toContain(">" + label + "<");
+    expect(html).toContain(" refunded<");
+    expect(html).toContain("$49");
+  });
 
   it("passes on Stripe's own tax and credited amounts", async () => {
     vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice, total: 5537, total_taxes: [{ amount: 245 }, { amount: 392 }],

@@ -7,6 +7,7 @@ export type InvoiceRow = {
   total: number;
   tax: number;
   credited: number;
+  amountPaid?: number;
   refunded?: number | null;
   currency: string;
   status: "paid" | "open" | "uncollectible" | "void";
@@ -116,6 +117,7 @@ export async function readBillingInvoices(stripe: Stripe, customer: string, subs
     if (row.status !== "paid") return;
     const invoice = list.data.find(item => item.id === row.id);
     if (invoice && invoice.amount_paid > 0) {
+      row.amountPaid = invoice.amount_paid;
       row.refunded = await invoiceRefund(stripe, invoice).catch(() => null);
     }
   }));

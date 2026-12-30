@@ -57,7 +57,7 @@ export function InvoiceHistory({ initial, studioId, timezone }: {
             <th scope="col" className="px-2.5 py-3 text-right font-medium sm:px-4">Actions</th></tr>
         </thead>
         <tbody className="divide-y divide-line">{rows.map(row => {
-          const [label, tone] = row.refunded && row.refunded === row.total
+          const [label, tone] = row.status === "paid" && row.refunded && row.refunded === row.amountPaid
             ? ["Refunded", "neutral"] as const : statuses[row.status];
           const date = formatter.format(row.date * 1000);
           return <tr key={row.id}>
