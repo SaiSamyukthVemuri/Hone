@@ -89,7 +89,8 @@ export function verificationChange(
     if (neverShown && now.getTime() - Date.parse(recorded.updated_at ?? "") >= NEVER_SHOWN_CLOSED_MS) return record("pending", null, null);
     const withdrawn = refusedBefore && !neverShown && reading.status === null;
     if (!stopped && !withdrawn && recorded?.status !== "suspended") return { kind: "none", skipped: "no_verification" };
-    return record("pending", stopped ? { kind: "stopped", next: "send_again" } : { kind: "send_again" }, formOpen ? null : { why: "form_closed", codes: [] });
+    if (!formOpen) return record("pending", { kind: "with_hone", stopped }, { why: "form_closed", codes: [] });
+    return record("pending", stopped ? { kind: "stopped", next: "send_again" } : { kind: "send_again" }, null);
   }
 
   if (mapped.status === "pending") {

@@ -20,6 +20,19 @@ const change = (read: TollfreeVerificationReading, recorded?: RecordedVerificati
 const refusedNews = (by: string, stopped = false) => ({ kind: "refused", correction: { kind: "open", by }, stopped });
 
 describe("a request's way through Twilio, one piece of news for each step", () => {
+  it.each([
+    [APPROVED, true],
+    [REFUSED, false],
+    [{ status: "suspended" } as const, false],
+  ] as const)("when the request is gone and the form is closed, leave the follow-up with Hone (%j)", (previous, stopped) => {
+    const next = change(NOTHING_FILED, previous, { formOpen: false });
+    expect(next).toMatchObject({
+      kind: "record", status: "pending", missing: null, reference: null,
+      news: { kind: "with_hone", stopped }, hone: { why: "form_closed", codes: [] },
+    });
+    expect(change(NOTHING_FILED, NOT_FILED, { formOpen: false })).toEqual({ kind: "none", skipped: "no_verification" });
+  });
+
   it.each<[string, TollfreeVerificationReading, RecordedVerification | undefined, string, unknown]>([
     ["sent for the first time", IN_REVIEW, undefined, "pending", { kind: "submitted" }],
     ["sent after the form opened again", IN_REVIEW, NOT_FILED, "pending", { kind: "submitted" }],

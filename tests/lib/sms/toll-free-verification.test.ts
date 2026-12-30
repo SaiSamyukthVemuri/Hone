@@ -292,6 +292,19 @@ describe("the sweep checks a toll-free number's verification, not an A2P campaig
         expect((await d.admin.rpc("resolve_approved_studio_sms_sender", { p_studio_id: STUDIO })).data).toHaveLength(1);
       },
     );
+    it.each(["approved", "rejected"] as const)("a withdrawn %s request with filing closed alerts Hone and never directs the owner to a closed form", async (status) => {
+      vi.stubEnv("TWILIO_HONE_REGISTRATION_ENABLED", undefined);
+      provider.script.tollfreeVerifications = {};
+      const current = db({ registration: { ...approved(), status } });
+      const sync = () => syncStudioCampaignBinding({ admin: current.admin, provider, account: US_STUDIO_ACCOUNT, studioId: STUDIO });
+      expect(await sync()).toEqual({ result: "recorded", status: "pending" });
+      expect(await sync()).toEqual({ result: "skipped", reason: "no_verification" });
+      expect(current.writes).toHaveLength(1);
+      expect(alerts).toEqual([expect.objectContaining({ event: "sms_number_needs_hone", studioId: STUDIO, safeDetails: expect.objectContaining({ why: "form_closed" }) })]);
+      expect(notices).toEqual([expect.objectContaining({ eventType: "texting_needs_changes", title: "Your texting number needs attention" })]);
+      const warning = status === "approved" ? "Texts from your number have stopped. " : "";
+      expect(notices[0]).toMatchObject({ body: warning + "Hone has been told and is looking into it. You don't need to do anything." });
+    });
     it("a refused request that Twilio no longer holds opens the approval step again, and a number never sent is left as it is", async () => {
       provider.script.tollfreeVerifications = {};
       const refused = db({ registration: { ...approved(), status: "rejected", missing_information: "Carrier codes: 30485" } });
