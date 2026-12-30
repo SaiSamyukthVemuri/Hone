@@ -19,7 +19,11 @@ describe("authorization is unchanged (a source pin)", () => {
   });
 });
 describe("behaviour of the real Team page, by role (queries mocked, page and components real)", () => {
-  afterEach(() => { vi.resetModules(); vi.doUnmock("@/lib/supabase/queries"); });
+  afterEach(() => {
+    vi.resetModules();
+    vi.doUnmock("@/lib/supabase/queries");
+    vi.doUnmock("@/lib/settings/nav-registry");
+  });
   const load = async (role: string, reminder: boolean, frontDesk: "available" | "off" | "unknown" = "available", seats: object | null = null) => {
     vi.resetModules();
     const getPractitionersForStudio = vi.fn(async () => [{ id: "p-1", display_name: "Solo", email: "solo@example.test", role: "owner", active: true }]);
@@ -40,12 +44,24 @@ describe("behaviour of the real Team page, by role (queries mocked, page and com
         },
       }),
     }));
+    // The Team page also queries both roles' Settings links. Keep the
+    // real access computation, supply the two studio-scoped query results.
+    const getSettingsNavigation = vi.fn(async (role: string) => ({
+      items: role === "owner" ? [{ id: "team", group: "studio", label: "Team" }] : [],
+    }));
+    vi.doMock("@/lib/settings/nav-registry", () => ({ getSettingsNavigation }));
     vi.doMock("@/lib/appointments/review-link", () => ({ shouldShowReviewLink }));
     vi.doMock("@/lib/team-seats/front-desk-rollout", () => ({ readReceptionistInvites: async () => frontDesk }));
     vi.doMock("@/lib/subscriptions/owner-team-seats", () => ({ getOwnerTeamSeats: async () => seats }));
     vi.doMock("../../../app/(app)/settings/team/actions", () => ({ removePractitionerAction: vi.fn(), revokeInvitationAction: vi.fn() }));
     const { default: Page } = await import("../../../app/(app)/settings/team/page");
-    return { html: renderToStaticMarkup(await Page()), getPractitionersForStudio, shouldShowReviewLink };
+    const html = renderToStaticMarkup(await Page());
+    if (role === "owner") {
+      for (const staff of ["owner", "practitioner"]) {
+        expect(getSettingsNavigation).toHaveBeenCalledWith(staff, { id: "studio-synthetic" });
+      }
+    } else expect(getSettingsNavigation).not.toHaveBeenCalled();
+    return { html, getPractitionersForStudio, shouldShowReviewLink };
   };
   const QUIET = 'data-testid="team-review-assignments-quiet"';
   const REMINDER = 'data-testid="team-review-assignments"';

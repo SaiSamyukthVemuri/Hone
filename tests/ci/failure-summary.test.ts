@@ -188,12 +188,18 @@ describe("the commit", () => {
     run("add", "a");
     run("commit", "-qm", "one");
     const sha = run("rev-parse", "HEAD");
-    expect(describeCommit(dir, undefined)).toBe("\x60" + sha + "\x60");
+    expect(describeCommit(dir, "")).toBe("\x60" + sha + "\x60");
     writeFileSync(path.join(dir, "a"), "2");
-    expect(describeCommit(dir, undefined)).toContain("with uncommitted changes");
+    expect(describeCommit(dir, "")).toContain("with uncommitted changes");
     const event = path.join(dir, "event.json");
     writeFileSync(event, JSON.stringify({ pull_request: { head: { sha: "a".repeat(40) } } }));
     expect(describeCommit(dir, event)).toContain("test merge of pull request commit \x60" + "a".repeat(40) + "\x60");
+    vi.stubEnv("GITHUB_EVENT_PATH", event);
+    try {
+      expect(describeCommit(dir)).toBe(describeCommit(dir, event));
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("is unknown, not blank, outside a repository", () => {

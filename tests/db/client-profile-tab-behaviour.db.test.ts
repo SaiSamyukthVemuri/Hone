@@ -3,7 +3,7 @@ import { renderProfile, seedInsuranceTab } from "./helpers/profile-review";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createServerClient } from "@supabase/ssr";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   E2E_SERVICE_ROLE_KEY,
   E2E_SUPABASE_URL,
@@ -119,13 +119,16 @@ async function seen(tab: string, id = clientId): Promise<string> {
 }
 const rendered: Record<string, string> = {};
 describe("Client Profile — what each tab shows a practitioner", () => {
+  let restoreInsurance: (() => Promise<void>) | undefined;
+  afterAll(async () => { await restoreInsurance?.(); });
+
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
     process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
     const seed = await seedStudio(`perf2b-${randomUUID().slice(0, 6)}`);
     clientId = seed.clientId;
-    await seedInsuranceTab(seed);
+    restoreInsurance = await seedInsuranceTab(seed);
     const { blockId } = await seedSession(seed);
     await editAs(seed.userId, "update public.session_blocks set primary_area = $2, reaction_notes = $3 where id = $1", [
       blockId,

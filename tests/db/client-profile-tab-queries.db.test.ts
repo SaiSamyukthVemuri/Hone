@@ -3,7 +3,7 @@ import { renderProfile, seedInsuranceTab } from "./helpers/profile-review";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createServerClient } from "@supabase/ssr";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   E2E_SERVICE_ROLE_KEY,
   E2E_SUPABASE_URL,
@@ -367,6 +367,9 @@ const tally = (taken: Captured[]): Record<string, number> => {
 const queryParams = ({ url }: Captured) => new URLSearchParams(url.split("?", 2)[1]);
 
 describe("Client Profile — real per-tab query behaviour", () => {
+  let restoreInsurance: (() => Promise<void>) | undefined;
+  afterAll(async () => { await restoreInsurance?.(); });
+
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
@@ -374,7 +377,7 @@ describe("Client Profile — real per-tab query behaviour", () => {
 
     const seed = await seedStudio(`perf2-${randomUUID().slice(0, 6)}`);
     ({ clientId, studioId, practitionerId } = seed);
-    await seedInsuranceTab(seed);
+    restoreInsurance = await seedInsuranceTab(seed);
     // A session with a block, so the gated session_blocks reads are reachable.
     ({ sessionId, blockId: sessionBlockId } = await seedSession(seed));
 

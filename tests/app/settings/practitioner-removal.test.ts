@@ -82,6 +82,7 @@ describe("Team page: the count of future appointments comes before any removal",
     vi.doUnmock("@/lib/appointments/review-link");
     vi.doUnmock("@/lib/appointments/upcoming-count");
     vi.doUnmock("@/lib/team-seats/front-desk-rollout");
+    vi.doUnmock("@/lib/settings/nav-registry");
   });
   const load = async (count: number | null) => {
     vi.resetModules();
@@ -104,12 +105,22 @@ describe("Team page: the count of future appointments comes before any removal",
         },
       }),
     }));
+    // The Team page also queries both roles' Settings links. Keep the
+    // real access computation, supply the two studio-scoped query results.
+    const getSettingsNavigation = vi.fn(async (role: string) => ({
+      items: role === "owner" ? [{ id: "team", group: "studio", label: "Team" }] : [],
+    }));
+    vi.doMock("@/lib/settings/nav-registry", () => ({ getSettingsNavigation }));
     vi.doMock("@/lib/appointments/review-link", () => ({ shouldShowReviewLink: async () => false }));
     vi.doMock("@/lib/team-seats/front-desk-rollout", () => ({ readReceptionistInvites: async () => false }));
     const countUpcomingByPractitioner = vi.fn(async (_s: string, ids: string[]) => new Map(ids.map((id) => [id, count])));
     vi.doMock("@/lib/appointments/upcoming-count", () => ({ countUpcomingByPractitioner }));
     const { default: Page } = await import("../../../app/(app)/settings/team/page");
-    return { html: renderToStaticMarkup(await Page()), countUpcomingByPractitioner };
+    const html = renderToStaticMarkup(await Page());
+    for (const staff of ["owner", "practitioner"]) {
+      expect(getSettingsNavigation).toHaveBeenCalledWith(staff, { id: STUDIO_ID });
+    }
+    return { html, countUpcomingByPractitioner };
   };
 
   it("with upcoming appointments: the count and a review link are shown, and Remove is not offered", async () => {

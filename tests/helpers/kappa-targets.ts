@@ -29,7 +29,15 @@ export function assertKappaConfig(source: string) {
 export function verifyKappaTarget() {
   assertKappaConfig(readFileSync(path.join(root, "vercel.json"), "utf8"));
   assert.equal(git("rev-parse", "refs/remotes/origin/main^{commit}"), PRODUCTION);
-  assert.equal(git("merge-base", KAPPA_BASE, PRODUCTION), "ee0d3ae0dda16703de029179f5b6a65534d25686");
+  // Criss-cross integrations have four best common ancestors. Git may
+  // select a different one of them when no --all flag is given.
+  assert.equal(git("rev-parse", "--is-shallow-repository"), "false");
+  assert.deepEqual(git("merge-base", "--all", KAPPA_BASE, PRODUCTION).split("\n").sort(), [
+    "04299d51e5991040f2d686955d259bebe7170b06",
+    "203e82c12b5f3b78e544713e46038196d99d73bd",
+    "594587c219f33171fd23bb8521e563b61ab3d7ee",
+    "ee0d3ae0dda16703de029179f5b6a65534d25686",
+  ]);
   const checkout = git("rev-parse", "HEAD");
   let head = checkout;
   if (process.env.GITHUB_EVENT_NAME === "pull_request") {
