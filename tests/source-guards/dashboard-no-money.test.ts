@@ -1,4 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { KAPPA_BASE, PRODUCTION, verifyKappaTarget } from "../helpers/kappa-targets";
+import { makeTmpDir } from "../helpers/tmp-dir";
 import path from "node:path";
 import { createElement, isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -216,9 +219,9 @@ const FINANCE_IMPORT = /^@\/(?:lib\/(?:business-analytics|practice-finance|finan
 const MONEY_NAME = /(?:[a-z]Cents|_cents|^cents)$|^format(?:Money|Cad|Usd|Currency|Dollars)|^(?:dollars|revenue|earnings|collectedRevenue)$/;
 const MONEY_TEXT = /\b\w*_cents\b|[$€£¥]\s?\d|\$$|\b(?:revenue|earnings|money collected)\b/i;
 
-const sourceFiles = (dir: string): string[] =>
-  readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? sourceFiles(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : [],
+const sourceFiles = (dir: string, root: string): string[] =>
+  readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? sourceFiles(`${dir}/${e.name}`, root) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : [],
   );
 
 function scan(rel: string, source: string): { imports: string[]; money: string[] } {
@@ -246,22 +249,22 @@ function scan(rel: string, source: string): { imports: string[]; money: string[]
   return { imports, money };
 }
 
-function resolveLocal(specifier: string, from: string): string | null {
+function resolveLocal(specifier: string, from: string, root: string): string | null {
   const base = specifier.startsWith("@/") ? specifier.slice(2) : specifier.startsWith(".") ? path.join(path.dirname(from), specifier) : null;
   if (!base) return null;
-  return ["", ".ts", ".tsx", "/index.ts", "/index.tsx"].map((e) => base + e).find((f) => existsSync(path.join(ROOT, f)) && statSync(path.join(ROOT, f)).isFile()) ?? null;
+  return ["", ".ts", ".tsx", "/index.ts", "/index.tsx"].map((e) => base + e).find((f) => existsSync(path.join(root, f)) && statSync(path.join(root, f)).isFile()) ?? null;
 }
 
 const inScope = (rel: string) => /^(?:app\/\(app\)\/dashboard|lib\/dashboard|components)\//.test(rel);
 
 /** Every dashboard file, and every dashboard module or component they reach. Checkout is not followed. */
-function dashboardFiles(): string[] {
-  const seen = new Set(sourceFiles(DASHBOARD));
+function dashboardFiles(root = ROOT): string[] {
+  const seen = new Set(sourceFiles(DASHBOARD, root));
   const queue = [...seen];
   for (let rel = queue.shift(); rel; rel = queue.shift()) {
-    if (CHECKOUT.includes(rel) || rel === CHECKOUT_BUTTON) continue;
-    for (const specifier of scan(rel, readFileSync(path.join(ROOT, rel), "utf8")).imports) {
-      const target = resolveLocal(specifier, rel);
+    if (root === ROOT ? CHECKOUT.includes(rel) || rel === CHECKOUT_BUTTON : rel === CHECKOUT[0]) continue;
+    for (const specifier of scan(rel, readFileSync(path.join(root, rel), "utf8")).imports) {
+      const target = resolveLocal(specifier, rel, root);
       if (target && inScope(target) && !seen.has(target)) {
         seen.add(target);
         queue.push(target);
@@ -271,10 +274,10 @@ function dashboardFiles(): string[] {
   return [...seen].sort();
 }
 
-function offences(rel: string, source: string): string[] {
+function offences(rel: string, source: string, root = ROOT): string[] {
   const { imports, money } = scan(rel, source);
   const finance = imports.filter((s) => {
-    const target = resolveLocal(s, rel);
+    const target = resolveLocal(s, rel, root);
     const specifier = target ? `@/${target.replace(/\.tsx?$/, "")}` : s;
     return FINANCE_IMPORT.test(specifier) && !BILLING_ALLOWED.includes(specifier) && !FINANCE_ALLOWED.includes(specifier) && ONE_FILE_ALLOWED[rel] !== specifier;
   });
@@ -294,8 +297,41 @@ describe("no dashboard source can bring studio money back", () => {
     ]) expect(files).toContain(rel);
   });
 
-  it("no money name, amount, money format or finance import, with checkout as the one exception on screen", () => {
-    expect(files.filter((rel) => !exempt.includes(rel)).flatMap((rel) => offences(rel, readFileSync(path.join(ROOT, rel), "utf8")))).toEqual([]);
+  it("keeps the production dashboard free of money, with checkout as the one exception on screen", () => {
+    verifyKappaTarget();
+    const root = makeTmpDir("dashboard-main-");
+    const archive = execFileSync("git", ["archive", PRODUCTION, DASHBOARD, "components", "lib"], { cwd: ROOT, maxBuffer: 64 << 20 });
+    execFileSync("tar", ["-xf", "-"], { cwd: root, input: archive });
+    const main = dashboardFiles(root);
+    for (const file of [`${DASHBOARD}/page.tsx`, `${DASHBOARD}/practice-snapshot.tsx`, ...DECIDES_ON_THE_SERVER, CHECKOUT[0]]) {
+      expect(main).toContain(file);
+    }
+    expect(main.filter((rel) => rel !== CHECKOUT[0] && !DECIDES_ON_THE_SERVER.includes(rel))
+      .flatMap((rel) => offences(rel, readFileSync(path.join(root, rel), "utf8"), root))).toEqual([]);
+  });
+
+  it("scans every review file and freezes the already deployed Kappa owner demonstration", () => {
+    // The covered demonstration and its actions have their own rendering and
+    // role checks. Its files must be byte-identical to the published Kappa base.
+    verifyKappaTarget();
+    const frozen = [
+      `${DASHBOARD}/page.tsx`, `${DASHBOARD}/projected-revenue-action.ts`,
+      `${DASHBOARD}/projected-revenue-row.tsx`, `${DASHBOARD}/projected-revenue.tsx`,
+      "components/charts/chart-format.ts", "components/charts/trend-chart.tsx", "components/projected-revenue/ahead-card.tsx",
+    ];
+    const base = (rel: string) => execFileSync("git", ["show", KAPPA_BASE + ":" + rel], { cwd: ROOT, encoding: "utf8" });
+    for (const file of [...frozen, "lib/finance/booked-ahead-model.ts", "lib/finance/booked-ahead-view.ts", "lib/finance/booked-ahead.ts"]) {
+      expect(readFileSync(path.join(ROOT, file), "utf8"), file).toBe(base(file));
+    }
+    const expected = frozen.flatMap((rel) => offences(rel, base(rel)));
+    expect(expected).toHaveLength(13);
+    const actual = files.filter((rel) => !exempt.includes(rel)).flatMap((rel) => offences(rel, readFileSync(path.join(ROOT, rel), "utf8")));
+    expect(actual).toEqual(expected);
+    // No new importers can turn the demonstration into an amount on another panel.
+    for (const rel of files.filter((rel) => !frozen.includes(rel))) {
+      const { imports } = scan(rel, readFileSync(path.join(ROOT, rel), "utf8"));
+      expect(imports.map((s) => resolveLocal(s, rel, ROOT)).filter((file) => file && frozen.includes(file)), rel).toEqual([]);
+    }
   });
 
   it("the server modules that compare amounts never reach a browser component", () => {

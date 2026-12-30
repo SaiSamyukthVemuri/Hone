@@ -2397,6 +2397,13 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
     } else if (delta !== "") {
       expect(delta).toMatch(/^A\tdocs\/production\/pending-releases\/[1-9]\d*\.json$/);
     }
+    if (delta) {
+      const file = delta.slice(2);
+      const pr = Number(path.basename(file, ".json"));
+      expect(JSON.parse(readFileSync(path.join(ROOT, file), "utf8"))).toEqual({
+        pr, runtime: true, migrations: [], release_receipt: `01-ops/${pr}-release-receipt.json`,
+      });
+    }
     const local = JSON.parse(execFileSync("node", [path.join(ROOT, "scripts/migration-state.mjs"), "--json"],
       { cwd: ROOT, encoding: "utf8" }));
     expect(local.repo_migration_max).toBe("0708");
@@ -4933,8 +4940,8 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     }
   });
 
-  it("every receipt in this repository parses, and the only README is documentation", () => {
-    const dir = path.join(ROOT, PENDING_RELEASES_DIR);
+  it.each([["Kappa", ROOT], ["production", recordRoot]])("every receipt for %s parses, and the only README is documentation", (_target, checkout) => {
+    const dir = path.join(checkout, PENDING_RELEASES_DIR);
     const names = readdirSync(dir);
     expect(names).toContain("README.md");
     for (const f of names.filter((n) => n.endsWith(".json"))) {
