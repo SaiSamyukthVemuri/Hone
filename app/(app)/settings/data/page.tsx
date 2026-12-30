@@ -1,4 +1,5 @@
 import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionLabel } from "@/components/ui/section-label";
 import { createClient } from "@/lib/supabase/server";
@@ -29,16 +30,27 @@ async function loadCounts(studioId: string): Promise<{
       .eq("studio_id", studioId),
     supabase
       .from("electrolysis_entries")
-      .select("id", { count: "exact", head: true }),
+      .select("id, sessions!inner(id)", { count: "exact", head: true })
+      .eq("sessions.studio_id", studioId)
+      .limit(1),
     supabase
       .from("laser_entries")
-      .select("id", { count: "exact", head: true }),
+      .select("id, sessions!inner(id)", { count: "exact", head: true })
+      .eq("sessions.studio_id", studioId)
+      .limit(1),
   ]);
 
+  function exactCount({ count, error }: { count: number | null; error: unknown }) {
+    if (error || count === null || !Number.isSafeInteger(count) || count < 0) {
+      throw new Error("Failed to load studio counts");
+    }
+    return count;
+  }
+
   return {
-    clientCount: clientsRes.count ?? 0,
-    sessionCount: sessionsRes.count ?? 0,
-    entryCount: (electRes.count ?? 0) + (laserRes.count ?? 0),
+    clientCount: exactCount(clientsRes),
+    sessionCount: exactCount(sessionsRes),
+    entryCount: exactCount(electRes) + exactCount(laserRes),
   };
 }
 
@@ -51,7 +63,7 @@ export default async function DataSettingsPage() {
   if (practitioner.role !== "owner") {
     return <OwnerOnlyNotice>Only studio owners can view and export studio data.</OwnerOnlyNotice>;
   }
-  const { clientCount, sessionCount, entryCount } = await loadCounts(studio.id);
+  const counts = await loadCounts(studio.id).catch(() => null);
 
   const included = exportedResources();
   const pending = pendingResources();
@@ -61,12 +73,19 @@ export default async function DataSettingsPage() {
     <div className="flex flex-col gap-10">
       <section className="flex flex-col gap-5">
         <PageHeader title="Your data" headingLevel={2} focusTitle />
-        <p className="max-w-[640px] text-base leading-relaxed text-neutral-700 dark:text-neutral-300 md:text-lg">
-          {studio.name} has {fmt(clientCount)}{" "}
-          {clientCount === 1 ? "client" : "clients"}, {fmt(sessionCount)}{" "}
-          {sessionCount === 1 ? "session" : "sessions"}, and {fmt(entryCount)}{" "}
-          {entryCount === 1 ? "entry" : "entries"} in Hone.
-        </p>
+        {counts ? (
+          <p className="max-w-[640px] text-base leading-relaxed text-neutral-700 dark:text-neutral-300 md:text-lg">
+            {studio.name} has {fmt(counts.clientCount)}{" "}
+            {counts.clientCount === 1 ? "client" : "clients"}, {fmt(counts.sessionCount)}{" "}
+            {counts.sessionCount === 1 ? "session" : "sessions"}, and {fmt(counts.entryCount)}{" "}
+            {counts.entryCount === 1 ? "entry" : "entries"} in Hone.
+          </p>
+        ) : (
+          <form action="/settings/data" method="get" className="flex flex-wrap items-center gap-3">
+            <p role="alert">We couldn’t load the record counts for {studio.name}.</p>
+            <Button type="submit" size="sm">Retry counts</Button>
+          </form>
+        )}
         <p className="max-w-[680px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
           All client records, session notes, and pricing belong to you. Hone
           uses third-party infrastructure that may process this data outside

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { seedE2eStudio, seedSecondStudioForSameUser, sql, type E2eSeed, type SecondStudio } from "./helpers/seed";
+import { seedE2eDraftElectrolysisSession, seedE2eLaserSessionWithEntry, seedE2eStudio, seedSecondStudioForSameUser, sql, type E2eSeed, type SecondStudio } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
 // HON-185: the selected studio is one cookie for the whole browser. A tab rendered for studio A must
@@ -77,4 +77,33 @@ test("a tab opened for studio A cannot save into studio B after another tab swit
     await page.waitForURL(/dashboard/);
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
   });
+});
+
+test("record counts follow the selected owner studio across a switch and exceed one API page", async ({ page }) => {
+  const first = await seedE2eStudio();
+  await loginAsOwner(page, first);
+  const second = await seedSecondStudioForSameUser(first);
+  const electrolysis = await seedE2eDraftElectrolysisSession(first);
+  const laser = await seedE2eLaserSessionWithEntry(first, { deleted: false });
+  await sql(
+    `insert into public.electrolysis_entries (session_id, area, mode, hairs_treated)
+     select $1, 'Chin', 'thermo', 2 from generate_series(1, 2)`,
+    [electrolysis.sessionId],
+  );
+  await sql(
+    `insert into public.laser_entries (session_id, zone)
+     select $1, 'Chin' from generate_series(1, 1000)`,
+    [laser.sessionId],
+  );
+
+  for (const [studio, counts] of [
+    [first, "2 clients, 2 sessions, and 1,003 entries"],
+    [second, "1 client, 0 sessions, and 0 entries"],
+    [first, "2 clients, 2 sessions, and 1,003 entries"],
+  ] as const) {
+    await chooseStudio(page, studio.studioName);
+    await page.goto("/settings/data");
+    await expect(page.getByText(`${studio.studioName} has ${counts} in Hone.`, { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retry counts" })).toHaveCount(0);
+  }
 });
