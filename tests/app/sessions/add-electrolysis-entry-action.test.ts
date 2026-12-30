@@ -211,6 +211,20 @@ describe("Gate 5 — atomicity / retry safety", () => {
     expect(res).toMatchObject({ ok: false, code: "unverified" });
     expect(state.writeCalls).toBe(1);
   });
+  it("preserves textarea line breaks and literal finding text across multipart submission", async () => {
+    const comments = "No swelling.\n\nCoarse hair, Slight edema, example\nAprès";
+    state.readReturn = { data: { observation_chips: [A] }, error: null };
+    const request = new Request("https://example.test/", {
+      method: "POST",
+      body: fd({ chips: JSON.stringify([A]), comments }),
+    });
+    const data = await request.formData();
+    expect(data.get("comments")).toBe(comments.replaceAll("\n", "\r\n"));
+    expect(await addElectrolysisEntryAction(data)).toEqual({ ok: true, entryId: "e1", observationChips: [A] });
+    expect(state.writeCalls).toBe(1);
+    expect(state.writePayload?.p_comments).toBe(comments);
+    expect(state.writePayload?.p_observation_chips).toEqual([A]);
+  });
   it("comments stay SEPARATE from the chip array in the command payload", async () => {
     state.readReturn = { data: { observation_chips: [A] }, error: null };
     await addElectrolysisEntryAction(

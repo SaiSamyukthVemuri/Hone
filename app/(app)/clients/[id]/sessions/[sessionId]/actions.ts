@@ -293,7 +293,7 @@ export async function addElectrolysisEntryAction(
     p_duration_seconds: nullableNumber(formData.get("duration_seconds")),
     p_pulse_count: pulseCount,
     p_pulse_delay_seconds: pulseDelaySeconds,
-    p_comments: nullableString(formData.get("comments")),
+    p_comments: nullableString(formData.get("comments"))?.replaceAll("\r\n", "\n") ?? null,
     p_observation_chips: observationChips,
     p_apilus_modality: apilusModality,
     p_energy_level: energyLevel,
