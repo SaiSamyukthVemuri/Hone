@@ -49,7 +49,8 @@ describe("the app shell", () => {
 
 describe("a tab of a person with one studio", () => {
   const sent: Array<string | null> = [];
-  const check = vi.fn(async () => ({ switched: true, studioName: "Studio B" }));
+  const check = vi.fn<(studioId: string) => Promise<{ switched: boolean; studioName: string | null }>>(async () =>
+    ({ switched: true, studioName: "Studio B" }));
   const channels: Array<{ onmessage: ((e: { data: unknown }) => void) | null }> = [];
   let host: HTMLElement;
   let root: Root;
@@ -78,7 +79,21 @@ describe("a tab of a person with one studio", () => {
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     expect(check).not.toHaveBeenCalled();
     expect(host.textContent).toBe("");
+    const beforeSwitch = Promise.withResolvers<{ switched: boolean; studioName: string | null }>();
+    check.mockImplementationOnce(() => beforeSwitch.promise);
+    await act(async () => { window.dispatchEvent(new Event("hone:page-studio-recheck")); });
+    expect(check).toHaveBeenCalledExactlyOnceWith(A);
     await act(async () => { channels[0]!.onmessage!({ data: { studioId: B, studioName: "Studio B" } }); });
     expect(host.querySelector('[role="alertdialog"]')?.textContent).toContain("You switched to Studio B in another tab, so nothing was saved here.");
+    await act(async () => { beforeSwitch.resolve({ switched: false, studioName: null }); });
+    expect(host.querySelector('[role="alertdialog"]')?.textContent).toContain("You switched to Studio B in another tab, so nothing was saved here.");
+    const beforeReturn = Promise.withResolvers<{ switched: boolean; studioName: string | null }>();
+    check.mockImplementationOnce(() => beforeReturn.promise);
+    await act(async () => { window.dispatchEvent(new Event("hone:page-studio-recheck")); });
+    expect(check).toHaveBeenCalledTimes(2);
+    await act(async () => { channels[0]!.onmessage!({ data: { studioId: A, studioName: "Studio A" } }); });
+    expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+    await act(async () => { beforeReturn.resolve({ switched: true, studioName: "Studio B" }); });
+    expect(host.querySelector('[role="alertdialog"]')).toBeNull();
   });
 });

@@ -41,16 +41,24 @@ export function PageStudioGuard({ studioId, studioName, checkOnReturn = true, ch
   const [switchedTo, setSwitchedTo] = useState<{ name: string | null } | null>(null);
 
   const lastCheck = useRef(0);
+  const checking = useRef(false);
+  const studioRevision = useRef(0);
   const channelRef = useRef<BroadcastChannel | null>(null);
   const recheck = useCallback(async (force: boolean) => {
+    if (checking.current) return;
     const now = Date.now();
     if (!force && now - lastCheck.current < 5000) return;
     lastCheck.current = now;
+    checking.current = true;
+    const revision = studioRevision.current;
     try {
       const status = await checkAction(studioId);
+      if (revision !== studioRevision.current) return;
       setSwitchedTo(status.switched ? { name: status.studioName } : null);
     } catch {
       return;
+    } finally {
+      checking.current = false;
     }
   }, [checkAction, studioId]);
 
@@ -64,6 +72,7 @@ export function PageStudioGuard({ studioId, studioName, checkOnReturn = true, ch
       channel.onmessage = (event: MessageEvent) => {
         const data = event.data as { studioId?: unknown; studioName?: unknown } | null;
         if (!data || typeof data.studioId !== "string") return;
+        studioRevision.current += 1;
         setSwitchedTo(data.studioId === studioId ? null : { name: typeof data.studioName === "string" ? data.studioName : null });
       };
     }
@@ -84,6 +93,7 @@ export function PageStudioGuard({ studioId, studioName, checkOnReturn = true, ch
     document.addEventListener("click", onClick, true);
     window.addEventListener(RECHECK_EVENT, onRecheck);
     return () => {
+      studioRevision.current += 1;
       if (stamp === studioId) stamp = null;
       channel?.close();
       if (channelRef.current === channel) channelRef.current = null;
