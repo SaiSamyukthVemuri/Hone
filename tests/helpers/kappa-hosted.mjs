@@ -30,9 +30,10 @@ const versions = readdirSync("supabase/migrations").map((file) => file.match(/^(
 assert.equal(versions.length, 437);
 assert.equal(versions.at(-1), "0708");
 
-// These are the existing Kappa-only files. Each checks its exact predecessor.
+// The repository's 0411 already contains the first Kappa repair. The
+// labelled-area SQL also checks the installed body before replacing it.
+assert.equal(sha256(readFileSync("supabase/migrations/0411_retire_multiplex_legacy_area.sql")), "e7a44b13436aa77e18be8983b23146a587e94051acd2dbdfaeb85ba06cf57fc3");
 const steps = [
-  ["0411_catch_up.sql", "ede429c7adf0f3b6e8163ff25ae86f6fbf0a1a84db454c70824ab4877bfff58b"],
   ["0411_labelled_area.sql", "7280e2ddce705805f02589a54cc8bfa98393cb24ca26b124fae96b77c1f6fd89"],
   ["0427_0428_catch_up.sql", "b5382abe90cf2f6d68d6348d7f8064265bf47e41b88ee58874c4176522c0b6a5"],
 ].map(([file, hash]) => {

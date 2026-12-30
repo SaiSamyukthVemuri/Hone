@@ -9,7 +9,7 @@ import path from "node:path";
 
 const root = path.resolve(__dirname, "../..");
 export const KAPPA_BASE = "b5cb360542d6670f1d9b4803faabaa28db2d3e35";
-export const PRODUCTION = "b009b25db8e46f985811fec44ece15bc419985f1";
+export const PRODUCTION = "c3808624d24bc2e1dd49edf90128b79d628395bc";
 const TEXTING_PROPOSAL = "29ca52ec36eea767f1f1fa2dd23a4b396b65a482";
 
 function git(...args: string[]) {

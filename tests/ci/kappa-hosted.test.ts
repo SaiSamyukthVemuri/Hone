@@ -8,10 +8,22 @@ const script = "tests/helpers/kappa-hosted.mjs";
 const source = readFileSync(script, "utf8");
 
 describe("the disposable review database", () => {
-  it("uses only the three published files in order after the ordinary chain", () => {
+  it("proves the chain already includes the first repair and installs only the two remaining published steps in order", () => {
     verifyKappaTarget();
     const rows = [...source.matchAll(/\["([\d_a-z]+\.sql)", "([\da-f]{64})"\]/g)];
-    expect(rows.map((m) => m[1])).toEqual(["0411_catch_up.sql", "0411_labelled_area.sql", "0427_0428_catch_up.sql"]);
+    const historical = "0411_catch_up.sql";
+    const baseline = "supabase/migrations/0411_retire_multiplex_legacy_area.sql";
+    const published = execFileSync("git", ["show", KAPPA_BASE + ":kappa-only/catch-up/" + historical]);
+    expect(createHash("sha256").update(published).digest("hex")).toBe("ede429c7adf0f3b6e8163ff25ae86f6fbf0a1a84db454c70824ab4877bfff58b");
+    const checkedIn = readFileSync(baseline, "utf8");
+    const pin = createHash("sha256").update(checkedIn).digest("hex");
+    expect(source).toContain(`assert.equal(sha256(readFileSync("${baseline}")), "${pin}")`);
+    const definition = /create or replace function public\.retire_multiplex_legacy_area\([\s\S]+?\n\$\$;/;
+    const predecessor = published.toString().match(definition)?.[0];
+    expect(predecessor).toBeDefined();
+    expect(checkedIn.match(definition)?.[0]).toBe(predecessor);
+    expect(source).not.toContain(historical);
+    expect(rows.map((m) => m[1])).toEqual(["0411_labelled_area.sql", "0427_0428_catch_up.sql"]);
     for (const [, file, digest] of rows) {
       const content = execFileSync("git", ["show", KAPPA_BASE + ":kappa-only/catch-up/" + file]);
       expect(createHash("sha256").update(content).digest("hex")).toBe(digest);
