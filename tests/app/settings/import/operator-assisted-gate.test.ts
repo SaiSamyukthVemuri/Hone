@@ -309,3 +309,58 @@ describe("the operator check is additional to ownership, never instead of it", (
     }
   });
 });
+
+describe("operator imports keep different clients’ histories separate", () => {
+  const ambiguous = [
+    ["phone", "Rowan Demo,,(202) 555-0107,,Chin", "Riley Demo,,2025550107,,Neck"],
+    ["email", "Rowan Demo,shared@example.invalid,,,Chin", "Riley Demo,SHARED@example.invalid,,,Neck"],
+    ["birth dates", "Rowan Demo,,2025550107,1990-04-04,Chin", "Rowan Demo,,2025550107,1991-04-04,Neck"],
+  ].map(([label, first, last]) => ({
+    label,
+    text: [
+      "client_name,email,phone,date_of_birth,treatment_area",
+      first,
+      "Ari Demo,ari@example.invalid,,,Forearms",
+      last,
+    ].join("\n"),
+  }));
+
+  it.each(ambiguous)("flags conflicting $label by row without returning client details", async ({ text }) => {
+    authUser.email = OPERATOR;
+    const result = await previewImportAction(text);
+    expect(result).toEqual({ ok: false, error: expect.stringMatching(/data rows 1, 3/i) });
+    expect(JSON.stringify(result)).not.toMatch(/Demo|@|202555|1990|Chin|Neck/);
+    expect(writes()).toEqual([]);
+  });
+
+  it.each(ambiguous)("blocks direct confirmation with conflicting $label before any write", async ({ text }) => {
+    authUser.email = OPERATOR;
+    const result = await confirmImportAction(text, "spreadsheet");
+    expect(writes()).toEqual([]);
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/data rows 1, 3/i) });
+  });
+
+  it("limits the error to the first eight row numbers for a large group", async () => {
+    authUser.email = OPERATOR;
+    const text = [
+      "name,email",
+      ...Array.from({ length: 10 }, (_, i) => `Person ${i},family@example.invalid`),
+    ].join("\n");
+    expect(await previewImportAction(text)).toMatchObject({
+      ok: false, error: expect.stringContaining("Data rows 1, 2, 3, 4, 5, 6, 7, 8 and 2 more"),
+    });
+    expect(writes()).toEqual([]);
+  });
+
+  it("keeps both visits for one client after normalizing name and phone", async () => {
+    authUser.email = OPERATOR;
+    const text = ambiguous[0].text.replace("Riley Demo", "ROWAN  DEMO");
+    expect(await previewImportAction(text)).toMatchObject({
+      ok: true, preview: { groupedClients: 2, memoriesToCreate: 3, warningGroups: 0 },
+    });
+    expect(await confirmImportAction(text, "spreadsheet")).toMatchObject({
+      ok: true, summary: { clientsCreated: 2, memoriesCreated: 3 },
+    });
+    expect(writes()).toContainEqual({ table: "imported_treatment_memories", verb: "insert", rows: 3 });
+  });
+});
