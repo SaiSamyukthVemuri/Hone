@@ -24,7 +24,7 @@ import { currentProfile } from "@/lib/machines/profile-contract";
 import { NO_PERSISTENCE } from "@/lib/machines/selection-store";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { enterBlockDraftScope } from "@/lib/sessions/block-draft-scope";
-import { writeBlockDraft } from "@/lib/sessions/block-draft-store";
+import { editDraftBase, writeBlockDraft } from "@/lib/sessions/block-draft-store";
 import { EMPTY_BLOCK_DRAFT, type BlockDraft } from "@/lib/sessions/block-draft";
 import { saved } from "./charting-v11-batch-e.fixture";
 
@@ -79,9 +79,9 @@ const notes = () => q<HTMLTextAreaElement>("additional-notes")!;
 const note = () => host.querySelector("[data-copy-note]")?.textContent ?? null;
 const forms = () => [...host.querySelectorAll("[data-focus-editor]")];
 const stored = () => Object.fromEntries(Object.keys(sessionStorage).filter((k) => k.startsWith("hone:block-draft:")).map((k) => [k.split("|").at(-1)!, JSON.parse(sessionStorage.getItem(k)!)]));
-const keep = (blockId: string | null, fields: Partial<BlockDraft> = {}, base: string[] = blockId ? [saved.updated_at] : ["chin", "lip", "neck"]) => {
+const keep = (blockId: string | null, fields: Partial<BlockDraft> = {}, base: string[] = blockId ? editDraftBase(saved.updated_at, blockId === "chin" ? "p1" : blockId === "lip" ? "p2" : null) : ["chin", "lip", "neck"]) => {
   enterBlockDraftScope(SCOPE);
-  writeBlockDraft({ scope: SCOPE, clientId: "c1", sessionId: "s1", blockId }, { base, savedAt: "2026-12-20T10:00:00.000Z", machineKind: "none", fields: { ...EMPTY_BLOCK_DRAFT, comments: TEXT, ...fields } });
+  writeBlockDraft({ scope: SCOPE, clientId: "c1", sessionId: "s1", blockId }, { base, noteFormat: "literal", savedAt: "2026-12-20T10:00:00.000Z", machineKind: "none", fields: { ...EMPTY_BLOCK_DRAFT, comments: TEXT, ...fields } });
 };
 const nothingSaved = () => {
   for (const fn of Object.values(blockActions)) if (typeof fn === "function" && "mock" in fn) expect(fn).not.toHaveBeenCalled();

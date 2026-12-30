@@ -2,7 +2,8 @@
 import { act, createElement } from "react";
 import { accessibleName } from "@/tests/helpers/accessible-name";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadCheckoutControls } from "@/components/load-checkout-controls";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
 const { getContext, openChart, loadQuote, loadState, complete, refresh } = vi.hoisted(() => ({
@@ -29,6 +30,7 @@ const noChart = { ok: false, isOwner: true, clientId: "client", noChart: true, r
 let host: HTMLDivElement;
 let root: Root;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+beforeAll(async () => { await loadCheckoutControls(); });
 beforeEach(() => {
   vi.clearAllMocks();
   loadQuote.mockResolvedValue({ referenceCents: 9000, currency: "cad" });

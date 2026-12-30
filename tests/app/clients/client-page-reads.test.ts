@@ -24,6 +24,7 @@ const client = {
   archived_at: "2026-01-01", email: "fern@example.test",
 };
 const props = { params: Promise.resolve({ id: client.id }) };
+const consultationDate = "2026-03-08T00:15:00+14:00";
 const reads: string[] = [];
 let clientResponse: Response;
 
@@ -43,7 +44,8 @@ async function respond(url: URL) {
       if (query.has("supersedes_note_id")) return Response.json([]);
       return Response.json([{
         id: "note", body: query.get("kind") === "eq.consultation" ? "Consult text" : "Analysis text",
-        practitioner_id: "p1", areas: [], occurred_at: "2026-01-01",
+        practitioner_id: "p1", areas: [],
+        occurred_at: query.get("kind") === "eq.consultation" ? consultationDate : "invalid",
       }]);
     case "practitioners":
       return Response.json([{ id: "p1", display_name: "Pat", active: true }]);
@@ -81,6 +83,16 @@ it("prints both note kinds with their author and the preferred name without load
   expect(html).toContain("Analysis text");
   expect(html).toContain("Pat");
   expect(reads.filter((r) => r !== "client_clinical_notes" && r !== "author")).toEqual(["clients"]);
+});
+
+it("prints the local consultation date and leaves an invalid analysis date blank", async () => {
+  const html = renderToStaticMarkup(await PrintPage(props));
+  const date = new Date(consultationDate).toLocaleDateString(undefined, {
+    year: "numeric", month: "long", day: "numeric",
+  });
+  const text = html.replace(/<[^>]+>/g, " ").replace(/ +/g, " ");
+  expect(text).toContain(`Consultation notes ${date} Pat Consult text`);
+  expect(text).toContain("Skin &amp; hair analysis Pat Analysis text");
 });
 
 describe.each([

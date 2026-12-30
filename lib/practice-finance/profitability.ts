@@ -86,7 +86,10 @@ function union(spans: readonly Span[]): Span[] {
 }
 function subtract(from: readonly Span[], take: readonly Span[]): Span[] {
   let rest: Span[] = union(from);
+  if (rest.length === 0) return rest;
   for (const [a, b] of union(take)) {
+    if (rest.length === 0 || a >= rest[rest.length - 1][1]) break;
+    if (b <= rest[0][0]) continue;
     rest = rest.flatMap(([x, y]): Span[] => (b <= x || a >= y ? [[x, y]] : [...(a > x ? [[x, a] as Span] : []), ...(b < y ? [[b, y] as Span] : [])]));
   }
   return rest;
@@ -96,6 +99,31 @@ function intersect(a: readonly Span[], b: readonly Span[]): Span[] {
 }
 const length = (spans: readonly Span[]) => spans.reduce((n, [a, b]) => n + (b - a), 0);
 const span = (x: { startsAt: string; endsAt: string }): Span => [Date.parse(x.startsAt), Date.parse(x.endsAt)];
+
+type CompletedVisit = { id: string; createdAt: number; time: Span };
+type ReplacementGroup = { since: number; visits: CompletedVisit[] };
+
+const replacementStart = (a: AppointmentFact) => Date.parse(a.cancelledAt ?? a.startsAt);
+
+function completedByPractitioner(appointments: readonly AppointmentFact[], slots: readonly AppointmentFact[]) {
+  const groups = new Map<string, ReplacementGroup>();
+  for (const slot of slots) {
+    if (slot.practitionerId === null) continue;
+    const since = replacementStart(slot);
+    if (!Number.isFinite(since)) continue;
+    const group = groups.get(slot.practitionerId);
+    if (group) group.since = Math.min(group.since, since);
+    else groups.set(slot.practitionerId, { since, visits: [] });
+  }
+  for (const a of appointments) {
+    if (a.status !== "completed" || a.practitionerId === null) continue;
+    const group = groups.get(a.practitionerId);
+    if (!group) continue;
+    const createdAt = Date.parse(a.createdAt);
+    if (createdAt >= group.since) group.visits.push({ id: a.id, createdAt, time: span(a) });
+  }
+  return groups;
+}
 
 export type CancellationSummary = {
   readonly noShows: number;
@@ -120,7 +148,7 @@ export function cancellationFacts(appointments: readonly AppointmentFact[], peri
   let feesStatements = 0, feesCharged = 0, feesOnCounted = 0;
   const lost = new Map<string, Span[]>();
   const used = new Map<string, Span[]>();
-  const done = appointments.filter((a) => a.status === "completed" && a.practitionerId !== null);
+  let completed: Map<string, ReplacementGroup> | undefined;
   const slots = appointments
     .filter((a) => (a.status === "no_show" || a.status === "cancelled") && a.localDate >= period.start && a.localDate <= period.end)
     .slice().sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
@@ -133,13 +161,18 @@ export function cancellationFacts(appointments: readonly AppointmentFact[], peri
     if (a.status === "no_show") noShows++; else lateCancels++;
     feesOnCounted += fee;
     const who = a.practitionerId ?? `unassigned:${a.id}`;
-    const own = subtract([span(a)], lost.get(who) ?? []);
+    const slot = span(a);
+    const own = subtract([slot], lost.get(who) ?? []);
     lost.set(who, union([...(lost.get(who) ?? []), ...own]));
     const ownMinutes = length(own) / MINUTE;
     booked += ownMinutes;
     if (ownMinutes === 0) continue;
-    const since = Date.parse(a.cancelledAt ?? a.startsAt);
-    const replacements = a.practitionerId === null ? [] : done.filter((b) => b.practitionerId === a.practitionerId && b.id !== a.id && Date.parse(b.createdAt) >= since).map(span);
+    completed ??= completedByPractitioner(appointments, slots);
+    const since = replacementStart(a);
+    const visits = a.practitionerId === null ? [] : completed.get(a.practitionerId)?.visits ?? [];
+    const replacements = visits
+      .filter((v) => v.id !== a.id && v.createdAt >= since && Math.max(v.time[0], slot[0]) < Math.min(v.time[1], slot[1]))
+      .map((v) => v.time);
     const got = subtract(intersect(own, replacements), used.get(who) ?? []);
     used.set(who, union([...(used.get(who) ?? []), ...got]));
     const gotMinutes = length(got) / MINUTE;
@@ -155,7 +188,7 @@ export function cancellationFacts(appointments: readonly AppointmentFact[], peri
   };
 }
 
-export function buildProfitability(input: {
+type ProfitabilityInput = {
   period: Period;
   column: PnlColumn;
   revenue: RevenueTotals;
@@ -166,10 +199,15 @@ export function buildProfitability(input: {
   activity: ActivityBook;
   sinceFirstEquipment: (start: string) => PnlColumn | null;
   entriesComplete?: boolean;
-  assumptions?: Assumptions;
-}): Profitability {
+};
+
+export function buildProfitability(input: ProfitabilityInput & { assumptions?: Assumptions }): Profitability {
+  const { lateCancelHours, reservePercent } = input.assumptions ?? DEFAULT_ASSUMPTIONS;
+  return prepareProfitability(input, lateCancelHours)(reservePercent);
+}
+
+export function prepareProfitability(input: ProfitabilityInput, lateCancelHours: number): (reservePercent: number) => Profitability {
   const { column: c, revenue, period, categories: set } = input;
-  const as = input.assumptions ?? DEFAULT_ASSUMPTIONS;
   const taxSeparated = revenue.taxCollectedCents !== null;
   const feeEntries = input.entries.filter((e) => e.feeOnly);
   const feeNet = feeEntries.reduce((a, e) => a + e.netCollectedCents - (taxSeparated ? e.taxCollectedCents ?? 0 : 0), 0);
@@ -222,11 +260,11 @@ export function buildProfitability(input: {
   const since = first ? input.sinceFirstEquipment(first) : null;
   const gearTotal = gear.reduce((a, g) => a + g.cents, 0);
 
-  const canc = input.activity.status === "available" ? cancellationFacts(input.activity.appointments, period, as.lateCancelHours, input.entriesComplete === false ? null : statementFees) : null;
+  const canc = input.activity.status === "available" ? cancellationFacts(input.activity.appointments, period, lateCancelHours, input.entriesComplete === false ? null : statementFees) : null;
   const perMinute = minutes && minutes > 0 ? (treatmentNet - variable) / minutes : null;
   const lost = !missingEntries && canc && perMinute !== null ? Math.max(0, Math.round(canc.unrecoveredMinutes * perMinute) - canc.feesOnCountedCents) : null;
 
-  return {
+  const metrics: Omit<Profitability, "equipment" | "cancellations"> = {
     taxSeparated,
     revenuePerTreatmentHour: {
       value: noMinutes ? null : perHour(treatmentNet, minutes!), basis: "actual", unavailable: noMinutes,
@@ -254,17 +292,22 @@ export function buildProfitability(input: {
       basis: "estimate", unavailable: missingEntries ?? (visits === 0 ? "No paid visits in this period." : contribution <= 0 ? "Each visit doesn't cover its supplies and fees yet, so there is no break-even point." : null),
       explain: "Fixed costs are your operating expenses except consumables. Each visit leaves its average payment less average consumables and processing fees. Break-even is fixed costs divided by that amount, rounded up. Unpaid owner time, missing receipts or unseparated tax change it.",
     },
+  };
+  const cancellations: Profitability["cancellations"] = {
+    value: canc && lost !== null ? { ...canc, lostEstimateCents: lost } : null,
+    basis: "estimate", unavailable: !canc ? (input.activity.status === "unavailable" ? input.activity.reason : "Appointments aren't available.") : lost === null ? noMinutes : null,
+    explain: `Counts come from your appointments. A cancellation counts when it came less than ${lateCancelHours} hours before the start. Recovered time is the minutes of the cancelled booking covered by completed visits with the same practitioner that were booked after the cancellation (after the start, for a no-show). A short visit only recovers its own minutes, and each minute is counted once even when bookings overlap. The estimate is the minutes not recovered, valued at your average earnings per treatment minute after supplies and processing fees, less the fees collected on those bookings. Fees come from Statements, after refunds.`,
+  };
+
+  return (reservePercent) => ({
+    ...metrics,
     equipment: {
-      value: { purchasesCents: gearTotal, items: gear, surplusSinceFirstCents: since ? since.bottomLineCents : null, firstDate: first, reserveCents: since ? Math.round((since.netRevenueCents * as.reservePercent) / 100) : null, reservePercent: as.reservePercent },
+      value: { purchasesCents: gearTotal, items: gear, surplusSinceFirstCents: since ? since.bottomLineCents : null, firstDate: first, reserveCents: since ? Math.round((since.netRevenueCents * reservePercent) / 100) : null, reservePercent },
       basis: "assumption", unavailable: gear.length ? null : "No equipment purchases recorded.",
       explain: "Purchases are what you recorded. The studio's result since the first purchase comes from all treatments, so it is not what the machine itself earned. The set-aside figure is a what-if: the share of money collected since the first purchase that you could reserve. It doesn't move money.",
     },
-    cancellations: {
-      value: canc && lost !== null ? { ...canc, lostEstimateCents: lost } : null,
-      basis: "estimate", unavailable: !canc ? (input.activity.status === "unavailable" ? input.activity.reason : "Appointments aren't available.") : lost === null ? noMinutes : null,
-      explain: `Counts come from your appointments. A cancellation counts when it came less than ${as.lateCancelHours} hours before the start. Recovered time is the minutes of the cancelled booking covered by completed visits with the same practitioner that were booked after the cancellation (after the start, for a no-show). A short visit only recovers its own minutes, and each minute is counted once even when bookings overlap. The estimate is the minutes not recovered, valued at your average earnings per treatment minute after supplies and processing fees, less the fees collected on those bookings. Fees come from Statements, after refunds.`,
-    },
-  };
+    cancellations,
+  });
 }
 
 export function sinceFirstPeriod(first: string, end: string): Period {

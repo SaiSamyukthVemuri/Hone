@@ -1,5 +1,6 @@
 "use client";
 
+import { prefetchCheckoutControls } from "@/components/load-checkout-controls";
 import { emitCheckoutComplete } from "@/lib/sounds/checkout";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
@@ -246,6 +247,7 @@ export function DashboardCheckoutEntry({
               setSettleFailure(error);
               setOpen(!reviewWaiver);
             },
+            onIntent: prefetchCheckoutControls,
             onOpen: openCheckout,
             onCancel: () => { ++quoteRequest.current; setDialogOpen(false); },
             onCompleted: () => {

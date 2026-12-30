@@ -65,7 +65,8 @@ import type {
 import {
   isChipSelected,
   toggleFindingChip,
-  resolveDisplayChips,
+  normalizeChips,
+  recordedFindings,
   mergeReactionIntoChips,
   MERGED_OBSERVATION_CHIPS,
   findingRows,
@@ -94,7 +95,7 @@ import {
   syncAreaOperationParam,
 } from "@/lib/machines/area-operation";
 import { useBlockDraft } from "@/lib/sessions/use-block-draft";
-import { draftStillCurrent, type SavedArea } from "@/lib/sessions/block-draft-store";
+import { draftNeedsNoteReview, draftStillCurrent, editDraftBase, type SavedArea } from "@/lib/sessions/block-draft-store";
 import { KeptBlockDraft } from "@/components/kept-block-draft";
 import { KeptReadingsContext, type KeptReadingsApi, type OpenReadings } from "@/components/machines/kept-readings";
 import type { KeptReadingsFit } from "@/lib/machines/kept-readings";
@@ -256,6 +257,18 @@ const appliedReuse = (source: ReuseSource, seq: number): AppliedReuse => ({
 const reuseNote = (source: ReuseSource) =>
   `Settings copied from ${reuseSourceName(source)}. Check the readings${source.settings.probeKey ? " and choose the probe lot in use" : ""}. Not saved yet.`;
 
+// Constraint: a refresh can replace the first pass without changing the block version under a draft.
+function samePass(opened: ElectrolysisEntry | null, current: ElectrolysisEntry | null): boolean {
+  if (opened === current) return true;
+  if (!opened || !current) return false;
+  const keys = Object.keys(opened) as (keyof ElectrolysisEntry)[];
+  return keys.length === Object.keys(current).length && keys.every((key) => {
+    const a = opened[key];
+    const b = current[key];
+    return a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]));
+  });
+}
+
 function initialDraft(
   block: SessionBlock | null | undefined,
   firstEntry: ElectrolysisEntry | null | undefined,
@@ -273,7 +286,7 @@ function initialDraft(
     };
   }
   const hydrated = (() => {
-    const r = resolveDisplayChips(firstEntry?.observation_chips, firstEntry?.comments);
+    const r = recordedFindings(firstEntry?.observation_chips, firstEntry?.comments);
     return { chips: r.chips, freeText: r.note };
   })();
   return {
@@ -335,14 +348,33 @@ function initialDraft(
   };
 }
 
+// Constraint: A skin response can be shown as selected without being an entry observation.
+function findingsToSave(draft: Draft, opened: Draft, entry: ElectrolysisEntry | null | undefined) {
+  if (!entry && !opened.reactionType) return { comments: draft.comments, observationChips: draft.observationChips };
+  const existing = normalizeChips(entry?.observation_chips);
+  const changed = draft.observationChips.length !== opened.observationChips.length
+    || opened.observationChips.some((c) => !isChipSelected(draft.observationChips, c));
+  return {
+    comments: draft.comments,
+    observationChips: changed
+      ? draft.observationChips.filter((c) => !isChipSelected(opened.observationChips, c) || isChipSelected(existing, c))
+      : entry?.observation_chips ?? [],
+  };
+}
+
 export type NativeReadingsByBlock = Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
 
 const recordedOf = (blockId: string, native: NativeReadingsByBlock = {}) =>
   native[blockId]?.unavailable ? undefined : (native[blockId]?.readings ?? []);
 
-export function savedAreaOf(b: SessionBlockWithEntries, native?: NativeReadingsByBlock): SavedArea {
+export function savedAreaOf(b: SessionBlockWithEntries, native?: NativeReadingsByBlock, editing = false): SavedArea {
   const areas = resolveBlockAreas(b.structured_areas ?? [], { primary_area: b.primary_area, side: b.side });
-  return { version: b.id, fields: initialDraft(b, firstLiveEntry(b.electrolysis_entries), null, null, areas), recorded: recordedOf(b.id, native) };
+  const first = firstLiveEntry(b.electrolysis_entries);
+  return {
+    ...(editing ? { version: b.updated_at ?? "", firstPassId: first ? first.id || "" : null } : { version: b.id }),
+    fields: initialDraft(b, first, null, null, areas),
+    recorded: recordedOf(b.id, native),
+  };
 }
 
 type LotStatus = ProbeLotAutofillResult["kind"] | "manual" | "copied" | null;
@@ -724,11 +756,13 @@ export function BlockSetupForm({
   useReportDraft({ draft: createAttemptOpen, unresolved: false }, draftRegistry.api);
   const [heldVersion, setHeldVersion] = useHeldBlockVersion(block?.updated_at ?? null);
   const blockVersion = block ? heldVersion : null;
+  const [openedPass] = useState(firstEntry ?? null);
   // Constraint: after a lost answer the new area may exist, so its text must not restore beside it.
   const savedAreaIds = useRef<string[]>([]);
   if (!saveUnresolved && !pending) savedAreaIds.current = (savedBlocks ?? []).map((b) => b.id);
   const savedAreas: SavedArea[] = block
-    ? [{ version: blockVersion ?? "", fields: initialDraft(block, firstEntry, null, null, initialAreas), recorded: recordedOf(block.id, nativeReadings) }]
+    ? [{ version: block.updated_at ?? "", firstPassId: firstEntry ? firstEntry.id || "" : null,
+      fields: initialDraft(block, firstEntry, null, null, initialAreas), recorded: recordedOf(block.id, nativeReadings) }]
     : (savedBlocks ?? []).map((b) => savedAreaOf(b, nativeReadings));
   const typed = JSON.stringify(draft) !== initialDraftJson.current;
   const dirty = reuse !== null || typed || draftRegistry.view.anyDraft;
@@ -742,7 +776,7 @@ export function BlockSetupForm({
   const kept = useBlockDraft({
     key: draftScope ? { scope: draftScope, clientId, sessionId, blockId: block?.id ?? null } : null,
     saved: savedAreas,
-    base: block ? [blockVersion ?? ""] : savedAreaIds.current,
+    base: block ? editDraftBase(blockVersion, openedPass ? openedPass.id || "" : null) : savedAreaIds.current,
     fields: draft,
     machineKind,
     typed: typed || reuse !== null,
@@ -754,8 +788,12 @@ export function BlockSetupForm({
     [offeredReadings],
   );
   const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
+  const draftCurrent = kept.offer !== null && draftStillCurrent(kept.offer, savedAreas)
+    && (!block || (blockVersion === block.updated_at && samePass(openedPass, firstEntry ?? null)));
+  const reviewNote = kept.offer !== null && (draftNeedsNoteReview(kept.offer, firstEntry)
+    || (!!block && kept.offer.noteFormat !== "literal"));
   function restoreKept(withReadings: boolean) {
-    if (!kept.offer) return;
+    if (!kept.offer || !draftCurrent || reviewNote) return;
     const { fields, machineKind: keptKind, readings } = kept.offer;
     if (readings && withReadings && !putBackReadings.current?.(readings)) {
       setError("The machine or mode changed, so nothing was restored. Choose the machine and mode named above, then press Restore again.");
@@ -1107,6 +1145,13 @@ export function BlockSetupForm({
       return Promise.resolve({ status: "failed", message });
     };
     setError(null);
+    if (block && !samePass(openedPass, firstEntry ?? null)) {
+      return fail("This settings block was changed elsewhere. Reload the session and re-apply your edit.");
+    }
+    const recorded = firstEntry?.observation_chips;
+    if (recorded != null && (!Array.isArray(recorded) || normalizeChips(recorded).length !== recorded.length)) {
+      return fail("Some recorded findings could not be loaded. Nothing was saved. Contact support before editing this area.");
+    }
     if (multiplexLoad === "failed" && !labelOnlyIdle) return fail(MULTIPLEX_LOAD_FAILED_MESSAGE);
     if (machineDraft?.blocking) {
       return fail(machineDraft.blocking);
@@ -1202,6 +1247,7 @@ export function BlockSetupForm({
       numbingNotes: draft.numbingNotes,
     };
 
+    const findings = findingsToSave(draft, initialDraft(block, firstEntry, null, null, initialAreas), firstEntry);
     const readings = {
       thermolysisIntensityPercent: tInt.value,
       thermolysisDurationSeconds: tDur.value,
@@ -1211,8 +1257,7 @@ export function BlockSetupForm({
       pulseCount,
       pulseDelaySeconds,
       hairsTreated: hairs.value,
-      comments: draft.comments,
-      observationChips: draft.observationChips,
+      ...findings,
     };
 
     const convertSave = Boolean(block && convertEligible && multiplexSelected && multiplexRoute && !labelOnlyIdle);
@@ -1236,7 +1281,7 @@ export function BlockSetupForm({
             probeLotConfirmed: draft.probeLotConfirmed,
             probeInventoryItemId: draft.probeInventoryItemId,
             areas: draft.areas,
-            readings: { hairsTreated: hairs.value, comments: draft.comments, observationChips: draft.observationChips },
+            readings: { hairsTreated: hairs.value, ...findings },
             ...clinicalResponse,
           },
           initialSetup: chosen && handoffGroups.length > 0 ? { machineId: chosen.identity.deviceId as string, modeKey: chosen.identity.modeKey as string, idempotencyKey: CONVERT_KEY_PLACEHOLDER, groups: handoffGroups } : null,
@@ -1302,6 +1347,7 @@ export function BlockSetupForm({
       const bareKey = attachedSetup ? null : (bareCreateKeyRef.current ??= crypto.randomUUID());
       createAttemptRef.current ??= { identity: identityDraftRef.current, unresolved: false };
       const attemptIdentity = createAttemptRef.current.identity;
+      const markUnconfirmed = kept.captureCreateDraft();
       const res = await createTreatmentAreaWithEntryAction({
         clientId,
         sessionId,
@@ -1341,6 +1387,7 @@ export function BlockSetupForm({
       });
       if (!res.ok) {
         if ("unresolved" in res && res.unresolved) {
+          markUnconfirmed?.();
           createAttemptRef.current.unresolved = true;
           setError(res.error);
           setSaveUnresolved(true);
@@ -1956,7 +2003,8 @@ export function BlockSetupForm({
       {kept.offer && (
         <KeptBlockDraft
           offer={kept.offer}
-          current={draftStillCurrent(kept.offer, savedAreas)}
+          current={draftCurrent}
+          reviewNote={reviewNote}
           isEdit={isEdit}
           replaces={reuse ? "copied" : typed || (offeredReadings && openReadings?.edited) ? "typed" : null}
           readingsFit={readingsFit}

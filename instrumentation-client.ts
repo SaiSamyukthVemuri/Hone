@@ -3,6 +3,7 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from "@sentry/nextjs";
+import { sentryEnvironmentOptions } from "@/lib/observability/sentry-environment";
 import {
   scrubBreadcrumb,
   scrubErrorEvent,
@@ -29,6 +30,7 @@ import { browserMayRun } from "@/lib/tracking-consent/browser-choice";
 //     forwards only the envelope body for Hone's own DSN, never the browser's
 //     Referer, Cookie or IP (#828 G-07/G-26).
 Sentry.init({
+  ...sentryEnvironmentOptions,
   dsn: "https://83582fd24c2d75b0a2ada024251147bc@o4511758551941120.ingest.us.sentry.io/4511758557839360",
 
   sendDefaultPii: false,

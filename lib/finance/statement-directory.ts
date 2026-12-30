@@ -3,7 +3,7 @@ import { foldForSearch } from "@/lib/clients/name-search";
 import { clientDisplayName } from "@/lib/clients/identity";
 
 import { assembleClientInputs, statementCollectedCents, type AssembleInput } from "./statement-document-assemble";
-import { buildStatementDocument } from "./statement-document";
+import { buildStatementDocument, collectedFigures } from "./statement-document";
 
 export const DIRECTORY_MONTH_NOTE = "Visits in this month, by appointment date. A payment is counted with the visit it belongs to, not on the day it was made.";
 
@@ -11,12 +11,12 @@ export type DirectoryRow = {
   clientId: string;
   name: string;
   visitCount: number;
-  paidCents: number;
+  netCollectedCents: number;
   awaitingCount: number;
   unconfirmedFeeCount: number;
 };
 
-export type DirectoryTotals = { clientCount: number; visitCount: number; paidCents: number; awaitingCount: number };
+export type DirectoryTotals = { clientCount: number; visitCount: number; netCollectedCents: number; awaitingCount: number };
 
 export type DirectoryReconciliation = {
   clientsSpendCents: number;
@@ -37,28 +37,14 @@ export type DirectoryResult = { rows: DirectoryRow[]; totals: DirectoryTotals; r
 const FALLBACK_NAME = "Client";
 
 export function buildDirectory(input: BuildDirectoryInput): { ok: true; value: DirectoryResult } | { ok: false; error: string } {
-  const byClient = new Map<string, AssembleInput["appointments"][number][]>();
-  for (const a of input.appointments) {
-    const l = byClient.get(a.clientId);
-    if (l) l.push(a);
-    else byClient.set(a.clientId, [a]);
-  }
+  const whole = assembleClientInputs(input);
+  const clientIds = new Set(input.appointments.map((a) => a.clientId));
+  const visitsByClient = Map.groupBy(whole.visits, (visit) => visit.clientId);
+  const feesByClient = Map.groupBy(whole.feeItems, (fee) => fee.clientId);
 
   const rows: DirectoryRow[] = [];
   let clientsSpend = 0;
-  let offDocument = 0;
-  let offDocumentCents = 0;
-  for (const [clientId, appts] of byClient) {
-    const ids = new Set(appts.map((a) => a.id));
-    const assembled = assembleClientInputs({
-      ...input,
-      appointments: appts,
-      cardRows: input.cardRows.filter((c) => ids.has(c.appointmentId)),
-      settlementRows: input.settlementRows.filter((s) => ids.has(s.appointmentId)),
-      legacyFeeRows: input.legacyFeeRows.filter((l) => ids.has(l.appointmentId)),
-    });
-    offDocument += assembled.offDocumentWithMoney;
-    offDocumentCents += assembled.offDocumentCollectedCents;
+  for (const clientId of clientIds) {
     const name = input.clientNames.get(clientId) ?? FALLBACK_NAME;
     const built = buildStatementDocument({
       studioId: "directory",
@@ -67,23 +53,23 @@ export function buildDirectory(input: BuildDirectoryInput): { ok: true; value: D
       scope: { kind: "month", month: input.month },
       currency: input.studioCurrency,
       preparedOn: `${input.month}-01`,
-      visits: assembled.visits,
-      feeItems: assembled.feeItems,
+      visits: visitsByClient.get(clientId) ?? [],
+      feeItems: feesByClient.get(clientId) ?? [],
     });
     if (!built.ok) return { ok: false, error: built.error };
     const d = built.document;
     clientsSpend += d.totals.paidCents;
     if (d.totals.visitCount > 0 || d.feeItems.length > 0) {
-      rows.push({ clientId, name, visitCount: d.totals.visitCount, paidCents: d.totals.paidCents, awaitingCount: d.awaiting.length, unconfirmedFeeCount: d.feeItems.filter((f) => f.state === "unconfirmed").length });
+      rows.push({ clientId, name, visitCount: d.totals.visitCount, netCollectedCents: collectedFigures(d).netCents, awaitingCount: d.awaiting.length, unconfirmedFeeCount: d.feeItems.filter((f) => f.state === "unconfirmed").length });
     }
   }
-  rows.sort((a, b) => foldForSearch(a.name).localeCompare(foldForSearch(b.name)) || a.clientId.localeCompare(b.clientId));
+  const foldedNames = new Map(rows.map((row) => [row, foldForSearch(row.name)]));
+  rows.sort((a, b) => foldedNames.get(a)!.localeCompare(foldedNames.get(b)!) || a.clientId.localeCompare(b.clientId));
 
-  const whole = assembleClientInputs(input);
   const studioCollected = statementCollectedCents(whole.statement);
   const totals: DirectoryTotals = rows.reduce(
-    (t, r) => ({ clientCount: t.clientCount + 1, visitCount: t.visitCount + r.visitCount, paidCents: t.paidCents + r.paidCents, awaitingCount: t.awaitingCount + r.awaitingCount }),
-    { clientCount: 0, visitCount: 0, paidCents: 0, awaitingCount: 0 },
+    (t, r) => ({ clientCount: t.clientCount + 1, visitCount: t.visitCount + r.visitCount, netCollectedCents: t.netCollectedCents + r.netCollectedCents, awaitingCount: t.awaitingCount + r.awaitingCount }),
+    { clientCount: 0, visitCount: 0, netCollectedCents: 0, awaitingCount: 0 },
   );
   return {
     ok: true,
@@ -93,9 +79,9 @@ export function buildDirectory(input: BuildDirectoryInput): { ok: true; value: D
       reconciliation: {
         clientsSpendCents: clientsSpend,
         studioCollectedCents: studioCollected,
-        offDocumentWithMoney: offDocument,
-        offDocumentCollectedCents: offDocumentCents,
-        reconciled: clientsSpend + offDocumentCents === studioCollected,
+        offDocumentWithMoney: whole.offDocumentWithMoney,
+        offDocumentCollectedCents: whole.offDocumentCollectedCents,
+        reconciled: clientsSpend + whole.offDocumentCollectedCents === studioCollected,
       },
     },
   };

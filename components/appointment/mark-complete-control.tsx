@@ -30,6 +30,7 @@ export type MarkAppointmentCompleteControlProps = {
     finishAndSettle?: () => Promise<{ ok: true; message: string } | { ok: false; error: string; completed?: boolean }>;
     onSettleFailure?: (error: string) => void;
     onCompleted: () => void;
+    onIntent?: () => void;
     onOpen: () => void;
     onCancel?: () => void;
     choices?: (busy: boolean) => ReactNode;
@@ -139,6 +140,9 @@ export function MarkAppointmentCompleteControl({
         data-testid={testId}
         disabled={pending || !canComplete}
         aria-describedby={!canComplete ? reasonId : undefined}
+        onMouseEnter={checkout?.onIntent}
+        onFocus={checkout?.onIntent}
+        onTouchStart={checkout?.onIntent}
         onClick={openConfirm}
         title={
           canComplete
