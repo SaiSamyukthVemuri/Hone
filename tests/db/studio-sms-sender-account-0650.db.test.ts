@@ -284,6 +284,29 @@ describe("0730: shared sender account history", () => {
       [studio, phone, JSON.stringify(hashes), hashes.map((h) => h.key_id)], q,
     )).f;
   const sid = () => `SM${randomBytes(16).toString("hex")}`;
+  it("an ignored restart has a receipt but no authority, even after assignment and recovery of a missed STOP", async () => {
+    await withSender(async (q, sender, phone) => {
+      const hashes = [{ key_id: "current", hash: randomBytes(32).toString("hex") }];
+      const ignored = sid(), missed = sid(), later = sid();
+      const keyword = (to: string | null, kind: "stop" | "start", message: string) => one(
+        "select public.record_sms_keyword($1,$2,$3,$4,$5::jsonb,$6,$7::text[]) as result",
+        [to, phone, kind, message, JSON.stringify(hashes), "current", ["current"]], q,
+      );
+      const pending = () => one("select public.unrecorded_twilio_messages($1) as missing", [[ignored, missed, later]], q);
+      expect(await keyword(null, "start", ignored)).toEqual({ result: "noop" });
+      expect((await facts(q, phone, hashes)).keywords).toEqual([]);
+      expect(await keyword(sender, "start", later)).toEqual({ result: "noop" });
+      expect(await pending()).toEqual({ missing: [missed] });
+      expect(await keyword(sender, "stop", missed)).toEqual({ result: "recorded" });
+      expect(await pending()).toEqual({ missing: [] });
+      expect(await keyword(sender, "start", ignored)).toEqual({ result: "duplicate" });
+      expect(await keyword(sender, "start", later)).toEqual({ result: "duplicate" });
+      expect(await keyword(null, "start", sid())).toEqual({ result: "noop" });
+      expect((await facts(q, phone, hashes)).keywords).toEqual([expect.objectContaining({ sender, stop_stands: true })]);
+      expect(await keyword(sender, "start", sid())).toEqual({ result: "restored" });
+      expect((await facts(q, phone, hashes)).keywords).toEqual([expect.objectContaining({ sender, stop_stands: false })]);
+    });
+  });
   it.each(["sent", "delivered", "skipped", "refused", "claimed", "unknown"])("uses a %s ledger note only for its actual recipient", async (status) => {
     await withSender(async (q, sender, phone) => {
       const entry = await newEntry(q, phone);

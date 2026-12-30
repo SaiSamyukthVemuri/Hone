@@ -515,7 +515,13 @@ describe("both accounts honour the same opt-outs and keep their own replies", ()
     h.newAccount = false;
     h.numberOwner = owner;
     for (const body of WIDER) expect(await answer(body), body).toEqual({ status: 200, says: false, recorded: 1, stamped: 1 });
-    expect(await answer("START")).toEqual({ status: 200, says: false, recorded: 0, stamped: 0 });
+    h.keywordAnswer = "noop";
+    expect(await answer("START")).toEqual({ status: 200, says: false, recorded: 1, stamped: 0 });
+    expect(h.keywordArgs).toEqual([{
+      p_sender: null, p_phone: FROM, p_kind: "start", p_message_sid: "SM1",
+      p_phone_hashes: [{ key_id: "k1", hash: expect.stringMatching(/^[0-9a-f]{64}$/) }],
+      p_key_ids: ["k1"], p_active_key_id: "k1",
+    }]);
     expect(await answer("thanks")).toMatchObject({ recorded: 0, stamped: 0 });
   });
   it("HELP with a full stop is answered on a new account only", async () => {
@@ -789,9 +795,13 @@ describe("before the shared number's set day (no day set)", () => {
   const written = () => h.keywordArgs.map((a) => [a.p_kind, a.p_sender, a.p_message_sid]);
   beforeEach(() => void vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", ""));
   afterEach(() => void vi.unstubAllEnvs());
-  it.each(["", "short"])("no START is recorded for an unknown recipient (%s)", async (to) => {
-    expect((await sayTo(to, "START")).status).toBe(200);
-    expect(written()).toEqual([]);
+  it.each(["", "short"])("an unknown recipient (%s) gets only a silent START receipt", async (to) => {
+    h.keywordAnswer = "noop";
+    const response = await sayTo(to, "START");
+    expect(response.status).toBe(200);
+    expect(await response.text()).not.toContain("<Message>");
+    expect(written()).toEqual([["start", null, "SM1"]]);
+    expect(h.stamps).toEqual([]);
   });
   it("a STOP to the shared number is recorded for that number, and the rows are stamped as always", async () => {
     h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];

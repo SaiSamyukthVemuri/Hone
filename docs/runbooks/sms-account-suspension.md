@@ -299,10 +299,14 @@ Needs the owner's yes. Source: https://www.twilio.com/docs/usage/manage-unused-r
 
 An incoming text counts only when its Twilio signature was checked with the key of the studio's own subaccount. When Twilio does not give that
 key in time, Hone answers with an error, Twilio tries again up to three times, and Hone marks the account. Every five minutes
-`/api/cron/sms-inbound-recovery` reads the marked accounts' incoming texts from Twilio and records each missed STOP once, if it is that
-person's last word to the number. Every account in use is read four times a day as well, for texts sent while Hone itself could not be
-reached. **A missed START is never applied.** A STOP could have come in since the list was read, so nothing found afterwards may open a
-closed number; the person texts START again. Nobody gets a reply to a text that was recovered.
+`/api/cron/sms-inbound-recovery` reads the marked accounts' incoming texts from Twilio. It records every missed STOP once, even when
+a later START already has a receipt. A receipt can also mean the START was ignored. The check stays open while a receipt is missing.
+Every account in use is read four times a day as well, for texts sent while Hone itself could not be reached.
+
+**A missed START is never applied.** Hone records its message ID without restoring permission. The same rule applies to START and UNSTOP
+sent to an unassigned, reserved or released number. Retrying one of those messages after assignment cannot undo a later STOP. If recovery
+records a STOP after a client tried to restart texts, the client must send a fresh START to the assigned number. Existing consent and
+delivery checks still apply. Hone sends no reply during recovery.
 
 **Nothing is sent for that studio in the meantime.** A server keeps a studio's key for up to 10 minutes (`lib/sms/subaccount-key.ts`), so
 another one could still send while the STOP waits. Twilio does not close that gap: by default it repeats only when it cannot connect, not
@@ -321,8 +325,11 @@ they can, and `sms_inbound_not_recovered` says so.
   `/api/cron/sms-inbound-recovery`. The test site runs no scheduled jobs: there somebody has to call that address with its secret, or the
   studio stays silent.
 
-- **`sms_inbound_recovered`** (warning): that happened, and nothing is left to do. `recovered` is the number of STOP texts recorded,
-  `starts_left` the number of START texts without effect. If it comes often, look at Twilio's status page.
+- **`sms_inbound_recovered`** reports the number of STOPs confirmed during recovery in `recovered`. The `starts_left` count includes
+  a missed START or UNSTOP only when it was the last keyword for that phone and a currently assigned destination. Recovery stores
+  its receipt without lifting a STOP. This warning can accompany an incomplete check. Verify the checkpoint before resuming.
+- **`twilio_inbound_start_record_failed`** requires checking the receipt before reassigning the number. If storage failed, preserve
+  the hold until the missing event has been reconciled. A silent response alone does not establish that the receipt was stored.
 - **A client says they texted START and still gets nothing:** if a STOP was being recovered in the same seconds, it was recorded last. The
   client texts START once more.
 - **`sms_inbound_not_recovered`** (critical, by email, once a day for each account): the list could not be read or a text not be recorded.

@@ -5,15 +5,25 @@ import { OLDER_ACCOUNT_HELP_REPLY } from "@/lib/sms/appointment-sms-copy";
 import { madeUpTwilio } from "@/tests/lib/sms/helpers/made-up-twilio";
 
 type Stored = "absent" | "broken" | "none" | "legacy" | "us" | "ca" | null;
-const h = vi.hoisted(() => ({ keywords: [] as Array<{ sender: string; kind: string }>, reports: [] as unknown[], alerts: [] as string[], told: [] as Array<{ event: string; severity: string; dedupeKey?: string }>, receipts: new Set<string>(), due: null as null | { from: string; marked: boolean }, noted: 0, finished: [] as string[], recordFails: false, resumes: false, help: 0, stored: "us" as Stored, assignment: "held" as "held" | "orphan" | "released" | "changed_account" | "changed_studio" | "unreadable", known: { us: "active", ca: "active" } as Record<"us" | "ca", string>, reads: 0 }));
+const h = vi.hoisted(() => ({ keywords: [] as Array<{ sender: string; kind: string }>, reports: [] as unknown[], alerts: [] as string[], told: [] as Array<{ event: string; severity: string; dedupeKey?: string }>, receipts: new Set<string>(), due: null as null | { from: string; marked: boolean }, noted: 0, finished: [] as string[], recordFails: false, failFirstReceipt: false, resumes: false, help: 0, stored: "us" as Stored, assignment: "held" as "held" | "orphan" | "released" | "changed_account" | "changed_studio" | "unreadable", known: { us: "active", ca: "active" } as Record<"us" | "ca", string>, reads: 0 }));
 vi.unmock("@/lib/sms/sender-account-read");
 vi.unmock("@/lib/sms/subaccount-key");
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: { event: string; severity: string; dedupeKey?: string }) => void (h.alerts.push(a.event), h.told.push(a)) }));
 vi.mock("@/lib/sms/consent-ledger-store", async (load) => ({
   ...(await load<object>()),
-  recordSmsKeyword: async (_admin: unknown, a: { sender: string; kind: string; messageSid: string }) => {
+  recordSmsKeyword: async (_admin: unknown, a: { sender: string | null; kind: string; messageSid: string }) => {
     if (h.recordFails) return "error";
+    if (h.failFirstReceipt) {
+      h.failFirstReceipt = false;
+      expect(a).toMatchObject({ sender: null, kind: "start" });
+      return "error";
+    }
+    if (h.receipts.has(a.messageSid)) return "duplicate";
     h.receipts.add(a.messageSid);
+    if (a.sender === null) {
+      expect(a.kind).toBe("start");
+      return "noop";
+    }
     h.keywords.push({ sender: a.sender, kind: a.kind });
     return a.kind === "stop" ? "recorded" : h.resumes ? "restored" : "noop";
   },
@@ -99,8 +109,8 @@ function signed(path: string, params: Record<string, string>, token: string): Re
     body: new URLSearchParams(params).toString(),
   });
 }
-const text = (account: Name, to: string, body: string, token = ACCOUNTS[account].token) =>
-  inbound(signed("/api/twilio/inbound-sms", { AccountSid: ACCOUNTS[account].sid, From: CLIENT, To: to, Body: body, MessageSid: `SM${"1".repeat(32)}` }, token));
+const text = (account: Name, to: string, body: string, token = ACCOUNTS[account].token, messageSid = `SM${crypto.randomBytes(16).toString("hex")}`) =>
+  inbound(signed("/api/twilio/inbound-sms", { AccountSid: ACCOUNTS[account].sid, From: CLIENT, To: to, Body: body, MessageSid: messageSid }, token));
 const report = (account: Name, from: string, token = ACCOUNTS[account].token, extra: Record<string, string> = {}) =>
   status(signed(`/api/twilio/message-status?m=${ROW}`, { AccountSid: ACCOUNTS[account].sid, From: from, To: CLIENT, MessageSid: `SM${"1".repeat(32)}`, MessageStatus: "delivered", ...extra }, token));
 
@@ -114,6 +124,7 @@ beforeEach(() => {
   h.due = null;
   h.noted = 0;
   h.recordFails = false;
+  h.failFirstReceipt = false;
   h.resumes = false;
   h.help = 0;
   h.reads = 0;
@@ -224,6 +235,21 @@ describe.each([
     }
   });
 
+  it.each(["START", "UNSTOP"])("a retry of ignored %s after assignment cannot clear a newer STOP", async (word) => {
+    const old = `SM${"b".repeat(32)}`;
+    const repeat = () => text(account, number, word, ACCOUNTS[account].token, old);
+    expect(await (await repeat()).text()).toBe(SILENT);
+    expect(h.keywords).toEqual([]);
+    h.stored = account;
+    h.assignment = "held";
+    expect((await text(account, number, "STOP")).status).toBe(200);
+    expect(await (await repeat()).text()).toBe(SILENT);
+    expect(h.keywords).toEqual([{ sender: number, kind: "stop" }]);
+    expect(h.receipts.has(old)).toBe(true);
+    expect((await text(account, number, word)).status).toBe(200);
+    expect(h.keywords).toEqual([{ sender: number, kind: "stop" }, { sender: number, kind: "start" }]);
+  });
+
   it.each(["STOP", "REVOKE", "stop texting me"])("%s remains recorded on its own destination with no reply", async (word) => {
     const response = await text(account, number, word);
     expect(h.keywords).toEqual([{ sender: number, kind: "stop" }]);
@@ -240,6 +266,26 @@ describe("W4: prove current ownership before a restart", () => {
     expect([response.status, await response.text()]).toEqual([200, SILENT]);
     expect(h.keywords).toEqual([]);
     if (assignment === "unreadable") expect(h.alerts).toContain("twilio_inbound_start_record_failed");
+  });
+  it("retries a transient receipt failure without ever applying the old START", async () => {
+    h.assignment = "released";
+    h.failFirstReceipt = true;
+    const message = `SM${"b".repeat(32)}`;
+    const repeat = () => text("us", TOLL_FREE, "START", US_SUB_TOKEN, message);
+    expect(await (await repeat()).text()).toBe(SILENT);
+    expect(h.receipts.has(message)).toBe(true);
+    h.assignment = "held";
+    expect((await text("us", TOLL_FREE, "STOP")).status).toBe(200);
+    expect(await (await repeat()).text()).toBe(SILENT);
+    expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
+  });
+  it("silently marks the account for recovery and alerts when a released number's receipt cannot be stored", async () => {
+    h.assignment = "released";
+    h.recordFails = true;
+    const response = await text("us", TOLL_FREE, "UNSTOP");
+    expect([response.status, await response.text()]).toEqual([200, SILENT]);
+    expect(h.alerts).toEqual(["twilio_inbound_start_record_failed"]);
+    expect([h.noted, h.keywords, h.receipts.size]).toEqual([1, [], 0]);
   });
   it("still records a late delivery receipt on a released number", async () => {
     h.assignment = "released";
@@ -404,12 +450,14 @@ describe("a text that no try could check is read from Twilio afterwards", () => 
     expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
   });
   it.each([
-    ["STOP, then START", ["STOP", "START"], []],
+    ["STOP, then START", ["STOP", "START"], ["stop"]],
     ["START, then STOP", ["START", "STOP"], ["stop"]],
-  ] as const)("%s, both missed: a STOP counts only as the last word, a START never", async (_name, bodies, kinds) => {
+  ] as const)("%s, both missed: each STOP needs a receipt even when a restart came later", async (_name, bodies, kinds) => {
     bodies.forEach((body, i) => arrives(i, body, 10 - i));
     await run();
     expect(h.keywords.map((k) => k.kind)).toEqual(kinds);
+    expect(h.receipts).toEqual(new Set([sid(0), sid(1)]));
+    expect(h.finished).toHaveLength(1);
   });
   it.each([
     ["STOP", "START"],
@@ -422,15 +470,16 @@ describe("a text that no try could check is read from Twilio afterwards", () => 
     expect((await run()).body).toMatchObject({ recovered: 1, startsLeft: 0, incomplete: 0 });
     expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
     expect(h.receipts.has(sid(1))).toBe(true);
-    expect(h.receipts.has(sid(2))).toBe(false);
+    expect(h.receipts.has(sid(2))).toBe(true);
     expect(h.finished).toHaveLength(1);
     h.due = { from: "2027-01-05T00:00:00Z", marked: true };
     expect((await run()).body).toMatchObject({ recovered: 0, startsLeft: 0, incomplete: 0 });
     expect(h.keywords).toHaveLength(1);
   });
-  it("W4: a restart received while assigned remains a boundary even after release", async () => {
+  it("W4: a receipted STOP and restart remain settled after release", async () => {
     h.assignment = "released";
     arrives(1, "STOP", 12);
+    h.receipts.add(sid(1));
     arrives(2, "START", 10);
     h.receipts.add(sid(2));
     arrives(3, "UNSTOP", 5);
@@ -446,12 +495,55 @@ describe("a text that no try could check is read from Twilio afterwards", () => 
     expect(h.finished).toEqual([]);
     expect(h.keywords).toEqual([]);
   });
-  it.each([["STOP", "START"], ["START", "STOP"]])("a missed %s does not undo a later %s that did reach Hone", async (missed, later) => {
-    arrives(1, missed, 10);
-    arrives(2, later, 5);
+  it.each(["START", "UNSTOP"])("a missed %s is consumed without undoing a later STOP", async (word) => {
+    arrives(1, word, 10);
+    arrives(2, "STOP", 5);
     h.receipts.add(sid(2));
-    expect((await run()).body).toMatchObject({ recovered: 0, incomplete: 0 });
+    expect((await run()).body).toMatchObject({ recovered: 0, startsLeft: 0, incomplete: 0 });
+    expect(h.receipts.has(sid(1))).toBe(true);
+    expect(await (await text("us", TOLL_FREE, word, US_SUB_TOKEN, sid(1))).text()).toBe(SILENT);
     expect(h.keywords).toEqual([]);
+  });
+  it.each(["STOP", "REVOKE", "stop texting me"])("a missing %s still needs a receipt after a recorded restart, then a fresh START works", async (word) => {
+    arrives(1, word, 10);
+    arrives(2, "UNSTOP", 5);
+    h.receipts.add(sid(2));
+    expect((await run()).body).toMatchObject({ recovered: 1, incomplete: 0 });
+    expect(h.receipts).toEqual(new Set([sid(1), sid(2)]));
+    expect(h.finished).toHaveLength(1);
+    expect(await (await text("us", TOLL_FREE, "UNSTOP", US_SUB_TOKEN, sid(2))).text()).toBe(SILENT);
+    expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
+    h.resumes = true;
+    vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", "true");
+    expect(await (await text("us", TOLL_FREE, "START")).text()).toContain("<Message>");
+    expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }, { sender: TOLL_FREE, kind: "start" }]);
+  });
+  it("reconciles all STOPs, including earlier ones and one tied in time with a restart", async () => {
+    arrives(1, "STOP", 10);
+    arrives(2, "START", 8);
+    arrives(3, "REVOKE", 6);
+    arrives(4, "UNSTOP", 6);
+    arrives(5, "stop texting me", 4);
+    h.receipts.add(sid(5));
+    expect((await run()).body).toMatchObject({ recovered: 2, startsLeft: 0, incomplete: 0 });
+    expect(h.receipts).toEqual(new Set([1, 2, 3, 4, 5].map(sid)));
+    expect(h.finished).toHaveLength(1);
+    expect(h.keywords.map((k) => k.kind)).toEqual(["stop", "stop"]);
+  });
+  it("does not advance past a missed STOP hidden by a later receipt when recording fails", async () => {
+    arrives(1, "STOP", 10);
+    arrives(2, "START", 5);
+    h.receipts.add(sid(2));
+    h.recordFails = true;
+    expect((await run()).body).toMatchObject({ recovered: 0, incomplete: 1 });
+    expect(h.finished).toEqual([]);
+  });
+  it("does not advance past an unrecordable restart to a released number", async () => {
+    h.assignment = "released";
+    arrives(1, "UNSTOP", 10);
+    h.recordFails = true;
+    expect((await run()).body).toMatchObject({ recovered: 0, incomplete: 1 });
+    expect(h.finished).toEqual([]);
   });
   it("a STOP that arrives while an older START is being recovered stands", async () => {
     arrives(1, "START", 10);
@@ -469,7 +561,7 @@ describe("a text that no try could check is read from Twilio afterwards", () => 
     h.due = { from: "2027-01-05T00:00:00Z", marked: true };
     await run();
     expect([h.keywords, h.finished.length]).toEqual([[], 2]);
-    expect(h.told).toMatchObject(Array(2).fill({ event: "sms_inbound_recovered", severity: "warning", safeDetails: { recovered: 0, starts_left: 1 } }));
+    expect(h.told).toMatchObject([{ event: "sms_inbound_recovered", severity: "warning", safeDetails: { recovered: 0, starts_left: 1 } }]);
     expect(new Set(h.told.map((a) => a.dedupeKey)).size).toBe(1);
     expect(h.told[0].dedupeKey).toBeTruthy();
   });

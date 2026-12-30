@@ -116,7 +116,8 @@ const KEYWORD_RECORDS: ReadonlySet<string> = new Set(["recorded", "restored", "d
 
 export async function recordSmsKeyword(
   admin: SupabaseClient,
-  input: { sender: string; phone: string; kind: "stop" | "start"; messageSid: string | null },
+  // Security: 0410 and 0423 record the receipt but cannot restore any permission for a START without a sender.
+  input: { phone: string; messageSid: string | null } & ({ sender: string; kind: "stop" | "start" } | { sender: null; kind: "start" }),
 ): Promise<KeywordRecord> {
   const mode = ledgerPhoneMode(input.phone);
   if (!mode.ok) return "error";

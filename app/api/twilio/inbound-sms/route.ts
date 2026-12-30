@@ -183,19 +183,22 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   if (word === "start") {
-    if (crossed || owner === "unassigned" || !receiver) return twimlResponse(EMPTY_TWIML);
+    // Security: consume ignored restarts by MessageSid so a retry after reassignment cannot lift a newer STOP.
+    const ignored = owner !== "same" || !receiver;
     const startAdmin = createAdminClient();
-    const recorded = owner === "unreadable" ? "error" : await recordSmsKeyword(startAdmin, { sender: to, phone: from, kind: "start", messageSid });
+    const start = { sender: ignored ? null : to, phone: from, kind: "start" as const, messageSid };
+    let recorded = ignored && !messageSid ? "error" : await recordSmsKeyword(startAdmin, start);
+    // Security: only retry a receipt without a sender. Retrying a real START could lift a newer STOP.
+    if (ignored && recorded === "error" && messageSid) {
+      recorded = await recordSmsKeyword(startAdmin, { ...start, sender: null });
+      if (recorded === "error" && account.owner === "hone") await noteUncheckedInbound(account.accountSid);
+    }
     // Constraint: before 0410 is applied START changes nothing, as in production today.
     if (recorded === "not_applied") {
       logEvent("twilio_inbound_start_not_applied", { messageSid });
       return twimlResponse(EMPTY_TWIML);
     }
-    if (recorded === "noop" && sharedNumberStaysSilent(to)) {
-      logEvent("twilio_inbound_start_shared_noop", { messageSid });
-      return twimlResponse(EMPTY_TWIML);
-    }
-    if (recorded === "error") {
+    if (recorded === "error" || owner === "unreadable") {
       logError("twilio_inbound_start_record_failed", { messageSid });
       try {
         await recordOpsAlert({
@@ -208,6 +211,11 @@ export async function POST(req: Request): Promise<Response> {
       } catch {
         logError("twilio_inbound_start_alert_failed", { messageSid });
       }
+      return twimlResponse(EMPTY_TWIML);
+    }
+    if (ignored) return twimlResponse(EMPTY_TWIML);
+    if (recorded === "noop" && sharedNumberStaysSilent(to)) {
+      logEvent("twilio_inbound_start_shared_noop", { messageSid });
       return twimlResponse(EMPTY_TWIML);
     }
     const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from, normalizePhoneForSms(to)) : null;
