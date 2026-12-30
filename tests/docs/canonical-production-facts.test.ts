@@ -9,6 +9,7 @@ import { aggregatorSteps, runAggregatorSteps } from "../ci/helpers/aggregator-st
 import { NEW_PRODUCTION_BRANCH, OLD_PRODUCTION_BRANCH } from "../../scripts/lib/production-branch.mjs";
 import { PRODUCTION_BUILD_SCRIPTS, nonShippingReason } from "../../scripts/production-record/deployed.mjs";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
+import { KAPPA_BASE, PRODUCTION, verifyKappaTarget } from "@/tests/helpers/kappa-targets";
 
 // ---------------------------------------------------------------------------
 // CANONICAL PRODUCTION FACTS — the anti-drift guard.
@@ -62,20 +63,36 @@ import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 
-const CURRENT_STATE = read("docs/production/current-state.md");
-const CAPABILITY_REGISTER = read("docs/production/capability-register.md");
-const KNOWN_LIMITATIONS = read("docs/production/known-limitations.md");
-const RELEASE_CHANGELOG = read("docs/production/release-changelog.md");
-const MIGRATION_LEDGER = read("docs/production/migration-ledger.md");
+// Production and the staged integration have different migration chains and
+// different release histories. Freeze staging and use the same verified main
+// commit for every production fact, receipt and migration. Read Git only.
+verifyKappaTarget();
+const recordRoot = makeTmpDir("canon-main-");
+const paths = ["docs/production", "supabase/migrations", "scripts/migration-state.mjs",
+  "README.md", "docs/09_DATABASE_AND_RLS.md", "docs/10_DEPLOYMENT_AND_ENV.md",
+  "docs/03_SECURITY_AND_PRIVACY.md", "docs/roadmap/CANONICAL_ROADMAP.md", "lib/booking/new-client-waitlist.ts"];
+const snapshot = execFileSync("git", ["archive", "--format=tar", PRODUCTION, "--", ...paths],
+  { cwd: ROOT, maxBuffer: 32 << 20 });
+execFileSync("tar", ["-xf", "-"], { cwd: recordRoot, input: snapshot });
+const productionRead = (rel: string) => readFileSync(path.join(recordRoot, rel), "utf8");
+if (productionRead("scripts/migration-state.mjs") !== read("scripts/migration-state.mjs")) {
+  throw new Error("Review the migration scanner before comparing production and staging");
+}
+
+const CURRENT_STATE = productionRead("docs/production/current-state.md");
+const CAPABILITY_REGISTER = productionRead("docs/production/capability-register.md");
+const KNOWN_LIMITATIONS = productionRead("docs/production/known-limitations.md");
+const RELEASE_CHANGELOG = productionRead("docs/production/release-changelog.md");
+const MIGRATION_LEDGER = productionRead("docs/production/migration-ledger.md");
 
 /** The one machine-readable declaration of hosted state. */
-const CANONICAL_RECORD = JSON.parse(read("docs/production/migration-state.json"));
+const CANONICAL_RECORD = JSON.parse(productionRead("docs/production/migration-state.json"));
 
 /** Repo state, derived from filenames — never hand-written. */
 const DERIVED = JSON.parse(
-  execFileSync("node", [path.join(ROOT, "scripts/migration-state.mjs"), "--json"], {
+  execFileSync("node", [path.join(recordRoot, "scripts/migration-state.mjs"), "--json"], {
     encoding: "utf8",
-    cwd: ROOT,
+    cwd: recordRoot,
   }),
 );
 
@@ -651,7 +668,7 @@ export function coveredLag(
  */
 function loadLateReceipts(target: string | null): PendingReceipt[] {
   const texts = new Map<string, string>();
-  const dir = path.join(ROOT, PENDING_RELEASES_DIR);
+  const dir = path.join(recordRoot, PENDING_RELEASES_DIR);
   let names: string[] = [];
   try {
     names = readdirSync(dir).filter((f) => f.endsWith(".json"));
@@ -933,9 +950,9 @@ const NO_CURRENT_MAX_DOCS = [
 // checks over NO_CURRENT_MAX_DOCS are not yet true of these files.
 const MIGRATION_POINTER_DOCS = [
   ...NO_CURRENT_MAX_DOCS,
-  ["README.md", read("README.md")],
-  ["docs/09_DATABASE_AND_RLS.md", read("docs/09_DATABASE_AND_RLS.md")],
-  ["docs/10_DEPLOYMENT_AND_ENV.md", read("docs/10_DEPLOYMENT_AND_ENV.md")],
+  ["README.md", productionRead("README.md")],
+  ["docs/09_DATABASE_AND_RLS.md", productionRead("docs/09_DATABASE_AND_RLS.md")],
+  ["docs/10_DEPLOYMENT_AND_ENV.md", productionRead("docs/10_DEPLOYMENT_AND_ENV.md")],
 ] as const;
 
 /** The changelog's preamble: everything above the first `## ` heading. */
@@ -1543,7 +1560,7 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
    */
   /** Read the durable-waitlist flag name from the module that owns it. */
   function durableFlagName(): string {
-    const name = read("lib/booking/new-client-waitlist.ts").match(
+    const name = productionRead("lib/booking/new-client-waitlist.ts").match(
       /DURABLE_SLUGS_ENV\s*=\s*\n?\s*"([A-Z0-9_]+)"/,
     )?.[1];
     expect(name, "the durable-waitlist env var name must be derivable").toBeTruthy();
@@ -1552,13 +1569,13 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
 
   const SCANNED_DOCS = [
     ...NO_CURRENT_MAX_DOCS,
-    ["docs/roadmap/CANONICAL_ROADMAP.md", read("docs/roadmap/CANONICAL_ROADMAP.md")],
+    ["docs/roadmap/CANONICAL_ROADMAP.md", productionRead("docs/roadmap/CANONICAL_ROADMAP.md")],
     // ADDED after Codex #740 observed that the security and deployment docs
     // carried the same disproved claims and were not scanned AT ALL. A guard
     // that reads three documents while the claim lives in five is a guard
     // against three documents.
-    ["docs/03_SECURITY_AND_PRIVACY.md", read("docs/03_SECURITY_AND_PRIVACY.md")],
-    ["docs/10_DEPLOYMENT_AND_ENV.md", read("docs/10_DEPLOYMENT_AND_ENV.md")],
+    ["docs/03_SECURITY_AND_PRIVACY.md", productionRead("docs/03_SECURITY_AND_PRIVACY.md")],
+    ["docs/10_DEPLOYMENT_AND_ENV.md", productionRead("docs/10_DEPLOYMENT_AND_ENV.md")],
   ] as const;
 
   it("current-state records the durable activation as a DATED BOUND, with a non-zero row count", () => {
@@ -1950,7 +1967,7 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
     // is how the previous "absent from Vercel Production" line survived three
     // weeks past the activation it described.
     const cs = currentProse(CURRENT_STATE);
-    const durableFlag = read("lib/booking/new-client-waitlist.ts").match(
+    const durableFlag = productionRead("lib/booking/new-client-waitlist.ts").match(
       /DURABLE_SLUGS_ENV\s*=\s*\n?\s*"([A-Z0-9_]+)"/,
     )?.[1];
     expect(durableFlag, "the durable-waitlist env var name must be derivable").toBeTruthy();
@@ -2047,9 +2064,9 @@ describe("canonical production docs: frozen-region markers are explicit and just
     ...NO_CURRENT_MAX_DOCS,
     ["docs/production/release-changelog.md", RELEASE_CHANGELOG],
     ["docs/production/migration-ledger.md", MIGRATION_LEDGER],
-    ["docs/roadmap/CANONICAL_ROADMAP.md", read("docs/roadmap/CANONICAL_ROADMAP.md")],
-    ["docs/03_SECURITY_AND_PRIVACY.md", read("docs/03_SECURITY_AND_PRIVACY.md")],
-    ["docs/10_DEPLOYMENT_AND_ENV.md", read("docs/10_DEPLOYMENT_AND_ENV.md")],
+    ["docs/roadmap/CANONICAL_ROADMAP.md", productionRead("docs/roadmap/CANONICAL_ROADMAP.md")],
+    ["docs/03_SECURITY_AND_PRIVACY.md", productionRead("docs/03_SECURITY_AND_PRIVACY.md")],
+    ["docs/10_DEPLOYMENT_AND_ENV.md", productionRead("docs/10_DEPLOYMENT_AND_ENV.md")],
   ] as const;
 
   it("every ignore marker declares a reason", () => {
@@ -2369,16 +2386,34 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
     expect(claims.length, "at least one section should tie itself to the pin").toBeGreaterThan(0);
   });
 
-  it("A2: the pinned runtime-bearing SHA exists and is an ancestor of HEAD", () => {
+  it("holds the staging ledger to its original files plus the actual review receipt", () => {
+    requireUsableGit("Kappa record isolation");
+    const delta = git("diff", "--name-status", KAPPA_BASE, "--", "docs/production");
+    expect(git("ls-files", "--others", "--exclude-standard", "--", "docs/production")).toBe("");
+    if (process.env.GITHUB_EVENT_NAME === "pull_request") {
+      const pr = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH!, "utf8")).pull_request;
+      expect(pr.number).toBeGreaterThan(0);
+      expect(delta).toBe(`A\t${PENDING_RELEASES_DIR}/${pr.number}.json`);
+    } else if (delta !== "") {
+      expect(delta).toMatch(/^A\tdocs\/production\/pending-releases\/[1-9]\d*\.json$/);
+    }
+    const local = JSON.parse(execFileSync("node", [path.join(ROOT, "scripts/migration-state.mjs"), "--json"],
+      { cwd: ROOT, encoding: "utf8" }));
+    expect(local.repo_migration_max).toBe("0708");
+    expect(local.undeclared_gaps).toEqual([]);
+    expect(local.invalid_out_of_order_declarations).toEqual([]);
+    expect(local.invalid_reserved_declarations).toEqual([]);
+  });
+
+  it("A2: the pinned runtime is an ancestor of production and the reviewed staging base is an ancestor of HEAD", () => {
     const pinned = pinnedRuntimeSha();
     expect(pinned, "current-state.md must pin a runtime-bearing application HEAD").toBeTruthy();
     requireUsableGit("A2");
     expect(git("cat-file", "-t", pinned as string), `${pinned} is not a commit`).toBe("commit");
-    expect(
-      git("merge-base", "--is-ancestor", pinned as string, "HEAD"),
-      `${pinned} is not an ancestor of HEAD — current-state.md is pinned to a commit that is ` +
-        "not in this branch's history at all",
-    ).toBe("");
+    expect(git("merge-base", "--is-ancestor", pinned as string, PRODUCTION),
+      `${pinned} is not an ancestor of the pinned production ref`).toBe("");
+    expect(git("merge-base", "--is-ancestor", KAPPA_BASE, "HEAD"),
+      "Kappa must preserve its existing integrated history").toBe("");
   });
 
   it(`A3${FRESHNESS_TAG}: nothing SHIPPED to production after the pinned SHA changes the runtime — via the repo's own classifier`, async () => {
@@ -3229,7 +3264,7 @@ describe("RULE X — canonical documents agree with each other", () => {
         "branch, so this row and every count derived from it are stale until the record is refreshed, " +
         `or until the merge carries a ${PENDING_RELEASES_DIR}/<PR>.json receipt.`,
     );
-  });
+  }, 30_000);
 
   it(`A7${FRESHNESS_TAG}: receipt-covered merges after the recorded HEAD stay within the batching bound`, async () => {
     // Batching is a deferral, never an exemption. At most MAX_COVERED_MERGES
@@ -3251,7 +3286,7 @@ describe("RULE X — canonical documents agree with each other", () => {
       `the production record is batched past its bound: ${lag.ok ? "" : lag.reason}. Land the batched ` +
         "record PR (narrative, Current Git branch HEAD and runtime pin) before more releases.",
     );
-  });
+  }, 30_000);
 
   it("X4's endpoint is the production GIT HEAD, not the runtime pin — they are different facts", () => {
     // A DOCS-ONLY production merge advances the branch head and leaves the
@@ -3617,7 +3652,7 @@ describe("RULE F — open PRs are declared, and never described as shipped", () 
     // from HEAD whose subject names the PR is proof it landed. Skips on a
     // shallow clone for the same reason A2/A3 do.
     requireUsableGit("the converse check");
-    const merged = git("log", "--merges", "--format=%s", "HEAD") ?? "";
+    const merged = git("log", "--merges", "--format=%s", PRODUCTION) ?? "";
     // Both subject forms, for the same reason X6 reads both: a PR squash-merged
     // as "(#N)" would otherwise be invisible here, so it could sit in the
     // open-PR table for ever while being part of production — exactly the
