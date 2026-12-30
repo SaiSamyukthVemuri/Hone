@@ -22,12 +22,24 @@ export async function getActiveServices(
     .order("name");
   if (error) throw new Error(`Failed to load services: ${dbErrorCode(error)}`);
   if (!Array.isArray(data)) throw new Error("Failed to load services: unknown");
-  return data.map((row) => ({
-    id: row.id,
-    name: row.name,
-    default_duration_minutes: row.default_duration_minutes,
-    modality: row.modality,
-    sort_order: row.sort_order,
-    price_cents: includePrices && "price_cents" in row ? row.price_cents : null,
-  }));
+  return data.map((row) => {
+    if (
+      !row || typeof row !== "object" || typeof row.id !== "string" || !row.id ||
+      typeof row.name !== "string" || !Number.isSafeInteger(row.default_duration_minutes) ||
+      !Number.isSafeInteger(row.sort_order) || (row.modality !== null && typeof row.modality !== "string")
+    ) throw new Error("Failed to load services: unknown");
+
+    const price = includePrices ? ("price_cents" in row ? row.price_cents : undefined) : null;
+    if (price !== null && (typeof price !== "number" || !Number.isSafeInteger(price))) {
+      throw new Error("Failed to load services: unknown");
+    }
+    return {
+      id: row.id,
+      name: row.name,
+      default_duration_minutes: row.default_duration_minutes,
+      modality: row.modality,
+      sort_order: row.sort_order,
+      price_cents: price,
+    };
+  });
 }

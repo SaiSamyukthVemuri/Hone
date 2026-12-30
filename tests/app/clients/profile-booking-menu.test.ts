@@ -92,6 +92,26 @@ it.each([null, {}, "incomplete"])("does not mistake an incomplete response for a
   await expect(getActiveServices("studio", { includePrices: true })).rejects.toThrow(/^Failed to load services: unknown$/);
 });
 
+it.each([
+  { row: null },
+  { row: {} },
+  { row: { ...menu[0], price_cents: undefined } },
+  { row: { ...menu[0], price_cents: "8500" } },
+  { row: { ...menu[0], sort_order: null } },
+  { row: { ...menu[0], default_duration_minutes: undefined } },
+  { row: { ...menu[0], modality: undefined } },
+  { row: { ...menu[0], name: null } },
+  { row: { ...menu[0], id: "" } },
+])("rejects a partial menu even after a valid owner row", async ({ row }) => {
+  fetch.mockResolvedValueOnce(Response.json([menu[1], row]));
+  await expect(getActiveServices("studio", { includePrices: true })).rejects.toThrow(/^Failed to load services: unknown$/);
+});
+
+it("accepts a restricted response without any price column", async () => {
+  fetch.mockResolvedValueOnce(Response.json([{ ...menu[0], price_cents: undefined }]));
+  await expect(getActiveServices("studio", { includePrices: false })).resolves.toStrictEqual([{ ...menu[0], price_cents: null }]);
+});
+
 it("refuses failed reads without exposing database details or showing an empty menu", async () => {
   fetch.mockResolvedValueOnce(Response.json({ code: "42501", message: "private" }, { status: 403 }));
   await expect(getActiveServices("studio", { includePrices: false })).rejects.toThrow(/^Failed to load services: 42501$/);
