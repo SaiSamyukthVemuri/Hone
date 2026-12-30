@@ -99,7 +99,9 @@ test("an owner with a failed Hone payment sees the deadline and one way to pay, 
   await page.goto(`${billingOn}/settings/subscription`);
   const paused = page.getByRole("region", { name: "New bookings and new charts are paused" });
   await expect(paused.getByRole("button", { name: "Pay outstanding invoice" })).toBeVisible();
-  await expect(plan(page).getByText("Access paused")).toBeVisible();
+  await expect(plan(page).getByText("Paused", { exact: true })).toBeVisible();
+  await expect(plan(page).getByText("Payment overdue", { exact: true })).toHaveCount(0);
+  await expect(plan(page).getByText("Active", { exact: true })).toHaveCount(0);
 
   await renewal("renewal_paid", 0);
   await page.goto(`${billingOn}/settings/subscription`);

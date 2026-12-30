@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ACCEPTED_PLAN_SQL } from "@/tests/fixtures/shared-texting-sql";
 import { agreementFromRow, messageLabel, studioClass, type MessageState } from "@/lib/commercial/agreement";
 import { ARRANGEMENT_KEYS, EMPTY_FORM, isPaid, lastFreeDay, offerFields, parseStudioForm, readForm, STEPS, stepOf, suggestSlug, type Offer, type StudioForm } from "@/lib/commercial/offer";
 import { REGIONS } from "@/lib/commercial/regions";
@@ -231,6 +232,15 @@ describe("what a studio is to Hone", () => {
     expect(messageLabel({ state: "sent", errorCode: null }).detail).toContain("not confirmed");
     expect(messageLabel({ state: "failed", errorCode: "recipient_not_allowed" }).detail).toContain("approved test addresses");
     expect(messageLabel({ state: "failed", errorCode: "some_new_code" }).detail).not.toContain("some_new_code");
+  });
+
+  it("can read the accepted studio offer created by the texting fixture in the directory", () => {
+    const raw = ACCEPTED_PLAN_SQL.match(/'(\{[^']+\})'::jsonb/)?.[1];
+    expect(raw).toBeDefined();
+    const statement: unknown = JSON.parse(raw!);
+    const row = { id: "a", version: 1, state: "accepted", plan: "studio", practitioner_limit: 3, receptionist_limit: 1, arrangement: "complimentary", statement };
+    expect(agreementFromRow(row)).toMatchObject({ state: "accepted", plan: "studio", arrangement: "complimentary" });
+    expect(agreementFromRow({ ...row, statement: { rows: [], sentences: [] } })).toBeNull();
   });
 
   it("refuses a stored agreement it does not know", () => {

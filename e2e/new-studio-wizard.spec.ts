@@ -192,7 +192,9 @@ test.describe("Admin studio detail privacy (PR #256)", () => {
     const { email: operatorEmail } = await seedOperatorAuthUser();
     await loginViaMagicLink(page, operatorEmail);
     await page.goto("/admin/studios");
-    await page.getByRole("searchbox", { name: "Search" }).fill(seed.ownerEmail);
+    const search = page.getByRole("searchbox", { name: "Find a studio, owner or email", exact: true });
+    await expect(search).toBeVisible();
+    await search.fill(seed.ownerEmail);
     await page.getByRole("button", { name: "Search" }).click();
     const studioLink = page.getByRole("link", { name: seed.studioName, exact: true });
     const row = page.getByRole("row").filter({ has: studioLink });
