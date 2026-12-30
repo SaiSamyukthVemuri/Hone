@@ -311,6 +311,10 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
   // control into view before it clicks, which reads as the control moving. Bring it fully into view first so the box measured
   // at rest is the box the tap is made on.
   await cta.scrollIntoViewIfNeeded();
+  const layout = () => cta.evaluate((el: HTMLElement) => [
+    el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight,
+  ]);
+  const beforePress = await layout();
   const resting = await cta.boundingBox();
   expect(resting).not.toBeNull();
   // #2006: dashboard visit actions are 44px on a touch (coarse) pointer and 32px on a precise pointer; this
@@ -338,6 +342,13 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
 
     // Chromium exposes the same link name while the live region announces the pending request.
     await expect(cta).toHaveAccessibleName("Notes");
+    expect(await layout()).toEqual(beforePress);
+    await cta.evaluate(async (el) => {
+      const release = el.getAnimations().filter(
+        (motion) => motion instanceof CSSTransition && motion.transitionProperty === "scale",
+      );
+      await Promise.all(release.map((motion) => motion.finished));
+    });
     expect(await cta.boundingBox()).toEqual(resting);
 
     // The transition has not committed, so the URL has not moved.
