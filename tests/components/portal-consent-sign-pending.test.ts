@@ -38,7 +38,7 @@ function setInput(el: HTMLInputElement, value: string) {
 const submitButton = () => host.querySelector('button[type="submit"]') as HTMLButtonElement;
 
 async function fillAndSubmit() {
-  await act(async () => root.render(createElement(PortalConsentForms, { templates: [template as never] })));
+  await act(async () => root.render(createElement(PortalConsentForms, { templates: [template as never], pageOwner: "owner" })));
   await act(async () => (host.querySelector("li button") as HTMLButtonElement).click());
   await act(async () => setInput(host.querySelector('input[type="text"], input:not([type])') as HTMLInputElement, "Synthetic Client"));
   await act(async () => (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
@@ -50,6 +50,7 @@ it("refreshes the page only after the sign transition has ended, and never re-en
   sign.action.mockReturnValue(new Promise((r) => { resolve = r; }));
   await fillAndSubmit();
   expect(sign.action).toHaveBeenCalledOnce();
+  expect((sign.action.mock.calls[0]![0] as FormData).get("page_owner"), "the page says whose it is").toBe("owner");
   expect(submitButton().textContent).toMatch(/Signing/);
   expect(nav.refresh).not.toHaveBeenCalled();
 
@@ -80,7 +81,7 @@ it("stops retrying once the server list no longer contains the signed form", asy
   vi.useFakeTimers();
   sign.action.mockResolvedValue({ ok: true, signatureId: "sig" });
   await fillAndSubmit();
-  await act(async () => root.render(createElement(PortalConsentForms, { templates: [] })));
+  await act(async () => root.render(createElement(PortalConsentForms, { templates: [], pageOwner: "owner" })));
   await act(async () => vi.advanceTimersByTime(60_000));
   expect(nav.refresh).toHaveBeenCalledTimes(1);
 });

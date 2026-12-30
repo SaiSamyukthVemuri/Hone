@@ -522,12 +522,16 @@ vi.mock("@/lib/notifications/practitioner-notifications", () => ({
 }));
 const {
   bookAnotherAppointmentAction,
+  holdPortalSlotAction,
   loadPortalRebookSlotsAction,
   loadPortalRebookNextAvailableAction,
   loadPortalVisitWeekAction,
 } = await import("@/app/portal/rebook-actions");
+const { portalPageOwner } = await import("@/lib/portal/page-owner");
+const ownerOf = (clientId: string) => portalPageOwner({ studioId: SESSION_STUDIO, clientId });
 function form(over: Record<string, string> = {}) {
   const fd = new FormData();
+  fd.set("page_owner", ownerOf(SESSION_CLIENT));
   fd.set("serviceId", SERVICE_ID);
   fd.set("startsAt", START_ISO);
   for (const [k, v] of Object.entries(over)) {
@@ -669,6 +673,24 @@ describe("C. a forged browser client identity is ignored", () => {
       expect(Object.values(r.filters)).not.toContain(OTHER_STUDIO);
       expect(Object.values(r.filters)).not.toContain("someone.else@example.test");
     }
+  });
+});
+describe("C2. a page left open for another client", () => {
+  it.each([["another client", ownerOf(FORGED_CLIENT)], ["nobody known", ""]])("books nothing for the new sign-in when the page belongs to %s", async (_label, page_owner) => {
+    const out = await bookAnotherAppointmentAction(form({ page_owner }));
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/reload/i) });
+    expect(rpcs).toEqual([]);
+  });
+  it.each([["another client", ownerOf(FORGED_CLIENT)], ["nobody known", ""]])("reserves no time for the new sign-in when the page belongs to %s", async (_label, page_owner) => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    const out = await holdPortalSlotAction(form({ page_owner }));
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/reload/i) });
+    expect(rpcs).toEqual([]);
+  });
+  it("still reserves a time for the client whose page it is", async () => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    await holdPortalSlotAction(form());
+    expect(rpcs.map((r) => [r.fn, r.args.p_client_id])).toEqual([["create_public_booking_hold", SESSION_CLIENT]]);
   });
 });
 describe("D. a portal client of studio A cannot book studio B", () => {

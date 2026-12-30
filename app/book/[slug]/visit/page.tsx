@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { getCurrentPortalSession } from "@/lib/portal/session";
+import { portalPageOwner } from "@/lib/portal/page-owner";
 import { getPortalBookableServices } from "@/lib/portal/queries";
 import { isConsultationService } from "@/lib/booking/consultation";
 import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
@@ -24,6 +25,7 @@ export default async function VisitPage({ params }: { params: Promise<{ slug: st
   const session = await getCurrentPortalSession();
   if (!session || session.studioId !== studio.id) redirect(`/book/${slug}`);
   const { clientId } = session;
+  const pageOwner = portalPageOwner(session);
 
   const admin = createAdminClient();
   const [{ data: client, error: clientError }, { data: openHold, error: holdError }, services] = await Promise.all([
@@ -71,6 +73,8 @@ export default async function VisitPage({ params }: { params: Promise<{ slug: st
         </StepCard>
       ) : (
         <VisitBooking
+          key={pageOwner}
+          pageOwner={pageOwner}
           slug={slug}
           services={offered}
           firstVisit={firstVisit}

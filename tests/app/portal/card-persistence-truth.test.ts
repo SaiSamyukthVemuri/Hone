@@ -49,7 +49,8 @@ describe("Stripe acceptance is not Hone persistence — the client cannot claim 
   it("only shows the saved headline after Hone confirms its own record", () => {
     // The confirmation read is injected into the shared state machine; the
     // component never decides "saved" from anything else.
-    expect(FORM_EXEC).toMatch(/confirm: confirmCardPersistedAction/);
+    expect(FORM_EXEC).toMatch(/confirm: confirmForThisPage/);
+    expect(FORM_EXEC).toMatch(/await confirmCardPersistedAction\(id, pageOwner\)/);
     expect(FORM_EXEC).toMatch(/setupIntentId,/);
     expect(FORM_EXEC).toMatch(/outcome === "saved"[\s\S]{0,160}setPhase\("saved"\)/);
     expect(FORM_EXEC).toMatch(/phase === "saved"[\s\S]{0,200}copy\.successHeadline/);
