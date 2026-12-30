@@ -53,6 +53,7 @@ import * as harness from "./harness";
 import { bookAppointmentForClientAction, cancelAppointmentAction, markAppointmentCompleteAction, markAppointmentNoShowAction } from "@/app/(app)/calendar/actions";
 import { publicBookAppointmentAction } from "@/app/book/[slug]/actions";
 import { submitNewClientBookingWaitlistAction } from "@/app/book/[slug]/waitlist-actions";
+import { portalPageOwner } from "@/lib/portal/page-owner";
 import { bookAnotherAppointmentAction } from "@/app/portal/rebook-actions";
 import { publicCancelAppointmentAction } from "@/app/cancel/[token]/actions";
 import { rescheduleAppointmentViaTokenAction } from "@/app/reschedule/[token]/actions";
@@ -103,7 +104,10 @@ async function bookVisit(input: JourneyInput) {
   if (input.path === "portal_return" || (input.path === "online_new" && v6)) {
     shared.firstVisit = input.path === "online_new";
     if (shared.firstVisit) Object.assign(world.tables.clients![0]!, { awaiting_first_booking: true });
-    const book = () => bookAnotherAppointmentAction(form({ serviceId: IDS.service, startsAt: starts_at, ...(v6 ? { holdId: IDS.hold } : {}) }));
+    const book = () => bookAnotherAppointmentAction(form({
+      page_owner: portalPageOwner({ studioId: IDS.studio, clientId: IDS.client }),
+      serviceId: IDS.service, startsAt: starts_at, ...(v6 ? { holdId: IDS.hold } : {}),
+    }));
     const first = await book();
     if (first.ok || !("code" in first) || first.code !== "steps_pending") return first;
     expect(world.sent).toEqual([]);

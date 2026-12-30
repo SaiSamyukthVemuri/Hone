@@ -72,7 +72,13 @@ describe("Keep both appointments books what the warning described", () => {
     await act(async () => answer(warning));
     expect(document.body.textContent).toContain("Keep both appointments");
     await press("Close");
-    await press("Book appointment");
+    expect(host.querySelector("h3")).toBeNull();
+    expect(document.body.textContent).not.toContain("Keep both appointments");
+    // Open a fresh profile booking through the same ?book=1 entry used by the directory.
+    await act(async () => root.render(null));
+    await act(async () => root.render(surfaces["the client profile"]()));
+    expect(host.querySelector("h3")?.textContent).toBe("Book appointment");
+    expect(calls.book).toHaveBeenCalledOnce();
     expect(document.body.textContent).not.toContain("Keep both appointments");
   });
 });

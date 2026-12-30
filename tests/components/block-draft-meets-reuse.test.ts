@@ -24,7 +24,7 @@ import { currentProfile } from "@/lib/machines/profile-contract";
 import { NO_PERSISTENCE } from "@/lib/machines/selection-store";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { enterBlockDraftScope } from "@/lib/sessions/block-draft-scope";
-import { writeBlockDraft } from "@/lib/sessions/block-draft-store";
+import { editDraftBase, writeBlockDraft } from "@/lib/sessions/block-draft-store";
 import { EMPTY_BLOCK_DRAFT, type BlockDraft } from "@/lib/sessions/block-draft";
 import { saved } from "./charting-v11-batch-e.fixture";
 
@@ -79,9 +79,11 @@ const notes = () => q<HTMLTextAreaElement>("additional-notes")!;
 const note = () => host.querySelector("[data-copy-note]")?.textContent ?? null;
 const forms = () => [...host.querySelectorAll("[data-focus-editor]")];
 const stored = () => Object.fromEntries(Object.keys(sessionStorage).filter((k) => k.startsWith("hone:block-draft:")).map((k) => [k.split("|").at(-1)!, JSON.parse(sessionStorage.getItem(k)!)]));
-const keep = (blockId: string | null, fields: Partial<BlockDraft> = {}, base: string[] = blockId ? [saved.updated_at] : ["chin", "lip", "neck"]) => {
+const keep = (blockId: "chin" | "lip" | null, fields: Partial<BlockDraft> = {}, base?: string[]) => {
+  const block = blockId === "chin" ? chin : blockId === "lip" ? lip : null;
+  const version = block ? editDraftBase(block.updated_at, block.electrolysis_entries[0].id) : ["chin", "lip", "neck"];
   enterBlockDraftScope(SCOPE);
-  writeBlockDraft({ scope: SCOPE, clientId: "c1", sessionId: "s1", blockId }, { base, savedAt: "2026-12-20T10:00:00.000Z", machineKind: "none", fields: { ...EMPTY_BLOCK_DRAFT, comments: TEXT, ...fields } });
+  writeBlockDraft({ scope: SCOPE, clientId: "c1", sessionId: "s1", blockId }, { base: base ?? version, noteFormat: "literal", savedAt: "2026-12-20T10:00:00.000Z", machineKind: "none", fields: { ...EMPTY_BLOCK_DRAFT, comments: TEXT, ...fields } });
 };
 const nothingSaved = () => {
   for (const fn of Object.values(blockActions)) if (typeof fn === "function" && "mock" in fn) expect(fn).not.toHaveBeenCalled();
@@ -113,6 +115,16 @@ describe("one form is open for a kept draft", () => {
     expect(forms()[0].textContent).toContain("Edit treatment block");
     await press(q("kept-block-draft-restore"));
     expect(notes().value).toBe(TEXT);
+    nothingSaved();
+  });
+
+  it("keeps an older, unbound edit available for copying without applying it to the current pass", async () => {
+    keep("chin", {}, [saved.updated_at]);
+    await open([chin, lip]);
+    expect(q("kept-block-draft-restore")).toBeNull();
+    expect(q("kept-block-draft-text")!.textContent).toContain(TEXT);
+    expect(notes().value).not.toContain(TEXT);
+    expect(stored()).toHaveProperty("chin");
     nothingSaved();
   });
 

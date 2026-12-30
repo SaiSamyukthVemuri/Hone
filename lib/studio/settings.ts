@@ -38,6 +38,7 @@ export const STUDIO_SETTINGS = {
   booking_steps_v6_enabled: { default: false, kind: "rollout", readAt: "action" },
   public_practitioner_choice_enabled: { default: false, kind: "preference", readAt: "action" },
   practitioner_hours_enabled: { default: false, kind: "preference", readAt: "action" },
+  separate_chart_per_treatment: { default: false, kind: "preference", readAt: "action" },
   late_cancel_fee_enabled: { default: false, kind: "preference", readAt: "action" },
   no_show_fee_enabled: { default: false, kind: "preference", readAt: "action" },
   google_calendar_connection_enabled: { default: false, kind: "preference", readAt: "action" },

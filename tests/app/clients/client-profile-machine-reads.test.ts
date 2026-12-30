@@ -65,13 +65,22 @@ async function renderProfile(tab: string, page = "1", options: {
     params: Promise.resolve({ id: "client" }),
     searchParams: Promise.resolve({ tab, sessions_page: page }),
   }));
-  expect(html).toContain("Chin · Electrolysis");
+  // Every tab retains the date and link. The area and modality now live
+  // with the treatment detail instead of a duplicated tile above the tabs.
+  const last = html.split('data-testid="profile-last-visit"')[1].split('data-testid="profile-charted-sessions"')[0];
+  expect(last).toContain('href="/clients/client/sessions/s1"');
+  expect(last).toContain("Jan 16, 2026");
+  expect(html).not.toContain('data-testid="profile-last-charted-treatment"');
   expect(html).toMatch(/Charted sessions<\/h2><p[^>]*>16<\/p>/);
   return { calls, html };
 }
 
 it("reads the last treatment and latest setting per area on Overview", async () => {
   const { calls, html } = await renderProfile("overview");
+  const treatment = html.split('data-testid="profile-last-charted-treatment-detail"')[1];
+  expect(treatment).toBeTruthy();
+  expect(treatment.slice(0, treatment.indexOf("Open treatment record")).replace(/<[^>]*>/g, " ")).toMatch(/Chin\s+electrolysis/i);
+  expect(treatment).toContain('href="/clients/client/sessions/s1"');
   expect(html).toContain("H.F. intensity 1 %");
   expect(html).toContain("H.F. intensity 16 %");
   expect(calls).toHaveLength(2);
