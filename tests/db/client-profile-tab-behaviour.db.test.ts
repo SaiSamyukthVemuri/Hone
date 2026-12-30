@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { renderProfile, seedInsuranceTab } from "./helpers/profile-review";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createServerClient } from "@supabase/ssr";
@@ -114,8 +115,7 @@ async function seen(tab: string, id = clientId): Promise<string> {
     params: Promise.resolve({ id }),
     searchParams: Promise.resolve({ tab }),
   });
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  return visibleText(renderToStaticMarkup(el as never));
+  return visibleText(await renderProfile(tab, el));
 }
 const rendered: Record<string, string> = {};
 describe("Client Profile — what each tab shows a practitioner", () => {
@@ -125,6 +125,7 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
     const seed = await seedStudio(`perf2b-${randomUUID().slice(0, 6)}`);
     clientId = seed.clientId;
+    await seedInsuranceTab(seed);
     const { blockId } = await seedSession(seed);
     await editAs(seed.userId, "update public.session_blocks set primary_area = $2, reaction_notes = $3 where id = $1", [
       blockId,
@@ -248,6 +249,7 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     expect(rendered.health).toContain("Awaiting review");
     expect(rendered.billing).toContain("Paid amounts, newest first. Outstanding balances are not receipts.");
     expect(rendered.billing).toContain("No receipts yet.");
+    expect(rendered.insurance).toContain("Add the insurers you work with first.");
   });
   it("keeps Overview's deliberately shared dependencies rendering", () => {
     expect(rendered.overview).toContain(T.consultation);
@@ -260,10 +262,14 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     expect(rendered.overview).toContain(T.lastTreatmentDetail);
     expect(rendered.sessions).toContain(T.lastTreatmentDetail);
   });
-  it("shows the last charted areas in the stats above the tab row on every tab", () => {
-    // HON-69 approved design: the visit stats render on every tab, and "Last charted" names its areas. Only the area
-    // name is shared; the treatment card's detail (its skin response and the rest) stays on Overview and Sessions, pinned below.
-    for (const tab of ALL_TABS) expect(rendered[tab], `stats on "${tab}"`).toContain(T.lastTreatment);
+  it("keeps all three visit facts above the tabs and shows the area with its treatment only", () => {
+    for (const tab of ALL_TABS) {
+      expect(rendered[tab], tab).toContain("Next appointment");
+      expect(rendered[tab], tab).toContain("Last visit");
+      expect(rendered[tab], tab).toMatch(/Charted sessions\s+1\b/);
+      expect(rendered[tab], tab).not.toContain("Last charted");
+      expect(rendered[tab].includes(T.lastTreatment), tab).toBe(tab === "overview" || tab === "sessions");
+    }
   });
   it("does not carry a tab's own data onto tabs that defer it", () => {
     const deferred: Array<[string, string[]]> = [

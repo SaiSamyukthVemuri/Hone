@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { renderProfile, seedInsuranceTab } from "./helpers/profile-review";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createServerClient } from "@supabase/ssr";
@@ -129,6 +130,7 @@ const ALL_TABS: string[] = (() => {
 // client_intake_forms reads.
 const ALWAYS = {
   practitioners: 2, // identity, then the studio's practitioner list
+  "rpc/insurance_access": 1, // whether the tab is available, no case details
   clients: 1,
   client_pricing: 1,
   sessions: 1,
@@ -242,6 +244,18 @@ const EXPECTED: Record<string, Record<string, number>> = {
     client_clinical_notes: 2,
     practitioners: 4,
   },
+  insurance: {
+    ...ALWAYS,
+    ...STATS,
+    "rpc/insurance_visit_facts": 1,
+    insurance_settings: 1,
+    insurance_payers: 1,
+    insurance_cases: 1,
+    insurance_authorizations: 1,
+    insurance_checks: 1,
+    insurance_documents: 1,
+    studio_payment_jurisdictions: 1,
+  },
   // Billing (owner only): card on file and the card-authorization state.
   billing: {
     ...ALWAYS,
@@ -281,7 +295,14 @@ const TABLE_TABS: Record<string, readonly string[]> = {
   client_portal_message_replies: ["messages"],
   client_portal_magic_links: ["messages"],
   client_payment_methods: ["billing"],
-  studio_payment_jurisdictions: ["billing"],
+  studio_payment_jurisdictions: ["billing", "insurance"],
+  "rpc/insurance_visit_facts": ["insurance"],
+  insurance_settings: ["insurance"],
+  insurance_payers: ["insurance"],
+  insurance_cases: ["insurance"],
+  insurance_authorizations: ["insurance"],
+  insurance_checks: ["insurance"],
+  insurance_documents: ["insurance"],
   studio_payment_settings: ["billing"],
   imported_treatment_memories: ["overview"],
   client_profile_changes: ["overview"],
@@ -327,8 +348,7 @@ async function requestsFor(tab: string, id = clientId): Promise<Captured[]> {
     params: Promise.resolve({ id }),
     searchParams: Promise.resolve({ tab }),
   });
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  renderToStaticMarkup(el as never);
+  await renderProfile(tab, el);
   await settle();
   return ALL_REQUESTS.slice(from);
 }
@@ -354,6 +374,7 @@ describe("Client Profile — real per-tab query behaviour", () => {
 
     const seed = await seedStudio(`perf2-${randomUUID().slice(0, 6)}`);
     ({ clientId, studioId, practitionerId } = seed);
+    await seedInsuranceTab(seed);
     // A session with a block, so the gated session_blocks reads are reachable.
     ({ sessionId, blockId: sessionBlockId } = await seedSession(seed));
 
@@ -537,6 +558,12 @@ describe("Client Profile — real per-tab query behaviour", () => {
   it("does not fetch timeline payment summaries for a treating practitioner", async () => {
     await adminQuery("update public.practitioners set role = 'practitioner' where id = $1", [practitionerId]);
     try {
+      const from = ALL_REQUESTS.length;
+      await expect(requestsFor("insurance")).rejects.toThrow("NEXT_REDIRECT");
+      await settle();
+      const refused = tally(ALL_REQUESTS.slice(from));
+      expect(refused["rpc/insurance_access"]).toBe(1);
+      expect(Object.keys(refused).filter((table) => TABLE_TABS[table]?.includes("insurance"))).toEqual([]);
       const queries = tally(await requestsFor("sessions"));
       expect(queries.treatment_images).toBe(1);
       for (const table of ["payment_charge_attempts", "appointment_settlements", "visit_external_payments"]) {

@@ -27,7 +27,7 @@ const fact = (s: Paid, over: Record<string, unknown> = {}) => ({
   taxes: [{ place: "CA", tax: "GST", cents: 295 }], tax_off: false, paid_until: ago(-30), happened_at: ago(3), ...over,
 });
 const keep = async (facts: object[], live = false) => (await server("select public.record_hone_money($1,$2) as n", [live, JSON.stringify(facts)]))[0].n as number;
-const money = async (s: Paid, live = false) => (await server("select * from public.hone_business_money($1,'2020-01-01') where invoice_id=$2 order by id", [live, s.invoice]));
+const money = async (s: Paid, live = false) => (await server("select * from public.hone_business_money($1,'2020-01-01') where invoice_id=$2 order by kind, id", [live, s.invoice]));
 const compare = async () => (await server("select public.sync_hone_subscription_changes($1) as n", [JSON.stringify(PRICES)]))[0].n as number;
 const history = async (s: Paid) => (await adminQuery("select state, plan, price_minor, price_currency, ends_at, changed_at from public.hone_subscription_changes where studio_id=$1 order by id", [s.studio])).rows;
 

@@ -643,11 +643,14 @@ describe("what is excluded, and on what grounds", () => {
     }
     expect(counts).toEqual({
       security: 8,
-      platform: 39, // Kappa adds four texting tables, hone_studio_accounts, hone_studio_drafts, hone_studio_messages and hone_terms_notice_choices; Admin V2 adds hone_money_syncs, hone_invoice_tax_reviews, hone_tax_registration_reviews, hone_issue_actions and hone_sample_rows.
+      platform: 44, // Kappa adds four texting tables, hone_studio_accounts, hone_studio_drafts, hone_studio_messages and hone_terms_notice_choices; Admin V2 adds hone_money_syncs, hone_invoice_tax_reviews, hone_tax_registration_reviews, hone_issue_actions and hone_sample_rows.
       derived: 15, // composed: #2313 adds payment_receipt_counters (derived)
       deliberate_privacy: 3,
     });
-    for (const r of ["hone_studio_accounts", "hone_studio_drafts", "hone_studio_messages", "hone_terms_notice_choices"]) {
+    for (const r of [
+      "hone_studio_accounts", "hone_studio_drafts", "hone_studio_messages", "hone_terms_notice_choices",
+      "studio_shared_texting_days", "shared_texting_switch", "studio_text_choices", "studio_texting_emails", "studios_made_before",
+    ]) {
       expect(EXPORT_RESOURCE_REGISTRY[r], r).toMatchObject({ kind: "excluded", category: "platform" });
     }
     const securityResources = Object.entries(EXPORT_RESOURCE_REGISTRY)

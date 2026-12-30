@@ -14,7 +14,8 @@ import {
 // explicit acceptance, never fabricate), idempotency, conflict, concurrency,
 // authorization, forged-args impossibility, and transactional atomicity.
 
-const CURRENT = "2026-05-22";
+// Kappa migration 0655 binds both agreement stamps to its draft day.
+const CURRENT = "draft-2026-12-26";
 const STALE = "2025-01-01";
 const EVIDENCE_TS = "2026-06-01T10:00:00.000Z";
 

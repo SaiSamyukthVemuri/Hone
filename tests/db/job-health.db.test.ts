@@ -52,8 +52,9 @@ describe("job health against the real schema", () => {
     await check();
     await check();
     expect(await stored()).toMatchObject([{ event: "job_health_failing", studio_id: null, client_id: null, resolved_at: null, safe_details: { job: "sweep-note-drafts" } }]);
-    const seen = await userQuery("00000000-0000-4000-8000-000000000033", "select id from public.ops_alerts where event = any($1)", [EVENTS]);
-    expect(seen.rows).toEqual([]);
+    // 0451 removed the table grant entirely, even for an authenticated member.
+    await expect(userQuery("00000000-0000-4000-8000-000000000033", "select id from public.ops_alerts where event = any($1)", [EVENTS]))
+      .rejects.toMatchObject({ code: "42501" });
 
     states["sweep-note-drafts"] = { kind: "ok" };
     await check();
