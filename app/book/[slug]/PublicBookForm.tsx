@@ -202,8 +202,9 @@ export function PublicBookForm({
   const [referralSource, setReferralSource] = useState("");
   const [smsConsent, setSmsConsent] = useState(false);
   const [marketingConsent, setMarketingConsent] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [formError, setError] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
+  const error = formError ?? unconfirmed;
   const [done, setDone] = useState<Confirmation | null>(null);
   const [loadingSlots, startLoading] = useTransition();
   const [submitting, startSubmitting] = useTransition();
@@ -365,12 +366,15 @@ export function PublicBookForm({
     fd.set("referral_source", referralSource);
     fd.set("notes", isNewClient ? combineAreasAndNotes(areasWanted, notes) : notes.trim());
     startSubmitting(async () => {
-      let r: Awaited<ReturnType<typeof publicBookAppointmentAction>>;
+      let r: Awaited<ReturnType<typeof publicBookAppointmentAction>> | void;
       try {
-        r = await publicBookAppointmentAction(fd);
+        r = await publicBookAppointmentAction(fd).catch(absorbUnconfirmedResponse);
       } catch (error) {
         submitLockRef.current = false;
-        absorbUnconfirmedResponse(error);
+        throw error;
+      }
+      if (!r) {
+        submitLockRef.current = false;
         setUnconfirmed("We couldn’t confirm the booking. Check your appointment or contact the studio before trying again.");
         return;
       }
@@ -956,7 +960,7 @@ export function PublicBookForm({
             : submitting ? "Booking…" : "Book appointment"}
         </button>
         <span role="alert" data-testid="booking-error" className="text-sm text-danger-fg">
-          {error ?? unconfirmed ?? ""}
+          {error ?? ""}
         </span>
       </div>
       </fieldset>
