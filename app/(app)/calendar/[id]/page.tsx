@@ -189,7 +189,7 @@ export default async function AppointmentDetailPage({
                 .order("started_at", { ascending: false })
                 .then(({ data, error }) => {
                   const charts = liveVisitCharts(data);
-                  return { data: charts[0], error, charts };
+                  return { data: charts[0], error: error ? { code: dbErrorCode(error) } : null, charts };
                 }),
           isCancelled ? null : getClinicalNotesSummary(clientId),
         ]);

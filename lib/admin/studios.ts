@@ -45,9 +45,15 @@ type InviteRow = OwnerInviteRow & { id: string; studio_id: string };
 type ClosureRow = { id: string; studio_id: string; kind: "suspended" | "archived"; started_at: string };
 type PlaceRow = { studio_id: string; business_country: string | null; region: string | null };
 async function known<Row extends { studio_id: string }>(ask: Promise<{ data: Row[] | null; error: unknown }>, read: string): Promise<Map<string, Row> | null> {
-  const { data, error } = await ask.catch((reason: unknown) => ({ data: null, error: reason }));
-  if (data && !error) return new Map(data.map((row) => [row.studio_id, row]));
-  console.error(JSON.stringify({ event: "admin_console_read_failed", read, reason: dbErrorCode(error), timestamp: new Date().toISOString() }));
+  let reason: unknown;
+  try {
+    const { data, error } = await ask;
+    if (data && !error) return new Map(data.map((row) => [row.studio_id, row]));
+    reason = error;
+  } catch (error) {
+    reason = error;
+  }
+  console.error(JSON.stringify({ event: "admin_console_read_failed", read, reason: dbErrorCode(reason), timestamp: new Date().toISOString() }));
   return null;
 }
 

@@ -324,8 +324,8 @@ export async function checkPlatformFees(now = new Date(), only?: { studioId: str
   if (error) return { ...summary, failed: 1 };
   // Constraint: no event tells Hone of a return by hand, so a payment with a fee taken again is asked about again.
   const again = await admin.rpc("platform_fee_taken_back_open", { p_livemode: inferStripeLivemode(), p_studio_id: only?.studioId ?? null, p_limit: PLATFORM_FEE_CHECK_LIMIT });
-  const open = again.error || (again.data ?? []).length === 0 ? { data: [], error: again.error } : await admin.from("payment_charge_attempts").select(PAYMENT_COLUMNS).in("id", again.data as string[]);
-  if (open.error) summary.failed++;
+  const open = again.error || (again.data ?? []).length === 0 ? null : await admin.from("payment_charge_attempts").select(PAYMENT_COLUMNS).in("id", again.data as string[]);
+  if (again.error || open?.error) summary.failed++;
   const check = async (row: FeePayment) => {
     summary.checked++;
     try {
@@ -346,7 +346,7 @@ export async function checkPlatformFees(now = new Date(), only?: { studioId: str
       summary.failed++;
     }
   };
-  const rows = [...(data ?? []), ...(open.data ?? [])] as FeePayment[];
+  const rows = [...(data ?? []), ...(open?.data ?? [])] as FeePayment[];
   for (let i = 0; i < rows.length; i += CHECKS_AT_ONCE) {
     if (only && Date.now() >= only.deadline) break;
     const turn = rows.slice(i, i + CHECKS_AT_ONCE);

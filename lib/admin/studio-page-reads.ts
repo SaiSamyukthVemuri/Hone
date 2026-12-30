@@ -19,10 +19,16 @@ import { accessLabel, freeAccessNote, isSampleStudio, sampleStudioPage, type Clo
 
 type Answer<T> = PromiseLike<{ data: T; error: unknown }>;
 async function read<T>(name: string, unread: string[], ask: () => Answer<T>): Promise<T | null> {
-  const { data, error } = await Promise.resolve(ask()).catch((reason: unknown) => ({ data: null, error: reason }));
-  if (!error) return data;
+  let reason: unknown;
+  try {
+    const { data, error } = await ask();
+    if (!error) return data;
+    reason = error;
+  } catch (error) {
+    reason = error;
+  }
   unread.push(name);
-  console.error(JSON.stringify({ event: "admin_studio_read_failed", read: name, reason: dbErrorCode(error), timestamp: new Date().toISOString() }));
+  console.error(JSON.stringify({ event: "admin_studio_read_failed", read: name, reason: dbErrorCode(reason), timestamp: new Date().toISOString() }));
   return null;
 }
 const INVOICE = { paid: "Paid", open: "Not paid yet", uncollectible: "Given up by Stripe", void: "Voided, nothing owed" } as const;

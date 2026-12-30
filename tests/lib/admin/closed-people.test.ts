@@ -16,7 +16,7 @@ function client(tables: Record<string, Row[] | null>, signIns: Record<string, st
     q.then = (done: (answer: Row) => unknown) => {
       asked.push([table, ...filters].join(" "));
       const rows = tables[table];
-      return Promise.resolve(rows ? { data: rows.filter((row) => !ids || ids.includes(row.id)), error: null } : { data: null, error: { message: "no" } }).then(done);
+      return Promise.resolve(rows ? { data: rows.filter((row) => !ids || ids.includes(row.id)), error: null } : { data: null, error: { code: "42501", message: "private account details" } }).then(done);
     };
     return q;
   };
@@ -35,6 +35,8 @@ describe("the people of a suspended studio", () => {
   });
   it.each(["hone_studio_closure_members", "practitioners", "studio_receptionists"])("a failed read of %s is a gap, never fewer people", async (table) => {
     const { admin } = client({ hone_studio_closure_members: members, practitioners: [], studio_receptionists: [], [table]: null }, {});
-    expect((await readClosedPeople(admin)).data).toBeNull();
+    const result = await readClosedPeople(admin);
+    expect(result.data).toBeNull();
+    expect(result.error).toEqual({ code: "42501", message: "Could not read the studio team." });
   });
 });
