@@ -5,18 +5,26 @@ import AppointmentDetailPage from "@/app/(app)/calendar/[id]/page";
 import type { AppointmentStatus, IntakeStatus } from "@/lib/types/database";
 
 const requestClient = vi.hoisted(() => vi.fn());
+const chartFixtures = vi.hoisted(() => ({ role: "practitioner", payment: vi.fn() }));
+vi.mock("@/lib/billing/visit-payment-chart", () => ({ visitPaymentChart: chartFixtures.payment }));
 // Loaded on the server by itself, so it cannot render here. Its own tests are in tests/lib/insurance and e2e/insurance.spec.ts.
 vi.mock("@/components/insurance/visit-card", () => ({ VisitInsurance: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: requestClient }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({
-    practitioner: { id: "staff", role: "practitioner" },
+    practitioner: { id: "staff", role: chartFixtures.role },
     studio: { id: "studio", name: "Studio", timezone: "UTC" },
   }),
 }));
+vi.mock("@/lib/sms/owner-delivery-notice", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/sms/owner-delivery-notice")>(),
+  readOwnerNoticeSender: async () => null,
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 
-async function renderAppointment(status: AppointmentStatus, intake: IntakeStatus | null = null) {
+type Chart = { id: string; started_at: string; modality: string; record_status?: string; deleted_at?: string };
+async function renderAppointment(status: AppointmentStatus, intake: IntakeStatus | null = null, charts?: Chart[]) {
+  const links: URLSearchParams[] = [];
   const startsAt = "2026-01-02T10:00:00Z";
   const reads: string[] = [];
   const intakeReads: URLSearchParams[] = [];
@@ -39,7 +47,8 @@ async function renderAppointment(status: AppointmentStatus, intake: IntakeStatus
       if (table === "client_pinned_notes") return Response.json([{ id: "pinned", text: "Visible reminder" }]);
       if (table === "sessions" && filters.get("appointment_id") === "eq.visit") {
         reads.push("linked session");
-        return Response.json([{ id: "linked", started_at: startsAt, modality: "electrolysis" }]);
+        links.push(filters);
+        return Response.json(charts ?? [{ id: "linked", started_at: startsAt, modality: "electrolysis" }]);
       }
       if (table === "client_clinical_notes") {
         const kind = filters.get("kind")?.replace(/^eq\./, "");
@@ -55,7 +64,7 @@ async function renderAppointment(status: AppointmentStatus, intake: IntakeStatus
     params: Promise.resolve({ id: "visit" }),
     searchParams: Promise.resolve({}),
   });
-  return { html: renderToStaticMarkup(page), reads: reads.sort(), intakeReads };
+  return { html: renderToStaticMarkup(page), reads: reads.sort(), intakeReads, links };
 }
 
 it.each([
@@ -89,4 +98,50 @@ it.each(["confirmed", "no_show", "completed"] as const)("shows the linked sessio
   expect(html).toContain("Sample consultation");
   expect(html).toContain("Sample skin_hair_analysis");
   expect(reads).toEqual(["linked session", "note: consultation", "note: skin_hair_analysis"]);
+});
+
+const firstChart = { id: "first", modality: "laser", started_at: "2026-01-02T10:00:00Z" };
+const secondChart = { id: "second", modality: "electrolysis", started_at: "2026-01-02T10:20:00Z" };
+
+it("looks up live, scoped links without notes and never offers a void or deleted chart", async () => {
+  const { html, links } = await renderAppointment("confirmed", null, [
+    { ...firstChart, record_status: "void" },
+    { ...secondChart, deleted_at: "2026-01-03T11:00:00Z" },
+  ]);
+  expect(links.map((p) => Object.fromEntries(p))).toEqual([{
+    select: "id,started_at,modality", studio_id: "eq.studio", client_id: "eq.client",
+    appointment_id: "eq.visit", deleted_at: "is.null", record_status: "neq.void", order: "started_at.desc",
+  }]);
+  expect(html).not.toContain("/clients/client/sessions/first");
+  expect(html).not.toContain("/clients/client/sessions/second");
+});
+
+it("retains both live charts without looking up payment details for a practitioner", async () => {
+  chartFixtures.payment.mockClear();
+  const { html } = await renderAppointment("completed", null, [
+    { ...secondChart, id: "discarded", record_status: "void" }, firstChart, secondChart,
+  ]);
+  expect(html).toContain("/clients/client/sessions/first");
+  expect(html).toContain("/clients/client/sessions/second");
+  expect(html).not.toContain("/clients/client/sessions/discarded");
+  expect(chartFixtures.payment).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["first", "first"], ["outside-visit", "second"],
+])("for the owner with a completed visit prefers only a linked payment chart (%s)", async (paidId, expected) => {
+  chartFixtures.role = "owner";
+  chartFixtures.payment.mockReset().mockResolvedValue({ ok: true, sessionId: paidId });
+  try {
+    const { html } = await renderAppointment("completed", null, [firstChart, secondChart]);
+    expect(chartFixtures.payment).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(), { studioId: "studio", appointmentId: "visit" },
+    );
+    expect(html).toContain("/clients/client/sessions/" + expected);
+    expect(html).not.toContain("/clients/client/sessions/outside-visit");
+    expect(html).toContain("Linked session: " + (expected === "first" ? "laser" : "electrolysis"));
+  } finally {
+    chartFixtures.role = "practitioner";
+    chartFixtures.payment.mockReset();
+  }
 });

@@ -177,15 +177,20 @@ export default async function AppointmentDetailPage({
             excludeAppointmentId: id,
           }),
           isCancelled
-            ? { data: null, error: null }
+            ? { data: null, error: null, charts: [] }
             : supabase
                 .from("sessions")
-                .select("id, started_at, modality, record_status")
+                .select("id, started_at, modality")
                 .eq("studio_id", studio.id)
                 .eq("client_id", clientId)
                 .eq("appointment_id", id)
                 .is("deleted_at", null)
-                .order("started_at", { ascending: false }),
+                .neq("record_status", "void")
+                .order("started_at", { ascending: false })
+                .then(({ data, error }) => {
+                  const charts = liveVisitCharts(data);
+                  return { data: charts[0], error, charts };
+                }),
           isCancelled ? null : getClinicalNotesSummary(clientId),
         ]);
         wave.catch(() => undefined);
@@ -324,9 +329,8 @@ export default async function AppointmentDetailPage({
         `Failed to load linked session: ${dbErrorCode(linkedSessionRes.error)}`,
       );
     }
-    const linkedRows = (linkedSessionRes.data ?? []) as VisitChart[];
-    visitCharts = liveVisitCharts(linkedRows);
-    linkedSession = visitCharts[0] ?? linkedRows[0] ?? null;
+    visitCharts = linkedSessionRes.charts;
+    linkedSession = (linkedSessionRes.data ?? null);
     if (visitCharts.length > 1 && isOwner && typedStatus === "completed") {
       const paid = await visitPaymentChart(supabase, { studioId: studio.id, appointmentId: id });
       if (paid.ok) linkedSession = visitCharts.find((c) => c.id === paid.sessionId) ?? linkedSession;
