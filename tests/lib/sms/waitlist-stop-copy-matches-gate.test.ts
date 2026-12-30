@@ -95,14 +95,14 @@ describe("the public waitlist STOP and START wording follows the gate that decid
     expect(PRINTED).not.toMatch(PHONE_WIDE_WAITLIST_STOP);
   });
 
-  it("and none claims a START leaves waitlist texts off; the printed lines say it turns them back on", async () => {
+  it("the printed lines offer a restart and explain that other STOPs may still apply", async () => {
     const startRestores = !(await waitlistBlocked([{ sender: A, last_stop_at: STOP_AT, last_start_at: START_AT }], A));
     expect(startRestores).toBe(true);
     for (const { p, t } of PUBLIC_TEXT) expect(t, p).not.toMatch(START_NEVER_RESTORES_WAITLIST);
     expect(PRINTED).not.toMatch(START_NEVER_RESTORES_WAITLIST);
     expect(PUBLIC_SMS_START_LINES.join(" ")).toContain("appointment and waitlist texts alike");
     expect(PUBLIC_SMS_STOP_SCOPE).toContain("appointment and waitlist texts alike");
-    expect(WAITLIST_SMS_NOTICE_LINES.join(" ")).toContain("A START to that same number turns them back on.");
+    expect(WAITLIST_SMS_NOTICE_LINES.join(" ")).toContain("Text START to that same number to request texts again. Other STOPs may still apply.");
   });
 
   it("Verify stays phone-wide (owner, Option A): any past STOP means no code even after a START, and /privacy says so", async () => {

@@ -7,6 +7,7 @@ import { pagedSource, type FakeRow } from "@/tests/lib/sms/helpers/postgrest-pag
 // sender asks that record too: it is there when Hone's database refused the write, and when Hone never answered at all.
 const PHONE = "+16475550123";
 const SID = `SM${"0f".repeat(16)}`;
+const OTHER = "+16475550112";
 const SHARED = "+16475550111";
 const STOPPED_AT = "2026-12-01T10:00:00.000Z";
 const STARTED_AT = "2026-12-01T11:00:00.000Z";
@@ -18,6 +19,7 @@ const h = {
   databaseDown: false,
   inbound: [] as Inbound[],
   receipts: new Set<string>(),
+  secondStop: null as string | null,
   stop: null as string | null,
   start: null as string | null,
   receiptsRead: "ok" as "ok" | "absent" | "error",
@@ -62,6 +64,9 @@ function admin(): SupabaseClient {
       if (fn === "sms_send_permission_facts") {
         const facts = permissionRpc(fn, args)!;
         const keywords = h.stop ? withRowStampFacts([{ sender: SHARED, last_stop_at: h.stop, last_start_at: h.start }], args.p_row_stop_at) : [];
+        if (h.secondStop) keywords.push(...withRowStampFacts([
+          { sender: OTHER, last_stop_at: h.secondStop, last_start_at: null },
+        ], args.p_row_stop_at));
         return Promise.resolve({ ...facts, data: { ...(facts.data as object), keywords } });
       }
       const known = permissionRpc(fn, args);
@@ -145,6 +150,7 @@ const sent = () => h.texts.length + started.length;
 
 beforeEach(() => {
   Object.assign(h, { clients: [{ id: "c1", studio_id: "s1", phone: PHONE, sms_opted_out_at: null }], prospects: [], updateFails: false, databaseDown: false, inbound: [], receipts: new Set(), stop: null, start: null, receiptsRead: "ok", list: "ok", listed: [], texts: [] });
+  h.secondStop = null;
   started.length = 0;
   vi.stubEnv("VERCEL_ENV", "");
   vi.stubEnv("TWILIO_ACCOUNT_SID", `AC${"1".repeat(32)}`);
@@ -204,6 +210,19 @@ describe.each(PATHS)("%s", (name, send) => {
     await send();
     expect(sent()).toBe(0);
     expect(h.listed).toEqual([]);
+  });
+});
+
+describe.each(PATHS.slice(0, 5))("%s during the shared-number hold", (_name, send) => {
+  it.each(["shared", "dedicated"])("keeps an independent STOP after START on the %s number", async (role) => {
+    // The test studio always sends from the same number. Vary which number is shared.
+    vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", "");
+    vi.stubEnv("TWILIO_FROM_NUMBER", role === "shared" ? SHARED : OTHER);
+    h.stop = STOPPED_AT;
+    h.start = STARTED_AT;
+    h.secondStop = "2026-12-01T10:30:00.000Z";
+    await send();
+    expect(h.texts).toEqual([]);
   });
 });
 

@@ -9,6 +9,7 @@ export function permissionRpc(fn: string, args?: Record<string, unknown>): { dat
         purposes: args?.p_studio_id ? ["appointment_confirmations", "appointment_reminders"] : [],
         unworded_consent: false,
         keywords: [],
+        shared_stop_accounts: args?.p_studio_id || args?.p_row_stop_at ? null : [],
       },
       error: null,
     };

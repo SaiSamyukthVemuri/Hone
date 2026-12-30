@@ -114,16 +114,13 @@ export const SHARED_NUMBER_VERSION_NOTE = `Hone's shared number keeps ${APPOINTM
 
 export function sharedNumberStopException(env: Env = process.env): string {
   const day = sharedNumberHoldDay(env);
-  if (day === null) {
-    return (
-      "Hone's shared number is an exception for now. A STOP sent to it stops texts from every studio that uses Hone, and a START sent to it turns them back on. " +
-      "A STOP from the time when START did not work there yet stays: START cannot undo it, and neither can agreeing to texts again: that person gets email instead, if the studio has an email address for them. " +
-      "A STOP sent to a studio's own number also stops texts from the shared number. A START to that studio's number undoes both."
-    );
-  }
+  const timing = day === null ? "for now" : `until ${dayInWords(day)}`;
   return (
-    `Hone's shared number is an exception until ${dayInWords(day)}. A STOP sent to it before that day stops texts from every studio ` +
-    "that uses Hone, and a START sent to it turns them back on. A STOP from the time when START did not work there yet stays: START cannot undo it, and neither can agreeing to texts again: that person gets email instead, if the studio has an email address for them. A STOP sent to a studio's own number before that day also stops texts from the shared number."
+    `Hone's shared number is an exception ${timing}. During this time, a STOP sent to it stops texts from every studio that uses Hone. ` +
+    "A STOP sent to a studio's own number also stops texts from the shared number. " +
+    "If you sent STOP to both numbers, text START to each one to request texts from both again. " +
+    "A START only lifts a STOP sent to that same number. If your STOP was carried over to a studio's new number, texts from the new number may stay off. " +
+    "A STOP from the time when START did not work there yet stays: START cannot undo it, and neither can agreeing to texts again: that person gets email instead, if the studio has an email address for them."
   );
 }
 
@@ -133,6 +130,6 @@ export function sharedNumberStartException(env: Env = process.env): string {
   const from = dayInWords(day);
   return (
     `Before ${from}, Hone answers a START sent to it only when that START undoes a STOP. From ${from}, a STOP sent to it stops texts from ` +
-    "that number, for every studio that uses it, and a START to it turns that number's texts back on."
+    "that number for every studio that uses it. Send START to the same number to ask to resume texts you previously agreed to."
   );
 }

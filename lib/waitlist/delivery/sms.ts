@@ -111,7 +111,9 @@ export async function sendWaitlistInvitationSms(args: {
     log({ outcome: "skipped", reason: "destination_blocked" });
     return { state: "skipped", reason: "destination_blocked" };
   }
-  await noteSmsSendDestination(args.admin, { messageId: claim.messageId, to, senderE164: sender.senderE164 });
+  const mayProceed = await noteSmsSendDestination(args.admin, {
+    messageId: claim.messageId, to, senderE164: sender.senderE164, account: sender.account,
+  });
 
   const readSuppressionSkip = async (): Promise<SmsSkipReason | null> => {
     const suppression = await (args.phoneSuppression ??
@@ -125,7 +127,7 @@ export async function sendWaitlistInvitationSms(args: {
     if (!suppression.ok) return "suppression_check_failed";
     return suppression.suppressed ? "opted_out" : null;
   };
-  const suppressionSkip = await readSuppressionSkip();
+  const suppressionSkip = mayProceed ? await readSuppressionSkip() : "suppression_check_failed";
   if (suppressionSkip) {
     await settleSmsMessage(args.admin, claim.messageId, {
       outcome: "skipped",

@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
+import { ACCOUNT_SID } from "./provider/types";
 import { ledgerPhoneMode } from "./phone-hash";
 import { passesConsentGate, type ConsentGateInput } from "./consent-gate";
 import { sharedNumberStaysSilent, stopSender } from "./shared-number-hold";
@@ -20,7 +21,16 @@ import {
 } from "./consent-ledger";
 
 
-export type FactsRead = { ok: true; facts: SmsPermissionFacts } | { ok: false; notApplied?: true };
+type RelatedAccounts = { sharedStopAccounts?: readonly string[] };
+export type FactsRead = ({ ok: true; facts: SmsPermissionFacts } & RelatedAccounts) | { ok: false; notApplied?: true };
+
+// Security: an absent, malformed or oversized history must not be mistaken for an empty one.
+function relatedAccounts(input: unknown): RelatedAccounts {
+  if (!input || typeof input !== "object" || !("shared_stop_accounts" in input)) return {};
+  const ids = input.shared_stop_accounts;
+  if (!Array.isArray(ids) || ids.length > 8 || ids.some((id) => typeof id !== "string" || !ACCOUNT_SID.test(id))) return {};
+  return { sharedStopAccounts: [...new Set<string>(ids)] };
+}
 
 export async function readSmsPermissionFacts(
   admin: SupabaseClient,
@@ -36,7 +46,8 @@ export async function readSmsPermissionFacts(
   if (!r.ok) return r.notApplied ? { ok: false, notApplied: true } : { ok: false };
   const facts = parseSmsPermissionFacts(r.data);
   if (!facts || facts.keyringGap === true) return { ok: false };
-  return { ok: true, facts };
+  if (studioId !== null || rowStopAt !== null || !facts.phone || facts.phone !== normalizePhoneForSms(phone)) return { ok: true, facts };
+  return { ok: true, facts, ...relatedAccounts(r.data) };
 }
 
 export type AppointmentSmsPermission = { ok: true; notApplied?: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
@@ -93,11 +104,11 @@ export async function checkAppointmentSmsPermission(
 export async function ledgerAnyStopExists(
   admin: SupabaseClient,
   phone: string,
-): Promise<{ ok: true; stopped: boolean } | { ok: false }> {
+): Promise<({ ok: true; stopped: boolean } & RelatedAccounts) | { ok: false }> {
   const read = await readSmsPermissionFacts(admin, null, phone);
-  if (!read.ok) return read.notApplied ? { ok: true, stopped: false } : { ok: false };
+  if (!read.ok) return read.notApplied ? { ok: true, stopped: false, sharedStopAccounts: [] } : { ok: false };
   if (!read.facts.phone) return { ok: true, stopped: false };
-  return { ok: true, stopped: read.facts.keywords.some((k) => k.lastStopAt !== null) };
+  return { ok: true, stopped: read.facts.keywords.some((k) => k.lastStopAt !== null), sharedStopAccounts: read.sharedStopAccounts };
 }
 
 export type KeywordRecord = "recorded" | "restored" | "duplicate" | "nothing_to_stop" | "noop" | "not_applied" | "error";

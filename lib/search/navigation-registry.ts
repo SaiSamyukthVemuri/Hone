@@ -153,6 +153,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 95,
   },
   {
+    id: "financials-overview",
+    title: "Overview",
+    category: "Navigation",
+    href: "/financials/overview",
+    description: "Projected revenue for the coming weeks",
+    keywords: ["projected revenue", "next week", "booked ahead", "business overview", "forecast"],
+    visibility: "owner",
+    priority: 92,
+  },
+  {
     id: "financials",
     title: "Financials",
     category: "Navigation",
@@ -874,6 +884,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   {
     route: "/financials/analytics/sources",
     reason: "The owner-only Sources tab of Analytics is reached from the Analytics tab strip, never searched. It reports bookings and money by referral source, so it must not become discoverable through Global Search.",
+  },
+  {
+    route: "/financials/analytics/review",
+    reason: "Only owners can review channel spend, payments and forecasts. Open Monthly review from Analytics → Sources.",
   },
   {
     route: "/financials/analytics/waitlist",

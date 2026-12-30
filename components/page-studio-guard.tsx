@@ -8,6 +8,7 @@ export type PageStudioStatus = { switched: boolean; studioName: string | null };
 type Props = {
   studioId: string;
   studioName: string | null;
+  checkOnReturn?: boolean;
   checkAction: (pageStudioId: string) => Promise<PageStudioStatus>;
   switchBackAction: (formData: FormData) => void | Promise<void>;
 };
@@ -36,20 +37,28 @@ function installActionStamp(): void {
   };
 }
 
-export function PageStudioGuard({ studioId, studioName, checkAction, switchBackAction }: Props) {
+export function PageStudioGuard({ studioId, studioName, checkOnReturn = true, checkAction, switchBackAction }: Props) {
   const [switchedTo, setSwitchedTo] = useState<{ name: string | null } | null>(null);
 
   const lastCheck = useRef(0);
+  const checking = useRef(false);
+  const studioRevision = useRef(0);
   const channelRef = useRef<BroadcastChannel | null>(null);
   const recheck = useCallback(async (force: boolean) => {
+    if (checking.current) return;
     const now = Date.now();
     if (!force && now - lastCheck.current < 5000) return;
     lastCheck.current = now;
+    checking.current = true;
+    const revision = studioRevision.current;
     try {
       const status = await checkAction(studioId);
+      if (revision !== studioRevision.current) return;
       setSwitchedTo(status.switched ? { name: status.studioName } : null);
     } catch {
       return;
+    } finally {
+      checking.current = false;
     }
   }, [checkAction, studioId]);
 
@@ -63,11 +72,12 @@ export function PageStudioGuard({ studioId, studioName, checkAction, switchBackA
       channel.onmessage = (event: MessageEvent) => {
         const data = event.data as { studioId?: unknown; studioName?: unknown } | null;
         if (!data || typeof data.studioId !== "string") return;
+        studioRevision.current += 1;
         setSwitchedTo(data.studioId === studioId ? null : { name: typeof data.studioName === "string" ? data.studioName : null });
       };
     }
     const onVisible = () => {
-      if (document.visibilityState === "visible") void recheck(false);
+      if (checkOnReturn && document.visibilityState === "visible") void recheck(false);
     };
     const onRecheck = () => void recheck(true);
     // Security: a download is a plain navigation, so export links carry the page studio as a parameter.
@@ -83,6 +93,7 @@ export function PageStudioGuard({ studioId, studioName, checkAction, switchBackA
     document.addEventListener("click", onClick, true);
     window.addEventListener(RECHECK_EVENT, onRecheck);
     return () => {
+      studioRevision.current += 1;
       if (stamp === studioId) stamp = null;
       channel?.close();
       if (channelRef.current === channel) channelRef.current = null;
@@ -90,7 +101,7 @@ export function PageStudioGuard({ studioId, studioName, checkAction, switchBackA
       document.removeEventListener("click", onClick, true);
       window.removeEventListener(RECHECK_EVENT, onRecheck);
     };
-  }, [studioId, studioName, recheck]);
+  }, [studioId, studioName, checkOnReturn, recheck]);
 
   if (!switchedTo) return null;
   const other = switchedTo.name;

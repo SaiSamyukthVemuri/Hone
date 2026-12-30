@@ -4,7 +4,7 @@ import { readWaitlistStartOutcome } from "@/lib/sms/start-reply-waitlist";
 import { waitlistTextChoiceReader } from "@/lib/sms/waitlist-reconsent-store";
 import { textChoiceSkip } from "@/lib/waitlist/delivery/text-choice";
 import { adminQuery, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
-import { inRolledBackTx, rpcOver, sid } from "./helpers/deploy-first";
+import { functionSql, inRolledBackTx, rpcOver, sid } from "./helpers/deploy-first";
 
 // #2015 ships 0428 deploy-first-compatible: the application deploys first, then 0428 is applied. Each state is built inside a rolled-back
 // transaction from the full chain. "#1997's app" is the stack before #2015: it calls none of 0428's objects.
@@ -25,6 +25,8 @@ afterAll(async () => {
   await closePool();
 });
 
+// Reconstruct the historical reader before comparing both sides of 0428. The 0730 reader depends on its table.
+const priorReader = functionSql("0426_sms_consent_renewal.sql", "sms_send_permission_facts");
 // The chain without 0428: its two tables and every function it adds are gone. 0428 replaces no earlier function.
 async function before0428(q: UserQuery) {
   await q(`drop table public.waitlist_sms_reconsent_events, public.waitlist_sms_reconsent_attempts cascade`);
@@ -86,6 +88,7 @@ const columns = async (q: UserQuery) =>
 describe.runIf(chainHas0428)("0428 is deploy-first-compatible (#2015)", () => {
   it("old_app_new_schema: 0428 is additive. Every other public function and every other table's columns are identical with and without it", async () => {
     await inRolledBackTx(async (q) => {
+      await q(priorReader);
       const withDefs = await definitions(q);
       const withCols = await columns(q);
       await before0428(q);
@@ -96,6 +99,7 @@ describe.runIf(chainHas0428)("0428 is deploy-first-compatible (#2015)", () => {
 
   it("new_app_old_schema: the missing reader means no choice can exist, so a waitlist text is not skipped for it; the START reply claims nothing", async () => {
     await inRolledBackTx(async (q) => {
+      await q(priorReader);
       await before0428(q);
       const e = await entry(q);
       expect(await choice(q, e)).toEqual({ ok: true, emailOnly: false });
@@ -142,8 +146,10 @@ describe.runIf(chainHas0428)("0428 is deploy-first-compatible (#2015)", () => {
   });
 
   it("stop_suppression: a STOP to the studio's number stands the same with and without 0428, and an email-only choice never lifts it", async () => {
-    for (const applied of [true, false]) {
+    for (const state of ["current", "after0428", "before0428"]) {
       await inRolledBackTx(async (q) => {
+        if (state !== "current") await q(priorReader);
+        const applied = state !== "before0428";
         if (!applied) await before0428(q);
         const phone = `+1604555${String(Math.floor(Math.random() * 1e4)).padStart(4, "0")}`;
         const e = await entry(q, phone);

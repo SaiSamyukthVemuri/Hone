@@ -59,6 +59,23 @@ describe("the payment-method breakdown adds no rule: it regroups the lines and m
     expect(d.totals.paidCents).toBe(6000);
     expect(methodBreakdown(d)!.map((x) => [x.kind, x.cents])).toEqual([["collected_card_session", 6000]]);
   });
+  it("ties gross to the original methods even across a full refund, a partial refund and a refunded fee", () => {
+    const refunded = visit({ appointmentId: "a7", lines: [{ kind: "refunded_card_session", cents: 6000, source: "card" }] });
+    const partial = visit({ appointmentId: "a8", lines: [{ kind: "collected_cash", cents: 6000, source: "settlement" }, { kind: "refunded_partial", cents: 1500, source: "settlement" }] });
+    const waived = visit({ appointmentId: "a11", lines: [{ kind: "waived", cents: 6000, source: "settlement" }] });
+    const fee = { appointmentId: "f1", clientId: "c1", localDate: "2026-11-06", startsAt: "2026-11-06T15:00:00Z", reason: "no_show_fee", feeCandidates: [{ source: "settlement_quote", cents: 2500 }], lines: [{ kind: "refunded_card_fee", cents: 2500, source: "card" }] };
+    const d = docFor([refunded, partial, waived], { feeItems: [fee] });
+    expect(methodBreakdown(d, "gross")!.map((m) => [m.kind, m.cents])).toEqual([["collected_card_session", 6000], ["collected_card_fee", 2500], ["collected_cash", 6000]]);
+    const out = html(d);
+    expect(out).toContain("Gross collected $145.00 · Refunded $100.00 · Net collected $45.00");
+    expect(out).toContain("Collected by method (gross)");
+    expect(out).toMatch(/<span>Card<\/span><span[^>]*>\$60\.00<\/span>/);
+    expect(out).toMatch(/<span>Card fees<\/span><span[^>]*>\$25\.00<\/span>/);
+    expect(out).not.toContain("NaN%");
+    expect(out).not.toContain("Infinity%");
+    d.totals.originalPaidCents += 1;
+    expect(methodBreakdown(d, "gross")).toBeNull();
+  });
   it("is null when nothing was collected, and null whenever the groups do not add up to the total (never a figure beside a different total)", () => {
     expect(methodBreakdown(docFor([visit({ lines: [], feeCandidates: [] })]))).toBeNull();
     const d = docFor([visit()]);
@@ -72,10 +89,10 @@ describe("the payment-method breakdown adds no rule: it regroups the lines and m
   });
 });
 describe("the client statement, restyled", () => {
-  it("shows a prominent total, the VERIFIED sentence unchanged, the visit count and the method list", () => {
+  it("shows a prominent total, the summary sentence naming each figure, the visit count and the method list", () => {
     const out = html(docFor([visit(), split]));
     expect(out).toMatch(/aria-hidden="true"[^>]*>\$120\.00<\/p>/);
-    expect(out).toMatch(/\$120\.00 paid<\/p>/);
+    expect(out).toMatch(/Gross collected \$120\.00 · Refunded \$0\.00 · Net collected \$120\.00<\/p>/);
     expect(out).toMatch(/2 visits/);
     expect(out).toMatch(/Collected by method/);
     expect(out).toMatch(/<span>Card<\/span><span[^>]*>\$100\.00<\/span>/);
@@ -124,10 +141,10 @@ describe("the client statement, restyled", () => {
     expect(out).toMatch(/<span class="text-right">Collected<\/span>/);
     expect(out).toMatch(/rounded-xl border border-line/);
   });
-  it("still shows the off-document notice and the total-paid definition", () => {
+  it("still shows the off-document notice and the Net collected definition", () => {
     const out = html(docFor([visit()]), { offDocumentWithMoney: 2 });
     expect(out).toMatch(/2 upcoming bookings have payments recorded/);
-    expect(out).toMatch(/Total spend is money recorded as collected and kept/);
+    expect(out).toMatch(/Net collected is money recorded as collected and kept/);
   });
 });
 describe("presentation only: the views reach no loader, client, write, Stripe or mail layer", () => {

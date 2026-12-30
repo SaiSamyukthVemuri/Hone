@@ -27,9 +27,12 @@ type Reservation = ReservationRow & { resource_key: string };
 type Hours = Omit<Parameters<typeof resolvePractitionerDayAvailability>[0], "date" | "dayOfWeek" | "practitionerId" | "capacityEnabled">;
 
 export type NoOpenTime = "paused" | "no_services" | "nobody" | "no_hours";
+export type OpenDay = DayMinutes & { date: string; works: boolean };
 export type OpenTime =
-  | { known: true; minutes: number; days: DayMinutes[]; firstStart: string | null; worksThisWeek: boolean }
+  | { known: true; minutes: number; days: OpenDay[]; firstStart: string | null; worksThisWeek: boolean }
   | { known: false; reason: NoOpenTime };
+
+const nextDays = (today: string) => Array.from({ length: DAYS_AHEAD }, (_, i) => addDays(today, i));
 
 export function openTime(args: {
   timezone: string;
@@ -39,16 +42,17 @@ export function openTime(args: {
   blockouts: ReadonlyArray<{ starts_on: string; ends_on: string }>;
   reservations: readonly Reservation[];
   calendars: ReadonlyArray<{ practitionerId: string | null; shortestVisit: number }>;
+  dates?: readonly string[];
 }): OpenTime {
   const { timezone: tz, now, calendars } = args;
   if (calendars.length === 0) return { known: false, reason: "nobody" };
   const buffer = Math.max(0, args.bufferMinutes);
-  const today = localDateString(now, tz);
+  const dates = args.dates ?? nextDays(localDateString(now, tz));
   let configured = false;
   let worksThisWeek = false;
   let firstStart: string | null = null;
-  const days = Array.from({ length: DAYS_AHEAD }, (_, i) => {
-    const date = addDays(today, i);
+  const days = dates.map((date) => {
+    let works = false;
     const dayStart = utcInstantFromLocal(date, "00:00", tz);
     const closed = args.blockouts.some((b) => b.starts_on <= date && b.ends_on >= date);
     let ms = 0;
@@ -62,7 +66,7 @@ export function openTime(args: {
       });
       if (availability) configured = true;
       if (closed || !availability?.isOpen || !availability.openTime || !availability.closeTime) continue;
-      worksThisWeek = true;
+      works = worksThisWeek = true;
       const day = {
         dateStr: date,
         tz,
@@ -80,7 +84,7 @@ export function openTime(args: {
         if (first && (firstStart === null || first < firstStart)) firstStart = first;
       }
     }
-    return { label: localWeekdayDate(dayStart, tz), minutes: Math.round(ms / 60_000) };
+    return { date, works, label: localWeekdayDate(dayStart, tz), minutes: Math.round(ms / 60_000) };
   });
   if (!configured) return { known: false, reason: "no_hours" };
   return { known: true, minutes: days.reduce((sum, d) => sum + d.minutes, 0), days, firstStart, worksThisWeek };
@@ -91,23 +95,24 @@ export async function loadOpenTime(
   studio: OpenTimeStudio,
   scope: RosterScope,
   now: Date,
+  dates: readonly string[] = nextDays(localDateString(now, studio.timezone)),
 ): Promise<OpenTime | null> {
   // Security: the studio's open time is read for owners only.
   if (viewer.role !== "owner") return null;
   const ownCalendars = studio.practitioner_capacity_enabled === true;
   if (ownCalendars && studio.practitioner_capacity_booking_enabled !== true) return { known: false, reason: "paused" };
   const tz = studio.timezone;
-  const today = localDateString(now, tz);
-  const last = addDays(today, DAYS_AHEAD - 1);
+  const start = dates[0]!;
+  const last = dates.at(-1)!;
   const buffer = Math.max(0, studio.buffer_minutes ?? 0);
   const supabase = await createClient();
-  const from = reservationWindowStartUtc(utcInstantFromLocal(today, "00:00", tz), buffer).toISOString();
+  const from = reservationWindowStartUtc(utcInstantFromLocal(start, "00:00", tz), buffer).toISOString();
   const until = new Date(utcInstantFromLocal(addDays(last, 1), "00:00", tz).getTime() + buffer * 60_000).toISOString();
   const [defaults, overrides, blockouts, services, people, reservations] = await timed("dashboard.tiles-open-time", () =>
     Promise.all([
-      getAvailabilityDefaults(studio.id),
-      getOverridesForRange(studio.id, today, last),
-      getBlockouts(studio.id),
+      getAvailabilityDefaults(studio.id, true),
+      getOverridesForRange(studio.id, start, last, true),
+      getBlockouts(studio.id, true),
       supabase.from("services").select("id, default_duration_minutes").eq("studio_id", studio.id).eq("active", true),
       ownCalendars
         ? supabase
@@ -116,20 +121,24 @@ export async function loadOpenTime(
             .eq("studio_id", studio.id)
             .eq("active", true)
         : Promise.resolve({ data: [], error: null }),
-      fetchAllRows<Reservation>((a, b) =>
-        supabase
+      fetchAllRows<Reservation & { id: string }>(async (a, b) => {
+        const part = await supabase
           .from("studio_calendar_reservations")
-          .select("starts_at, ends_at, source_kind, source_id, resource_key")
+          .select("id, starts_at, ends_at, source_kind, source_id, resource_key")
           .eq("studio_id", studio.id)
           .lt("starts_at", until)
           .gt("ends_at", from)
           .order("starts_at", { ascending: true })
           .order("id", { ascending: true })
-          .range(a, b),
-      ),
+          .range(a, b);
+        if (!Array.isArray(part.data)) throw new Error("Failed to load open time");
+        return part;
+      }, { rowKey: (r) => r.id }),
     ]),
   );
-  if (services.error || people.error || reservations.error) throw new Error("Failed to load open time");
+  if (services.error || people.error || reservations.error || !reservations.data
+    || !Array.isArray(services.data) || !Array.isArray(people.data) || services.data.length >= 1000 || people.data.length >= 1000
+    || !Array.isArray(defaults) || !Array.isArray(overrides) || !Array.isArray(blockouts)) throw new Error("Failed to load open time");
   const lengths = new Map(((services.data ?? []) as Array<{ id: string; default_duration_minutes: number }>).map((s) => [s.id, s.default_duration_minutes]));
   if (lengths.size === 0) return { known: false, reason: "no_services" };
   // Constraint: the same people the calendar's Find a time offers, who are active and assigned to an active service.
@@ -148,5 +157,6 @@ export async function loadOpenTime(
     blockouts,
     reservations: reservations.data ?? [],
     calendars,
+    dates,
   });
 }

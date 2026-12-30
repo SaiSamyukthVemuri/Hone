@@ -1,6 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isSmsDestinationInScope, normalizePhoneForSms } from "./phone";
+import { sharedNumberHoldOn } from "./shared-number-day";
+import type { TwilioAccount } from "./twilio-account";
 
 export const US_CARRIER_BLOCK_ERROR_CODE = 30034;
 export const LANDLINE_ERROR_CODE = 30006;
@@ -84,8 +86,11 @@ export async function isLandlineDestination(admin: SupabaseClient, input: { stud
 // Security: the callback blocks the pair noted here, not the subject's current number.
 export async function noteSmsSendDestination(
   admin: SupabaseClient,
-  input: { messageId: string; to: string; senderE164: string },
-): Promise<void> {
+  input: { messageId: string | null; to: string; senderE164: string; account: TwilioAccount },
+): Promise<boolean> {
+  // Security: a shared send needs a durable link to find missed stops in this studio's account.
+  const required = input.account.owner === "hone" && sharedNumberHoldOn();
+  if (!input.messageId) return !required;
   const answer = await boundedRpc(() =>
     admin.rpc("note_sms_send_destination", {
       p_message_id: input.messageId,
@@ -94,6 +99,7 @@ export async function noteSmsSendDestination(
     }),
   );
   if (!answer.ok && answer.shape !== "missing") log("sms_send_destination_note_failed", { shape: answer.shape });
+  return !required || (answer.ok && answer.data === true);
 }
 
 const BLOCK_RESULTS = ["blocked", "not_blocking", "no_destination", "unknown_message", "invalid_input"] as const;

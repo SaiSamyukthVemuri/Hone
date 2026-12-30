@@ -6,8 +6,8 @@ import Link from "next/link";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { splitBillFeeFields, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
 import type { CheckoutMethod } from "@/components/checkout-method-picker";
-import { SessionPaymentPrepareCard, type ReceiptHrefFor } from "@/components/session-payment-prepare-card";
-import { AppointmentSettlementControls } from "@/components/appointment-settlement-controls";
+import type { ReceiptHrefFor } from "@/components/session-payment-prepare-card";
+import { loadCheckoutControls } from "./load-checkout-controls";
 import {
   prepareSessionPaymentChargeAction,
   executeSessionPaymentChargeAction,
@@ -20,7 +20,6 @@ import {
   openCheckoutChartAction,
   type QuickCheckoutContextResult,
 } from "@/app/(app)/quick-checkout-actions";
-import { SplitVisitPayments } from "@/components/split-visit-payments";
 import { ChargeAgainOffer } from "@/components/charge-again-offer";
 import { splitOfferFor } from "@/lib/billing/charge-again";
 import {
@@ -50,6 +49,7 @@ export function QuickCheckoutModal({
   initialFeeDraft?: CheckoutFeeDraft;
   stayOnPage?: boolean;
 }) {
+  const [controls, setControls] = useState<Awaited<ReturnType<typeof loadCheckoutControls>> | null>(null);
   const [ctx, setCtx] = useState<QuickCheckoutContextResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -79,13 +79,16 @@ export function QuickCheckoutModal({
         setLoading(true);
         setLoadError(null);
         setCtx(null);
+        setSplit(null);
       }
       return Promise.all([
+        loadCheckoutControls(),
         getQuickCheckoutContextAction(appointmentId),
         getSplitStateAction(appointmentId).catch(() => ({ enabled: false, state: null as SplitState | null })),
       ])
-        .then(([result, splitResult]) => {
+        .then(([loaded, result, splitResult]) => {
           if (seq !== requestSeq.current || !openRef.current) return;
+          setControls(loaded);
           setCtx(result);
           setSplit(splitResult);
           if (!silent) setLoadError(null);
@@ -158,6 +161,7 @@ export function QuickCheckoutModal({
 
   if (!open) return null;
 
+  const { AppointmentSettlementControls, SessionPaymentPrepareCard, SplitVisitPayments } = controls ?? {};
   const splitBill = split?.state?.ledger.bill ?? null;
   const splitActive = !loading && !!splitBill && !!split?.state;
   const splitOffer = loading || !ctx || waiverSelected ? null : splitOfferFor({
@@ -228,7 +232,7 @@ export function QuickCheckoutModal({
           </p>
         )}
 
-        {!loading && !chartPending && !splitActive && ctx && ctx.ok === false && (
+        {!loading && !chartPending && !splitActive && AppointmentSettlementControls && ctx && ctx.ok === false && (
           <div className="mt-4 flex flex-col gap-3" data-testid="quick-checkout-ineligible">
 
             {ctx.settlement?.canRecord && (ctx.settlement.quotedAmountCents !== 0 || ctx.settlement.settledMethod) && (
@@ -282,7 +286,7 @@ export function QuickCheckoutModal({
         {!loading && ctx?.settlement && initialFeeDraft && ctx.settlement.quotedAmountCents !== initialFeeDraft.referenceCents && (
           <p role="status" className="mt-3 text-sm">The booked fee changed. Review the current fee before confirming.</p>
         )}
-        {!loading && !splitActive && ctx && ctx.ok === true && (
+        {!loading && !splitActive && SessionPaymentPrepareCard && ctx && ctx.ok === true && (
           <div className="mt-3 flex flex-col gap-3">
             <div className="text-xs text-neutral-500 dark:text-neutral-400">
               <span className="font-medium text-neutral-700 dark:text-neutral-200">
@@ -365,7 +369,7 @@ export function QuickCheckoutModal({
           </div>
         )}
 
-        {splitActive && split?.state && splitBill && (
+        {splitActive && split?.state && splitBill && SplitVisitPayments && (
           <div className="mt-3">
             <SplitVisitPayments
               appointmentId={appointmentId}

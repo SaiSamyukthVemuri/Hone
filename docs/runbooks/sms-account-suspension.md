@@ -167,19 +167,21 @@ This does two things (0427):
 
 - A listed number or Messaging Service can never become a studio's sender. Every claim, adoption or activation that tries is
   refused by the database.
-- So a STOP or START sent to Hone's shared number acts on the shared number only, never on a studio's own number.
+- A listed shared number stays distinct from a studio's own number. Check the shared hold in §2e before interpreting a STOP or START.
 
 The list is append-only.
 
 ### 2e. STOP and START are per number
 
-Until the day in `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` Hone's shared number is an exception: a STOP to it blocks every number until a START
-to it, and a STOP to a studio's own number blocks the shared number too, until a START to that own number (`docs/runbooks/sms-p0-activation.md` §2b).
+With `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` unset or before that day, a shared STOP blocks every number.
+A dedicated STOP also blocks the shared number. A valid START or UNSTOP clears only its own known STOP.
+Two independent STOPs need two restarts. A carried block remains on the new number after a shared restart.
+Incomplete or conflicting evidence keeps delivery blocked. Follow `docs/runbooks/sms-p0-activation.md` §2b
+before any change to the hold.
 
-A STOP blocks texts to that phone from the number it was sent to, and a START to the same number lifts it (owner decision, 11 Dec 2026). A STOP
-to Hone's shared number does not block a studio's own number, and a STOP to one studio's number does not block another studio.
-Waitlist texts follow the same rule: a STOP stops them from that number only, and a START to the same number turns them back on. A STOP whose number is unknown blocks every number and
-no START lifts it. When a studio is deleted, a STOP sent to its former number stays keyed to that number and blocks nothing else.
+Outside the hold, a STOP affects only its own sender. Waitlist texts follow the same rule: a STOP stops them from that number only,
+and a START to that number still requires valid permission. A STOP whose number is unknown blocks every number and
+no START lifts it. A studio deletion never grants new permission.
 
 ## 3. What clients and studios experience
 

@@ -2,7 +2,8 @@
 import { act, createElement, type ComponentProps } from "react";
 import { accessibleName } from "@/tests/helpers/accessible-name";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadCheckoutControls } from "@/components/load-checkout-controls";
 import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-card";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import type { CheckoutMethod } from "@/components/checkout-method-picker";
@@ -36,6 +37,7 @@ const eligible: SessionPaymentEligibility = {
 let host: HTMLDivElement;
 let root: Root;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+beforeAll(async () => { await loadCheckoutControls(); });
 beforeEach(() => {
   vi.clearAllMocks();
   record.mockResolvedValue({ ok: true });

@@ -246,6 +246,8 @@ select id, status, starts_at,
 
 ## Failed SMS handling
 
+When someone still receives email only after START, check for an independent STOP on the other sender or missing copy evidence. Confirm the sender mapping and the 0730 permission reader in the approved environment. Never change consent records or replay a send to diagnose this. See [the texting activation runbook](runbooks/sms-p0-activation.md). During the shared hold also check whether an incomplete linked account history or a changed account list prevented the send. Keep that recipient on email while evidence is incomplete.
+
 ```sql
 select appointment_id, kind, claimed_at, sent_at, twilio_sid,
        failure_code, failure_message

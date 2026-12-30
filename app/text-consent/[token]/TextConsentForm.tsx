@@ -50,9 +50,9 @@ export function TextConsentDone({ studioName, startHelps, startNumber }: Agreed)
   }
   return (
     <p data-testid="text-consent-done" className="text-[16px]">
-      Thank you. {studioName} has your agreement. Texts start unless you have replied STOP to one of its texts; if you have, reply START to{" "}
-      {startNumber ?? <>that studio&rsquo;s number</>}. If texts don&rsquo;t start after that, appointment messages keep coming by email. Reply STOP to any
-      text to stop.
+      Thank you. {studioName} has your agreement. If you previously stopped texts from this number, reply START to{" "}
+      {startNumber ?? <>that studio&rsquo;s number</>}. If you stopped texts on two numbers, each needs its own START.
+      If texts don&rsquo;t start, appointment messages keep coming by email. Reply STOP to any text to stop.
     </p>
   );
 }

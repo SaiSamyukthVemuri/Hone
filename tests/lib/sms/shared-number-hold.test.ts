@@ -8,7 +8,7 @@ vi.mock("@/app/text-consent/[token]/actions", () => ({ confirmTextConsentFormAct
 import { TextConsentDone } from "@/app/text-consent/[token]/TextConsentForm";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
 import { WAITLIST_SMS_NOTICE_LINES, appointmentSmsConsentText, smsConsentShown, type SmsConsentText } from "@/lib/sms/appointment-sms-copy";
-import { decideStart, decideStop, sharedNumberReach, smsSendVerdict, type SenderKeywordFacts, type SmsPermissionFacts } from "@/lib/sms/consent-ledger";
+import { decideStart, decideStop, parseSmsPermissionFacts, sharedNumberReach, smsSendVerdict, type SenderKeywordFacts, type SmsPermissionFacts } from "@/lib/sms/consent-ledger";
 import { noteProviderOptOut, recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
 import {
   HELD_WAITLIST_SMS_NOTICE_LINES,
@@ -75,7 +75,7 @@ function sequences(longest: number): Message[][] {
   }
   return all;
 }
-const facts = (keywords: SenderKeywordFacts[]): SmsPermissionFacts => ({ phone: CLIENT, purposes: ["appointment_reminders"], unwordedConsent: false, keywords });
+const facts = (keywords: readonly SenderKeywordFacts[]): SmsPermissionFacts => ({ phone: CLIENT, purposes: ["appointment_reminders"], unwordedConsent: false, keywords });
 function ledgerAfter(messages: Message[], dayPassesAt: number, env: Record<string, string | undefined>): SenderKeywordFacts[] {
   const ledger = new Map<string | null, SenderKeywordFacts>();
   messages.forEach((m, i) => {
@@ -92,7 +92,7 @@ function ledgerAfter(messages: Message[], dayPassesAt: number, env: Record<strin
   });
   return [...ledger.values()];
 }
-const mayText = (keywords: SenderKeywordFacts[], sender: string, now = FROM_THE_DAY) =>
+const mayText = (keywords: readonly SenderKeywordFacts[], sender: string, now = FROM_THE_DAY) =>
   smsSendVerdict(facts(keywords), { purpose: "appointment_reminders", sender }, sharedNumberReach(ENV, now)).ok;
 
 describe("before the day, START works and a STOP reaches as far as it does today", () => {
@@ -105,16 +105,27 @@ describe("before the day, START works and a STOP reaches as far as it does today
   const [ALL, NONE] = [{ shared: true, a: true, b: true }, { shared: false, a: false, b: false }];
   it.each<[string, Message[], Record<string, boolean>]>([
     ["a STOP to the shared number stops every number", [stop(SHARED)], NONE],
-    ["START to it turns them all back on", [stop(SHARED), start(SHARED)], ALL],
+    ["START on the shared number clears the only STOP", [stop(SHARED), start(SHARED)], ALL],
     ["so does one START after two STOPs", [stop(SHARED), stop(SHARED), start(SHARED)], ALL],
     ["START to another number does not", [stop(SHARED), start(A)], NONE],
     ["a STOP to a studio's own number also stops the shared one, and no other studio's", [stop(A)], { shared: false, a: false, b: true }],
-    ["START to that own number turns both back on", [stop(A), start(A)], ALL],
+    ["START on the studio number clears its one STOP for both", [stop(A), start(A)], ALL],
     ["START to the shared number does not", [stop(A), start(SHARED)], { shared: false, a: false, b: true }],
     ["a STOP that names no number stops all, and no START helps", [stop(null), start(SHARED), start(A)], NONE],
     ["START without a STOP changes nothing", [start(SHARED)], ALL],
   ])("%s", (_name, messages, expected) => {
     expect(can(messages)).toEqual(expected);
+  });
+  it.each([
+    [SHARED, A, SHARED, A], [SHARED, A, A, SHARED],
+    [A, SHARED, SHARED, A], [A, SHARED, A, SHARED],
+  ])("after independent STOPs to %s then %s, START to %s leaves %s stopped", (first, second, restart, other) => {
+    const once = [stop(first), stop(second), start(restart)];
+    expect(can(once)).toEqual({ shared: false, a: false, b: restart === SHARED });
+    expect(can([...once, start(other)])).toEqual(ALL);
+    const ledger = ledgerAfter(once, once.length, ENV);
+    expect(mayText(ledger, restart, FROM_THE_DAY)).toBe(true);
+    expect(mayText(ledger, other, FROM_THE_DAY)).toBe(false);
   });
   it("in every order of up to four messages it is never looser than the lasting rule", () => {
     const all = sequences(4);
@@ -130,10 +141,40 @@ describe("before the day, START works and a STOP reaches as far as it does today
     expect(all).toHaveLength(1 + 7 + 7 ** 2 + 7 ** 3 + 7 ** 4);
     expect(stricter).toBeGreaterThan(0);
   });
+  const at = (minute: number) => new Date(Date.UTC(2027, 0, 1, 0, minute)).toISOString();
+  const restored = { sender: SHARED, last_stop_at: at(1), last_start_at: at(5), stop_stands: false };
+  const copied = { sender: A, last_stop_at: at(1), last_start_at: null, stop_stands: true, standing_stops_copied_from: SHARED };
+  const parse = (...keywords: unknown[]) => parseSmsPermissionFacts({
+    phone: CLIENT, purposes: ["appointment_reminders"], unworded_consent: false, keywords,
+  });
   it("a STOP copied to a studio's new number does not keep the shared one stopped after START", () => {
-    const at = (minute: number) => new Date(Date.UTC(2027, 0, 1, 0, minute)).toISOString();
-    const ledger = [{ sender: SHARED, lastStopAt: at(1), lastStartAt: at(5) }, { sender: A, lastStopAt: at(1), lastStartAt: null }];
+    const ledger = parse(restored, copied)!.keywords;
     expect([SHARED, A].map((sender) => mayText(ledger, sender, BEFORE))).toEqual([true, false]);
+  });
+  it.each([undefined, null, B])("matching timestamps cannot prove a copy with provenance %s", (source) => {
+    const ledger = parse(restored, { ...copied, standing_stops_copied_from: source })!.keywords;
+    expect(mayText(ledger, SHARED, BEFORE)).toBe(false);
+  });
+  it("does not mistake independent STOPs within the same millisecond for a copy", () => {
+    for (const time of ["2026-10-01T10:00:00.000001Z", "2026-10-01T10:00:00.000002Z"]) {
+      const ledger = [
+        { sender: SHARED, lastStopAt: "2026-10-01T10:00:00.000001Z", lastStartAt: "2026-10-01T10:05:00Z" },
+        { sender: A, lastStopAt: time, lastStartAt: null, stopStands: true },
+      ];
+      expect(mayText(ledger, SHARED, BEFORE)).toBe(false);
+    }
+  });
+  it("rejects malformed copy evidence", () => {
+    expect(parse(restored, { ...copied, standing_stops_copied_from: "true" })).toBeNull();
+  });
+  it("a copied STOP still needs a later START on the shared number and cannot cancel other STOPs", () => {
+    for (const keywords of [
+      [copied],
+      [copied, { ...restored, last_stop_at: null }],
+      [copied, { ...restored, last_start_at: at(1) }],
+      [copied, { ...restored, last_start_at: null }],
+      [copied, restored, { ...copied, sender: B, standing_stops_copied_from: null }],
+    ]) expect(mayText(parse(...keywords)!.keywords, SHARED, BEFORE)).toBe(false);
   });
   it("while nobody knows which number is shared, any STOP that stands blocks every number", () => {
     const reach = sharedNumberReach({ ...ENV, TWILIO_FROM_NUMBER: "" }, BEFORE);
@@ -279,6 +320,12 @@ describe("what the pages say", () => {
     expect(dated).toContain("Hone's shared number is an exception until January 24, 2027.");
     expect(undated).toContain("Hone's shared number is an exception for now.");
     for (const page of [dated, undated]) expect(page).toContain("A STOP from the time when START did not work there yet stays: START cannot undo it, and neither can agreeing to texts again: that person gets email instead, if the studio has an email address for them.");
+    for (const page of [dated, undated]) {
+      expect(page).toContain("If you sent STOP to both numbers, text START to each one");
+      expect(page).toContain("A START only lifts a STOP sent to that same number.");
+      expect(page).toContain("texts from the new number may stay off.");
+      expect(page).not.toMatch(/undoes both|turns them back on/);
+    }
     expect(undated).not.toMatch(/\d|until|before/);
   });
   it("a client who agrees while START can't help is never told to reply START", () => {

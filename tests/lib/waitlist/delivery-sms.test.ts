@@ -419,11 +419,17 @@ describe("owner decision, 11 Dec 2026: the invitation follows the per-number STO
     expect(await send()).toEqual({ state: "skipped", reason: "opted_out" });
   });
 });
-describe("a practitioner-recorded consent is texted like any recorded consent (D4(2))", () => {
-  it("consent on record, no STOP, no verification: one text", async () => {
+describe("personal waitlist agreement is required even if staff entered the phone", () => {
+  it("the claim returns personal consent with no STOP, so the invitation is sent once", async () => {
     h.claim = { data: [target({ mobile_verified_at: null })], error: null };
     expect(await send()).toEqual({ state: "accepted" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it("when the claim masks a staff attestation the invitation stays email-only", async () => {
+    h.claim = { data: [target({ sms_consent_at: null, mobile_verified_at: null })], error: null };
+    expect(await send()).toEqual({ state: "skipped", reason: "no_consent" });
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "no_consent" })]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
   it("no consent on record: no text, whatever the phone", async () => {
     h.claim = { data: [target({ sms_consent_at: null })], error: null };

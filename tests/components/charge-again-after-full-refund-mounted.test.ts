@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadCheckoutControls } from "@/components/load-checkout-controls";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -55,6 +56,7 @@ function type(el: HTMLInputElement, value: string) {
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   act(() => { set.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); });
 }
+beforeAll(async () => { await loadCheckoutControls(); });
 beforeEach(() => { S.splitEnabled = true; S.attempt = attempt(); S.starts = []; });
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; host = null; });
 

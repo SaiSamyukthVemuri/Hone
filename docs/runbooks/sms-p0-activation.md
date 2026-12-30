@@ -66,14 +66,15 @@ Related: [migration-first-process.md](./migration-first-process.md) · [../08_EM
 | 21i | **HON-214, no text for 90 days to a number that can't receive any** | **`0721`** | **After `0449`, before its application.** Twilio reports error 30006 for a landline or a carrier that it can't reach, after it has billed the text. `0721` lets the table of `0449` keep such a number too, for every sender of the studio. The studio's owner reads it on the visit and on the client's overview. The block and the line end when the client gets another number, or 90 days after the last 30006. 30005 blocks nothing, because it can be a phone that is off. Without it the application treats a 30006 as it does today. Its way back goes before the one of `0449` and is refused while there are 30006 rows, unless their exact count is confirmed. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21j | **HON-93, a studio's own number needs a plan** | **`0722`** | **Migration first:** after `0458`, `0650` and `0663`, before the merge, and before the first US studio may text. A number in an account that Hone opened texts only while the studio's plan runs, by the same function as the shared number (`studio_has_running_plan`): a paid plan or an accepted agreement, with the same days of grace as in billing. A number of the older account is not asked. The texts stop and start again with the plan, and STOP, START and HELP go on. The studio's page then says that texts come with a plan, and `/admin/texting` says "Number costs money, studio has no plan". Nothing gives a number back by itself: that is a step at Hone with its own approval. If the application is live first, `/admin/texting` says for each such studio that its state could not be read. Its way back lets these numbers text without a plan again, and goes before the ways back of `0663` and `0650`: with `0663` taken back first, a number that needs a plan sends nothing, because nobody can read the plan. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 | 21k | **HON-93, a limit on how many numbers Hone buys** | **`0723`** | **Migration first:** after `0191`, `0605`, `0650` and `0660`, before the merge, and before `TWILIO_HONE_REGISTRATION_ENABLED` opens. Right before each purchase Hone asks the database, one purchase at a time: a paid plan that runs now (or a studio named in `HONE_SMS_OWN_NUMBER_STUDIOS`), at most 5 numbers in 24 hours, and at most 25 held. A second try of the same request counts once. A refused studio keeps its details and its chosen number and can press again. How to change the limits: sms-account-suspension.md, §13. Without the file nothing is bought, because an answer that can't be read buys nothing. Its way back goes before the one of `0660` and is refused once a number was bought. **After the first bought number `0723` is not taken back:** the way back is then the older application with `TWILIO_HONE_REGISTRATION_ENABLED` off, and the file stays. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
+| 21l | **HON-219, shared STOP origin** | **`0730`** | **Migration first.** After `0426`, `0427`, `0428`, `0449`, `0458` and `0650`. Reverse `0730` before removing a dependency in rehearsal. Rehearse both orders of two independent STOPs and each START direction. A copied STOP still blocks the new number. An independent STOP or uncertain origin keeps the shared number blocked. |
 
-**One release (rows 10 to 21k).** These rows ship together from one head, so the strictest order in them governs: apply `0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0429`, `0449`, `0458`, `0463`, `0464`, `0476`, `0513`, `0576`, `0650`, `0660`, `0661`, `0662`, `0663`, `0664`, `0720`, `0721`, `0722` and `0723` in that (numeric) order, then merge and deploy at once. The application before this release keeps working on the new schema. The gap has one cost: a client who agrees to texts on the old booking form after `0409` is applied and before the new application is live has consent on the client row only, so the new application texts them nothing until that consent is copied into the ledger (their email is unaffected). Run the release outside booking hours, and count and copy those consents straight after the deploy: §6, *Consents the older application took*.
+**One release (rows 10 to 21l).** These rows ship together from one head, so the strictest order in them governs: apply `0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0429`, `0449`, `0458`, `0463`, `0464`, `0476`, `0513`, `0576`, `0650`, `0660`, `0661`, `0662`, `0663`, `0664`, `0720`, `0721`, `0722`, `0723` and `0730` in that (numeric) order, then merge and deploy at once. The application before this release keeps working on the new schema. The gap has one cost: a client who agrees to texts on the old booking form after `0409` is applied and before the new application is live has consent on the client row only, so the new application texts them nothing until that consent is copied into the ledger (their email is unaffected). Run the release outside booking hours, and count and copy those consents straight after the deploy: §6, *Consents the older application took*.
 
-**The two switches for US numbers.** Until `0722` and `0723` are applied and this application is live, `TWILIO_HONE_REGISTRATION_ENABLED` and `TWILIO_HONE_SENDING_ENABLED` stay off. Then registration may open, with the owner's yes. Sending stays off until the first number is approved and the check in §2d is done. A studio named in `HONE_SMS_OWN_NUMBER_STUDIOS` gets a number without a paid plan, so check its plan first: without one the number costs money and texts nobody.
+**The two switches for US numbers.** Until all 25 migrations through `0730` have passed isolated rehearsal, been approved, applied and verified, and this application is live with checks on both senders, `TWILIO_HONE_REGISTRATION_ENABLED` and `TWILIO_HONE_SENDING_ENABLED` stay off. Then registration may open, with the owner's yes. Sending stays off until the first number is approved and the check in §2d is done. A studio named in `HONE_SMS_OWN_NUMBER_STUDIOS` gets a number without a paid plan, so check its plan first: without one the number costs money and texts nobody.
 
 After the same deploy, also count the STOPs that the older application took and the ledger does not have: §6, *STOPs the older application took*.
 
-**For the owner to decide before the apply: consent follows the phone a client has today.** `0409` copies a client's recorded consent to the phone number on the client row when it is applied. Hone keeps no history of phone changes. If a client agreed with an earlier number and the number was changed since, the copied consent sits on the new number, and nothing in the data can show it. A client who texts STOP to it is stopped as usual.
+**Separate historical-consent decision before applying `0409`.** `0409` copies a client's recorded consent to the phone number on the client row when it is applied. Hone keeps no history of phone changes. If a client agreed with an earlier number and the number was changed since, the copied consent sits on the new number, and nothing in the data can show it. A client who texts STOP to it is stopped as usual. Do not treat this as proof of the original number. Hold the rollout until the owner has decided how to handle these older records and the chosen behavior has passed rehearsal.
 
 **Whether a migration is still pending is DERIVED, never restated:** run `npm run migration:state` on the head. A unit's migration-first gate holds while it reads **MIGRATION-FIRST PENDING** for that unit's migration.
 
@@ -280,35 +281,33 @@ studios that have no approved number of their own:
   | b | A waitlist invitation is not texted in quiet hours; it goes by email only. | Owner, 13 Dec 2026 |
   | c | The shared number texts Canadian phones only. | Owner, 13 Dec 2026 |
   | d | A text needs a consent in the ledger. `0409` copies the existing ones; consents the old application takes between the apply and the deploy are copied by the gap step (§6). | Part of the release; count before and after |
-  | e | START to the shared number lifts a STOP that was recorded since this release, and is answered. How far a STOP reaches stays as today while `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` is empty. | START: owner, 25 Dec 2026. The reach: a later decision of its own |
+  | e | A verified START or UNSTOP to the shared number lifts its known STOP from this release. If nothing resumes, the shared number sends no reply. The shared hold remains while `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` is empty. | START: owner, 25 Dec 2026. The reach: a later decision of its own |
   | f | None on release day. Texts use a texting name only after the studio confirmed one; `0429` starts that table empty. | Part of the release |
   | U1, U2 | None. The pages a text links to (manage, intake, thank-you, invitation) are byte for byte those of production `0066ba594c` (`tests/app/older-account-pages.test.ts`). The studio's name as a heading, "To stop texts from …" and the short footer appear for a studio on an account of its own, and for one with no texting number at all. | Owner condition, 25 Dec 2026 |
-  | U3 | **Open.** A waitlist invitation is no longer texted to a person whose consent the owner recorded; it goes by email only. See below. | The owner |
-  | U4 | **Open.** After a client's phone number changes, the new number gets no text until that client agrees again. See below. | The owner |
+  | U3 | Email only for staff-recorded waitlist consent. The client must personally opt in to get invitation texts. | Approved 29 Dec 2026 |
+  | U4 | Email after a phone change until the client consents again for the new number. | Approved 29 Dec 2026 |
   | U5 | None. The line "We couldn't turn on text reminders, so your appointment reminders will come by email." after a booking never appears on the older account. | Owner condition, 25 Dec 2026 |
   | U6 | The public pages are the same for every studio, so `/privacy`, `/terms`, `/sms-terms` and `/sms-consent` change for all. Each sentence holds for both accounts; the shared number's exceptions are printed as exceptions. | The owner approves the pages |
   | N1 | For the owner of the studio: "Text-message preferences" and "Text-message setup" are one page, "Text messages"; the old address leads there. | The owner approves the release |
   | N2 | For staff: a client who gets no texts for want of a consent has a card "Texts paused" with "Request text consent" on the Messages tab. | The owner approves the release |
   | N3 | For staff: a waitlist consent the owner recorded says "not used for texts: they need to opt in themselves". Follows U3. | With U3 |
 
-  **U3 and U4 are about who may be texted, so the owner decides.** Nothing of the second column is built.
+  **Verify both approved rules on both accounts.** A staff note is evidence of what staff recorded. It cannot replace
+  the client's own waitlist choice. After a number changes, confirm the new number gets no text until the client ticks
+  the box again or answers a consent request. Verify the email path in both cases. A fresh yes cannot lift a STOP.
+  Keep the separate historical-record decision for `0409` in §0 open until resolved. A current phone alone cannot
+  establish which number the client used before rollout.
 
-  | | U3: a consent the owner recorded | U4: a changed phone number |
-  |---|---|---|
-  | Today | The invitation is texted. Hone keeps who recorded the consent, when, and a note of the evidence, but not the words the person agreed to. | The consent stays on the client, so the new number is texted at once. |
-  | With this release | No invitation text; the email goes as today. The person can still choose texts on the waitlist form. | No text to the new number until the client ticks the box again or answers a consent request; emails go as today. On release day nobody loses texts by this: `0409` copies each consent to the number on file that day. |
-  | Why the new rule is safer | The person agreed to the words themselves, and Hone can show which words and when. | The new number may belong to somebody else, who never agreed, or be a typing mistake. |
-  | Keeping today's rule for this one account | A new migration that lets `claim_waitlist_invitation_sms` accept such a consent on the older account only, its tests in a real database, and an exception in `/privacy`, `/terms` and `/sms-consent`, which say that a consent somebody else records is not enough. | A new migration for the send check (`sms_send_permission_facts`) that falls back to the client's own row on the older account only, its tests, and an exception in the same pages. A STOP from the old number would not protect the new one. |
-
-  The counts for the decision are read only, on production, by the coordinator. Production keeps no history of phone numbers (the change logs
-  hold names and profile fields, not `phone`), so U4 cannot be counted exactly.
-
-  Both accounts use the same opt-out rules for signed replies and provider history. A missing or mismatched recipient cannot
-  restore texting. A STOP absent from the ledger still blocks delivery. While the shared hold applies, missing shared history
-  also blocks a US send. If a studio's own key cannot be read, the text is answered 503 and read again later (`sms-account-suspension.md`).
+  Both accounts apply the same opt-out rules to signed replies and provider history. Missing or mismatched recipient
+  evidence cannot restore texting. A provider STOP found without its matching ledger entry holds delivery.
+  During the shared hold, a dedicated send needs shared history. A shared send also needs history from each linked
+  dedicated account for this phone. Incomplete history, an unreadable link or an account change during the check
+  holds that send. A missing inbound key returns 503 for later recovery (`sms-account-suspension.md`).
+  Before mixed operation, reconcile prior inbound gaps for each sender in the approved environment. An erased or
+  never-recorded link cannot identify a previous account. Do not infer the absence of a STOP from missing links.
 - **Until the day in `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL`, a STOP reaches as far as today** (`lib/sms/shared-number-day.ts`; unset keeps
   it so). A STOP to the shared number stops texts to that phone from every studio, and a STOP to a studio's own number stops the shared
-  number too. A START to the number that got the STOP lifts it.
+  number too. START or UNSTOP must reach the number that got the STOP. Two independent STOPs require two restarts.
 - **START on the shared number works from this release on, without a setting (owner, 25 Dec 2026).** Each STOP carries its own proof. The
   released application records the number a STOP was sent to, and only such a STOP can be lifted. `0410` records every earlier STOP without
   a number, and no START lifts one of those, also not after a second STOP. A STOP that arrives after `0410` and before the new application
@@ -327,14 +326,19 @@ studios that have no approved number of their own:
 - **The carry (0427, 0458):** a STOP still standing on the shared number is copied onto a studio's own number when that number is
   approved (10DLC or toll-free), so the phone stays stopped after the studio moves off the shared number; a START to the new number
   lifts it for that number only. Once the studio's own number has a keyword row or a carry marker, the studio never falls back to
-  the shared number.
+  the shared number. A copied block on the new number does not create another independent STOP on the original.
+  During the hold, a START on the shared number can restore shared delivery when only its copy remains on the
+  dedicated number. The copy still blocks dedicated delivery. An independent STOP on either side or an ambiguous
+  origin keeps the shared send blocked. Check the permission facts returned by `0730` before any activation.
 - **HELP** on the older account is answered with the same words as before this release (`OLDER_ACCOUNT_HELP_REPLY`), which name Hone support
   (`support@hone.care`). A number on a studio's own account names the studio. Every outbound template names the studio.
 - **Consent wording follows the account, not the day.** A client of a studio on the older account (the shared number, or a number bought
   there) goes on reading version 2, with the same links as before, also after that day. So does a client whose studio's account cannot be
   read. Everyone else reads version 4. Tests: `tests/lib/sms/shared-number-hold.test.ts`, "which words a client sees". The record keeps
   the words and version the page showed. If the studio's name changed while the page was open, the tick records nothing and the client gets
-  email. **Version 4 needs the owner's approval before production.** Side by side:
+  email. **Obtain approval for appointment version 4 and waitlist reconsent version 5 before production.** The new
+  waitlist wording explains the shared hold and separate restarts. Retain the prior versions as historical evidence.
+  Appointment wording for the older account remains version 2. Compare the appointment forms below.
 
   | | Version 2 (today; stays on the older account) | Version 4 (studios on an account of their own) |
   |---|---|---|
@@ -356,13 +360,13 @@ or `CA`. Another Canadian studio needs no entry: the rule above decides for it. 
    studio that texts today (and `HONE_SMS_SHARED_SENDER_COUNTRIES` unset or `CA`). `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` stays
    empty (row e above); a day is a later decision of the owner. Read back the names and the id
    count (never print the ids). The application before this release ignores these values, so setting them early changes nothing.
-3. **Apply the migrations of rows 10 to 21e** in the order under *One release* (§0), each verified.
+3. **Apply the migrations of rows 10 to 21l** in the order under *One release* (§0), each verified.
 4. **Merge and deploy the application at once.** Its production build fails if step 2 was skipped (`shared-sms-number-env` in
    `scripts/check-production-env-gates.mjs`), and at run time an unset list raises the critical `sms_studio_allowlist_unset` alert.
 5. **Verify:** the next text from the texting studio leaves from the shared number (`sms_outbound_messages` row `accepted`), and no
    `sms_studio_allowlist_*` or `sms_shared_sender_countries_malformed` alert exists.
 
-Rollback: revert the deploy. Do not unset the allowlist to "restore" the old rule: on this change, unset means nobody.
+Rollback requires the safeguards in §7 before reverting the deployment. Do not unset the allowlist to restore the earlier rule.
 
 ## 2d. Hone's commercial Twilio account (each studio's own number)
 
@@ -380,9 +384,10 @@ account, never the studio's country or the client's phone, and one account is ne
 | `TWILIO_HONE_REGISTRATION_ENABLED` | exactly `true`: studios can get a number and send their request. **Each number costs money from then on** | closed |
 | `TWILIO_HONE_SENDING_ENABLED` | exactly `true`: approved numbers on this account send | closed; the owner sees an approved number that is not sending yet |
 
-- All are optional and never fail a build. A missing or malformed value closes the commercial side only; texts from the older account,
-  booking, sign-in and payments do not read them. If both names hold the same account, the commercial side closes and Hone raises
-  `sms_hone_account_same_as_legacy`.
+- A missing or malformed commercial account setting closes commercial sending. Shared delivery for an unrelated
+  phone remains independent. During the shared hold, a phone linked to a dedicated account also needs that
+  account's history. Unreadable linked history holds the text. If both names hold the same account, the commercial
+  side closes and Hone raises `sms_hone_account_same_as_legacy`.
 - **Subaccounts.** Hone makes one at the owner's first setup step, never at sign-up. Its name at Twilio is a random reference, so one that
   was made and not saved is found again instead of made twice. Its key is read from the parent when it is needed, kept in memory for ten
   minutes at most, and never stored or logged.
@@ -432,10 +437,13 @@ account, never the studio's country or the client's phone, and one account is ne
      the number or the setting right first, or the next text is refused in the same way.
   3. **Never record the START for the client.** Once it is right, the studio may ask the client, in person, by phone or by email, to send
      START to the number again if they still want texts. Until then nothing is sent to them.
-- **Rollback:** the release before this one knows one account only. Turn both switches off first. The studios' own numbers would then be asked for
-  on the older account, which refuses them, so their texts stop and those of the shared number go on. Each refused text raises
-  `sms_send_failed`. That release also cannot verify a STOP sent to a studio's own number: keep the rollback short, and compare the
-  subaccounts' message logs with Hone's records before the sending switch opens again.
+- **Rollback after dedicated traffic.** Turn both US switches off. Leave the corrected handling of inbound messages
+  and opt-outs running. Pause each affected studio and turn off all four texting choices before considering an older
+  build that ignores the pause. Confirm the settings remain off and cannot be reopened on the old build. Preserve
+  email-only choices. If these conditions cannot be proved, hold the rollback and correct forward. Keep unrelated
+  Canadian studios on their existing sender. Never roll back the database as part of application recovery.
+  Before reopening, follow §7 to reconcile inbound history, including any gaps on the older build. Verify both STOP
+  orders and both restart directions against the resulting state.
 
 ## 2e. Counts before `0650` is applied (read-only)
 
@@ -722,12 +730,14 @@ Each write needs the owner's per-change approval. For each message id:
    as `p_phone_hashes`, `p_active_key_id` and `p_key_ids`. No script prints them for a real number, so that case needs a small reviewed tool first.
 4. Run the count again. A stamp that still has no ledger STOP keeps blocking its row. Leave it, and report how many are left.
 
-A client who sent STOP to the shared number before the day in §2b stays on email, from every studio. No START and no new yes brings their
-texts back, and nobody at the studio can. That is the rule in production before this release too, and the SMS Terms say it.
+An old STOP without a known receiving number remains in force across all senders. A new consent or a START
+cannot lift it. A known STOP recorded under this release has different evidence. During the shared hold, a
+shared STOP blocks every sender and a dedicated STOP blocks that sender and the shared number. A START
+or UNSTOP applies only to its own number. Two independent STOPs need two restarts. A carried block stays
+on the new number until its own restart. See §2b before considering any end to the hold.
 
-A STOP sent to a studio's own number, or to the shared number from that day on, is undone by a START to the same number. A STOP recorded
-late counts from the moment it is recorded. If that client has already texted START, the STOP blocks them again until they send START once
-more. That is the safe direction.
+A late STOP counts from the moment it is recorded. If the person already sent START, keep the block until
+another valid restart. Never create consent from a restart.
 
 ### Consents the older application took (after the deploy, and after any rollback)
 

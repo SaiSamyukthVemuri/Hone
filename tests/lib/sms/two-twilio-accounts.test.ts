@@ -28,6 +28,7 @@ import { redactOpsAlertDetails, redactOpsAlertMessage } from "@/lib/ops/redact";
 import { redactString } from "@/lib/observability/sentry-scrub";
 import { subaccountKey } from "@/lib/sms/subaccount-key";
 import { sendSmsSafely } from "@/lib/sms/twilio";
+import { sendWaitlistJoinAckSms } from "@/lib/waitlist/delivery/join-ack-sms";
 import { sendWaitlistInvitationSms } from "@/lib/waitlist/delivery/sms";
 import { alertIfSameAccount, honeAccountProblem, legacyCredentials, sendingOpen, statusReadsOpen } from "@/lib/sms/twilio-account";
 
@@ -43,6 +44,12 @@ type Row = { messaging_service_sid: string; phone_number: string };
 let own: Record<string, Row[]>;
 let claimedOnce: Set<string> | null;
 let paused: string | null;
+let relatedAccounts: unknown;
+let missingNote: boolean;
+let justRecorded: boolean;
+let saveDuringLookup: boolean;
+let changeOnLookup: (() => unknown) | null;
+let recordedResume: boolean;
 let countries: Record<string, "CA" | "US" | "missing" | "broken">;
 const jurisdiction = (country: "CA" | "US" | "missing" | "broken") =>
   country === "broken"
@@ -77,10 +84,22 @@ const admin = {
     }
     if (fn === "claim_reminder_sms_send") return ok([{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }]);
     if (fn === "begin_appointment_sms_message") return ok(ROW);
-    if (fn === "claim_waitlist_invitation_sms") {
+    if (fn === "claim_waitlist_invitation_sms" || fn === "claim_waitlist_join_ack_sms") {
       return ok([{ result: "claimed", message_id: ROW, phone: PHONE, sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null, mobile_verified_at: null, expires_at: "2026-10-09T17:00:00.000Z" }]);
     }
-    if (fn === "unrecorded_twilio_messages") return ok(args.p_message_sids);
+    if (fn === "note_sms_send_destination") return ok(!missingNote);
+    if (fn === "unrecorded_twilio_messages") {
+      if (saveDuringLookup) justRecorded = true;
+      return ok(recordedResume || justRecorded ? [] : args.p_message_sids);
+    }
+    if (fn === "sms_send_permission_facts") {
+      if (changeOnLookup && twilio.calls.includes("legacy")) relatedAccounts = changeOnLookup();
+      const facts = permissionRpc(fn, args)!;
+      const keywords = recordedResume ? [{ sender: TOLL_FREE, last_stop_at: "2026-10-01T00:00:00Z", last_start_at: "2026-10-02T00:00:00Z", stop_stands: false }] : [];
+      if (justRecorded) return ok({ ...(facts.data as object), shared_stop_accounts: relatedAccounts,
+        keywords: [{ sender: TOLL_FREE, last_stop_at: "2026-10-01T00:00:00Z", last_start_at: null, stop_stands: true }] });
+      return ok({ ...(facts.data as object), keywords, shared_stop_accounts: relatedAccounts });
+    }
     return Promise.resolve(permissionRpc(fn, args) ?? { data: fn !== "sms_destination_blocked", error: null });
   },
 } as unknown as SupabaseClient;
@@ -93,6 +112,12 @@ beforeEach(() => {
   alerts.length = 0;
   claimedOnce = null;
   paused = null;
+  relatedAccounts = [];
+  recordedResume = false;
+  missingNote = false;
+  justRecorded = false;
+  saveDuringLookup = false;
+  changeOnLookup = null;
   own = { [AMERICAN]: [{ messaging_service_sid: SERVICE, phone_number: TOLL_FREE }] };
   countries = { [CANADIAN]: "CA", [AMERICAN]: "US" };
   twilio = madeUpTwilio({ legacy: [SHARED], us: [TOLL_FREE] });
@@ -177,6 +202,106 @@ describe("a STOP that Twilio has and Hone's list does not", () => {
     expect(await confirm(AMERICAN)).toEqual(HELD);
     await confirm(CANADIAN);
     expect(twilio.sent.map((t) => t.account)).toEqual(["legacy"]);
+  });
+  describe("a recipient who also used a studio number during the shared hold", () => {
+    beforeEach(() => {
+      setEnv({ HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: "" });
+      relatedAccounts = [US_SUB_SID];
+    });
+    const five = async (id: string = CANADIAN) => {
+      const session = { id, name: "Maple Studio", timezone: "America/Toronto" };
+      const reminder = {
+        admin, appointmentId: ROW, timezone: session.timezone, studio: studio(id), client,
+        window: { startIso: "2026-10-09T00:00:00.000Z", endIso: "2026-10-10T00:00:00.000Z" },
+        manageUrlFor: () => null,
+      };
+      await confirm(id);
+      await send24hReminderSmsToClient(reminder);
+      await send2hReminderSmsToClient(reminder);
+      await sendWaitlistInvitationSms({
+        admin, studio: session, invitationId: "inv-1", invitationUrl: "https://example.test/i/x",
+        sleep: () => Promise.resolve(), nowMs: Date.parse("2026-10-08T19:00:00.000Z"),
+      });
+      await sendWaitlistJoinAckSms({ admin, studio: session, entryId: "e1" });
+    };
+    it.each(["STOP", "REVOKE", "please stop", "OPTOUT"])("holds all five Canadian paths on an unrecorded %s to the other account", async (body) => {
+      stopIn("us");
+      twilio.inbox[0]!.body = body;
+      await five();
+      expect(twilio.sent).toEqual([]);
+      expect(twilio.calls).toContain("us");
+    });
+    it.each(["error", "timeout", "suspended"] as const)("fails closed if a related account is unreadable (%s)", async (how) => {
+      twilio.goDown("us", how);
+      expect(await confirm(CANADIAN)).toEqual({ ok: false, skipped: true, reason: "suppression_check_failed" });
+      expect(twilio.sent).toEqual([]);
+    });
+    it.each([
+      { shape: "absent", ids: undefined }, { shape: "unknown", ids: null }, { shape: "malformed", ids: [""] },
+      { shape: "invalid element", ids: [US_SUB_SID, 4] }, { shape: "too many", ids: Array(9).fill(US_SUB_SID) },
+    ])("holds without consulting other accounts on $shape history", async ({ ids }) => {
+      relatedAccounts = ids;
+      await five();
+      expect(twilio.sent).toEqual([]);
+      expect(twilio.calls).not.toContain("us");
+    });
+    it("honours a STOP saved between the facts read and the provider history comparison", async () => {
+      stopIn("us");
+      saveDuringLookup = true;
+      expect(await confirm(CANADIAN)).toEqual(HELD);
+      expect(justRecorded).toBe(true);
+      expect(twilio.sent).toEqual([]);
+    });
+    it("requires a durable recipient link for a dedicated send while the shared number is in use", async () => {
+      missingNote = true;
+      relatedAccounts = [];
+      await five(AMERICAN);
+      expect(twilio.sent).toEqual([]);
+      await five();
+      expect(twilio.sent.map((t) => t.account)).toEqual(Array(5).fill("legacy"));
+    });
+    it("sends all five from the dedicated number with durable links and permission", async () => {
+      await five(AMERICAN);
+      expect(twilio.sent.map((t) => [t.account, t.from, t.to])).toEqual(Array(5).fill(["us", TOLL_FREE, PHONE]));
+    });
+    it.each([
+      { shape: "new", next: [US_SUB_SID] }, { shape: "uncertain", next: null },
+    ])("holds if a $shape account appears during an otherwise clean check", async ({ next }) => {
+      relatedAccounts = [];
+      changeOnLookup = () => next;
+      expect(await confirm(CANADIAN)).toEqual({ ok: false, skipped: true, reason: "suppression_check_failed" });
+      expect(twilio.sent).toEqual([]);
+      expect(twilio.calls).not.toContain("us");
+    });
+    it("holds if account coverage changes during a recorded stop comparison", async () => {
+      relatedAccounts = [];
+      changeOnLookup = () => [US_SUB_SID];
+      recordedResume = true;
+      stopIn("legacy");
+      expect(await confirm(CANADIAN)).toEqual({ ok: false, skipped: true, reason: "suppression_check_failed" });
+      expect(twilio.sent).toEqual([]);
+    });
+    it("delivers only from Canada after a recorded STOP and START when independently eligible", async () => {
+      stopIn("us");
+      recordedResume = true;
+      await five();
+      expect(twilio.sent.map((t) => [t.account, t.from, t.to])).toEqual(Array(5).fill(["legacy", SHARED, PHONE]));
+      expect(twilio.calls).toContain("us");
+    });
+    it("never asks an unrelated US account about a Canadian recipient, even when it is down", async () => {
+      relatedAccounts = [];
+      twilio.goDown("us", "error");
+      await five();
+      expect(twilio.sent.map((t) => [t.account, t.from, t.to])).toEqual(Array(5).fill(["legacy", SHARED, PHONE]));
+      expect(twilio.calls).not.toContain("us");
+    });
+    it("does not keep consulting the other account once the transition ends", async () => {
+      setEnv({ HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: "2026-01-01" });
+      stopIn("us");
+      await confirm(CANADIAN);
+      expect(twilio.sent.map((t) => t.account)).toEqual(["legacy"]);
+      expect(twilio.calls).not.toContain("us");
+    });
   });
   it("on the shared number: holds both while the shared number reaches everyone, only its own account after that day", async () => {
     setEnv({ HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: "" });

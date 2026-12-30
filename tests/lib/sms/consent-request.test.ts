@@ -310,9 +310,10 @@ describe("the client's page copy (Privacy C.2)", () => {
   it("the done message never promises texts while a STOP may stand", () => {
     const form = read("app/text-consent/[token]/TextConsentForm.tsx");
     expect(form).toContain(
-      "Thank you. {studioName} has your agreement. Texts start unless you have replied STOP to one of its texts; if you have, reply START to{\" \"}",
+      "Thank you. {studioName} has your agreement. If you previously stopped texts from this number, reply START to{\" \"}",
     );
-    expect(form).toContain("{startNumber ?? <>that studio&rsquo;s number</>}. If texts don&rsquo;t start after that, appointment messages keep coming by email. Reply STOP");
+    expect(form).toContain("{startNumber ?? <>that studio&rsquo;s number</>}. If you stopped texts on two numbers, each needs its own START.");
+    expect(form).toContain("If texts don&rsquo;t start, appointment messages keep coming by email. Reply STOP to any text to stop.");
     expect(form).not.toContain("can now text you");
     expect(form).not.toContain("reply START to that number.");
   });

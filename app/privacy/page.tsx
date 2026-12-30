@@ -809,9 +809,9 @@ export default function PrivacyPolicyPage() {
         how that studio reaches you about its waitlist: by text, or by email
         only. To choose texts, you enter a code we text to the number on your
         waitlist entry. We send a code only when you ask for one on that page,
-        and never to a phone that has ever replied STOP, even after a START:
-        texting START to the studio&rsquo;s own number turns its texts back on
-        by itself, a code never does, and email only is always available. If
+        and never to a phone that has ever replied STOP, even after a START.
+        Text START to the studio&rsquo;s own number to request texts again.
+        Another STOP may still apply. A code never lifts a STOP. Email only is always available. If
         you choose email only, that studio sends its waitlist messages,
         including any offer of an appointment, by email and not by text. Either
         way we keep a record of your choice: a keyed fingerprint of your number

@@ -3,6 +3,8 @@
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { getCurrentPortalSession } from "@/lib/portal/session";
+import { portalPageOwner } from "@/lib/portal/page-owner";
+import { PORTAL_PAGE_CHANGED } from "@/lib/portal/page-changed";
 import {
   createCardOnFileSetupIntent,
   getOrCreateStripeCustomerForCardOnFile,
@@ -35,9 +37,11 @@ const ERR_TRY_AGAIN = "Couldn't start the card setup. Please try again.";
 const ERR_CHARGE_IN_PROGRESS =
   "A payment on your current card is still processing. You can replace your card once it finishes. Your current card stays on file.";
 
-export async function createCardSetupIntentAction(): Promise<CreateCardSetupIntentResult> {
+export async function createCardSetupIntentAction(pageOwner: string): Promise<CreateCardSetupIntentResult> {
   const session = await getCurrentPortalSession();
   if (!session) return { ok: false, error: ERR_SESSION_EXPIRED };
+  // Security: a page rendered for another client never starts a card for this one.
+  if (pageOwner !== portalPageOwner(session)) return { ok: false, error: PORTAL_PAGE_CHANGED };
 
   const admin = createAdminClient();
 
@@ -165,9 +169,11 @@ export type ConfirmCardPersistedResult =
 
 export async function confirmCardPersistedAction(
   setupIntentId: string,
+  pageOwner: string,
 ): Promise<ConfirmCardPersistedResult> {
   const session = await getCurrentPortalSession();
   if (!session) return { ok: false, error: ERR_SESSION_EXPIRED };
+  if (pageOwner !== portalPageOwner(session)) return { ok: false, error: PORTAL_PAGE_CHANGED };
   if (typeof setupIntentId !== "string" || !setupIntentId.startsWith("seti_")) {
     return { ok: false, error: ERR_TRY_AGAIN };
   }

@@ -44,6 +44,15 @@ export function useNotificationsLive(): NotificationsLive | null {
   return live && shown ? { ...shown, ...live.actions } : null;
 }
 
+export function useNotificationRead(id: string): boolean {
+  const store = useContext(NotificationsContext)?.store;
+  return useSyncExternalStore(
+    store?.subscribe ?? noSubscription,
+    () => store?.get().isRead(id) ?? false,
+    () => store?.first().isRead(id) ?? false,
+  );
+}
+
 export function useNotificationActions(): Actions | null {
   return useContext(NotificationsContext)?.actions ?? null;
 }

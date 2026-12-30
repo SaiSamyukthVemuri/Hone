@@ -258,6 +258,100 @@ describe("0650: texts that could not be checked", () => {
   }));
 });
 
+describe("0730: shared sender account history", () => {
+  const withSender = async (test: (q: UserQuery, sender: string, phone: string) => Promise<void>) =>
+    inRolledBackTx(async (q) => {
+      const row = await one<{ sender: string }>(
+        `update public.studio_sms_senders set phone_number_sid = $2, phone_number = claimed_phone_number
+          where studio_id = $1 returning phone_number as sender`,
+        [US.studioId, `PN${randomBytes(16).toString("hex")}`], q,
+      );
+      await test(q, row.sender, numberFor(randomUUID(), "B"));
+    });
+  const newEntry = async (q: UserQuery, phone: string) => {
+    const id = randomUUID();
+    await q(
+      `insert into public.new_client_waitlist_entries
+         (id, studio_id, name, email, phone, status, source, joined_at, joined_at_provenance)
+       values ($1,$2,'Waiting',$3,$4,'waiting','public_booking',now(),'form')`,
+      [id, US.studioId, `p-${id.slice(0, 8)}@harness.local`, phone],
+    );
+    return id;
+  };
+  const facts = async (q: UserQuery, phone: string, hashes: Array<{ key_id: string; hash: string }> = [], studio: string | null = null) =>
+    (await one<{ f: { shared_stop_accounts?: string[] | null; keyring_gap: boolean; keywords: unknown[] } }>(
+      "select public.sms_send_permission_facts($1, $2, null, $3::jsonb, $4::text[]) as f",
+      [studio, phone, JSON.stringify(hashes), hashes.map((h) => h.key_id)], q,
+    )).f;
+  const sid = () => `SM${randomBytes(16).toString("hex")}`;
+  it.each(["sent", "delivered", "skipped", "refused", "claimed", "unknown"])("uses a %s ledger note only for its actual recipient", async (status) => {
+    await withSender(async (q, sender, phone) => {
+      const entry = await newEntry(q, phone);
+      const reached = status === "sent" || status === "delivered";
+      const { id } = await one<{ id: string }>(
+        `insert into public.sms_outbound_messages
+           (studio_id,purpose,waitlist_entry_id,status,provider_message_sid,skip_reason)
+         values ($1,'waitlist_join_acknowledgement',$2,$3,$4,$5) returning id`,
+        [US.studioId, entry, status, reached ? sid() : null, status === "skipped" ? "opted_out" : null], q,
+      );
+      expect((await facts(q, phone)).shared_stop_accounts).toEqual([]);
+      expect(await one("select public.note_sms_send_destination($1,$2,$3) as ok", [id, sender, phone], q)).toEqual({ ok: true });
+      const unresolved = status === "unknown" || status === "claimed";
+      expect((await facts(q, phone)).shared_stop_accounts).toEqual(reached ? [usSid] : unresolved ? null : []);
+      expect((await facts(q, numberFor(randomUUID(), "B"))).shared_stop_accounts).toEqual([]);
+      expect((await facts(q, phone, [], CA.studioId)).shared_stop_accounts).toBeNull();
+    });
+  });
+  it.each(["texts", "email_only"])("respects the exact sender, hash and verified waitlist choice of %s", async (choice) => {
+    await withSender(async (q, sender, phone) => {
+      const entry = await newEntry(q, phone);
+      const prior = { key_id: "prior", hash: randomBytes(32).toString("hex") };
+      const current = { key_id: "current", hash: randomBytes(32).toString("hex") };
+      await q(
+        `insert into public.waitlist_sms_reconsent_events
+          (studio_id,entry_id,nonce_hash,phone_hash,hash_key_id,sender_e164,wording_text,wording_version,choice,verification_method,ledger_watermark)
+         values ($1,$2,$3,decode($4,'hex'),'prior',$5,'Test','v1',$6,$7,0)`,
+        [US.studioId, entry, randomBytes(32), prior.hash, sender, choice, choice === "texts" ? "sms_otp" : "signed_link"],
+      );
+      expect((await facts(q, phone, [prior, current])).shared_stop_accounts).toEqual(choice === "texts" ? [usSid] : []);
+      expect((await facts(q, phone, [current])).shared_stop_accounts).toEqual(choice === "texts" ? null : []);
+    });
+  });
+  it("uses direct inbound history through rotation and rollback without disclosing any account to a studio", async () => {
+    await withSender(async (q, sender, phone) => {
+      const prior = { key_id: "prior", hash: randomBytes(32).toString("hex") };
+      const current = { key_id: "current", hash: randomBytes(32).toString("hex") };
+      const both = [prior, current];
+      const keyword = (kind: string, active: string) => one(
+        "select public.record_sms_keyword($1,$2,$3,$4,$5::jsonb,$6,$7::text[]) as result",
+        [sender, phone, kind, sid(), JSON.stringify(both), active, ["prior", "current"]], q,
+      );
+      expect(await keyword("stop", "prior")).toEqual({ result: "recorded" });
+      expect((await facts(q, phone, [current])).keyring_gap).toBe(true);
+      expect((await facts(q, phone, both)).shared_stop_accounts).toEqual([usSid]);
+      expect(await keyword("start", "current")).toEqual({ result: "restored" });
+      const after = await facts(q, phone, both);
+      expect(after.shared_stop_accounts).toEqual([usSid]);
+      expect(after.keywords).toEqual([expect.objectContaining({ sender, stop_stands: false })]);
+      expect((await facts(q, phone, both, CA.studioId)).shared_stop_accounts).toBeNull();
+      const grants = async () => (await q(
+        `select role_name, has_function_privilege(role_name, 'public.sms_send_permission_facts(uuid,text,timestamptz,jsonb,text[])', 'execute') as allowed
+           from unnest(array['anon','authenticated','service_role']) role_name order by role_name`,
+      )).rows;
+      const expected = ["anon", "authenticated", "service_role"].map((role_name) => ({ role_name, allowed: role_name === "service_role" }));
+      expect(await grants()).toEqual(expected);
+      await q(inner(readFileSync("supabase/rollbacks/0730_sms_stop_copy_origin.down.sql", "utf8")));
+      const before = await facts(q, phone, both);
+      expect(before).not.toHaveProperty("shared_stop_accounts");
+      expect(before.keywords).toEqual([expect.objectContaining({ sender, stop_stands: false })]);
+      expect(await grants()).toEqual(expected);
+      await q(inner(readFileSync("supabase/migrations/0730_sms_stop_copy_origin.sql", "utf8")));
+      expect(await facts(q, phone, both)).toEqual(after);
+      expect(await grants()).toEqual(expected);
+    });
+  });
+});
+
 describe("0650: applied while the older application is live, and taken back", () => {
   const withoutSubaccounts = async (q: UserQuery) => {
     await q("alter table public.studio_sms_senders disable trigger studio_sms_senders_account_guard");

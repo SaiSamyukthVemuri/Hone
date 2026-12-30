@@ -168,7 +168,7 @@ describe("per-studio senders: the wording describes the scope the code enforces 
   it("the scope sentence: a STOP stops that number's texts, waitlist included; START to the same number restores that number only", () => {
     expect(PUBLIC_SMS_STOP_SCOPE).toBe(
       "This stops texts to that phone from the number it was sent to, appointment and waitlist texts alike, including any reminder " +
-        "already queued; texts from other numbers continue. A START to the same number turns that number's texts back on. If we cannot " +
+        "already queued. Other numbers can still text you unless an exception below applies. A START sent to the same number can lift that STOP only. If we cannot " +
         "tell which number a STOP went to, it stops texts from every number and START cannot undo it.",
     );
     expect(PUBLIC_SMS_STOP_SCOPE).not.toContain("every studio that uses Hone");
@@ -220,7 +220,7 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     for (const s of [
       "Choosing texts or email for a waitlist. The waitlist emails of some studios may include a link to choose how that studio reaches you about its waitlist: by text, or by email only.",
       "To choose texts, you enter a code we text to the number on your waitlist entry.",
-      "We send a code only when you ask for one on that page, and never to a phone that has ever replied STOP, even after a START: texting START to the studio's own number turns its texts back on by itself, a code never does, and email only is always available.",
+      "We send a code only when you ask for one on that page, and never to a phone that has ever replied STOP, even after a START. Text START to the studio's own number to request texts again. Another STOP may still apply. A code never lifts a STOP. Email only is always available.",
       "If you choose email only, that studio sends its waitlist messages, including any offer of an appointment, by email and not by text.",
       "a keyed fingerprint of your number (never the number itself), the exact wording shown, the time, and the studio.",
       "We keep these records for as long as we keep your waitlist entry.",

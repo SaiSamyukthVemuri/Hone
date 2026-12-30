@@ -109,10 +109,13 @@ The 24h / 2h reminders use a single `manage/<token>` link (the neutral entry poi
 
 Endpoint: `/api/twilio/inbound-sms`.
 
+During the shared-number hold, START on one sender cannot lift a separate STOP on another. Permission facts from 0730 identify the original sender only when every outstanding STOP on the new number is a traceable copy from that sender. A verified shared START can then restore eligible texts from the shared number. The copy still blocks the new number. Missing or ambiguous evidence keeps the hold in place.
+
 - Verifies the Twilio signature using `TWILIO_WEBHOOK_BASE_URL` to build the canonical signed URL. Falls back to `request.url` when unset.
 - Idempotent: writes `clients.sms_opted_out_at` only when currently null.
 - Generic response regardless of whether the number was known to Hone.
 - A failed save answers 500 and is logged. Twilio does not retry a 5xx by default, so the retry is not what protects the person: before every text, `lookupPhoneWideSuppression` also asks Twilio's own record of inbound messages (`readProviderStops`): the account that sends the text, and the older account too while the shared number reaches every studio (`HONE_SMS_SHARED_NUMBER_HOLD_UNTIL`). A STOP found there that is missing in Hone's list (`unrecorded_twilio_messages`) holds the text, and a START does not lift it: a person records it by hand first. A STOP that is in Hone's list is judged there, so a START can lift it. Before `0650` is applied, each STOP found holds. If one of these records cannot be read completely within 5 seconds, no text goes out: watch `sms_provider_stop_read_failed` first after a release, because frequent failures would stop texting. A phone that once sent STOP and matched no client then is held too, and the portal shows no block for it. The log event `sms_unsaved_stop_held` means that a STOP is missing on Hone's side.
+- During the shared hold, the shared sender checks the recipient's linked dedicated accounts too. Hold that send if linked history cannot be checked or the linked accounts change during the check. A missing destination record blocks a dedicated send during the hold. It does not by itself block an otherwise eligible shared send. Reconcile any missing historical links before mixing senders.
 
 This endpoint is **not** a cron endpoint and does **not** use `CRON_SECRET`. It authenticates on the Twilio `X-Twilio-Signature` header (HMAC-SHA1 over the full URL plus sorted POST fields) validated inside the route handler; `middleware.ts` allows the exact path `/api/twilio/inbound-sms` unauthenticated for the same reason `/api/stripe/webhook` is allowed — the route itself is the auth gate.
 

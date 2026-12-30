@@ -40,7 +40,7 @@ export const WAITLIST_SMS_AUDIENCE =
 export const WAITLIST_SMS_NOTICE_LINES: ReadonlyArray<string> = [
   `Texts come from the studio you are joining, about this waitlist only: ${WAITLIST_SMS_FREQUENCY}. Sent using Hone, the studio's booking software.`,
   "Msg & data rates may apply. Reply HELP for help, STOP to opt out. Your Yes covers this studio's waitlist only.",
-  "A STOP stops texts from the number you send it to, waitlist texts included. A START to that same number turns them back on.",
+  "A STOP stops texts from the number you send it to, waitlist texts included. Text START to that same number to request texts again. Other STOPs may still apply.",
   "Consent isn't a condition of joining. If you say No, we email you instead and your place is the same.",
 ];
 
@@ -156,7 +156,7 @@ export const PUBLIC_SMS_PLAIN_OPT_OUTS = orList(FREE_TEXT_STOP_PHRASES.map((p) =
 
 export const PUBLIC_SMS_STOP_SCOPE =
   "This stops texts to that phone from the number it was sent to, appointment and waitlist texts alike, including any reminder " +
-  "already queued; texts from other numbers continue. A START to the same number turns that number's texts back on. If we cannot " +
+  "already queued. Other numbers can still text you unless an exception below applies. A START sent to the same number can lift that STOP only. If we cannot " +
   "tell which number a STOP went to, it stops texts from every number and START cannot undo it.";
 
 export const PUBLIC_SMS_EMAIL_CONTINUES = "Email may still be used for appointment messages.";
@@ -196,7 +196,7 @@ export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [
 export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
   `Reply ${PUBLIC_SMS_START_WORDS} to the same studio number to ask for texts from it to resume. It turns back on only texts from ` +
     "that number that you had already agreed to, appointment and waitlist texts alike, except that studio's waitlist texts if you " +
-    "chose email only for its waitlist. It never signs you up for anything new. " +
+    "chose email only for its waitlist. Another STOP may still block those texts. It never signs you up for anything new. " +
     "Replying YES does not turn texts back on.",
   `The studio's number replies with what your START turned back on. Appointment texts: "${START_RESUMED_REPLY}" The studio's ` +
     `waitlist texts: "${startWaitlistResumedReply("[studio]")}" Both: "${startBothResumedReply("[studio]")}" If you chose email only ` +

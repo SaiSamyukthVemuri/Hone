@@ -51,6 +51,9 @@ function admin(opts: { clients: Candidate[]; clientsReadFails?: boolean; prospec
     rpc(fn: string, args?: Record<string, unknown>) {
       rpcs.push(fn);
       if (fn === "waitlist_prospect_suppression_candidates") return page(opts.prospects ?? []);
+      if (fn === "claim_reminder_sms_send") {
+        return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-12-10T15:00:00Z" }], error: null });
+      }
       const facts = permissionRpc(fn, args);
       if (facts && fn === "sms_send_permission_facts") {
         return Promise.resolve({ data: { ...(facts.data as object), keywords: withRowStampFacts(opts.keywords ?? [], args?.p_row_stop_at) }, error: null });
@@ -166,6 +169,33 @@ const allSkipped = (reason: string) => ({
   reminder2: { ok: false, skipped: true, reason },
 });
 describe("STOP with the keyword ledger is per number (owner decision, 11 Dec 2026), and only an explicit START restores", () => {
+  it.each([["shared", SENDER_A], ["dedicated", SENDER_B]] as const)(
+    "an independent STOP still holds after START to the %s sender during the transition", async (_label, shared) => {
+      vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", "");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-09T15:00:00Z"));
+      vi.stubEnv("TWILIO_FROM_NUMBER", shared);
+      try {
+        const first = { sender: SENDER_A, last_stop_at: "2026-12-01T11:00:00Z", last_start_at: "2026-12-01T12:00:00Z" };
+        const second = { sender: SENDER_B, last_stop_at: "2026-12-01T10:00:00Z", last_start_at: null };
+        const blocked = admin({ clients: [], keywords: [first, second] });
+        expect(await sends(blocked.client)).toEqual(allSkipped("stopped"));
+        expect(await lookupPhoneWideSuppression(blocked.client, PHONE, { scope: "waitlist_send", sender: SENDER_A }))
+          .toEqual({ ok: true, suppressed: true });
+        expect(claims(blocked.rpcs)).toEqual([]);
+        expect(fetchMock).not.toHaveBeenCalled();
+        const restored = admin({ clients: [], keywords: [first, { ...second, last_start_at: "2026-12-01T13:00:00Z" }] });
+        const sent = await sends(restored.client);
+        expect(sent.confirmation).toEqual({ ok: true, messageSid: SID });
+        expect(sent.reminder24.ok).toBe(true);
+        expect(sent.reminder2.ok).toBe(true);
+        expect(claims(restored.rpcs)).toEqual(["claim_sms_send", "claim_reminder_sms_send", "claim_reminder_sms_send"]);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+      } finally {
+        vi.useRealTimers();
+        vi.unstubAllEnvs();
+      }
+    });
   it("a STOP sent to ANOTHER number does not block texts from this one; a STOP to THIS number does, before any claim", async () => {
     const other = admin({ clients: [], keywords: [{ sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: null }] });
     expect((await sends(other.client)).confirmation).toEqual({ ok: true, messageSid: SID });

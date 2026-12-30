@@ -1,5 +1,5 @@
 
-export const WAITLIST_SMS_RECONSENT_VERSION = "waitlist_sms_reconsent_v4";
+export const WAITLIST_SMS_RECONSENT_VERSION = "waitlist_sms_reconsent_v5";
 export const WAITLIST_SMS_RECONSENT_VERSION_FIELD = "waitlist_sms_reconsent_version";
 export const WAITLIST_SMS_RECONSENT_SENDER_FIELD = "waitlist_sms_reconsent_sender";
 export const WAITLIST_SMS_RECONSENT_SENDER_PROOF_FIELD = "waitlist_sms_reconsent_sender_proof";
@@ -16,7 +16,7 @@ export function waitlistSmsReconsentDisclosure(studio: string, senderNumber: str
   return [
     `Entering the code we text you confirms you want waitlist texts from ${studio} at ${senderNumber}, for this waitlist only. If ${studio} changes its number, we will ask again.`,
     `${studio} sends these texts using Hone, its booking software: usually one text for each invitation to book. No marketing. Appointment texts are not affected by this choice.`,
-    "Msg & data rates may apply. Reply HELP for help, STOP to opt out. A STOP stops texts from the number you send it to, waitlist texts included, until you text START to that same number.",
+    "Msg & data rates may apply. Reply HELP for help, STOP to opt out. A STOP stops texts from the number you send it to, waitlist texts included. Text START to that same number to request texts again. Other STOPs may still apply.",
     "Consent isn't a condition of joining the waitlist. If you don't agree, we email you instead and your place is the same.",
   ];
 }

@@ -248,6 +248,55 @@ describe("a STOP on the shared number carries over to a toll-free number in its 
       expect(await t.carried()).toBe(1);
     });
   });
+  it.each(["before", "after", "none"])("distinguishes an independent STOP %s the carry from a copy alone", async (order) => {
+    await inTx(async (q) => {
+      const t = await setUp(q);
+      const independent = async () => {
+        await q("select public.record_sms_keyword($1, $2, 'stop', $3)", [t.e.phone, t.client, SID()]);
+      };
+      if (order === "before") await independent();
+      await t.registerAs("approved");
+      expect(await t.carried()).toBe(1);
+      if (order === "after") await independent();
+      await q("select public.record_sms_keyword($1, $2, 'start', $3)", [t.shared, t.client, SID()]);
+      const result = await q("select public.sms_send_permission_facts($1, $2) as f", [T.studioId, t.client]);
+      const rows = result.rows[0]!.f.keywords as Array<{sender: string; stop_stands: boolean; standing_stops_copied_from: string | null}>;
+      expect(rows.find((k) => k.sender === t.shared)?.stop_stands).toBe(false);
+      expect(rows.find((k) => k.sender === t.e.phone)).toMatchObject({
+        stop_stands: true,
+        standing_stops_copied_from: order === "none" ? t.shared : null,
+      });
+    });
+  });
+  it.each(["shared", "dedicated"])("keeps the other stop when %s restarts first, then honours a second independent restart", async (order) => {
+    await inTx(async (q) => {
+      const t = await setUp(q);
+      await t.registerAs("approved");
+      const [first, second] = order === "shared" ? [t.shared, t.e.phone] : [t.e.phone, t.shared];
+      const keyword = async (sender: string, word: string, message: string) =>
+        (await q("select public.record_sms_keyword($1, $2, $3, $4) as outcome", [sender, t.client, word, message])).rows[0]!.outcome;
+      const keywords = async () => (await q("select public.sms_send_permission_facts(null, $1) as f", [t.client]))
+        .rows[0]!.f.keywords as Array<{ sender: string; stop_stands: boolean; standing_stops_copied_from: string | null }>;
+      expect(await keyword(t.e.phone, "stop", SID())).toBe("recorded");
+      const restart = SID();
+      expect(await keyword(first, "start", restart)).toBe("restored");
+      expect(await keyword(first, "start", restart)).toBe("duplicate");
+      expect((await keywords()).find((k) => k.sender === second)).toMatchObject({ stop_stands: true, standing_stops_copied_from: null });
+      expect((await keywords()).find((k) => k.sender === first)?.stop_stands).toBe(false);
+      expect(await keyword(second, "start", SID())).toBe("restored");
+      expect((await keywords()).filter((k) => k.stop_stands)).toEqual([]);
+      expect((await q("select public.sms_send_permission_facts($1, $2) as f", [T.studioId, t.client])).rows[0]!.f.purposes).toEqual([]);
+    });
+  });
+  it("does not attribute an untraceable copy to a platform number", async () => {
+    await inTx(async (q) => {
+      const t = await setUp(q);
+      const phone = randomNanpTestNumber("555");
+      await q("insert into public.sms_keyword_events(sender_e164, phone_e164, kind, source) values ($1,$2,'stop','carried_from_shared')", [t.e.phone, phone]);
+      const rows = (await q("select public.sms_send_permission_facts(null, $1) as f", [phone])).rows[0]!.f.keywords;
+      expect(rows).toEqual([expect.objectContaining({ sender: t.e.phone, stop_stands: true, standing_stops_copied_from: null })]);
+    });
+  });
   it("a STOP to the shared number after the approval is not copied when the registration is refreshed", async () => {
     await inTx(async (q) => {
       const t = await setUp(q);

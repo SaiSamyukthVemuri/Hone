@@ -25,6 +25,7 @@ export type SenderKeywordFacts = {
   lastStopAt: string | null;
   lastStartAt: string | null;
   stopStands?: boolean;
+  standingStopsCopiedFrom?: string;
   startAfterKnownStops?: boolean;
   startAfterRowStamp?: boolean;
   stopWroteRowStamp?: boolean;
@@ -65,15 +66,24 @@ function senderStopStands(k: SenderKeywordFacts): boolean {
   return start === null || start <= stop;
 }
 
-// Constraint: a STOP blocks only its own number; an unknown-number STOP, or an unknown sender, blocks every send.
+// Security: shared START never lifts an independent STOP.
+function sharedRestart(keywords: ReadonlyArray<SenderKeywordFacts>, number: string): number | null {
+  const history = keywords.find((k) => k.sender === number);
+  if (!history || senderStopStands(history)) return null;
+  const stopped = ms(history.lastStopAt);
+  const started = ms(history.lastStartAt);
+  return stopped !== null && started !== null && started > stopped ? started : null;
+}
+
 export function stopBlocks(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string | null, shared: SharedNumberReach = sharedNumberReach()): boolean {
-  const restoredAt = ms(keywords.find((k) => k.sender === sender)?.lastStartAt ?? null);
+  const restoredAt = typeof shared === "object" && sender === shared.number ? sharedRestart(keywords, sender) : null;
   for (const k of keywords) {
     if (!senderStopStands(k)) continue;
     if (k.sender === null || sender === null || k.sender === sender) return true;
     if (shared === "over") continue;
     if (shared === "unknown") return true;
     if (k.sender !== shared.number && sender !== shared.number) continue;
+    if (k.standingStopsCopiedFrom !== shared.number) return true;
     const stoppedAt = ms(k.lastStopAt);
     if (stoppedAt === null || restoredAt === null || restoredAt <= stoppedAt) return true;
   }
@@ -174,6 +184,8 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
     const okStr = (v: unknown) => v === null || typeof v === "string";
     if (!okStr(e.sender) || !okStr(e.last_stop_at) || !okStr(e.last_start_at)) return null;
     if (e.stop_stands !== undefined && typeof e.stop_stands !== "boolean") return null;
+    const origin = e.standing_stops_copied_from;
+    if (origin != null && (typeof origin !== "string" || normalizePhoneForSms(origin) !== origin)) return null;
     if (e.start_after_known_stops !== undefined && typeof e.start_after_known_stops !== "boolean") return null;
     if (e.start_after_row_stamp !== undefined && typeof e.start_after_row_stamp !== "boolean") return null;
     if (e.stop_wrote_row_stamp !== undefined && typeof e.stop_wrote_row_stamp !== "boolean") return null;
@@ -182,6 +194,7 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
       lastStopAt: e.last_stop_at as string | null,
       lastStartAt: e.last_start_at as string | null,
       ...(typeof e.stop_stands === "boolean" ? { stopStands: e.stop_stands } : {}),
+      ...(typeof origin === "string" ? { standingStopsCopiedFrom: origin } : {}),
       ...(typeof e.start_after_known_stops === "boolean" ? { startAfterKnownStops: e.start_after_known_stops } : {}),
       ...(typeof e.start_after_row_stamp === "boolean" ? { startAfterRowStamp: e.start_after_row_stamp } : {}),
       ...(typeof e.stop_wrote_row_stamp === "boolean" ? { stopWroteRowStamp: e.stop_wrote_row_stamp } : {}),

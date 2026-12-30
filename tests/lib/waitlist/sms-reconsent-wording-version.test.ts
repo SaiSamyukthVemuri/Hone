@@ -11,6 +11,7 @@ const FINGERPRINTS: Record<string, string> = {
   waitlist_sms_reconsent_v2: "c5db1d683d21a2e330bd558102f0374321377e9b1fdc229ceb730de65be44b94",
   waitlist_sms_reconsent_v3: "680628b8bac1dbda9bf9fdcdd757d429a8859338de33532c3702638b57148624",
   waitlist_sms_reconsent_v4: "90f7558722a19fc225bd40b27a756683f8694bc946390c8f9ebfaa006b2b525e",
+  waitlist_sms_reconsent_v5: "8b0db88266f63b917e7cb2726c6ce155c20350ffb8a4a9b1f8c7e7c26bd64f7f",
 };
 const version: string = WAITLIST_SMS_RECONSENT_VERSION;
 const fingerprint = () =>

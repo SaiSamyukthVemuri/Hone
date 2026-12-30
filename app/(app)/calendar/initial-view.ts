@@ -2,7 +2,7 @@ export type CalendarEntryParams = {
   view?: string;
   day?: string;
   week?: string;
-  month?: string;
+  month?: string | string[];
 };
 
 export function isInitialCalendarEntry(params: CalendarEntryParams): boolean {

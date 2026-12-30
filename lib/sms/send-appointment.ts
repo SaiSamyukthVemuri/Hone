@@ -662,9 +662,11 @@ async function sendWithLedgerRow(args: {
     null,
     args.budget,
   );
-  if (messageId) await noteSmsSendDestination(args.admin, { messageId, to: args.to, senderE164: args.sender.senderE164 });
+  const mayProceed = await noteSmsSendDestination(args.admin, {
+    messageId, to: args.to, senderE164: args.sender.senderE164, account: args.sender.account,
+  });
   // Security: a STOP or a studio pause can land during ledger I/O, so both are read again before the provider.
-  const permissionSkip = await args.recheckPermission();
+  const permissionSkip = mayProceed ? await args.recheckPermission() : "permission_read_failed";
   if (permissionSkip) {
     return {
       result: { ok: false, error: permissionSkip, retryable: databaseGaveNoAnswer(permissionSkip), attempt: "none" },

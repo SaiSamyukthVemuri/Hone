@@ -7,13 +7,15 @@ import { subaccountKey } from "./subaccount-key";
 import { isPhoneSuppressedPhoneWide, optedOutRowsForPhone } from "./suppression";
 import { isSupportedSmsDestination, normalizePhoneForSms } from "./phone";
 import { readProviderStops } from "./twilio";
-import { LEGACY_ACCOUNT, legacyCredentials, type TwilioAccount, type TwilioCredentials } from "./twilio-account";
+import { legacyCredentials, type TwilioAccount, type TwilioCredentials } from "./twilio-account";
 import {
   readClientSuppressionCandidates,
   readProspectSuppressionCandidates,
 } from "./suppression-candidates";
 
 export type PhoneSuppressionAnswer = { ok: true; suppressed: boolean } | { ok: false };
+
+type Recorded = PhoneSuppressionAnswer & { sharedStopAccounts?: readonly string[] };
 
 export type PhoneSuppressionScope = "waitlist" | "appointment" | "waitlist_send";
 type Options = { scope?: PhoneSuppressionScope; sender?: string | null; entryStamp?: string | null; account?: TwilioAccount; recordedOnly?: boolean };
@@ -22,27 +24,41 @@ type Options = { scope?: PhoneSuppressionScope; sender?: string | null; entrySta
 export async function lookupPhoneWideSuppression(admin: SupabaseClient, phone: string, opts: Options = {}): Promise<PhoneSuppressionAnswer> {
   const recorded = await lookupRecordedStop(admin, phone, opts);
   const e164 = normalizePhoneForSms(phone);
-  if (!recorded.ok || recorded.suppressed || opts.recordedOnly || !e164 || !isSupportedSmsDestination(e164)) return recorded;
-  return lookupUnrecordedStop(admin, e164, opts.account ?? LEGACY_ACCOUNT);
+  if (!recorded.ok) return { ok: false };
+  if (recorded.suppressed || opts.recordedOnly || !e164 || !isSupportedSmsDestination(e164)) return { ok: true, suppressed: recorded.suppressed };
+  return lookupUnrecordedStop(admin, e164, opts, recorded.sharedStopAccounts);
 }
 
 function logProviderStop(event: string): void {
   console.error(JSON.stringify({ event, timestamp: new Date().toISOString() }));
 }
 
-// Security: a STOP to the shared number reaches every studio while its hold is on, so that account is asked too.
-async function accountsToAsk(admin: SupabaseClient, account: TwilioAccount): Promise<(TwilioCredentials | null)[] | null> {
+async function studioCredentials(admin: SupabaseClient, accountSid: string): Promise<TwilioCredentials | null> {
+  const key = await subaccountKey(accountSid, { admin });
+  return key.ok ? { accountSid, authToken: key.authToken } : null;
+}
+
+// Security: while stops cross the shared number, consult only accounts linked to this recipient.
+async function accountsToAsk(admin: SupabaseClient, account: TwilioAccount | undefined, checkShared: boolean, related?: readonly string[]): Promise<(TwilioCredentials | null)[] | null> {
   const legacy = legacyCredentials();
-  if (account.owner === "legacy") return legacy ? [legacy] : [];
-  const key = await subaccountKey(account.accountSid, { admin });
-  if (!key.ok) return null;
-  const own = { accountSid: account.accountSid, authToken: key.authToken };
-  return sharedNumberReach() === "over" ? [own] : [own, legacy];
+  if (account?.owner === "hone") {
+    const own = await studioCredentials(admin, account.accountSid);
+    if (!own) return null;
+    return checkShared ? [own, legacy] : [own];
+  }
+  if (!legacy) return [];
+  if (!checkShared) return [legacy];
+  if (!related) return null;
+  const others = await Promise.all(related.map((id) => studioCredentials(admin, id)));
+  return [legacy, ...others];
 }
 
 // Constraint: a STOP in Hone's own list can be lifted by a START; one that is missing there always holds.
-async function lookupUnrecordedStop(admin: SupabaseClient, e164: string, account: TwilioAccount): Promise<PhoneSuppressionAnswer> {
-  const accounts = await accountsToAsk(admin, account);
+async function lookupUnrecordedStop(admin: SupabaseClient, e164: string, opts: Options, related?: readonly string[]): Promise<PhoneSuppressionAnswer> {
+  const reach = sharedNumberReach();
+  const dedicated = opts.account?.owner === "hone";
+  const checkShared = reach !== "over" && (dedicated || reach === "unknown" || !opts.sender || opts.sender === reach.number);
+  const accounts = await accountsToAsk(admin, opts.account, checkShared, related);
   const reads = accounts && await Promise.all(accounts.map((credentials) =>
     credentials ? readProviderStops(credentials, e164) : { ok: false } as const,
   ));
@@ -63,10 +79,20 @@ async function lookupUnrecordedStop(admin: SupabaseClient, e164: string, account
     logProviderStop("sms_provider_stop_read_failed");
     return { ok: false };
   }
+  if (stopSids.length || (checkShared && reads.length)) {
+    // Security: a webhook or another sender's delivery can commit during the provider checks.
+    const fresh = await lookupRecordedStop(admin, e164, opts);
+    if (!fresh.ok) return { ok: false };
+    if (fresh.suppressed) return { ok: true, suppressed: true };
+    if (checkShared && !dedicated) {
+      const current = fresh.sharedStopAccounts;
+      if (!current || !related || current.length !== related.length || current.some((id) => !related.includes(id))) return { ok: false };
+    }
+  }
   return { ok: true, suppressed: false };
 }
 
-async function lookupRecordedStop(admin: SupabaseClient, phone: string, opts: Options): Promise<PhoneSuppressionAnswer> {
+async function lookupRecordedStop(admin: SupabaseClient, phone: string, opts: Options): Promise<Recorded> {
   if (opts.scope === "appointment") return lookupPerSenderStop(admin, phone, opts.sender ?? null, null);
   if (opts.scope === "waitlist_send") return lookupPerSenderStop(admin, phone, opts.sender ?? null, opts.entryStamp ?? null);
   const [clients, prospects, ledger] = await Promise.all([
@@ -77,6 +103,7 @@ async function lookupRecordedStop(admin: SupabaseClient, phone: string, opts: Op
   if (!clients.ok || !prospects.ok || !ledger.ok) return { ok: false };
   return {
     ok: true,
+    sharedStopAccounts: ledger.sharedStopAccounts,
     suppressed:
       ledger.stopped ||
       isPhoneSuppressedPhoneWide({
@@ -91,7 +118,7 @@ async function lookupPerSenderStop(
   phone: string,
   sender: string | null,
   entryStamp: string | null,
-): Promise<PhoneSuppressionAnswer> {
+): Promise<Recorded> {
   const [clients, prospects, facts] = await Promise.all([
     readClientSuppressionCandidates(admin, { optedOutOnly: true }),
     readProspectSuppressionCandidates(admin, { optedOutOnly: true }),
@@ -100,7 +127,7 @@ async function lookupPerSenderStop(
   if (!clients.ok || !prospects.ok) return { ok: false };
   // Constraint: before 0410 is applied, production's rule: any opted-out row for the phone suppresses.
   if (!facts.ok && facts.notApplied) {
-    return { ok: true, suppressed: isPhoneSuppressedPhoneWide({ candidates: [...clients.candidates, ...prospects.candidates], phone }) };
+    return { ok: true, sharedStopAccounts: [], suppressed: isPhoneSuppressedPhoneWide({ candidates: [...clients.candidates, ...prospects.candidates], phone }) };
   }
   if (!facts.ok) return { ok: false };
   const keywords = facts.facts.phone ? facts.facts.keywords : [];
@@ -114,5 +141,5 @@ async function lookupPerSenderStop(
   const reads = await Promise.all(stamps.map((at) => readSmsPermissionFacts(admin, null, phone, at)));
   if (reads.some((r) => !r.ok)) return { ok: false };
   const suppressed = reads.some((r, i) => r.ok && rowStopStands(r.facts.keywords, sender, stamps[i]!, r.facts.stampExplained === true));
-  return { ok: true, suppressed };
+  return { ok: true, suppressed, sharedStopAccounts: facts.sharedStopAccounts };
 }

@@ -236,6 +236,10 @@ Confirms a production deploy **cannot silently ship with critical ops-alert emai
 
 Confirms operator alerts are safe by default — the alert MESSAGE (not just `safe_details`) is centrally redacted before every sink (server log, `ops_alerts` row, admin page, critical email). **Privacy hardening only; no migration, no UI/notification-channel change, no payment/reminder/Treatment-Photos behavior change.** Primary coverage: `tests/lib/ops/redact.test.ts` (pure `redactOpsAlertMessage` scrubs email / phone / Bearer / CRON_SECRET / JWT / Supabase signed URL / URL token+signature params / appointment-cancel token / `treatment-images` + raw `<uuid>/<uuid>/` storage paths / Stripe `sk_`/`rk_`/`whsec_`/`pi_…_secret_` / high-entropy tokens / named `token`/`secret`/`password`/`client_secret` fields; PRESERVES non-secret `pi_`/`ch_`/`re_`/`cus_` ids + UUIDs; deterministic + idempotent; safe_details value redaction; central wiring in `recordOpsAlert` before log/DB/email) + the existing `tests/lib/ops/alerts.test.ts` (safe_details + never-throws) — run `npm test`. **Operator check (read-only):** on `/admin/ops-alerts`, an alert whose source error referenced an email/phone/token/signed URL shows `[redacted]` in place of the secret while keeping the event, severity, studio/client/PaymentIntent ids, and route. Live payments remain disabled (unrelated).
 
+## Shared-number opt-out rehearsal (simulated provider only)
+
+With the shared-number hold active and previous consent in place, record a STOP on each of two senders. Send START to just one. Check zero simulated deliveries from either number for confirmations, both reminders, waitlist invitations and acknowledgements. Reverse both STOP order and START target. Check that the second valid START restores only eligible messages. Separately test a copied STOP with no independent STOP. Only the original shared number can resume after its own START. Missing or ambiguous copy evidence must keep sending blocked. Repeat with a missing STOP receipt in linked provider history, an unreadable linked account or a link changing during the check. Expect zero sends for each. During the hold, fail the destination write on a dedicated send and expect no delivery. The same failure alone must not block an otherwise eligible shared send. Verify an unrelated Canadian recipient still uses the shared sender without consulting an unrelated account.
+
 ## Reminder scheduler alerting smoke (PR #283)
 
 Confirms a stale/missing external reminder scheduler becomes a deduped ops alert (not just a passive admin card). **Do NOT trigger production reminders or call `/api/cron/appointment-reminders`.** Primarily verified by `tests/lib/cron/reminder-heartbeat.test.ts` (pure decision + safe_details) + `tests/app/cron/reminder-heartbeat-wiring.test.ts` (the daily-cron wiring) — run `npm test`.
@@ -1519,6 +1523,16 @@ When opening a PR, the report MUST explicitly call out which smoke steps were no
 
 The DB/RLS integration lane (PR #220) removed several items from this list: cross-studio RLS isolation, audit-trail immutability and trigger behavior, the clinical delete posture, the double-booking constraint, and the claim RPCs are now exercised on a real local database in CI instead of requiring manual SQL against production. What the DB lane still cannot verify: production-specific state (data drift, policies edited outside migrations: the prod catalog audit recipe in docs/09 remains the check for that), Stripe/Resend/Twilio behavior, and the browser.
 
+## Monthly review
+
+Use a synthetic studio with seven completed months. Follow [Monthly review](./features/monthly-review.md).
+
+1. Open Sources as owner. Verify that the additional history reads begin only after opening Monthly review. Try the direct link and comparison as a practitioner, receptionist and switched studio. Expect no other studio’s figures.
+2. On phone and desktop, choose a closed month. Confirm a new client’s second visit stays with their first source. Try zero, blank and fractional spend and switch windows. Check a partial refund, a missing payment and an immature group.
+3. Check a six-month baseline with steady booking volume and a seventh month with an unusual cancellation rate. A month with nine bookings in the baseline must suppress the comparison.
+4. On Monthly review, forecast upcoming service value and save a forecast, change a list price and use the saved file after day 30. The closed comparison uses the original price. The 90-day comparison waits. Reject duplicate files, a foreign studio and a mismatched currency.
+5. Verify an appointment count mismatch withholds results. Two completed records for one client at the same instant should trigger a review warning. No record, invitation or payment should change.
+
 ## Waitlist Analytics
 
 - As an owner, open Business → Analytics → Waitlist on desktop and mobile.
@@ -1547,3 +1561,17 @@ On an isolated stack, check a prior pilot, a nonmember and a brand new studio wi
 2. Check that a practitioner can change views and reopen a saved MultiPlex treatment under Thermolysis. Verify the receptionist cannot access the chart and unpublished modes stay unavailable.
 3. Confirm the platform admin has no Rollouts link and an old bookmark redirects to the overview. A studio member must be refused.
 4. Compare tax collection states, previous receipts and settings before and after. Rehearse the down script and reapply. Verify that a later emergency Off survives a retry.
+
+## Business overview
+
+With a synthetic owner, compare confirmed bookings in the studio's time zone against
+Business → Overview for the rest of this week, next week and the week after.
+Check the week boundary, missing prices, custom prices and available hours.
+Open a day, follow an appointment and return to the same day. Repeat at phone width.
+Check that a failed read gives an unavailable state and that an empty week stays empty.
+
+With the same owner, open Dashboard and show the practice overview. Confirm the
+dashboard and its initial payload contain no projected amounts. Open Business →
+Overview, then go back and reload Dashboard. Confirm amounts stay off Dashboard.
+Verify that a practitioner cannot open the report. Compare earned value and
+collections separately against Financials and Statements for the same visits.
