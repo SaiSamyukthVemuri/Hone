@@ -948,6 +948,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The rollback-only cutover test reads the exact published control.
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -1117,6 +1119,9 @@ jobs:
         # fails to compile. This is itself a guarantee no static test
         # could give.
         run: supabase db reset --local
+
+      - name: Reproduce Kappa on the disposable hosted database
+        run: node tests/helpers/kappa-hosted.mjs
 
       - name: Fresh-managed extension proof
         # RC hardening: proves the just-migrated local DB matches a FRESH MANAGED
@@ -1487,6 +1492,9 @@ jobs:
 
       - name: Apply full migration chain from scratch
         run: supabase db reset --local
+
+      - name: Reproduce Kappa on the disposable hosted database
+        run: node tests/helpers/kappa-hosted.mjs
 
       # Playwright browsers are ~150MB and were previously re-downloaded on
       # every browser job (Chromium + FFmpeg + headless shell). Keyed to the
@@ -2154,6 +2162,9 @@ jobs:
       - name: Apply full migration chain from scratch
         run: supabase db reset --local
 
+      - name: Reproduce Kappa on the disposable hosted database
+        run: node tests/helpers/kappa-hosted.mjs
+
       # Playwright browsers are ~150MB and were previously re-downloaded on
       # every browser job (Chromium + FFmpeg + headless shell). Keyed to the
       # EXACT resolved Playwright version so a dependency bump busts the cache
@@ -2431,6 +2442,9 @@ jobs:
       - name: Apply full migration chain from scratch
         run: supabase db reset --local
 
+      - name: Reproduce Kappa on the disposable hosted database
+        run: node tests/helpers/kappa-hosted.mjs
+
       - name: Resolve Playwright version
         id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -2704,6 +2718,9 @@ jobs:
 
       - name: Apply full migration chain from scratch
         run: supabase db reset --local
+
+      - name: Reproduce Kappa on the disposable hosted database
+        run: node tests/helpers/kappa-hosted.mjs
 
       # Playwright browsers are ~150MB and were previously re-downloaded on
       # every browser job (Chromium + FFmpeg + headless shell). Keyed to the
@@ -2980,6 +2997,9 @@ jobs:
       - name: Apply full migration chain from scratch
         run: supabase db reset --local
 
+      - name: Reproduce Kappa on the disposable hosted database
+        run: node tests/helpers/kappa-hosted.mjs
+
       - name: Storage preflight (the storage checks self-skip without it)
         id: storage_up
         run: curl -fsS http://127.0.0.1:54321/storage/v1/version
@@ -3246,6 +3266,9 @@ jobs:
 
       - name: Apply full migration chain from scratch
         run: supabase db reset --local
+
+      - name: Reproduce Kappa on the disposable hosted database
+        run: node tests/helpers/kappa-hosted.mjs
 
       - name: Resolve Playwright version
         id: pw

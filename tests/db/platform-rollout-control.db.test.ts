@@ -210,39 +210,27 @@ describe("rollback", () => {
     await setMode("off");
     await expect(adminQuery(RB)).rejects.toThrow(/REFUSED/);
     await remove(A.studioId);
-    await adminQuery(RB);
-    expect((await adminQuery(`select to_regclass('public.platform_rollouts') as t`)).rows[0].t).toBeNull();
-    await adminQuery(readFileSync(SQL_PATH, "utf8"));
-    const has390 = !!(await adminQuery(`select to_regclass('public.studio_front_desk_seats') as t`)).rows[0].t;
-    const has394 = !!(await adminQuery(`select to_regprocedure('public.ensure_visit_bill(uuid,uuid,integer,text,boolean)') as f`)).rows[0].f;
-    if (has390 || has394) {
-      const keys = ["charting_new_view_xcell", "front_desk", ...(has394 ? ["split_payments"] : [])];
-      await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
-        alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in (${keys.map((k) => `'${k}'`).join(", ")}));`);
-      for (const k of [...(has390 ? ["front_desk"] : []), ...(has394 ? ["split_payments"] : [])]) {
-        await adminQuery(`alter table public.platform_rollouts add constraint platform_rollouts_${k}_mode_check check (key <> '${k}' or mode in ('off', 'pilot'));
-          insert into public.platform_rollouts (key) values ('${k}') on conflict do nothing;`);
-      }
-    }
-    const hasMachineSwitches = Boolean((await adminQuery(`select to_regclass('public.studio_machine_models') as t`)).rows[0].t);
-    const hasStudioTaxes = Boolean((await adminQuery(`select to_regclass('public.studio_tax_settings') as t`)).rows[0].t);
-    const extraKeys = [hasMachineSwitches ? "machine_switches" : null, hasStudioTaxes ? "studio_taxes" : null].filter((k): k is string => k !== null);
-    if (extraKeys.length > 0) {
-      const keyList = ["charting_new_view_xcell", "front_desk", "split_payments", ...extraKeys].map((k) => `'${k}'`).join(", ");
-      await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
-        alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in (${keyList}));`);
-      for (const key of extraKeys) {
-        await adminQuery(`alter table public.platform_rollouts add constraint platform_rollouts_${key}_mode_check check (key <> '${key}' or mode in ('off', 'pilot'));
-          insert into public.platform_rollouts (key) values ('${key}') on conflict do nothing;`);
-      }
-    }
-    const hasCommissions = Boolean((await adminQuery(`select to_regclass('public.commission_settings') as t`)).rows[0].t);
-    if (hasCommissions) {
-      const { d } = (await adminQuery(`select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'platform_rollouts_key_check'`)).rows[0];
-      const keyList = [...String(d).matchAll(/'([a-z0-9_]+)'/g)].map((m) => `'${m[1]}'`).concat("'commissions'").join(", ");
-      await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
-        alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in (${keyList}));
-        insert into public.platform_rollouts (key) values ('commissions');`);
-    }
+    // Exercise both the rollback and the original install. Roll the whole
+    // rehearsal back so later tests keep every later key, function and grant.
+    const body = (source: string) => {
+      expect(source.match(/^(?:begin|commit);$/gmi)).toEqual(["begin;", "commit;"]);
+      return source.replace(/^begin;$/m, "").replace(/^commit;$/m, "");
+    };
+    const catalogue = async () => (await adminQuery(`
+      select 'key' as kind, key as name, mode as value from public.platform_rollouts
+      union all
+      select 'constraint', conname, pg_get_constraintdef(oid) from pg_constraint
+      where conrelid = 'public.platform_rollouts'::regclass
+      order by 1, 2`)).rows;
+    const before = await catalogue();
+    const discard = new Error("restore complete rollout control");
+    await expect(adminTx(async (q) => {
+      await q(body(RB));
+      expect((await q(`select to_regclass('public.platform_rollouts') as t`)).rows[0].t).toBeNull();
+      await q(body(readFileSync(SQL_PATH, "utf8")));
+      expect((await q("select key, mode from public.platform_rollouts")).rows).toEqual([{ key: KEY, mode: "off" }]);
+      throw discard;
+    })).rejects.toBe(discard);
+    expect(await catalogue()).toEqual(before);
   });
 });

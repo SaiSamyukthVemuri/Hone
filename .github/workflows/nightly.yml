@@ -352,6 +352,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Reproduce Kappa on the disposable hosted database
+        if: matrix.needs_supabase
+        run: node tests/helpers/kappa-hosted.mjs
+
       # Browsers are only fetched for the lanes that actually drive one, and the
       # download is cached across runs.
       - name: Resolve Playwright version

@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { afterAll, expect, it } from "vitest";
 import { adminTx, closePool } from "./helpers/harness";
 
-const sql = readFileSync("scripts/ops/booking-card-cutover.sql", "utf8");
+// The review branch lacks the cutover file. Exercise the exact already
+// published script in the rollback-only local transaction below.
+const sql = execFileSync("git", ["show", "b009b25db8e46f985811fec44ece15bc419985f1:scripts/ops/booking-card-cutover.sql"], { encoding: "utf8" });
+expect(createHash("sha256").update(sql).digest("hex")).toBe("033251c00e0367f687f40e2adf4f45ba634906d7197fdb6ead84eb531116ee70");
 afterAll(closePool);
 
 function insideTransaction(file: string) {
