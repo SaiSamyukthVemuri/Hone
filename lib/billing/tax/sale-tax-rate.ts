@@ -1,7 +1,7 @@
 import { divRoundHalfUp } from "@/lib/billing/tax/engine";
 import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 import { displayTaxLabel } from "@/lib/billing/tax/tax-label";
-import { dbFailureCode, failureCode } from "@/lib/logging/error-class";
+import { dbFailureCode } from "@/lib/logging/error-class";
 
 export type AppointmentSaleTax =
   | { kind: "off" }
@@ -18,18 +18,32 @@ const REFUSED: AppointmentSaleTax = { kind: "refused", message: TAX_UNAVAILABLE_
 
 const READ_RETRY_MS = [250, 750];
 const READ_RETRY_WINDOW_MS = 5000;
-const PASSING_FAILURE_RE = /^(fetch_failed|unknown|PGRST00\d)$/;
+const TRANSIENT_READ_ERROR = /^(fetch_failed|PGRST00\d)$/;
+
+function readFailureCode(error: unknown): string {
+  if (error instanceof TypeError && error.message === "fetch failed") return "fetch_failed";
+  return dbFailureCode(error);
+}
 
 // Constraint: the client library repeats a dropped GET itself, but never an rpc; both rpcs here only read.
 // Constraint: no try starts 5 seconds after the first, so a hanging connection is not waited for again.
 async function readAgainIfDropped(read: () => ReturnType<RpcClient["rpc"]>): Promise<{ data: unknown; error: unknown }> {
   const startedAt = performance.now();
-  let answer = await read();
+  const attempt = async () => {
+    try {
+      return await read();
+    } catch (error) {
+      if (!TRANSIENT_READ_ERROR.test(readFailureCode(error))) throw error;
+      return { data: null, error };
+    }
+  };
+  let answer = await attempt();
   for (const wait of READ_RETRY_MS) {
-    if (!answer.error || !PASSING_FAILURE_RE.test(dbFailureCode(answer.error))) return answer;
+    if (!answer.error || !TRANSIENT_READ_ERROR.test(readFailureCode(answer.error))) return answer;
     if (performance.now() - startedAt + wait >= READ_RETRY_WINDOW_MS) return answer;
     await new Promise((resolve) => setTimeout(resolve, wait));
-    answer = await read();
+    if (performance.now() - startedAt >= READ_RETRY_WINDOW_MS) return answer;
+    answer = await attempt();
   }
   return answer;
 }
@@ -47,7 +61,7 @@ export async function loadAppointmentSaleTax(
   let step: "active" | "rate" = "active";
   try {
     const active = await readAgainIfDropped(() => admin.rpc("studio_tax_active", { p_studio: studioId }));
-    if (active.error) return refusedRead(step, dbFailureCode(active.error));
+    if (active.error) return refusedRead(step, readFailureCode(active.error));
     if (typeof active.data !== "boolean") return refusedRead(step, "unexpected_shape");
     if (!active.data) return { kind: "off" };
     if (!appointmentId) return REFUSED;
@@ -55,20 +69,30 @@ export async function loadAppointmentSaleTax(
     const rate = await readAgainIfDropped(() =>
       admin.rpc("appointment_sale_tax_rate", { p_studio_id: studioId, p_appointment_id: appointmentId }),
     );
-    if (rate.error) return refusedRead(step, dbFailureCode(rate.error));
+    if (rate.error) return refusedRead(step, readFailureCode(rate.error));
+    if (Array.isArray(rate.data) && rate.data.length !== 1) return refusedRead(step, "unexpected_shape");
     const row = (Array.isArray(rate.data) ? rate.data[0] : rate.data) as
       | { result?: unknown; label?: unknown; rate_milli_pct?: unknown }
       | null
       | undefined;
-    if (row?.result === "off") return { kind: "off" };
+    if (row?.result === "off") {
+      if (row.label !== null || row.rate_milli_pct !== null) return refusedRead(step, "unexpected_shape");
+      return { kind: "off" };
+    }
     if (row?.result === "timezone_missing") return { kind: "refused", message: TAX_TIMEZONE_MISSING_MESSAGE };
-    if (row?.result !== "assessed") return refusedRead(step, failureCode(null, row?.result, "unexpected_shape"));
-    const label = typeof row.label === "string" ? row.label : null;
-    const rateMilliPct = typeof row.rate_milli_pct === "number" ? row.rate_milli_pct : null;
-    if ((label === null) !== (rateMilliPct === null)) return refusedRead(step, "unexpected_shape");
+    if (row?.result === "not_found" || row?.result === "service_tax_undecided" || row?.result === "pricing_mode_unsupported") {
+      return refusedRead(step, row.result);
+    }
+    if (row?.result !== "assessed") return refusedRead(step, "unexpected_shape");
+    const { label, rate_milli_pct: rateMilliPct } = row;
+    if (label === null && rateMilliPct === null) return { kind: "taxed", label, rateMilliPct };
+    if (
+      typeof label !== "string" || !label || label.startsWith(" ") || label.endsWith(" ") || Array.from(label).length > 50 ||
+      typeof rateMilliPct !== "number" || !Number.isInteger(rateMilliPct) || rateMilliPct < 1 || rateMilliPct > 30000
+    ) return refusedRead(step, "unexpected_shape");
     return { kind: "taxed", label, rateMilliPct };
   } catch (error) {
-    return refusedRead(step, dbFailureCode(error));
+    return refusedRead(step, readFailureCode(error));
   }
 }
 

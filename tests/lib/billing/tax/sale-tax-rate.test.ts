@@ -126,6 +126,46 @@ describe("a refused tax read leaves one log line that says why", () => {
     expect(await lines(async () => { throw new Error("secret text"); })).toEqual(line("active", "unknown"));
   });
 
+  it.each([
+    { result: "assessed" },
+    { result: "assessed", label: false, rate_milli_pct: "10000" },
+    { result: "assessed", label: "HST", rate_milli_pct: 1.1 },
+    { result: "assessed", label: "HST", rate_milli_pct: 0 },
+    { result: "assessed", label: "HST", rate_milli_pct: 30001 },
+    { result: "assessed", label: "HST", rate_milli_pct: Number.NaN },
+    { result: "assessed", label: "", rate_milli_pct: 10000 },
+    { result: "assessed", label: "a".repeat(51), rate_milli_pct: 10000 },
+    { result: "off", label: "HST", rate_milli_pct: 10000 },
+    { result: "off" },
+    { result: "off", label: null },
+    { result: "off", rate_milli_pct: null },
+    { result: "assessed", label: " HST", rate_milli_pct: 10000 },
+    { result: "assessed", label: "HST ", rate_milli_pct: 10000 },
+  ])("refuses a tax row outside the sale contract (%#)", async row => {
+    expect(await lines(rate({ data: [row], error: null }))).toEqual(line("rate", "unexpected_shape"));
+  });
+
+  it("does not select the first of conflicting assessments", async () => {
+    const off = { result: "off", label: null, rate_milli_pct: null };
+    expect(await lines(rate({ data: [off], error: null }))).toEqual({ kind: "off", lines: [] });
+    const assessed = { result: "assessed", label: "HST", rate_milli_pct: 10000 };
+    expect(await lines(rate({ data: [off, assessed], error: null }))).toEqual(line("rate", "unexpected_shape"));
+  });
+
+  it("recognises the full named-tax range and counts characters as the database does", async () => {
+    for (const milli of [1, 30000]) {
+      const row = { result: "assessed", label: "💠".repeat(50), rate_milli_pct: milli };
+      expect(await lines(rate({ data: [row], error: null }))).toEqual({ kind: "taxed", lines: [] });
+    }
+  });
+
+  it("restricts refusal details to results known to the tax query", async () => {
+    for (const result of ["pricing_mode_unsupported", "not_found", "service_tax_undecided"]) {
+      expect(await lines(rate({ data: [{ result }], error: null }))).toEqual(line("rate", result));
+    }
+    expect(await lines(rate({ data: [{ result: "private_input" }], error: null }))).toEqual(line("rate", "unexpected_shape"));
+  });
+
   it("stays quiet for an answer the studio can act on, and when nothing is refused", async () => {
     expect((await lines(rate({ data: [{ result: "timezone_missing" }], error: null }))).lines).toEqual([]);
     expect((await lines(async () => ({ data: true, error: null }), null)).lines).toEqual([]);
@@ -201,6 +241,64 @@ describe("a dropped connection while the tax is read", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("does not retry after the timer wakes past the read window", async () => {
+    vi.useFakeTimers();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let tries = 0;
+    const load = loadAppointmentSaleTax(
+      admin(async () => {
+        tries++;
+        return dropped;
+      }),
+      "studio-1",
+      "appointment-1",
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(tries).toBe(1);
+      expect(vi.getTimerCount()).toBe(1);
+      clock.mockReturnValue(5000);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(await load).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });
+      expect(tries).toBe(1);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries a rejected fetch on the same appointment but never restarts the previous step", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const calls: [string, Record<string, unknown>][] = [];
+    const result = await loadAppointmentSaleTax(
+      admin(async (name, args) => {
+        calls.push([name, args]);
+        if (calls.length === 2) throw new TypeError("fetch failed");
+        return good(name, args);
+      }),
+      "studio-1",
+      "appointment-1",
+    );
+    const rateArgs = { p_studio_id: "studio-1", p_appointment_id: "appointment-1" };
+    expect(calls).toEqual([
+      ["studio_tax_active", { p_studio: "studio-1" }],
+      ["appointment_sale_tax_rate", rateArgs],
+      ["appointment_sale_tax_rate", rateArgs],
+    ]);
+    expect(result).toEqual({ kind: "taxed", label: "HST", rateMilliPct: 13000 });
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("does not treat an unrecognized service refusal as a dropped request", async () => {
+    const { load, calls, logged } = await run({ studio_tax_active: 1 }, { data: null, error: { code: "service_refused" } as never });
+    expect(load).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });
+    expect(calls).toEqual(["studio_tax_active"]);
+    expect(logged).toBe(1);
   });
 
   it("does not repeat an answer the database gave on purpose", async () => {
