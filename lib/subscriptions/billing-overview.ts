@@ -7,6 +7,8 @@ export type InvoiceRow = {
   total: number;
   tax: number;
   credited: number;
+  amountPaid?: number;
+  refunded?: number | null;
   currency: string;
   status: "paid" | "open" | "uncollectible" | "void";
   pdf: string | null;
@@ -75,8 +77,27 @@ export async function readBillingProfile(stripe: Stripe, customerId: string, sub
 }
 
 // Constraint: a Stripe customer belongs to one studio, also after a restart (0387).
+async function invoiceRefund(stripe: Stripe, invoice: Stripe.Invoice): Promise<number | null> {
+  const payments = invoice.payments;
+  if (!payments || payments.has_more) return null;
+  const paid = payments.data.filter(p => p.status === "paid");
+  if (paid.length !== 1) return null;
+  const p = paid[0];
+  const intent = ref(p.payment.payment_intent);
+  if (!intent || ref(p.invoice) !== invoice.id || p.livemode !== invoice.livemode ||
+      p.currency !== invoice.currency || p.amount_paid !== invoice.amount_paid) return null;
+  const refunds = await stripe.refunds.list({ payment_intent: intent, limit: 100 });
+  if (refunds.has_more) return null;
+  let total = 0;
+  for (const refund of refunds.data) {
+    if (ref(refund.payment_intent) !== intent || refund.currency !== invoice.currency) return null;
+    if (refund.status === "succeeded") total += refund.amount;
+  }
+  return total <= invoice.amount_paid ? total : null;
+}
+
 export async function readBillingInvoices(stripe: Stripe, customer: string, subscription: string, live: boolean, after?: string): Promise<InvoicePage> {
-  const list = await stripe.invoices.list({ customer, limit: 6, ...(after && { starting_after: after }) });
+  const list = await stripe.invoices.list({ customer, limit: 6, expand: ["data.payments"], ...(after && { starting_after: after }) });
   const rows: InvoiceRow[] = [];
   for (const invoice of list.data) {
     const of = ref(invoice.parent?.subscription_details?.subscription);
@@ -92,6 +113,14 @@ export async function readBillingInvoices(stripe: Stripe, customer: string, subs
       former: of !== subscription,
     });
   }
+  await Promise.all(rows.map(async row => {
+    if (row.status !== "paid") return;
+    const invoice = list.data.find(item => item.id === row.id);
+    if (invoice && invoice.amount_paid > 0) {
+      row.amountPaid = invoice.amount_paid;
+      row.refunded = await invoiceRefund(stripe, invoice).catch(() => null);
+    }
+  }));
   return { rows, next: list.has_more ? list.data.at(-1)?.id ?? null : null };
 }
 
