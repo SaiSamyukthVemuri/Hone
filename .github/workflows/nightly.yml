@@ -129,7 +129,9 @@ jobs:
             command: "npm run test:e2e:payment"
             needs_supabase: true
             needs_browsers: true
-            timeout: 23
+            # Match the protected PR payment lane. The 163+ case Kappa run
+            # reached 118 cases at the old 23 minute limit with no failure.
+            timeout: 30
             timing_artifact: junit-nightly-playwright-payment
           - lane: "mobile completion e2e"
             command: "npm run test:e2e:mobile"
