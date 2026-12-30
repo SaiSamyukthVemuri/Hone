@@ -1,3 +1,6 @@
+import { randomBytes, randomUUID } from "node:crypto";
+// @ts-expect-error -- a plain .mjs operator script with no type declarations
+import { prepareHashedSnapshot, continuitySql } from "../../scripts/sms-continuity-check.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminTx, asRole, closePool, type UserQuery } from "./helpers/harness";
 import { registerStudioSenderNumbers } from "./helpers/sms-studio-sender-numbers";
@@ -61,6 +64,65 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
+describe("operator continuity checks against a protected ledger", () => {
+  it("counts independent choices through rotation without exporting contact details, and refuses a missing old key", async () => {
+    await rolledBack(async (q) => {
+      await q("set transaction isolation level repeatable read");
+      const first = randomBytes(32).toString("base64");
+      const next = randomBytes(32).toString("base64");
+      const old = { SMS_PHONE_HASH_ACTIVE_KEY: "k1", SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: first }) };
+      const both = { SMS_PHONE_HASH_ACTIVE_KEY: "k2", SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: first, k2: next }) };
+      const partial = { SMS_PHONE_HASH_ACTIVE_KEY: "k2", SMS_PHONE_HASH_KEYS: JSON.stringify({ k2: next }) };
+      const id = randomUUID();
+      const neighbor = randomUUID();
+      for (const studio of [id, neighbor]) {
+        await q("insert into public.studios(id,name,owner_email) values($1,'Continuity test',$2)", [studio, studio + "@harness.local"]);
+      }
+      const request = { studio:id, phase:"after", at:"2099-12-30T12:55:00Z" };
+      const read = await prepareHashedSnapshot(request, both);
+      const lost = await prepareHashedSnapshot(request, partial);
+      const neighborRead = await prepareHashedSnapshot({...request,studio:neighbor},both);
+      // Only a waitlist choice depends on k1. A phone-wide send with k2 alone must hold,
+      // including when the studio being compared has no clients and no keyword history.
+      const entry = randomUUID();
+      await q(`insert into public.new_client_waitlist_entries
+        (id, studio_id, name, email, phone, status, source, joined_at, joined_at_provenance)
+        values ($1,$2,'Waiting',$3,$4,'waiting','public_booking',now(),'form')`, [entry,neighbor,entry+"@harness.local",Q]);
+      await q(`insert into public.waitlist_sms_reconsent_events
+        (studio_id,entry_id,nonce_hash,phone_hash,hash_key_id,sender_e164,wording_text,wording_version,choice,verification_method,ledger_watermark)
+        values ($1,$2,$3,decode($4,'hex'),'k1',$5,'Test','v1','texts','sms_otp',0)`,
+        [neighbor, entry, randomBytes(32), hashArgs(old,Q).p_phone_hashes[0].hash, A]);
+      expect((await q(continuitySql(request,{}))).rows[0].result).toBeNull();
+      expect(await lost(q)).toBeNull();
+      expect(await read(q)).toMatchObject({textable:{reminders:0}});
+      expect(await rec(q, old, A, P, "stop", "SMprotect0001")).toBe("recorded");
+      expect(await read(q)).toMatchObject({ textable:{reminders:0},not_textable:{stopped:0} });
+      expect(await lost(q)).toBeNull();
+      for (const number of [P,Q,null]) {
+        const client = randomUUID();
+        await q("insert into public.clients(id,studio_id,name,email,phone,sms_consent_at,sms_consent_source) values ($1,$2,'Fixture',$4,$3,case when $3::text is null then null else now() end,case when $3::text is null then null else 'public_booking' end)", [client,id,number,`${client}@harness.invalid`]);
+        if (number) {
+          const {rows} = await q("select public.record_sms_consent($1,$2,$3,'{appointment_confirmations,appointment_reminders}','Test reminder agreement','appointment_sms_consent_v3','public_booking') as n", [id,client,number]);
+          expect(rows[0].n).toBe(2);
+        }
+      }
+      const check = async (count:number) => {
+        const result = await read(q);
+        expect(result).toMatchObject({textable:{confirmations:count,reminders:count},not_textable:{stopped:2-count,no_consent:1}});
+        for (const value of [P,Q,first,next,...hashArgs(both,P).p_phone_hashes.map((item) => item.hash)]) expect(JSON.stringify(result)).not.toContain(value);
+      };
+      await check(1);
+      expect(await neighborRead(q)).toMatchObject({textable:{reminders:0},not_textable:{stopped:0}});
+      expect(await lost(q)).toBeNull();
+      expect(await rec(q, both, B, P, "stop", "SMprotect0002")).toBe("recorded");
+      expect(await rec(q, both, A, P, "start", "SMprotect0003")).toBe("restored");
+      await check(1);
+      expect(await rec(q, both, B, P, "start", "SMprotect0004")).toBe("restored");
+      await check(2);
+    });
+  });
+});
+
 describe("new rows are written hash-only", () => {
   it("a STOP stores the keyed hash and key id and NO plaintext number", async () => {
     await rolledBack(async (q) => {

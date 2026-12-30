@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import type { ReactNode } from "react";
@@ -326,7 +326,14 @@ const stages: Record<Stage, () => Promise<void>> = {
   },
   "2-today-after-migrations": async () => {
     // Taken before anyone does anything new, so only the migrations can have changed it.
-    const { lines } = compareContinuity(w.before, await continuityCheck("after", w.times.check_at!)) as { lines: string[] };
+    const after = await continuityCheck("after", w.times.check_at!);
+    const protectedRead = script("sms-continuity-check.mjs", ["read", "--studio", w.studio.studioId, "--phase", "after", "--at", w.times.check_at!], {
+      SMS_PHONE_HASH_KEYS: JSON.stringify({ first: randomBytes(32).toString("base64"), next: randomBytes(32).toString("base64") }),
+      SMS_PHONE_HASH_ACTIVE_KEY: "next",
+    });
+    expect(protectedRead.code, protectedRead.err).toBe(0);
+    expect(JSON.parse(protectedRead.out)).toEqual(after);
+    const { lines } = compareContinuity(w.before, after) as { lines: string[] };
     found.before_and_after = lines;
     expect(lines.filter((l) => !l.startsWith("same: ")).map((l) => l.split(" ").slice(0, 2).join(" ")).sort()).toEqual([
       "STOP: waitlist", "STOP: waitlist.sendable", "expected: due_48h.united_states", "expected: textable.united_states",

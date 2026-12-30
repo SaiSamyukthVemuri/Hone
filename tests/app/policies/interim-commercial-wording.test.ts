@@ -105,5 +105,7 @@ it("keeps the published Terms and the December 30 texting release privacy wordin
   const hash = (page: string) => createHash("sha256").update(page.replace(note, "").replace(dated, "$1$2$3")).digest("hex").slice(0, 16);
   const sharedOptOut = "Hone's shared number honours the same opt-out words and plain requests. Hone sends no confirmation from the shared number when you opt out.";
   expect(PRIVACY).toContain(sharedOptOut);
-  expect({ terms: hash(TERMS), privacy: hash(PRIVACY) }).toEqual({ terms: "3b0fa17e04e3b429", privacy: "03e13245ecd174a2" });
+  expect(PRIVACY).toContain("Text START to the studio's own number to request texts again. Another STOP may still apply. A code never lifts a STOP.");
+  expect(PRIVACY).not.toContain("turns its texts back on by itself");
+  expect({ terms: hash(TERMS), privacy: hash(PRIVACY) }).toEqual({ terms: "3b0fa17e04e3b429", privacy: "b9a5eef14a0bbfd2" });
 });

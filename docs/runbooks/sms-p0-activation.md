@@ -766,9 +766,32 @@ node scripts/sms-continuity-check.mjs sql --studio <uuid> --phase after --at <ti
 node scripts/sms-continuity-check.mjs compare before.json after.json
 ```
 
-The first two print one read-only statement each. Run the first before `0409` is applied and the second after the deploy and the two
-recoveries above, with `supabase db query --linked`, and keep each result as JSON. They hold counts and switches, no client details.
-The third prints one line for each value and exits 1 on any change that is not on its list. A `STOP` line means do not go on.
+The first two print one read-only statement each for plaintext ledgers. Run the first before `0409` and the second after
+deployment and the two recoveries above. Keep the approved aggregate output as JSON. Use the same timestamp.
+If phone hashing is configured or a hashed keyword has ever been recorded, **replace the second statement** with
+the following read inside the approved application boundary. It requires separate permission for a scoped read. Never
+copy contacts, keys, connection strings or query parameters into a terminal transcript, log or support ticket.
+
+```bash
+node scripts/sms-continuity-check.mjs read --studio <uuid> --phase after --at <time>
+```
+
+The operator runtime supplies `HONE_OPS_DB_URL` and the application's complete retained phone keyring in memory.
+Use the approved read-only operator connection with visibility into both ledgers. A service role by itself
+cannot read the private waitlist ledger. A permission error or row filtering stops the check. Never change
+grants or policies to obtain a result.
+First verify the active and historical key identities against the approved deployment. The command normalizes the
+selected studio's numbers in a single read-only snapshot, computes the matching evidence in memory and binds it by
+stable client order. No keys go to SQL. The result contains the same counts, settings and sender suffix as the
+plaintext check. Never save the input rows or enable parameter logging. A missing key, failed read or incomplete
+result stops comparison. Do not retry by omitting the keyring or supplying empty hashes.
+Check both keyword history and verified waitlist text choices for missing keys, even for an empty studio.
+This is a before-and-after check for the shared rollout, before mixing senders. It conservatively counts
+standing copies as stopped. It cannot certify delivery after an account transition. Rehearse the actual
+send gates for independent and copied STOPs separately. A malformed result or multiple rows stop the check.
+
+Compare only the aggregate before and after results. The comparison prints one line per value and exits 1 on any
+unexplained change. A `STOP` line means do not go on.
 Bookings, cancellations and new consents after `--at` do not count. A client who sent STOP, changed phone, was archived or was moved to
 another time between the two runs still changes a count: find that change before accepting it.
 
