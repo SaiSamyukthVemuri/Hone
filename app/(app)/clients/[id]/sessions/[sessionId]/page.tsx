@@ -177,7 +177,7 @@ export default async function SessionDetailPage({
     return result;
   };
   const readBlockChain = async () => {
-    const blockData = await getSessionWithBlocks(sessionId);
+    const blockData = await getSessionWithBlocks(session.id);
     const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = {};
     const nativeUnitNames: Record<string, string> = {};
     if (blockData) {

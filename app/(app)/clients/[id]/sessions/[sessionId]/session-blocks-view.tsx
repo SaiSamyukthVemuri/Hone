@@ -450,7 +450,7 @@ function BlockSection({
   useOpenForKeptDraft(
     // Constraint: an interrupted switch shows its Finish offer, which the open form would hide.
     draftScope && !pendingTwinId ? { scope: draftScope, clientId, sessionId, blockId: block.id } : null,
-    [{ ...savedAreaOf(block, nativeReadings), version: block.updated_at ?? "" }],
+    [savedAreaOf(block, nativeReadings, true)],
     () => { if (!editing) openKept(() => setEditing(true)); },
   );
   const [addingPass, setAddingPass] = useState(false);

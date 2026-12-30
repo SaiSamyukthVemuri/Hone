@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { DECLINED_SHOW_LIMIT, loadDeclinedAttention } from "@/lib/waitlist/declined-attention";
 import { statusMeaning } from "@/lib/waitlist/admission-model";
 function fakeDb(
@@ -9,7 +9,7 @@ function fakeDb(
   return {
     from(table: string) {
       const result = { error: null, ...tables[table] };
-      const b: any = {
+      const b: Record<string, unknown> = {
         select(cols: string) { selects.push(`${table}:${cols}`); return b; },
         eq() { return b; }, in() { return b; }, not() { return b; },
         order() { return b; }, limit() { return b; },
@@ -22,7 +22,68 @@ function fakeDb(
 const T1 = "2026-11-01T10:00:00.000Z";
 const T2 = "2026-11-02T10:00:00.000Z";
 const rel = (id: string, released_at: string | null = T1) => ({ id, name: `N-${id}`, released_at });
+
+async function loadMany({ count = 1000, failAt = 0 } = {}) {
+  const entries = Array.from({ length: 1000 }, (_, i) => rel(`e${i}`));
+  const requests: URLSearchParams[] = [];
+  let active = 0;
+  let peak = 0;
+  const db = createClient("https://local.invalid", "fixture", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (url) => {
+        const { pathname, searchParams } = new URL(String(url));
+        if (pathname.endsWith("/new_client_waitlist_entries")) {
+          return Response.json(entries, { headers: { "Content-Range": `0-999/${count}` } });
+        }
+        const index = requests.push(searchParams);
+        active++;
+        peak = Math.max(peak, active);
+        if (index % 2) await new Promise((resolve) => setImmediate(resolve));
+        active--;
+        if (index === failAt) return Response.json({ code: "57014" }, { status: 400 });
+        const entry_id = searchParams.get("entry_id")?.slice(4, -1).split(",")[0];
+        return Response.json([T2, T1, T1].map((declined_at) => ({ entry_id, declined_at })));
+      },
+    },
+  });
+  const result = await loadDeclinedAttention(db, "s");
+  return { result, requests, peak, active };
+}
+
 describe("loadDeclinedAttention", () => {
+  it("overlaps at most two scoped reads and keeps release order when the second finishes first", async () => {
+    const { result, requests, peak } = await loadMany();
+    expect(peak).toBe(2);
+    expect(requests).toHaveLength(10);
+    const queried = requests.flatMap((q) => {
+      expect(q.get("studio_id")).toBe("eq.s");
+      expect(q.get("declined_at")).toBe("not.is.null");
+      const ids = q.get("entry_id")?.slice(4, -1).split(",") ?? [];
+      expect(ids).toHaveLength(100);
+      return ids;
+    });
+    expect(new Set(queried)).toEqual(new Set(Array.from({ length: 1000 }, (_, i) => `e${i}`)));
+    const ids = Array.from({ length: 10 }, (_, i) => `e${100 * i}`);
+    expect(result).toEqual({ kind: "ok", total: 10, shown: ids.map((id) => ({ id, name: `N-${id}` })), ids: new Set(ids) });
+  });
+  it.each([1, 7])("returns unknown and starts no further pair after invitation read %i fails", async (failAt) => {
+    const { result, requests } = await loadMany({ failAt });
+    expect(result).toEqual({ kind: "unknown" });
+    expect(requests.length).toBeGreaterThanOrEqual(failAt);
+    expect(requests.length).toBeLessThanOrEqual(failAt + 1);
+  });
+  it("can report a failed read while its partner is still pending", async () => {
+    const { result, requests, active } = await loadMany({ failAt: 2 });
+    expect(result).toEqual({ kind: "unknown" });
+    expect(active).toBe(1);
+    expect(requests).toHaveLength(2);
+  });
+  it("skips invitation reads when the released list exceeds the server row cap", async () => {
+    const { result, requests } = await loadMany({ count: 1001 });
+    expect(result).toEqual({ kind: "unknown" });
+    expect(requests).toHaveLength(0);
+  });
   it("counts only entries released at the very instant their invitation was declined", async () => {
     const db = fakeDb({
       new_client_waitlist_entries: { data: [rel("a"), rel("b"), rel("c"), rel("d", null)], count: 4 },

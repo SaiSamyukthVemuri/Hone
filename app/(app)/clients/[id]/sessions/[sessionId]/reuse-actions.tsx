@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { buttonClasses } from "@/components/ui/button";
+import { prefetchPreviewEditor } from "./load-preview-editor";
 import { Icon } from "./icons";
 import { reuseSourceName, type ReuseSource } from "@/lib/sessions/reuse-settings";
 
@@ -101,7 +102,11 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
           <p className="mt-3 text-sm text-fg-muted" data-testid="bring-last-visit-unavailable">All areas of this visit cannot be copied at once right now. Reload to try again.</p>
         )}
         {choosingLast && bringAll && (
-          <button type="button" onClick={() => { setChoice(null); bringAll(); }} data-testid="bring-last-visit" className="mt-3 min-h-11 text-sm underline underline-offset-4">
+          <button type="button"
+            onMouseEnter={prefetchPreviewEditor}
+            onFocus={prefetchPreviewEditor}
+            onTouchStart={prefetchPreviewEditor}
+            onClick={() => { setChoice(null); bringAll(); }} data-testid="bring-last-visit" className="mt-3 min-h-11 text-sm underline underline-offset-4">
             Preview all areas from this visit
           </button>
         )}

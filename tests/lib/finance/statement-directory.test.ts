@@ -37,9 +37,9 @@ describe("the Clients tab: one row per client with something on the document", (
   const r = must(input(rows));
   it("lists clients with a visit (paid or not) or a counted line, never a fee-free cancellation, sorted by name", () => {
     expect(r.rows.map((x) => x.clientId)).toEqual(["c1", "c2", "c3"]);
-    expect(r.rows[0]).toMatchObject({ name: "Ada Lovelace", visitCount: 2, paidCents: 10000, awaitingCount: 0 });
-    expect(r.rows[1]).toMatchObject({ name: "Bo Chen", visitCount: 1, paidCents: 0, awaitingCount: 1 });
-    expect(r.rows[2]).toMatchObject({ name: "Cy Young", visitCount: 0, paidCents: 2500 });
+    expect(r.rows[0]).toMatchObject({ name: "Ada Lovelace", visitCount: 2, netCollectedCents: 10000, awaitingCount: 0 });
+    expect(r.rows[1]).toMatchObject({ name: "Bo Chen", visitCount: 1, netCollectedCents: 0, awaitingCount: 1 });
+    expect(r.rows[2]).toMatchObject({ name: "Cy Young", visitCount: 0, netCollectedCents: 2500 });
   });
   it("counts a fee item whose payment is unconfirmed (a legacy-ledger fee cannot be proven un-refunded), so a client with no awaiting visit is not shown as all confirmed", () => {
     const ns = appt("c3", { status: "no_show", startsAt: "2026-11-06T15:00:00Z" });
@@ -50,7 +50,7 @@ describe("the Clients tab: one row per client with something on the document", (
   });
   it("RECONCILES: the clients' total spend equals the studio statement's collected total, computed independently", () => {
     expect(r.reconciliation).toEqual({ clientsSpendCents: 12500, offDocumentCollectedCents: 0, studioCollectedCents: 12500, offDocumentWithMoney: 0, reconciled: true });
-    expect(r.totals).toEqual({ clientCount: 3, visitCount: 3, paidCents: 12500, awaitingCount: 1 });
+    expect(r.totals).toEqual({ clientCount: 3, visitCount: 3, netCollectedCents: 12500, awaitingCount: 1 });
   });
   it("a future booking with a payment stays off the clients' totals and is the ONLY difference, reported not hidden", () => {
     const f = appt("c2", { status: "confirmed", startsAt: "2026-12-20T15:00:00Z" });
@@ -60,13 +60,50 @@ describe("the Clients tab: one row per client with something on the document", (
     expect(offDocumentMoneyNotice(0)).toBeNull();
     expect(offDocumentMoneyNotice(3)).toMatch(/3 upcoming bookings/);
   });
-  it("a REAL mismatch is distinguishable from the future-booking gap: reconciled is false when clients + off-document differ from the studio", () => {
-    const f = appt("c2", { status: "confirmed", startsAt: "2026-12-20T15:00:00Z" });
-    const x = must(input({ ...rows, appointments: [...rows.appointments, f], cardRows: [...rows.cardRows, card(f.id, { amountCents: 1000 })] }));
-    const r = x.reconciliation;
-    expect(r.clientsSpendCents + r.offDocumentCollectedCents).toBe(r.studioCollectedCents);
-    expect(r.reconciled).toBe(true);
-    expect(r.clientsSpendCents - 1 + r.offDocumentCollectedCents === r.studioCollectedCents).toBe(false);
+  it("keeps the same client totals when payments are split across interleaved visits and fees", () => {
+    const future = { status: "confirmed", startsAt: "2026-11-25T15:00:00Z" };
+    const futureOnly = appt("c4", future), upcoming = appt("c2", future);
+    const missed = appt("c1", { status: "no_show" });
+    const unfinished = appt("c3", { status: "confirmed" });
+    const directory = must(input({
+      appointments: [futureOnly, b1, missed, c1, a2, unfinished, a1, upcoming],
+      clientNames: new Map([["c2", "Alex"], ["c1", "Álex"]]),
+      cardRows: [
+        card(upcoming.id, { amountCents: 900 }),
+        card(missed.id, { chargeReason: "no_show_fee", amountCents: 1500 }),
+        card(futureOnly.id, { amountCents: 1100 }),
+        card(unfinished.id, { amountCents: 2500 }),
+        card(a2.id, { amountCents: 4500 }),
+      ],
+      settlementRows: [{ appointmentId: a1.id, method: "paid_cash", amountCents: 4000, quotedAmountCents: 4000, currency: "cad" }],
+      legacyFeeRows: [{ appointmentId: c1.id, status: "succeeded", amountCents: 2500, currency: "cad", stripeLivemode: true }],
+    }));
+    expect(directory.rows).toEqual([
+      { ...r.rows[0], name: "Álex" },
+      { ...r.rows[1], name: "Alex" },
+      { ...r.rows[2], name: "Client", unconfirmedFeeCount: 1 },
+    ]);
+    expect(directory.totals).toEqual(r.totals);
+    expect(directory.reconciliation).toEqual({
+      clientsSpendCents: 12500, offDocumentWithMoney: 2, offDocumentCollectedCents: 2000, studioCollectedCents: 14500, reconciled: true,
+    });
+  });
+  it("reports a mismatch when studio money has no appointment, even with an upcoming payment", () => {
+    const future = appt("c4", { status: "confirmed", startsAt: "2026-11-25T15:00:00Z" });
+    const directory = must(input({
+      appointments: [...rows.appointments, future],
+      cardRows: [...rows.cardRows, card(future.id, { amountCents: 1000 }), card("missing", { amountCents: 250 })],
+    }));
+    expect(directory.reconciliation).toEqual({
+      clientsSpendCents: 12500, offDocumentWithMoney: 1, offDocumentCollectedCents: 1000, studioCollectedCents: 13750, reconciled: false,
+    });
+  });
+  it("still validates the document when the only appointment is off the statement", () => {
+    const future = appt("c4", { status: "confirmed", startsAt: "2026-11-25T15:00:00Z" });
+    expect(buildDirectory(input({ appointments: [future], studioCurrency: " " }))).toEqual({ ok: false, error: "invalid_currency" });
+  });
+  it("refuses the whole directory when a later client's document has a duplicate appointment", () => {
+    expect(buildDirectory(input({ appointments: [a1, b1, a2, b1] }))).toEqual({ ok: false, error: "duplicate_appointment" });
   });
   it("the month wording is the appointment month, not the payment date", () => {
     expect(DIRECTORY_MONTH_NOTE).toMatch(/^Visits in this month, by appointment date/);
@@ -81,7 +118,21 @@ describe("the Clients tab: one row per client with something on the document", (
   it("identity is the client ID: two clients with the same name stay two rows with separate figures", () => {
     const p = appt("x1"), q = appt("x2", { startsAt: "2026-11-04T15:00:00Z" });
     const x = must(input({ appointments: [p, q], cardRows: [card(p.id, { amountCents: 1000 }), card(q.id, { amountCents: 2000 })], clientNames: new Map([["x1", "Sam Same"], ["x2", "Sam Same"]]) }));
-    expect(x.rows.map((y) => [y.clientId, y.paidCents])).toEqual([["x1", 1000], ["x2", 2000]]);
+    expect(x.rows.map((y) => [y.clientId, y.netCollectedCents])).toEqual([["x1", 1000], ["x2", 2000]]);
+  });
+  it("PD-P17-01: each row shows Net collected; a partial refund and a full card refund still reconcile with the studio's collected total", () => {
+    const p = appt("c1"), q = appt("c2", { startsAt: "2026-11-04T15:00:00Z" });
+    const x = must(input({
+      appointments: [p, q],
+      settlementRows: [
+        { appointmentId: p.id, method: "paid_cash", amountCents: 10000, currency: "cad", quotedAmountCents: 10000 },
+        { appointmentId: p.id, method: "partial_refund", amountCents: 3000, currency: "cad", quotedAmountCents: null },
+      ],
+      cardRows: [card(q.id, { amountCents: 10000, refundStatus: "succeeded", refundAmountCents: 10000, providerRefundStatus: "succeeded", stripeRefundId: "re_1" })],
+    }));
+    expect(x.rows.map((y) => [y.clientId, y.netCollectedCents])).toEqual([["c1", 7000], ["c2", 0]]);
+    expect(x.totals.netCollectedCents).toBe(7000);
+    expect(x.reconciliation.reconciled).toBe(true);
   });
   it("a month with nobody is an empty, reconciled directory", () => {
     const x = must(input({}));
@@ -99,7 +150,7 @@ describe("paging never changes counts or totals", () => {
     expect(pages.map((p) => p.rows.length)).toEqual([25, 25, 10]);
     const ids = pages.flatMap((p) => p.rows.map((x) => x.clientId));
     expect(new Set(ids).size).toBe(60);
-    expect(pages.flatMap((p) => p.rows).reduce((a, x) => a + x.paidCents, 0)).toBe(r.totals.paidCents);
+    expect(pages.flatMap((p) => p.rows).reduce((a, x) => a + x.netCollectedCents, 0)).toBe(r.totals.netCollectedCents);
     expect(r.totals.clientCount).toBe(60);
   });
   it("page and size are clamped: out-of-range pages land on the real last or first page", () => {

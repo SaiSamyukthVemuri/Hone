@@ -24,7 +24,7 @@ import {
   type PaidVisit,
   type SeriesPoint,
 } from "./money-metrics";
-import { rankClientsTable, reconcileClientsMoney, type ClientChip, type ClientSort, type ClientTableFigure, type ClientsTable } from "./clients-table";
+import { clientsTableTotals, type ClientsTotals, rankClientsTable, reconcileClientsMoney, type ClientChip, type ClientSort, type ClientTableFigure, type ClientsTable } from "./clients-table";
 import { rankNamedClients, type ClientFigure, type NameLookup, type NamedClients } from "./named-clients";
 import { bucketUnit, bucketsOf, statementsClaim, type PeriodWindow, type ResolvedPeriod, type StatementsClaim, type BucketUnit } from "./period";
 import { reconcileWithStatement } from "./reconcile";
@@ -393,14 +393,13 @@ function namedClientsFigure(input: OverviewInput, cur: Window): Figure<NamedClie
   return rankNamedClients({ figures, seen: perClient.size, lookup: input.names ?? { ok: false }, moneyFailure, historyFailure });
 }
 
-function clientsTableFigure(input: OverviewInput, cur: Window): { table: Figure<ClientsTable>; reconciliation: NonNullable<OverviewView["clientsReconciliation"]> } {
-  const opts = input.clients as NonNullable<OverviewInput["clients"]>;
-  const none = (reason: ReadFailure) => ({ table: unavailable(reason), reconciliation: unavailable(reason) });
-  if (!input.current.ok) return none(input.current.reason);
+type ClientInput = Pick<OverviewInput, "period" | "timezone" | "nowIso" | "currency" | "filter" | "history" | "followThrough" | "names">;
+
+function clientTableInputs(input: ClientInput, current: WindowData, cur: Window, lifetimeHistory?: FigureRead<WindowData>) {
   const w = input.period.current;
   const tz = input.timezone;
   const todayLocal = localDateString(new Date(input.nowIso), tz);
-  const currentFacts = factsOf(input.current.value.appointments, tz);
+  const currentFacts = factsOf(current.appointments, tz);
   const perClient = new Map<string, number>();
   for (const v of visitsInWindow(visitsOf(currentFacts, input.filter), w)) if (v.clientId !== null) perClient.set(v.clientId, (perClient.get(v.clientId) ?? 0) + 1);
 
@@ -421,10 +420,10 @@ function clientsTableFigure(input: OverviewInput, cur: Window): { table: Figure<
   let lifetime: Map<string, number | null> | null = null;
   let lifetimeFailure: ReadFailure | null = null;
   if (input.currency === null) lifetimeFailure = "currency_unknown";
-  else if (!opts.lifetimeHistory.ok) lifetimeFailure = opts.lifetimeHistory.reason;
-  else {
-    const before = lifetimePaid(opts.lifetimeHistory.value, { timezone: tz, currency: input.currency, nowIso: input.nowIso });
-    const now = lifetimePaid(input.current.value, { timezone: tz, currency: input.currency, nowIso: input.nowIso });
+  else if (lifetimeHistory && !lifetimeHistory.ok) lifetimeFailure = lifetimeHistory.reason;
+  else if (lifetimeHistory) {
+    const before = lifetimePaid(lifetimeHistory.value, { timezone: tz, currency: input.currency, nowIso: input.nowIso });
+    const now = lifetimePaid(current, { timezone: tz, currency: input.currency, nowIso: input.nowIso });
     if (!before || !now) lifetimeFailure = "read_failed";
     else {
       lifetime = new Map();
@@ -447,17 +446,57 @@ function clientsTableFigure(input: OverviewInput, cur: Window): { table: Figure<
     hasNextBooking: future ? future.has(clientId) : null,
     beyondUsual: beyond ? beyond.has(clientId) : null,
   }));
-  const table = rankClientsTable({ figures, lookup: input.names ?? { ok: false }, sort: opts.sort, chip: opts.chip, page: opts.page, lifetimeFailure, historyFailure: input.history.ok ? null : input.history.reason, periodMoneyFailure: cur.clientPaid ? null : cur.collected.available ? "read_failed" : cur.collected.reason });
-  const moneyOk = cur.clientPaid !== undefined && cur.collected.available;
-  const reconciliation: NonNullable<OverviewView["clientsReconciliation"]> =
-    table.available && moneyOk && cur.collected.available && table.value.paidAcrossSeenCents !== null
-      ? reconcileClientsMoney({ clientsPaidCents: table.value.paidAcrossSeenCents, noClientPaidCents: cur.noClientPaidCents ?? 0, completedVisitsCents: cur.collected.value.split.completedVisitsCents })
-      : unavailable(cur.collected.available ? "read_failed" : cur.collected.reason);
-  return { table, reconciliation };
+  return {
+    figures,
+    lookup: input.names ?? { ok: false as const },
+    lifetimeFailure,
+    historyFailure: input.history.ok ? null : input.history.reason,
+    periodMoneyFailure: cur.clientPaid ? null : cur.collected.available ? "read_failed" as const : cur.collected.reason,
+  };
 }
 
-function sourcesFigure(input: OverviewInput, cur: Window): Figure<SourcesTable> {
-  const read = input.sources as NonNullable<OverviewInput["sources"]>;
+function clientsReconciliation(cur: Window, table: Figure<ClientsTotals>): NonNullable<OverviewView["clientsReconciliation"]> {
+  return table.available && cur.clientPaid !== undefined && cur.collected.available && table.value.paidAcrossSeenCents !== null
+    ? reconcileClientsMoney({ clientsPaidCents: table.value.paidAcrossSeenCents, noClientPaidCents: cur.noClientPaidCents ?? 0, completedVisitsCents: cur.collected.value.split.completedVisitsCents })
+    : unavailable(cur.collected.available ? "read_failed" : cur.collected.reason);
+}
+
+export type AnalyticsCsvView = Pick<OverviewView, "currentLabel" | "currentRange" | "filterKind" | "timezone" | "currency" | "clientsReconciliation" | "sources"> & {
+  activeClients: Figure<{ count: number }>;
+  clientsTable?: Figure<ClientsTotals>;
+};
+
+type AnalyticsCsvInput = Omit<OverviewInput, "comparison" | "clients" | "names" | "sources"> & (
+  | { chip: ClientChip; names: NameLookup }
+  | { sources: NonNullable<OverviewInput["sources"]> }
+);
+
+export function buildAnalyticsCsvView(input: AnalyticsCsvInput): AnalyticsCsvView {
+  const w = input.period.current;
+  const header = {
+    timezone: input.timezone,
+    currentLabel: input.period.currentLabel,
+    currentRange: { startLocal: w.startLocal, lastLocal: w.lastLocal },
+    filterKind: input.filter.kind,
+    currency: input.currency,
+  };
+  if (!input.current.ok) {
+    const failed = unavailable(input.current.reason);
+    return "sources" in input
+      ? { ...header, activeClients: failed, sources: failed }
+      : { ...header, activeClients: failed, clientsTable: failed, clientsReconciliation: failed };
+  }
+  const cur = computeWindow(input.current.value, w, { ...input, unit: bucketUnit(w) });
+  if ("sources" in input) return { ...header, activeClients: cur.activeClients, sources: sourcesFigure(input, cur, input.sources) };
+  const table = clientsTableTotals({ ...clientTableInputs(input, input.current.value, cur), chip: input.chip });
+  return { ...header, activeClients: cur.activeClients, clientsTable: table, clientsReconciliation: clientsReconciliation(cur, table) };
+}
+
+function sourcesFigure(
+  input: Pick<OverviewInput, "current" | "history" | "timezone" | "period" | "filter">,
+  cur: Window,
+  read: NonNullable<OverviewInput["sources"]>,
+): Figure<SourcesTable> {
   if (!input.current.ok) return unavailable(input.current.reason);
   if (!read.ok) return unavailable(read.reason);
   const tz = input.timezone;
@@ -531,11 +570,11 @@ export function buildOverview(input: OverviewInput): OverviewView {
   view.reconciliation = cur.reconciliation;
   if (input.current.ok) Object.assign(view, historyFigures(input, input.current.value));
   view.namedClients = namedClientsFigure(input, cur);
-  if (input.clients) {
-    const c = clientsTableFigure(input, cur);
-    view.clientsTable = c.table;
-    view.clientsReconciliation = c.reconciliation;
+  if (input.clients && input.current.ok) {
+    const { sort, chip, page, lifetimeHistory } = input.clients;
+    view.clientsTable = rankClientsTable({ ...clientTableInputs(input, input.current.value, cur, lifetimeHistory), sort, chip, page });
+    view.clientsReconciliation = clientsReconciliation(cur, view.clientsTable);
   }
-  if (input.sources) view.sources = sourcesFigure(input, cur);
+  if (input.sources) view.sources = sourcesFigure(input, cur, input.sources);
   return view;
 }

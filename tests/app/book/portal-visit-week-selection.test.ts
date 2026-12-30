@@ -14,16 +14,19 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: actions.push }) })
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 it("requires a fresh time selection after navigating either direction between weeks", async () => {
-  const today = "2026-12-13";
-  const next = "2026-12-20";
+  const today = "2026-12-27";
+  const next = "2027-01-03";
   actions.load.mockImplementation(async ({ weekStart }: { weekStart: string }) => ({
     ok: true,
     dueLine: null,
-    days: [{ date: weekStart, slots: [{
-      start: `${weekStart}T10:00:00Z`,
-      end: `${weekStart}T10:30:00Z`,
-      startLabel: "10:00 AM",
-    }] }],
+    days: (weekStart === today ? [today, "2027-01-01"] : [next]).map((date) => ({
+      date,
+      slots: [{
+        start: `${date}T10:00:00Z`,
+        end: `${date}T10:30:00Z`,
+        startLabel: "10:00 AM",
+      }],
+    })),
   }));
   actions.hold.mockResolvedValue({ ok: true, holdId: "current-hold" });
   const container = document.createElement("div");
@@ -50,10 +53,17 @@ it("requires a fresh time selection after navigating either direction between we
       timeZoneLabel: "UTC",
     })));
     await click("10:00 AM");
+    await click("Friday, January 1");
+    expect(button(reserve).disabled).toBe(true);
+    expect([...container.querySelectorAll("h3")].map((h) => h.textContent)).toContain("Friday, January 1");
+    await click("10:00 AM");
+    expect(container.textContent).toContain("Friday, January 1 · 10:00 AM");
     expect(button(reserve).disabled).toBe(false);
 
     await click("Next week");
     expect(actions.load).toHaveBeenLastCalledWith({ serviceId: "service", weekStart: next });
+    expect(button("Sunday, January 3").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Friday, January 8, no times").disabled).toBe(true);
     expect(button(reserve).disabled).toBe(true);
     await click(reserve);
     expect(actions.hold).not.toHaveBeenCalled();
@@ -61,6 +71,8 @@ it("requires a fresh time selection after navigating either direction between we
     await click("10:00 AM");
     await click("Previous week");
     expect(actions.load).toHaveBeenLastCalledWith({ serviceId: "service", weekStart: today });
+    expect(button("Sunday, December 27").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Friday, January 1").disabled).toBe(false);
     expect(button(reserve).disabled).toBe(true);
 
     await click("10:00 AM");

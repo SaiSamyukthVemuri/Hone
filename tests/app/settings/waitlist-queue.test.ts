@@ -410,7 +410,6 @@ vi.mock("@/lib/supabase/server", () => ({
           const rows = src.slice(0, Math.min(shape.limit ?? 1000, 1000));
           return { data: rows, count: shape.options.count === "exact" ? (scenario.declinedCount ?? src.length) : null, error: null };
         }
-        // The position read: a head-only exact count of the entries AHEAD of one entry in its section, answered from a per-entry seed.
         if (table === "new_client_waitlist_entries" && shape.options.head === true && shape.filters.some((f) => f[0] === "or")) {
           const orFilter = String(shape.filters.find((f) => f[0] === "or")?.[2] ?? "");
           const entryId = orFilter.match(/id\.lt\.([^)]+)\)/)?.[1] ?? "";
@@ -460,6 +459,9 @@ vi.mock("@/lib/supabase/server", () => ({
           typeof status === "string"
             ? scenario.rows.filter((r) => r.status === status)
             : scenario.rows;
+        if (shape.columns === "id" && shape.limit !== null) {
+          return { data: matching.slice(0, shape.limit).map(({ id }) => ({ id })), error: null };
+        }
         // Totals, in precedence order: an explicit per-section total, then the
         // legacy single `count` (older cases seed only waiting rows), then the
         // number actually seeded.
@@ -546,6 +548,8 @@ vi.mock("@/lib/supabase/server", () => ({
           shape.limit = n;
           return builder;
         },
+        abortSignal() { return builder; },
+        retry() { return builder; },
         range(from: number, to: number) {
           shape.range = [from, to];
           return builder;
@@ -1826,6 +1830,20 @@ describe("people who declined: the summary count and the declined view", () => {
     };
     const rowsIn = (html: string) => [...html.matchAll(/data-entry-id="(e\d+)" data-testid="declined-row"/g)].map((m) => m[1]!);
     const factIds = () => ((queries.find((q) => q.columns === "id,name,status,joined_at")!.filters.find((f) => f[0] === "in" && f[1] === "id")?.[2] ?? []) as string[]);
+
+    it("links across a queue page boundary with one owner read and keeps each scoped follow-up", async () => {
+      seed120();
+      scenario.rows = scenario.declineEntries.slice(1);
+      scenario.count = scenario.rows.length;
+      const html = await renderGated({ view: "declined", dpage: "3" });
+      const positions = queries.filter((q) => q.table === "new_client_waitlist_entries" && q.columns === "id");
+      expect(positions).toHaveLength(1);
+      expect(positions[0].clientId).toBe(entriesQuery().clientId);
+      expect(html).toContain('href="/waitlist?section=waiting#entry-e100"');
+      expect(html).toContain('href="/waitlist?section=waiting&amp;page=2#entry-e101"');
+      expect(html).toContain('href="/waitlist?section=waiting&amp;page=2#entry-e119"');
+      expect(followUp.scopedCalls).toEqual(ids.slice(100).map((id) => `i-${id}`));
+    });
 
     it("page 2 shows people 51-100 and page 3 the last 20: every recorded decline is reachable, with each one's date", async () => {
       seed120();

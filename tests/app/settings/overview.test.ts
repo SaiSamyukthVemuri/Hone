@@ -1,4 +1,7 @@
+import { createElement, type ReactNode } from "react";
+import { renderToReadableStream } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import SettingsIndexPage from "@/app/(app)/settings/page";
 import { resolveSettingsNav } from "@/lib/settings/nav";
 import { SETTINGS_NAV } from "@/lib/settings/nav-registry";
 import { buildSettingsOverview } from "@/lib/settings/overview";
@@ -12,8 +15,41 @@ vi.mock("@/lib/booking/new-client-waitlist-durability-bridge", () => ({ newClien
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/waitlist/operator-queue-presence", () => ({ hasActiveWaitlistEntries: async () => false }));
 const studio = { id: "studio-1", slug: "synthetic" } as Studio;
+const viewer = { role: "owner" };
+const rendered: { href: string; prefetch?: boolean }[] = [];
+vi.mock("@/lib/supabase/queries", () => ({
+  requirePractitionerWithStudio: async () => ({ practitioner: viewer, studio }),
+}));
+vi.mock("@/lib/booking/new-client-readiness", () => ({
+  getNewClientReadiness: async () => ({ status: "unknown", unavailable: [] }),
+}));
+vi.mock("@/lib/booking/studio-wide-availability", () => ({ getStudioWideDefaultsSafe: async () => [] }));
+vi.mock("next/link", () => ({
+  default: ({ href, prefetch, children }: { href: string; prefetch?: boolean; children: ReactNode }) => {
+    rendered.push({ href, prefetch });
+    return createElement("a", { href }, children);
+  },
+  useLinkStatus: () => ({ pending: false }),
+}));
+async function renderOverview(role: "owner" | "practitioner") {
+  viewer.role = role;
+  rendered.length = 0;
+  const stream = await renderToReadableStream(await SettingsIndexPage());
+  await stream.allReady;
+  return rendered.filter(link => link.prefetch == null).map(link => link.href);
+}
 const links = (sections: OverviewSection[]) => sections.flatMap((section) => section.links);
 describe("Settings overview", () => {
+  it("keeps the booking shortcuts warm and defers the owner directory headings and links", async () => {
+    expect(await renderOverview("owner")).toEqual([
+      "/settings/booking/link#admission-options", "/settings/availability#weekly-hours",
+    ]);
+    expect(rendered.filter(link => link.href === "/settings/services").map(link => link.prefetch)).toEqual([false, false]);
+    expect(rendered).toContainEqual({ href: "/settings/machines", prefetch: false });
+  });
+  it("keeps the single practitioner category eligible for prefetch", async () => {
+    expect(await renderOverview("practitioner")).toEqual(["/settings/profile", "/settings/profile", "/settings/sounds"]);
+  });
   it("offers the exact visible owner paths and their search vocabulary", async () => {
     const items = await resolveSettingsNav(SETTINGS_NAV, { role: "owner", studio });
     const sections = buildSettingsOverview(items, { isOwner: true, googleCalendarEnabled: false });

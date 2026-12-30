@@ -50,6 +50,7 @@ import {
 import { CalendarScrollArea } from "./CalendarScrollArea";
 import { firstVisibleHour } from "./first-visible-hour";
 import { CalendarToolbar } from "./CalendarToolbar";
+import { isRealLocalDate } from "@/lib/business-analytics/period";
 import { calendarLoadRange } from "@/lib/calendar/calendar-load-range";
 import { calendarFingerprint } from "@/lib/calendar/change-fingerprint";
 import { shouldShowReviewLink } from "@/lib/appointments/review-link";
@@ -70,7 +71,7 @@ import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import { redirect } from "next/navigation";
 import { buildTeamDay, teamColumnAllowsCreate, type TeamDayColumn } from "@/lib/calendar/team-day";
 import { blockScopeNamesFor, liveScopedRows } from "@/lib/calendar/block-scope";
-import { hasDayView, isInitialCalendarEntry, isTeamCalendar } from "./initial-view";
+import { hasDayView, isInitialCalendarEntry, isTeamCalendar, type CalendarEntryParams } from "./initial-view";
 import { teamDayGridTemplate } from "@/lib/calendar/team-day-layout";
 import { getCalendarRebookSource } from "@/lib/calendar/rebook-source";
 import { CalendarOpeningBooking } from "./CalendarOpeningPreview";
@@ -90,14 +91,10 @@ import {
 import { withDashboardRebook, type DashboardRebook } from "@/lib/calendar/dashboard-rebook";
 import { loadDashboardRebook } from "./load-dashboard-rebook";
 
-type Search = Promise<{
+type Search = Promise<CalendarEntryParams & {
   rebookPeriod?: string;
   layout?: string;
   find?: string;
-  week?: string;
-  view?: string;
-  month?: string;
-  day?: string;
   people?: string;
   rebook?: string;
 }>;
@@ -432,7 +429,7 @@ export default async function CalendarPage({
         timeGrid={explicitTimeGrid}
       />
 
-      <CalendarScrollArea period={weekStart} firstHour={firstVisibleHour(mobileDays, studio.timezone)} className="hidden max-h-[calc(100dvh-13rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-sm md:block dark:border-neutral-800 dark:bg-neutral-950">
+      <CalendarScrollArea desktopOnly period={weekStart} firstHour={firstVisibleHour(mobileDays, studio.timezone)} className="hidden max-h-[calc(100dvh-13rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-sm md:block dark:border-neutral-800 dark:bg-neutral-950">
         <div>
           <div className="sticky top-0 z-20 grid grid-cols-[60px_repeat(7,_minmax(0,1fr))] border-b border-line-strong bg-surface">
             <div className="sticky left-0 z-30 border-r border-neutral-200 bg-surface dark:border-neutral-800" />
@@ -541,7 +538,7 @@ async function renderMonthView(opts: {
   studio: { id: string; timezone: string; practitioner_capacity_enabled?: boolean };
   timeFormat: TimeFormat;
   today: string;
-  monthParam: string | undefined;
+  monthParam: CalendarEntryParams["month"];
   dayParam: string | undefined;
   lastWeekParam: string | undefined;
   peopleParam: string | undefined;
@@ -552,7 +549,10 @@ async function renderMonthView(opts: {
   reviewAssignmentsHref: Promise<string | undefined>;
 }) {
   const { rebook, studio, timeFormat, today, monthParam, lastWeekParam, peopleParam, isOwner, ownFirstId, viewerId, reviewAssignmentsHref } = opts;
-  const monthAnchor = firstOfMonthString(monthParam ?? today);
+  const monthDate = typeof monthParam === "string" && /^\d{4}-\d{2}$/.test(monthParam)
+    ? `${monthParam}-01`
+    : monthParam;
+  const monthAnchor = firstOfMonthString(isRealLocalDate(monthDate) ? monthDate : today);
   const monthEnd = firstOfNextMonthString(monthAnchor);
   const requestedDay = opts.dayParam;
   const initialDay = today >= monthAnchor && today < monthEnd ? today : monthAnchor;

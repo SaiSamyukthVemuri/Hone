@@ -16,11 +16,12 @@ export async function hasActiveWaitlistEntries(
   supabase: UserClient,
   studioId: string,
 ): Promise<boolean> {
-  const { count, error } = await supabase
+  const { data, error } = await supabase
     .from("new_client_waitlist_entries")
-    .select("id", { count: "exact", head: true })
+    .select("studio_id")
     .eq("studio_id", studioId)
-    .in("status", [...OPERATOR_QUEUE_STATUSES]);
+    .in("status", [...OPERATOR_QUEUE_STATUSES])
+    .limit(1);
 
   if (error) {
     console.error(
@@ -33,5 +34,5 @@ export async function hasActiveWaitlistEntries(
     );
     return false;
   }
-  return (count ?? 0) > 0;
+  return data?.[0]?.studio_id === studioId;
 }

@@ -77,7 +77,7 @@ export function ClientsView({ month, monthLabel, maxMonth, timezone, notice, pag
                   <tr>
                     <th scope="col" className="px-[18px] py-3">Client</th>
                     <th scope="col" className="px-3 py-3">Visits</th>
-                    <th scope="col" className="px-[18px] py-3 text-right">Total paid</th>
+                    <th scope="col" className="px-[18px] py-3 text-right">Net collected</th>
                     <th scope="col" className="px-[18px] py-3 text-right"><span className="sr-only">Document</span></th>
                   </tr>
                 </thead>
@@ -89,7 +89,7 @@ export function ClientsView({ month, monthLabel, maxMonth, timezone, notice, pag
                       </th>
                       <td className="px-3 py-3 tabular-nums text-fg">{r.visitCount} {r.visitCount === 1 ? "visit" : "visits"}</td>
                       <td className="px-[18px] py-3 text-right tabular-nums">
-                        <span className="block font-medium text-fg">{splitCurrency(format(r.paidCents)).amount}</span>
+                        <span className="block font-medium text-fg">{splitCurrency(format(r.netCollectedCents)).amount}</span>
                         <span className="block text-xs text-fg-muted">{rowStatusText(r)}</span>
                       </td>
                       <td className="px-[18px] py-3 text-right">
@@ -109,7 +109,7 @@ export function ClientsView({ month, monthLabel, maxMonth, timezone, notice, pag
             ) : null}
             <div className="space-y-1 text-sm text-fg-muted" aria-live="polite">
               <p>
-                {paged.totals.clientCount} {paged.totals.clientCount === 1 ? "client" : "clients"} · {paged.totals.visitCount} {paged.totals.visitCount === 1 ? "visit" : "visits"} · {format(paged.totals.paidCents)} paid
+                {paged.totals.clientCount} {paged.totals.clientCount === 1 ? "client" : "clients"} · {paged.totals.visitCount} {paged.totals.visitCount === 1 ? "visit" : "visits"} · {format(paged.totals.netCollectedCents)} net collected
                 {paged.totals.awaitingCount > 0 ? ` · ${paged.totals.awaitingCount} ${paged.totals.awaitingCount === 1 ? "visit" : "visits"} awaiting payment confirmation` : ""}
               </p>
               <p>The counts and totals for the month cover every client, not only this page.</p>
