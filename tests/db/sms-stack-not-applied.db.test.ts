@@ -222,7 +222,12 @@ describe("every chain (CI): before 0423/0427, built in a rolled-back transaction
   }
   it("the resolver reads as not applied and answers the shared sender for a listed studio, in both of production's forms; unset admits nobody", async () => {
     await inRolledBackTx(async (q) => {
+      // 0663 calls the 0423 resolver internally. A real pre-0423 database
+      // has neither. Keep the broken intermediate state a hard refusal too.
       await dropFunctions(q, SENDER_AND_PAUSE);
+      expect(await resolveStudioSmsSender(rpcOver(q) as never, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM }))
+        .toEqual({ ok: false, reason: "read_failed" });
+      await dropFunctions(q, ["shared_texting_state"]);
       const db = rpcOver(q) as never;
       expect(await resolveStudioSmsSender(db, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, HONE_SMS_STUDIO_ALLOWLIST: S.studioId })).toEqual({ ok: true, source: "shared", account: { owner: "legacy" }, messagingServiceSid: null, senderE164: SHARED_FROM });
       expect(await resolveStudioSmsSender(db, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, TWILIO_MESSAGING_SERVICE_SID: SERVICE, HONE_SMS_STUDIO_ALLOWLIST: S.studioId })).toEqual({ ok: true, source: "shared", account: { owner: "legacy" }, messagingServiceSid: SERVICE, senderE164: SHARED_FROM });
@@ -232,7 +237,12 @@ describe("every chain (CI): before 0423/0427, built in a rolled-back transaction
   });
   it("a SET allowlist still limits it, and a malformed one refuses (not applied never widens a set list)", async () => {
     await inRolledBackTx(async (q) => {
+      // 0663 calls the 0423 resolver internally. A real pre-0423 database
+      // has neither. Keep the broken intermediate state a hard refusal too.
       await dropFunctions(q, SENDER_AND_PAUSE);
+      expect(await resolveStudioSmsSender(rpcOver(q) as never, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM }))
+        .toEqual({ ok: false, reason: "read_failed" });
+      await dropFunctions(q, ["shared_texting_state"]);
       const db = rpcOver(q) as never;
       expect(await resolveStudioSmsSender(db, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, HONE_SMS_STUDIO_ALLOWLIST: T.studioId })).toEqual({ ok: false, reason: "no_active_sender" });
       expect(await resolveStudioSmsSender(db, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, HONE_SMS_STUDIO_ALLOWLIST: "*" })).toEqual({ ok: false, reason: "no_active_sender" });

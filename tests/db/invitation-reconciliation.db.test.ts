@@ -17,7 +17,7 @@ import {
 // Kappa migration 0655 binds both agreement stamps to its draft day.
 const CURRENT = "draft-2026-12-26";
 const STALE = "2025-01-01";
-const EVIDENCE_TS = "2026-06-01T10:00:00.000Z";
+const EVIDENCE_TS = "2026-12-27T10:00:00.000Z";
 
 afterAll(async () => {
   await closePool();

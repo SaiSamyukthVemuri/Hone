@@ -22,7 +22,7 @@ describe("the disposable review database", () => {
   it("cannot run in a local shell, on production or with a connection override", () => {
     const base = { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted", GITHUB_REPOSITORY: "SaiSamyukthVemuri/Hone", GITHUB_EVENT_NAME: "workflow_dispatch" };
     for (const env of [{}, { ...base, GITHUB_REF: "refs/heads/main" }, { ...base, GITHUB_REF: "refs/heads/ops/kappa-verify-chart-1229", PGPORT: "1" }]) {
-      const attempt = spawnSync(process.execPath, [script], { env, encoding: "utf8" });
+      const attempt = spawnSync(process.execPath, [script], { env: { NODE_ENV: "test", ...env }, encoding: "utf8" });
       expect(attempt.status).toBe(1);
       expect(attempt.stderr).toContain("AssertionError");
       expect(attempt.stderr).not.toMatch(/ECONN|pg-pool/i);

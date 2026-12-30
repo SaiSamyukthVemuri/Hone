@@ -7,7 +7,7 @@ import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env"
 import { randomNanpTestNumber } from "@/e2e/helpers/nanp-test-number";
 import { send24hReminderSmsToClient, send2hReminderSmsToClient } from "@/lib/sms/send-appointment";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
-import { letItText } from "./helpers/shared-texting";
+import { keepOpeningIsolated, letItText } from "./helpers/shared-texting";
 
 // HON-93 (12 Dec): the texting studios use today (24-hour and 2-hour reminders) on the shared number for two listed Canadian studios, on the
 // real database: the shared number sends, each text names its own studio, consent is per studio, and a STOP to the shared number
@@ -25,7 +25,9 @@ let fetchMock: ReturnType<typeof vi.fn<(input: RequestInfo | URL, init?: Request
 const realFetch = globalThis.fetch;
 const ENV = ["VERCEL", "VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID", "TWILIO_WEBHOOK_BASE_URL", "HONE_SMS_STUDIO_ALLOWLIST", "HONE_SMS_SHARED_SENDER_COUNTRIES", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "OPS_ALERT_EMAILS"] as const;
 
+let restore: (() => Promise<void>) | undefined;
 beforeAll(async () => {
+  restore = await keepOpeningIsolated();
   FIRST = await seedStudio("shared-rem-first");
   SECOND = await seedStudio("shared-rem-second");
   UNLISTED = await seedStudio("shared-rem-unlisted");
@@ -34,7 +36,7 @@ beforeAll(async () => {
   }
 });
 afterAll(async () => {
-  await closePool();
+  try { await restore?.(); } finally { await closePool(); }
 });
 beforeEach(() => {
   for (const k of ENV) vi.stubEnv(k, "");

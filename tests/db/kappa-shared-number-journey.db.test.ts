@@ -10,7 +10,7 @@ import { simulateTexts, simulatedMessageSid, type SimulatedCarrier } from "@/lib
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
-import { letItText } from "./helpers/shared-texting";
+import { keepOpeningIsolated, letItText } from "./helpers/shared-texting";
 
 const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const KAPPA_FROM = "+14165550100";
@@ -55,7 +55,9 @@ async function visit(s: SeededStudio, phone: string) {
     );
 }
 
+let restore: (() => Promise<void>) | undefined;
 beforeAll(async () => {
+  restore = await keepOpeningIsolated();
   A = await seedStudio("kappa-shared-a");
   B = await seedStudio("kappa-shared-b");
 });
@@ -67,7 +69,9 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchSpy);
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
-afterAll(async () => { await closePool(); });
+afterAll(async () => {
+  try { await restore?.(); } finally { await closePool(); }
+});
 
 describe("synthetic Kappa: two studios on the shared number, with only the carrier simulated", () => {
   it("a failed send, its retry, the duplicate, a US phone, and one STOP for both studios", async () => {

@@ -9,7 +9,7 @@ import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env"
 import { ACCEPTED_PLAN_SQL, HERE_BEFORE_SQL, OPEN_CANADA_SQL } from "@/tests/fixtures/shared-texting-sql";
 import { adminQuery, asRole, closePool, verifyAuthUser, type UserQuery } from "./helpers/harness";
 import { inRolledBackTx, rpcOver } from "./helpers/deploy-first";
-import { textingState } from "./helpers/shared-texting";
+import { keepOpeningIsolated, textingState } from "./helpers/shared-texting";
 
 const UP = readFileSync("supabase/migrations/0663_shared_number_by_itself.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0663_shared_number_by_itself.down.sql", "utf8");
@@ -209,9 +209,14 @@ describe("0663: the button in Admin", () => {
       });
       return { status: answer.status, body: await answer.json(), isOpen: await isOpen() };
     };
-    const before = await isOpen();
-    for (const open of [!before, before]) {
-      expect(await press(open)).toEqual({ status: 200, body: [{ result: open ? "opened" : "closed", studios: expect.any(Number) }], isOpen: open });
+    const restore = await keepOpeningIsolated();
+    try {
+      const before = await isOpen();
+      for (const open of [!before, before]) {
+        expect(await press(open)).toEqual({ status: 200, body: [{ result: open ? "opened" : "closed", studios: expect.any(Number) }], isOpen: open });
+      }
+    } finally {
+      await restore();
     }
   });
 });

@@ -137,9 +137,9 @@ const ALWAYS = {
   services: 1,
 };
 
-// HON-69 approved design: the four visit stats (last visit, next appointment, last charted with its areas, charted
-// sessions) sit above the tab row and render on EVERY tab. They reuse the reads Overview already made: the two bounded
-// .limit(1) appointment reads, the last-treatment and intelligence session_blocks reads, and ONE area attach.
+// Three stats above every tab: last visit, next appointment and charted sessions.
+// Keep the two bounded appointments, both session reads and one area attach
+// in the budget. The treatment detail now belongs to Overview.
 const STATS = {
   appointments: 2,
   session_blocks: 2,

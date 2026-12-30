@@ -356,7 +356,11 @@ describe("0606: the way back", () => {
       await q("alter table public.hone_support_views disable trigger user; alter table public.hone_support_sessions disable trigger user; delete from public.hone_support_views; delete from public.hone_support_sessions; alter table public.hone_support_views enable trigger user; alter table public.hone_support_sessions enable trigger user;");
       const before = await objects(q);
       await q(inTransaction(DOWN));
-      expect(await objects(q)).toEqual(before.filter((o) => !/hone_support|my_support|open_support_part|support_(access|request)/.test(o.name)));
+      // The separate 0635 admin list must survive 0606 down with its exact body and grants.
+      const list = "hone_support_overview(text,integer)";
+      expect(before.filter((o) => o.name === list)).toHaveLength(1);
+      expect(await objects(q)).toEqual(before.filter((o) => o.name === list ||
+        !/hone_support|my_support|open_support_part|support_(access|request)/.test(o.name)));
       await q(inTransaction(UP));
       expect(await objects(q)).toEqual(before);
       throw undone;
