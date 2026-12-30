@@ -1,4 +1,5 @@
 import { TEXTS_WAIT_FROM } from "./new-studio-texts";
+import { honeRegistrationRequested } from "./twilio-account";
 
 export const SMS_STUDIO_ALLOWLIST_ENV = "HONE_SMS_STUDIO_ALLOWLIST";
 
@@ -37,7 +38,7 @@ export function studioMaySendSms(
 export type SetupStudio = { studioId: string; studioCreatedAt: string };
 
 export function ownNumberPilotRequired(env: Record<string, string | undefined>): boolean {
-  return env.TWILIO_HONE_REGISTRATION_ENABLED === "true"
+  return honeRegistrationRequested(env)
     || (env.HONE_SMS_PROVISIONING_FAKE === "allow" && !env.VERCEL_ENV);
 }
 

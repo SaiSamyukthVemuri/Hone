@@ -251,9 +251,14 @@ describe("live provisioning is opt-in", () => {
   it("credentials alone do not arm the real adapter", () => {
     // The flag is required IN ADDITION to credentials: entering the four account values must not make a deployment buy numbers.
     const account = code("lib/sms/twilio-account.ts");
-    const open = account.slice(account.indexOf("export const honeRegistrationOpen"), account.indexOf(";", account.indexOf("export const honeRegistrationOpen")));
-    expect(open).toMatch(/TWILIO_HONE_REGISTRATION_ENABLED === "true"/);
-    expect(open).not.toContain("||");
+    // Pin both expressions so neither a permissive flag nor credentials alone can select live provisioning.
+    const registration = account.replace(/\s+/g, " ");
+    expect(registration).toContain(
+      'export const honeRegistrationRequested = (env: Env): boolean => env.TWILIO_HONE_REGISTRATION_ENABLED === "true";',
+    );
+    expect(registration).toContain(
+      "export const honeRegistrationOpen = (env: Env = process.env): boolean => honeRegistrationRequested(env) && honeParentCredentials(env) !== null;",
+    );
     const kind = code("lib/sms/sender-picker.ts").match(/export function pickerProviderKind[\s\S]*?\n\}/)?.[0] ?? "";
     expect(kind).toMatch(/honeRegistrationOpen\(env\)[^\n]*"live"/);
     expect(kind.match(/"live"/g)).toHaveLength(kind.includes('"live" | "fake"') ? 2 : 1);

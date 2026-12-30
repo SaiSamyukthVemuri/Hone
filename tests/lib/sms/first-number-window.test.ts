@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { studioMaySetUpTexts, sharedSenderPermission, studioMaySendSms } from "@/lib/sms/studio-allowlist";
+import { honeRegistrationOpen } from "@/lib/sms/twilio-account";
 import { ownNumberPath } from "@/lib/sms/own-number-countries";
 import { planForNewNumber } from "@/lib/sms/number-plan";
 import { createProvisioningStore } from "@/lib/sms/provisioning-store";
@@ -32,6 +33,13 @@ describe("commercial account · one studio acquiring a first number", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
+  it("an incomplete commercial account keeps registration shut and leaves the pilot restriction in place", () => {
+    vi.stubEnv("TWILIO_HONE_ACCOUNT_SID", undefined);
+    vi.stubEnv("TWILIO_HONE_AUTH_TOKEN", undefined);
+    expect(honeRegistrationOpen()).toBe(false);
+    expect(allowed(other)).toBe("studio_not_allowlisted");
+    expect(sharedSenderPermission(canada)).toBe("allowed");
+  });
   it("only the chosen studio can open setup, across the signup boundary", () => {
     for (const date of ["2026-12-22T23:59:59Z", "2026-12-23T00:00:00Z", current]) {
       expect(allowed(invited, date)).toBeNull();

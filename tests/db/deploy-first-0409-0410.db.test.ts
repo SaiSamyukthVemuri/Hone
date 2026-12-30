@@ -102,7 +102,7 @@ describe.runIf(chainHas0410)("new_app_old_schema: this branch deployed before 04
 });
 
 describe.runIf(chainHas0410)("partial_rollout: 0409 applied and 0410 not, and both applications live at once on the applied chain", () => {
-  it("0409 alone: the booking consent is recorded; the send read still reports not applied and the row rule decides", async () => {
+  it("0409 alone records consent but cannot authorize sending before 0410 and still honors a row STOP", async () => {
     await inRolledBackTx(async (q) => {
       await drop0410(q);
       const c = await seedPhoneClient(q, S.studioId);

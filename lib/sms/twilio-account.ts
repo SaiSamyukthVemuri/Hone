@@ -40,9 +40,13 @@ export function honeParentCredentials(env: Env = process.env): TwilioCredentials
   return { accountSid: env.TWILIO_HONE_ACCOUNT_SID!, authToken: env.TWILIO_HONE_AUTH_TOKEN! };
 }
 
+// Security: the one-studio restriction applies even when registration credentials are missing or invalid.
+export const honeRegistrationRequested = (env: Env): boolean =>
+  env.TWILIO_HONE_REGISTRATION_ENABLED === "true";
+
 // Security: credentials alone open nothing; buying and filing have one switch, texting another.
 export const honeRegistrationOpen = (env: Env = process.env): boolean =>
-  env.TWILIO_HONE_REGISTRATION_ENABLED === "true" && honeParentCredentials(env) !== null;
+  honeRegistrationRequested(env) && honeParentCredentials(env) !== null;
 
 export const sendingOpen = (account: TwilioAccount, env: Env = process.env): boolean =>
   account.owner === "legacy" ? legacyCredentials(env) !== null : env.TWILIO_HONE_SENDING_ENABLED === "true" && honeParentCredentials(env) !== null;
