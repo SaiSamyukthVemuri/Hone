@@ -4,6 +4,7 @@ import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { showOverview } from "./helpers/overview";
 import { seedE2eMember, seedE2eStudio, seedStudioWideDefault, sql, type E2eSeed } from "./helpers/seed";
 
+const projectedAmount = /\$335\b|\b33500\b/;
 let seed: E2eSeed;
 let member: Awaited<ReturnType<typeof seedE2eMember>>;
 const day: Record<"mon" | "tue" | "wed" | "sat", string> = { mon: "", tue: "", wed: "", sat: "" };
@@ -51,7 +52,9 @@ test("the owner sees next week on the Business overview, opens a day and an appo
   console.log("Financials content starts at", Math.round((await page.getByRole("navigation", { name: "Reporting period" }).boundingBox())!.y));
   await page.screenshot({ path: info.outputPath("financials-1440.png") });
 
-  await page.goto("/financials/overview");
+  const ownerReport = await page.goto("/financials/overview");
+  expect(ownerReport?.ok()).toBe(true);
+  expect(await ownerReport!.text()).toMatch(projectedAmount);
   // While the page streams in, the arriving card waits hidden outside the page body.
   const section = page.getByTestId("app-main").getByTestId("booked-ahead");
   await expect(section).toContainText("$335 CAD");
@@ -128,7 +131,7 @@ test("the owner sees next week on the Business overview, opens a day and an appo
     await small.goto("/dashboard");
     await showOverview(small);
     await expect(small.getByTestId("dashboard-projected-revenue")).toHaveCount(0);
-    expect(await small.content()).not.toMatch(/\$335 CAD|\b33500\b/);
+    expect(await small.content()).not.toMatch(projectedAmount);
     await fits("dashboard-no-projection");
     await touch.close();
   }
@@ -142,18 +145,18 @@ test("the dashboard stays free of financial amounts when an owner opens the repo
     await expect(page.getByTestId("dashboard-projected-revenue")).toHaveCount(0);
     await expect(page.getByTestId("booked-ahead")).toHaveCount(0);
     await expect(page.getByTestId("app-main")).not.toContainText("Projected revenue");
-    expect(await page.content()).not.toMatch(/\$335 CAD|\b33500\b/);
+    expect(await page.content()).not.toMatch(projectedAmount);
   };
   const initial = await page.goto("/dashboard");
   await showOverview(page);
   await verifyDashboard();
   expect(initial?.ok()).toBe(true);
-  expect(await initial!.text()).not.toMatch(/\$335 CAD|\b33500\b/);
+  expect(await initial!.text()).not.toMatch(projectedAmount);
   await page.screenshot({ path: info.outputPath("dashboard-no-projection-1440.png") });
   const reloaded = await page.reload();
   await verifyDashboard();
   expect(reloaded?.ok()).toBe(true);
-  expect(await reloaded!.text()).not.toMatch(/\$335 CAD|\b33500\b/);
+  expect(await reloaded!.text()).not.toMatch(projectedAmount);
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
   await nav.getByRole("button", { name: "Business", exact: true }).click();
   await nav.getByRole("group", { name: "Business" }).getByRole("link", { name: "Overview", exact: true }).click();
