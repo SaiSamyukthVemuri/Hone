@@ -88,7 +88,10 @@ describe("Your data counts", () => {
     const page = await renderOwnerPage();
     expect(page.querySelector('[role="alert"]')?.textContent).toContain("record counts for Example");
     expect(page.textContent).not.toMatch(/Example has|NaN|PGRST200|private detail/);
-    const retry = page.querySelector('form[method="get"][action="/settings/data"] button[type="submit"]:enabled');
+    expect(page.querySelector("form")).toBeNull();
+    const retry = page.querySelector('a[href="/settings/data"]');
+    expect(retry?.getAttribute("target")).toBeNull();
+    expect(retry?.getAttribute("aria-disabled")).toBeNull();
     expect(retry?.textContent).toBe("Retry counts");
   });
 

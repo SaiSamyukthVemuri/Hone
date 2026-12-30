@@ -104,6 +104,6 @@ test("record counts follow the selected owner studio across a switch and exceed 
     await chooseStudio(page, studio.studioName);
     await page.goto("/settings/data");
     await expect(page.getByText(`${studio.studioName} has ${counts} in Hone.`, { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Retry counts" })).toHaveCount(0);
+    await expect(page.getByText("Retry counts", { exact: true })).toHaveCount(0);
   }
 });

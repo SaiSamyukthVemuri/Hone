@@ -1,5 +1,5 @@
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { buttonClasses } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionLabel } from "@/components/ui/section-label";
 import { createClient } from "@/lib/supabase/server";
@@ -81,10 +81,10 @@ export default async function DataSettingsPage() {
             {counts.entryCount === 1 ? "entry" : "entries"} in Hone.
           </p>
         ) : (
-          <form action="/settings/data" method="get" className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <p role="alert">We couldn’t load the record counts for {studio.name}.</p>
-            <Button type="submit" size="sm">Retry counts</Button>
-          </form>
+            <a href="/settings/data" className={buttonClasses({ size: "sm" })}>Retry counts</a>
+          </div>
         )}
         <p className="max-w-[680px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
           All client records, session notes, and pricing belong to you. Hone
