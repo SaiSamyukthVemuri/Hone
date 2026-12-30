@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { lostResponse } from "@/lib/actions/action-result";
+import { useState } from "react";
+import { useSubmissionTransition } from "@/components/use-submission-transition";
 import { submitWaitlistEntry } from "@/app/actions/waitlist";
 
 type Status =
@@ -13,7 +15,7 @@ type Status =
 export function WaitlistForm() {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
-  const [, startTransition] = useTransition();
+  const [, startTransition] = useSubmissionTransition();
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -22,7 +24,9 @@ export function WaitlistForm() {
     setStatus({ kind: "submitting" });
 
     startTransition(async () => {
-      const result = await submitWaitlistEntry(email);
+      const result = await submitWaitlistEntry(email).catch(
+        lostResponse("We couldn’t confirm your signup. Check your connection and try again."),
+      );
       if (!result.ok) {
         setStatus({ kind: "error", message: result.error });
         return;
@@ -73,7 +77,7 @@ export function WaitlistForm() {
         </button>
       </div>
       {status.kind === "error" && (
-        <p className="mt-3 font-[var(--font-inter)] text-[13px] text-[#6B6B6B]">
+        <p role="alert" className="mt-3 font-[var(--font-inter)] text-[13px] text-[#6B6B6B]">
           {status.message}
         </p>
       )}

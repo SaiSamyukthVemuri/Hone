@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { absorbUnconfirmedResponse } from "@/lib/reliability/server-action-transport";
 import Link from "next/link";
 import { useBotCheck } from "@/components/auth/useBotCheck";
 import { SignupFrame } from "@/components/billing/signup-frame";
@@ -33,6 +34,7 @@ export function SignupForm({
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
+  const signingIn = useRef(false);
   const [busy, setBusy] = useState<"google" | "email" | "code" | null>(null);
   const [message, setMessage] = useState(linkRefused ? LINK_NOT_USABLE_MESSAGE : "");
   const [wait, setWait] = useState(0);
@@ -43,11 +45,13 @@ export function SignupForm({
     return () => clearTimeout(timer);
   }, [wait]);
   async function submit(method: "google" | "email" | "code") {
+    if (busy !== null || signingIn.current) return;
     if (starting && !plan) {
       setChoosing(true);
       setMessage("Choose Solo or Studio to continue.");
       return;
     }
+    signingIn.current = true;
     setBusy(method);
     setMessage("");
     try {
@@ -68,9 +72,11 @@ export function SignupForm({
         setWait(RESEND_WAIT_SECONDS);
         setMessage(`Check your email for your ${EMAIL_CODE_WORDS}. Only the newest code works.`);
       }
-    } catch {
+    } catch (error) {
+      absorbUnconfirmedResponse(error);
       setMessage("We couldn’t reach Hone. Try again.");
     } finally {
+      signingIn.current = false;
       setBusy(null);
     }
   }
@@ -152,7 +158,7 @@ export function SignupForm({
               type="email"
               autoComplete="email"
               required
-              readOnly={sent}
+              readOnly={sent || busy !== null}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
@@ -164,6 +170,7 @@ export function SignupForm({
                 {...EMAIL_CODE_FIELD}
                 autoFocus
                 required
+                readOnly={busy !== null}
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
               />

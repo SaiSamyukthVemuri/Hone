@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+import { act, createElement, type ReactNode } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { PortalPaymentMethodForm } from "@/app/portal/PortalPaymentMethodForm";
+import { field, leavePage, page, press, send, startAfter } from "@/tests/helpers/slow-page";
+
+const card = vi.hoisted(() => ({ start: vi.fn(), confirm: vi.fn(), status: vi.fn(), refresh: vi.fn() }));
+vi.mock("@/app/portal/payment-method-actions", () => ({
+  createCardSetupIntentAction: card.start,
+  confirmCardPersistedAction: card.status,
+}));
+vi.mock("@stripe/stripe-js", () => ({ loadStripe: async () => null }));
+vi.mock("@stripe/react-stripe-js", () => ({
+  Elements: ({ children }: { children: ReactNode }) => children,
+  PaymentElement: () => null,
+  useElements: () => ({}),
+  useStripe: () => ({ confirmSetup: card.confirm }),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: card.refresh }) }));
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  card.start.mockResolvedValue({ ok: true, clientSecret: "fake", setupIntentId: "test-setup", stripeAccountId: "test-studio" });
+  card.confirm.mockResolvedValue({});
+  card.status.mockResolvedValue({ ok: true, state: "saved" });
+});
+afterEach(async () => {
+  await leavePage();
+  vi.unstubAllGlobals();
+});
+
+const openCard = () => startAfter(createElement(PortalPaymentMethodForm, { publishableKey: "fake", autoStart: true }));
+const offline = () => new TypeError("Failed to fetch");
+
+it("can reopen the card form after setup fails before card entry", async () => {
+  card.start.mockRejectedValueOnce(offline());
+  await openCard();
+  expect(field('[role="alert"]').textContent).toMatch(/could not open/i);
+  await press("Try again");
+  expect(field("button[type=submit]")).toBeTruthy();
+  expect(card.start).toHaveBeenCalledTimes(2);
+  expect(card.confirm).not.toHaveBeenCalled();
+});
+
+it("does not submit the same card twice while waiting", async () => {
+  const request = Promise.withResolvers<object>();
+  card.confirm.mockReturnValue(request.promise);
+  await openCard();
+  await send();
+  await send();
+  await act(async () => request.resolve({}));
+  expect(card.confirm).toHaveBeenCalledOnce();
+  expect(card.status).toHaveBeenCalledOnce();
+});
+
+it.each(["confirm", "status"] as const)("rechecks the original setup after a lost %s response without resubmitting", async (step) => {
+  card[step].mockRejectedValueOnce(offline());
+  await openCard();
+  await send();
+  expect(page().textContent).not.toMatch(/Card saved/i);
+  if (step === "confirm") expect(page().textContent).not.toMatch(/was accepted/i);
+  expect(page().querySelector("form")).toBeNull();
+  expect(card.refresh).not.toHaveBeenCalled();
+  await press("Check status again");
+  expect(card.status).toHaveBeenLastCalledWith("test-setup");
+  expect(page().textContent).toContain("Card saved.");
+  expect(card.refresh).toHaveBeenCalledOnce();
+  expect(card.start).toHaveBeenCalledOnce();
+  expect(card.confirm).toHaveBeenCalledOnce();
+});
+
+it.each([new TypeError("network error"), new Error("An unexpected response was received from the server.")])(
+  "reconciles an interrupted response body without a second provider call (%s)", async failure => {
+    card.status.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
+    await openCard();
+    await send();
+    expect(page().querySelector("form")).toBeNull();
+    await press("Check status again");
+    expect(card.refresh).not.toHaveBeenCalled();
+    await press("Check status again");
+    expect(card.status.mock.calls).toEqual([["test-setup"], ["test-setup"], ["test-setup"]]);
+    expect(card.confirm).toHaveBeenCalledOnce();
+    expect(card.start).toHaveBeenCalledOnce();
+    expect(card.refresh).toHaveBeenCalledOnce();
+  },
+);
+
+it("submits only once when two events arrive before the first pending render", async () => {
+  const request = Promise.withResolvers<object>();
+  card.confirm.mockReturnValue(request.promise);
+  await openCard();
+  const form = field<HTMLFormElement>("form");
+  await act(async () => {
+    form.requestSubmit();
+    form.requestSubmit();
+  });
+  const calls = card.confirm.mock.calls.length;
+  await act(async () => request.resolve({}));
+  expect(calls).toBe(1);
+  expect(card.status).toHaveBeenCalledOnce();
+  expect(card.refresh).toHaveBeenCalledOnce();
+});
+
+it("allows only one status read when two retries arrive before the render", async () => {
+  card.confirm.mockRejectedValueOnce(offline());
+  const request = Promise.withResolvers<object>();
+  card.status.mockReturnValue(request.promise);
+  await openCard();
+  await send();
+  const retry = [...page().querySelectorAll("button")].find(el => el.textContent === "Check status again")!;
+  await act(async () => {
+    retry.click();
+    retry.click();
+  });
+  await act(async () => request.resolve({ ok: true, state: "saved" }));
+  expect(card.start).toHaveBeenCalledOnce();
+  expect(card.confirm).toHaveBeenCalledOnce();
+  expect(card.status).toHaveBeenCalledOnce();
+  expect(card.status).toHaveBeenCalledWith("test-setup");
+  expect(card.refresh).toHaveBeenCalledOnce();
+});
+
+it("treats a provider connection error as uncertain without showing provider details", async () => {
+  card.confirm.mockResolvedValueOnce({ error: { type: "api_connection_error", message: "provider detail" } });
+  await openCard();
+  await send();
+  expect(page().textContent).not.toContain("provider detail");
+  expect(page().textContent).toContain("Check status again");
+  expect(page().querySelector("form")).toBeNull();
+  expect(card.refresh).not.toHaveBeenCalled();
+});
+
+it("keeps the form editable on validation errors and shows safe guidance", async () => {
+  card.confirm.mockResolvedValueOnce({ error: { type: "validation_error", message: "provider detail" } });
+  await openCard();
+  await send();
+  expect(field('[role="alert"]').textContent).toMatch(/check your card details/i);
+  expect(page().textContent).not.toContain("provider detail");
+  expect(field<HTMLButtonElement>("button[type=submit]").disabled).toBe(false);
+  expect(card.status).not.toHaveBeenCalled();
+  await send();
+  expect(card.confirm).toHaveBeenCalledTimes(2);
+  expect(card.refresh).toHaveBeenCalledOnce();
+});

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { absorbUnconfirmedResponse } from "@/lib/reliability/server-action-transport";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { useBotCheck } from "@/components/auth/useBotCheck";
@@ -45,69 +46,95 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
   const [sentTo, setSentTo] = useState<string | null>(null);
   const { botCheck, takeToken } = useBotCheck(mode === "link" && sentTo === null ? botCheckKey : null);
 
-  async function handleGoogle() {
-    if (!agreed) {
-      setStatus({ kind: "error", message: CONFIRM_INVITED_EMAIL_MESSAGE });
-      return;
-    }
-    setStatus({ kind: "google" });
-    const client = await loadGoogleClient();
-    if (!client) {
-      setStatus({ kind: "error", message: "Could not load Google sign-in. Try again." });
-      return;
-    }
-    const supabase = client.createClient();
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
-      },
-    });
-    if (error) {
-      setStatus({ kind: "error", message: error.message });
-    }
-  }
-
-  async function handleMagicLink(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!agreed) {
-      setStatus({ kind: "error", message: CONFIRM_INVITED_EMAIL_MESSAGE });
-      return;
-    }
-    setStatus({ kind: "sending" });
-
-    const botToken = await takeToken();
-    const result = await requestPractitionerMagicLinkAction(email, ...(botToken ? [botToken] : []));
-    if (!result.ok) {
-      setStatus({ kind: "error", message: result.error });
-    } else {
-      setStatus({ kind: "idle" });
-      setCode("");
-      setSentTo(email);
-    }
-  }
-
-  async function handleCode(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!agreed) {
-      setStatus({ kind: "error", message: CONFIRM_INVITED_EMAIL_MESSAGE });
-      return;
-    }
-    setStatus({ kind: "verifying" });
-    try {
-      const result = await verifyLoginCodeAction(email, code);
-      setStatus({ kind: "error", message: result.error });
-    } catch (error) {
-      unstable_rethrow(error);
-      setStatus({ kind: "error", message: "We couldn’t reach Hone. Try again." });
-    }
-  }
-
+  const signingIn = useRef(false);
   const isBusy =
     status.kind === "google" ||
     status.kind === "sending" ||
     status.kind === "verifying";
   const gateDisabled = isBusy || !agreed;
+
+  function handleConnectionError(error: unknown) {
+    unstable_rethrow(error);
+    absorbUnconfirmedResponse(error);
+    setStatus({ kind: "error", message: "We couldn’t reach Hone. Try again." });
+  }
+
+  async function handleGoogle() {
+    if (isBusy || signingIn.current) return;
+    if (!agreed) {
+      setStatus({ kind: "error", message: CONFIRM_INVITED_EMAIL_MESSAGE });
+      return;
+    }
+    signingIn.current = true;
+    setStatus({ kind: "google" });
+    try {
+      const client = await loadGoogleClient();
+      if (!client) {
+        setStatus({ kind: "error", message: "Could not load Google sign-in. Try again." });
+        return;
+      }
+      const supabase = client.createClient();
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+        },
+      });
+      if (error) {
+        setStatus({ kind: "error", message: error.message });
+      }
+    } catch (error) {
+      handleConnectionError(error);
+    } finally {
+      signingIn.current = false;
+    }
+  }
+
+  async function handleMagicLink(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (isBusy || signingIn.current) return;
+    if (!agreed) {
+      setStatus({ kind: "error", message: CONFIRM_INVITED_EMAIL_MESSAGE });
+      return;
+    }
+    signingIn.current = true;
+    setStatus({ kind: "sending" });
+
+    try {
+      const botToken = await takeToken();
+      const result = await requestPractitionerMagicLinkAction(email, ...(botToken ? [botToken] : []));
+      if (!result.ok) {
+        setStatus({ kind: "error", message: result.error });
+      } else {
+        setStatus({ kind: "idle" });
+        setCode("");
+        setSentTo(email);
+      }
+    } catch (error) {
+      handleConnectionError(error);
+    } finally {
+      signingIn.current = false;
+    }
+  }
+
+  async function handleCode(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (isBusy || signingIn.current) return;
+    if (!agreed) {
+      setStatus({ kind: "error", message: CONFIRM_INVITED_EMAIL_MESSAGE });
+      return;
+    }
+    signingIn.current = true;
+    setStatus({ kind: "verifying" });
+    try {
+      const result = await verifyLoginCodeAction(email, code);
+      setStatus({ kind: "error", message: result.error });
+    } catch (error) {
+      handleConnectionError(error);
+    } finally {
+      signingIn.current = false;
+    }
+  }
 
   function prefetchGoogleClient() {
     if (!gateDisabled) void loadGoogleClient();
@@ -324,6 +351,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
 
               {status.kind === "error" && (
                 <p
+                  role="alert"
                   className="mb-6 text-center text-[13px]"
                   style={{ color: "#B91C1C" }}
                 >

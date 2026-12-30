@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { lostResponse } from "@/lib/actions/action-result";
+import { useState } from "react";
+import { useSubmissionTransition } from "@/components/use-submission-transition";
 import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { requestPortalMagicLinkAction } from "./actions";
 
@@ -13,10 +15,11 @@ export function PortalLoginForm({
   const earlyEmail = useEarlyAnswer<HTMLInputElement>((box) => setEmail(box.value));
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSubmissionTransition();
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (pending) return;
     setMessage(null);
     setError(null);
     const fd = new FormData();
@@ -25,7 +28,9 @@ export function PortalLoginForm({
       fd.set("studio_slug", studioSlug);
     }
     startTransition(async () => {
-      const r = await requestPortalMagicLinkAction(fd);
+      const r = await requestPortalMagicLinkAction(fd).catch(
+        lostResponse("We couldn’t confirm the email was sent. Check your connection and inbox before trying again."),
+      );
       if (r.ok) {
         setMessage(r.message);
         setEmail("");
@@ -46,6 +51,7 @@ export function PortalLoginForm({
         </span>
         <input
           ref={earlyEmail}
+          readOnly={pending}
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}

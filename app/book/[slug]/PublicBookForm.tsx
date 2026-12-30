@@ -1,5 +1,7 @@
 "use client";
 
+import { useSubmissionTransition } from "@/components/use-submission-transition";
+import { absorbUnconfirmedResponse } from "@/lib/reliability/server-action-transport";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { requestPortalMagicLinkAction } from "@/app/portal/login/actions";
 import { addDays } from "@/lib/booking/tz";
@@ -201,13 +203,16 @@ export function PublicBookForm({
   const [smsConsent, setSmsConsent] = useState(false);
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
   const [done, setDone] = useState<Confirmation | null>(null);
   const [loadingSlots, startLoading] = useTransition();
   const [submitting, startSubmitting] = useTransition();
   const submitLockRef = useRef(false);
   const keepErrorOnRefetchRef = useRef(false);
+  const recoverInPlace = useRef(false);
   const [findingNext, startFindingNext] = useTransition();
-  const [nextSearched, setNextSearched] = useState(false);
+  const nextSearchRevision = useRef(0);
+  const [nextError, setNextError] = useState<string | null>(null);
   const [noneInHorizon, setNoneInHorizon] = useState(false);
   const [dateHistory, setDateHistory] = useState<string[]>([]);
 
@@ -225,7 +230,7 @@ export function PublicBookForm({
       setPicked(null);
       setError(null);
       setSlotsFailed(false);
-      setNextSearched(false);
+      setNextError(null);
       setNoneInHorizon(false);
       return;
     }
@@ -234,13 +239,18 @@ export function PublicBookForm({
     else setError(null);
     setSlotsFailed(false);
     setPicked(null);
-    setNextSearched(false);
+    setNextError(null);
     setNoneInHorizon(false);
     startLoading(async () => {
-      const r = await fetchPublicSlotsAction({ slug, serviceId, date: weekStart, week: true });
+      const r = await fetchPublicSlotsAction({ slug, serviceId, date: weekStart, week: true })
+        .catch((error: unknown) => {
+          if (!recoverInPlace.current && !cancelled) throw error;
+          absorbUnconfirmedResponse(error);
+        });
       if (cancelled) return;
-      if (!r.ok) {
-        setError(r.error);
+      recoverInPlace.current = true;
+      if (!r || !r.ok) {
+        setError(r ? r.error : null);
         setDays([]);
         setSlotsFailed(true);
         return;
@@ -263,28 +273,33 @@ export function PublicBookForm({
   function onDate(v: string) {
     setPicked(null);
     setError(null);
-    setNextSearched(false);
+    setNextError(null);
     setNoneInHorizon(false);
     if (!days.some((day) => day.date === v)) setWeekStart(v);
     setDate(v);
   }
 
+  useEffect(() => {
+    return () => { nextSearchRevision.current += 1; };
+  }, [slug, serviceId, clientType]);
+
   function onFindNext() {
     if (clientType == null) return;
     if (!serviceId) return;
     setError(null);
-    setNextSearched(false);
+    setNextError(null);
     setNoneInHorizon(false);
+    const revision = ++nextSearchRevision.current;
     const startFrom = addOneDayLocal(date);
     startFindingNext(async () => {
       const r = await fetchNextAvailableDateAction({
         slug,
         serviceId,
         fromDate: startFrom,
-      });
-      setNextSearched(true);
-      if (!r.ok) {
-        setError(r.error);
+      }).catch(absorbUnconfirmedResponse);
+      if (revision !== nextSearchRevision.current) return;
+      if (!r || !r.ok) {
+        setNextError(r ? r.error : "We couldn’t check later dates. Check your connection and try again.");
         return;
       }
       if (r.date == null) {
@@ -301,7 +316,7 @@ export function PublicBookForm({
     const { previous, rest } = popAvailabilityHistory(dateHistory);
     if (previous == null) return;
     setError(null);
-    setNextSearched(false);
+    setNextError(null);
     setNoneInHorizon(false);
     setDateHistory(rest);
     setWeekStart(previous);
@@ -320,6 +335,7 @@ export function PublicBookForm({
     }
     if (submitLockRef.current) return;
     submitLockRef.current = true;
+    setUnconfirmed(null);
     setError(null);
     const fd = new FormData();
     fd.set("slug", slug);
@@ -335,6 +351,9 @@ export function PublicBookForm({
           const sent = await requestBookingSignupAction(fd);
           if (sent.ok) setSignupSent(sent.message);
           else setError(sent.error);
+        } catch (error) {
+          absorbUnconfirmedResponse(error);
+          setUnconfirmed("We couldn’t confirm the email was sent. Check your inbox before trying again.");
         } finally {
           submitLockRef.current = false;
         }
@@ -351,7 +370,9 @@ export function PublicBookForm({
         r = await publicBookAppointmentAction(fd);
       } catch (error) {
         submitLockRef.current = false;
-        throw error;
+        absorbUnconfirmedResponse(error);
+        setUnconfirmed("We couldn’t confirm the booking. Check your appointment or contact the studio before trying again.");
+        return;
       }
       if (!r.ok) {
         submitLockRef.current = false;
@@ -634,7 +655,8 @@ export function PublicBookForm({
   const dateLabel = selectedDay?.dateLabel ?? formatLocalDate(date, currentYear);
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-8">
+    <form onSubmit={submit} onChangeCapture={() => { recoverInPlace.current = true; }} className="flex flex-col gap-8">
+      <fieldset disabled={submitting} className="contents">
       {progress && <BookingProgress progress={progress} />}
       <div className="flex items-center justify-between gap-3">
         <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
@@ -760,21 +782,14 @@ export function PublicBookForm({
                 check back later or contact the studio.
               </p>
             ) : (
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={onFindNext}
-                  disabled={findingNext}
-                  className={cx("self-start", CLIENT_SECONDARY)}
-                >
-                  {findingNext ? "Finding…" : "Next available"}
-                </button>
-                {nextSearched && (
-                  <span className="text-xs text-[#6B6B6B]">
-                    Tap a time to confirm.
-                  </span>
-                )}
-              </div>
+              <button
+                type="button"
+                onClick={onFindNext}
+                disabled={findingNext}
+                className={cx("self-start", CLIENT_SECONDARY)}
+              >
+                {findingNext ? "Finding…" : "Next available"}
+              </button>
             )}
             {dateHistory.length > 0 && (
               <button
@@ -838,6 +853,7 @@ export function PublicBookForm({
             )}
           </div>
         )}
+        {nextError && <p role="alert" className="text-sm text-danger-fg">{nextError}</p>}
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -940,9 +956,10 @@ export function PublicBookForm({
             : submitting ? "Booking…" : "Book appointment"}
         </button>
         <span role="alert" data-testid="booking-error" className="text-sm text-danger-fg">
-          {error ?? ""}
+          {error ?? unconfirmed ?? ""}
         </span>
       </div>
+      </fieldset>
     </form>
   );
 }
@@ -1088,7 +1105,7 @@ function ConfirmationView({
   studioSlug: string;
   clientPortalEnabled: boolean;
 }) {
-  const [sending, startSending] = useTransition();
+  const [sending, startSending] = useSubmissionTransition();
   const [linkStatus, setLinkStatus] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   function sendPortalLink() {
