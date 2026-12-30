@@ -119,6 +119,18 @@ describe("projected revenue on the Business overview", () => {
     expect(h.load).not.toHaveBeenCalled();
     expect(h.open).not.toHaveBeenCalled();
   });
+  it("identifies an unknown currency in this week's totals even with no remaining appointments", async () => {
+    h.load.mockResolvedValue({ ...loaded, currency: null, ahead: buildAhead("this", days, [], studio.timezone) });
+    h.soFar.mockResolvedValue({ completed: { cents: 12000, withoutPrice: 0 }, collected: { cents: 0, toCheck: 0 } });
+    const report = (await section({ week: "this" }))!;
+    expect(report.props.view).toMatchObject({ ok: true, visits: 0, currency: null });
+    const footer = report.props.foot.props.children;
+    expect(footer.type).toBe(ThisWeekSoFar);
+    const text = words(renderToStaticMarkup(await ThisWeekSoFar(footer.props)));
+    expect(text).toContain("Completed so far $120.00 (currency unknown)");
+    expect(text).toContain("Collected for this week's visits $0.00 (currency unknown)");
+    expect(text).not.toMatch(/CAD|USD/);
+  });
   it("keeps completed services and money received apart", async () => {
     expect(words(renderToStaticMarkup(await ThisWeekSoFar({ studio, currency: "cad" })))).toBe("Completed so far $300.00 CAD Collected for this week's visits $250.00 CAD , 1 payment to check, not in the amount");
     h.soFar.mockResolvedValue({ completed: null, collected: { cents: 1000, refunds: { paid: 1750, returned: 750 }, toCheck: 0 } });

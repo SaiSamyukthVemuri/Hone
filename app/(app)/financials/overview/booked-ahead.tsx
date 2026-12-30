@@ -2,7 +2,7 @@ import { Suspense } from "react";
 
 import { AheadFrame } from "@/components/projected-revenue/ahead-card";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
+import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { AHEAD_WEEKS, type AheadWeek } from "@/lib/booking/reporting-period";
 import { loadWeekSoFar } from "@/lib/finance/booked-ahead";
 import { loadAheadView, moneyIn, type AheadStudio, type AheadViewer } from "@/lib/finance/booked-ahead-view";
@@ -41,7 +41,7 @@ export async function BookedAhead({ studio, viewer, week }: { studio: AheadStudi
 
 export async function ThisWeekSoFar({ studio, currency, asOf = new Date() }: { asOf?: Date; studio: Pick<AheadStudio, "id" | "timezone">; currency: PaymentCurrency | null }) {
   const { completed, collected } = await loadWeekSoFar(studio, currency, { viewerIsOwner: true }, asOf);
-  const money = moneyIn(currency);
+  const money = currency === null ? (cents: number) => formatMoney(cents, null) : moneyIn(currency);
   return (
     <dl className="flex flex-wrap gap-x-6 gap-y-1 border-t border-line pt-2 text-sm">
       <SoFar label="Completed so far" value={completed && (completed.cents === null ? "No price" : money(completed.cents))}

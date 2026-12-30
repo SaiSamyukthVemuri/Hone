@@ -144,12 +144,16 @@ test("the dashboard stays free of financial amounts when an owner opens the repo
     await expect(page.getByTestId("app-main")).not.toContainText("Projected revenue");
     expect(await page.content()).not.toMatch(/\$335 CAD|\b33500\b/);
   };
-  await page.goto("/dashboard");
+  const initial = await page.goto("/dashboard");
   await showOverview(page);
   await verifyDashboard();
+  expect(initial?.ok()).toBe(true);
+  expect(await initial!.text()).not.toMatch(/\$335 CAD|\b33500\b/);
   await page.screenshot({ path: info.outputPath("dashboard-no-projection-1440.png") });
-  await page.reload();
+  const reloaded = await page.reload();
   await verifyDashboard();
+  expect(reloaded?.ok()).toBe(true);
+  expect(await reloaded!.text()).not.toMatch(/\$335 CAD|\b33500\b/);
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
   await nav.getByRole("button", { name: "Business", exact: true }).click();
   await nav.getByRole("group", { name: "Business" }).getByRole("link", { name: "Overview", exact: true }).click();
