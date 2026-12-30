@@ -322,7 +322,10 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         </Link>
       ) : (
         <PortalRebookCard
-          services={repeatService ? [repeatService, ...rebookServices.filter(service => service.id !== repeatService.id)] : rebookServices}
+          services={(repeatService
+            ? [repeatService, ...rebookServices.filter(service => service.id !== repeatService.id)]
+            : rebookServices
+          ).map(({ id, name, default_duration_minutes }) => ({ id, name, default_duration_minutes }))}
           timezone={rebookTimezone}
           minDate={todayInTz(rebookTimezone)}
           maxDate={rebookHorizon.maxDateStr}
