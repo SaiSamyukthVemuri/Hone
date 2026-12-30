@@ -2,12 +2,20 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { readInChunks } from "@/lib/dashboard/in-chunks";
+import { readInChunks, type ChunkRead } from "@/lib/dashboard/in-chunks";
 import { aggregateRefundGaps } from "@/lib/billing/visit-payments-core";
 
 import { readWithPlatformFee } from "@/lib/billing/platform-fee";
 import type { MoneyVia, RefundOf, StatementCardRow, StatementLegacyFeeRow, StatementPlatformFee } from "./statement";
 import type { AssembleAppointment, AssembleSettlementRow } from "./statement-document-assemble";
+
+function readStatementChunks<Row>(ids: readonly string[], read: (chunk: string[]) => PromiseLike<ChunkRead<Row>>) {
+  return readInChunks<Row>(ids, async (chunk) => {
+    const { data, error } = await read(chunk);
+    if (error || !Array.isArray(data)) return { data: null, error: true };
+    return { data, error: null };
+  });
+}
 
 const PAGE = 500;
 export const MAX_PAGES = 20;
@@ -45,8 +53,8 @@ export async function readAppointmentsKeyset(
     q = q.order("starts_at", { ascending: true }).order("id", { ascending: true }).limit(PAGE);
     if (cursor) q = q.or(`starts_at.gt."${cursor.startsAt}",and(starts_at.eq."${cursor.startsAt}",id.gt."${cursor.id}")`);
     const { data, error } = await q;
-    if (error) return { ok: false, reason: "read_failed" };
-    const got = (data ?? []) as unknown as ApptDb[];
+    if (error || !Array.isArray(data)) return { ok: false, reason: "read_failed" };
+    const got = data as unknown as ApptDb[];
     if (got.length > PAGE) return { ok: false, reason: "read_failed" };
     rows.push(...got);
     if (got.length < PAGE) break;
@@ -115,23 +123,23 @@ export async function readMoneyForAppointments(
   const ref = (reference: string | null | undefined, via?: MoneyVia) => (withRefs ? { reference: reference ?? null, ...(via ? { via } : {}) } : {});
   if (ids.length === 0) return { ok: true, cardRows: [], settlementRows: [], legacyFeeRows: [] };
   const [sessions, bills, externals, refunds, reviews] = await Promise.all([
-    readInChunks<{ id: string; appointment_id: string | null }>(ids, (chunk) =>
+    readStatementChunks<{ id: string; appointment_id: string | null }>(ids, (chunk) =>
       supabase.from("sessions").select("id, appointment_id").eq("studio_id", studioId).in("appointment_id", chunk),
     ),
-    readInChunks<{ appointment_id: string; total_cents: number | null; currency: string | null }>(ids, (chunk) =>
+    readStatementChunks<{ appointment_id: string; total_cents: number | null; currency: string | null }>(ids, (chunk) =>
       supabase.from("visit_bills").select("appointment_id, total_cents, currency").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk),
     ),
-    readInChunks<{ id: string; appointment_id: string; method: string; amount_cents: number | null; currency: string | null; state: string }>(ids, (chunk) =>
+    readStatementChunks<{ id: string; appointment_id: string; method: string; amount_cents: number | null; currency: string | null; state: string }>(ids, (chunk) =>
       supabase.from("visit_external_payments").select("id, appointment_id, method, amount_cents, currency, state").eq("studio_id", studioId).in("appointment_id", chunk),
     ),
-    readInChunks<{ id: string; stripe_refund_id: string | null; external_payment_id: string | null; appointment_id: string | null; attempt_id: string | null; amount_cents: number | null; currency: string | null; status: string; legacy: boolean; kind: string }>(ids, (chunk) =>
+    readStatementChunks<{ id: string; stripe_refund_id: string | null; external_payment_id: string | null; appointment_id: string | null; attempt_id: string | null; amount_cents: number | null; currency: string | null; status: string; legacy: boolean; kind: string }>(ids, (chunk) =>
       supabase
         .from("payment_refunds")
         .select("id, stripe_refund_id, external_payment_id, appointment_id, attempt_id, amount_cents, currency, status, legacy, kind")
         .eq("studio_id", studioId)
         .in("appointment_id", chunk),
     ),
-    readInChunks<{ appointment_id: string | null; attempt_id: string | null; amount_cents: number | null; currency: string | null }>(ids, (chunk) =>
+    readStatementChunks<{ appointment_id: string | null; attempt_id: string | null; amount_cents: number | null; currency: string | null }>(ids, (chunk) =>
       supabase.from("payment_refund_reviews").select("appointment_id, attempt_id, amount_cents, currency").eq("studio_id", studioId).is("resolved_at", null).in("appointment_id", chunk),
     ),
   ]);
@@ -148,18 +156,18 @@ export async function readMoneyForAppointments(
   const treatmentCards = (read: (columns: string) => PromiseLike<{ data: CardDb[] | null; error: unknown }>) =>
     opts.platformFees === true ? readWithPlatformFee(CARD_COLS, "platform_fee_cents, platform_fee_refunded_cents, platform_fee_returns, platform_fee_checked_at", read) : read(CARD_COLS);
   const [feeCards, sessionCardsBySession, sessionCardsByAppt, settlements, legacy] = await Promise.all([
-    readInChunks<CardDb>(ids, (chunk) =>
+    readStatementChunks<CardDb>(ids, (chunk) =>
       supabase.from("payment_charge_attempts").select(CARD_COLS).eq("studio_id", studioId).in("charge_reason", FEE_REASONS).in("appointment_id", chunk),
     ),
     sessionToAppt.size === 0
       ? Promise.resolve({ ok: true as const, rows: [] as CardDb[] })
-      : readInChunks<CardDb>([...sessionToAppt.keys()], (chunk) =>
+      : readStatementChunks<CardDb>([...sessionToAppt.keys()], (chunk) =>
           treatmentCards((columns) => supabase.from("payment_charge_attempts").select<string, CardDb>(columns).eq("studio_id", studioId).eq("charge_reason", "session_payment").in("session_id", chunk)),
         ),
-    readInChunks<CardDb>(ids, (chunk) =>
+    readStatementChunks<CardDb>(ids, (chunk) =>
       treatmentCards((columns) => supabase.from("payment_charge_attempts").select<string, CardDb>(columns).eq("studio_id", studioId).eq("charge_reason", "session_payment").in("appointment_id", chunk)),
     ),
-    readInChunks<{ id: string; appointment_id: string; method: string; amount_cents: number | null; currency: string | null; quoted_amount_cents: number | null }>(ids, (chunk) =>
+    readStatementChunks<{ id: string; appointment_id: string; method: string; amount_cents: number | null; currency: string | null; quoted_amount_cents: number | null }>(ids, (chunk) =>
       supabase
         .from("appointment_settlements")
         .select("id, appointment_id, method, amount_cents, currency, quoted_amount_cents")
@@ -167,7 +175,7 @@ export async function readMoneyForAppointments(
         .is("superseded_at", null)
         .in("appointment_id", chunk),
     ),
-    readInChunks<{ appointment_id: string; status: string | null; amount_cents: number | null; currency: string | null; stripe_livemode: boolean | null }>(ids, (chunk) =>
+    readStatementChunks<{ appointment_id: string; status: string | null; amount_cents: number | null; currency: string | null; stripe_livemode: boolean | null }>(ids, (chunk) =>
       supabase.from("manual_fee_charge_attempts").select("appointment_id, status, amount_cents, currency, stripe_livemode").eq("studio_id", studioId).in("appointment_id", chunk),
     ),
   ]);
@@ -246,10 +254,10 @@ export async function readVisitNames(
   const serviceIds = [...new Set(appts.map((a) => a.serviceId).filter(Boolean))] as string[];
   const practitionerIds = [...new Set(appts.map((a) => a.practitionerId).filter(Boolean))] as string[];
   const [svc, prac] = await Promise.all([
-    readInChunks<{ id: string; name: string }>(serviceIds, (chunk) =>
+    readStatementChunks<{ id: string; name: string }>(serviceIds, (chunk) =>
       supabase.from("services").select("id, name").eq("studio_id", studioId).in("id", chunk),
     ),
-    readInChunks<{ id: string; display_name: string | null }>(practitionerIds, (chunk) =>
+    readStatementChunks<{ id: string; display_name: string | null }>(practitionerIds, (chunk) =>
       supabase.from("practitioners").select("id, display_name").eq("studio_id", studioId).in("id", chunk),
     ),
   ]);

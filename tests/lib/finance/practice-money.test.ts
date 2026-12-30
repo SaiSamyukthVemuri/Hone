@@ -15,7 +15,7 @@ vi.mock("@/lib/supabase/server", () => ({
         returns: () => query,
         then: (resolve: (v: unknown) => unknown) =>
           Promise.resolve(
-            fixture.fail === table
+            fixture.fail === "no-body-" + table ? { data: null, error: null } : fixture.fail === table
               ? { data: null, error: { message: "synthetic private row diagnostic" } }
               : { data: (fixture.rows[table] ?? []).slice(page[0], Math.min(page[1] + 1, page[0] + API_ROW_LIMIT)), error: null },
           ).then(resolve),
@@ -61,6 +61,9 @@ beforeEach(() => {
     ],
     payment_refunds: [{ attempt_id: "split" }, { attempt_id: "split" }, { attempt_id: null }, { attempt_id: "another-period" }],
   };
+  for (const table of ["appointments", "payment_refunds"]) {
+    fixture.rows[table] = fixture.rows[table].map((row, i) => ({ id: table + "-" + i, ...(row as object) }));
+  }
 });
 
 describe("the figures the dashboard used to show keep their rules", () => {
@@ -141,6 +144,20 @@ describe("the loader", () => {
       payment_refunds: many(1002, (i) => ({ attempt_id: i < 1000 ? "another-period" : "row-1099" })),
     };
     expect(await load("month")).toMatchObject({ bookedValueCents: 7_800_000, completedValueCents: 7_800_000, charged: 1100, refunds: 2 });
+  });
+  it.each(["appointments", "payment_charge_attempts", "payment_refunds"])("refuses an empty HTTP body for %s", async (table) => {
+    fixture.fail = "no-body-" + table;
+    await expect(load()).rejects.toThrow(/^Failed to load practice money figures$/);
+  });
+  it("retains the selected week even if a later read starts on Sunday", async () => {
+    vi.setSystemTime(new Date("2027-03-14T05:00:01.000Z"));
+    await loadPracticeMoneyFigures("studio-A", "America/Toronto", "week", OWNER, new Date("2027-03-14T04:59:59.999Z"));
+    expect(fixture.reads[0].filters).toContainEqual(["gte", "starts_at", "2027-03-07T05:00:00.000Z"]);
+    expect(fixture.reads[0].filters).toContainEqual(["lt", "starts_at", "2027-03-14T05:00:00.000Z"]);
+  });
+  it("refuses a duplicate row in the same period", async () => {
+    fixture.rows.appointments.push(fixture.rows.appointments[0]);
+    await expect(load()).rejects.toThrow(/^Failed to load practice money figures$/);
   });
   it("live mode counts live payments", async () => {
     fixture.livemode = true;
