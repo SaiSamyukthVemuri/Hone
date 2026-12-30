@@ -115,8 +115,20 @@ async function seen(tab: string, id = clientId): Promise<string> {
     params: Promise.resolve({ id }),
     searchParams: Promise.resolve({ tab }),
   });
-  return visibleText(await renderProfile(tab, el));
+  const html = await renderProfile(tab, el);
+  const boundary = html.indexOf('data-testid="profile-tab-content"');
+  expect(boundary, tab).toBeGreaterThan(0);
+  headers[tab] = visibleText(html.slice(0, boundary));
+  const card = html.indexOf('data-testid="profile-last-charted-treatment-detail"');
+  if (tab === "overview") {
+    expect(card).toBeGreaterThan(boundary);
+    expect(visibleText(html.slice(card))).toContain("Last charted treatment");
+  } else {
+    expect(card, tab).toBe(-1);
+  }
+  return visibleText(html);
 }
+const headers: Record<string, string> = {};
 const rendered: Record<string, string> = {};
 describe("Client Profile — what each tab shows a practitioner", () => {
   let restoreInsurance: (() => Promise<void>) | undefined;
@@ -267,10 +279,12 @@ describe("Client Profile — what each tab shows a practitioner", () => {
   });
   it("keeps all three visit facts above the tabs and shows the area with its treatment only", () => {
     for (const tab of ALL_TABS) {
-      expect(rendered[tab], tab).toContain("Next appointment");
-      expect(rendered[tab], tab).toContain("Last visit");
-      expect(rendered[tab], tab).toMatch(/Charted sessions\s+1\b/);
-      expect(rendered[tab], tab).not.toContain("Last charted");
+      expect(headers[tab], tab).toContain("Next appointment");
+      expect(headers[tab], tab).toContain("Last visit");
+      expect(headers[tab], tab).toMatch(/Charted sessions\s+1\b/);
+      expect(headers[tab], tab).not.toContain("Last charted");
+      expect(headers[tab], tab).not.toContain(T.lastTreatment);
+      expect(rendered[tab].match(/Last charted/g) ?? [], tab).toHaveLength(tab === "overview" ? 1 : 0);
       expect(rendered[tab].includes(T.lastTreatment), tab).toBe(tab === "overview" || tab === "sessions");
     }
   });
