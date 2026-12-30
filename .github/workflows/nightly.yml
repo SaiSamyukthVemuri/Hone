@@ -419,6 +419,10 @@ jobs:
           HONE_E2E_REUSE_BUILD: "1"
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-exclusive
 
+      - name: Show the browser failure summary
+        if: failure() && matrix.needs_browsers
+        run: find test-results test-results-payment -name failure-summary.md -exec cat {} + 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+
       # Traces are large; upload them only when there is a failure to inspect.
       - name: Upload traces on failure
         if: failure() && matrix.needs_browsers

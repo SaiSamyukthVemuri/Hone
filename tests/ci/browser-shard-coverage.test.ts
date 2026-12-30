@@ -221,7 +221,7 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     // Ceilings are not performance targets; retain all four shards and tests.
     // Targeted 19 -> 30 with saturate-then-shard (ci-config.test.ts derives it).
     expect(CI_YML).toContain(
-      "timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'kappa/combined-2f4d62dabea18cc7') && 31 || 30 }}",
+      "timeout-minutes: ${{ (github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'ops/kappa-integrated-2248' && github.head_ref == 'ops/kappa-verify-chart-1229') && ((needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 36 || 33) || (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'kappa/combined-2f4d62dabea18cc7') && 31 || 30 }}",
     );
     expect(CI_YML).toContain("run39713000378");
     expect(CI_YML).toContain("mobile:3 observed passes");

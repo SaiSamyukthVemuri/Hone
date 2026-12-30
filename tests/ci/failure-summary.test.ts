@@ -293,6 +293,15 @@ describe("the summary file", () => {
     expect(out).toContain("- Screenshot: none was kept");
   });
 
+  it("reports the two fee test switches when on, with no free-form values", () => {
+    vi.stubEnv("HONE_PLATFORM_FEE", "on");
+    vi.stubEnv("HONE_BOOKS_STRIPE_FEES", "on");
+    vi.stubEnv("HONE_E2E_FAKE_RESEND_MODE", "on");
+    const out = write([fakeTest({ results: [{ status: "failed", errors: [{ message: "Error: no" }] }] })])!;
+    expect(out).toContain("HONE_PLATFORM_FEE=on HONE_BOOKS_STRIPE_FEES=on ");
+    expect(out).not.toContain("HONE_E2E_FAKE_RESEND_MODE=on");
+  });
+
   it("marks a test that passed on a second try and shows the attempt that failed", () => {
     const out = write([fakeTest({ outcome: "flaky", results: [{ status: "failed", errors: [errorFrom(() => browserExpect(1).toBe(2))] }, { status: "passed", errors: [] }] })], { status: "passed" })!;
     expect(out).toContain("0 failed, 1 passed only on a second try");

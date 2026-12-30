@@ -19,6 +19,8 @@ const RUN_SWITCHES = [
   "HONE_DASHBOARD_DISMISSALS_ENABLED",
   "HONE_DASHBOARD_UNPAID_ENABLED",
   "HONE_REIMBURSEMENT_RECEIPT_ENABLED",
+  "HONE_PLATFORM_FEE",
+  "HONE_BOOKS_STRIPE_FEES",
   "HONE_PERF_TIMING",
   "HONE_CONSENT_REQUEST_EMAIL_ENABLED",
   "HONE_SELF_SERVE_CHECKOUT_ENABLED",
@@ -199,7 +201,10 @@ export function rerunCommand(test: Pick<TestCase, "location" | "parent">, root: 
   const config = configFile ? path.relative(root, configFile) : "";
   const project = test.parent.project()?.name;
   return [
-    ...RUN_SWITCHES.filter((name) => SWITCH_VALUE.test(env[name] ?? "")).map((name) => name + "=" + env[name]),
+    ...RUN_SWITCHES.filter((name) =>
+      SWITCH_VALUE.test(env[name] ?? "") ||
+      ((name === "HONE_PLATFORM_FEE" || name === "HONE_BOOKS_STRIPE_FEES") && env[name] === "on"),
+    ).map((name) => name + "=" + env[name]),
     "npx playwright test",
     ...(config && config !== "playwright.config.ts" ? ["--config " + shellWord(config)] : []),
     shellWord(path.relative(root, test.location.file) + ":" + test.location.line),

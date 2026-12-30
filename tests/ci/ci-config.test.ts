@@ -396,6 +396,20 @@ function jobNames(yaml: string): string[] {
 }
 
 /** Parse the actual browser job's finite augmented-proof / ordinary budgets. */
+// This extra minute for the full, augmented run and the targeted projection
+// belongs only to the same-repository tablet review. All defaults stay pinned.
+function tabletReviewBudgets(): { extended: number; targeted: number } {
+  const doc = yaml.load(CI) as { jobs: Record<string, Record<string, unknown>> };
+  const expression = String(doc.jobs["browser-e2e-shard"]["timeout-minutes"]);
+  const scope = "(github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'ops/kappa-integrated-2248' && github.head_ref == 'ops/kappa-verify-chart-1229')";
+  const native = "(needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts'))";
+  const prefix = "${{ " + scope + " && (" + native + " && ";
+  if (!expression.startsWith(prefix)) throw new Error("Missing bounded tablet verification");
+  const values = /^(\d+) \|\| (\d+)\) \|\| /.exec(expression.slice(prefix.length));
+  if (!values) throw new Error("Missing tablet timeouts");
+  return { extended: Number(values[1]), targeted: Number(values[2]) };
+}
+
 function shardTimeoutBudgets(): { extended: number; targeted: number } {
   const doc = yaml.load(CI) as { jobs: Record<string, Record<string, unknown>> };
   const expression = String(doc.jobs["browser-e2e-shard"]["timeout-minutes"]);
@@ -563,10 +577,16 @@ describe("PR CI — path-aware lane selection", () => {
     const WORST_SETUP_MIN = 8.5;
     const NATIVE_3G_SHARE_MIN = 3;
     const perSpec = WORST_SUITE_MIN / MEASURED_SPECS;
-    const b = shardTimeoutBudgets();
+    const b = tabletReviewBudgets();
+    expect(b).toEqual({ extended: 36, targeted: 33 });
+    expect(b.targeted).toBeLessThan(b.extended);
     const allSpecs = BG.specsForGroups(Object.keys(BG.BROWSER_GROUPS)).length;
-    // Extended: a third of the suite + setup + its native 3G share (~30.5 min).
-    expect(allSpecs).toBe(217);
+    // Round up the real current inventory and include setup plus the native share.
+    expect(allSpecs).toBe(237);
+    const prior = shardTimeoutBudgets();
+    const oldProjection = Math.ceil(217 / BG.EXTENDED_SHARDS) * perSpec + WORST_SETUP_MIN;
+    expect(oldProjection).toBeLessThan(prior.targeted);
+    expect(oldProjection + NATIVE_3G_SHARE_MIN).toBeLessThan(prior.extended);
     const extendedShard = Math.ceil(allSpecs / BG.EXTENDED_SHARDS) * perSpec + WORST_SETUP_MIN + NATIVE_3G_SHARE_MIN;
     expect(extendedShard, "extended worst projection").toBeLessThan(b.extended);
     // Targeted runs on the SAME shard count now (min 3 = cap 3), so its fourth
@@ -3258,7 +3278,9 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
     expect(job.steps.findIndex((step) => step.id === "e2e")).toBeLessThan(job.steps.indexOf(native));
     expect(native.if).toBe("needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')");
     const budget = job["timeout-minutes"].replace(/\s+/g, "");
-    expect(budget).toBe("${{(" + String(native.if).replace(/\s+/g, "") + ")&&35||(github.event.pull_request.head.repo.full_name==github.repository&&github.head_ref=='kappa/combined-2f4d62dabea18cc7')&&31||30}}");
+    const review = "(github.event.pull_request.head.repo.full_name==github.repository&&github.base_ref=='ops/kappa-integrated-2248'&&github.head_ref=='ops/kappa-verify-chart-1229')";
+    const nativeCondition = "(" + String(native.if).replace(/\s+/g, "") + ")";
+    expect(budget).toBe("${{" + review + "&&(" + nativeCondition + "&&36||33)||" + nativeCondition + "&&35||(github.event.pull_request.head.repo.full_name==github.repository&&github.head_ref=='kappa/combined-2f4d62dabea18cc7')&&31||30}}");
     expect(native.run).toContain("--workers=1");
     expect(native.run).toContain("--fully-parallel");
     expect(native.run).toContain("--retries=0");

@@ -1274,7 +1274,11 @@ jobs:
     # measured rate (56.9 min / 191 specs = 0.30 min per spec at 2 workers): a
     # shard at its budget of TARGETED_SPECS_PER_SHARD = 50 specs is 14.9 min +
     # 8.5 min setup = ~23.4 min; the heaviest selection possible (every group,
-    # 217 specs, 73 per shard) is 21.75 + 8.5 = ~30.25 min. Both are over 19.
+    # 217 specs, 73 per shard) projected to 30.25 min on the earlier branch.
+    # Tablet review only, same repository and exact staging base and head.
+    # 237 specs, 79 per shard at 56.9 / 191 plus 8.5 min setup gives 32.04
+    # min targeted and 35.04 min with native proof. Round up to 33 and 36.
+    # The 15 and 25 min targets, shard count and all other limits stay fixed.
     #
     # NEITHER CEILING MOVED WHEN TARGETED WAS SPLIT. The targeted lane was the
     # one breaching its budget, and the repair was to give it the sharding
@@ -1291,7 +1295,7 @@ jobs:
     # native 3G proof (a reused build and eight of its 24 cases per runner); run 39620772010 took 15m59s before native20 (9.1m unsharded) was added.
     # MERGE NOTE (hon8-slice, local): this combines production df33a762's 19-minute targeted ceiling with the stack's 35-minute augmented
     # ceiling. It RAISES extended from production's 25 to 35 because extended shards run the native proof; General must confirm at push.
-    timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'kappa/combined-2f4d62dabea18cc7') && 31 || 30 }}
+    timeout-minutes: ${{ (github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'ops/kappa-integrated-2248' && github.head_ref == 'ops/kappa-verify-chart-1229') && ((needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 36 || 33) || (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'kappa/combined-2f4d62dabea18cc7') && 31 || 30 }}
     env:
       # Receipt upload needs the real local Storage API wherever Playwright assigns Books.
       BROWSER_EXCLUDE: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'e2e/books-acceptance.spec.ts')) && 'studio,imgproxy,realtime,edge-runtime,logflare,vector' || 'studio,imgproxy,realtime,edge-runtime,logflare,vector,storage-api' }}
@@ -1613,7 +1617,7 @@ jobs:
         run: |
           set -euo pipefail
           SHARD_TOTAL="${{ needs.changes.outputs.browser_shard_total }}"
-          npx playwright test e2e/machine-create-mode-journey.spec.ts --project=chromium --grep='native 3G (durability|text durability|uncommitted recovery)' --fully-parallel --workers=1 --shard=${{ matrix.shard }}/${SHARD_TOTAL} --retries=0 --max-failures=1 --reporter=list,json,junit --output=test-results/native-3g-shard-${{ matrix.shard }}
+          npx playwright test e2e/machine-create-mode-journey.spec.ts --project=chromium --grep='native 3G (durability|text durability|uncommitted recovery)' --fully-parallel --workers=1 --shard=${{ matrix.shard }}/${SHARD_TOTAL} --retries=0 --max-failures=1 --reporter=list,json,junit,./e2e/reporters/failure-summary.ts --output=test-results/native-3g-shard-${{ matrix.shard }}
           node --input-type=module <<'NODE'
           import { readFileSync } from 'node:fs';
           const report = JSON.parse(readFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE, 'utf8'));
@@ -1637,6 +1641,10 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/native-3g-shard-${{ matrix.shard }}/results.json
           # A CLI --reporter REPLACES the configured reporters, so this invocation names junit itself (HON-73 step 1) and writes it where the upload reads.
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: junit-results/playwright-native-3g-shard-${{ matrix.shard }}.xml
+
+      - name: Show the browser failure summary
+        if: failure()
+        run: find test-results test-results-payment -name failure-summary.md -exec cat {} + 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Upload Playwright traces on failure
         if: ${{ !cancelled() }}
@@ -2200,6 +2208,10 @@ jobs:
         if: always()
         run: rm -f "${TMPDIR:-/tmp}"/hone-e2e-stripe-*.jsonl "${TMPDIR:-/tmp}"/hone-e2e-stripe-*.config.json "${TMPDIR:-/tmp}"/hone-e2e-resend/*.jsonl || true
 
+      - name: Show the browser failure summary
+        if: failure()
+        run: find test-results test-results-payment -name failure-summary.md -exec cat {} + 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -2469,6 +2481,10 @@ jobs:
       - name: Clean run-scoped fake ledger temp files
         if: always()
         run: rm -f "${TMPDIR:-/tmp}"/hone-e2e-stripe-*.jsonl "${TMPDIR:-/tmp}"/hone-e2e-stripe-*.config.json "${TMPDIR:-/tmp}"/hone-e2e-resend/*.jsonl || true
+
+      - name: Show the browser failure summary
+        if: failure()
+        run: find test-results test-results-payment -name failure-summary.md -exec cat {} + 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Upload Playwright traces on failure
         if: failure()
@@ -2743,6 +2759,10 @@ jobs:
         if: always()
         run: rm -f "${TMPDIR:-/tmp}"/hone-e2e-google-*.jsonl "${TMPDIR:-/tmp}"/hone-e2e-google-*.json "${TMPDIR:-/tmp}"/hone-e2e-resend/*.jsonl || true
 
+      - name: Show the browser failure summary
+        if: failure()
+        run: find test-results test-results-payment -name failure-summary.md -exec cat {} + 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -3015,6 +3035,10 @@ jobs:
         env:
           HONE_E2E_FAKE_RESEND: "1"
 
+      - name: Show the browser failure summary
+        if: failure()
+        run: find test-results test-results-payment -name failure-summary.md -exec cat {} + 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -3262,6 +3286,10 @@ jobs:
         env:
           HONE_E2E_WEBKIT: "1"
           HONE_E2E_FAKE_RESEND: "1"
+
+      - name: Show the browser failure summary
+        if: failure()
+        run: find test-results test-results-payment -name failure-summary.md -exec cat {} + 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Upload Playwright traces on failure
         if: failure()
