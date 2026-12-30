@@ -2,9 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type Row = Record<string, unknown>;
 type Filter = { op: string; col: string; val: unknown };
 const SERVER_MAX_ROWS = 1000;
-export function table(name: string, rows: Row[], log: { appointmentReads: number; appointmentPages: number }, failAppointmentsAt?: number) {
+export function table(name: string, rows: Row[] | null, log: { appointmentReads: number; appointmentPages: number }, failAppointmentsAt?: number) {
   const filters: Filter[] = [];
-  let order: string[] = [];
+  const order: string[] = [];
   let limit = SERVER_MAX_ROWS;
   let headCount = false;
   const keyset = (or: string) => {
@@ -18,6 +18,7 @@ export function table(name: string, rows: Row[], log: { appointmentReads: number
     get: (_t, prop: string) => {
       if (prop === "then")
         return (res: (v: unknown) => void) => {
+          if (!rows) return res({ data: null, error: { message: "offline" } });
           if (headCount) return res({ data: null, count: rows.filter((r) => filters.every((f) => (f.op === "eq" ? r[f.col] === f.val : true))).length, error: null });
           if (name === "appointments") {
             log.appointmentPages += 1;
@@ -51,7 +52,7 @@ export function table(name: string, rows: Row[], log: { appointmentReads: number
   });
   return self;
 }
-export function studioClient(data: { appointments: Row[]; settlements: Row[]; clients: Row[] }, failAppointmentsAt?: number) {
+export function studioClient(data: { appointments: Row[]; settlements: Row[] | null; clients: Row[] | null }, failAppointmentsAt?: number) {
   const log = { appointmentReads: 0, appointmentPages: 0 };
   const client = {
     from: (t: string) => {

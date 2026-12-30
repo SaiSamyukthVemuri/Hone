@@ -14,16 +14,6 @@ const KIND_LABEL: Record<ClinicalNoteKind, string> = {
   skin_hair_analysis: "Skin & hair analysis",
 };
 
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-}
-
 function sortNewestFirst(
   notes: ClinicalNoteWithAuthor[],
 ): ClinicalNoteWithAuthor[] {
@@ -52,6 +42,17 @@ export default async function ClinicalNotesPrintPage({
     { kind: "consultation", notes: sortNewestFirst(consultation) },
     { kind: "skin_hair_analysis", notes: sortNewestFirst(skinHair) },
   ];
+
+  const dateFormatter = new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+  function formatDate(iso: string): string {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return dateFormatter.format(d);
+  }
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6 print:px-0 print:py-0">

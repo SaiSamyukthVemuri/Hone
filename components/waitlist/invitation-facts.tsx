@@ -1,6 +1,12 @@
-import { describeInvitation, type InvitationFacts as Facts } from "@/lib/waitlist/invitation-history";
+import type { createInvitationDescriber, InvitationFacts as Facts } from "@/lib/waitlist/invitation-history";
 
-export function InvitationFacts({ entryId, history, timeZone, nowMs }: { entryId: string; history: Facts[] | null; timeZone: string; nowMs: number }) {
+type Props = {
+  entryId: string;
+  history: Facts[] | null;
+  describe: ReturnType<typeof createInvitationDescriber>;
+};
+
+export function InvitationFacts({ entryId, history, describe }: Props) {
   if (history === null) {
     return (
       <p role="status" className="text-sm text-neutral-500" data-testid="invitation-facts-unavailable">
@@ -18,7 +24,7 @@ export function InvitationFacts({ entryId, history, timeZone, nowMs }: { entryId
   return (
     <ul className="flex flex-col gap-2 text-sm" data-testid="invitation-facts" data-entry-id={entryId}>
       {history.map((f) => {
-        const d = describeInvitation(f, timeZone, nowMs);
+        const d = describe(f);
         return (
           <li key={f.invitationId}>
             <p className="font-medium">{d.outcome}</p>

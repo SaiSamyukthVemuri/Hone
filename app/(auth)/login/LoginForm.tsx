@@ -3,11 +3,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
 import { useBotCheck } from "@/components/auth/useBotCheck";
 import { EMAIL_CODE_FIELD, EMAIL_CODE_WORDS } from "@/lib/auth/email-code";
 import { requestPractitionerMagicLinkAction, verifyLoginCodeAction } from "./actions";
 import { LEAF_CONTROL_PRESS } from "@/components/ui/control-base";
+
+function loadGoogleClient() {
+  return import("@/lib/supabase/client").catch(() => null);
+}
 
 const PALETTE = {
   bg: "#FAFAF7",
@@ -48,7 +51,12 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
       return;
     }
     setStatus({ kind: "google" });
-    const supabase = createClient();
+    const client = await loadGoogleClient();
+    if (!client) {
+      setStatus({ kind: "error", message: "Could not load Google sign-in. Try again." });
+      return;
+    }
+    const supabase = client.createClient();
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
@@ -100,6 +108,10 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
     status.kind === "sending" ||
     status.kind === "verifying";
   const gateDisabled = isBusy || !agreed;
+
+  function prefetchGoogleClient() {
+    if (!gateDisabled) void loadGoogleClient();
+  }
 
   return (
     <main
@@ -211,6 +223,8 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
               <button
                 type="button"
                 onClick={handleGoogle}
+                onFocus={prefetchGoogleClient}
+                onTouchStart={prefetchGoogleClient}
                 disabled={gateDisabled}
                 className="mx-auto mb-6 flex min-h-[48px] w-full items-center justify-center gap-3 rounded-lg px-6 py-3 text-[14px] font-medium transition-colors disabled:opacity-50"
                 style={{
@@ -219,6 +233,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
                   color: PALETTE.ink,
                 }}
                 onMouseEnter={(e) => {
+                  prefetchGoogleClient();
                   e.currentTarget.style.backgroundColor = PALETTE.hoverBg;
                 }}
                 onMouseLeave={(e) => {

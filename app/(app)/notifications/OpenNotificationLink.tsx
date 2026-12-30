@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { MouseEvent, ReactNode, Ref } from "react";
-import { useNotificationsLive } from "@/app/(app)/NotificationsProvider";
+import { useNotificationRead } from "@/app/(app)/NotificationsProvider";
 import { INTERACTIVE_ROW, cx } from "@/components/ui/control-base";
 import { notificationHref } from "@/lib/notifications/destination";
 import { useMarkRead } from "./use-mark-read";
@@ -25,9 +25,9 @@ export function OpenNotificationLink({
   children: ReactNode;
 }) {
   const markRead = useMarkRead();
-  const live = useNotificationsLive();
+  const read = useNotificationRead(id);
   const open = () => {
-    if (unread && !live?.isRead(id)) void markRead(id);
+    if (unread && !read) void markRead(id);
   };
   return (
     <Link

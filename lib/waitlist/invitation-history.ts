@@ -58,23 +58,40 @@ const OUTCOME_LABEL: Record<InvitationOutcome, string> = {
   deadline_passed_unrecorded: OUTCOME_EXPIRED_LABEL,
 };
 
-function when(iso: string, timeZone: string): string {
+function invitationDateFormatter(timeZone: string) {
   try {
-    return new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+    return new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
   } catch {
-    return iso;
+    return null;
   }
 }
 
+export function createInvitationDescriber(timeZone: string, nowMs: number) {
+  let formatter: Intl.DateTimeFormat | null | undefined;
+
+  function when(iso: string): string {
+    if (formatter === undefined) formatter = invitationDateFormatter(timeZone);
+    try {
+      return formatter?.format(new Date(iso)) ?? iso;
+    } catch {
+      return iso;
+    }
+  }
+
+  return (f: InvitationFacts) => {
+    const o = outcomeOf(f, nowMs);
+    const facts: Array<{ label: string; value: string }> = [
+      { label: "Invited", value: when(f.issuedAt) },
+      { label: "Deadline", value: when(f.expiresAt) },
+    ];
+    if (f.expiredAt) facts.push({ label: "Expiry recorded at", value: when(f.expiredAt) });
+    if (f.releasedAt) facts.push({ label: "Released at", value: when(f.releasedAt) });
+    if (f.declinedAt) facts.push({ label: "Declined at", value: when(f.declinedAt) });
+    if (f.redeemedAt) facts.push({ label: "Link used at", value: when(f.redeemedAt) });
+    return { outcome: OUTCOME_LABEL[o], facts };
+  };
+}
+
 export function describeInvitation(f: InvitationFacts, timeZone: string, nowMs: number): { outcome: string; facts: Array<{ label: string; value: string }> } {
-  const o = outcomeOf(f, nowMs);
-  const facts: Array<{ label: string; value: string }> = [
-    { label: "Invited", value: when(f.issuedAt, timeZone) },
-    { label: "Deadline", value: when(f.expiresAt, timeZone) },
-  ];
-  if (f.expiredAt) facts.push({ label: "Expiry recorded at", value: when(f.expiredAt, timeZone) });
-  if (f.releasedAt) facts.push({ label: "Released at", value: when(f.releasedAt, timeZone) });
-  if (f.declinedAt) facts.push({ label: "Declined at", value: when(f.declinedAt, timeZone) });
-  if (f.redeemedAt) facts.push({ label: "Link used at", value: when(f.redeemedAt, timeZone) });
-  return { outcome: OUTCOME_LABEL[o], facts };
+  return createInvitationDescriber(timeZone, nowMs)(f);
 }

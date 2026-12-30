@@ -117,6 +117,16 @@ describe("appointment-first, keyset paged over the full history", () => {
   });
 });
 describe("fail closed", () => {
+  it.each(["appointments", "sessions", "visit_bills", "visit_external_payments", "payment_refunds", "payment_refund_reviews", "payment_charge_attempts", "appointment_settlements", "manual_fee_charge_attempts"])("refuses an absent %s result even without an error", async (table) => {
+    for (const data of [null, {}, ""]) {
+      const row = { ...healthy(), [table]: ok(data) };
+      expect(await load("owner", recording(row).client)).toMatchObject({ access: "granted", ok: false, reason: "read_failed" });
+    }
+  });
+  it("does not export the first 500 appointments if the next page is missing", async () => {
+    const first = Array.from({ length: 500 }, (_, i) => appt(i + 1));
+    expect(await load("owner", recording({ ...healthy(), appointments: [ok(first), ok(null)] }).client)).toMatchObject({ ok: false, reason: "read_failed" });
+  });
   it("an error in any table fails the whole read; a money table at the 1000-row cap fails it; 999 does not", async () => {
     for (const table of ["clients", "appointments", "sessions", "payment_charge_attempts", "appointment_settlements", "manual_fee_charge_attempts"]) {
       const r = await load("owner", recording({ ...healthy(), [table]: { data: null, error: { message: "boom" } } }).client);

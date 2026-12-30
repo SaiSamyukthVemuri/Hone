@@ -300,9 +300,13 @@ function ImportSummaryView({
         <div className="flex flex-col gap-1">
           <h3 className="text-sm font-medium">Created clients</h3>
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            {summary.createdClients.map((c) => (
+            {summary.createdClients.map((c, index) => (
               <li key={c.id}>
-                <Link href={`/clients/${c.id}`} className="underline">
+                <Link
+                  href={`/clients/${c.id}`}
+                  {...(index > 0 && { prefetch: false })}
+                  className="underline"
+                >
                   {c.name}
                 </Link>
               </li>

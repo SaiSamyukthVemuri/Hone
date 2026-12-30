@@ -55,6 +55,7 @@ import {
   EditDisinfectantForm,
   EditExposureIncidentForm,
   EditSterileItemForm,
+  PurchaseEditDetails,
 } from "./record-forms";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
@@ -167,24 +168,33 @@ function AuditHistoryList({
 function RowTools({
   editForm,
   editOpen = false,
+  deferEdit = false,
   events,
   historyUnavailable = false,
 }: {
   editForm: React.ReactNode;
   editOpen?: boolean;
+  deferEdit?: boolean;
   events: RecordKeepingAuditEvent[] | undefined;
   historyUnavailable?: boolean;
 }) {
+  const summary = (
+    <summary className={cx("min-h-11 cursor-pointer text-xs text-neutral-500 pointer-fine:min-h-8", TEXT_LINK_FEEDBACK)}>
+      Edit
+    </summary>
+  );
+  const panel = (
+    <div className="mt-3 rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
+      {editForm}
+    </div>
+  );
   return (
     <div className="mt-1 flex flex-col gap-1">
-      <details open={editOpen}>
-        <summary className={cx("min-h-11 cursor-pointer text-xs text-neutral-500 pointer-fine:min-h-8", TEXT_LINK_FEEDBACK)}>
-          Edit
-        </summary>
-        <div className="mt-3 rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
-          {editForm}
-        </div>
-      </details>
+      {deferEdit ? (
+        <PurchaseEditDetails summary={summary}>{panel}</PurchaseEditDetails>
+      ) : (
+        <details open={editOpen}>{summary}{panel}</details>
+      )}
       <details>
         <summary className={cx("min-h-11 cursor-pointer text-xs text-neutral-500 pointer-fine:min-h-8", TEXT_LINK_FEEDBACK)}>
           History
@@ -406,7 +416,7 @@ async function SterileItemsSection({
   timezone: string;
 }) {
   const domain = startPerfSpan("records.domain");
-  const records = await getSterileItemRecords(studioId);
+  const records = await getSterileItemRecords(studioId, adding ? "copy-last" : "log");
   if (adding) {
     domain.end();
     return (
@@ -561,6 +571,7 @@ async function SterileItemsSection({
                         {r.amount_purchased && <p>Amount purchased: {r.amount_purchased}</p>}
                         {r.notes && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{r.notes}</p>}
                         <RowTools
+                          deferEdit
                           editForm={<EditSterileItemForm record={r} action={updateSterileItemRecordAction} />}
                           events={audit.byRecord.get(r.id)}
                           historyUnavailable={audit.unavailableRecordIds.has(r.id)}
@@ -594,7 +605,11 @@ async function DisinfectantsSection({
   timezone: string;
 }) {
   const domain = startPerfSpan("records.domain");
-  const staff = (await getPractitionersForStudio(studioId)).map((p) => ({
+  const staffRead = getPractitionersForStudio(studioId);
+  const batchesRead = adding ? Promise.resolve([]) : getDisinfectantRecords(studioId);
+  // Constraint: handle early batch rejections without masking a staff failure.
+  batchesRead.catch(() => undefined);
+  const staff = (await staffRead).map((p) => ({
     id: p.id,
     name: p.display_name?.trim() || p.email,
   }));
@@ -607,7 +622,7 @@ async function DisinfectantsSection({
       </section>
     );
   }
-  const newest = await getDisinfectantRecords(studioId);
+  const newest = await batchesRead;
   const records =
     focusRecordId && !newest.some((r) => r.id === focusRecordId)
       ? placeFocusedRecord(
@@ -812,15 +827,19 @@ async function ClientProcedureRecordsSection({
     timezone,
   );
   const domain = startPerfSpan("records.domain");
-  const clients = await getClientsForStudio(studioId, "procedures");
-  const filteredClient = filter.clientId
-    ? (clients.find((c) => c.id === filter.clientId) ?? null)
-    : null;
-  const records = await getClientProcedureRecords(studioId, {
+  const clientsRead = getClientsForStudio(studioId, "procedures");
+  const recordsRead = getClientProcedureRecords(studioId, {
     clientId: filter.clientId,
     fromUtc,
     toUtcExclusive,
   });
+  // Constraint: observe early record failures without letting them mask a roster failure.
+  recordsRead.catch(() => undefined);
+  const clients = await clientsRead;
+  const filteredClient = filter.clientId
+    ? (clients.find((c) => c.id === filter.clientId) ?? null)
+    : null;
+  const records = await recordsRead;
   const audit = await getProcedureAuditEvents(
     studioId,
     records.map((r) => r.sessionId),

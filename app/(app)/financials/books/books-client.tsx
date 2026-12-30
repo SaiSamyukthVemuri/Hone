@@ -38,7 +38,17 @@ export function BooksClient({ data, studioId }: { data: PracticeFinanceData; stu
         return { ok: false, message };
       }
     },
-    reverseBatch: (id) => reverseBatchAction(id),
+    reverseBatch: async (id) => {
+      try {
+        const result = await reverseBatchAction(id);
+        if (!result.ok && "incomplete" in result && result.incomplete) setIncomplete(result.message);
+        return result;
+      } catch {
+        const message = "We couldn’t confirm whether the import was undone. Reload Books and review Past imports before trying again.";
+        setIncomplete(message);
+        return { ok: false, message };
+      }
+    },
     setStripeFeesFrom: (from) => setStripeFeesFromAction(from),
     checkStripeFees: () => checkStripeFeesAction(),
     answerFeeOverlap: (ids, answer) => answerFeeOverlapAction(ids, answer),

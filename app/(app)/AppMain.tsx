@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { usePathname } from "next/navigation";
 import { APP_MAIN_FULL, APP_MAIN_NORMAL, calendarUsesFullWidth } from "@/lib/calendar/page-width";
@@ -22,7 +22,7 @@ export function AppMain({ children }: { children: React.ReactNode }) {
     <>
       <ScrollPaddingBelowHeader />
       <main id="main-content" data-testid="app-main" data-width={wide ? "full" : "contained"} className={wide ? APP_MAIN_FULL : contained}>
-        {children}
+        <Fragment key="content">{children}</Fragment>
       </main>
     </>
   );

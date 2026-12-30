@@ -2,7 +2,8 @@
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadCheckoutControls } from "@/components/load-checkout-controls";
 const { getContext } = vi.hoisted(() => ({ getContext: vi.fn() }));
 vi.mock("@/app/(app)/quick-checkout-actions", () => ({
   getQuickCheckoutContextAction: getContext, openCheckoutChartAction: vi.fn(),
@@ -27,6 +28,7 @@ import { visitStates } from "@/app/(app)/clients/[id]/sessions/[sessionId]/visit
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement;
 let root: Root;
+beforeAll(async () => { await loadCheckoutControls(); });
 beforeEach(() => {
   vi.clearAllMocks();
   getContext.mockResolvedValue({ ok: false, isOwner: true, clientId: "client", reason: "Card payment is not available.", settlement: null });

@@ -516,27 +516,34 @@ async function appointmentReferenceResults(
   studioId: string,
   reference: string,
 ): Promise<{ results: SearchResult[]; truncated: boolean }> {
-  const matched: string[] = [];
-  let truncated = false;
-  for (let offset = 0; ; ) {
-    const { data, error } = await supabase
+  const readPage = async (afterId: string, limit: number) => {
+    let query = supabase
       .from("appointments")
       .select("id")
       .eq("studio_id", studioId)
-      .order("id")
-      .range(offset, offset + REFERENCE_SCAN_PAGE - 1);
-    if (error) throw new SearchReadFailed();
-    const page = (data ?? []) as Array<{ id: string }>;
-    if (page.length === 0) break;
-    matched.push(...appointmentIdsForReference(reference, page.map((r) => r.id)));
-    offset += page.length;
-    if (offset >= REFERENCE_SCAN_CAP) {
-      const probe = await supabase.from("appointments").select("id").eq("studio_id", studioId).order("id").range(offset, offset);
-      if (probe.error) throw new SearchReadFailed();
-      truncated = (probe.data ?? []).length > 0;
-      break;
-    }
+      .order("id");
+    if (afterId) query = query.gt("id", afterId);
+    const { data, error } = await query.limit(limit);
+    if (error || !Array.isArray(data) || data.length > limit) throw new SearchReadFailed();
+    let cursor = afterId;
+    return data.map(row => {
+      if (typeof row?.id !== "string" || row.id <= cursor) throw new SearchReadFailed();
+      cursor = row.id;
+      return cursor;
+    });
+  };
+
+  const matched: string[] = [];
+  let afterId = "";
+  let scanned = 0;
+  while (scanned < REFERENCE_SCAN_CAP) {
+    const ids = await readPage(afterId, Math.min(REFERENCE_SCAN_PAGE, REFERENCE_SCAN_CAP - scanned));
+    if (ids.length === 0) break;
+    afterId = ids[ids.length - 1];
+    matched.push(...appointmentIdsForReference(reference, ids));
+    scanned += ids.length;
   }
+  const truncated = scanned >= REFERENCE_SCAN_CAP && (await readPage(afterId, 1)).length > 0;
   if (matched.length === 0) return { results: [], truncated };
   const rows = rowsOrFail(
     await supabase
@@ -546,6 +553,11 @@ async function appointmentReferenceResults(
       .in("id", matched)
       .order("starts_at", { ascending: false }),
   );
+  if (!Array.isArray(rows) || rows.length !== matched.length) throw new SearchReadFailed();
+  const remaining = new Set(matched);
+  for (const row of rows) {
+    if (!row || !remaining.delete(row.id)) throw new SearchReadFailed();
+  }
   return {
     truncated,
     results: rows.map(appointmentResult),

@@ -49,7 +49,16 @@ const GLOBAL_SECURITY_HEADERS = buildGlobalSecurityHeaders({
 
 const TOKEN_ROUTE_PRIVACY_HEADERS = buildTokenRoutePrivacyHeaders();
 
+// Constraint: Both sites deploy to Vercel's production target. Only the fixed label goes into browser code.
+function sentryEnvironment() {
+  if (process.env.VERCEL_ENV !== "production") return "";
+  if (process.env.VERCEL_PROJECT_ID === "prj_9hobrfstLFazRbAr1sGHsfiJLlZl") return "kappa";
+  if (process.env.VERCEL_PROJECT_ID === "prj_pJUjs6ImP01FBPqrZyiJRpbpJ2mk") return "vercel-production";
+  return "";
+}
+
 const nextConfig: NextConfig = {
+  env: { HONE_SENTRY_ENVIRONMENT: sentryEnvironment() },
   // Constraint: the build type-checks only what the app is built from; the whole tree, tests
   // included, is type-checked by `npm run typecheck` (tests/ci/build-typecheck-scope.test.ts).
   typescript: { tsconfigPath: "tsconfig.build.json" },

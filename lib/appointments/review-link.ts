@@ -23,13 +23,14 @@ export async function shouldShowReviewLink(studioId: string, client?: Db): Promi
   if (active.length > 1) return true;
   const soleId = active[0]?.id ?? null;
 
-  const none = await supabase
+  const unassigned = await supabase
     .from("appointments")
-    .select("id", { count: "exact", head: true })
+    .select("studio_id")
     .eq("studio_id", studioId)
     .eq("status", "confirmed")
-    .is("practitioner_id", null);
-  if (none.error || (none.count ?? 0) > 0) return true;
+    .is("practitioner_id", null)
+    .limit(1);
+  if (unassigned.error || (unassigned.data?.length ?? 0) > 0) return true;
 
   const ids = new Set<string>();
   let cursor: string | null = null;

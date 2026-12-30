@@ -5,9 +5,10 @@ import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL, isBusinessPath } from "@/lib/
 import { matchNavEntries, NAV_ENTRIES, NON_SEARCHABLE_ROUTES, type NavSearchContext } from "@/lib/search/navigation-registry";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 describe("the Business menu's destinations", () => {
-  it("lists Financials, Statements, Analytics and Books in Business", () => {
+  it("lists Overview, Financials, Statements, Analytics and Books in Business", () => {
     expect(BUSINESS_MENU_LABEL).toBe("Business");
     expect(BUSINESS_MENU_ITEMS.map((i) => [i.label, i.href])).toEqual([
+      ["Overview", "/financials/overview"],
       ["Financials", "/financials"],
       ["Statements", "/financials/statement"],
       ["Analytics", "/financials/analytics"],
@@ -17,6 +18,8 @@ describe("the Business menu's destinations", () => {
   it("the menu reads as current on each page and its subtree, and on nothing else", () => {
     expect(isBusinessPath("/dashboard/capacity")).toBe(true);
     expect(isBusinessPath("/dashboard/capacity/")).toBe(true);
+    expect(isBusinessPath("/financials/overview")).toBe(true);
+    expect(isBusinessPath("/financials/overview-copy")).toBe(false);
     expect(isBusinessPath("/financials/statement")).toBe(true);
     expect(isBusinessPath("/financials/analytics")).toBe(true);
     expect(isBusinessPath("/financials/analytics/")).toBe(true);
