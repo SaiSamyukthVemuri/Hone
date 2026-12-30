@@ -5,7 +5,7 @@ import { join } from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { containsBypassValue, scanTrackedFiles } from "../../scripts/lib/bypass-token-scan.mjs";
 import { makeTmpDir } from "../helpers/tmp-dir";
-import names from "../../scripts/lib/bypass-token-names.json";
+import names from "../../lib/logging/bypass-token-names.json";
 
 // Built at runtime so this file never holds a matching literal itself.
 const PARAM = ["x-vercel", "protection-bypass"].join("-");

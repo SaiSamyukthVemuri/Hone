@@ -1,7 +1,7 @@
 // Security: callers report file paths only, never the matched bypass value.
 import { execFileSync } from "node:child_process";
 import { readFileSync, readlinkSync } from "node:fs";
-import names from "./bypass-token-names.json" with { type: "json" };
+import names from "../../lib/logging/bypass-token-names.json" with { type: "json" };
 
 const caseless = (name) => name.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
 

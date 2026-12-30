@@ -1,4 +1,4 @@
-import names from "@/scripts/lib/bypass-token-names.json";
+import names from "@/lib/logging/bypass-token-names.json";
 
 const MAX_DECODE_ROUNDS = 4;
 const VALUE = String.raw`(?![$*])[^\s"'&,;}\\]+`;
