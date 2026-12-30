@@ -9,11 +9,11 @@ vi.mock("next/link", () => ({
 }));
 import { ClientsView } from "@/app/(app)/financials/statements/clients-view";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
-const row = (over = {}) => ({ clientId: "c1", name: "Ada Lovelace", visitCount: 2, paidCents: 123456, awaitingCount: 0, unconfirmedFeeCount: 0, ...over });
+const row = (over = {}) => ({ clientId: "c1", name: "Ada Lovelace", visitCount: 2, netCollectedCents: 123456, awaitingCount: 0, unconfirmedFeeCount: 0, ...over });
 const reconciliation = { clientsSpendCents: 0, offDocumentCollectedCents: 0, studioCollectedCents: 0, offDocumentWithMoney: 0, reconciled: true };
 const dir = (rows = [row()]) => ({
   ok: true as const,
-  value: { rows, totals: { clientCount: rows.length, visitCount: rows.reduce((n, x) => n + x.visitCount, 0), paidCents: rows.reduce((n, x) => n + x.paidCents, 0), awaitingCount: rows.reduce((n, x) => n + x.awaitingCount, 0) }, reconciliation },
+  value: { rows, totals: { clientCount: rows.length, visitCount: rows.reduce((n, x) => n + x.visitCount, 0), netCollectedCents: rows.reduce((n, x) => n + x.netCollectedCents, 0), awaitingCount: rows.reduce((n, x) => n + x.awaitingCount, 0) }, reconciliation },
 });
 const render = (rows = [row()]) =>
   renderToStaticMarkup(
