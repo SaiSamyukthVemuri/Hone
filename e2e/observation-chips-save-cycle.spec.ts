@@ -195,9 +195,14 @@ test("SimplifiedEntryForm CREATE: select 3 → persist (no dupes); reload shows 
 
   await test.step("reload → the created pass renders its three observation pills", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
+    // A hidden picker can have the same text. Require the exact saved pass.
+    const saved = page.getByTestId(`area-section-${blockId}`).getByRole("listitem")
+      .filter({ has: page.getByText("Pass 2", { exact: true }) });
+    await expect(saved).toHaveCount(1, { timeout: T });
     for (const c of [A, B, C]) {
-      await expect(page.getByText(c, { exact: true }).first()).toBeVisible({ timeout: T });
+      await expect(saved.getByText(c, { exact: true })).toBeVisible({ timeout: T });
     }
+    await checkPasses([A, B, C]);
   });
 
   await test.step("second pass: select A, deselect A, select B → only B persists (deselection + no dupes)", async () => {

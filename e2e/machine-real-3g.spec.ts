@@ -7,6 +7,7 @@ import { loginAsOwner } from "./helpers/flows";
 import { MACHINE_CATALOGUE } from "../lib/machines/catalogue";
 import { modeFields } from "../lib/machines/profile-contract";
 import { publishMachineContractFixture } from "./helpers/machine-contracts";
+import { showMachinePanel } from "./helpers/machine-panel";
 import { planContractPublication } from "../lib/machines/contract-publication";
 import { unsupportedModes } from "../lib/machines/unsupported-modes";
 const T = 20_000;
@@ -23,13 +24,15 @@ async function noOverflow(page: Page) {
   const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   expect(sw, `no horizontal overflow (scrollWidth ${sw} vs clientWidth ${cw})`).toBeLessThanOrEqual(cw);
 }
+// Each disposable studio must be in the pilot before opening Settings.
+async function seedMachineStudio() {
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'machine_switches' and mode = 'off'`);
+  await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('machine_switches', $1) on conflict do nothing`, [seed.studioId]);
+  return seed;
+}
 async function openMachinePanel(page: Page) {
-  const panel = page.getByTestId("machine-first-panel");
-  await expect(page.getByTestId("machine-first-trigger").or(panel)).toBeVisible({ timeout: T });
-  if (!(await panel.isVisible())) {
-    await page.getByTestId("machine-first-open").click({ timeout: 3000 }).catch(() => undefined);
-  }
-  await expect(panel).toBeVisible({ timeout: T });
+  await showMachinePanel(page, T);
 }
 async function openCreateForm(page: Page, clientId: string, sessionId: string) {
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
@@ -54,7 +57,7 @@ for (const device of [
     for (const profile of REAL) {
       for (const mode of profile.modes.filter((m) => m.availability === "active" && (process.env.HON8_ALL_MODES === "1" || ["flash", "blend"].includes(m.key)))) {
         test(`[${PATH_LABEL}] ${profile.model} / ${mode.key}: select, record, save, reload, history, next visit`, async ({ page }) => {
-          const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+          const seed = await seedMachineStudio();
           const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
           const plan = planContractPublication();
           const mine = plan.publish.filter((c) => c.p_machine_profile_id === profile.profileId);
@@ -62,8 +65,6 @@ for (const device of [
           const machineName = `${profile.model} (synthetic studio)`;
           let machineId = "";
           if (REAL_PATH) {
-            await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'machine_switches' and mode = 'off'`);
-            await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('machine_switches', $1) on conflict do nothing`, [seed.studioId]);
             const published = await sql<{ mode_key: string }>(`select mode_key from public.machine_profile_mode_contract where machine_profile_id=$1 and machine_profile_version=3`, [profile.profileId]);
             expect(published.map((r) => r.mode_key).sort(), "run publish-machine-contracts.mjs --apply-local first").toEqual(mine.map((c) => c.p_mode_key).sort());
           } else {
@@ -99,6 +100,7 @@ for (const device of [
             expect(units).toHaveLength(1);
             machineId = units[0]!.id;
           }
+          await expect(toggle).toBeChecked();
           await openCreateForm(page, clientId, sessionId);
           await openMachinePanel(page);
           await expect(page.getByTestId("machine-select"), "the only machine this studio has, although the stored default is still xCell").toHaveValue(machineId, { timeout: T });
@@ -199,7 +201,7 @@ for (const device of [
   test.describe(`Settings, Machines ${device.name}`, () => {
     test.use({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
     test("a new studio turns on its machine, picks the default, saves and charts, and never registers anything", async ({ page }) => {
-      const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+      const seed = await seedMachineStudio();
       const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
       for (const c of planContractPublication().publish) await publishMachineContractFixture(c);
       expect(await unitsOf(seed.studioId), "a new studio has no machine record").toEqual([]);
@@ -256,7 +258,7 @@ for (const device of [
 test.describe("Settings, Machines with two units of one model", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test("both keep their record and name, and both can be chosen when charting", async ({ page }) => {
-    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+    const seed = await seedMachineStudio();
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     for (const c of planContractPublication().publish) await publishMachineContractFixture(c);
     for (const name of ["Room 1", "Room 2"]) {
