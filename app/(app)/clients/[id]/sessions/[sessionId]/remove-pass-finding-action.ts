@@ -19,9 +19,6 @@ type Target = {
 const stale = { ok: false, error: "This pass changed or could not be loaded. Reload the chart before editing." } as const;
 const unknownSave = { ok: false, error: "Could not confirm the save. Reload and check this pass before trying again." } as const;
 
-// 0166 calls update_session_block_with_areas. Missing keys in its block
-// projection clear columns. Read every owned field from the version being
-// edited. The extra fields, area set and legacy probe data stay untouched.
 const blockFields = [
   "mode", "apilus_modality", "energy_level", "minutes_performed", "machine_frequency",
   "probe_lot_number", "probe_lot_confirmed", "probe_inventory_item_id",
@@ -31,8 +28,6 @@ const blockFields = [
   "caution_for_next_session", "caution_note", "numbing_status", "numbing_notes",
 ] as const;
 
-// Pass readings can differ from both the first entry and the block. The
-// existing command replaces these fields, including literal pass comments.
 const passFields = [
   "mode", "pulse_count", "pulse_delay_seconds", "comments", "apilus_modality",
   "energy_level", "minutes_performed", "machine_frequency", "hairs_treated",
@@ -79,8 +74,6 @@ export async function removePassFindingAction(input: Target): Promise<{ ok: true
     const original = Object.fromEntries(passFields.map((key) => [key, pass[key]]));
     const raw = pass.observation_chips;
     if (!Array.isArray(raw) || !raw.every((value) => typeof value === "string")) return stale;
-    // Remove exactly one literal custom token. Never normalize, drop unknown
-    // legacy chips or infer a replacement from the notes.
     const chips = raw.filter((value) => value !== input.finding);
     if (chips.length !== raw.length - 1) return stale;
 

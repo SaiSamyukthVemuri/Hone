@@ -10,8 +10,6 @@ import {
   type ReactionType,
 } from "@/lib/sessions/clinical-response";
 
-// Keep the existing safety order between response families. Resolve ties
-// only from explicit, known grades, never from free text or the pass order.
 const RECORDED_GRADES = new Map([
   ["slight swelling (edema)", 1],
   ["mild swelling", 2],

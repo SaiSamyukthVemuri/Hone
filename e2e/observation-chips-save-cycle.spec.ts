@@ -57,7 +57,7 @@ test("editing minutes, notes and findings independently survives mobile reloads"
   };
   const save = async () => {
     await page.getByTestId("save-treatment-area").click();
-    // On success the editor closes → the Edit trigger reappears.
+    await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, { timeout: T });
     await expect(page.getByTestId(`edit-area-${blockId}`)).toBeVisible({ timeout: T });
   };
 
@@ -189,6 +189,7 @@ test("SimplifiedEntryForm CREATE: select 3 → persist (no dupes); reload shows 
       await expect(form.getByTestId("selected-observations")).toContainText(c);
     }
     await form.getByTestId("add-pass-submit").click();
+    await expect(form).toHaveCount(0, { timeout: T });
     await checkPasses([A, B, C]);
   });
 
@@ -206,6 +207,7 @@ test("SimplifiedEntryForm CREATE: select 3 → persist (no dupes); reload shows 
     await expect(chip(form, A)).toHaveAttribute("aria-pressed", "false");
     await chip(form, B).click(); // select B
     await form.getByTestId("add-pass-submit").click();
+    await expect(form).toHaveCount(0, { timeout: T });
     await checkPasses([A, B, C], [B]);
   });
 
@@ -219,6 +221,7 @@ test("SimplifiedEntryForm CREATE: select 3 → persist (no dupes); reload shows 
     await form.getByRole("button", { name: "+ Add", exact: true }).click();
     await expect(form.getByTestId("custom-finding")).toHaveText(custom);
     await form.getByTestId("add-pass-submit").click();
+    await expect(form).toHaveCount(0, { timeout: T });
     await checkPasses([A, B, C], [B], [A, "Custom: " + custom]);
     const before = await storedObservations(sessionId);
     expect(before[3]?.comments).toBe(literal);
