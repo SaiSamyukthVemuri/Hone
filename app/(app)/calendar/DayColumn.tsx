@@ -1,5 +1,7 @@
 "use client";
 
+import { useStudioClockUpdates } from "@/components/studio-clock";
+import { servedStudioClock } from "@/lib/booking/studio-clock";
 import { CalendarOpeningMarker } from "./CalendarOpeningPreview";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { appointmentLanes, calendarCollisionGroups, timedBlockCollisionId, calendarGroupNeedsChooser } from "@/lib/calendar/appointment-lanes";
@@ -157,6 +159,7 @@ export function DayColumn({
   teamColumn,
   blockScopeNames,
 }: Props) {
+  useStudioClockUpdates();
   const [overlapIds, setOverlapIds] = useState<string[] | null>(null);
   const columnRef = useRef<HTMLDivElement>(null);
   const [columnLayout, setColumnLayout] = useState<{
@@ -295,6 +298,7 @@ export function DayColumn({
     [date, openDraftAtY, teamColumn],
   );
 
+  const renderedClock = servedStudioClock(tz);
   const renderedAt = Date.now();
   let nextEnd = Infinity;
   const positionedAppointments = appts.flatMap((a) => {
@@ -406,7 +410,7 @@ export function DayColumn({
           openDraftFromDrag={openDraftFromDrag}
           refreshStatusesIfNeeded={() => {
             const now = Date.now();
-            if (now >= nextEnd || now < renderedAt) setStatusRevision(n => n + 1);
+            if (now >= nextEnd || now < renderedAt || servedStudioClock(tz) !== renderedClock) setStatusRevision(n => n + 1);
           }}
         />
       )}

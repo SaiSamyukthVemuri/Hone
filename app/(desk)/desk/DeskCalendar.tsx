@@ -1,5 +1,7 @@
 "use client";
 
+import { useStudioClockUpdates } from "@/components/studio-clock";
+import { servedStudioClock } from "@/lib/booking/studio-clock";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useRef, useState } from "react";
@@ -53,19 +55,21 @@ export function DeskCalendar(props: CalendarProps) {
 }
 
 function StudioCalendar(props: CalendarProps) {
+  useStudioClockUpdates();
   const [hidden, setHidden] = useState<string[]>([]);
   const [visitId, setVisit] = useState<string | null>(null);
   const selectedVisit = visitId === null ? null : props.rows.find(row => row.appointmentId === visitId && isVisible(row, hidden));
   if (visitId !== null && !selectedVisit) setVisit(null);
 
   return <div className="space-y-4">
-    <CalendarPeriod calendar={props} hidden={hidden} setHidden={setHidden} setVisit={setVisit} />
+    <CalendarPeriod calendar={props} gridClock={servedStudioClock(props.timezone)} hidden={hidden} setHidden={setHidden} setVisit={setVisit} />
     {selectedVisit && <DeskVisitDetails key={selectedVisit.appointmentId} visit={selectedVisit} studioId={props.studioId} timezone={props.timezone} onClose={() => setVisit(null)} />}
   </div>;
 }
 
 const CalendarPeriod = memo(function CalendarPeriod({ calendar, hidden, setHidden, setVisit }: {
   calendar: CalendarProps;
+  gridClock: ReturnType<typeof servedStudioClock>;
   hidden: string[]; setHidden: (ids: string[]) => void;
   setVisit: (id: string) => void;
 }) {

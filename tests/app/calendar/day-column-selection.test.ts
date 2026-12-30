@@ -3,6 +3,9 @@ import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DayColumn } from "@/app/(app)/calendar/DayColumn";
+import { adoptStudioClock } from "@/lib/booking/studio-clock";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { ROW_MINUTES, ROW_HEIGHT_PX } from "@/app/(app)/calendar/calendar-constants";
 import type { QuickBookDrawer } from "@/app/(app)/calendar/QuickBookDrawer";
 import type { QuickBlockDrawer } from "@/app/(app)/calendar/QuickBlockDrawer";
 
@@ -53,6 +56,36 @@ afterEach(() => {
 });
 
 describe("creating an appointment in a day column", () => {
+  it("repositions an existing appointment on a provider-only clock revision", () => {
+    const tz = "Etc/GMT-4";
+    const visit = {
+      id: "visit", status: "confirmed", starts_at: "2030-03-04T10:00:00Z",
+      ends_at: "2030-03-04T11:00:00Z", duration_minutes: 60, client: { id: "client", name: "Sample" },
+    } as Props["appts"][number];
+    const child = createElement(DayColumn, {
+      date, appts: [visit], timedBlocks: [], recurringBreaks: [], blocked: false, tz, timeFormat: "12h",
+      isOwner: true, practitionerCapacityEnabled: true, currentPractitionerId: "owner", currentPractitionerName: "Owner",
+      clients: [], services: [], isToday: false, availability: null, closedDay: false,
+    });
+    const show = (minutes: number) => {
+      const provider: ComponentProps<typeof StudioClockProvider> = {
+        clock: { timeZone: tz, until: Date.UTC(2031, 0), offsets: [[Date.UTC(2030, 0), minutes]] }, children: child,
+      };
+      act(() => root.render(createElement(StudioClockProvider, provider)));
+    };
+    const top = () => Number.parseFloat([...host.querySelectorAll("button")].find(b => b.textContent?.includes("Sample"))!.style.top);
+    show(60);
+    const previous = top();
+    expect(previous).toBe((11 - 6) * 60 * ROW_HEIGHT_PX / ROW_MINUTES);
+    show(120);
+    expect(top() - previous).toBe(60 * ROW_HEIGHT_PX / ROW_MINUTES);
+    pointer("pointerdown", 30);
+    adoptStudioClock({ timeZone: tz, until: Date.UTC(2031, 0), offsets: [[Date.UTC(2030, 0), 180]] });
+    pointer("pointermove", 61);
+    expect(top() - previous).toBe(120 * ROW_HEIGHT_PX / ROW_MINUTES);
+    expect(host.textContent).toContain("6:30 AM to 7:15 AM · 45 min");
+  });
+
   it("moves the range without rereading visits and updates a card when its end time passes", () => {
     const start = vi.fn(() => "2030-03-04T10:00:00Z");
     const visit = {

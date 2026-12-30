@@ -56,6 +56,35 @@ describe("receptionist appointment details", () => {
     expect(format).not.toHaveBeenCalled();
   });
 
+  it.each(["provider", "adoption"])("keeps the existing grid and newly opened details on one clock after %s", async (mode) => {
+    contact.mockResolvedValue({ ok: true, phone: null, email: null });
+    const timezone = mode === "provider" ? "Etc/GMT-2" : "Etc/GMT-3";
+    const child = createElement(DeskCalendar, {
+      studioId: "studio", today: date, date, view: "week", timezone,
+      booking: { ...booking, timezone }, rows: [{ ...visit, studioTimezone: timezone }],
+    });
+    const clock = (minutes: number): StudioClock => ({
+      timeZone: timezone, until: Date.UTC(2100, 0), offsets: [[Date.UTC(2099, 0), minutes]],
+    });
+    const show = (minutes: number) => {
+      const provider = { clock: clock(minutes), children: child };
+      act(() => root.render(createElement(StudioClockProvider, provider)));
+    };
+    show(60);
+    const card = () => buttons().find(b => b.title.includes(visit.clientName))!;
+    expect(card().title).toContain("3:00 PM");
+    if (mode === "provider") show(120);
+    else adoptStudioClock(clock(120));
+    await act(async () => card().click());
+    expect(el.querySelector("dialog")?.textContent).toContain("4:00 PM");
+    expect(card().title).toContain("4:00 PM");
+    expect(contact).toHaveBeenCalledTimes(1);
+    show(180);
+    expect(card().title).toContain("5:00 PM");
+    expect(el.querySelector("dialog")?.textContent).toContain("5:00 PM");
+    expect(contact).toHaveBeenCalledTimes(1);
+  });
+
   it("uses a refreshed studio clock in the week and open dialog even with the same rows", async () => {
     contact.mockResolvedValue({ ok: true, phone: null, email: null });
     const timezone = "Etc/UTC";
