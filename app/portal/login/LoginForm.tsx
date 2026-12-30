@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { requestPortalMagicLinkAction } from "./actions";
 
 export function PortalLoginForm({
@@ -9,6 +10,7 @@ export function PortalLoginForm({
   studioSlug?: string | null;
 }) {
   const [email, setEmail] = useState("");
+  const earlyEmail = useEarlyAnswer<HTMLInputElement>((box) => setEmail(box.value));
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -43,6 +45,7 @@ export function PortalLoginForm({
           Email
         </span>
         <input
+          ref={earlyEmail}
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}

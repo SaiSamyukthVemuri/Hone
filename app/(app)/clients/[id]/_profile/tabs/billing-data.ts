@@ -30,7 +30,9 @@ export type BillingRow = {
 export type BillingView =
   | {
       ok: true;
-      totalPaid: string;
+      netCollected: string;
+      grossCollected: string;
+      refunded: string;
       outstanding: string;
       outstandingEstablished: boolean;
       paymentsRecorded: number;
@@ -131,7 +133,9 @@ export function billingViewFromStatement(
   const balance = doc.balanceDue;
   return {
     ok: true,
-    totalPaid: format(money.collectedCents),
+    netCollected: format(money.netCents),
+    grossCollected: format(money.collectedCents),
+    refunded: format(money.refundedCents),
     outstanding: balance.kind === "established" ? format(balance.cents) : "Not established",
     outstandingEstablished: balance.kind === "established",
     paymentsRecorded: all.filter((r) => r.recorded !== null).length,

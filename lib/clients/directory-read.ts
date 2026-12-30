@@ -4,17 +4,18 @@ import type { IntakeStatusValue } from "@/lib/clients/directory-query";
 
 export const DIRECTORY_CLIENT_COLUMNS = "id, name, pronouns, email, phone, archived_at";
 
-type Result = { data: unknown; error: { code?: string | null; message?: string | null } | null };
+type Result = { data: unknown; count?: number | null; error: { code?: string | null; message?: string | null } | null };
 type Q = {
   eq: (c: string, v: string | boolean) => Q;
   gt: (c: string, v: string) => Q;
+  lte: (c: string, v: string) => Q;
   is: (c: string, v: null) => Q;
   in: (c: string, v: string[]) => Q;
   not: (c: string, op: string, v: null) => Q;
   order: (c: string, o: { ascending: boolean }) => Q;
   range: (a: number, b: number) => PromiseLike<Result>;
 };
-export type DirectorySupabase = { from: (t: string) => { select: (cols: string) => Q } };
+export type DirectorySupabase = { from: (t: string) => { select: (cols: string, options?: { count: "exact" }) => Q } };
 
 const BLOCK = 1000;
 const MAX_BLOCKS = 50;
@@ -94,26 +95,49 @@ export async function readCurrentIntake(
   const best = new Map<string, string>();
   const out = new Map<string, IntakeStatusValue>();
   if (clientIds && clientIds.length === 0) return out;
-  for (let block = 0; block < MAX_BLOCKS; block += 1) {
+  // Constraint: the last form can disappear between reads. Revisit its position within the same row cap.
+  const stride = BLOCK - 1;
+  const cap = BLOCK * MAX_BLOCKS;
+  let through: string | null = null;
+  let offset = 0;
+  let initialCount: number | null = null;
+  for (let remaining = cap; remaining > 0; remaining -= stride) {
+    const limit = Math.min(BLOCK, remaining);
+    const atAbsoluteCutoff = remaining <= BLOCK;
+    const start = atAbsoluteCutoff ? cap - limit : offset;
+    // Constraint: count the last filtered page before the absolute cutoff can hide deletions behind newer inserts.
+    const checkEnd = initialCount === null || remaining <= BLOCK + stride || cap - remaining + limit >= initialCount;
     let q = supabase
       .from("client_intake_forms")
-      .select("client_id, status, created_at")
+      .select("client_id, status, created_at", checkEnd ? { count: "exact" } : undefined)
       .eq("studio_id", studioId)
       .is("deleted_at", null);
     if (clientIds) q = q.in("client_id", [...clientIds]);
+    if (!atAbsoluteCutoff && through !== null) q = q.lte("created_at", through);
     const res: Result = await q
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
-      .range(block * BLOCK, block * BLOCK + BLOCK - 1);
-    if (res.error) return null;
-    const rows = (res.data ?? []) as Array<{ client_id: string; status: IntakeStatusValue; created_at: string }>;
+      .range(start, start + limit - 1);
+    if (res.error || !Array.isArray(res.data) || res.data.length > limit) return null;
+    if (checkEnd) {
+      if (res.count == null || !Number.isSafeInteger(res.count) || res.count < start + res.data.length) return null;
+      initialCount ??= res.count;
+      // Constraint: the one-row overlap covers at most one deletion within this timestamp range.
+      const excludedByTimestamp = cap - remaining - start;
+      if (initialCount - excludedByTimestamp - res.count > 1) return null;
+    }
+    const rows = res.data as Array<{ client_id: string; status: IntakeStatusValue; created_at: string }>;
     for (const r of rows) {
       const cur = best.get(r.client_id);
       if (cur !== undefined && r.created_at <= cur) continue;
       best.set(r.client_id, r.created_at);
       out.set(r.client_id, r.status);
     }
-    if (rows.length < BLOCK) return out;
+    if (rows.length < limit) return checkEnd && res.count === start + rows.length ? out : null;
+    const oldest = rows[rows.length - 1].created_at;
+    if (oldest !== through) offset = 0;
+    through = oldest;
+    for (let i = rows.length - 2; i >= 0 && rows[i].created_at === oldest; i--) offset += 1;
   }
   return null;
 }

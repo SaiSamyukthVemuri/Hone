@@ -6,7 +6,7 @@ import { cleanupPaymentScenario, seedEligibleQuickCheckoutScenario, type Payment
 import { loadClientStatementRead } from "@/lib/finance/client-statement-read";
 import { loadStatementDirectory } from "@/lib/finance/statement-directory-read";
 import { loadStatementView } from "@/lib/finance/statement-read";
-import { buildStatementDocument } from "@/lib/finance/statement-document";
+import { buildStatementDocument, collectedFigures } from "@/lib/finance/statement-document";
 import { statementCsvLines } from "@/lib/finance/statement-csv";
 import { loadQuickbooksExport } from "@/lib/finance/quickbooks-read";
 import { quickbooksTotalsFromStatement } from "@/lib/finance/quickbooks-export";
@@ -91,9 +91,10 @@ async function clientDoc(clientId: string) {
   return built.document;
 }
 const csvHeader = (doc: Awaited<ReturnType<typeof clientDoc>>) => {
-  const rows = statementCsvLines(doc, 0);
-  const get = (k: string) => rows.find((r) => r[0] === k)?.[1];
-  return { visits: get("Visits"), paid: get("Paid"), refunded: get("Refunded") };
+  const legacy = statementCsvLines(doc, 0);
+  const v2 = statementCsvLines(doc, 0, "v2");
+  const get = (rows: string[][], k: string) => rows.find((r) => r[0] === k)?.[1];
+  return { visits: get(legacy, "Visits"), paid: get(legacy, "Paid"), refunded: get(legacy, "Refunded"), v2Paid: get(v2, "Paid"), gross: get(v2, "Gross collected"), v2Refunded: get(v2, "Refunded"), net: get(v2, "Net collected") };
 };
 describe("one synthetic month reads the same on every Statements surface", () => {
   it("the independently known amounts: paid = cash + e-transfer, the card payment is refunded (not paid), the unpaid visit counts as a visit", async () => {
@@ -115,7 +116,7 @@ describe("one synthetic month reads the same on every Statements surface", () =>
     const b = await clientDoc(clientB);
     const studioCollected = studioRead.statement.all.collectedCents;
     expect(studioCollected).toBe(CASH + ETRANSFER);
-    expect(dirRead.directory.totals.paidCents).toBe(studioCollected);
+    expect(dirRead.directory.totals.netCollectedCents).toBe(studioCollected);
     expect(a.totals.paidCents + b.totals.paidCents).toBe(studioCollected);
     expect(dirRead.directory.totals.visitCount).toBe(a.totals.visitCount + b.totals.visitCount);
     expect(dirRead.directory.reconciliation.reconciled).toBe(true);
@@ -123,7 +124,7 @@ describe("one synthetic month reads the same on every Statements surface", () =>
       const row = dirRead.directory.rows.find((x) => x.clientId === id);
       expect(row, `row for ${id}`).toBeDefined();
       expect(row?.visitCount).toBe(doc.totals.visitCount);
-      expect(row?.paidCents).toBe(doc.totals.paidCents);
+      expect(row?.netCollectedCents).toBe(collectedFigures(doc).netCents);
     }
     expect(studioRead.visitInfo ? Object.keys(studioRead.visitInfo).length : 0).toBe(a.totals.visitCount + b.totals.visitCount);
   });
@@ -134,6 +135,10 @@ describe("one synthetic month reads the same on every Statements surface", () =>
       expect(h.visits).toBe(String(doc.totals.visitCount));
       expect(h.paid).toBe((doc.totals.paidCents / 100).toFixed(2));
       expect(h.refunded).toBe((doc.totals.refundedCents / 100).toFixed(2));
+      expect(h.v2Paid).toBeUndefined();
+      expect(h.gross).toBe(((doc.totals.paidCents + doc.totals.refundedCents) / 100).toFixed(2));
+      expect(h.v2Refunded).toBe(h.refunded);
+      expect(h.net).toBe((doc.totals.paidCents / 100).toFixed(2));
     }
   });
   it("the unpaid visit and the refunded card visit are listed as visits, never as paid", async () => {

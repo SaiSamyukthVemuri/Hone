@@ -1,3 +1,4 @@
+import { resolveDisplayChips } from "@/lib/observation-chips";
 import { isLaterality, type BlockArea } from "@/lib/sessions/block-areas";
 import { parseKeptReadings, readingsReachedChart, type KeptReadings } from "@/lib/machines/kept-readings";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
@@ -10,7 +11,16 @@ const MACHINE_KINDS = ["none", "legacy", "native"] as const;
 export type BlockMachineKind = (typeof MACHINE_KINDS)[number];
 
 export type BlockDraftKey = { scope: string; clientId: string; sessionId: string; blockId: string | null };
-export type StoredBlockDraft = { base: string[]; savedAt: string; machineKind: BlockMachineKind; fields: BlockDraft; readings?: KeptReadings; readingsOnly?: boolean };
+export type StoredBlockDraft = {
+  base: string[];
+  savedAt: string;
+  machineKind: BlockMachineKind;
+  fields: BlockDraft;
+  noteFormat?: "literal";
+  unconfirmedCreate?: true;
+  readings?: KeptReadings;
+  readingsOnly?: boolean;
+};
 
 const storageKey = (k: BlockDraftKey) => `${BLOCK_DRAFT_PREFIX}${k.scope}|${k.clientId}|${k.sessionId}|${k.blockId ?? "new"}`;
 
@@ -52,13 +62,27 @@ function parseStored(raw: string): StoredBlockDraft | null {
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;
-  const { base, savedAt, machineKind, fields, readings: rawReadings, readingsOnly } = parsed as Record<string, unknown>;
+  const { base, savedAt, machineKind, fields, noteFormat, unconfirmedCreate, readings: rawReadings, readingsOnly } = parsed as Record<string, unknown>;
   if (!isStrings(base) || typeof savedAt !== "string" || Number.isNaN(Date.parse(savedAt))) return null;
   const kind = MACHINE_KINDS.find((k) => k === machineKind);
   const draft = parseFields(fields);
   const readings = rawReadings === undefined ? undefined : parseKeptReadings(rawReadings);
   if (!kind || !draft || readings === null) return null;
-  return { base, savedAt, machineKind: kind, fields: draft, ...(readings ? { readings, readingsOnly: readingsOnly === true } : {}) };
+  return {
+    base, savedAt, machineKind: kind, fields: draft,
+    ...(noteFormat === "literal" ? { noteFormat } : {}),
+    ...(unconfirmedCreate === true ? { unconfirmedCreate } : {}),
+    ...(readings ? { readings, readingsOnly: readingsOnly === true } : {}),
+  };
+}
+
+// Constraint: Old drafts may have split the saved note into findings before anyone typed.
+export function draftNeedsNoteReview(
+  draft: StoredBlockDraft,
+  saved: { comments: string | null; observation_chips: unknown } | null | undefined,
+): boolean {
+  if (draft.noteFormat === "literal" || !saved?.comments) return false;
+  return resolveDisplayChips(saved.observation_chips, saved.comments).note !== saved.comments;
 }
 
 export function readBlockDraft(key: BlockDraftKey): StoredBlockDraft | null {
@@ -91,22 +115,64 @@ export function writeBlockDraft(key: BlockDraftKey, value: StoredBlockDraft): bo
   }
 }
 
-export type SavedArea = { version: string; fields: BlockDraft; recorded?: readonly RecordedReading[] };
+// Constraint: an identical area in another tab cannot establish that this submission succeeded.
+export function markUnconfirmedCreate(key: BlockDraftKey, submitted: StoredBlockDraft): void {
+  if (key.blockId !== null || !isBlockDraftScope(key.scope) || submitted.noteFormat !== "literal") return;
+  try {
+    const s = tabStorage();
+    const name = storageKey(key);
+    if (!s || s.getItem(name) !== JSON.stringify(submitted)) return;
+    const raw = JSON.stringify({ ...submitted, unconfirmedCreate: true });
+    if (raw.length <= MAX_STORED_BLOCK_DRAFT_CHARS) s.setItem(name, raw);
+  } catch {
+    return;
+  }
+}
 
-export function draftStillCurrent(stored: Pick<StoredBlockDraft, "base">, saved: readonly Pick<SavedArea, "version">[]): boolean {
-  return saved.every((s) => stored.base.includes(s.version));
+export type SavedArea = { version: string; fields: BlockDraft; recorded?: readonly RecordedReading[]; firstPassId?: string | null };
+type SavedTarget = Pick<SavedArea, "version" | "firstPassId">;
+
+// Constraint: deleting a pass leaves the block revision intact, so older tabs must not see a matching timestamp.
+const editVersion = (version: string | null) => `block:${version ?? ""}`;
+const editPass = (id: string | null) => id === null ? "no-pass" : `pass:${id}`;
+
+export function editDraftBase(version: string | null, firstPassId: string | null): string[] {
+  return [editVersion(version), editPass(firstPassId)];
+}
+
+function sameDraftTarget(base: readonly string[], area: SavedTarget): boolean {
+  if (area.firstPassId === undefined) return true;
+  return !!area.version && base.length === 2 && base[0].startsWith("block:") && base[0] !== "block:"
+    && area.firstPassId !== "" && base[1] === editPass(area.firstPassId);
+}
+
+function hasDraftVersion(base: readonly string[], area: SavedTarget): boolean {
+  if (area.firstPassId === undefined) return base.includes(area.version);
+  return !!area.version && base[0] === editVersion(area.version);
+}
+
+export function draftStillCurrent(stored: Pick<StoredBlockDraft, "base">, saved: readonly SavedTarget[]): boolean {
+  return saved.every((s) => sameDraftTarget(stored.base, s) && hasDraftVersion(stored.base, s));
 }
 
 // Constraint: the server derives the first three from areas and observations; the last two compare unordered.
 const COMPARED_APART = new Set<string>(["primaryArea", "side", "reactionType", "observationChips", "areas"]);
-const plain = (v: unknown): string => {
+const NUMERIC_FIELDS = new Set<keyof BlockDraft>([
+  "energyLevel", "minutes", "thermolysisIntensityPercent", "thermolysisDurationSeconds",
+  "galvanicMa", "galvanicDurationSeconds", "unitsOfLye", "pulseCount", "pulseDelay",
+  "hairsTreated", "toleranceRating",
+]);
+const normalizedNumber = (v: unknown): string => {
   const s = String(v ?? "").trim();
   return s !== "" && Number.isFinite(Number(s)) ? String(Number(s)) : s;
 };
-const unordered = (list: readonly string[]): string => [...list].sort().join("|");
+const unordered = (list: readonly string[]): string => JSON.stringify([...list].sort());
 
 export function draftMatchesSaved(draft: BlockDraft, saved: BlockDraft): boolean {
-  return (Object.keys(draft) as (keyof BlockDraft)[]).every((k) => COMPARED_APART.has(k) || plain(draft[k]) === plain(saved[k]))
+  return (Object.keys(draft) as (keyof BlockDraft)[]).every((k) =>
+    COMPARED_APART.has(k) || draft[k] === saved[k]
+    || (NUMERIC_FIELDS.has(k) && normalizedNumber(draft[k]) === normalizedNumber(saved[k]))
+  )
     && unordered(draft.observationChips) === unordered(saved.observationChips)
     && unordered(draft.areas.map((a) => `${a.area.trim()}:${a.laterality}`)) === unordered(saved.areas.map((a) => `${a.area.trim()}:${a.laterality}`));
 }
@@ -114,8 +180,10 @@ export function draftMatchesSaved(draft: BlockDraft, saved: BlockDraft): boolean
 export function readUnsavedBlockDraft(key: BlockDraftKey, saved: readonly SavedArea[]): StoredBlockDraft | null {
   const stored = readBlockDraft(key);
   if (!stored) return null;
+  if (key.blockId === null && stored.noteFormat === "literal" && !stored.unconfirmedCreate) return stored;
   const { readings } = stored;
-  const alreadySaved = saved.some((s) => !stored.base.includes(s.version) && draftMatchesSaved(stored.fields, s.fields)
+  const alreadySaved = saved.some((s) => sameDraftTarget(stored.base, s) && !hasDraftVersion(stored.base, s)
+    && draftMatchesSaved(stored.fields, s.fields)
     && (!readings || (s.recorded !== undefined && readingsReachedChart(readings, s.recorded))));
   if (alreadySaved) clearBlockDraft(key);
   return alreadySaved ? null : stored;

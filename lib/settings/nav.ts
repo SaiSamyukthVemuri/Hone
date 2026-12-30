@@ -63,65 +63,43 @@ export async function resolveSettingsNavWithReachable(
   entries: ReadonlyArray<SettingsNavEntry>,
   ctx: SettingsNavContext,
 ): Promise<{ items: SettingsNavItem[]; reachable: SettingsNavItem[] }> {
-  const visible: SettingsNavEntry[] = [];
-  const hiddenFlat: SettingsNavEntry[] = [];
-  for (const entry of entries) {
-    if (!entry.roles.includes(ctx.role)) continue;
-    if (entry.visibleWhen) {
-      let ok = false;
-      try {
-        ok = await entry.visibleWhen(ctx);
-      } catch {
-        ok = false;
-      }
-      if (!ok) {
-        if (!entry.children && entry.reachableWhenHidden !== false) hiddenFlat.push(entry);
-        continue;
-      }
+  async function isVisible(link: SettingsNavEntry | SettingsNavChild) {
+    try {
+      return !link.visibleWhen || await link.visibleWhen(ctx);
+    } catch {
+      return false;
     }
-    visible.push(entry);
   }
-  const groupRank = (g: SettingsNavGroup) => SETTINGS_NAV_GROUP_ORDER.indexOf(g);
-  const ordered = visible
-    .map((entry, index) => ({ entry, index }))
-    .sort(
-      (a, b) =>
-        groupRank(a.entry.group) - groupRank(b.entry.group) ||
-        a.entry.order - b.entry.order ||
-        a.index - b.index,
-    )
-    .map(({ entry }) => entry);
-  const items: SettingsNavItem[] = [];
-  for (const entry of ordered) {
-    if (!entry.children) {
-      items.push({ id: entry.id, group: entry.group, label: entry.label, href: entry.href, base: entry.href, children: [] });
-      continue;
-    }
-    const children: SettingsNavChildItem[] = [];
-    for (const child of entry.children) {
-      if (child.roles && !child.roles.includes(ctx.role)) continue;
-      if (child.visibleWhen) {
-        let ok = false;
-        try {
-          ok = await child.visibleWhen(ctx);
-        } catch {
-          ok = false;
-        }
-        if (!ok) continue;
-      }
-      children.push({ id: child.id, label: child.label, href: child.href });
-    }
-    if (children.length === 0) continue;
-    items.push({ id: entry.id, group: entry.group, label: entry.label, href: children[0].href, base: entry.href, children });
-  }
-  const reachable: SettingsNavItem[] = hiddenFlat.map((entry) => ({
-    id: entry.id,
-    group: entry.group,
-    label: entry.label,
-    href: entry.href,
-    base: entry.href,
-    children: [],
+
+  const eligible = entries.filter((entry) => entry.roles.includes(ctx.role));
+  const resolved = await Promise.all(eligible.map(async (entry) => {
+    const visible = await isVisible(entry);
+    const children = visible && entry.children ? entry.children : [];
+    const links = await Promise.all(children.map(async (child) => {
+      if (child.roles && !child.roles.includes(ctx.role)) return null;
+      if (!(await isVisible(child))) return null;
+      return { id: child.id, label: child.label, href: child.href };
+    }));
+    const shown = links.filter((child) => child !== null);
+    const item: SettingsNavItem = {
+      id: entry.id,
+      group: entry.group,
+      label: entry.label,
+      href: shown[0]?.href ?? entry.href,
+      base: entry.href,
+      children: shown,
+    };
+    return { entry, visible, item };
   }));
+
+  const groupRank = (g: SettingsNavGroup) => SETTINGS_NAV_GROUP_ORDER.indexOf(g);
+  const items = resolved
+    .filter(({ entry, visible, item }) => visible && (!entry.children || item.children.length > 0))
+    .sort((a, b) => groupRank(a.entry.group) - groupRank(b.entry.group) || a.entry.order - b.entry.order)
+    .map(({ item }) => item);
+  const reachable = resolved
+    .filter(({ entry, visible }) => !visible && !entry.children && entry.reachableWhenHidden !== false)
+    .map(({ item }) => item);
   return { items, reachable };
 }
 

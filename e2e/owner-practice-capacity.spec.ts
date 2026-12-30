@@ -285,7 +285,7 @@ async function assertShellAt(
   await expect(sheet, `${at}: the Menu opens`).toBeVisible();
   await expect(mobileWorkingSurfaces(page), `${at}: working surfaces`).toHaveText(
     opts.owner
-      ? ["Dashboard", "Clients", "Calendar", "Records", "Financials", "Statements", "Analytics", "Books"]
+      ? ["Dashboard", "Clients", "Calendar", "Records", "Overview", "Financials", "Statements", "Analytics", "Books"]
       : ["Dashboard", "Clients", "Calendar", "Records"],
   );
   await expect(
@@ -293,6 +293,7 @@ async function assertShellAt(
     `${at}: the Business group is owner-only`,
   ).toHaveCount(opts.owner ? 1 : 0);
   await expect(sheet.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
+  await expect(sheet.locator('a[href="/financials/overview"]')).toHaveCount(opts.owner ? 1 : 0);
   await expect(sheet.locator('a[href="/financials/statement"]')).toHaveCount(
     opts.owner ? 1 : 0,
   );
@@ -733,7 +734,12 @@ test("the dashboard offers the owner a capacity CTA that reaches the page", asyn
   // dashboard's overview renders under `isOwner`, and nothing else in this spec
   // covered it — a regression exposing or breaking it would have gone unnoticed.
   await loginAsOwner(page, seed);
-  await page.goto("/dashboard");
+  const uncaught: string[] = [];
+  page.on("pageerror", (error) => uncaught.push(error.name));
+  const dashboard = await page.goto("/dashboard");
+  const policy = dashboard?.headers()["content-security-policy"];
+  expect(policy).toContain("script-src ");
+  expect(policy).not.toContain("'unsafe-eval'");
   await showOverview(page);
 
   // SCOPED TO THE DASHBOARD'S OWN CONTENT, not the page. A page-wide locator
@@ -752,8 +758,9 @@ test("the dashboard offers the owner a capacity CTA that reaches the page", asyn
 
   // WHERE IT GOES, not just that it exists.
   await cta.click();
-  await page.waitForURL("**/dashboard/capacity");
+  await expect(page).toHaveURL(/\/dashboard\/capacity$/);
   await expect(page.getByRole("heading", { name: "Practice capacity" })).toBeVisible();
+  expect(uncaught).toEqual([]);
 });
 
 test("an ordinary practitioner is offered the capacity entry neither in search nor on the dashboard", async ({
@@ -818,6 +825,7 @@ test("an owner's desktop navigation carries the Business menu, once, and it reac
   await expect(business).toHaveAttribute("aria-expanded", "false");
   // CLOSED, the menu offers no link to either owner surface: nothing is hidden-but-present.
   await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/financials/overview"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/statement"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/books"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/analytics"]')).toHaveCount(0);
@@ -829,8 +837,9 @@ test("an owner's desktop navigation carries the Business menu, once, and it reac
   await business.click();
   await expect(business).toHaveAttribute("aria-expanded", "true");
   const panel = nav.getByRole("group", { name: "Business" });
-  await expect(panel.getByRole("link")).toHaveText(["Financials", "Statements", "Analytics", "Books"]);
+  await expect(panel.getByRole("link")).toHaveText(["Overview", "Financials", "Statements", "Analytics", "Books"]);
   await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/financials/overview"]')).toHaveCount(1);
   await expect(nav.locator('a[href="/financials/statement"]')).toHaveCount(1);
   await expect(nav.locator('a[href="/financials/analytics"]')).toHaveCount(1);
   await expect(panel.getByRole("link", { name: "Analytics", exact: true })).toHaveAttribute("href", "/financials/analytics");
@@ -998,6 +1007,7 @@ test("a practitioner gets no Business entry on the desktop nav, and the route st
     nav.getByRole("link", { name: "Business", exact: true }),
   ).toHaveCount(0);
   await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/financials/overview"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/statement"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/books"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Business", exact: true })).toHaveCount(0);
@@ -1050,6 +1060,10 @@ test("an owner's mobile menu carries the Business group, and tapping an item clo
   // ANNOUNCED: the group has its accessible name in the accessibility tree.
   expect(await nav.ariaSnapshot()).toContain('group "Business"');
   await expect(nav.getByRole("link", { name: "Capacity", exact: true })).toHaveCount(0);
+  const overview = nav.getByRole("link", { name: "Overview", exact: true });
+  await expect(overview).toHaveCount(1);
+  await expect(overview).toHaveAttribute("href", "/financials/overview");
+  expect((await overview.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   const financials = nav.getByRole("link", { name: "Financials", exact: true });
   await expect(financials).toHaveCount(1);
   await expect(financials).toHaveAttribute("href", "/financials");
@@ -1079,6 +1093,7 @@ test("an owner's mobile menu carries the Business group, and tapping an item clo
     "Clients",
     "Calendar",
     "Records",
+    "Overview",
     "Financials",
     "Statements",
     "Analytics",
@@ -1122,6 +1137,7 @@ test("a practitioner's mobile menu has no Business entry", async ({ page }) => {
     nav.getByRole("link", { name: "Business", exact: true }),
   ).toHaveCount(0);
   await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/financials/overview"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/statement"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/books"]')).toHaveCount(0);
   await expect(nav.getByTestId("mobile-nav-business-heading")).toHaveCount(0);

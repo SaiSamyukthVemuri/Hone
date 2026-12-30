@@ -41,7 +41,7 @@ import type {
 } from "../appointment-repair-contract";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
 import { getAppointmentPaymentStates, isBilledVisit, refundReviewedNote } from "@/lib/billing/appointment-payment-state";
-import { calendarReturnHref } from "../calendar-return";
+import { appointmentReturn } from "../calendar-return";
 import { PractitionerCancelForm } from "../PractitionerCancelForm";
 import { PostcareSendButton } from "../PostcareSendButton";
 import { PostcareSection } from "@/components/appointment/postcare-section";
@@ -85,6 +85,8 @@ type ClientBriefing = Pick<
   | "skin_notes"
 >;
 
+type IntakeStatusRow = Pick<ClientIntakeForm, "status">;
+
 type Joined = Appointment & {
   client: ClientBriefing | null;
   service: Pick<
@@ -110,11 +112,13 @@ export default async function AppointmentDetailPage({
     day?: string | string[];
     week?: string | string[];
     month?: string | string[];
+    from?: string | string[];
+    ahead?: string | string[];
     cancelled?: string | string[];
   }>;
 }) {
   const { id } = await params;
-  const backHref = calendarReturnHref(await searchParams);
+  const back = appointmentReturn(await searchParams);
   const justCancelled = (await searchParams).cancelled === "1";
   const { practitioner, studio } = await requirePractitionerWithStudio();
   const isOwner = practitioner.role === "owner";
@@ -145,7 +149,7 @@ export default async function AppointmentDetailPage({
         const wave = Promise.all([
           getPinnedNotesForClient(studio.id, clientId),
           getClientTags(studio.id, clientId),
-          getLatestIntakeForClient(studio.id, clientId),
+          getLatestIntakeForClient(studio.id, clientId, "status"),
           getTreatmentPlansWithCountsForClient(studio.id, clientId),
           loadLastChartedTreatmentForClient({
             studioId: studio.id,
@@ -268,7 +272,7 @@ export default async function AppointmentDetailPage({
     : null;
   let pinnedNotes: Awaited<ReturnType<typeof getPinnedNotesForClient>> = [];
   let tags: ClientTag[] = [];
-  let intake: ClientIntakeForm | null = null;
+  let intake: IntakeStatusRow | null = null;
   let treatmentPlans: TreatmentPlanWithCount[] = [];
   let prepMemory: AppointmentPrepMemory | null = null;
   let prepUnavailable = false;
@@ -328,10 +332,10 @@ export default async function AppointmentDetailPage({
   return (
     <div className="flex flex-col gap-6">
       <Link
-        href={backHref}
+        href={back.href}
         className={cx(CONTROL_MIN_TOUCH, "self-start text-sm text-neutral-500", TEXT_LINK_FEEDBACK)}
       >
-        ← Calendar
+        ← {back.label}
       </Link>
 
       {isCancelled && justCancelled ? (
@@ -799,7 +803,7 @@ function ClientBriefingCard({
 }: {
   client: ClientBriefing | null;
   tags: ClientTag[];
-  intake: ClientIntakeForm | null;
+  intake: IntakeStatusRow | null;
   fitzpatrick: string | null;
   appointmentId: string;
 }) {
@@ -915,7 +919,7 @@ function IntakeStatusLine({
   intake,
   clientId,
 }: {
-  intake: ClientIntakeForm | null;
+  intake: IntakeStatusRow | null;
   clientId: string;
 }) {
   if (!intake) {

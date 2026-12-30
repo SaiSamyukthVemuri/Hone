@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { todayInTz } from "@/lib/booking/tz";
+import { useEarlyAnswer } from "@/lib/forms/early-answers";
+import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import {
   fetchNextAvailableDateForRescheduleAction,
   fetchRescheduleSlotsAction,
@@ -104,16 +106,34 @@ export function RescheduleForm({
   const [loadingSlots, startLoading] = useTransition();
   const [submitting, startSubmitting] = useTransition();
   const [acknowledged, setAcknowledged] = useState(false);
+  const earlyDate = useEarlyAnswer<HTMLInputElement>((box) => setDate(box.value));
   const [findingNext, startFindingNext] = useTransition();
   const [noneInHorizon, setNoneInHorizon] = useState(false);
+  const nextSearchRevision = useRef(0);
+
+  function chooseDay(day: string) {
+    nextSearchRevision.current += 1;
+    setPicked(null);
+    setDate(day);
+  }
 
   useEffect(() => {
     let cancelled = false;
     setError(null);
     setPicked(null);
     setNoneInHorizon(false);
+    if (!date) {
+      setSlots([]);
+      return;
+    }
     startLoading(async () => {
-      const r = await fetchRescheduleSlotsAction({ token, date });
+      let r;
+      try {
+        r = await fetchRescheduleSlotsAction({ token, date });
+      } catch (error) {
+        if (cancelled) return;
+        throw error;
+      }
       if (cancelled) return;
       if (!r.ok) {
         setError(r.error);
@@ -127,15 +147,27 @@ export function RescheduleForm({
     };
   }, [token, date]);
 
+  useEffect(() => {
+    return () => { nextSearchRevision.current += 1; };
+  }, [token]);
+
   function onFindNext() {
+    const revision = ++nextSearchRevision.current;
     setError(null);
     setNoneInHorizon(false);
     const startFrom = addOneDayLocal(date);
     startFindingNext(async () => {
-      const r = await fetchNextAvailableDateForRescheduleAction({
-        token,
-        fromDate: startFrom,
-      });
+      let r;
+      try {
+        r = await fetchNextAvailableDateForRescheduleAction({
+          token,
+          fromDate: startFrom,
+        });
+      } catch (error) {
+        if (revision !== nextSearchRevision.current) return;
+        throw error;
+      }
+      if (revision !== nextSearchRevision.current) return;
       if (!r.ok) {
         setError(r.error);
         return;
@@ -246,11 +278,12 @@ export function RescheduleForm({
           Pick a new date
         </span>
         <input
+          ref={earlyDate}
           type="date"
           value={date}
           min={horizon.min}
           max={horizon.max}
-          onChange={(e) => setDate(e.target.value)}
+          onChange={(e) => chooseDay(e.target.value)}
           className="min-h-12 w-full max-w-[16rem] rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
         />
       </label>
@@ -279,7 +312,7 @@ export function RescheduleForm({
                 <button
                   type="button"
                   onClick={onFindNext}
-                  disabled={findingNext}
+                  disabled={!date || findingNext}
                   className="inline-flex min-h-11 items-center justify-center rounded-full bg-white px-4 py-1.5 text-sm font-medium disabled:opacity-50"
                   style={{
                     border: "1px solid #cfd0c8",
@@ -316,12 +349,14 @@ export function RescheduleForm({
       </div>
 
       {requiresAcknowledgement && (
+        <OnlyOnceStarted>
         <label
           className="flex items-start gap-3 text-[14px] leading-[1.5]"
           style={{ color: "#0A0A0A" }}
         >
           <input
             type="checkbox"
+            autoComplete="off"
             checked={acknowledged}
             onChange={(e) => setAcknowledged(e.target.checked)}
             className="mt-1 h-4 w-4 flex-none"
@@ -331,6 +366,7 @@ export function RescheduleForm({
             policies.
           </span>
         </label>
+        </OnlyOnceStarted>
       )}
 
       {error && <p className="text-sm text-red-700">{error}</p>}

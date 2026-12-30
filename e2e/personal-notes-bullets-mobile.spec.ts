@@ -48,3 +48,35 @@ test("owner adds bullets to Personal Notes on iPhone; plain text persists", asyn
     await ctx.close();
   }
 });
+
+test("check a lost personal notes reply without replaying the write", async ({ page }) => {
+  const seed = await seedE2eStudio();
+  const { clientId } = await seedE2eClient(seed);
+  await seedClientPersonalNotes(clientId, "Before");
+  await loginAsOwner(page, seed);
+  await page.goto(`/clients/${clientId}?tab=notes`);
+  await page.getByRole("button", { name: "Edit personal notes" }).click();
+  const notes = page.locator('textarea[name="personal_notes"]');
+  const draft = "Synthetic check\n• Second line";
+  await notes.fill(draft);
+  let dropped = false;
+  await page.route("**/clients/**", async route => {
+    const request = route.request();
+    if (!dropped && request.method() === "POST" && request.headers()["next-action"] &&
+        request.postData()?.includes("Synthetic check")) {
+      dropped = true;
+      await route.fetch({ maxRedirects: 0 });
+      return route.abort("failed");
+    }
+    return route.continue();
+  });
+  const form = page.locator("form").filter({ has: notes });
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form.getByRole("alert")).toContainText("could not confirm");
+  await expect(notes).toHaveValue(draft);
+  expect(dropped).toBe(true);
+  expect((await getClientPersonalNotes(clientId)).replace(/\r\n/g, "\n")).toBe(draft);
+  await form.getByRole("button", { name: "Check save" }).click();
+  await expect(page.getByTestId("personal-notes-text")).toHaveText(draft);
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+});

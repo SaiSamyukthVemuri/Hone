@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition, type KeyboardEvent } from "
 import { NAV_ROW_FOCUS, PRESS_TRANSITION, UI_TRANSITION, cx, tabIndicatorClass } from "./ui/control-base";
 import { useAppHeaderHeight } from "./use-app-header-height";
 import type { ProfileTab } from "./profile-tab";
+import { leaveOrAsk } from "@/lib/sessions/use-unsaved-guard";
 
 const PENDING_MARK =
   "size-4 animate-spin rounded-full border-2 border-current border-t-transparent " +
@@ -71,9 +72,11 @@ export function ProfileTabBar({ active, tabs }: Props) {
     }
     const qs = params.toString();
     const url = qs ? `${pathname}?${qs}` : pathname;
-    setRequested(next);
-    startTransition(() => {
-      router.push(url, { scroll: false });
+    leaveOrAsk(() => {
+      setRequested(next);
+      startTransition(() => {
+        router.push(url, { scroll: false });
+      });
     });
   }
 

@@ -43,8 +43,8 @@ export function parseClientsParams(
   return { month, fellBack, page: n >= 1 ? n : 1 };
 }
 
-export function statementExportHref(clientId: string, month: string, view: ClientView): string {
-  return `${STATEMENTS_BASE}/${encodeURIComponent(clientId)}/export.csv?month=${month}${view === "history" ? "&view=history" : ""}`;
+export function statementExportHref(clientId: string, month: string, view: ClientView, format: "legacy" | "v2" = "legacy"): string {
+  return `${STATEMENTS_BASE}/${encodeURIComponent(clientId)}/export.csv?month=${month}${view === "history" ? "&view=history" : ""}${format === "v2" ? "&format=v2" : ""}`;
 }
 export function statementPrintHref(clientId: string, month: string, view: ClientView): string {
   return `${STATEMENTS_BASE}/${encodeURIComponent(clientId)}/print?month=${month}${view === "history" ? "&view=history" : ""}`;

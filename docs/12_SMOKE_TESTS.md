@@ -1515,6 +1515,16 @@ When opening a PR, the report MUST explicitly call out which smoke steps were no
 
 The DB/RLS integration lane (PR #220) removed several items from this list: cross-studio RLS isolation, audit-trail immutability and trigger behavior, the clinical delete posture, the double-booking constraint, and the claim RPCs are now exercised on a real local database in CI instead of requiring manual SQL against production. What the DB lane still cannot verify: production-specific state (data drift, policies edited outside migrations: the prod catalog audit recipe in docs/09 remains the check for that), Stripe/Resend/Twilio behavior, and the browser.
 
+## Monthly review
+
+Use a synthetic studio with seven completed months. Follow [Monthly review](./features/monthly-review.md).
+
+1. Open Sources as owner. Verify that the additional history reads begin only after opening Monthly review. Try the direct link and comparison as a practitioner, receptionist and switched studio. Expect no other studio’s figures.
+2. On phone and desktop, choose a closed month. Confirm a new client’s second visit stays with their first source. Try zero, blank and fractional spend and switch windows. Check a partial refund, a missing payment and an immature group.
+3. Check a six-month baseline with steady booking volume and a seventh month with an unusual cancellation rate. A month with nine bookings in the baseline must suppress the comparison.
+4. On Monthly review, forecast upcoming service value and save a forecast, change a list price and use the saved file after day 30. The closed comparison uses the original price. The 90-day comparison waits. Reject duplicate files, a foreign studio and a mismatched currency.
+5. Verify an appointment count mismatch withholds results. Two completed records for one client at the same instant should trigger a review warning. No record, invitation or payment should change.
+
 ## Waitlist Analytics
 
 - As an owner, open Business → Analytics → Waitlist on desktop and mobile.
@@ -1543,3 +1553,17 @@ On an isolated stack, check a prior pilot, a nonmember and a brand new studio wi
 2. Check that a practitioner can change views and reopen a saved MultiPlex treatment under Thermolysis. Verify the receptionist cannot access the chart and unpublished modes stay unavailable.
 3. Confirm the platform admin has no Rollouts link and an old bookmark redirects to the overview. A studio member must be refused.
 4. Compare tax collection states, previous receipts and settings before and after. Rehearse the down script and reapply. Verify that a later emergency Off survives a retry.
+
+## Business overview
+
+With a synthetic owner, compare confirmed bookings in the studio's time zone against
+Business → Overview for the rest of this week, next week and the week after.
+Check the week boundary, missing prices, custom prices and available hours.
+Open a day, follow an appointment and return to the same day. Repeat at phone width.
+Check that a failed read gives an unavailable state and that an empty week stays empty.
+
+With the same owner, open Dashboard and show the practice overview. Confirm the
+dashboard and its initial payload contain no projected amounts. Open Business →
+Overview, then go back and reload Dashboard. Confirm amounts stay off Dashboard.
+Verify that a practitioner cannot open the report. Compare earned value and
+collections separately against Financials and Statements for the same visits.

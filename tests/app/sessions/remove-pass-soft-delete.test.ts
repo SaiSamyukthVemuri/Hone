@@ -150,10 +150,16 @@ describe("read paths exclude voided passes (not counted as active anywhere)", ()
   });
 
   it("block-level + count + recent-entry loaders exclude voided passes", () => {
-    // getSessionWithBlocks entries query filters deleted_at.
-    expect(QUERIES).toMatch(
-      /from\("electrolysis_entries"\)[\s\S]{0,120}\.is\("deleted_at", null\)/,
-    );
+    const start = QUERIES.indexOf("export async function getSessionWithBlocks(");
+    const end = QUERIES.indexOf(".maybeSingle()", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const chart = QUERIES.slice(start, end);
+    expect(chart).toContain('from("sessions")');
+    expect(chart).toContain("passes:electrolysis_entries(*)");
+    expect(chart).toContain("pass_total:electrolysis_entries(count)");
+    expect(chart).toContain('.is("passes.deleted_at", null)');
+    expect(chart).toContain('.is("pass_total.deleted_at", null)');
     // laser treatment-count + recent-entry skip voided rows.
     expect(QUERIES).toMatch(/laser_entries\(zone, deleted_at\)/);
     expect(QUERIES).toMatch(/if \(e\.deleted_at\) continue/);

@@ -64,6 +64,49 @@ async function applyFilter(page: Page, name: string) {
   expect(await scrollY(page)).toBe(before);
 }
 test.describe("clients directory: one real click journey (HON-58)", () => {
+  test("an intake beyond a full page of forms stays visible before and after the review filter", async ({ page }) => {
+    test.setTimeout(120_000);
+    const seed = await seedE2eStudio();
+    const clients = await sql<{ id: string; name: string }>(
+      `insert into public.clients (studio_id, name) values ($1, 'Intake Alpha'), ($1, 'Intake Beyond')
+       returning id, name`,
+      [seed.studioId],
+    );
+    const first = clients.find((c) => c.name === "Intake Alpha");
+    const beyond = clients.find((c) => c.name === "Intake Beyond");
+    if (!first || !beyond) throw new Error("Missing intake fixtures");
+    await sql(
+      `insert into public.client_intake_forms (studio_id, client_id, status, created_at)
+       select $1, $2, 'in_progress', now() - interval '1 hour' from generate_series(1, 1000)`,
+      [seed.studioId, first.id],
+    );
+    await sql(
+      `insert into public.client_intake_forms (studio_id, client_id, status, created_at, submitted_at)
+       values ($1, $2, 'submitted', now() - interval '1 day', now() - interval '1 day')`,
+      [seed.studioId, beyond.id],
+    );
+
+    await loginAsOwner(page, seed);
+    await page.goto("/clients");
+    const awaiting = page.locator(`#client-${beyond.id}`).getByText("Awaiting review", { exact: true });
+    await expect(rowLinks(page)).toHaveCount(2, { timeout: T });
+    await expect(awaiting).toBeVisible({ timeout: T });
+    await applyFilter(page, "Intake needs review");
+    await expect(page).toHaveURL(/[?&]filter=intake_review/, { timeout: T });
+    await expect(rowLinks(page)).toHaveCount(1, { timeout: T });
+    await expect(rowLinks(page)).toHaveAttribute("id", `client-open-${beyond.id}`);
+    await page.reload();
+    await expect(filter(page, "Intake needs review")).toBeChecked({ timeout: T });
+    await expect(rowLinks(page)).toHaveCount(1);
+    await expect(awaiting).toBeVisible({ timeout: T });
+    const forms = await sql<{ status: string; total: number }>(
+      `select status, count(*)::int as total from public.client_intake_forms
+       where studio_id = $1 and deleted_at is null group by status order by status`,
+      [seed.studioId],
+    );
+    expect(forms).toEqual([{ status: "in_progress", total: 1000 }, { status: "submitted", total: 1 }]);
+  });
+
   test("desktop: search > filter > sort > page > open > book > back > close > Escape > clear", async ({ page }) => {
     test.setTimeout(120_000);
     const seed = await seedDirectory();

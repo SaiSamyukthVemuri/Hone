@@ -93,7 +93,7 @@ describe("client actions: budget, personal notes, treatment goal", () => {
     const a = await updateClientPersonalNotesAction(form({ client_id: "c1", personal_notes: "x", private_warnings: "" }));
     expect(a).toMatchObject({ ok: false, error: expect.stringContaining("check the client") });
     expectNoLeak(a);
-    failAt("client_personal_notes", "upsert", hostile("40001"));
+    failAt("client_personal_notes", "insert", hostile("40001"));
     const b = await updateClientPersonalNotesAction(form({ client_id: "c1", personal_notes: "x", private_warnings: "" }));
     expect(b).toMatchObject({ ok: false, error: expect.stringContaining("the record is busy") });
     expectNoLeak(b);

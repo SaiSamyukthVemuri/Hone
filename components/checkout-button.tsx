@@ -1,5 +1,6 @@
 "use client";
 
+import { prefetchCheckoutControls } from "@/components/load-checkout-controls";
 import { useState } from "react";
 import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
 import { buttonClasses } from "@/components/ui/button";
@@ -29,6 +30,9 @@ export function CheckoutButton({
       <button
         type="button"
         data-testid="checkout-button"
+        onMouseEnter={prefetchCheckoutControls}
+        onFocus={prefetchCheckoutControls}
+        onTouchStart={prefetchCheckoutControls}
         onClick={() => setOpen(true)}
         className={cls}
       >

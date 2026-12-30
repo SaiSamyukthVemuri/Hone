@@ -1,14 +1,15 @@
 "use client";
 
+import { useStudioClockUpdates } from "@/components/studio-clock";
+import { servedStudioClock } from "@/lib/booking/studio-clock";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { ContentSwap } from "@/components/motion/content-swap";
 import { Button } from "@/components/ui/button";
 import { FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
 import { SEGMENT_TRACK, segmentClass } from "@/components/ui/segmented-control";
 import { SuccessCheck } from "@/components/ui/success-check";
-import { localDateString } from "@/lib/booking/tz";
 import { monthYearLabel } from "@/lib/booking/month-grid";
 import { practitionerInitials } from "@/lib/calendar/practitioner-identity";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
@@ -18,7 +19,8 @@ import { formatStudioTime } from "@/lib/desk/time";
 import { DeskBooking } from "./DeskBooking";
 import { DeskTimeGrid } from "./DeskTimeGrid";
 import { DeskVisitDetails } from "./DeskVisitDetails";
-import { deskDays, deskDateLabel, deskHref, deskRoster, shiftDeskDate, UNASSIGNED, type DeskView, type DeskPerson } from "./desk-period";
+import { useDeskPeriod } from "./use-desk-period";
+import { deskDateLabel, deskHref, shiftDeskDate, UNASSIGNED, type DeskView, type DeskPerson } from "./desk-period";
 
 const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const fullDate = (date: string) => deskDateLabel(date, { dateStyle: "full" });
@@ -31,18 +33,47 @@ function Swatch({ person }: { person: DeskPerson }) {
   return <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${resolvePractitionerColor(person.color).bg}`} />;
 }
 
+const MonthStaffCount = memo(function MonthStaffCount({ person, count }: { person: DeskPerson; count: number }) {
+  return <span className="mt-0.5 flex min-w-0 items-center gap-0.5 text-[10px] sm:gap-1 sm:text-xs">
+    <Swatch person={person} />
+    <span className="truncate sm:hidden" aria-hidden="true">{practitionerInitials(person.name)}</span><span className="hidden truncate sm:inline">{person.name}</span>
+    <b className="ml-auto">{count}</b>
+  </span>;
+});
+
 type CalendarProps = {
   studioId: string; today: string; date: string; view: DeskView; timezone: string;
   rows: DeskScheduleRow[]; booking: DeskBookingOptions | null;
 };
-export function DeskCalendar(props: CalendarProps) {
-  const [hidden, setHidden] = useState<string[]>([]);
-  return <CalendarPeriod {...props} hidden={hidden} setHidden={setHidden} />;
+
+function isVisible(row: DeskScheduleRow, hidden: string[]) {
+  return row.status !== "cancelled" && !hidden.includes(row.practitionerId ?? UNASSIGNED);
 }
 
-function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, hidden, setHidden }: CalendarProps & {
+export function DeskCalendar(props: CalendarProps) {
+  return <StudioCalendar key={props.studioId} {...props} />;
+}
+
+function StudioCalendar(props: CalendarProps) {
+  useStudioClockUpdates();
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [visitId, setVisit] = useState<string | null>(null);
+  const selectedVisit = visitId === null ? null : props.rows.find(row => row.appointmentId === visitId && isVisible(row, hidden));
+  if (visitId !== null && !selectedVisit) setVisit(null);
+
+  return <div className="space-y-4">
+    <CalendarPeriod calendar={props} gridClock={servedStudioClock(props.timezone)} hidden={hidden} setHidden={setHidden} setVisit={setVisit} />
+    {selectedVisit && <DeskVisitDetails key={selectedVisit.appointmentId} visit={selectedVisit} studioId={props.studioId} timezone={props.timezone} onClose={() => setVisit(null)} />}
+  </div>;
+}
+
+const CalendarPeriod = memo(function CalendarPeriod({ calendar, hidden, setHidden, setVisit }: {
+  calendar: CalendarProps;
+  gridClock: ReturnType<typeof servedStudioClock>;
   hidden: string[]; setHidden: (ids: string[]) => void;
+  setVisit: (id: string) => void;
 }) {
+  const { studioId, today, date, view, timezone, rows, booking } = calendar;
   const router = useRouter();
   const period = date + view;
   const [dayChoice, setDayChoice] = useState({ period, date });
@@ -60,28 +91,23 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
     if (day !== selectedDate) setDayEpoch(n => n + 1);
     setDayChoice({ period, date: day });
   }
-  const [visitId, setVisit] = useState<string | null>(null);
   const [bookingStart, setBookingStart] = useState<{ p: string; time: string; sequence: number } | null>(null);
   const agenda = useRef<HTMLElement>(null);
   const selectedCell = useRef<HTMLButtonElement>(null);
   const finder = useRef<HTMLDivElement>(null);
-  const days = deskDays(date, view);
-  const roster = deskRoster(booking?.practitioners ?? [], rows);
+  const { days, roster, visitDays, monthDays } = useDeskPeriod(date, view, timezone, rows, booking?.practitioners);
   const people = roster.filter(p => !hidden.includes(p.id));
   const personById = new Map(people.map(person => [person.id, person]));
   const bookableIds = (booking?.practitioners ?? []).filter(p => !hidden.includes(p.id)).map(p => p.id);
-  const visible = rows.filter(r => r.status !== "cancelled" && !hidden.includes(r.practitionerId ?? UNASSIGNED));
+  const visible = rows.filter(row => isVisible(row, hidden));
   const byDate = new Map<string, DeskScheduleRow[]>();
   for (const row of visible) {
-    const from = localDateString(new Date(row.startsAt), timezone);
-    const through = localDateString(new Date(Date.parse(row.endsAt) - 1), timezone);
-    for (const d of days) if (d >= from && d <= through) {
+    for (const d of visitDays(row)) {
       const entries = byDate.get(d);
       if (entries) entries.push(row); else byDate.set(d, [row]);
     }
   }
   const picked = byDate.get(selectedDate) ?? [];
-  const selectedVisit = visible.find(r => r.appointmentId === visitId);
   const label = view === "month" ? monthYearLabel(date) : view === "week" ? `${shortDate(days[0])} – ${shortDate(days[6])}, ${days[6].slice(0, 4)}` : fullDate(date);
   function chooseDate(day: string) {
     setDate(day); setBookingStart(null);
@@ -126,7 +152,7 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
       {!picked.length && <p className="p-3 text-sm text-fg-muted">No appointments on this day.</p>}</div>
   </section>;
 
-  return <div className="space-y-4">
+  return <>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h1 className="text-2xl font-semibold tracking-tight">{label}</h1><p className="mt-1 text-sm text-fg-muted">{people.length} of {roster.length} practitioners · {timezone}</p></div>
       <nav aria-label="Calendar view" className={SEGMENT_TRACK}>{(["day","week","month"] as const).map(v => <Link key={v} prefetch={false}
@@ -157,16 +183,14 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
       {view === "month" && <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,27%)]">
         <div className="overflow-hidden rounded-xl border border-line bg-surface"><div className="grid grid-cols-7 bg-surface-sunken">
           {weekdayNames.map(day => <span key={day} className="py-2 text-center text-xs font-semibold">{day}</span>)}</div>
-          <div className="grid grid-cols-7">{days.map(d => {
+          <div className="grid grid-cols-7">{monthDays.map(({ day: d, label }) => {
             const list = byDate.get(d) ?? [];
             const counts = people.map(p => ({ person:p, count:list.filter(r => (r.practitionerId ?? UNASSIGNED) === p.id).length }));
             const summary = counts.map(({person,count}) => `${person.name} ${count}`).join(", ");
-            return <button key={d} type="button" ref={d === selectedDate ? selectedCell : undefined} aria-pressed={d === selectedDate} aria-current={d === today ? "date" : undefined} aria-label={`${fullDate(d)}, ${visitCount(list.length)}, ${summary}`}
+            return <button key={d} type="button" ref={d === selectedDate ? selectedCell : undefined} aria-pressed={d === selectedDate} aria-current={d === today ? "date" : undefined} aria-label={`${label}, ${visitCount(list.length)}, ${summary}`}
               onClick={() => chooseDate(d)} className={cx("min-w-0 border-r border-t border-line p-1 align-top aria-pressed:bg-surface-sunken aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-fg sm:p-2", rowStyle, d.slice(0,7)!==date.slice(0,7) && "text-fg-muted")}>
               <span className="flex flex-wrap items-baseline justify-between gap-x-1"><b className={cx("text-sm", d === today && "rounded-full bg-accent px-1.5 text-on-accent")}>{Number(d.slice(-2))}</b><small className="text-[10px] text-fg-muted">{list.length}<span className="sr-only sm:not-sr-only"> visits</span></small></span>
-              {counts.map(({ person, count }) => <span key={person.id} className="mt-0.5 flex min-w-0 items-center gap-0.5 text-[10px] sm:gap-1 sm:text-xs"><Swatch person={person} />
-                <span className="truncate sm:hidden" aria-hidden="true">{practitionerInitials(person.name)}</span><span className="hidden truncate sm:inline">{person.name}</span>
-                <b className="ml-auto">{count}</b></span>)}
+              {counts.map(({ person, count }) => <MonthStaffCount key={person.id} person={person} count={count} />)}
             </button>;
           })}</div>
         </div>{agendaList}
@@ -191,6 +215,5 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
           <b className="block text-sm">{Number(d.slice(-2))}</b></button>)}</div>{agendaList}</div>
       </>}
     </ContentSwap>}
-    {selectedVisit && <DeskVisitDetails key={selectedVisit.appointmentId} visit={selectedVisit} studioId={studioId} timezone={timezone} onClose={() => setVisit(null)} />}
-  </div>;
-}
+  </>;
+});

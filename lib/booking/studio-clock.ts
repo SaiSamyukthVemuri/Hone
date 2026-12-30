@@ -11,8 +11,12 @@ export function adoptStudioClock(clock: StudioClock): void {
   if (typeof window !== "undefined") SERVED.set(clock.timeZone, clock);
 }
 
+export function servedStudioClock(timeZone: string): Readonly<StudioClock> | undefined {
+  return SERVED.get(timeZone);
+}
+
 export function servedOffsetMinutes(at: Date, timeZone: string): number | null {
-  const clock = SERVED.get(timeZone);
+  const clock = servedStudioClock(timeZone);
   const ms = at.getTime();
   if (!clock || !(ms < clock.until)) return null;
   for (let i = clock.offsets.length - 1; i >= 0; i -= 1) {

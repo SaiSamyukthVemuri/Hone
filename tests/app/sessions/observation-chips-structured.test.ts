@@ -28,10 +28,10 @@ describe("block-setup-form — chips are STRUCTURAL state, not derived from text
     expect(FORM).toMatch(/value=\{draft\.comments\}/); // textarea = free-text only
     expect(FORM).toMatch(/observationChips: draft\.observationChips/); // in save payload
   });
-  it("edit-load hydrates legacy chip-in-comments records non-destructively (via resolveDisplayChips), folding a legacy reaction into the chips", () => {
-    // Chip-loading fix: seeding routes through the shared, tested resolveDisplayChips
-    // contract (structured chips OR legacy chips hydrated from comments).
-    expect(FORM).toMatch(/resolveDisplayChips\(firstEntry\?\.observation_chips, firstEntry\?\.comments\)/);
+  it("edit-load preserves comments separately from selections (via recordedFindings), folding a legacy reaction into the chips", () => {
+    // Chip-loading fix: seeding routes through the shared, tested recordedFindings
+    // contract (only structured chips, with the original note intact).
+    expect(FORM).toMatch(/recordedFindings\(firstEntry\?\.observation_chips, firstEntry\?\.comments\)/);
     expect(FORM).toMatch(/comments: hydrated\.freeText/);
     // Charting unification: observationChips is seeded from the hydrated chips AND a
     // legacy reaction_type folded in (shown as a selected chip) — still never
@@ -52,11 +52,12 @@ describe("block-actions — persists chips structurally + preserves comments", (
     // because the command itself chooses insert vs update. The property is
     // unchanged and still exactly asserted: every write site sends chips
     // ALONGSIDE comments, so neither can be forgotten at one of them.
-    const commentsWrites = ACTIONS.match(/p_comments: normalizedComments\(readings\),/g) ?? [];
-    const chipWrites = ACTIONS.match(/p_observation_chips: normalizedChips\(readings\),/g) ?? [];
-    expect(commentsWrites.length).toBe(2);
-    expect(chipWrites.length).toBe(2);
-    expect(ACTIONS).not.toMatch(/comments: normalizedComments\(readings\),\n(?![\s\S]{0,80}observation_chips)/);
+    // One further command supplies neither field. Keep that pair explicit too.
+    expect(ACTIONS.match(/p_comments:/g)).toHaveLength(3);
+    expect(ACTIONS).toMatch(/p_comments: null,\s*p_observation_chips: null,/);
+    expect(ACTIONS.match(/p_observation_chips:/g)).toHaveLength(3);
+    expect(ACTIONS).toMatch(/p_comments: normalizedComments\(readings\),\s*p_observation_chips: normalizedChips\(readings\),/);
+    expect(ACTIONS).toMatch(/p_comments: commentsForEntryEdit\(readings, updatingEntry\),\s*p_observation_chips: normalizedChips\(readings\),/);
   });
   it("chips count toward 'a reading was entered'", () => {
     expect(ACTIONS).toMatch(/Array\.isArray\(r\.observationChips\) && r\.observationChips\.length > 0/);
@@ -64,11 +65,10 @@ describe("block-actions — persists chips structurally + preserves comments", (
 });
 
 describe("entry-row — chips render as their own pills; legacy rows unaffected", () => {
-  it("renders an ObservationChips block driven by resolveDisplayChips (structured OR legacy comments)", () => {
+  it("renders an ObservationChips block driven by recordedFindings (structured selections)", () => {
     expect(ROW).toMatch(/function ObservationChips/);
-    // Chip-loading fix: chips + note are resolved once (structured column, else
-    // legacy chips hydrated from comments) so legacy rows still render pills.
-    expect(ROW).toMatch(/resolveDisplayChips\(entry\.observation_chips, entry\.comments\)/);
+    // Chip-loading fix: chips + note are resolved once (structured column and full text).
+    expect(ROW).toMatch(/recordedFindings\(entry\.observation_chips, entry\.comments\)/);
     expect(ROW).toMatch(/if \(chips\.length === 0\) return null/); // empty → nothing (no double display)
   });
   it("appears in BOTH the readings variant and the full variant, driven by display.chips", () => {
