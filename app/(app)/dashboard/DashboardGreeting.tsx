@@ -1,6 +1,4 @@
-"use client";
-
-import { useEffect, useState } from "react";
+import { localTimeString } from "@/lib/booking/tz";
 
 function getGreetingForHour(hour: number): string {
   if (hour < 12) return "Good morning";
@@ -18,21 +16,20 @@ function cleanDisplayName(name: string | null | undefined): string | null {
 
 export function DashboardGreeting({
   displayName,
+  now,
+  timezone,
 }: {
   displayName: string | null;
+  now: Date;
+  timezone: string;
 }) {
-  const [greeting, setGreeting] = useState<string | null>(null);
-
-  useEffect(() => {
-    const hour = new Date().getHours();
-    const base = getGreetingForHour(hour);
-    const name = cleanDisplayName(displayName);
-    setGreeting(name ? `${base}, ${name}` : base);
-  }, [displayName]);
+  const hour = Number(localTimeString(now, timezone).slice(0, 2));
+  const greeting = getGreetingForHour(hour);
+  const name = cleanDisplayName(displayName);
 
   return (
     <p className="text-sm text-neutral-600 dark:text-neutral-400">
-      {greeting ?? <>&nbsp;</>}
+      {name ? `${greeting}, ${name}` : greeting}
     </p>
   );
 }

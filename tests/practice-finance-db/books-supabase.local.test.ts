@@ -1,5 +1,4 @@
-// Books against a LOCAL Supabase stack (supabase start, all migrations plus the two proposed
-// Books files): Postgres RLS through PostgREST, and the receipt bucket through storage-api.
+// Local Supabase stack with all migrations. Exercises PostgREST and receipt storage.
 // Skipped unless PF_SUPABASE=1. Every URL is loopback; the keys are the public local demo keys.
 import { createHmac, randomUUID } from "node:crypto";
 
@@ -61,11 +60,22 @@ describe.skipIf(!ON)("Books on a local Supabase stack: RLS through the API and t
   });
   afterAll(async () => { await db.end(); });
 
-  it("runs on the full Hone schema with both proposed Books files applied", async () => {
-    const v = await db.query("select version from supabase_migrations.schema_migrations where version in ('9990', '9991') order by version");
-    expect(v.rows.map((r) => r.version)).toEqual(["9990", "9991"]);
-    const t = await db.query("select count(*)::int n from pg_tables where schemaname = 'public' and tablename like 'practice\\_%'");
-    expect(t.rows[0].n).toBe(10);
+  it("runs on the full Hone schema with both Books migrations applied", async () => {
+    const versions = ["0569", "0570"];
+    const applied = await db.query(
+      "select version from supabase_migrations.schema_migrations where version = any($1) order by version", [versions],
+    );
+    expect(applied.rows.map((r) => r.version)).toEqual(versions);
+    // Later releases also add practice_* tables. Verify the ones these two migrations own.
+    const tables = [
+      "practice_budgets", "practice_expense_categories", "practice_expense_events", "practice_expense_receipts",
+      "practice_expenses", "practice_external_income", "practice_finance_audit", "practice_finance_settings",
+      "practice_import_batches", "practice_recurring_expenses",
+    ];
+    const present = await db.query(
+      "select tablename from pg_tables where schemaname = 'public' and tablename = any($1)", [tables],
+    );
+    expect(present.rows.map((r) => r.tablename).sort()).toEqual(tables);
   });
 
   it("every Books reader works on the real schema as the owner, and the whole page's data loads", async () => {

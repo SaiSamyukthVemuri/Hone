@@ -854,6 +854,27 @@ describe("rendered rows", () => {
   // widened that column to the form's natural width, so the name and email were squeezed into a
   // sliver and the controls were drawn over the form. The composer is now its own full-width band.
 
+  it("directs owners to Services when the studio has no active consultation", async () => {
+    scenario.services = [
+      { id: "inactive", name: "Consultation", modality: "consultation", active: false },
+      { id: "other", name: "Treatment", modality: "thermolysis", active: true },
+    ];
+    const html = await render();
+    expect(html).toContain('data-testid="allowance-setup"');
+    expect(html).toContain('href="/settings/services"');
+    expect(html).not.toContain('data-testid="allowance-unavailable"');
+    expect(html).not.toContain('data-testid="allowance-as-of"');
+    expect(estimateCalls).toHaveLength(0);
+  });
+
+  it("keeps a failed service read distinct from missing setup", async () => {
+    scenario.servicesError = { code: "unavailable" };
+    const html = await render();
+    expect(html).toContain('data-testid="allowance-unavailable"');
+    expect(html).not.toContain('data-testid="allowance-setup"');
+    expect(estimateCalls).toHaveLength(0);
+  });
+
   it("an unreadable estimate says so and never shows a number", async () => {
     scenario.services = [{ id: "svc-live", name: "Initial consultation", modality: "consultation", active: true }];
     scenario.rows = [entry()];

@@ -7,6 +7,12 @@ import type { RecurringExpense } from "@/lib/practice-finance/recurring";
 import type { StripeFeeBook } from "@/lib/practice-finance/stripe-fees";
 import type { ReceiptFields } from "@/lib/vendor/freshbos/receipt-normalize";
 
+// Constraint: Separate request keys prevent an older server from inserting an edit as new income.
+export type SaveIncomeInput = { form: ExternalIncomeInput } & (
+  | { clientRequestId: string; correction?: never }
+  | { correction: { original: ExternalIncome; requestId: string }; clientRequestId?: never }
+);
+
 export type SaveExpenseResult =
   | { ok: true; expense: PracticeExpense }
   | { ok: false; errors?: Partial<Record<keyof ExpenseFormInput, string>>; lineErrors?: string[]; message?: string };
@@ -42,7 +48,7 @@ export interface PracticeFinanceApi {
   bulkCategorize(ids: string[], categoryKey: string): Promise<{ ok: true; updated: PracticeExpense[] } | { ok: false; message: string }>;
   saveCategories(set: CategorySet): Promise<{ ok: true; set: CategorySet } | { ok: false; message: string }>;
   saveBudgets(plan: BudgetPlan): Promise<Done>;
-  saveIncome(input: { clientRequestId: string; form: ExternalIncomeInput }): Promise<{ ok: true; income: ExternalIncome } | { ok: false; errors?: Partial<Record<keyof ExternalIncomeInput, string>>; message?: string }>;
+  saveIncome(input: SaveIncomeInput): Promise<{ ok: true; income: ExternalIncome } | { ok: false; errors?: Partial<Record<keyof ExternalIncomeInput, string>>; message?: string }>;
   voidIncome(id: string): Promise<Done>;
   importBatch(input: ImportInput): Promise<{ ok: true; batch: ImportBatch; expenses: PracticeExpense[]; income: ExternalIncome[] } | { ok: false; message: string }>;
   reverseBatch(batchId: string): Promise<Done>;

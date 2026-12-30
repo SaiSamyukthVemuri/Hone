@@ -80,6 +80,7 @@ const https = require("node:https");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
+const { duplexPair } = require("node:stream");
 const tls = require("node:tls");
 const zlib = require("node:zlib");
 
@@ -277,10 +278,27 @@ function recordEnvelope(meta, body) {
 // ---------------------------------------------------------------------------
 
 const originalHttpRequest = http.request;
-let sinkPath = null;
+let sinkTransport = null;
+
+function inMemoryConnection(server) {
+  const [client, peer] = duplexPair();
+  // Next's tunnel sets a socket deadline on its HTTP request.
+  let timer;
+  client.setTimeout = (ms, callback) => {
+    clearTimeout(timer);
+    if (ms > 0) {
+      if (callback) client.once("timeout", callback);
+      timer = setTimeout(() => client.emit("timeout"), ms).unref();
+    }
+    return client;
+  };
+  client.once("close", () => clearTimeout(timer));
+  server.emit("connection", peer);
+  return client;
+}
 
 function ensureSink() {
-  if (sinkPath) return sinkPath;
+  if (sinkTransport) return sinkTransport;
   let dir = os.tmpdir();
   try {
     ensurePrivateDir();
@@ -318,11 +336,28 @@ function ensureSink() {
       res.end(reply);
     });
   });
-  // A sink that cannot listen must not take the server under test down with
-  // it: the redirected request then fails locally, which still sends nothing.
-  server.on("error", (e) => record({ kind: "sink-error", error: clip(String(e), 200) }));
-  server.listen(candidate);
+  const bound = new Promise((resolve) => {
+    server.on("error", (error) => {
+      record({ kind: "sink-error", error: clip(String(error), 200) });
+      resolve(error);
+    });
+    server.listen(candidate, () => resolve(null));
+  });
   server.unref();
+  if (!server.listening) {
+    // A sandbox may prohibit IPC. Only EPERM permits a private in-memory
+    // HTTP connection. Never retry on a TCP port or with the original host.
+    sinkTransport = {
+      createConnection(_options, done) {
+        bound.then((error) => {
+          if (!error) return net.connect(candidate);
+          if (error.code !== "EPERM") throw error;
+          return inMemoryConnection(server);
+        }).then((client) => done(null, client), done);
+      },
+    };
+    return sinkTransport;
+  }
   process.once("exit", () => {
     try {
       fs.unlinkSync(candidate);
@@ -330,8 +365,8 @@ function ensureSink() {
       // already gone
     }
   });
-  sinkPath = candidate;
-  return sinkPath;
+  sinkTransport = { socketPath: candidate, agent: false };
+  return sinkTransport;
 }
 
 // ---------------------------------------------------------------------------
@@ -382,11 +417,10 @@ function redirectToSink(via, args) {
   headers["x-hone-egress-host"] = normalizeHost(host);
   return originalHttpRequest(
     {
-      socketPath: ensureSink(),
+      ...ensureSink(),
       method: options.method || "GET",
       path: reqPath,
       headers,
-      agent: false,
     },
     callback,
   );

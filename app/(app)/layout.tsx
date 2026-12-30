@@ -1,5 +1,7 @@
 import { OwnerFreeTimeNotice } from "@/lib/commercial/OwnerFreeTimeNotice";
 import { readFreeAccessNotice } from "@/lib/commercial/owner-agreement";
+import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
+import { billingRuntimeEnabled } from "@/lib/subscriptions/plans";
 import { OwnerBillingNotice } from "@/lib/subscriptions/OwnerBillingNotice";
 import { OwnerSupportNotice } from "@/lib/support-access/OwnerSupportNotice";
 import { readSupportNotice } from "@/lib/support-access/owner";
@@ -72,6 +74,7 @@ export default async function AppLayout({
             studio,
           }),
         ),
+        practitioner.role === "owner" && billingRuntimeEnabled(process.env) ? readOwnerBilling(studio.id) : null,
         practitioner.role === "owner" ? readFreeAccessNotice(studio.id) : null,
         practitioner.role === "owner" ? readSupportNotice(studio.id) : null,
       ]),

@@ -3,6 +3,8 @@ import { expect, it, vi } from "vitest";
 import { StudioClockProvider } from "@/components/studio-clock";
 import type { StudioClock } from "@/lib/booking/studio-clock";
 
+const shell = vi.hoisted(() => ({ role: "owner", notice: vi.fn(), waitlist: vi.fn(async () => false) }));
+vi.mock("@/lib/subscriptions/owner-billing", () => ({ readOwnerBilling: shell.notice }));
 const VANCOUVER = "America/Vancouver";
 const portal = vi.hoisted(() => ({ presentation: null as object | null }));
 
@@ -13,7 +15,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({
-    practitioner: { id: "owner", role: "owner", display_name: "Owner" }, studio: { id: "studio", name: "Studio", timezone: VANCOUVER },
+    practitioner: { id: "owner", role: shell.role, display_name: "Owner" }, studio: { id: "studio", name: "Studio", timezone: VANCOUVER },
   }),
   getRequestAuthUser: async () => null,
   getRequestUserMetadata: async () => ({}),
@@ -22,7 +24,7 @@ vi.mock("@/lib/supabase/queries", () => ({
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => { throw new Error("no database in this test"); } }));
 vi.mock("@/lib/admin", () => ({ isAdmin: () => false }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: vi.fn() }));
-vi.mock("@/lib/settings/nav-registry", () => ({ showWaitlistInPrimaryNav: async () => false }));
+vi.mock("@/lib/settings/nav-registry", () => ({ showWaitlistInPrimaryNav: shell.waitlist }));
 vi.mock("@/app/(app)/page-studio-actions", () => ({ pageStudioStatusAction: vi.fn() }));
 vi.mock("@/app/(auth)/no-access/actions", () => ({ switchStudioAction: vi.fn() }));
 vi.mock("@/app/(app)/HeaderCluster", () => ({ HeaderCluster: () => null }));
@@ -68,4 +70,33 @@ it("the signed-in layout sends the studio's offsets with every page", async () =
 it.each([null, {}])("the client portal sends the studio's offsets (published look: %s)", async (presentation) => {
   portal.presentation = presentation;
   expect(winterOffset(await PortalPage({}))).toEqual([VANCOUVER, -420]);
+});
+
+it("starts the owner billing read before navigation resolves and skips it for staff or disabled billing", async () => {
+  let started = false;
+  shell.notice.mockResolvedValue({ billing: null, error: false });
+  shell.notice.mockClear();
+  try {
+    vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+    shell.role = "practitioner";
+    await AppLayout({ children: null });
+    shell.role = "owner";
+    vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "false");
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "");
+    vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false");
+    await AppLayout({ children: null });
+    expect(shell.notice).not.toHaveBeenCalled();
+    vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+    shell.waitlist.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      started = shell.notice.mock.calls.length === 1;
+      return true;
+    });
+    await AppLayout({ children: null });
+    expect(started).toBe(true);
+    expect(shell.notice).toHaveBeenCalledExactlyOnceWith("studio");
+  } finally {
+    shell.role = "owner";
+    vi.unstubAllEnvs();
+  }
 });

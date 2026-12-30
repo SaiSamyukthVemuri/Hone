@@ -5,7 +5,10 @@ import { loadMonthlyReview } from "@/lib/business-analytics/server/monthly-revie
 import { compareFiles } from "@/app/(app)/financials/analytics/review/actions";
 import MonthlyReview from "@/app/(app)/financials/analytics/review/page";
 
+const forecast = vi.hoisted(() => vi.fn(async () => ({ ok: false })));
+vi.mock("@/lib/business-analytics/server/service-forecast", () => ({ loadServiceForecast: forecast }));
 const db = vi.hoisted(() => ({
+  onMoney: null as null | (() => void),
   currency: true, role: "owner", active: true, studio: "studio-a", count: 1, reads: 0, ids: [] as string[], failMoney: false, failSource: false,
   visits: [] as Array<{id:string; clientId:string; startsAt:string; serviceId:string; durationMinutes:number; status:string}>,
 }));
@@ -32,6 +35,7 @@ vi.mock("@/lib/finance/statement-money-read", () => ({
   readAppointmentsKeyset: async (_: unknown, id: string) => { db.ids.push(id); return {ok:true,rows:db.visits}; },
   readMoneyForAppointments: async (_:unknown,id:string, ids:string[]) => {
     db.ids.push(id);
+    db.onMoney?.();
     if (db.failMoney) throw new Error("private database error");
     return {ok:true,cardRows:[],legacyFeeRows:[],settlementRows:ids.map(appointmentId=>({
       appointmentId,method:"paid_cash",amountCents:3000,currency:"cad",quotedAmountCents:3000,
@@ -51,10 +55,34 @@ const file = (studioId = "studio-a") => JSON.stringify(forecastSnapshot({
   issuedOn:"2025-02-01", studioId, currency:"cad", prices:new Map([["s",2000]]),
   scenarios: ([30,90] as const).map(days=>({days,minutes:{low:10,typical:20,high:30},value:{low:1000,typical:3000,high:4000}})),
 }));
-beforeEach(() => Object.assign(db,{currency:true,role:"owner",active:true,studio:"studio-a",reads:0,count:1,ids:[],failMoney:false,failSource:false,
+beforeEach(() => forecast.mockClear());
+beforeEach(() => Object.assign(db,{onMoney:null,currency:true,role:"owner",active:true,studio:"studio-a",reads:0,count:1,ids:[],failMoney:false,failSource:false,
   visits:[{id:"appointment-private",clientId:"client-private",startsAt:"2025-02-02T12:00:00Z",serviceId:"s",durationMinutes:25,status:"completed"}]}));
 
 describe("monthly review in the owner session", () => {
+  it("starts the requested forecast alongside the money read once owner and visit checks pass", async () => {
+    let concurrent = false;
+    db.onMoney = () => { concurrent = forecast.mock.calls.length === 1; };
+    const html = renderToStaticMarkup(await MonthlyReview({ searchParams: Promise.resolve({ month: "2025-02", forecast: "1" }) }));
+    expect(concurrent).toBe(true);
+    expect(forecast).toHaveBeenCalledExactlyOnceWith(owner.practitioner, owner.studio, expect.any(Date), "cad");
+    expect(html).toContain("$30.00");
+  });
+  it("skips the projection for ordinary reads, mismatched owners, unknown currency, overlaps and incomplete history", async () => {
+    await page();
+    const request = () => MonthlyReview({ searchParams: Promise.resolve({ month: "2025-02", forecast: "1" }) });
+    db.studio = "other";
+    await request();
+    db.studio = "studio-a";
+    db.currency = false;
+    await request();
+    db.currency = true;
+    db.count = 2;
+    await request();
+    db.visits.push({ ...db.visits[0], id: "different" });
+    await request();
+    expect(forecast).not.toHaveBeenCalled();
+  });
   it("blocks unauthorized page and action reads before fetching records", async () => {
     for (const patch of [{role:"receptionist"},{role:"practitioner"},{role:"owner",active:false},{active:true,studio:"studio-b"}]) {
       Object.assign(db,patch);

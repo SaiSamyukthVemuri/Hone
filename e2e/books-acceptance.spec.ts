@@ -79,6 +79,38 @@ async function addExpense(page: Page, fill: { vendor: string; total: string; cat
 }
 
 test.describe("Books acceptance in a real browser", () => {
+  test("outside income correction survives reload and counts once", async ({ page }) => {
+    const sample = await studio("CA", "cad", false);
+    await loginAsOwner(page, sample);
+    await books(page);
+    const openIncome = async () => {
+      await tab(page, "Expenses");
+      await page.getByRole("group", { name: "Expenses sections" }).getByRole("button", { name: "Income outside Hone" }).click();
+    };
+    await openIncome();
+    const amount = page.getByLabel(/^Amount received/);
+    await amount.fill("123.45");
+    await page.getByLabel("Description", { exact: true }).fill("Synthetic sale");
+    await page.getByRole("button", { name: "Save income" }).click();
+    await expect(page.getByText("Income saved.")).toBeVisible();
+    const entry = page.getByRole("listitem").filter({ hasText: "Synthetic sale" });
+    await expect(entry).toContainText("$123.45");
+    await entry.getByRole("button", { name: /^Edit income on/ }).click();
+    await expect(amount).toHaveValue("123.45");
+    await amount.fill("145.67");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByText("Income updated.")).toBeVisible();
+    await page.reload();
+    await openIncome();
+    await expect(entry).toHaveCount(1);
+    await expect(entry).toContainText("$145.67");
+    await noHorizontalScroll(page, "corrected income");
+    const rows = await sql<{ cents: number; active: boolean }>(
+      "select amount_cents::int as cents, voided_at is null as active from public.practice_external_income where studio_id = $1 order by amount_cents",
+      [sample.studioId]);
+    expect(rows).toEqual([{ cents: 12345, active: false }, { cents: 14567, active: true }]);
+  });
+
   test("the Canadian studio: plain amounts are CAD, a US purchase keeps both amounts, and a receipt lands in its private folder", async ({ page }) => {
     await loginAsOwner(page, cad);
     await books(page);
