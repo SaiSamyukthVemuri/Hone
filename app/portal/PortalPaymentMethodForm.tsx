@@ -337,6 +337,7 @@ function PaymentForm({
   const [phase, setPhase] = useState<SubmitPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const cancelled = useRef(false);
+  const confirming = useRef(false);
   const pageChanged = useRef(false);
   const submitting = phase === "submitting" || phase === "finalizing";
 
@@ -349,15 +350,26 @@ function PaymentForm({
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!stripe || !elements) return;
+    if (!stripe || !elements || phase !== "idle" || confirming.current) return;
+    confirming.current = true;
     setPhase("submitting");
     setError(null);
     // Security: no card reaches Stripe unless this browser is still signed in as the page's client.
-    const refusal = await confirmForThisPage(setupIntentId)
-      .then((r) => (r.ok ? null : r.error), () => "We could not check your sign-in. Please try again.");
-    if (refusal) {
-      setError(refusal);
-      setPhase("idle");
+    const current = await confirmForThisPage(setupIntentId).catch(() => null);
+    if (cancelled.current) return;
+    if (!current?.ok || !["saved", "rejected", "pending"].includes(current.state)) {
+      confirming.current = false;
+      setError(current && !current.ok ? current.error : "We could not check your sign-in. Please try again.");
+      setPhase(pageChanged.current ? "pageChanged" : "idle");
+      return;
+    }
+    if (current.state === "saved") {
+      setPhase("saved");
+      router.refresh();
+      return;
+    }
+    if (current.state !== "pending") {
+      setPhase("rejected");
       return;
     }
     const { error: stripeErr } = await stripe.confirmSetup({
@@ -367,8 +379,10 @@ function PaymentForm({
         return_url: `${window.location.origin}/portal`,
       },
     });
+    if (cancelled.current) return;
     if (stripeErr) {
       setError(stripeErr.message ?? "Couldn't save the card.");
+      confirming.current = false;
       setPhase("idle");
       return;
     }
