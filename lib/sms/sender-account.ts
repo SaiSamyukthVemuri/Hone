@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { readStoredSenderAccount, type SenderKey } from "./sender-account-read";
 import { sameAccount, type TwilioAccount } from "./twilio-account";
 
-export type SenderAccountCheck = "same" | "no_sender" | "not_applied" | "different" | "unreadable";
+export type SenderAccountCheck = "same" | "no_sender" | "unassigned" | "not_applied" | "different" | "unreadable";
 export type StudioSenderAccount = { ok: true; account: TwilioAccount } | { ok: false; reason: "no_sender" | "not_known" | "stopped" | "unreadable" };
 
 type RecordAlert = typeof import("@/lib/ops/alerts").recordOpsAlert;
@@ -54,10 +54,24 @@ export async function senderAccountFor(admin: SupabaseClient, key: SenderKey): P
 }
 
 // Security: a sender stored on another account, or on none, is never bought for, read or texted from.
-export async function checkSenderAccount(admin: SupabaseClient, using: TwilioAccount, key: SenderKey): Promise<SenderAccountCheck> {
+export async function checkSenderAccount(
+  admin: SupabaseClient,
+  using: TwilioAccount,
+  key: SenderKey,
+  assignment: "historical" | "current" = "historical",
+): Promise<SenderAccountCheck> {
   const stored = await readStoredSenderAccount(admin, key);
   if (stored.state !== "stored") return stored.state;
-  if (stored.account && sameAccount(stored.account, using)) return "same";
+  if (stored.account && sameAccount(stored.account, using)) {
+    if (assignment !== "current") return "same";
+    // Security: 0650 includes released numbers for late reports unless the lookup also names the studio.
+    if (!stored.studioId || !key.phoneNumber) return "unassigned";
+    const current = await readStoredSenderAccount(admin, { studioId: stored.studioId, phoneNumber: key.phoneNumber });
+    if (current.state === "no_sender") return "unassigned";
+    if (current.state !== "stored") return "unreadable";
+    if (current.studioId !== stored.studioId || !current.account || !sameAccount(current.account, using)) return "unreadable";
+    return "same";
+  }
   if (!stored.account) await alertUnknown(stored.studioId);
   else await alertDifferent(stored.studioId, using.owner, stored.account.owner);
   return "different";

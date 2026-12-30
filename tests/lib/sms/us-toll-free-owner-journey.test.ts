@@ -111,6 +111,7 @@ const admin = {
       const approved = row?.status === "active" && registration?.sender_id === row.id && registration.phone_number === row.phoneNumber && registration.status === "approved";
       return Promise.resolve({ data: approved ? [{ messaging_service_sid: row!.messagingServiceSid, phone_number: row!.phoneNumber }] : [], error: null });
     }
+    if (fn === "sms_client_consent_version") return Promise.resolve({ data: "appointment_sms_consent_v2", error: null });
     if (fn === "sms_send_permission_facts") {
       return Promise.resolve({ data: { phone: CLIENT_PHONE, purposes: ["appointment_confirmations", "appointment_reminders"], unworded_consent: false, keywords: [] }, error: null });
     }
@@ -181,7 +182,7 @@ const sendToClient = (textingOn = true) =>
     manageUrl: null,
   } as never);
 
-const PROCESS_ENV = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "HONE_SMS_STUDIO_ALLOWLIST", "TWILIO_HONE_NOTIFICATION_EMAIL", "TWILIO_HONE_ACCOUNT_SID", "TWILIO_HONE_AUTH_TOKEN", "TWILIO_HONE_REGISTRATION_ENABLED", "TWILIO_HONE_SENDING_ENABLED"] as const;
+const PROCESS_ENV = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "HONE_SMS_STUDIO_ALLOWLIST", "HONE_SMS_OWN_NUMBER_STUDIOS", "TWILIO_HONE_NOTIFICATION_EMAIL", "TWILIO_HONE_ACCOUNT_SID", "TWILIO_HONE_AUTH_TOKEN", "TWILIO_HONE_REGISTRATION_ENABLED", "TWILIO_HONE_SENDING_ENABLED"] as const;
 const saved: Record<string, string | undefined> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
@@ -196,6 +197,7 @@ beforeEach(() => {
   activations = 0;
   for (const k of PROCESS_ENV) saved[k] = process.env[k];
   Object.assign(process.env, HONE_OPEN_ENV);
+  process.env.HONE_SMS_OWN_NUMBER_STUDIOS = STUDIO;
   process.env.TWILIO_HONE_NOTIFICATION_EMAIL = FORM_ENV.TWILIO_HONE_NOTIFICATION_EMAIL;
   process.env.VERCEL_ENV = "production";
   process.env.SMS_PHONE_HASH_KEYS = ENV.SMS_PHONE_HASH_KEYS;
@@ -317,7 +319,7 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     const phoneNumber = "+12125550100";
     const claim = await store.claim({ studioId: STUDIO, actorUserId: OWNER, country: "US", areaCode: "212", phoneNumber });
     if (!claim.senderId || !claim.claimKey) throw new Error("expected initial local claim");
-    if (purchased) expect((await provider.purchaseNumber({ claimKey: claim.claimKey, phoneNumber })).ok).toBe(true);
+    if (purchased) expect((await provider.purchaseNumber({ authorize: async () => true, claimKey: claim.claimKey, phoneNumber })).ok).toBe(true);
     store.now += store.leaseMs + 1;
     const recoverLocal = async () => ({ senderId: claim.senderId!, phoneNumber, areaCode: "212" });
     const out = await pickerSelect({ ...ctx(), recoverLocal }, { country: "US", areaCode: null, phoneNumber, testDestination: OWNER_PHONE, testVerificationId: await verifiedTestPhone(), identity: IDENTITY, consent: CONSENT });

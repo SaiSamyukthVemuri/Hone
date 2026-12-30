@@ -469,7 +469,13 @@ describe("matrix integrity", () => {
     for (const seam of PR5_SEAMS) for (const id of seam.for) expect(ids.has(id), `${seam.name} -> ${id}`).toBe(true);
   });
 });
-describe("waiting on the new PR1 head, PR5 or the owner", () => {
+describe("unresolved decisions and their coverage", () => {
+  it("W4 requires both inbound handling and consent transition tests", () => {
+    const row = MATRIX.find(({ id }) => id === "W4");
+    expect(row?.status).toBe("covered-elsewhere");
+    expect(row?.coveredBy).toContain("tests/app/api/twilio-two-accounts.test.ts");
+    expect(row?.coveredBy).toContain("tests/lib/sms/non-studio-number-transitions.test.ts");
+  });
   for (const r of MATRIX.filter((x) => x.status === "waiting-on-pr1-head" || x.status === "waiting-on-pr5" || x.status === "needs-sam-ruling")) {
     it.todo(`${r.id} [${r.status}] ${r.title} :: ${(r.seams ?? [r.ambiguity ?? ""])[0]}`);
   }

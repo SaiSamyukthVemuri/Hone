@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { checkCurrentConsent } from "./current-consent";
 import { readSmsPermissionFacts } from "./consent-ledger-store";
 import { smsSendVerdict } from "./consent-ledger";
 import type { ConsentGateInput } from "./consent-gate";
@@ -11,6 +12,7 @@ export type ClientTextConsentState = "needs_renewed_consent" | "needs_fresh_cons
 export type ClientTextConsent = { state: ClientTextConsentState };
 
 type ChartClient = {
+  id?: string;
   phone: string | null;
   sms_consent_at?: string | null;
   sms_opted_out_at?: string | null;
@@ -36,7 +38,7 @@ export async function readClientTextConsent(
   const none: ClientTextConsent = { state: null };
   const studioId = studio.id;
   const phone = normalizePhoneForSms(client.phone);
-  if (!phone) return none;
+  if (!phone || !client.sms_consent_at || client.archived_at) return none;
   if (optOutConsentCannotUndo(client)) return none;
   try {
     const sender = await deps.sender(admin, studioId);
@@ -45,6 +47,10 @@ export async function readClientTextConsent(
     const read = await deps.facts(admin, studioId, phone, rowStopAt);
     if (!read.ok) return none;
     const v = smsSendVerdict(read.facts, { purpose: "appointment_reminders", sender: sender.senderE164, rowStopAt });
+    if (v.ok && client.id) {
+      const bound = await checkCurrentConsent(admin, { studioId, clientId: client.id, phone }, "appointment_reminders");
+      return !bound.ok && bound.reason !== "permission_read_failed" ? { state: bound.reason } : none;
+    }
     const state = !v.ok && (v.reason === "needs_renewed_consent" || v.reason === "needs_fresh_consent") ? v.reason : null;
     return { state };
   } catch {

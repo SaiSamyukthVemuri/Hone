@@ -250,12 +250,14 @@ async function recoverWhatTheOlderReleaseTook(from: string, to: string, person_:
   const args = ["--studio", w.studio.studioId, "--from", from, "--to", to];
   const dry = script("sms-consent-gap.mjs", args);
   const applied = script("sms-consent-gap.mjs", [...args, "--apply"]);
-  const repeated = script("sms-consent-gap.mjs", [...args, "--apply"]);
-  const result = { stops_missing_before: before, message_ids: ids.length, steps, stops_missing_after: await missing(), consents: [dry, applied, repeated].map((r) => (r.code === 0 ? JSON.parse(r.out) : r)) };
+  expect(applied.code).toBe(1);
+  expect(applied.err).toMatch(/read-only/);
+  const repeated = script("sms-consent-gap.mjs", args);
+  const result = { stops_missing_before: before, message_ids: ids.length, steps, stops_missing_after: await missing(), consents: [dry, repeated].map((r) => (r.code === 0 ? JSON.parse(r.out) : r)) };
   found.recovery = result;
   expect(result).toMatchObject({
     stops_missing_before: 1, message_ids: 1, steps: [{ held: 1, recorded: "recorded" }], stops_missing_after: 0,
-    consents: [{ missing_from_the_ledger: 1, copied: 0 }, { missing_from_the_ledger: 1, copied: 1 }, { missing_from_the_ledger: 0, copied: 0 }],
+    consents: [{ missing_from_the_ledger: 1, copied: 0 }, { missing_from_the_ledger: 1, copied: 0 }],
   });
 }
 
@@ -298,6 +300,26 @@ const withUsAccount = async () => {
   await leaveOneReminderUnsent("agreed");
 };
 
+async function agreePersonally(name: Person) {
+  const who = person(name);
+  const result = await adminQuery(
+    `select public.record_sms_consent($1, $2, $3,
+       '{appointment_confirmations,appointment_reminders}'::public.sms_consent_purpose[],
+       'Text me appointment confirmations and reminders from the studio.', 'appointment_sms_consent_v3') as count`,
+    [w.studio.studioId, who.id, who.phone],
+  );
+  expect(result.rows[0]!.count, name).toBe(2);
+}
+
+async function reconfirmGap(name: "agreed_in_the_gap" | "agreed_in_the_rollback") {
+  expect(tally("24h", (await runReminders()).texts)).toEqual({});
+  await agreePersonally(name);
+  const sent = tally("24h", (await runReminders()).texts);
+  expect(sent).toEqual({ [name]: 1 });
+  expect((await runReminders()).texts).toEqual([]);
+  found.sent_after_personal_reconfirmation = sent;
+}
+
 const stages: Record<Stage, () => Promise<void>> = {
   "1-today": async () => {
     for (const name of ["stopped", "stopped_then_started", "started_on_new"] as const) await inbound(person(name).phone, "STOP");
@@ -333,11 +355,20 @@ const stages: Record<Stage, () => Promise<void>> = {
     });
     expect(protectedRead.code, protectedRead.err).toBe(0);
     expect(JSON.parse(protectedRead.out)).toEqual(after);
-    const { lines } = compareContinuity(w.before, after) as { lines: string[] };
+    const { ok, lines } = compareContinuity(w.before, after) as { ok: boolean; lines: string[] };
     found.before_and_after = lines;
+    expect(ok).toBe(false);
+    expect(after).toMatchObject({
+      textable: { confirmations: 0, reminders: 0, without_email: 0, united_states: 0 },
+      due_48h: { reminder_24h: 0, reminder_2h: 0, without_email: 0, united_states: 0 },
+    });
     expect(lines.filter((l) => !l.startsWith("same: ")).map((l) => l.split(" ").slice(0, 2).join(" ")).sort()).toEqual([
+      "STOP: due_48h.reminder_24h", ...(TWO_HOUR_TEXTS ? ["STOP: due_48h.reminder_2h"] : []),
+      "STOP: due_48h.without_email", "STOP: textable.confirmations", "STOP: textable.reminders", "STOP: textable.without_email",
       "STOP: waitlist", "STOP: waitlist.sendable", "expected: due_48h.united_states", "expected: textable.united_states",
     ]);
+    for (const name of ["agreed", "agreed_no_email", "agreed_us_phone", "changed_phone_after_the_apply",
+      "stopped_on_new", "stopped_in_the_rollback"] as const) await agreePersonally(name);
     await acrossTheSwitch({ agreed: 1 });
     person("changed_phone_after_the_apply").phone = await changePhone(person("changed_phone_after_the_apply").id);
     await inbound(person("stopped_in_the_gap").phone, "STOP");
@@ -348,12 +379,10 @@ const stages: Record<Stage, () => Promise<void>> = {
     await leaveOneReminderUnsent("agreed", "agreed_in_the_gap");
   },
   "3-new": async () => {
-    // A client who agreed in the gap waits, with no attempt spent, until the consent is copied.
+    // Constraint: a gap stamp stays silent until the client personally reconfirms this number.
     await acrossTheSwitch({ agreed: 1 });
     await recoverWhatTheOlderReleaseTook(w.times["2-today-after-migrations start"]!, w.times["3-new start"]!, "stopped_in_the_gap");
-    const caughtUp = await runReminders();
-    found.sent_after_the_consent_copy = tally("24h", caughtUp.texts);
-    expect(tally("24h", caughtUp.texts)).toEqual({ agreed_in_the_gap: 1 });
+    await reconfirmGap("agreed_in_the_gap");
 
     const registered = script("sms-platform-number.mjs", ["--actor", "rehearsal", "--phone", SHARED_NUMBER]);
     const attributed = script("sms-platform-number.mjs", ["--actor", "rehearsal", "--phone", SHARED_NUMBER, "--attribute-legacy-stops"]);
@@ -374,7 +403,7 @@ const stages: Record<Stage, () => Promise<void>> = {
   },
   "4-rolled-back": async () => {
     // Going back, today's rules also send what the new release held back without texting, if it is still due.
-    const heldBack = { agreed_us_phone: 1, changed_phone_after_the_apply: 1 };
+    const heldBack = { agreed_us_phone: 1, changed_phone_after_the_apply: 1, agreed_then_changed_phone: 1 };
     await acrossTheSwitch({ agreed: 1, agreed_on_new: 1, ...heldBack }, heldBack);
     await inbound(person("stopped_in_the_rollback").phone, "STOP");
     await agreeOnTheBookingForm("agreed_in_the_rollback");
@@ -385,8 +414,7 @@ const stages: Record<Stage, () => Promise<void>> = {
   "5-forward-again": async () => {
     await acrossTheSwitch({ agreed: 1 });
     await recoverWhatTheOlderReleaseTook(w.times["4-rolled-back start"]!, w.times["5-forward-again start"]!, "stopped_in_the_rollback");
-    const caughtUp = await runReminders();
-    expect(tally("24h", caughtUp.texts)).toEqual({ agreed_in_the_rollback: 1 });
+    await reconfirmGap("agreed_in_the_rollback");
     await everyone(EXPECTED[STAGE as "5-forward-again"]);
     await waitlist(EXPECTED_WAITLIST[STAGE as "5-forward-again"]);
     // A STOP to the shared number before its set day blocks every number, and no START undoes it.
@@ -477,20 +505,21 @@ async function failures() {
   await recovers("allowlist_missing_at_run_time", allowlist(undefined), allowlist(listed));
   await recovers("allowlist_names_another_studio", allowlist(w.other.studioId), allowlist(listed));
   await recovers("permission_read_fails", () => provider.failDatabase.add("sms_send_permission_facts"), () => provider.failDatabase.clear(), "permission_read_failed");
+  await recovers("binding_read_fails", () => provider.failDatabase.add("sms_client_consent_version"), () => provider.failDatabase.clear(), "permission_read_failed");
   await recovers("sender_read_fails", () => provider.failDatabase.add("resolve_approved_studio_sms_sender"), () => provider.failDatabase.clear(), "sender_read_failed");
   await recovers("country_read_fails", () => provider.failDatabase.add("studio_payment_jurisdictions"), () => provider.failDatabase.clear(), "sender_read_failed");
 
   // Twilio refuses one person's text; everyone else's goes.
-  const refused = person("agreed_then_changed_phone").phone;
+  const refused = person("agreed_on_new").phone;
   provider.answer.set(refused, () => new Response(JSON.stringify({ code: 20429, message: "Too many requests" }), { status: 429 }));
   const kind = TWO_HOUR_TEXTS ? "2h" : "24h";
-  await book(w, person("agreed_then_changed_phone").id, kind);
+  await book(w, person("agreed_on_new").id, kind);
   await book(w, person("agreed").id, kind);
   const busy = await runReminders();
   provider.answer.clear();
   const next = await runReminders();
   found.twilio_busy = { during: tally(kind, busy.texts), next_run: tally(kind, next.texts) };
-  expect(found.twilio_busy).toEqual({ during: { agreed: 1 }, next_run: { agreed_then_changed_phone: 1 } });
+  expect(found.twilio_busy).toEqual({ during: { agreed: 1 }, next_run: { agreed_on_new: 1 } });
 
   // A delivery report that arrives out of order never undoes a later one.
   const t = busy.texts[0]!;

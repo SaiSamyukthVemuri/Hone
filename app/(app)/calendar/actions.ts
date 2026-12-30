@@ -96,6 +96,7 @@ function logBookingDbError(
 
 async function confirmationSmsPermitted(
   studioId: string,
+  appointmentId: string,
   phone: string,
   c: { clientSmsOptOutSource?: string | null; clientSmsOptedOutAt?: string | null; clientSmsConsentAt?: string | null },
 ): Promise<boolean> {
@@ -104,6 +105,7 @@ async function confirmationSmsPermitted(
   if (!sender.ok) return false;
   const permission = await checkAppointmentSmsPermission(admin, {
     studioId,
+    appointmentId,
     phone,
     sender: sender.senderE164,
     smsType: "confirmation",
@@ -773,7 +775,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
     sms_opt_out_source: p.clientSmsOptOutSource ?? null,
   });
   const smsPhone = normalizePhoneForSms(p.clientPhone ?? null);
-  const smsCanCarry = smsRowGate && smsPhone !== null && (await confirmationSmsPermitted(p.studio.id, smsPhone, p));
+  const smsCanCarry = smsRowGate && smsPhone !== null && (await confirmationSmsPermitted(p.studio.id, p.appointment.id, smsPhone, p));
   const intake =
     emailWanted || smsCanCarry
       ? await ensureIntakeForClient({

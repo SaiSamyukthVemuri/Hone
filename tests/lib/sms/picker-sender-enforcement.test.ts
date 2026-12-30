@@ -70,6 +70,7 @@ function admin(senderRows: unknown[], keywords: Array<Record<string, string | nu
     rpc(fn: string) {
       if (fn === "waitlist_prospect_suppression_candidates") return emptyRows();
       if (fn === "resolve_approved_studio_sms_sender") return Promise.resolve({ data: senderRows, error: null });
+      if (fn === "sms_client_consent_version") return Promise.resolve({ data: "appointment_sms_consent_v2", error: null });
       if (fn === "sms_send_permission_facts") {
         return Promise.resolve({ data: { phone: "+16475550123", purposes: BOTH, unworded_consent: false, keywords }, error: null });
       }

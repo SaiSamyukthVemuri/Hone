@@ -153,6 +153,11 @@ export type ProvisionInput = {
   statusCallbackUrl: string;
 };
 
+export type NumberOrder = Pick<ProvisionInput, "claimKey" | "phoneNumber"> & {
+  // Constraint: authorize once after preparation, immediately before ordering.
+  authorize: () => Promise<boolean>;
+};
+
 export interface SmsProvisioningProvider {
   readonly name: "twilio" | "fake";
 
@@ -185,7 +190,7 @@ export interface SmsProvisioningProvider {
   ): Promise<ProviderResult<{ messagingServiceSid: string }>>;
 
   purchaseNumber(
-    input: Pick<ProvisionInput, "claimKey" | "phoneNumber">,
+    input: NumberOrder,
   ): Promise<ProviderResult<{ phoneNumberSid: string; phoneNumber: string }>>;
 
   attachNumberToService(input: {

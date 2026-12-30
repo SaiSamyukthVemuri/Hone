@@ -4,14 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseSmsPermissionFacts, smsSendVerdict } from "@/lib/sms/consent-ledger";
 import { adminTx, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 
-// owner decision, 11 Dec 2026, option A. "Valid recorded consent" (0409 header, item 4) is exactly a clients row with sms_consent_at set,
-// sms_consent_source 'public_booking', no opt-out on the row, a sendable phone, and no opted-out client row or waitlist entry for the
-// same phone at any studio. Each one carries over as one legacy ledger row per purpose, with no expiry. This runs 0409's own statement.
 const MIGRATION = readFileSync("supabase/migrations/0409_sms_consent_ledger.sql", "utf8");
-const CARRY_OVER = MIGRATION.slice(
-  MIGRATION.indexOf("insert into public.sms_consent_events (studio_id, client_id, phone_e164, purpose, source, wording_text, wording_version, created_at)"),
-  MIGRATION.indexOf(" order by c.id, p.purpose;") + " order by c.id, p.purpose;".length,
-);
+const DOWN = readFileSync("supabase/rollbacks/0409_sms_consent_ledger.down.sql", "utf8");
+const VERSION = "appointment_sms_consent_v2";
 const CONSENTED_AT = "2026-11-03T14:15:16.123456Z";
 
 let S: SeededStudio;
@@ -58,8 +53,8 @@ async function legacyRows(q: UserQuery, clientId: string) {
   ).rows;
 }
 
-describe("existing valid recorded consent carries over (option A); nothing else does", () => {
-  it("each case, then a re-run that adds nothing, all in one rolled-back transaction", async () => {
+describe("consent must be proven for this client, studio, number and purpose", () => {
+  it("preserves evidence but never authorizes a row-only, shared or restored number", async () => {
     const rollback = new Error("rollback");
     await expect(
       adminTx(async (q) => {
@@ -89,38 +84,106 @@ describe("existing valid recorded consent carries over (option A); nothing else 
           })(),
         };
 
-        await q(CARRY_OVER);
+        const other = await seedClient(q, S, { phone: valid.display });
+        const version = async (id: string, e164: string, studioId = S.studioId, purpose = "appointment_reminders") =>
+          (await q("select public.sms_client_consent_version($1, $2, $3, $4) as v",
+            [studioId, e164, purpose, id])).rows[0]!.v;
+        const agree = async (id: string, e164: string) =>
+          (await q(`select public.record_sms_consent($1, $2, $3,
+            '{appointment_confirmations,appointment_reminders}'::public.sms_consent_purpose[],
+            'Send confirmations and reminders', $4) as n`, [S.studioId, id, e164, VERSION])).rows[0]!.n;
+        const allowed = async (e164: string, expected: boolean) => {
+          const facts = parseSmsPermissionFacts((await q("select public.sms_send_permission_facts($1, $2) as f", [S.studioId, e164])).rows[0]!.f);
+          expect(facts).not.toBeNull();
+          for (const purpose of ["appointment_confirmations", "appointment_reminders"] as const) {
+            expect(smsSendVerdict(facts!, { purpose, sender: "+16045550100" }).ok, purpose).toBe(expected);
+          }
+        };
+        expect(await legacyRows(q, included)).toEqual([]);
+        expect(await version(included, valid.e164)).toBe("");
+        await allowed(valid.e164, false);
+        for (const [name, id] of Object.entries(excluded)) expect(await legacyRows(q, id), name).toEqual([]);
 
-        const rows = await legacyRows(q, included);
-        expect(rows.map((r) => r.purpose)).toEqual(["appointment_confirmations", "appointment_reminders"]);
-        for (const r of rows) {
-          expect(r).toMatchObject({ studio_id: S.studioId, phone_e164: valid.e164, source: "legacy_client_row", wording_version: "legacy_client_row_v1", phone_verified_at: null });
-          expect(new Date(r.created_at as string).toISOString()).toBe("2026-11-03T14:15:16.123Z");
-        }
-        const micro = await q(`select bool_and(created_at = $2::timestamptz) as exact from public.sms_consent_events where client_id = $1`, [included, CONSENTED_AT]);
+        const next = phone();
+        expect(await agree(included, next.e164)).toBe(0);
+        expect(await agree(included, valid.e164)).toBe(2);
+        await allowed(valid.e164, true);
+        expect(await version(included, valid.e164)).toBe(VERSION);
+        expect(await version(included, valid.e164, S.studioId, "appointment_confirmations")).toBe(VERSION);
+        expect(await version(other, valid.e164)).toBe("");
+        expect(await version(included, valid.e164, T.studioId)).toBe("");
+        expect((await q("select public.sms_send_permission_facts($1, $2) as f", [T.studioId, valid.e164])).rows[0]!.f)
+          .toMatchObject({ purposes: [] });
+        const appointment = async (clientId: string, hour: number) => {
+          const start = new Date(Date.now() + hour * 3_600_000).toISOString();
+          return (await q(`insert into public.appointments
+            (studio_id, client_id, practitioner_id, service_id, starts_at, ends_at, duration_minutes,
+             buffer_minutes_snapshot, blocked_ends_at, status)
+            values ($1, $2, $3, null, $4, $4::timestamptz + interval '30 minutes', 30, 0,
+                    $4::timestamptz + interval '30 minutes', 'confirmed') returning id`,
+            [S.studioId, clientId, S.practitionerId, start])).rows[0]!.id as string;
+        };
+        const viaVisit = async (appointmentId: string | null, studio = S.studioId, clientId: string | null = null) =>
+          (await q("select public.sms_client_consent_version($1, $2, 'appointment_reminders', $3, $4) as v",
+            [studio, valid.e164, clientId, appointmentId])).rows[0]!.v;
+        const mine = await appointment(included, 36);
+        const theirs = await appointment(other, 38);
+        expect(await viaVisit(mine)).toBe(VERSION);
+        expect(await viaVisit(theirs)).toBe("");
+        expect(await viaVisit(mine, T.studioId)).toBe("");
+        expect(await viaVisit(theirs, S.studioId, included)).toBe("");
+        expect(await viaVisit(mine, S.studioId, included)).toBe("");
+        expect(await viaVisit(null)).toBe("");
+        // Only exercise the pre-drop guard, in this synthetic transaction. Keep every object intact.
+        const guard = DOWN.match(/do \$\$[\s\S]*?\n  end if;/)?.[0];
+        expect(guard).toContain("preserve existing consent evidence");
+        expect(guard).not.toMatch(/\bdrop\b/i);
+        await q("savepoint refuse_down");
+        await expect(q(guard + "\nend $$;")).rejects.toMatchObject({ code: "23514" });
+        await q("rollback to savepoint refuse_down");
+        expect(await viaVisit(mine)).toBe(VERSION);
+        const evidence = await legacyRows(q, included);
+        expect(evidence.map((r) => r.purpose)).toEqual(["appointment_confirmations", "appointment_reminders"]);
+        for (const r of evidence) expect(r).toMatchObject({
+          studio_id: S.studioId, phone_e164: valid.e164, source: "public_booking", wording_version: VERSION, phone_verified_at: null,
+        });
+
+        const change = (value: string | null) => q("update public.clients set phone = $2 where id = $1", [included, value]);
+        await change(valid.e164);
+        expect(await version(included, valid.e164)).toBe(VERSION);
+        await change(next.display);
+        expect(await viaVisit(mine)).toBe("");
+        expect(await version(included, valid.e164)).toBe("");
+        expect(await version(included, next.e164)).toBe("");
+        await change(valid.display);
+        await allowed(valid.e164, false);
+        expect(await version(included, valid.e164)).toBe("");
+        expect(await legacyRows(q, included)).toEqual(evidence);
+        expect(await agree(other, valid.e164)).toBe(2);
+        expect(await viaVisit(theirs)).toBe(VERSION);
+        expect(await viaVisit(mine)).toBe("");
+        expect(await version(other, valid.e164)).toBe(VERSION);
+        expect(await version(included, valid.e164)).toBe("");
+        expect(await agree(included, valid.e164)).toBe(2);
+        expect(await version(included, valid.e164)).toBe(VERSION);
+        await change(null);
+        await change(valid.display);
+        expect(await version(included, valid.e164)).toBe("");
+        expect(await version(other, valid.e164)).toBe(VERSION);
+        expect((await legacyRows(q, included)).length).toBe(4);
+        await allowed(valid.e164, true);
+        await seedClient(q, T, { phone: valid.display, optOut: "practitioner" });
+        await allowed(valid.e164, false);
+        expect(await version(other, valid.e164)).toBe(VERSION);
+        const micro = await q("select sms_consent_at = $2::timestamptz as exact from public.clients where id = $1", [included, CONSENTED_AT]);
         expect(micro.rows[0]!.exact).toBe(true);
-        for (const [name, id] of Object.entries(excluded)) {
-          expect(await legacyRows(q, id), name).toEqual([]);
-        }
-
-        const before = (await q(`select count(*)::int n from public.sms_consent_events`)).rows[0]!.n;
-        await q(CARRY_OVER);
-        expect((await q(`select count(*)::int n from public.sms_consent_events`)).rows[0]!.n).toBe(before);
-
-        const facts = parseSmsPermissionFacts((await q(`select public.sms_send_permission_facts($1, $2) as f`, [S.studioId, valid.e164])).rows[0]!.f);
-        expect(facts).not.toBeNull();
-        for (const purpose of ["appointment_confirmations", "appointment_reminders"] as const) {
-          expect(smsSendVerdict(facts!, { purpose, sender: "+16045550100" }), purpose).toEqual({ ok: true });
-        }
-        const otherStudio = parseSmsPermissionFacts((await q(`select public.sms_send_permission_facts($1, $2) as f`, [T.studioId, valid.e164])).rows[0]!.f);
-        expect(otherStudio!.purposes).toEqual([]);
         throw rollback;
       }),
     ).rejects.toBe(rollback);
   });
-  it("the statement under test is the migration's own, and it never calls now()", () => {
-    expect(CARRY_OVER.startsWith("insert into public.sms_consent_events")).toBe(true);
-    expect(CARRY_OVER).toContain("'legacy_client_row'");
-    expect(CARRY_OVER).not.toMatch(/now\(\)/i);
+  it("0409 contains only the explicit writer and no copy of row or import stamps", () => {
+    expect(MIGRATION.match(/insert into public\.sms_consent_events\s*\(/gi)).toHaveLength(1);
+    expect(MIGRATION).toContain("v_phone, p.purpose, 'public_booking', p_wording_text, p_wording_version");
+    expect(MIGRATION).not.toContain("legacy_client_row_v1");
   });
 });

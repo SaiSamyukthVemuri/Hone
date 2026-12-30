@@ -14,10 +14,18 @@ const deps = (facts: SmsPermissionFacts | null, senderOk = true) => ({
   facts: (async () => (facts ? { ok: true, facts } : { ok: false })) as never,
 });
 const state = (facts: SmsPermissionFacts | null, senderOk = true) =>
-  readClientTextConsentState({} as never, "s", { phone: "(604) 555-0123" }, deps(facts, senderOk));
+  readClientTextConsentState({} as never, "s", { phone: "(604) 555-0123", sms_consent_at: "2026-02-01T10:00:00Z" }, deps(facts, senderOk));
 describe("the chart's text-consent state", () => {
   it("a consent under v2 (booked on #1941's form): nothing shown", async () => {
     expect(await state({ ...base, consentVersion: { appointment_reminders: "appointment_sms_consent_v2" } })).toBeNull();
+  });
+  it.each([base, { ...base, purposes: [], unwordedConsent: true }])("a different client on the same number cannot start renewal", async (facts) => {
+    const client = { id: "other", phone: base.phone, sms_consent_at: null };
+    const rpc = vi.fn(async () => ({ data: "", error: null }));
+    expect(await readClientTextConsentState({ rpc } as never, "s", client, deps(facts))).toBeNull();
+    expect(rpc).not.toHaveBeenCalled();
+    const stamped = { ...client, sms_consent_at: "2026-02-01T10:00:00Z" };
+    expect(await readClientTextConsentState({ rpc } as never, "s", stamped, deps(facts))).toBe("needs_fresh_consent");
   });
   it("a row-only consent: needs_fresh_consent", async () => {
     expect(await state({ ...base, purposes: [], unwordedConsent: true })).toBe("needs_fresh_consent");
@@ -54,7 +62,7 @@ describe("a practitioner's withdrawal offers no consent request", () => {
     const d = deps(facts);
     const factsSpy = vi.fn(d.facts as (...a: unknown[]) => unknown);
     return {
-      run: () => readClientTextConsentState({} as never, "s", { phone: "(604) 555-0123", ...client }, { ...d, facts: factsSpy as never }),
+      run: () => readClientTextConsentState({} as never, "s", { phone: "(604) 555-0123", sms_consent_at: "2026-02-01T10:00:00Z", ...client }, { ...d, facts: factsSpy as never }),
       factsSpy,
     };
   };

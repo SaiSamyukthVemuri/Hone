@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readOwnNumberPlan } from "./own-number-plan";
-import { studioNamedForOwnNumber } from "./studio-allowlist";
+import { numberInScope, numberPlanException } from "./studio-allowlist";
 
 export type NumberPlan = "ok" | "no_plan" | "unreadable";
 
@@ -9,7 +9,8 @@ const NOT_PAID: ReadonlySet<unknown> = new Set(["past_due", "paused", "canceled"
 
 // Constraint: a new number needs a paid subscription today; free access and days of grace buy nothing.
 export async function planForNewNumber(admin: SupabaseClient, studioId: string, now: Date = new Date()): Promise<NumberPlan> {
-  if (studioNamedForOwnNumber(studioId)) return "ok";
+  if (!numberInScope(studioId)) return "no_plan";
+  if (numberPlanException(studioId)) return "ok";
   try {
     const { data, error } = await admin.rpc("hone_admin_subscriptions", { p_studio: studioId });
     if (error || !Array.isArray(data) || data.length > 1) return "unreadable";

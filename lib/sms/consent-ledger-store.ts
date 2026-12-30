@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
 import { ACCOUNT_SID } from "./provider/types";
+import { checkCurrentConsent } from "./current-consent";
 import { ledgerPhoneMode } from "./phone-hash";
 import { passesConsentGate, type ConsentGateInput } from "./consent-gate";
 import { sharedNumberStaysSilent, stopSender } from "./shared-number-hold";
@@ -50,7 +51,7 @@ export async function readSmsPermissionFacts(
   return { ok: true, facts, ...relatedAccounts(r.data) };
 }
 
-export type AppointmentSmsPermission = { ok: true; notApplied?: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
+export type AppointmentSmsPermission = { ok: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
 
 export function appointmentSendVerdict(
   facts: SmsPermissionFacts,
@@ -77,17 +78,16 @@ export async function checkAppointmentSmsPermission(
     sender?: string | null;
     rowStopAt?: string | null;
     rowConsentAt: string | null;
+    clientId?: string | null;
     appointmentId?: string | null;
   },
 ): Promise<AppointmentSmsPermission> {
   const purpose = purposeForSmsType(input.smsType);
   const read = await readSmsPermissionFacts(admin, input.studioId, input.phone, input.rowStopAt ?? null);
-  // Constraint: before 0410 is applied, production's rule; a row STOP stamp still refuses.
-  const verdict: AppointmentSmsPermission = !read.ok
-    ? read.notApplied
-      ? input.rowStopAt
-        ? { ok: false, reason: "stopped" }
-        : { ok: true, notApplied: true }
+  // Security: a client stamp is never enough, including during initial rollout or rollback.
+  const aggregate: AppointmentSmsPermission = !read.ok
+    ? read.notApplied && input.rowStopAt
+      ? { ok: false, reason: "stopped" }
       : { ok: false, reason: "permission_read_failed" }
     : appointmentSendVerdict(read.facts, {
         studioId: input.studioId,
@@ -95,8 +95,8 @@ export async function checkAppointmentSmsPermission(
         sender: input.sender === undefined ? null : input.sender,
         rowStopAt: input.rowStopAt ?? null,
       });
+  const verdict = aggregate.ok ? await checkCurrentConsent(admin, input, purpose) : aggregate;
   const line = { studioId: input.studioId, appointmentId: input.appointmentId ?? null, smsType: input.smsType, purpose, timestamp: new Date().toISOString() };
-  if (verdict.ok && verdict.notApplied) console.log(JSON.stringify({ event: "sms_stack_not_applied_send", ...line }));
   if (!verdict.ok) console.log(JSON.stringify({ event: "sms_send_permission_skip", reason: verdict.reason, ...line }));
   return verdict;
 }
@@ -231,11 +231,12 @@ export async function readTextingResumes(
     if (!base.ok) return { ok: false };
     const { data, error } = await admin
       .from("clients")
-      .select("studio_id, sms_consent_at, sms_opted_out_at, sms_opt_out_source, archived_at")
+      .select("id, studio_id, sms_consent_at, sms_opted_out_at, sms_opt_out_source, archived_at")
       .eq("sms_phone", e164)
       .limit(200);
     if (error || !Array.isArray(data)) return { ok: false };
     const rows = data as Array<{
+      id: string;
       studio_id: string;
       sms_consent_at: string | null;
       sms_opted_out_at: string | null;
@@ -275,8 +276,10 @@ export async function readTextingResumes(
           sms_opted_out_at: row.sms_opted_out_at, sms_opt_out_source: row.sms_opt_out_source,
         }, smsType }).ok) continue;
         const purpose = purposeForSmsType(smsType);
-        if (appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt }).ok) {
-          resumes = true;
+        if (!resumes && appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt }).ok) {
+          const bound = await checkCurrentConsent(admin, { studioId: row.studio_id, phone: e164, clientId: row.id }, purpose);
+          if (!bound.ok && bound.reason === "permission_read_failed") return { ok: false };
+          if (bound.ok) resumes = true;
         }
       }
     }

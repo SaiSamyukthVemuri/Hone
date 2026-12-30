@@ -21,7 +21,7 @@ function fakeAdmin(identityName: string | null) {
         maybeSingle: async () => {
           if (table === "clients") {
             return {
-              data: { id: CLIENT_ID, studio_id: STUDIO.id, email: "client@example.test", phone: "(604) 555-0123", archived_at: null, sms_opted_out_at: null, sms_opt_out_source: null },
+              data: { id: CLIENT_ID, studio_id: STUDIO.id, email: "client@example.test", phone: "(604) 555-0123", sms_consent_at: "2026-11-03T14:15:16Z", archived_at: null, sms_opted_out_at: null, sms_opt_out_source: null },
               error: null,
             };
           }

@@ -45,6 +45,7 @@ function fakeAdmin(rows: { client: Row; studio?: Row }) {
   };
 }
 const client = (over: Record<string, unknown> = {}) => ({
+  sms_consent_at: "2026-02-01T10:00:00Z",
   sms_opted_out_at: null,
   sms_opt_out_source: null,
   id: CLIENT_ID,
@@ -60,6 +61,15 @@ beforeEach(() => {
 });
 const paused = async () => "needs_renewed_consent" as const;
 describe("the practitioner's request", () => {
+  it("does not ask a client without their own stamp even if another client agreed on that phone", async () => {
+    const sent: unknown[] = [];
+    const result = await issueSmsConsentRequest(fakeAdmin({ client: client({ sms_consent_at: null }) }), {
+      studio: STUDIO, clientId: CLIENT_ID, now: NOW, state: paused,
+      send: async (message) => (sent.push(message), { ok: true as const }),
+    });
+    expect(result.ok).toBe(false);
+    expect(sent).toEqual([]);
+  });
   it("is refused on the SERVER unless the client is in a paused state with no standing STOP (Privacy C.2 item 2)", async () => {
     const sent: unknown[] = [];
     const send = async (m: unknown) => (sent.push(m), { ok: true as const });

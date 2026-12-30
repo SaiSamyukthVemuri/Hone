@@ -5,7 +5,7 @@ import { OLDER_ACCOUNT_HELP_REPLY } from "@/lib/sms/appointment-sms-copy";
 import { madeUpTwilio } from "@/tests/lib/sms/helpers/made-up-twilio";
 
 type Stored = "absent" | "broken" | "none" | "legacy" | "us" | "ca" | null;
-const h = vi.hoisted(() => ({ keywords: [] as Array<{ sender: string; kind: string }>, reports: [] as unknown[], alerts: [] as string[], told: [] as Array<{ event: string; severity: string; dedupeKey?: string }>, receipts: new Set<string>(), due: null as null | { from: string; marked: boolean }, noted: 0, finished: [] as string[], recordFails: false, resumes: false, help: 0, stored: "us" as Stored, known: { us: "active", ca: "active" } as Record<"us" | "ca", string>, reads: 0 }));
+const h = vi.hoisted(() => ({ keywords: [] as Array<{ sender: string; kind: string }>, reports: [] as unknown[], alerts: [] as string[], told: [] as Array<{ event: string; severity: string; dedupeKey?: string }>, receipts: new Set<string>(), due: null as null | { from: string; marked: boolean }, noted: 0, finished: [] as string[], recordFails: false, resumes: false, help: 0, stored: "us" as Stored, assignment: "held" as "held" | "orphan" | "released" | "changed_account" | "changed_studio" | "unreadable", known: { us: "active", ca: "active" } as Record<"us" | "ca", string>, reads: 0 }));
 vi.unmock("@/lib/sms/sender-account-read");
 vi.unmock("@/lib/sms/subaccount-key");
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: { event: string; severity: string; dedupeKey?: string }) => void (h.alerts.push(a.event), h.told.push(a)) }));
@@ -38,7 +38,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           if (h.stored === "absent") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function public.studio_sms_sender_account(p_phone_number, p_studio_id) in the schema cache", hint: null } });
           if (h.stored === "broken") return Promise.resolve({ data: null, error: { code: "08006", message: "connection lost" } });
           const sid = h.stored === "us" ? US_SUB_SID : h.stored === "ca" ? CA_SUB_SID : null;
-          const row = { studio_id: null, account_owner: sid ? "hone" : h.stored, account_sid: sid, account_country: null, account_state: sid ? "active" : null };
+          const row = { studio_id: h.assignment === "orphan" ? null : ROW, account_owner: sid ? "hone" : h.stored, account_sid: sid, account_country: null, account_state: sid ? "active" : null };
+          if (args.p_studio_id !== null) {
+            if (args.p_studio_id !== ROW || !args.p_phone_number || h.assignment === "released") return Promise.resolve({ data: [], error: null });
+            if (h.assignment === "unreadable") return Promise.resolve({ data: null, error: { code: "08006", message: "connection lost" } });
+            if (h.assignment === "changed_account") row.account_sid = CA_SUB_SID;
+            if (h.assignment === "changed_studio") row.studio_id = "other";
+          }
           return Promise.resolve({ data: h.stored === "none" ? [] : [row], error: null });
         }
         if (fn === "studio_twilio_account") {
@@ -112,6 +118,7 @@ beforeEach(() => {
   h.help = 0;
   h.reads = 0;
   h.stored = "us";
+  h.assignment = "held";
   h.known = { us: "active", ca: "active" };
   forgetAllSubaccountKeys();
   twilio = madeUpTwilio({});
@@ -187,6 +194,62 @@ describe("a studio's own number while its texts are switched off", () => {
     h.resumes = true;
     vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", "");
     for (const body of ["START", "HELP"]) expect(await (await text("legacy", SHARED, body)).text(), body).toContain("<Message>");
+  });
+});
+
+// W4: a valid signature and a historical owner are not proof that a studio still holds the number.
+describe.each([
+  ["reserved", "legacy", "+18885550191", "none", "held"],
+  ["unknown", "legacy", "+16045550192", "none", "held"],
+  ["released on the older account", "legacy", "+16045550193", "legacy", "released"],
+  ["released on the commercial account", "us", TOLL_FREE, "us", "released"],
+  ["no studio on the historical record", "us", TOLL_FREE, "us", "orphan"],
+  ["no matching assignment on the commercial account", "ca", "+16045550194", "none", "held"],
+] as const)("W4: %s", (_example, account, number, stored, assignment) => {
+  beforeEach(() => {
+    h.stored = stored;
+    h.assignment = assignment;
+    h.resumes = true;
+    vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", "true");
+  });
+
+  it.each(["START", "UNSTOP"])("%s cannot lift any STOP even on replay", async (word) => {
+    for (const until of ["", "2026-01-01"]) {
+      vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", until);
+      const response = await text(account, number, word);
+      expect([response.status, await response.text()]).toEqual([200, SILENT]);
+      expect(h.keywords).toEqual([]);
+      expect(h.help).toBe(0);
+      if (assignment !== "held") expect(h.alerts).not.toContain("twilio_inbound_number_on_other_account");
+    }
+  });
+
+  it.each(["STOP", "REVOKE", "stop texting me"])("%s remains recorded on its own destination with no reply", async (word) => {
+    const response = await text(account, number, word);
+    expect(h.keywords).toEqual([{ sender: number, kind: "stop" }]);
+    expect([response.status, await response.text()]).toEqual([200, SILENT]);
+  });
+});
+
+describe("W4: prove current ownership before a restart", () => {
+  it.each(["unreadable", "changed_account", "changed_studio"] as const)("%s does not lift anything", async (assignment) => {
+    h.assignment = assignment;
+    h.resumes = true;
+    vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", "true");
+    const response = await text("us", TOLL_FREE, "START");
+    expect([response.status, await response.text()]).toEqual([200, SILENT]);
+    expect(h.keywords).toEqual([]);
+    if (assignment === "unreadable") expect(h.alerts).toContain("twilio_inbound_start_record_failed");
+  });
+  it("still records a late delivery receipt on a released number", async () => {
+    h.assignment = "released";
+    expect((await report("us", TOLL_FREE)).status).toBe(200);
+    expect(h.reports).toHaveLength(1);
+  });
+  it.each(["legacy", "us"] as const)("allows an assigned %s number to receive UNSTOP", async (account) => {
+    h.stored = account;
+    expect((await text(account, TOLL_FREE, "UNSTOP")).status).toBe(200);
+    expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "start" }]);
   });
 });
 
@@ -347,6 +410,41 @@ describe("a text that no try could check is read from Twilio afterwards", () => 
     bodies.forEach((body, i) => arrives(i, body, 10 - i));
     await run();
     expect(h.keywords.map((k) => k.kind)).toEqual(kinds);
+  });
+  it.each([
+    ["STOP", "START"],
+    ["REVOKE", "UNSTOP"],
+    ["stop texting me", "START"],
+  ])("W4: a missed %s stays effective despite a later %s to a released number", async (optOut, restart) => {
+    h.assignment = "released";
+    arrives(1, optOut, 10);
+    arrives(2, restart, 5);
+    expect((await run()).body).toMatchObject({ recovered: 1, startsLeft: 0, incomplete: 0 });
+    expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
+    expect(h.receipts.has(sid(1))).toBe(true);
+    expect(h.receipts.has(sid(2))).toBe(false);
+    expect(h.finished).toHaveLength(1);
+    h.due = { from: "2027-01-05T00:00:00Z", marked: true };
+    expect((await run()).body).toMatchObject({ recovered: 0, startsLeft: 0, incomplete: 0 });
+    expect(h.keywords).toHaveLength(1);
+  });
+  it("W4: a restart received while assigned remains a boundary even after release", async () => {
+    h.assignment = "released";
+    arrives(1, "STOP", 12);
+    arrives(2, "START", 10);
+    h.receipts.add(sid(2));
+    arrives(3, "UNSTOP", 5);
+    expect((await run()).body).toMatchObject({ recovered: 0, startsLeft: 0, incomplete: 0 });
+    expect(h.keywords).toEqual([]);
+    expect(h.finished).toHaveLength(1);
+  });
+  it("W4: an unreadable assignment cannot clear recovery when a restart could hide a STOP", async () => {
+    h.assignment = "unreadable";
+    arrives(1, "STOP", 10);
+    arrives(2, "START", 5);
+    expect((await run()).body).toMatchObject({ recovered: 0, incomplete: 1 });
+    expect(h.finished).toEqual([]);
+    expect(h.keywords).toEqual([]);
   });
   it.each([["STOP", "START"], ["START", "STOP"]])("a missed %s does not undo a later %s that did reach Hone", async (missed, later) => {
     arrives(1, missed, 10);

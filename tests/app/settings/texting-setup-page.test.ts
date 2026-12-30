@@ -5,16 +5,18 @@ import type { SharedTextingState } from "@/lib/sms/shared-texting";
 
 const m = vi.hoisted(() => ({
   country: vi.fn(), smsCountry: vi.fn(), sender: vi.fn(), resolved: vi.fn(), pause: vi.fn(), listed: vi.fn(), own: vi.fn(), reading: vi.fn(),
-  recovery: vi.fn(), identity: vi.fn(), shared: vi.fn(), profile: vi.fn(), reminders: vi.fn(), createdAt: vi.fn(),
+  recovery: vi.fn(), identity: vi.fn(), subscription: vi.fn(), shared: vi.fn(), profile: vi.fn(), reminders: vi.fn(), createdAt: vi.fn(),
 }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({
     practitioner: { role: "owner", user_id: "owner", email: "private@owner.example", phone: "+16045550999" },
-    studio: { id: "studio", name: "Maple Studio", timezone: "America/Toronto", created_at: m.createdAt(), postcare_contact_email: "care@maple.example", owner_email: "private@owner.example", send_confirmation_sms: true },
+    studio: { id: "11111111-1111-4111-8111-111111111111", name: "Maple Studio", timezone: "America/Toronto", created_at: m.createdAt(), postcare_contact_email: "care@maple.example", owner_email: "private@owner.example", send_confirmation_sms: true },
   }),
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: m.reminders }) }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
+  rpc: (fn: string, args: unknown) => fn === "hone_admin_subscriptions" ? m.subscription(args) : m.reminders(fn, args),
+}) }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: m.country }));
 vi.mock("@/lib/sms/sender-approval-read", () => ({ readOwnSenderReading: m.reading }));
 vi.mock("@/lib/sms/sender-setup-recovery", () => ({ readOwnSenderRecovery: m.recovery }));
@@ -35,7 +37,7 @@ vi.mock("@/components/settings/view-heading", () => ({ OwnerOnlyNotice: () => nu
 
 const { default: Page } = await import("@/app/(app)/settings/integrations/text-messaging/page");
 const { renderToStaticMarkup } = await import("react-dom/server");
-const row = (over: Record<string, unknown>) => ({ ok: true, sender: { id: "s", studio_id: "studio", status: "active", phone_number: null, last_error_code: null, last_test_ok_at: null, ...over } });
+const row = (over: Record<string, unknown>) => ({ ok: true, sender: { id: "s", studio_id: "11111111-1111-4111-8111-111111111111", status: "active", phone_number: null, last_error_code: null, last_test_ok_at: null, ...over } });
 const render = async () => renderToStaticMarkup((await Page()) as ReactNode).replace(/&#x27;/g, "'");
 const SHARED_NUMBER = "+14165550100";
 const inCountry = (country: "CA" | "US") => {
@@ -67,6 +69,7 @@ beforeEach(() => {
   m.recovery.mockResolvedValue(null);
   m.createdAt.mockReturnValue("2026-12-23T00:00:00Z");
   m.reminders.mockResolvedValue({ data: "none", error: null });
+  m.subscription.mockResolvedValue({ data: [{ studio_id: "11111111-1111-4111-8111-111111111111", status: "active", cancel_at: null }], error: null });
   m.identity.mockResolvedValue(null);
   m.shared.mockReturnValue("not_open" satisfies SharedTextingState);
   m.profile.mockResolvedValue(null);
@@ -74,6 +77,7 @@ beforeEach(() => {
   vi.stubEnv("TWILIO_ACCOUNT_SID", "AC-test");
   vi.stubEnv("TWILIO_AUTH_TOKEN", "token-test");
   for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
+  vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", "11111111-1111-4111-8111-111111111111");
   vi.stubEnv("TWILIO_HONE_NOTIFICATION_EMAIL", "verification@example.test");
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -116,6 +120,34 @@ describe("the texting setup page", () => {
     m.reminders.mockResolvedValue({ data: "on", error: null });
     ownNumber("awaiting_verification", "pending", "+18335550102");
     expect(await render()).not.toContain('data-testid="texting-reminder-emails"');
+  });
+  it.each(["past_due", "paused", "canceled", "missing", "unknown", "unreadable"])("an invited studio with a %s payment state has no purchase controls", async (status) => {
+    inCountry("US");
+    m.own.mockReturnValue(true);
+    m.subscription.mockResolvedValue({
+      data: status === "missing" ? [] : [{ studio_id: "11111111-1111-4111-8111-111111111111", status, cancel_at: null }],
+      error: status === "unreadable" ? { code: "08006" } : null,
+    });
+    const html = await render();
+    expect(m.subscription).toHaveBeenCalledWith({ p_studio: "11111111-1111-4111-8111-111111111111" });
+    expect(html).not.toContain("Choose your number");
+    if (status === "unknown" || status === "unreadable") {
+      expect(card(html)).toBe("unreadable");
+    } else {
+      expect(view(html)).toBe("closed");
+      expect(html).toContain("Texts come with a Hone plan. Email reminders still go out.");
+    }
+  });
+  it("a held number and shared Canadian routing do not use the initial purchase check", async () => {
+    m.own.mockReturnValue(true);
+    inCountry("US");
+    ownNumber("awaiting_verification", "pending", "+18445550123");
+    expect(view(await render())).toBe("waiting");
+    inCountry("CA");
+    m.sender.mockResolvedValue({ ok: true, sender: null });
+    sharedApproved();
+    expect(view(await render())).toBe("ready");
+    expect(m.subscription).not.toHaveBeenCalled();
   });
   it("a US studio on the shared-number list is still offered only its own toll-free number", async () => {
     inCountry("US");
@@ -196,6 +228,14 @@ describe("the texting setup page", () => {
     expect(html).toContain("Setup stopped, and Hone has to finish it. You don't need to do anything. Email reminders still go out.");
     expect(html).not.toMatch(/reload/i);
     expect(html).not.toMatch(/<button|<input/);
+  });
+  it("a held number outside the one-studio window cannot start a filing", async () => {
+    inCountry("US");
+    ownNumber("awaiting_verification", "not_filed", "+18445550123");
+    vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", "22222222-2222-4222-8222-222222222222");
+    const html = await render();
+    expect(html).not.toContain('data-testid="toll-free-verification"');
+    expect(html).not.toContain("Review and resubmit");
   });
   it("a US number waiting to be filed shows the approval step alone", async () => {
     inCountry("US");

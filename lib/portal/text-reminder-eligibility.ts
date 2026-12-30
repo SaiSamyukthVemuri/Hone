@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
+import { checkCurrentConsent } from "@/lib/sms/current-consent";
 import { isTextablePhone, normalizePhoneForSms } from "@/lib/sms/phone";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 
@@ -20,11 +21,17 @@ export const TEXT_NOTICES = {
   stopped: "Texts are blocked for your number. Changing a reminder cannot undo STOP.",
 } as const;
 
-// Constraint: the one portal reader of text consent; swap its body for #2213's smsSendVerdict when that lands.
-export async function textReminderNotice(admin: SupabaseClient, client: TextClient): Promise<string> {
+export async function textReminderNotice(
+  admin: SupabaseClient,
+  client: TextClient,
+  scope: { studioId: string; clientId: string },
+): Promise<string> {
   const phone = normalizePhoneForSms(client.phone);
   if (!phone || !isTextablePhone(phone) || !clientMayReceiveSmsReminder(client)) return TEXT_NOTICES.unverified;
   const answer = await lookupPhoneWideSuppression(admin, phone, { recordedOnly: true }).catch(() => null);
   if (!answer?.ok) return TEXT_NOTICES.unknown;
-  return answer.suppressed ? TEXT_NOTICES.stopped : "";
+  if (answer.suppressed) return TEXT_NOTICES.stopped;
+  const bound = await checkCurrentConsent(admin, { ...scope, phone }, "appointment_reminders");
+  if (bound.ok) return "";
+  return bound.reason === "permission_read_failed" ? TEXT_NOTICES.unknown : TEXT_NOTICES.unverified;
 }

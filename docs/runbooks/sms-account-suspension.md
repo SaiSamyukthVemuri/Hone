@@ -92,8 +92,9 @@ depends on what it gates:
   Before it, unset or empty kept every studio on the shared number. Either way, never empty or unset it to stop texts: use the
   all-zero value in 2c. A malformed value refuses every studio and raises a critical alert.
 - **Verify starts:** unset, empty or malformed means no studio is on the list.
-- **Text setup and its test text** are not on this list. A studio created from 23 December 2026 on may start the setup by itself; an
-  earlier one only when `HONE_SMS_OWN_NUMBER_STUDIOS` names it (unset names nobody).
+- **Text setup and its test text** have separate controls. For the US pilot only a single canonical studio
+  in `HONE_SMS_OWN_NUMBER_STUDIOS` can start. The invitation cannot substitute for a current paid plan.
+  Preserve already-held numbers and all Canadian arrangements.
 
 It ships with the texting release. Until that release is deployed, this lever does not exist.
 

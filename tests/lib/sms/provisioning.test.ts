@@ -725,7 +725,7 @@ describe("at most one purchase per studio attempt", () => {
       phoneNumber: CHOSEN,
     });
     // Its purchase landed at the provider.
-    await provider.purchaseNumber({ claimKey: claim.claimKey!, phoneNumber: CHOSEN });
+    await provider.purchaseNumber({ authorize: async () => true, claimKey: claim.claimKey!, phoneNumber: CHOSEN });
     const purchasesBefore = provider.calls.purchase;
 
     // It stalls; another worker takes over.
@@ -1034,7 +1034,7 @@ describe("one claim, one number", () => {
     await attempt({ phoneNumber: OTHER });
 
     // 3. G's in-flight purchase now lands.
-    await provider.purchaseNumber({ claimKey: g1.claimKey!, phoneNumber: CHOSEN });
+    await provider.purchaseNumber({ authorize: async () => true, claimKey: g1.claimKey!, phoneNumber: CHOSEN });
 
     // TWO BILLABLE NUMBERS UNDER ONE CLAIM. This is what binding the number
     // makes unreachable: step 2 is refused outright as `number_mismatch`.

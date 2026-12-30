@@ -69,6 +69,7 @@ function db(init: { senders?: Sender[]; binding?: Binding | null; stateFails?: b
       if (fn === "studio_sms_campaign_sweep_batch") {
         return Promise.resolve({ data: senders.some((x) => x.status === "active") ? [{ studio_id: STUDIO }] : [], error: null });
       }
+      if (fn === "sms_client_consent_version") return Promise.resolve({ data: "appointment_sms_consent_v2", error: null });
       if (fn === "sms_send_permission_facts") {
         return Promise.resolve({ data: { phone: "+16475550123", purposes: ["appointment_confirmations", "appointment_reminders"], unworded_consent: false, keywords: [] }, error: null });
       }

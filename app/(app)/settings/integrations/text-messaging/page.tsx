@@ -8,8 +8,10 @@ import { Card } from "@/components/ui/card";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { createCustomerProfileStore } from "@/lib/sms/customer-profile";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
+import { planForNewNumber } from "@/lib/sms/number-plan";
 import { ownNumberPath } from "@/lib/sms/own-number-countries";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
+import { numberInScope } from "@/lib/sms/studio-allowlist";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
 import { businessFormOpen, ownNumberSetupOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
 import { readStudioSmsIdentity } from "@/lib/sms/sms-identity";
@@ -60,15 +62,25 @@ export default async function TextMessagingSetupPage() {
   const texts = openTexts?.choice ?? null;
   const setupStudio = { studioId: studio.id, studioCreatedAt: studio.created_at };
   const ownNumberOpen = ownNumberPath(facts.country) !== null && ownNumberSetupOpen(setupStudio);
+  // Constraint: a held number can need a correction after initial setup is closed.
+  const mayFile = ownNumberPath(facts.country) !== null && numberInScope(studio.id);
   const resumable = recovery !== null && ownNumberOpen;
   const askTwilioAgain = waitsForAnswer(facts) && (await studioStatusReader(admin, studio.id)) !== null;
-  const view = textingSetupView(facts, {
-    ownNumberOpen,
-    carrierFormOpen: tollFreeFormOpen(),
-    resume: resumable ? recovery.attempt : null,
-  });
+  async function checkedView(): Promise<TextingSetupView> {
+    const view = textingSetupView(facts, {
+      ownNumberOpen,
+      carrierFormOpen: mayFile && tollFreeFormOpen(),
+      resume: resumable ? recovery.attempt : null,
+    });
+    if (view.kind !== "setup" || view.step !== 1) return view;
+    const plan = await planForNewNumber(admin, studio.id);
+    if (plan === "no_plan") return { kind: "closed", reason: "no_plan" };
+    if (plan === "unreadable") return { kind: "stopped", reason: "unreadable", phone: null };
+    return view;
+  }
+  const view = await checkedView();
 
-  const profile = view.kind === "setup" && view.step === 3 && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id) : "error";
+  const profile = view.kind === "setup" && view.step === 3 && mayFile && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id) : "error";
   const business: BusinessDetails | null = profile === "error" ? null : { status: profile?.status ?? null };
 
   const studioName = studio.name.trim();

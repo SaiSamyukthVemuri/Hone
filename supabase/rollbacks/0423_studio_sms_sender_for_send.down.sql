@@ -69,9 +69,15 @@ as $$
               where v.phone is not null and s.phone_e164 = v.phone and s.sender_e164 is null and s.kind = 'stop')
   select jsonb_build_object(
     'phone', v.phone,
+    'withdrawn', p_studio_id is not null and v.phone is not null and exists (
+      select 1 from public.clients withdrawn
+       where withdrawn.sms_opted_out_at is not null
+         and withdrawn.sms_opt_out_source is distinct from 'twilio_stop'
+         and withdrawn.sms_phone = v.phone
+    ),
     'purposes', coalesce((
       select jsonb_agg(distinct e.purpose::text)
-        from public.sms_consent_events e
+        from public.sms_consent_events e join public.sms_client_consent_bindings b on b.event_id = e.id and b.client_id = e.client_id
        where v.phone is not null and e.studio_id = p_studio_id and e.phone_e164 = v.phone
     ), '[]'::jsonb),
     'consents', coalesce((
@@ -84,7 +90,7 @@ as $$
         from (
           select e.purpose::text as purpose, max(e.created_at) as last_at,
                  max(e.created_at) filter (where e.phone_verified_at is not null) as last_verified_at
-            from public.sms_consent_events e
+            from public.sms_consent_events e join public.sms_client_consent_bindings b on b.event_id = e.id and b.client_id = e.client_id
            where v.phone is not null and e.studio_id = p_studio_id and e.phone_e164 = v.phone
            group by e.purpose
         ) c

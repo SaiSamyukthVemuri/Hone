@@ -181,6 +181,7 @@ describe("buying or connecting a number", () => {
   }) as never;
   it.each(["provisionStudioSmsSender", "adoptExistingStudioSmsSender"] as const)("%s: a claim not proved to be in this subaccount is given back before Twilio is asked", async (name) => {
     const { twilioProvisioningProvider } = await import("@/lib/sms/provider/twilio-provider");
+    vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", AMERICAN);
     const run = name === "provisionStudioSmsSender" ? (await import("@/lib/sms/provisioning")).provisionStudioSmsSender : (await import("@/lib/sms/adoption")).adoptExistingStudioSmsSender;
     for (const value of ["another_studio", "legacy", "unknown", "broken", "absent", "no_sender"] as const) {
       stored = value;

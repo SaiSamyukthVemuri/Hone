@@ -115,7 +115,7 @@ describe("Hone's own limit on the numbers it buys", () => {
     expect(alerts).not.toHaveBeenCalled();
     provider.reset();
     const claim = store.live(STUDIO)!.claimKey;
-    await provider.purchaseNumber({ claimKey: claim, phoneNumber: FIRST });
+    await provider.purchaseNumber({ authorize: async () => true, claimKey: claim, phoneNumber: FIRST });
     const bought = provider.calls.purchase;
     expect(await press("US")).toMatchObject({ ok: true, adopted: true });
     expect([provider.calls.purchase, store.purchaseQuestions]).toEqual([bought, 1]);

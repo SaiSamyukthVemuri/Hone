@@ -83,9 +83,9 @@ describe("the permission read", () => {
       expect(await readSmsPermissionFacts(admin(f).client, "s", PHONE), f).toEqual({ ok: false });
     }
   });
-  it("not applied: today's rule. A consented row sends; a Twilio-STOP stamp on the row still refuses", async () => {
+  it("without the ledger, stamps cannot authorize texts and a row STOP still refuses", async () => {
     const base = { studioId: "s", phone: PHONE, smsType: "confirmation" as const, rowConsentAt: "2026-10-01T00:00:00Z" };
-    expect(await checkAppointmentSmsPermission(admin("absent").client, { ...base, rowStopAt: null })).toEqual({ ok: true, notApplied: true });
+    expect(await checkAppointmentSmsPermission(admin("absent").client, { ...base, rowStopAt: null })).toEqual({ ok: false, reason: "permission_read_failed" });
     expect(await checkAppointmentSmsPermission(admin("absent").client, { ...base, rowStopAt: STAMP })).toEqual({ ok: false, reason: "stopped" });
     expect(await checkAppointmentSmsPermission(admin("other").client, { ...base, rowStopAt: null })).toEqual({ ok: false, reason: "permission_read_failed" });
     expect(await checkAppointmentSmsPermission(admin("signature").client, { ...base, rowStopAt: null })).toEqual({ ok: false, reason: "permission_read_failed" });
@@ -156,17 +156,20 @@ describe("confirmation and reminder texts on a chain without 0409/0410", () => {
     });
   const sentFrom = () => fetchMock.mock.calls.map((c) => new URLSearchParams(String((c[1] as RequestInit).body)).get("From"));
   for (const [name, send] of [["confirmation", confirm], ["24h reminder", remind]] as const) {
-    it(`${name}: a consented client with no stamp is texted from today's sender`, async () => {
+    it(`${name}: no sending from a client stamp without the phone-bound ledger`, async () => {
       const sent = await send(admin("absent"));
-      expect(sent).toMatchObject({ ok: true });
-      expect(sentFrom()).toEqual([SENDER]);
+      expect(sent).toMatchObject({ ok: false, skipped: true, reason: "permission_read_failed" });
+      expect(sentFrom()).toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
     });
     it(`${name}: the client's own Twilio-STOP stamp still refuses`, async () => {
       expect(await send(admin("absent"), { ...consented, sms_opted_out_at: STAMP, sms_opt_out_source: "twilio_stop" })).toMatchObject({ ok: false, skipped: true });
       expect(fetchMock).not.toHaveBeenCalled();
     });
-    it(`${name}: a STOP stamped on another studio's row for the phone still refuses (phone-wide suppression runs)`, async () => {
-      expect(await send(admin("absent", { clients: [stampedElsewhere("twilio_stop")] }))).toMatchObject({ ok: false, skipped: true, reason: "phone_opted_out" });
+    it(`${name}: without the ledger, a STOP elsewhere still suppresses and the missing permission prevents dispatch`, async () => {
+      const db = admin("absent", { clients: [stampedElsewhere("twilio_stop")] });
+      expect(await lookupPhoneWideSuppression(db.client, PHONE, { scope: "appointment" })).toEqual({ ok: true, suppressed: true });
+      expect(await send(db)).toMatchObject({ ok: false, skipped: true, reason: "permission_read_failed" });
       expect(fetchMock).not.toHaveBeenCalled();
     });
     it(`${name}: any other permission-read error still refuses`, async () => {

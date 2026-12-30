@@ -213,7 +213,8 @@ describe("consent per studio + phone + purpose, with the exact wording", () => {
       code: "23514",
     });
     await expect(adminQuery(`delete from public.sms_consent_events where client_id = $1`, [c.id])).rejects.toMatchObject({ code: "23514" });
-    await expect(adminTx((q) => q(`truncate public.sms_consent_events`))).rejects.toMatchObject({ code: "23514" });
+    await expect(adminTx((q) => q(`truncate public.sms_consent_events`))).rejects.toMatchObject({ code: "0A000" });
+    await expect(adminTx((q) => q(`truncate public.sms_consent_events, public.sms_client_consent_bindings`))).rejects.toMatchObject({ code: "23514" });
     await adminQuery(`delete from public.clients where id = $1`, [c.id]);
     const n = await adminQuery(`select count(*)::int n from public.sms_consent_events where client_id = $1`, [c.id]);
     expect(n.rows[0]!.n).toBe(0);

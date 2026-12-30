@@ -142,7 +142,7 @@ describe("takeover matrix: a displaced generation has ZERO authority", () => {
     expect(store.writes.every((w) => w.generation === STALE)).toBe(true);
   });
   it("ADOPTED RESOURCES: a worker that stalled AFTER buying is fenced too", async () => {
-    await provider.purchaseNumber({ claimKey: CLAIM_KEY, phoneNumber: CHOSEN });
+    await provider.purchaseNumber({ authorize: async () => true, claimKey: CLAIM_KEY, phoneNumber: CHOSEN });
     const boughtBefore = provider.calls.purchase;
     const ownedBefore = provider.ownedNumbers();
     const store = new TakeoverStore(0);
@@ -172,7 +172,7 @@ describe("the current worker reconciles and finishes", () => {
     expect(store.landedWrites().map((w) => w.result)).toEqual(["activated"]);
   });
   it("ADOPTS what a displaced predecessor bought, and buys nothing more", async () => {
-    await provider.purchaseNumber({ claimKey: CLAIM_KEY, phoneNumber: CHOSEN });
+    await provider.purchaseNumber({ authorize: async () => true, claimKey: CLAIM_KEY, phoneNumber: CHOSEN });
     const store = new TakeoverStore(Number.MAX_SAFE_INTEGER, LIVE);
     const outcome = await run(store);
     expect(outcome).toMatchObject({ ok: true, result: "activated", adopted: true });

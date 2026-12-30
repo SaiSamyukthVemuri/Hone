@@ -3,9 +3,9 @@ import { checkAppointmentSmsPermission, readSmsPermissionFacts, recordSmsConsent
 import { adminQuery, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 import { baseAppMaySend, baseAppStop, functionSql, inRolledBackTx, newAppStop, rpcOver, seedPhoneClient, sid } from "./helpers/deploy-first";
 
-// #1941 ships 0409 and 0410 deploy-first-compatible: the application deploys first, then 0409 and then 0410 are applied. These cases
-// prove each state the deploy, the apply, a mixed rollout and an application rollback can produce. "Base app" is main's application
-// (rows only); "new app" is this branch's code.
+// #2421 requires all 25 migrations before the application. Exercise the original #1941 mixed
+// states to cover interruptions and application rollback, with the old row-based app as control.
+// These compatibility cases never authorize deploying ahead of the migrations.
 
 const A = "+16045550100";
 const B = "+16045550199";
@@ -25,8 +25,8 @@ afterAll(async () => {
   await closePool();
 });
 
-const newAppVerdict = (q: UserQuery, c: { e164: string; consentAt: string | null }, sender: string, rowStopAt: string | null) =>
-  checkAppointmentSmsPermission(rpcOver(q) as never, { studioId: S.studioId, phone: c.e164, smsType: "reminder_24h", sender, rowConsentAt: c.consentAt, rowStopAt });
+const newAppVerdict = (q: UserQuery, c: { id: string; e164: string; consentAt: string | null }, sender: string, rowStopAt: string | null) =>
+  checkAppointmentSmsPermission(rpcOver(q) as never, { studioId: S.studioId, clientId: c.id, phone: c.e164, smsType: "reminder_24h", sender, rowConsentAt: c.consentAt, rowStopAt });
 const rowStop = async (q: UserQuery, id: string) =>
   ((await q(`select sms_opted_out_at from public.clients where id = $1`, [id])).rows[0]!.sms_opted_out_at as Date | null)?.toISOString() ?? null;
 // The booking form's write. The source is spread in because #1997's writer takes it; #1941's ignores it.
@@ -85,13 +85,13 @@ describe.runIf(chainHas0410)("old_app_new_schema: main's application on a chain 
 });
 
 describe.runIf(chainHas0410)("new_app_old_schema: this branch deployed before 0409 and 0410 are applied", () => {
-  it("neither applied: the reads report not applied, today's row rule decides, and a row STOP still refuses", async () => {
+  it("neither applied: the reads report not applied, the row never grants consent, and a row STOP still refuses", async () => {
     await inRolledBackTx(async (q) => {
       await drop0410(q);
       await drop0409(q);
       const c = await seedPhoneClient(q, S.studioId);
       expect(await readSmsPermissionFacts(rpcOver(q) as never, S.studioId, c.e164)).toEqual({ ok: false, notApplied: true });
-      expect(await newAppVerdict(q, c, A, null)).toEqual({ ok: true, notApplied: true });
+      expect(await newAppVerdict(q, c, A, null)).toEqual({ ok: false, reason: "permission_read_failed" });
       expect(await recordSmsKeyword(rpcOver(q) as never, { sender: A, phone: c.e164, kind: "stop", messageSid: sid() })).toBe("not_applied");
       await baseAppStop(q, c.e164, new Date().toISOString());
       expect(await newAppVerdict(q, c, A, await rowStop(q, c.id))).toEqual({ ok: false, reason: "stopped" });
@@ -107,7 +107,7 @@ describe.runIf(chainHas0410)("partial_rollout: 0409 applied and 0410 not, and bo
       await drop0410(q);
       const c = await seedPhoneClient(q, S.studioId);
       expect(await newAppBooks(q, c)).toEqual({ ok: true, rows: 2 });
-      expect(await newAppVerdict(q, c, A, null)).toEqual({ ok: true, notApplied: true });
+      expect(await newAppVerdict(q, c, A, null)).toEqual({ ok: false, reason: "permission_read_failed" });
       await baseAppStop(q, c.e164, new Date().toISOString());
       expect(await newAppVerdict(q, c, A, await rowStop(q, c.id))).toEqual({ ok: false, reason: "stopped" });
     });

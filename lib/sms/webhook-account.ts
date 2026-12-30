@@ -35,11 +35,20 @@ export async function webhookSigner(request: SignedRequest): Promise<WebhookSign
 }
 
 // Security: one account's message never counts for a number that another account owns.
-export async function webhookNumberOwner(admin: SupabaseClient, account: TwilioAccount, phoneNumber: string | null): Promise<"same" | "different" | "unreadable"> {
-  if (!phoneNumber) return "same";
+export async function webhookNumberOwner(
+  admin: SupabaseClient,
+  account: TwilioAccount,
+  phoneNumber: string | null,
+  assignment: "historical" | "current" = "historical",
+): Promise<"same" | "different" | "unassigned" | "unreadable"> {
+  if (!phoneNumber) return assignment === "current" ? "unassigned" : "same";
   if (isSharedNumber(phoneNumber)) return account.owner === "legacy" ? "same" : "different";
-  const check = await checkSenderAccount(admin, account, { phoneNumber });
-  if (check === "unreadable" || check === "different") return check;
+  const check = await checkSenderAccount(admin, account, { phoneNumber }, assignment);
+  if (check === "unreadable" || check === "different" || check === "unassigned") return check;
+  if (assignment === "current") {
+    if (check === "not_applied") return "unreadable";
+    if (check === "no_sender") return account.owner === "legacy" ? "unassigned" : "different";
+  }
   // Constraint: the older account may hold numbers Hone never recorded; a studio's subaccount holds none.
   return check === "same" || account.owner === "legacy" ? "same" : "different";
 }

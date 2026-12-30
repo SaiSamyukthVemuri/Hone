@@ -62,10 +62,10 @@ async function expectSendableWithNoPrompt(q: UserQuery, c: { id: string; e164: s
     { source: "public_booking", wording_version: V2 },
   ]);
   for (const smsType of ["confirmation", "reminder_24h"] as const) {
-    expect(await checkAppointmentSmsPermission(admin, { studioId: S.studioId, phone: c.e164, smsType, sender: SENDER, rowConsentAt: c.consentAt }), smsType).toEqual({ ok: true });
+    expect(await checkAppointmentSmsPermission(admin, { studioId: S.studioId, clientId: c.id, phone: c.e164, smsType, sender: SENDER, rowConsentAt: c.consentAt }), smsType).toEqual({ ok: true });
   }
   const sender = (async () => ({ ok: true, messagingServiceSid: "MG1", senderE164: SENDER })) as never;
-  const state = await readClientTextConsentState(admin, S.studioId, { phone: c.e164, sms_consent_at: c.consentAt }, { sender, facts: readSmsPermissionFacts });
+  const state = await readClientTextConsentState(admin, S.studioId, { id: c.id, phone: c.e164, sms_consent_at: c.consentAt }, { sender, facts: readSmsPermissionFacts });
   expect(state, "no renewal prompt on the chart").toBeNull();
 }
 const inRolledBackTx = async (fn: (q: UserQuery) => Promise<void>) => {

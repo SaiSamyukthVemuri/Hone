@@ -103,11 +103,11 @@ async function alertCrossedNumber(account: TwilioAccount, messageSid: string | n
   }
 }
 
-async function numberOwner(to: string | null, account: TwilioAccount): Promise<"same" | "different" | "unreadable"> {
+async function numberOwner(to: string | null, account: TwilioAccount, current: boolean) {
   try {
-    return await webhookNumberOwner(createAdminClient(), account, to);
+    return await webhookNumberOwner(createAdminClient(), account, to, current ? "current" : "historical");
   } catch {
-    return "unreadable";
+    return "unreadable" as const;
   }
 }
 
@@ -165,7 +165,8 @@ export async function POST(req: Request): Promise<Response> {
   // Security: a number on the other account names no studio and accepts no START; a STOP always counts.
   const receiver = normalizePhoneForSms(to);
   const word = wordForAccount(body, account);
-  const owner = word === null ? "same" : await numberOwner(receiver, account);
+  const freeText = word === "plain_stop";
+  const owner = word === null ? "same" : await numberOwner(receiver, account, word === "start" || freeText);
   const crossed = owner === "different";
   if (crossed) await alertCrossedNumber(account, messageSid);
 
@@ -182,7 +183,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   if (word === "start") {
-    if (crossed || !receiver) return twimlResponse(EMPTY_TWIML);
+    if (crossed || owner === "unassigned" || !receiver) return twimlResponse(EMPTY_TWIML);
     const startAdmin = createAdminClient();
     const recorded = owner === "unreadable" ? "error" : await recordSmsKeyword(startAdmin, { sender: to, phone: from, kind: "start", messageSid });
     // Constraint: before 0410 is applied START changes nothing, as in production today.
@@ -246,7 +247,7 @@ export async function POST(req: Request): Promise<Response> {
     logEvent("twilio_inbound_non_stop", { messageSid });
     return twimlResponse(EMPTY_TWIML);
   }
-  const freeText = word === "plain_stop";
+  const replyToStop = freeText && owner === "same";
   let stopDoneTwiml = EMPTY_TWIML;
 
   const fromDigits = normalizePhoneForMatch(from);
@@ -258,9 +259,9 @@ export async function POST(req: Request): Promise<Response> {
   const admin = createAdminClient();
 
   const stopRecorded = await recordSmsKeyword(admin, { sender: to, phone: from, kind: "stop", messageSid });
-  if (freeText && stopRecorded === "not_applied") {
+  if (replyToStop && stopRecorded === "not_applied") {
     stopDoneTwiml = say(FREE_TEXT_STOP_EMAIL_REPLY);
-  } else if (freeText && stopRecorded !== "error") {
+  } else if (replyToStop && stopRecorded !== "error") {
     const stopOnKnownSender =
       (stopRecorded === "recorded" || stopRecorded === "duplicate") && normalizePhoneForSms(to) !== null;
     const keywords = await readSmsPermissionFacts(admin, null, from);

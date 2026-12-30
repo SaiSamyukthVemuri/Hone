@@ -3,7 +3,7 @@
   "migrations": {
     "count": 410,
     "last": "0730_sms_stop_copy_origin.sql",
-    "sha256": "cad2feb11486f3d133ff1d7691d6575a78b3dbceac6b00b77f17ab3cd48fe7b4"
+    "sha256": "59fe0ab2b66111aa22009b76d9bea381374348171e698f8ee21ac96ef7c59ec6"
   },
   "public": {
     "tables": [
@@ -136,6 +136,7 @@
       "session_copy_operations",
       "sessions",
       "shared_texting_switch",
+      "sms_client_consent_bindings",
       "sms_consent_events",
       "sms_destination_blocks",
       "sms_inbound_receipts",
@@ -1009,14 +1010,17 @@
       "shared_texting_state",
       "shared_texting_state_if",
       "show_studio_service",
+      "sms_bind_current_consent",
       "sms_carry_shared_stops",
       "sms_carry_shared_stops_on_approval",
       "sms_carry_shared_stops_to_approved_senders",
+      "sms_client_consent_version",
       "sms_consent_events_guard",
       "sms_destination_blocked",
       "sms_destination_digest",
       "sms_destination_erase_for_number",
       "sms_destination_is_landline",
+      "sms_end_client_consent",
       "sms_help_studio_for_number",
       "sms_keyword_backfill_counts",
       "sms_keyword_backfill_hashes",

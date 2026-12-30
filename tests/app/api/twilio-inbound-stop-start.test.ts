@@ -126,10 +126,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         if (table === "clients") {
           const scanSelect = b.select as (cols: string) => unknown;
           b.select = (cols: string) => {
-            if (!cols.startsWith("studio_id, sms_consent_at")) return scanSelect(cols);
+            if (!cols.startsWith("id, studio_id, sms_consent_at")) return scanSelect(cols);
             const chain: Record<string, unknown> = {};
             chain.eq = () => chain;
-            chain.limit = () => Promise.resolve({ data: h.phoneRows, error: null });
+            chain.limit = () => Promise.resolve({ data: h.phoneRows.map((row, i) => ({ id: `c${i}`, ...row })), error: null });
             return chain;
           };
         }
@@ -191,6 +191,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           if (h.suppressError) return Promise.resolve({ data: null, error: { code: "08006" } });
           return Promise.resolve({ data: (args.p_entry_ids as string[]).map((id) => ({ stamped_id: id })), error: null });
         }
+        if (fn === "sms_client_consent_version") return Promise.resolve({ data: "appointment_sms_consent_v2", error: null });
         if (fn === "sms_send_permission_facts") {
           const studio = args.p_studio_id as string | null;
           return Promise.resolve({

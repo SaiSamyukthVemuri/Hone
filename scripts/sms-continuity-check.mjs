@@ -40,8 +40,8 @@ const RULES = {
          or exists (select 1 from opted_out o where o.phone = b.phone
                      and not (o.by_stop is true and (${stamp} ->> 'stamp_explained')::boolean))`,
     agreed: {
-      confirmations: "b.facts -> 'purposes' ? 'appointment_confirmations'",
-      reminders: "b.facts -> 'purposes' ? 'appointment_reminders'",
+      confirmations: "b.facts -> 'purposes' ? 'appointment_confirmations' and public.sms_client_consent_version(b.studio_id, b.phone, 'appointment_confirmations', b.id) <> ''",
+      reminders: "b.facts -> 'purposes' ? 'appointment_reminders' and public.sms_client_consent_version(b.studio_id, b.phone, 'appointment_reminders', b.id) <> ''",
     },
     unitedStates: "false",
     waitlistConsent: "w.sms_consent_at is not null and w.sms_consent_text_version is not null",

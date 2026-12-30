@@ -67,9 +67,9 @@ async function stop(phone: string, to = SHARED) {
   await adminQuery("update public.clients set sms_opted_out_at = $2, sms_opt_out_source = 'twilio_stop' where phone = $1 and sms_opted_out_at is null", [phone, new Date(event.state.occurredAt).toISOString()]);
 }
 async function mayText(phone: string, studioId = studio.studioId, sender = SHARED) {
-  const [row] = (await adminQuery("select sms_opted_out_at from public.clients where phone = $1 and studio_id = $2", [phone, studioId])).rows;
+  const [row] = (await adminQuery("select id, sms_opted_out_at from public.clients where phone = $1 and studio_id = $2", [phone, studioId])).rows;
   const rowStopAt = row!.sms_opted_out_at ? new Date(row!.sms_opted_out_at as string).toISOString() : null;
-  const verdict = await checkAppointmentSmsPermission(admin, { studioId, phone, smsType: "reminder_24h", sender, rowStopAt, rowConsentAt: null });
+  const verdict = await checkAppointmentSmsPermission(admin, { studioId, clientId: row!.id as string, phone, smsType: "reminder_24h", sender, rowStopAt, rowConsentAt: null });
   return verdict.ok ? "yes" : verdict.reason;
 }
 const withoutConsent = (phone: string, studioId: string) =>

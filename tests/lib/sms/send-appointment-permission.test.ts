@@ -7,9 +7,9 @@ vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }))
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const SENDER = "+15550001111";
 const SID = `SM${"0f".repeat(16)}`;
-type Facts = { purposes: string[]; unworded_consent: boolean; stamp_explained?: boolean; keywords: Array<Record<string, string | null>> };
+type Facts = { purposes: string[]; withdrawn?: boolean; unworded_consent: boolean; stamp_explained?: boolean; keywords: Array<Record<string, string | null>> };
 const providerStops: Array<Record<string, unknown>> = [];
-function admin(facts: Facts | "error", senderRows: unknown[] | "error" = [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: SENDER }]) {
+function admin(facts: Facts | "error", senderRows: unknown[] | "error" = [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: SENDER }], versions: unknown[] = []) {
   const rpcs: string[] = [];
   const client = {
     rpc(fn: string, args?: Record<string, unknown>) {
@@ -21,6 +21,10 @@ function admin(facts: Facts | "error", senderRows: unknown[] | "error" = [{ mess
       if (fn === "record_sms_provider_stop") {
         providerStops.push(args ?? {});
         return Promise.resolve({ data: "recorded", error: null });
+      }
+      if (fn === "sms_client_consent_version") {
+        expect(args).toEqual({ p_studio_id: "s", p_appointment_id: "a", p_phone: "+16475550123", p_purpose: "appointment_confirmations" });
+        return Promise.resolve({ data: versions.length ? versions.shift() : "appointment_sms_consent_v2", error: null });
       }
       if (fn === "sms_send_permission_facts") {
         if (facts === "error") return Promise.resolve({ data: null, error: { code: "08006" } });
@@ -73,7 +77,41 @@ describe("the booking confirmation asks the send-time verdict before any claim",
   it("control: a worded consent and no STOP sends", async () => {
     const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: true, messageSid: SID });
-    expect(rpcs.slice(0, 3)).toEqual(["sms_send_permission_facts", "sms_destination_blocked", "claim_sms_send"]);
+    expect(rpcs.slice(0, 4)).toEqual(["sms_send_permission_facts", "sms_client_consent_version", "sms_destination_blocked", "claim_sms_send"]);
+    expect(rpcs.filter((fn) => fn === "sms_client_consent_version")).toHaveLength(2);
+  });
+  it.each([
+    ["missing current proof", "", "needs_fresh_consent"],
+    ["legacy stamp", "legacy_client_row_v1", "permission_read_failed"],
+    ["unreadable", null, "permission_read_failed"],
+    ["malformed", 23, "permission_read_failed"],
+  ] as const)("a valid agreement for a different client cannot authorize this appointment (%s)", async (_, version, reason) => {
+    const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, undefined, [version]);
+    expect(await sendBookingConfirmationSmsToClient(input(client))).toMatchObject({ ok: false, skipped: true, reason });
+    expect(rpcs).not.toContain("claim_sms_send");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a practitioner withdrawal during the claim stops the final send with no provider call", async () => {
+    const facts = { purposes: BOTH, unworded_consent: false, keywords: [], withdrawn: false };
+    const { client, rpcs } = admin(facts);
+    const original = client.rpc.bind(client);
+    const rpc = (name: string, args: Record<string, unknown> = {}) => {
+      if (name === "claim_sms_send") facts.withdrawn = true;
+      return original(name, args);
+    };
+    const result = await sendBookingConfirmationSmsToClient(input({ rpc } as unknown as SupabaseClient));
+    expect(result).toMatchObject({ ok: false, skipped: true, reason: "stopped" });
+    expect(rpcs).toContain("claim_sms_send");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the appointment after the claim and withholds after a change of phone", async () => {
+    const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, undefined, ["v2", ""]);
+    expect((await sendBookingConfirmationSmsToClient(input(client))).ok).toBe(false);
+    expect(rpcs).toContain("claim_sms_send");
+    expect(rpcs.filter((fn) => fn === "sms_client_consent_version")).toHaveLength(2);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
   it("a STOP on this sender: skipped 'stopped', no claim, no request", async () => {
     const { client, rpcs } = admin({

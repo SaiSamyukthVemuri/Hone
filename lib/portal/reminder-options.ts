@@ -23,7 +23,7 @@ export async function getReminderOptions(admin: SupabaseClient, studioId: string
   };
   const smsNotice = !offered.sms_24h && !offered.sms_2h
     ? "This studio does not currently offer text reminders."
-    : await textReminderNotice(admin, client.data);
+    : await textReminderNotice(admin, client.data, { studioId, clientId });
   return { offered, smsNotice };
 }
 

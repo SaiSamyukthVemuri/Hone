@@ -46,6 +46,21 @@ test.describe("A US studio's owner sets up texting with a number of its own (fak
     const egress = markTwilioEgress();
     const inquiries = await watchVerificationForm(page);
     await loginAsOwner(page, s);
+    const plans = () => sql<{ status: string }>("select status from public.hone_admin_subscriptions($1)", [s.studioId]);
+    if ((await plans()).length === 0) {
+      // The setup invitation and the accepted complimentary arrangement cannot fund a purchase.
+      await page.goto(SETUP);
+      await expect(page.getByTestId("setup-closed")).toContainText("Texts come with a Hone plan.");
+      await expect(page.getByTestId("sender-picker")).toHaveCount(0);
+      expect(await liveSenders(s.studioId)).toEqual([]);
+      // Fictional subscription in the disposable browser database. No provider call.
+      await sql(`insert into public.hone_signup_attempts
+        (id, user_id, plan, studio_name, owner_name, owner_email, state, customer_id, subscription_id, studio_id, payment_country)
+        select gen_random_uuid(), p.user_id, 'studio', 'Browser studio', 'Browser owner', 'owner@harness.local',
+               'paid', 'cus_browser_number', 'sub_browser_number', p.studio_id, 'US'
+          from public.practitioners p where p.studio_id = $1 and p.role = 'owner' and p.active limit 1`, [s.studioId]);
+    }
+    expect(await plans()).toEqual([{ status: "active" }]);
     const chosen = await getOwnNumber(page, s.studioId);
     expect(chosen).toMatch(TOLL_FREE);
 

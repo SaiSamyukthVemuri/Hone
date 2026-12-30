@@ -36,8 +36,26 @@ export function studioMaySendSms(
 
 export type SetupStudio = { studioId: string; studioCreatedAt: string };
 
+export function ownNumberPilotRequired(env: Record<string, string | undefined>): boolean {
+  return env.TWILIO_HONE_REGISTRATION_ENABLED === "true"
+    || (env.HONE_SMS_PROVISIONING_FAKE === "allow" && !env.VERCEL_ENV);
+}
+
+// Constraint: single-studio registration requires one canonical ID and never the shared sender list.
+export function numberInScope(studioId: string, env: Record<string, string | undefined> = process.env): boolean {
+  if (!ownNumberPilotRequired(env)) return true;
+  const enrolled = env[SMS_OWN_NUMBER_STUDIOS_ENV];
+  return typeof enrolled === "string" && enrolled.length === 36 && UUID_RE.test(enrolled) && enrolled === studioId;
+}
+
+// Constraint: a dedicated-number pilot invitation selects a studio, never a free plan.
+export function numberPlanException(studioId: string, env: Record<string, string | undefined> = process.env): boolean {
+  return !ownNumberPilotRequired(env) && studioNamedForOwnNumber(studioId, env);
+}
+
 // Constraint: the shared-number list never opens setup; unset, empty or malformed names no earlier studio.
 export function studioMaySetUpTexts(studio: SetupStudio, env: Record<string, string | undefined> = process.env): boolean {
+  if (!numberInScope(studio.studioId, env)) return false;
   return Date.parse(studio.studioCreatedAt) >= TEXTS_WAIT_FROM || studioNamedForOwnNumber(studio.studioId, env);
 }
 

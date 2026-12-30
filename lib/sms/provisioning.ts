@@ -398,28 +398,33 @@ export async function provisionStudioSmsSender(
     }
     if (held.holds) return failWith("provider_resource_mismatch", false, true);
 
-    // Constraint: asked before the purchase is counted, so a studio without a plan never reads about a limit.
-    const plan = await input.planForPurchase();
-    if (plan !== "ok") {
-      const stopped = await failWith("purchase_refused", true, false);
-      return stopped.result === "failed" ? { ok: false, result: "refused", reason: plan === "no_plan" ? "no_paid_plan" : "plan_unreadable" } : stopped;
-    }
-
-    // Security: the last question before Hone spends money. The database answers it for one purchase at a time.
-    const permission = await input.store.allowPurchase({ studioId: input.studioId, claimKey, leaseGeneration });
-    if (permission.answer === "lease_lost") return displaced();
-    if (permission.answer === "unreadable") return failWith("provider_unavailable", true, false);
-    if (permission.answer !== "allowed") {
+    // Constraint: recheck the plan under the purchase lock after preparation, even on a retry.
+    const purchaseRefusal = async (): Promise<ProvisionOutcome | null> => {
+      const plan = await input.planForPurchase();
+      if (plan !== "ok") {
+        const stopped = await failWith("purchase_refused", true, false);
+        return stopped.result === "failed" ? { ok: false, result: "refused", reason: plan === "no_plan" ? "no_paid_plan" : "plan_unreadable" } : stopped;
+      }
+      const permission = await input.store.allowPurchase({ studioId: input.studioId, claimKey, leaseGeneration });
+      if (permission.answer === "allowed") return null;
+      if (permission.answer === "lease_lost") return displaced();
+      if (permission.answer === "unreadable") return failWith("provider_unavailable", true, false);
       if (permission.answer !== "no_plan") await tellNumberLimit(permission.answer, permission);
       const stopped = await failWith("purchase_refused", true, false);
       if (stopped.result !== "failed") return stopped;
       return { ok: false, result: "refused", reason: permission.answer === "no_plan" ? "no_paid_plan" : "number_limit" };
-    }
+    };
 
+    let declined: ProvisionOutcome | null = null;
     const purchase = await provider.purchaseNumber({
       claimKey,
       phoneNumber: chosenNumber,
+      authorize: async () => {
+        declined = await purchaseRefusal();
+        return declined === null;
+      },
     });
+    if (declined) return declined;
     if (!purchase.ok) {
       if (purchase.code === "lease_lost") return displaced();
       if (purchase.code === "number_no_longer_available") return releaseTakenNumber();

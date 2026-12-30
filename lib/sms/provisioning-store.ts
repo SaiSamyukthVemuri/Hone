@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkSenderAccount } from "./sender-account";
-import { studioNamedForOwnNumber } from "./studio-allowlist";
+import { numberInScope, numberPlanException } from "./studio-allowlist";
 import type { TwilioAccount } from "./twilio-account";
 import type {
   ClaimResult,
@@ -193,11 +193,13 @@ export function createProvisioningStore(
 
     // Constraint: an answer that is lost or unknown buys nothing.
     async allowPurchase(input): Promise<PurchasePermission> {
+      // Constraint: confirm the selected studio before every purchase claim, including retries.
+      if (!numberInScope(input.studioId)) return { answer: "unreadable", boughtToday: null, heldNow: null };
       const { data, error } = await admin.rpc("allow_studio_number_purchase", {
         p_studio_id: input.studioId,
         p_claim_key: input.claimKey,
         p_lease_generation: input.leaseGeneration,
-        p_needs_no_plan: studioNamedForOwnNumber(input.studioId),
+        p_needs_no_plan: numberPlanException(input.studioId),
       });
       const row = error ? null : firstRow(data);
       const answer = PURCHASE_ANSWERS.find((known) => known === row?.answer);

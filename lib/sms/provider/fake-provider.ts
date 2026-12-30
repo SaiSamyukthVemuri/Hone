@@ -21,6 +21,7 @@ import {
   type OwnedNumberFacts,
   type ProviderErrorCode,
   type ProviderAck,
+  type NumberOrder,
   type ProviderResult,
   type SearchNumbersInput,
   type SmsProvisioningProvider,
@@ -392,10 +393,8 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     return { ok: true, messagingServiceSid: slot.messagingServiceSid };
   }
 
-  async purchaseNumber(input: {
-    claimKey: string;
-    phoneNumber: string;
-  }): Promise<ProviderResult<{ phoneNumberSid: string; phoneNumber: string }>> {
+  async purchaseNumber(input: NumberOrder): Promise<ProviderResult<{ phoneNumberSid: string; phoneNumber: string }>> {
+    if ((await input.authorize()) !== true) return providerError("purchase_refused", true);
     this.calls.purchase += 1;
 
     if (this.script.unavailableNumbers?.includes(input.phoneNumber)) {

@@ -57,10 +57,10 @@ describe.runIf(!applied)("before 0409/0410 are applied: the real PostgREST answe
     expect(error).toMatchObject({ code: "PGRST202", hint: null });
     expect(classifySmsStackError(error, "sms_send_permission_facts")).toBe("other");
   });
-  it("a consented client with no STOP may be texted; a STOP stamped on any row for the phone, at any studio, still suppresses", async () => {
+  it("a client stamp without the ledger cannot authorize delivery and a STOP stamped on any row for the phone, at any studio, still suppresses", async () => {
     const c = await client(S);
     const base = { studioId: S.studioId, phone: c.e164, smsType: "reminder_24h" as const, rowConsentAt: new Date().toISOString(), rowStopAt: null };
-    expect(await checkAppointmentSmsPermission(admin, base)).toEqual({ ok: true, notApplied: true });
+    expect(await checkAppointmentSmsPermission(admin, base)).toEqual({ ok: false, reason: "permission_read_failed" });
     for (const scope of [undefined, "appointment"] as const) {
       expect(await lookupPhoneWideSuppression(admin, c.e164, { scope })).toEqual({ ok: true, suppressed: false });
     }
@@ -189,12 +189,12 @@ describe("every chain (CI): before 0409/0410, built in a rolled-back transaction
       ).toMatchObject({ ok: false, notApplied: true });
     });
   });
-  it("a consented client with no STOP may be texted; the client's own row STOP still refuses", async () => {
+  it("a client stamp without the ledger cannot authorize delivery and the client's own row STOP still refuses", async () => {
     await inRolledBackTx(async (q) => {
       await drop0409And0410(q);
       const db = rpcOver(q) as never;
       const base = { studioId: S.studioId, phone: "+16475550123", smsType: "reminder_24h" as const, rowConsentAt: new Date().toISOString(), rowStopAt: null };
-      expect(await checkAppointmentSmsPermission(db, base)).toEqual({ ok: true, notApplied: true });
+      expect(await checkAppointmentSmsPermission(db, base)).toEqual({ ok: false, reason: "permission_read_failed" });
       expect(await checkAppointmentSmsPermission(db, { ...base, rowStopAt: new Date().toISOString() })).toEqual({ ok: false, reason: "stopped" });
     });
   });

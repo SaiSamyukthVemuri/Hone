@@ -19,9 +19,10 @@ import {
 } from "@/lib/sms/test-phone-verification";
 import { planForHeldNumber, planForNewNumber } from "@/lib/sms/number-plan";
 import { ownNumberPath } from "@/lib/sms/own-number-countries";
+import { readStudioSmsCountry } from "@/lib/sms/studio-country";
 import { accountForSetup, studioStatusReader, studioTwilioAccount } from "@/lib/sms/studio-twilio";
 import { statusReadsOpen, type TwilioAccount } from "@/lib/sms/twilio-account";
-import { studioMaySetUpTexts } from "@/lib/sms/studio-allowlist";
+import { numberInScope, studioMaySetUpTexts } from "@/lib/sms/studio-allowlist";
 import { studioSmsPaused } from "@/lib/sms/studio-pause";
 import {
   fakeSmsProvisioningProvider,
@@ -332,6 +333,7 @@ export async function checkTestNumberCodeAction(input: { verificationId: string;
 
 // Security: toll-free forms and business profiles are filed in the studio's own subaccount only.
 async function formAccount(admin: ReturnType<typeof createAdminClient>, studioId: string): Promise<{ kind: "live" | "fake"; account: TwilioAccount } | null> {
+  if (!numberInScope(studioId) || !ownNumberPath(await readStudioSmsCountry(admin, studioId))) return null;
   const account = await studioTwilioAccount(admin, studioId);
   const kind = pickerProviderKind(process.env);
   return account?.owner === "hone" && kind ? { kind, account } : null;

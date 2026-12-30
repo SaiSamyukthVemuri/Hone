@@ -6,10 +6,11 @@ const STUDIO = "11111111-1111-4111-8111-111111111111";
 const WINDOW = ["--from", "2026-12-22T06:00:00Z", "--to", "2026-12-22T06:20:00Z"];
 
 describe("parseGapArgs", () => {
-  it("takes one studio and one window, and counts unless told to apply", () => {
+  it("takes one studio and one window and refuses the retired write mode", () => {
     const ask = { studio: STUDIO, from: "2026-12-22T06:00:00Z", to: "2026-12-22T06:20:00Z" };
     expect(parseGapArgs(["--studio", STUDIO, ...WINDOW])).toEqual({ mode: "count", ...ask });
-    expect(parseGapArgs(["--studio", STUDIO.toUpperCase(), ...WINDOW, "--apply"])).toEqual({ mode: "apply", ...ask });
+    expect(parseGapArgs(["--studio", STUDIO.toUpperCase(), ...WINDOW])).toEqual({ mode: "count", ...ask });
+    expect(parseGapArgs(["--studio", STUDIO, ...WINDOW, "--apply"])).toEqual({ error: expect.stringMatching(/read.only/) });
   });
   it.each<[string, string[], RegExp]>([
     ["no studio", WINDOW, /--studio/],
@@ -41,12 +42,22 @@ describe("runGap", () => {
     expect(said[0]).toBe("begin read only");
     expect(said.at(-1)).toBe("commit");
   });
-  it("applying writes what it counted, and nothing when the two disagree", async () => {
-    const agrees = fake(2, 2);
-    expect(await runGap(agrees.client, { mode: "apply", ...ask })).toMatchObject({ copied: 2 });
-    expect(agrees.said.at(-1)).toBe("commit");
-    const differs = fake(2, 1);
-    await expect(runGap(differs.client, { mode: "apply", ...ask })).rejects.toThrow(/nothing was written/);
-    expect(differs.said.at(-1)).toBe("rollback");
+  it.each(["apply", "copy", undefined])("rejects mode %s even for a direct caller before touching the database", async (mode) => {
+    const { client, said } = fake(2, 2);
+    await expect(runGap(client, { mode, ...ask })).rejects.toThrow(/read.only/);
+    expect(said).toEqual([]);
+  });
+
+  it("reports only a complete count and rolls back a failed read", async () => {
+    const said: string[] = [];
+    const client = { query: async (sql: string) => {
+      said.push(sql);
+      if (sql.includes("consents_on_the_row")) throw new Error("read failed");
+      return { rows: [] };
+    } };
+    await expect(runGap(client, { mode: "count", ...ask })).rejects.toThrow("read failed");
+    expect(said.at(-1)).toBe("rollback");
+    expect(said.join(" ")).not.toMatch(/insert into|lock table|update public|delete from/i);
+    expect(said.join(" ")).toContain("sms_client_consent_version");
   });
 });

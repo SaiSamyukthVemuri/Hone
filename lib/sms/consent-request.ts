@@ -119,6 +119,9 @@ export async function issueSmsConsentRequest(
   if (optOutConsentCannotUndo(c)) {
     return refuse("practitioner_withdrawn", "This client's texts are not waiting for a renewed agreement, so there is nothing to request.");
   }
+  if (!c.sms_consent_at) {
+    return refuse("not_waiting", "This client has no previous text agreement to renew.");
+  }
   const state = args.state ?? ((c) => readClientTextConsentState(db as never, args.studio.id, c));
   const s = await state(c);
   if (s !== "needs_renewed_consent" && s !== "needs_fresh_consent") {
@@ -179,7 +182,7 @@ async function resolveRequest(db: Db, token: string, now: Date): Promise<Resolve
   if (!v.ok) return { ok: false };
   const c = await readClient(db, v.studioId, v.clientId);
   const phone = c ? normalizePhoneForSms(c.phone) : null;
-  if (!c || !phone || !v.phoneMatches(phone)) return { ok: false };
+  if (!c?.sms_consent_at || optOutConsentCannotUndo(c) || !phone || !v.phoneMatches(phone)) return { ok: false };
   const { data: studio, error } = await q(db, "studios").select("*").eq("id", v.studioId).maybeSingle();
   if (error || !studio) return { ok: false };
   return {

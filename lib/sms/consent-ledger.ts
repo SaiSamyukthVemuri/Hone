@@ -40,6 +40,7 @@ export type SmsPermissionFacts = {
   verifiedAfterRowStamp?: Partial<Record<SmsConsentPurpose, boolean>>;
   consentVersion?: Partial<Record<SmsConsentPurpose, string | null>>;
   unwordedConsent: boolean;
+  withdrawn?: boolean;
   stampExplained?: boolean;
   keyringGap?: boolean;
   keywords: ReadonlyArray<SenderKeywordFacts>;
@@ -117,7 +118,7 @@ export function smsSendVerdict(
   shared: SharedNumberReach = sharedNumberReach(),
 ): SmsVerdict {
   if (!facts.phone) return { ok: false, reason: "invalid_phone" };
-  if (stopBlocks(facts.keywords, input.sender, shared)) return { ok: false, reason: "stopped" };
+  if (facts.withdrawn || stopBlocks(facts.keywords, input.sender, shared)) return { ok: false, reason: "stopped" };
   if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, facts.stampExplained === true)) return { ok: false, reason: "stopped" };
   if (facts.purposes.includes(input.purpose)) {
     if (facts.consentVersion !== undefined) {
@@ -147,6 +148,7 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
   const phone = r.phone;
   if (phone !== null && typeof phone !== "string") return null;
   if (!Array.isArray(r.purposes) || !Array.isArray(r.keywords) || typeof r.unworded_consent !== "boolean") return null;
+  if (r.withdrawn !== undefined && typeof r.withdrawn !== "boolean") return null;
   const purposes: SmsConsentPurpose[] = [];
   for (const p of r.purposes) {
     if ((SMS_CONSENT_PURPOSES as ReadonlyArray<unknown>).includes(p)) purposes.push(p as SmsConsentPurpose);
@@ -202,6 +204,7 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
   }
   return {
     phone: phone as string | null,
+    ...(r.withdrawn === true ? { withdrawn: true } : {}),
     purposes,
     consentAt,
     verifiedConsentAt,

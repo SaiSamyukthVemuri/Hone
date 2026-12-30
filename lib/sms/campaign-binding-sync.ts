@@ -7,6 +7,7 @@ import { isRefused, verificationChange, type HoneTask, type RecordedVerification
 import { tollFreeFormConfigured } from "./toll-free-verification";
 import { checkSenderAccount, senderAccountFor } from "./sender-account";
 import { honeRegistrationOpen, type TwilioAccount } from "./twilio-account";
+import { numberInScope } from "./studio-allowlist";
 import { PROVIDER_REQUEST_TIMEOUT_MS, TOLL_FREE_E164, type CampaignReading, type CampaignStatusReader } from "./provider/types";
 
 
@@ -218,7 +219,7 @@ async function syncTollfreeVerification(args: {
     return { result: "failed", reason: "provider_read_failed" };
   }
   const formConfigured = tollFreeFormConfigured(process.env);
-  const formOpen = formConfigured && honeRegistrationOpen();
+  const formOpen = formConfigured && honeRegistrationOpen() && numberInScope(studioId);
   const change = verificationChange(read.verification, existing, { now: new Date(), formOpen });
   if (change.kind === "none") {
     if (change.skipped === "unknown_status") await alert(studioId, "tollfree_unknown_status", null);

@@ -347,12 +347,17 @@ export const MATRIX: readonly MatrixRow[] = [
   {
     id: "W4",
     group: "wrong-studio",
-    title: "STOP or START to the reserved toll-free, or to a number owned by no studio",
-    given: "P texts STOP to Hone's reserved toll-free, a released number or an unknown number",
-    when: "STOP or START is handled",
-    expect: ["STOP affects only that number: no studio's texts to P are stopped", "START restores nothing for any studio", "the response is the empty 200"],
-    status: "waiting-on-pr5",
-    seams: ["PR5: To -> studio-number resolution returning 'none', and per-studio outbound senders; until then one shared sender means a STOP to it blocks that sender's texts (W7)"],
+    title: "Opt-out and restart to a reserved, released or unassigned number",
+    given: "P texts an unused destination, including one with historical studio ownership",
+    when: "STOP, a supported opt-out, START or UNSTOP is handled directly or recovered",
+    expect: [
+      "record a valid STOP on that number and retain shared protection during the hold",
+      "ignore START and UNSTOP for that destination without restoring any studio's permissions",
+      "preserve independent STOPs and fail closed on unknown sender history",
+      "give no reply for an unused destination",
+    ],
+    status: "covered-elsewhere",
+    coveredBy: ["tests/app/api/twilio-two-accounts.test.ts", "tests/lib/sms/non-studio-number-transitions.test.ts"],
   },
   {
     id: "W5",
@@ -464,7 +469,6 @@ export const MATRIX: readonly MatrixRow[] = [
   },
 ];
 export const PR5_SEAMS = [
-  { name: "resolveInboundStudioNumber(toE164) -> { studioId, numberId } | null", for: ["W4"], note: "routing by the number the message arrived on" },
-  { name: "per-studio outbound sender in the verdict (replaces currentSmsSender)", for: ["W4", "W6", "W7"], note: "a null sender stops meaning 'any STOP blocks'" },
+  { name: "per-studio outbound sender in the verdict (replaces currentSmsSender)", for: ["W6", "W7"], note: "a null sender stops meaning 'any STOP blocks'" },
   { name: "waitlist delivery decided by the same (number, phone) verdict", for: ["W6"], note: "retires the row-stamp suppression on that path" },
 ] as const;

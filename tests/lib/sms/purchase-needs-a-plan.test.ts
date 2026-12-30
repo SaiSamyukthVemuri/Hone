@@ -44,6 +44,29 @@ describe("the plan is asked once more right before Hone pays", () => {
     expect(pickerMessage(out)).toContain(words);
     expect(setupNeedsHone(out)).toBe(false);
   });
+  it.each(["no_plan", "unreadable"] as const)("a plan turning %s during the purchase lease renewal buys nothing", async (late) => {
+    let payment: NumberPlan = "ok";
+    let atPurchase = false;
+    const holds = provider.accountHoldsNumber.bind(provider);
+    vi.spyOn(provider, "accountHoldsNumber").mockImplementation(async () => {
+      const inventory = await holds();
+      atPurchase = true;
+      return inventory;
+    });
+    const renew = store.renewLease.bind(store);
+    vi.spyOn(store, "renewLease").mockImplementation(async (input) => {
+      const renewed = await renew(input);
+      if (atPurchase) payment = late;
+      return renewed;
+    });
+    const reserve = vi.spyOn(store, "allowPurchase");
+    expect(await buy(() => payment)).toMatchObject({
+      ok: false, result: "refused", reason: late === "no_plan" ? "no_paid_plan" : "plan_unreadable",
+    });
+    expect(asked).toBe(1);
+    expect(reserve).not.toHaveBeenCalled();
+    expect([provider.calls.purchase, provider.calls.createService, provider.ownedNumbers()]).toEqual([0, 0, []]);
+  });
   it("once the plan is paid, the same number is bought on the next press", async () => {
     await buy("no_plan");
     expect(await buy()).toMatchObject({ ok: true, phoneNumber: NUMBER });

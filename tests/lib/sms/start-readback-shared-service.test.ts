@@ -11,6 +11,7 @@ const STUDIO = "11111111-1111-4111-8111-111111111111";
 function admin(opts: { legacySender: string | null; legacyFails?: boolean; toggles?: string[]; purposes?: string[]; readFails?: boolean }) {
   return {
     rpc: (fn: string, args: Record<string, unknown>) => {
+      if (fn === "sms_client_consent_version") return Promise.resolve({ data: "appointment_sms_consent_v2", error: null });
       if (fn === "sms_send_permission_facts") {
         return Promise.resolve({
           data: { phone: PHONE, purposes: args.p_studio_id ? opts.purposes ?? ["appointment_confirmations", "appointment_reminders"] : [], unworded_consent: false, keywords: [] },
@@ -41,7 +42,7 @@ function admin(opts: { legacySender: string | null; legacyFails?: boolean; toggl
       }
       b.limit = () =>
         Promise.resolve({
-          data: [{ studio_id: STUDIO, sms_consent_at: "2026-12-01T00:00:00Z", sms_opted_out_at: null, sms_opt_out_source: null, archived_at: null }],
+          data: [{ id: "c1", studio_id: STUDIO, sms_consent_at: "2026-12-01T00:00:00Z", sms_opted_out_at: null, sms_opt_out_source: null, archived_at: null }],
           error: null,
         });
       return b;

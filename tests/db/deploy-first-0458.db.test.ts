@@ -92,8 +92,8 @@ const sweepWritesRejection =(q: UserQuery, sender: { id: string; phone: string }
     p_studio_id: S.studioId, p_expected_sender_id: sender.id, p_expected_phone: sender.phone, p_status: "rejected",
     p_missing: "30446: business details did not match", p_provider_reference: null, p_expected_updated_at: null,
   });
-const verdict = (q: UserQuery, c: { e164: string; consentAt: string | null }, sender: string, rowStopAt: string | null) =>
-  checkAppointmentSmsPermission(rpcOver(q) as never, { studioId: S.studioId, phone: c.e164, smsType: "reminder_24h", sender, rowConsentAt: c.consentAt, rowStopAt });
+const verdict = (q: UserQuery, c: { id: string; e164: string; consentAt: string | null }, sender: string, rowStopAt: string | null) =>
+  checkAppointmentSmsPermission(rpcOver(q) as never, { studioId: S.studioId, clientId: c.id, phone: c.e164, smsType: "reminder_24h", sender, rowConsentAt: c.consentAt, rowStopAt });
 const booked = async (q: UserQuery) => {
   const c = await seedPhoneClient(q, S.studioId);
   const r = await recordSmsConsent(rpcOver(q) as never, {

@@ -58,8 +58,8 @@ const ownerConsent = (q: UserQuery) =>
     acceptedTestText: true, acceptedClientsOptIn: true, action: "select", smsDisplayName: "Deploy First Studio", helpContact: "help@example.com",
   });
 const studioName = async (q: UserQuery) => (await q(`select name from public.studios where id = $1`, [S.studioId])).rows[0]!.name as string;
-const clientVerdict = (q: UserQuery, c: { e164: string; consentAt: string | null }, rowStopAt: string | null) =>
-  checkAppointmentSmsPermission(rpcOver(q) as never, { studioId: S.studioId, phone: c.e164, smsType: "confirmation", sender: SHARED, rowConsentAt: c.consentAt, rowStopAt });
+const clientVerdict = (q: UserQuery, c: { id: string; e164: string; consentAt: string | null }, rowStopAt: string | null) =>
+  checkAppointmentSmsPermission(rpcOver(q) as never, { studioId: S.studioId, clientId: c.id, phone: c.e164, smsType: "confirmation", sender: SHARED, rowConsentAt: c.consentAt, rowStopAt });
 const rowStop = async (q: UserQuery, id: string) =>
   ((await q(`select sms_opted_out_at from public.clients where id = $1`, [id])).rows[0]!.sms_opted_out_at as Date | null)?.toISOString() ?? null;
 

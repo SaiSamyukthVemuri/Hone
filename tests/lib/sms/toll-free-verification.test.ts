@@ -86,6 +86,7 @@ function db(init: { senders?: Sender[]; registration?: Registration | null; writ
         return Promise.resolve({ data: rows, error: null });
       }
       if (fn === "studio_sms_campaign_sweep_batch") return Promise.resolve({ data: [{ studio_id: STUDIO }], error: null });
+      if (fn === "sms_client_consent_version") return Promise.resolve({ data: "appointment_sms_consent_v2", error: null });
       if (fn === "sms_send_permission_facts") {
         return Promise.resolve({ data: { phone: "+12125550188", purposes: ["appointment_confirmations", "appointment_reminders"], unworded_consent: false, keywords: [] }, error: null });
       }
@@ -115,6 +116,7 @@ beforeEach(() => {
   notices.length = 0;
   for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
   vi.stubEnv("TWILIO_HONE_NOTIFICATION_EMAIL", "verification@example.test");
+  vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", STUDIO);
   provider = new FakeSmsProvisioningProvider({ tollfreeVerifications: { [TOLL_FREE]: reading("PENDING_REVIEW") } });
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);

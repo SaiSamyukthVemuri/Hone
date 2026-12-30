@@ -55,8 +55,8 @@ async function before0423(q: UserQuery) {
 }
 
 const env = (studioId: string) => ({ TWILIO_FROM_NUMBER: SHARED, HONE_SMS_STUDIO_ALLOWLIST: studioId });
-const verdict = (q: UserQuery, c: { e164: string; consentAt: string | null }, sender: string, rowStopAt: string | null) =>
-  checkAppointmentSmsPermission(rpcOver(q) as never, { studioId: S.studioId, phone: c.e164, smsType: "reminder_24h", sender, rowConsentAt: c.consentAt, rowStopAt });
+const verdict = (q: UserQuery, c: { id: string; e164: string; consentAt: string | null }, sender: string, rowStopAt: string | null) =>
+  checkAppointmentSmsPermission(rpcOver(q) as never, { studioId: S.studioId, clientId: c.id, phone: c.e164, smsType: "reminder_24h", sender, rowConsentAt: c.consentAt, rowStopAt });
 const book = (q: UserQuery, c: { id: string; e164: string }, source: "public_booking" | "practitioner_requested") =>
   recordSmsConsent(rpcOver(q) as never, { studioId: S.studioId, clientId: c.id, agreedPhone: c.e164, purposes: BOTH, wordingText: WORDING, wordingVersion: VERSION, source });
 const rowStop = async (q: UserQuery, id: string) =>

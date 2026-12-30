@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const m = vi.hoisted(() => ({ kind: vi.fn(), webhooks: vi.fn(), listed: vi.fn() }));
 vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: m.kind, pickerWebhookUrls: m.webhooks }));
-vi.mock("@/lib/sms/studio-allowlist", () => ({ studioMaySetUpTexts: m.listed }));
+vi.mock("@/lib/sms/studio-allowlist", async (load) => ({ ...(await load<object>()), studioMaySetUpTexts: m.listed }));
 import { businessFormOpen, ownNumberSetupOpen, textingReminderCountries, tollFreeFormOpen } from "@/lib/sms/setup-availability";
 
 const STUDIO = { studioId: "studio", studioCreatedAt: "2026-12-23T00:00:00Z" };
@@ -34,6 +34,14 @@ describe("a studio's own number is offered only when the actions behind it would
 });
 
 describe("the countries whose owners are reminded", () => {
+  it.each(["live", "fake"])("never invites a country during a single-studio %s rehearsal", (mode) => {
+    vi.stubEnv("TWILIO_HONE_REGISTRATION_ENABLED", mode === "live" ? "true" : undefined);
+    vi.stubEnv("HONE_SMS_PROVISIONING_FAKE", mode === "fake" ? "allow" : undefined);
+    vi.stubEnv("VERCEL_ENV", mode === "live" ? "production" : undefined);
+    m.kind.mockReturnValue(mode);
+    expect(tollFreeFormOpen()).toBe(true);
+    expect(textingReminderCountries()).toEqual([]);
+  });
   it.each([[true, ["US"]], [false, []]] as const)("own numbers open %s: %j; a Canadian studio has nothing to finish", (own, countries) => {
     m.webhooks.mockReturnValue(own ? {} : null);
     expect(textingReminderCountries()).toEqual(countries);

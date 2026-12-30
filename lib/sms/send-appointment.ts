@@ -475,7 +475,7 @@ async function sendReminder(
       body,
       sender,
       budget: args.ledgerBudget,
-      recheckPermission: () => recheckBeforeSend(args.admin, args.studio.id, permission, readPermission),
+      recheckPermission: () => recheckBeforeSend(args.admin, args.studio.id, readPermission),
       mayDispatch: args.dispatchAllowed ? (nowMs) => args.dispatchAllowed!(nowMs, startsAt) : undefined,
     });
   } catch {
@@ -572,12 +572,10 @@ const databaseGaveNoAnswer = (reason: string): reason is UnansweredRead =>
 async function recheckBeforeSend(
   admin: SupabaseClient,
   studioId: string,
-  first: Extract<AppointmentSmsPermission, { ok: true }>,
   readPermission: () => Promise<AppointmentSmsPermission>,
 ): Promise<PermissionSkip | null> {
   const [latest, pause] = await Promise.all([readPermission(), readStudioSmsPauseState(admin, studioId)]);
   if (!latest.ok) return latest.reason;
-  if (latest.notApplied && !first.notApplied) return "permission_read_failed";
   if (pause === "not_paused") return null;
   return pause === "paused" ? "no_approved_sender" : "sender_read_failed";
 }
@@ -835,7 +833,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
       to,
       body,
       sender,
-      recheckPermission: () => recheckBeforeSend(args.admin, args.studio.id, permission, readPermission),
+      recheckPermission: () => recheckBeforeSend(args.admin, args.studio.id, readPermission),
     });
     const result = attempt.result;
     success = result.ok;

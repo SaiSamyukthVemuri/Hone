@@ -6,6 +6,7 @@ import { normalizePhoneForSms } from "./phone";
 import { listInboundTexts, type InboundText } from "./provider/twilio-subaccounts";
 import { rpcAcrossStackSignatures } from "./stack-objects";
 import { subaccountKey } from "./subaccount-key";
+import { webhookNumberOwner } from "./webhook-account";
 import { isStartKeyword, isStopKeyword, twilioFormSignature } from "./twilio";
 
 const ROUTE = "/api/cron/sms-inbound-recovery";
@@ -46,10 +47,11 @@ function dueAccount(raw: unknown): Due | "none" | "unreadable" {
   };
 }
 
-type Keyword = InboundText & { to: string; stop: boolean };
+type Received = InboundText & { to: string };
+type Keyword = Received & { stop: boolean };
 
 // Constraint: only a person's last word to a number counts; an older one would undo what came after it.
-export function lastWords(texts: ReadonlyArray<InboundText & { to: string }>): Keyword[] {
+export function lastWords(texts: readonly Received[]): Keyword[] {
   const last = new Map<string, Keyword>();
   for (const text of texts) {
     const stop = isStopKeyword(text.body);
@@ -74,12 +76,28 @@ function signedPost(origin: string, accountSid: string, authToken: string, text:
   });
 }
 
-async function unrecorded(admin: SupabaseClient, texts: readonly Keyword[]): Promise<Keyword[] | null> {
+async function unrecorded<T extends Received>(admin: SupabaseClient, texts: readonly T[]): Promise<T[] | null> {
   if (texts.length === 0) return [];
   const read = await rpcAcrossStackSignatures(admin, "unrecorded_twilio_messages", [{ p_message_sids: texts.map((t) => t.messageSid) }]);
   if (!read.ok || !Array.isArray(read.data)) return null;
+  const ids = new Set(texts.map((t) => t.messageSid));
+  if (!read.data.every((id) => typeof id === "string" && ids.has(id))) return null;
   const missing = new Set(read.data);
   return texts.filter((t) => missing.has(t.messageSid));
+}
+
+// Constraint: an unrecorded restart to a released number must never hide a STOP.
+async function recoverableWords(admin: SupabaseClient, due: Due, to: string, list: InboundText[]): Promise<Received[] | null> {
+  const texts = list.map((text) => ({ ...text, to }));
+  const restarts = texts.filter((text) => isStartKeyword(text.body) && !isStopKeyword(text.body));
+  if (restarts.length === 0) return texts;
+  const owner = await webhookNumberOwner(admin, { owner: "hone", accountSid: due.accountSid }, to, "current");
+  if (owner === "same") return texts;
+  if (owner !== "unassigned") return null;
+  const absent = await unrecorded(admin, restarts);
+  if (!absent) return null;
+  const ignored = new Set(absent.map((text) => text.messageSid));
+  return texts.filter((text) => !ignored.has(text.messageSid));
 }
 
 // Security: a recovered STOP is signed and posted like any other, so one receipt counts it once.
@@ -87,11 +105,13 @@ async function recoverAccount(admin: SupabaseClient, due: Due, deliver: Deliver,
   const notRead: Recovery = { recovered: 0, startsLeft: [], end: "failed" };
   const key = await subaccountKey(due.accountSid, { incoming: true, reread: true, admin });
   if (!key.ok) return notRead;
-  const texts: Array<InboundText & { to: string }> = [];
+  const texts: Received[] = [];
   for (const to of due.phoneNumbers) {
     const list = await listInboundTexts({ accountSid: due.accountSid, authToken: key.authToken }, to, due.readFrom);
     if (list === null) return notRead;
-    texts.push(...list.map((text) => ({ ...text, to })));
+    const words = await recoverableWords(admin, due, to, list);
+    if (!words) return notRead;
+    texts.push(...words);
   }
   const missing = await unrecorded(admin, lastWords(texts));
   if (missing === null) return notRead;

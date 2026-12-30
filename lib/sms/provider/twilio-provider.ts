@@ -24,6 +24,7 @@ import {
   type OwnedNumberFacts,
   type ProviderError,
   type ProviderAck,
+  type NumberOrder,
   type ProviderResult,
   type SearchNumbersInput,
   type SmsProvisioningProvider,
@@ -472,10 +473,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     return { ok: true, messagingServiceSid: sid };
   },
 
-  async purchaseNumber(input: {
-    claimKey: string;
-    phoneNumber: string;
-  }): Promise<ProviderResult<{ phoneNumberSid: string; phoneNumber: string }>> {
+  async purchaseNumber(input: NumberOrder): Promise<ProviderResult<{ phoneNumberSid: string; phoneNumber: string }>> {
     const creds = await registrationCredentials(account);
     if (!creds.ok) return credentialsError(creds);
 
@@ -483,6 +481,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     form.set("PhoneNumber", input.phoneNumber);
     form.set("FriendlyName", claimFriendlyName(input.claimKey));
 
+    if ((await input.authorize()) !== true) return providerError("purchase_refused", true);
     const res = await request(
       creds,
       `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}/IncomingPhoneNumbers.json`,

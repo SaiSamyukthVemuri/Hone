@@ -1,15 +1,13 @@
 #!/usr/bin/env node
 
 export const USAGE = [
-  "Copy the text consents ONE studio's clients gave to an application that wrote only the client row, into the consent ledger",
-  "(docs/runbooks/sms-p0-activation.md section 6). Those are the consents taken after 0409 was applied and before the new",
-  "application was live, or while a rollback was live. Counts only: no client detail is printed.",
+  "Count row-only text permissions requiring personal reconfirmation at ONE studio.",
+  "Use after 0409 for the deployment or rollback window in docs/runbooks/sms-p0-activation.md.",
+  "Read-only. No contact details are printed. A client stamp does not identify the agreed phone.",
   "",
-  "  node scripts/sms-consent-gap.mjs --studio <uuid> --from <time> --to <time>            counts, changes nothing",
-  "  node scripts/sms-consent-gap.mjs --studio <uuid> --from <time> --to <time> --apply    writes them",
+  "  node scripts/sms-consent-gap.mjs --studio <uuid> --from <time> --to <time>",
   "",
   "Times are ISO 8601 with a zone, such as 2026-12-22T06:00:00Z.",
-  "--to is the moment the new application went live. A later time could copy a consent whose client was told texts are off.",
   "The database URL comes only from HONE_OPS_DB_URL in the environment (read -rs), never an argument.",
 ].join("\n");
 
@@ -32,12 +30,14 @@ export function parseGapArgs(argv) {
     if (!at || !ISO_WITH_ZONE.test(at) || Number.isNaN(Date.parse(at))) return { error: `${name} <time> is required, ISO 8601 with a zone` };
   }
   if (Date.parse(from) >= Date.parse(to)) return { error: "--from must be before --to" };
-  return { mode: argv.includes("--apply") ? "apply" : "count", studio: studio.toLowerCase(), from, to };
+  if (argv.length !== 6 || argv.some((a) => a.startsWith("--apply"))) return { error: "read-only: provide only --studio, --from and --to" };
+  return { mode: "count", studio: studio.toLowerCase(), from, to };
 }
 
-// Constraint: 0409's own definition of a valid recorded consent, narrowed to one studio and one window.
+// Constraint: count the old booking stamps within one studio and a half-open deployment window.
 const IN_WINDOW = `
-  select c.id, c.studio_id, public.sms_normalized_phone(c.phone) as phone, c.sms_consent_at,
+  select c.id, c.studio_id, public.sms_normalized_phone(c.phone) as phone,
+         nullif(btrim(c.email), '') is null as without_email,
          c.sms_opted_out_at is not null or c.sms_opt_out_source is not null
            or exists (select 1 from public.clients o
                        where (o.sms_opted_out_at is not null or o.sms_opt_out_source is not null)
@@ -53,37 +53,26 @@ const MISSING = `
     from in_window g
    cross join (values ('appointment_confirmations'::public.sms_consent_purpose), ('appointment_reminders'::public.sms_consent_purpose)) p (purpose)
    where g.phone is not null and not g.opted_out
-     and not exists (select 1 from public.sms_consent_events e
-                      where e.studio_id = g.studio_id and e.phone_e164 = g.phone and e.purpose = p.purpose)`;
+     and public.sms_client_consent_version(g.studio_id, g.phone, p.purpose, g.id) = ''`;
 
 const COUNT = `with in_window as (${IN_WINDOW}), missing as (${MISSING})
 select count(*)::int as consents_on_the_row,
        count(*) filter (where phone is null)::int as no_usable_phone,
        count(*) filter (where phone is not null and opted_out)::int as opted_out,
-       (select count(distinct id)::int from missing) as missing_from_the_ledger
+       (select count(distinct id)::int from missing) as missing_from_the_ledger,
+       (select count(distinct id)::int from missing where without_email) as missing_without_email
   from in_window`;
 
-const COPY = `with in_window as (${IN_WINDOW}), missing as (${MISSING}), copied as (
-insert into public.sms_consent_events (studio_id, client_id, phone_e164, purpose, source, wording_text, wording_version, created_at)
-select studio_id, id, phone, purpose, 'legacy_client_row',
-       'Carried over from the client record (clients.sms_consent_at, source public_booking): agreed on the booking form to appointment confirmations and reminders.',
-       'legacy_client_row_v1', sms_consent_at
-  from missing
-returning client_id)
-select count(distinct client_id)::int as copied from copied`;
-
 export async function runGap(client, req) {
+  if (req?.mode !== "count") throw new Error("read-only: only a scoped count is supported");
   const params = [req.studio, req.from, req.to];
-  await client.query(req.mode === "apply" ? "begin" : "begin read only");
+  await client.query("begin read only");
   try {
     await client.query("set local lock_timeout = '5s'");
-    // Constraint: the count and the copy see one set of rows, and two runs cannot both copy.
-    if (req.mode === "apply") await client.query("lock table public.sms_consent_events in share row exclusive mode");
-    const counts = (await client.query(COUNT, params)).rows[0];
-    const copied = req.mode === "apply" ? (await client.query(COPY, params)).rows[0].copied : 0;
-    if (req.mode === "apply" && copied !== counts.missing_from_the_ledger) throw new Error("the copy did not match the count; nothing was written");
+    const { rows } = await client.query(COUNT, params);
+    if (rows.length !== 1) throw new Error("expected one complete count");
     await client.query("commit");
-    return { ...counts, copied };
+    return { ...rows[0], copied: 0 };
   } catch (error) {
     await client.query("rollback").catch(() => undefined);
     throw error;

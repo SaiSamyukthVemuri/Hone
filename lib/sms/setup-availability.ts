@@ -1,7 +1,7 @@
 import "server-only";
 import { businessFormConfigured } from "./customer-profile";
 import { pickerProviderKind, pickerWebhookUrls } from "./sender-picker";
-import { studioMaySetUpTexts, type SetupStudio } from "./studio-allowlist";
+import { ownNumberPilotRequired, studioMaySetUpTexts, type SetupStudio } from "./studio-allowlist";
 import { tollFreeFormConfigured } from "./toll-free-verification";
 
 // Constraint: the same checks the setup actions refuse on, so no offered number choice can dead-end.
@@ -13,8 +13,9 @@ export function ownNumberServiceOpen(): boolean {
   return pickerWebhookUrls(process.env) !== null && tollFreeFormOpen();
 }
 
-// Constraint: only a set-up the owner has to finish needs a reminder; in Canada texts start by themselves.
-export const textingReminderCountries = (): Array<"CA" | "US"> => (ownNumberServiceOpen() ? ["US"] : []);
+// Constraint: a country-wide invitation cannot target a single studio.
+export const textingReminderCountries = (): Array<"CA" | "US"> =>
+  !ownNumberPilotRequired(process.env) && ownNumberServiceOpen() ? ["US"] : [];
 
 export function tollFreeFormOpen(): boolean {
   return pickerProviderKind(process.env) !== null && tollFreeFormConfigured(process.env);
