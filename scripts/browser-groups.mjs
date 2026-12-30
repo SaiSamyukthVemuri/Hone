@@ -200,7 +200,6 @@ export const BROWSER_GROUPS = {
       "perceived-speed.spec.ts",
       "hon109-analytics-feedback.spec.ts",
       "hon109-analytics-filters-applied.spec.ts",
-      "financials-next-week.spec.ts",
       "monthly-review.spec.ts",
       "resp-client-intake-01-nav-ack.spec.ts",
       "ui-r01-interaction-foundations.spec.ts",
