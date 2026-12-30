@@ -28,7 +28,7 @@ describe("isolated chart acceptance", () => {
       const sha = fixture("rev-parse", "HEAD");
       const run = (name: string, commit = sha) => spawnSync("bash", ["-c", script], {
         cwd: dir, encoding: "utf8",
-        env: { PATH: process.env.PATH, GITHUB_WORKSPACE: dir, GITHUB_SHA: commit, RUNNER_TEMP: path.join(dir, name) },
+        env: { NODE_ENV: "test", PATH: process.env.PATH, GITHUB_WORKSPACE: dir, GITHUB_SHA: commit, RUNNER_TEMP: path.join(dir, name) },
       });
       const full = run("full");
       expect(full.status, full.stderr).toBe(0);
