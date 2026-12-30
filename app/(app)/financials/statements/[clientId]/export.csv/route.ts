@@ -30,15 +30,20 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const q = request.nextUrl.searchParams;
   const format = parseStatementCsvFormat(q.getAll("format"));
   if (format === null) return refuse(400, "bad_request");
-  const result = await loadOwnerClientStatement({
-    practitioner,
-    studio,
-    clientId,
-    monthParam: q.getAll("month").length > 1 ? "invalid" : (q.get("month") ?? undefined),
-    viewParam: q.getAll("view").length > 1 ? "invalid" : (q.get("view") ?? undefined),
-    strict: true,
-    now: new Date(),
-  });
+  let result: Awaited<ReturnType<typeof loadOwnerClientStatement>>;
+  try {
+    result = await loadOwnerClientStatement({
+      practitioner,
+      studio,
+      clientId,
+      monthParam: q.getAll("month").length > 1 ? "invalid" : (q.get("month") ?? undefined),
+      viewParam: q.getAll("view").length > 1 ? "invalid" : (q.get("view") ?? undefined),
+      strict: true,
+      now: new Date(),
+    });
+  } catch {
+    return refuse(503, "unavailable");
+  }
   if (!result.ok) {
     if (result.refusal === "not_owner") return refuse(403, "forbidden");
     if (result.refusal === "bad_request") return refuse(400, "bad_request");

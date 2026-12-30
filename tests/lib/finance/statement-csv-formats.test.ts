@@ -64,6 +64,8 @@ describe("format v2 carries Gross collected, Refunded and Net collected", () => 
     const body = rows.slice(head + 1);
     const sum = (i: number) => body.reduce((n, r) => n + Math.round(Number(r[i] || 0) * 100), 0);
     expect(body.map((r) => r[at("gross_collected")])).toEqual(["100.00", "100.00", "100.00", "0.00", "50.00", "40.00", "25.00", ""]);
+    expect(body[4][at("state")]).toBe("Part paid");
+    expect(body[4][at("owed")]).toBe("30.00");
     expect([sum(at("gross_collected")), sum(at("refunded"))]).toEqual([41500, 14500]);
   });
   it("money in gross_collected stays an unquoted number in the file", () => {
@@ -74,6 +76,31 @@ describe("format v2 carries Gross collected, Refunded and Net collected", () => 
   it("the v2 file name says v2, so it never overwrites a legacy download", () => {
     expect(statementCsvFileName({ kind: "month", month: "2026-11" }, "v2")).toBe("statement-2026-11-v2.csv");
     expect(statementCsvFileName({ kind: "full_history" }, "v2")).toBe("statement-full-history-v2.csv");
+  });
+  it("keeps a confirmed unpaid visit with zero collected distinct from a partial payment", () => {
+    const r = buildStatementDocument({
+      studioId: "studio-1",
+      identity: { studioName: "Studio One", legalEntityName: null, address: null, contactEmail: null },
+      client: { id: "client-1", name: "Ada Lovelace" },
+      scope: { kind: "full_history" },
+      currency: "cad",
+      preparedOn: "2026-11-30",
+      visits: [{
+        appointmentId: "u1", clientId: "client-1", localDate: "2026-11-03", localTime: "10:00",
+        startsAt: "2026-11-03T15:00:00Z", serviceName: "Service A", scheduledMinutes: 60,
+        practitionerId: "prac-1", practitionerName: "Practitioner One",
+        feeCandidates: [{ source: "settlement_quote", cents: 8000 }],
+        lines: [{ kind: "still_owes_note", cents: null, source: "settlement" }],
+      }],
+      feeItems: [],
+    } as BuildDocumentInput);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.document.visits[0]).toMatchObject({ state: "confirmed_unpaid", paidCents: 0, owedCents: 8000 });
+    const data = statementCsvLines(r.document, 0, "v2");
+    const header = data.findIndex((r) => r[0] === "row_type");
+    const visit = data[header + 1];
+    expect(visit[data[header].indexOf("state")]).toBe("Not paid");
+    expect(visit[data[header].indexOf("owed")]).toBe("80.00");
   });
   it("the #1827 payment-only path: $100 cash, $40 split refund on an uncompleted booking reads 100 / 40 / 60", () => {
     const r = buildStatementDocument({

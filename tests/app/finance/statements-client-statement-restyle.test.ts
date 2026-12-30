@@ -252,13 +252,13 @@ describe("Collected / Refunded / Net on the statement and its print paper", () =
     expect(out).toMatch(/data-testid="statement-money-refunded">\$60\.00</);
     expect(out).toMatch(/data-testid="statement-money-net">\$0\.00</);
     expect(out).toMatch(/>\$60\.00</);
-    expect(out).toContain("The Collected column excludes card payments marked as fully refunded.");
+    expect(out).toContain("The Collected column shows the original payment when refunds appear on separate lines. A card payment listed only as a full refund contributes zero.");
     expect(out).toContain("No amount");
     expect(out).toMatch(/<span>Card<\/span><span[^>]*>\$60\.00<\/span>/);
     expect(out).not.toContain("Infinity%");
     const single = docFor([visit("l1", "2026-11-17", "11:00", { lines: [{ kind: "refunded_card_session", cents: 6000, source: "card" }] })]);
     expect(printed(single)).toContain("Refunded in full: session payments: $60.00");
-    expect(printed(single)).toContain("The Collected column excludes card payments marked as fully refunded.");
+    expect(printed(single)).toContain("The Collected column shows the original payment when refunds appear on separate lines. A card payment listed only as a full refund contributes zero.");
     expect(printed(single)).toContain('<td class="py-1 text-right tabular-nums">N/A</td>');
   });
   it("once the refund is confirmed: Refunded $40.00, Net $185.00, no pending line and no not-final note, on both", () => {

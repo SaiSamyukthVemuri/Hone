@@ -56,6 +56,14 @@ describe("the CSV route", () => {
     expect(r.headers.get("cache-control")).toBe("no-store, private");
     expect(h.read).not.toHaveBeenCalled();
   });
+  it.each(["", "?format=v2"])("keeps an interrupted statement read private and sends no file for %s", async (query) => {
+    h.read.mockRejectedValueOnce(new Error("synthetic read interruption"));
+    const response = await call(query);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store, private");
+    expect(response.headers.get("content-disposition")).toBeNull();
+    expect(await response.json()).toEqual({ error: "unavailable" });
+  });
   it("a file that cannot be built is a 503, never an unexplained 500", async () => {
     const spy = vi.spyOn(csvModule, "statementCsv").mockImplementationOnce(() => {
       throw new Error("boom");

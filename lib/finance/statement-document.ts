@@ -493,7 +493,7 @@ export function visitCountPhrase(n: number): string {
   return `${n} visit${n === 1 ? "" : "s"}`;
 }
 
-export const COLLECTED_COLUMN_NOTE = "The Collected column excludes card payments marked as fully refunded. Other refunds appear separately in the payment details.";
+export const COLLECTED_COLUMN_NOTE = "The Collected column shows the original payment when refunds appear on separate lines. A card payment listed only as a full refund contributes zero.";
 
 export type CollectedFigures = { grossCents: number; refundedCents: number; netCents: number };
 
