@@ -127,57 +127,37 @@ test("the owner sees next week on the Business overview, opens a day and an appo
     await fits("overview-day");
     await small.goto("/dashboard");
     await showOverview(small);
-    const covered = small.getByTestId("app-main").getByTestId("dashboard-projected-revenue");
-    await covered.scrollIntoViewIfNeeded();
-    await expect(covered).toContainText("4 appointments, 4% booked");
-    await fits("dashboard-covered");
-    await covered.getByRole("button", { name: "Show" }).tap();
-    await expect(covered).toContainText("$335 CAD");
-    await fits("dashboard-shown");
+    await expect(small.getByTestId("dashboard-projected-revenue")).toHaveCount(0);
+    expect(await small.content()).not.toMatch(/\$335 CAD|\b33500\b/);
+    await fits("dashboard-no-projection");
     await touch.close();
   }
 });
 
-test("the dashboard keeps the amount covered until the owner presses Show, and covers it again on the next visit", async ({ page }, info) => {
+test("the dashboard stays free of financial amounts when an owner opens the report and comes back", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await loginAsOwner(page, seed);
+  const verifyDashboard = async () => {
+    await expect(page.getByTestId("dashboard-tiles")).toBeVisible();
+    await expect(page.getByTestId("dashboard-projected-revenue")).toHaveCount(0);
+    await expect(page.getByTestId("booked-ahead")).toHaveCount(0);
+    await expect(page.getByTestId("app-main")).not.toContainText("Projected revenue");
+    expect(await page.content()).not.toMatch(/\$335 CAD|\b33500\b/);
+  };
   await page.goto("/dashboard");
   await showOverview(page);
-  const row = page.getByTestId("app-main").getByTestId("dashboard-projected-revenue");
-  await expect(row).toContainText("4 appointments, 4% booked");
-  await expect(row).toContainText("Amounts are covered, because clients can see this screen.");
-  expect(await page.content()).not.toMatch(/\$335|33500/);
-  await row.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: info.outputPath("dashboard-covered-1440.png") });
-  // The browser may drop an answer's text before a test reads it, so the answer is read on its way in.
-  const answers: string[] = [];
-  await page.route(/\/dashboard/, async (route) => {
-    if (route.request().method() !== "POST") return route.fallback();
-    const response = await route.fetch();
-    answers.push(await response.text());
-    return route.fulfill({ response });
-  });
-  await row.getByRole("button", { name: "Show" }).click();
-  await expect(row).toContainText("$335 CAD");
-  expect(answers.join("")).toContain("$335");
-  expect(answers.join("")).not.toMatch(/Mara Lindqvist|Theo Okafor/);
-  await page.unroute(/\/dashboard/);
-  await expect(row.getByRole("listitem")).toHaveCount(7);
-  await page.screenshot({ path: info.outputPath("dashboard-shown-1440.png") });
-  await row.getByRole("button", { name: "Hide" }).click();
-  await expect(row).not.toContainText("$335");
-  await row.getByRole("button", { name: "Show" }).click();
-  await expect(row).toContainText("$335 CAD");
+  await verifyDashboard();
+  await page.screenshot({ path: info.outputPath("dashboard-no-projection-1440.png") });
   await page.reload();
-  await expect(row).toContainText("Amounts are covered");
-  expect(await page.content()).not.toMatch(/\$335|33500/);
-  await row.getByRole("button", { name: "Show" }).click();
-  await expect(row).toContainText("$335 CAD");
-  await row.getByRole("link", { name: "Open" }).click();
+  await verifyDashboard();
+  const nav = page.getByRole("navigation", { name: "Primary navigation" });
+  await nav.getByRole("button", { name: "Business", exact: true }).click();
+  await nav.getByRole("group", { name: "Business" }).getByRole("link", { name: "Overview", exact: true }).click();
   await expect(page).toHaveURL(/\/financials\/overview/);
+  await expect(page.getByTestId("app-main").getByTestId("booked-ahead")).toContainText("$335 CAD");
   await page.goBack();
-  await expect(row).toContainText("Amounts are covered");
-  await expect(row).not.toContainText("$335");
+  await expect(page).toHaveURL(/\/dashboard/);
+  await verifyDashboard();
 });
 
 test("a practitioner who is not the owner sees none of it", async ({ page }) => {

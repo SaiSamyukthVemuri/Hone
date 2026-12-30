@@ -13,10 +13,9 @@ vi.mock("next/link", async () => {
 });
 vi.mock("@/lib/finance/booked-ahead", () => ({ loadNextWeekCount: h.count, loadBookedAhead: h.load, loadWeekSoFar: h.soFar }));
 vi.mock("@/lib/dashboard/open-time", () => ({ loadOpenTime: h.open }));
-vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { id: "p1", role: h.role }, studio }) }));
+vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: async () => ({ practitioner: { id: "p1", role: h.role }, studio }) }));
 const { BookedAhead, ThisWeekSoFar } = await import("@/app/(app)/financials/overview/booked-ahead");
-const { ProjectedRevenueRow } = await import("@/app/(app)/dashboard/projected-revenue-row");
-const { showProjectedRevenueAction } = await import("@/app/(app)/dashboard/projected-revenue-action");
+const { default: BusinessOverviewPage } = await import("@/app/(app)/financials/overview/page");
 const { buildAhead } = await import("@/lib/finance/booked-ahead-model");
 const { aheadDays } = await import("@/lib/booking/reporting-period");
 
@@ -152,55 +151,22 @@ describe("a day", () => {
     expect(words(html)).toContain("9:00 AM Client b Laser, 1 h 30 min, Bo No price");
     expect(words(html)).toContain("10:00 AM Client a Laser, 1 h 30 min, Ana $1,234.56 CAD");
   });
+});
 
-  describe("on the dashboard, which clients can see", () => {
-    const row = async () => (await ProjectedRevenueRow({ studio, viewer: { id: "p1", role: h.role } }))!;
-    it("starts covered: no amount in the page or in what the server hands to the browser", async () => {
-      const element = await row();
-      expect(h.load).not.toHaveBeenCalled();
-      expect(h.count).toHaveBeenCalledOnce();
-      for (const sent of [JSON.stringify(element.props), renderToStaticMarkup(element)]) {
-        expect(sent).toContain("3 appointments");
-        expect(sent).not.toMatch(/1,234|1234|123456|CAD|cents|Client a/i);
-      }
-      expect(words(renderToStaticMarkup(element))).toContain("Amounts are covered, because clients can see this screen.");
-    });
-    it("Show brings the amount and the bars, without names or pressable days, and Hide takes them away", async () => {
-      const element = await row();
-      await act(async () => root.render(element));
-      await press("Show");
-      expect(host.textContent).toContain("$1,234.56 CAD");
-      expect(host.querySelectorAll("li")).toHaveLength(7);
-      expect(host.textContent).toContain("2 without a price");
-      expect(host.querySelectorAll("li button")).toHaveLength(0);
-      expect(host.innerHTML).not.toContain("Client a");
-      await press("Hide");
-      expect(host.innerHTML).not.toMatch(/1,234|CAD/);
-    });
-    it("covers the amount again when the page is left, so the browser's Back never brings it back", async () => {
-      const element = await row();
-      await act(async () => root.render(element));
-      await press("Show");
-      act(() => { window.dispatchEvent(new Event("pagehide")); });
-      expect(host.innerHTML).not.toMatch(/1,234|CAD/);
-      expect(window.location.search).toBe("");
-    });
-    it("a failed read keeps it covered and says so", async () => {
-      const element = await row();
-      await act(async () => root.render(element));
-      h.load.mockResolvedValue({ ok: false, days });
-      await press("Show");
-      expect(host.textContent).toContain("Could not load the amount just now. Try again.");
-    });
-    it("the server answers owners only, and sends no client", async () => {
-      expect(JSON.stringify(await showProjectedRevenueAction("studio"))).not.toContain("Client a");
-      h.load.mockClear();
-      expect(h.count).not.toHaveBeenCalled();
-      expect(await showProjectedRevenueAction("another")).toBeNull();
-      h.role = "practitioner";
-      expect(await showProjectedRevenueAction("studio")).toBeNull();
-      expect(await ProjectedRevenueRow({ studio, viewer: { id: "p1", role: "practitioner" } })).toBeNull();
-      expect(h.load).not.toHaveBeenCalled();
-    });
+describe("the owner report route", () => {
+  it.each(["practitioner", "receptionist"])("refuses a %s before the report or its fallback can render", async (role) => {
+    h.role = role;
+    const element = await BusinessOverviewPage({ searchParams: Promise.resolve({ ahead: "next" }) });
+    const text = renderToStaticMarkup(element);
+    expect(words(text)).toContain("Only the studio owner can see studio financials.");
+    expect(text + JSON.stringify(element.props)).not.toMatch(/123456|CAD|cents|Client a|booked-ahead|appointmentId/i);
+    for (const read of [h.load, h.count, h.open, h.soFar]) expect(read).not.toHaveBeenCalled();
+  });
+  it("keeps the active practitioner and studio on the owner report", async () => {
+    const element = await BusinessOverviewPage({ searchParams: Promise.resolve({ ahead: "next" }) });
+    const suspense = element.props.children[1];
+    const report = suspense.props.children;
+    expect(report.type).toBe(BookedAhead);
+    expect(report.props).toMatchObject({ studio, viewer: { id: "p1", role: "owner" }, week: "next" });
   });
 });

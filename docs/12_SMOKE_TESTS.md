@@ -1562,8 +1562,8 @@ Check the week boundary, missing prices, custom prices and available hours.
 Open a day, follow an appointment and return to the same day. Repeat at phone width.
 Check that a failed read gives an unavailable state and that an empty week stays empty.
 
-Open Dashboard with the same account. Verify that only counts and time are initially
-visible. Show and hide the projection, leave the screen and return. Confirm no names
-are present in the dashboard projection. A practitioner must see neither the row nor
-the owner report. Booked amounts are estimates. Check earned value and collections
-separately against Financials and Statements for the corresponding visits.
+With the same owner, open Dashboard and show the practice overview. Confirm the
+dashboard and its initial payload contain no projected amounts. Open Business →
+Overview, then go back and reload Dashboard. Confirm amounts stay off Dashboard.
+Verify that a practitioner cannot open the report. Compare earned value and
+collections separately against Financials and Statements for the same visits.

@@ -8,7 +8,7 @@ import { formatInsightHours } from "@/lib/calendar/time-insights";
 import { loadOpenTime, type OpenTime } from "@/lib/dashboard/open-time";
 import type { Studio } from "@/lib/types/database";
 
-import { loadBookedAhead, loadNextWeekCount } from "./booked-ahead";
+import { loadBookedAhead } from "./booked-ahead";
 import type { AheadPrice } from "./booked-ahead-model";
 import { UNKNOWN_EXPLANATION } from "./financial-copy";
 
@@ -19,7 +19,6 @@ export type AheadVisitView = { id: string; time: string; client: string; detail:
 export type AheadDayState = "booked" | "free" | "closed" | "past";
 export type AheadDayView = { date: string; state: AheadDayState; weekday: string; dayOfMonth: string; label: string; short: string; count: string; amount: string | null; above: string; height: number; visits: AheadVisitView[] };
 export type AheadHours = { booked: string; open: string; share: number } | { note: string };
-export type AheadCover = { range: string; visits: number; count: string; hours: AheadHours };
 export type AheadView =
   | { ok: true; week: AheadWeek; range: string; amount: string; code: string | null; visits: number; count: string; noPrice: number; hours: AheadHours; days: AheadDayView[]; currency: PaymentCurrency | null }
   | { ok: false; week: AheadWeek; range: string; message: string };
@@ -93,17 +92,4 @@ export async function loadAheadView(studio: AheadStudio, viewer: AheadViewer, we
       })),
     }))],
   };
-}
-
-// Security: what the covered dashboard row may say. It carries no amount.
-export async function loadAheadCover(studio: AheadStudio, viewer: AheadViewer): Promise<AheadCover | null> {
-  if (viewer.role !== "owner") return null;
-  const now = new Date();
-  const days = aheadDays(localDateString(now, studio.timezone), "next");
-  const [slots, open] = await Promise.all([
-    loadNextWeekCount(studio, { viewerIsOwner: true }, now).catch(() => null),
-    readHours(studio, viewer, now, days),
-  ]);
-  if (!slots) return null;
-  return { range: range(days), visits: slots.visits, count: appointmentsText(slots.visits), hours: hoursOf(slots.minutes, open) };
 }
