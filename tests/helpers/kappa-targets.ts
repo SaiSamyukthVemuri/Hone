@@ -29,16 +29,27 @@ export function assertKappaConfig(source: string) {
 export function verifyKappaTarget() {
   assertKappaConfig(readFileSync(path.join(root, "vercel.json"), "utf8"));
   assert.equal(git("rev-parse", "refs/remotes/origin/main^{commit}"), PRODUCTION);
+  const checkout = git("rev-parse", "HEAD");
+  // Read only ancestry from the validate job's frozen, full checkout.
+  // Never substitute a different commit, remote tip or working tree.
+  const snapshot = process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_JOB === "validate";
+  const history = snapshot
+    ? (...args: string[]) => git("--no-replace-objects", "--git-dir=" + path.join(process.env.RUNNER_TEMP!, "chart-review.git"), ...args)
+    : git;
+  if (snapshot) {
+    assert.equal(checkout, process.env.GITHUB_SHA);
+    assert.equal(history("rev-parse", "HEAD"), checkout);
+    assert.equal(history("rev-parse", "refs/remotes/origin/main^{commit}"), PRODUCTION);
+  }
   // Criss-cross integrations have four best common ancestors. Git may
   // select a different one of them when no --all flag is given.
-  assert.equal(git("rev-parse", "--is-shallow-repository"), "false");
-  assert.deepEqual(git("merge-base", "--all", KAPPA_BASE, PRODUCTION).split("\n").sort(), [
+  assert.equal(history("rev-parse", "--is-shallow-repository"), "false");
+  assert.deepEqual(history("merge-base", "--all", KAPPA_BASE, PRODUCTION).split("\n").sort(), [
     "04299d51e5991040f2d686955d259bebe7170b06",
     "203e82c12b5f3b78e544713e46038196d99d73bd",
     "594587c219f33171fd23bb8521e563b61ab3d7ee",
     "ee0d3ae0dda16703de029179f5b6a65534d25686",
   ]);
-  const checkout = git("rev-parse", "HEAD");
   let head = checkout;
   if (process.env.GITHUB_EVENT_NAME === "pull_request") {
     const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH!, "utf8")).pull_request;
@@ -50,8 +61,8 @@ export function verifyKappaTarget() {
     head = event.head.sha;
     assert.equal(git("rev-parse", head + "^{tree}"), git("rev-parse", checkout + "^{tree}"));
   }
-  git("merge-base", "--is-ancestor", KAPPA_BASE, head);
-  assert.equal(git("rev-list", "--merges", KAPPA_BASE + ".." + head), "");
+  history("merge-base", "--is-ancestor", KAPPA_BASE, head);
+  assert.equal(history("rev-list", "--merges", KAPPA_BASE + ".." + head), "");
   for (const [file, hash] of [
     ["scripts/verify-kappa-owner-acceptance.mjs", "b8c836f767d4795dcd302725e452cd35bd99f41dc8ec8dd2c028b4ed9d1e8b87"],
     ["scripts/check-production-env-gates.mjs", "0e3a28fefbd1324f8c08bb6a6c405621bab8d7854137f4065309aeecbd61ec85"],

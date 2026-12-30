@@ -406,6 +406,21 @@ jobs:
           # asserting they could not run (#825 6204199888, 6215529089).
           fetch-depth: 0
 
+      - name: Pin the complete chart review history
+        # The unit job also runs Git fixture tests. Freeze its own full
+        # checkout first. No remote, credentials or later ref refresh.
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --is-shallow-repository)" = false
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          history="$RUNNER_TEMP/chart-review.git"
+          test ! -e "$history"
+          git clone --quiet --mirror --local -- "$GITHUB_WORKSPACE/.git" "$history"
+          test "$(git --git-dir="$history" rev-parse --is-shallow-repository)" = false
+          test "$(git --git-dir="$history" rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --git-dir="$history" rev-parse refs/remotes/origin/main)" = "$(git rev-parse refs/remotes/origin/main)"
+
       - name: Set up Node.js
         id: node_setup
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
