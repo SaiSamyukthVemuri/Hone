@@ -22,7 +22,7 @@ type StartState =
   | { kind: "idle" }
   | { kind: "starting" }
   | { kind: "ready"; clientSecret: string; stripeAccountId: string; setupIntentId: string }
-  | { kind: "error" };
+  | { kind: "error"; message: string | null };
 
 const COPY: Record<
   Mode,
@@ -106,7 +106,7 @@ export function PortalPaymentMethodForm({
       const r = await createCardSetupIntentAction().catch(absorbUnconfirmedResponse);
       opening.current = false;
       if (!r || !r.ok) {
-        setStart({ kind: "error" });
+        setStart({ kind: "error", message: r?.error ?? null });
         return;
       }
       setStart({
@@ -225,7 +225,7 @@ export function PortalPaymentMethodForm({
     return (
       <div className="flex flex-col gap-3">
         <p className="text-[13px]" style={{ color: "#A03030" }} role="alert">
-          {copy.startErrorMessage}
+          {start.message || copy.startErrorMessage}
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <button

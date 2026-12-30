@@ -33,6 +33,35 @@ afterEach(async () => {
 const openCard = () => startAfter(createElement(PortalPaymentMethodForm, { publishableKey: "fake", autoStart: true }));
 const offline = () => new TypeError("Failed to fetch");
 
+it.each([
+  "Your portal session has expired. Please sign in again.",
+  "Please review and sign the card-on-file authorization before adding a card.",
+  "The card-on-file authorization was updated. Please review and sign the new version before adding a card.",
+  "A payment on your current card is still processing. You can replace your card once it finishes. Your current card stays on file.",
+])("keeps the card action's recovery instruction after a confirmed refusal (%s)", async error => {
+  card.start.mockResolvedValueOnce({ ok: false, error });
+  await openCard();
+  expect(field('[role="alert"]').textContent).toBe(error);
+  expect(card.start).toHaveBeenCalledOnce();
+  expect(card.confirm).not.toHaveBeenCalled();
+  expect(card.status).not.toHaveBeenCalled();
+});
+
+it("keeps a failed retry separate from the previous confirmed refusal", async () => {
+  const error = "Your portal session has expired. Please sign in again.";
+  card.start.mockResolvedValueOnce({ ok: false, error }).mockRejectedValueOnce(offline());
+  await openCard();
+  expect(field('[role="alert"]').textContent).toBe(error);
+  await press("Try again");
+  const alert = field('[role="alert"]').textContent;
+  expect(alert).toMatch(/could not open/i);
+  expect(alert).not.toContain(error);
+  expect(alert).not.toContain("Failed to fetch");
+  expect(card.start).toHaveBeenCalledTimes(2);
+  expect(card.confirm).not.toHaveBeenCalled();
+  expect(card.status).not.toHaveBeenCalled();
+});
+
 it("can reopen the card form after setup fails before card entry", async () => {
   card.start.mockRejectedValueOnce(offline());
   await openCard();
