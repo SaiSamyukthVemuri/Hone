@@ -27,9 +27,11 @@ export function graphemes(text: string): string[] {
   return [...text];
 }
 
+type WidthMeasurer = Pick<PDFFont, "widthOfTextAtSize">;
+
 export function splitOversizedToken(
   token: string,
-  font: PDFFont,
+  font: WidthMeasurer,
   size: number,
   maxWidth: number,
 ): string[] {
@@ -83,7 +85,7 @@ function tokenizeForWrap(text: string): Array<{ ws: string; word: string }> {
   return out;
 }
 
-export function wrapReceiptText(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
+export function wrapReceiptText(text: string, font: WidthMeasurer, size: number, maxWidth: number): string[] {
   const tokens = tokenizeForWrap(text).filter((t) => t.word.length > 0 || t.ws.length > 0);
   if (tokens.length === 0) return [""];
   const lines: string[] = [];
@@ -118,7 +120,7 @@ function ensureRoom(pdf: PDFDocument, cur: Cursor, needed: number): void {
 }
 
 function cacheReceiptWrapping(): typeof wrapReceiptText {
-  const cachedLines = new Map<PDFFont, Map<string, string[]>>();
+  const cachedLines = new Map<WidthMeasurer, Map<string, string[]>>();
   return (text, font, size, width) => {
     let byText = cachedLines.get(font);
     if (!byText) {
