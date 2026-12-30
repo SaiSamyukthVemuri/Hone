@@ -208,4 +208,35 @@ test("SimplifiedEntryForm CREATE: select 3 → persist (no dupes); reload shows 
     await form.getByTestId("add-pass-submit").click();
     await checkPasses([A, B, C], [B]);
   });
+
+  await test.step("a saved additional pass can lose just its custom chip after reload", async () => {
+    const form = await openAddPass();
+    const literal = "No swelling.\nCoarse hair, Slight edema, example";
+    const custom = "Synthetic example";
+    await chip(form, A).click();
+    await form.getByTestId("additional-notes").fill(literal);
+    await form.getByRole("textbox", { name: "Custom finding", exact: true }).fill(custom);
+    await form.getByRole("button", { name: "+ Add", exact: true }).click();
+    await expect(form.getByTestId("custom-finding")).toHaveText(custom);
+    await form.getByTestId("add-pass-submit").click();
+    await checkPasses([A, B, C], [B], [A, "Custom: " + custom]);
+    const before = await storedObservations(sessionId);
+    expect(before[3]?.comments).toBe(literal);
+    await page.reload();
+    const remove = page.getByRole("button", { name: "Remove Custom: Synthetic example from pass 4", exact: true });
+    const dialog = page.getByRole("alertdialog", { name: "Remove this finding from pass 4?" });
+    await remove.click();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    expect(await storedObservations(sessionId)).toEqual(before);
+    await remove.click();
+    await dialog.getByRole("button", { name: "Save removal" }).click();
+    const expected = [...before.slice(0, 3), { ...before[3], chips: [A] }];
+    await expect.poll(() => storedObservations(sessionId), { timeout: T }).toEqual(expected);
+    await expect(remove).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText(literal, { exact: true })).toBeVisible({ timeout: T });
+    await expect(remove).toHaveCount(0);
+    expect(await storedObservations(sessionId)).toEqual(expected);
+  });
 });

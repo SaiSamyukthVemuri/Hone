@@ -10,10 +10,25 @@ import {
   type ReactionType,
 } from "@/lib/sessions/clinical-response";
 
+// Keep the existing safety order between response families. Resolve ties
+// only from explicit, known grades, never from free text or the pass order.
+const RECORDED_GRADES = new Map([
+  ["slight swelling (edema)", 1],
+  ["mild swelling", 2],
+  ["moderate swelling", 3],
+  ["intense swelling", 4],
+  ["moderate redness", 3],
+  ["intense redness", 4],
+]);
+
 function severityRank(label: string): number {
   const t = reactionTypeForLabel(label) ?? safetyResponseSeverityPeer(label);
   if (!t || t === "other") return -1;
   return REACTION_TYPES.indexOf(t);
+}
+
+function recordedGrade(label: string): number {
+  return RECORDED_GRADES.get(label.trim().toLowerCase()) ?? 0;
 }
 
 export function reactionLabelsFromChips(observationChips: unknown): string[] {
@@ -59,13 +74,18 @@ export function notableReactionLabel(
   reactionType: string | null | undefined,
   observationChipsList: ReadonlyArray<unknown>,
 ): string | null {
-  const notable = new Set(NOTABLE_REACTION_LABELS.map((l) => l.toLowerCase()));
+  return strongestNotableReaction(unifiedReactionLabels(reactionType, observationChipsList));
+}
+
+const notable = new Set(NOTABLE_REACTION_LABELS.map((l) => l.toLowerCase()));
+
+export function strongestNotableReaction(labels: readonly (string | null)[]): string | null {
   let best: string | null = null;
   let bestRank = -1;
-  for (const label of unifiedReactionLabels(reactionType, observationChipsList)) {
-    if (!notable.has(label.toLowerCase())) continue;
+  for (const label of labels) {
+    if (!label || !notable.has(label.toLowerCase())) continue;
     const rank = severityRank(label);
-    if (rank > bestRank) {
+    if (rank > bestRank || (best && rank === bestRank && recordedGrade(label) > recordedGrade(best))) {
       bestRank = rank;
       best = label;
     }

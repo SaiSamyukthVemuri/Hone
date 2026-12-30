@@ -7,7 +7,7 @@ import {
   NOTABLE_CODED_REACTION_TYPES,
   type ReactionType,
 } from "@/lib/sessions/clinical-response";
-import { notableReactionLabel } from "@/lib/sessions/reaction-unified";
+import { notableReactionLabel, strongestNotableReaction } from "@/lib/sessions/reaction-unified";
 
 export const NOTABLE_REACTIONS: ReadonlyArray<ReactionType> =
   NOTABLE_CODED_REACTION_TYPES;
@@ -113,17 +113,11 @@ export function buildClientsNeedingAttention(
       acc.chartedState = JSON.stringify(
         sessionBlocks.map((b) => [b.caution_for_next_session, b.caution_note, b.reaction_type, b.tolerance_rating, b.observation_chips_list ?? []]),
       );
+      acc.notableReactionLabel = strongestNotableReaction(
+        sessionBlocks.map((b) => notableReactionLabel(b.reaction_type, b.observation_chips_list ?? [])),
+      );
+      if (acc.notableReactionLabel) acc.reactionDate = s.started_at;
       for (const b of sessionBlocks) {
-        if (!acc.notableReactionLabel) {
-          const label = notableReactionLabel(
-            b.reaction_type,
-            b.observation_chips_list ?? [],
-          );
-          if (label) {
-            acc.notableReactionLabel = label;
-            acc.reactionDate = s.started_at;
-          }
-        }
         if (acc.latestToleranceRating == null && b.tolerance_rating != null) {
           acc.latestToleranceRating = b.tolerance_rating;
         }

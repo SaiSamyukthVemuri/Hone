@@ -34,6 +34,7 @@ import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { BlockSetupForm, savedAreaOf, type OpenForm, type OpenForms } from "./block-setup-form";
 import { CopyPreviousAreasPanel } from "./CopyPreviousAreasPanel";
 import { Movable } from "./movable";
+import { SavedPassFinding } from "./saved-pass-finding";
 import { RecordedCard, RecordedHeading } from "./recorded-card";
 import type { LastVisitOffer, ReuseOffer } from "./reuse-actions";
 import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
@@ -599,6 +600,14 @@ function BlockSection({
           onAddPass={() => { if (addingPass || closeOthers()) setAddingPass(true); }}
           onReuse={onReuse}
           record={machineRecord}
+          passFinding={(entry, passNumber, finding) => (
+            <SavedPassFinding
+              key={JSON.stringify([entry.id, block.updated_at, finding])}
+              target={{ clientId, sessionId, blockId: block.id, entryId: entry.id, expectedUpdatedAt: block.updated_at, finding }}
+              passNumber={passNumber}
+              closeOthers={closeOthers}
+            />
+          )}
           removePass={removePass}
           removeArea={removeArea}
         />

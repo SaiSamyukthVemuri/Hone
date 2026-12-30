@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { displayArea } from "@/lib/sessions/display-area";
 import { numbingDisplay, isReactionType, reactionTypeLabel, toleranceLabel } from "@/lib/sessions/clinical-response";
 import { reactionLabelsFromChips } from "@/lib/sessions/reaction-unified";
+import { CUSTOM_PREFIX } from "@/lib/sessions/finding-options";
 import { recordedFindings } from "@/lib/observation-chips";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
@@ -36,7 +37,10 @@ export function RecordedHeading({ blocks }: { blocks: SessionBlockWithEntries[] 
   );
 }
 
-function Pass({ entry, block, label, sources, onReuse, probe = null, blockChips = [] }: {
+type CustomControl = (finding: string) => ReactNode;
+
+function Pass({ entry, block, label, sources, onReuse, probe = null, blockChips = [], customControl }: {
+  customControl?: CustomControl;
   probe?: ReactNode;
   blockChips?: string[];
   entry: ElectrolysisEntry;
@@ -72,17 +76,26 @@ function Pass({ entry, block, label, sources, onReuse, probe = null, blockChips 
       {readings && <p className="tabular-nums">{readings}</p>}
       {empty && <p className="text-fg-muted">No readings recorded.</p>}
       {probe}
-      <Chips labels={chips} />
+      <Chips labels={chips} customControl={customControl} />
       {note && <p className="whitespace-pre-wrap">{note}</p>}
     </li>
   );
 }
 
-function Chips({ labels }: { labels: string[] }) {
-  return labels.length === 0 ? null : <p className={styles.chips}>{labels.map((c) => <span key={c}>{c}</span>)}</p>;
+function Chips({ labels, customControl }: { labels: string[]; customControl?: CustomControl }) {
+  if (!labels.length) return null;
+  if (!customControl || !labels.some((c) => c.startsWith(CUSTOM_PREFIX))) {
+    return <p className={styles.chips}>{labels.map((c) => <span key={c}>{c}</span>)}</p>;
+  }
+  return (
+    <div className={styles.chips}>
+      {labels.map((c) => c.startsWith(CUSTOM_PREFIX) ? customControl(c) : <span key={c}>{c}</span>)}
+    </div>
+  );
 }
 
-export function RecordedCard({ block, title, entries, probeLine, disabledInSettings, native, unitName, sources, onEdit, onAddPass, onReuse, removePass, removeArea, record }: {
+export function RecordedCard({ block, title, entries, probeLine, disabledInSettings, native, unitName, sources, onEdit, onAddPass, onReuse, removePass, removeArea, record, passFinding }: {
+  passFinding?: (entry: ElectrolysisEntry, passNumber: number, finding: string) => ReactNode;
   block: SessionBlockWithEntries;
   title: { text: string; placeholder: boolean };
   entries: ElectrolysisEntry[];
@@ -127,7 +140,9 @@ export function RecordedCard({ block, title, entries, probeLine, disabledInSetti
       {live.length === 0 ? <p className="text-fg-muted">No entries yet.</p> : (
         <ul>
           {live.map((e, i) => (
-            <Pass key={e.id} entry={e} block={block} label={several ? `Pass ${i + 1}` : null} sources={sources} onReuse={onReuse} probe={several ? null : probe} blockChips={several ? [] : blockChips} />
+            <Pass key={e.id} entry={e} block={block} label={several ? `Pass ${i + 1}` : null} sources={sources} onReuse={onReuse} probe={several ? null : probe} blockChips={several ? [] : blockChips}
+              customControl={i > 0 && passFinding ? (finding) => passFinding(e, i + 1, finding) : undefined}
+            />
           ))}
         </ul>
       )}

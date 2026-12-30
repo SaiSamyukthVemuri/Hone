@@ -110,6 +110,24 @@ describe("unified reaction helpers", () => {
     expect(notableReactionLabel("mild_redness", [])).toBeNull();
   });
 
+  it.each([
+    ["Mild swelling", "Moderate swelling"],
+    ["Moderate swelling", "Intense swelling"],
+    ["Slight swelling (edema)", "Intense swelling"],
+    ["Moderate redness", "Intense redness"],
+  ])("keeps the stronger recorded grade across passes (%s, %s)", (lower, higher) => {
+    expect(notableReactionLabel(null, [[lower], [higher]])).toBe(higher);
+    expect(notableReactionLabel(null, [[higher], [lower]])).toBe(higher);
+    expect(notableReactionLabel(null, [[lower, higher]])).toBe(higher);
+  });
+
+  it("does not let a legacy reaction obscure an explicit higher grade or infer one from free text", () => {
+    expect(notableReactionLabel("swelling", [["Intense swelling"]])).toBe("Intense swelling");
+    expect(notableReactionLabel("moderate_redness", [["Intense redness"]])).toBe("Intense redness");
+    expect(notableReactionLabel("swelling", [["Intense swelling? verify"]])).toBe("Swelling");
+    expect(notableReactionLabel(null, [["Irritation"], ["Intense swelling"]])).toBe("Irritation");
+  });
+
   it("effectiveReactionLabel prefers legacy reaction_type, else the first reaction chip", () => {
     expect(effectiveReactionLabel("mild_redness", [["Swelling"]])).toBe("Mild redness");
     expect(effectiveReactionLabel(null, [["Swelling", "Irritation"]])).toBe("Swelling");

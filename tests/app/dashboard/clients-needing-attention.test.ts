@@ -55,6 +55,21 @@ function block(
 }
 
 describe("buildClientsNeedingAttention", () => {
+  it("compares all blocks of the latest charted session, independent of order", () => {
+    const current = session("s2", "c1", "2026-06-11T10:00:00Z");
+    const previous = session("s1", "c1", "2026-06-10T10:00:00Z");
+    const blocks = [
+      block("s2", { observation_chips_list: [["Mild swelling"]] }),
+      block("s2", { observation_chips_list: [["Moderate swelling"], ["Intense swelling"]] }),
+      block("s1", { reaction_type: "irritation" }),
+    ];
+    for (const rows of [blocks, [...blocks].reverse()]) {
+      const out = buildClientsNeedingAttention([current, previous], rows);
+      expect(out.clients).toHaveLength(1);
+      expect(out.clients[0]?.notableReactionLabel).toBe("Intense swelling");
+    }
+  });
+
   // DASH-TRUTH-01: a plan for the next visit is clinical MEMORY, not work.
   // It was inclusion rule B; it no longer includes anyone on its own. The
   // original invariant this test proved — a client matching more than one
