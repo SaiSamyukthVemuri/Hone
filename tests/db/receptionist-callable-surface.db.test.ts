@@ -3,7 +3,9 @@ import { defaultPortalPresentation } from "@/lib/portal/presentation";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 import { refused, shapeOf, vacuityPlan } from "./receptionist-callable-surface.classify";
-import { CLASSIFICATION, GLOBAL_REFERENCE, NO_ROW, PINS, UNPROVEN, INSERT_UNPROVEN } from "./receptionist-callable-surface.map";
+import { callableSurface, type CallableSurface } from "./receptionist-callable-surface.history";
+import { GLOBAL_REFERENCE } from "./receptionist-callable-surface.map";
+import { readDatabaseHistory } from "./helpers/database-history";
 
 // D9 (Privacy): the database surface a receptionist session can reach, built from the CATALOG, not from the app's call list.
 // A receptionist is a signed-in user with no practitioners row in the studio. This proves, on a real migrated database and by DIRECT calls
@@ -40,6 +42,7 @@ let sessionId = "";
 let blockId = "";
 let apptId = "";
 let serviceId = "";
+let permissionKey = "";
 let imageId = "";
 const ids = {} as Record<"recA" | "recB" | "inactive" | "pracB" | "stranger", string>;
 const rnd = randomUUID();
@@ -51,6 +54,16 @@ async function authUser(label: string): Promise<string> {
 }
 async function desk(studioId: string, userId: string, active: boolean) {
   await adminQuery("insert into public.studio_receptionists (studio_id, user_id, display_name, active, deactivated_at) values ($1,$2,'Synthetic Front Desk',$3,$4)", [studioId, userId, active, active ? null : new Date().toISOString()]);
+}
+
+// One real row in each permission table that starts empty, so every refusal is shown on it. The stored scope is the key's own snapshot, so no answer changes.
+async function seedPermissionRecords(studio: SeededStudio) {
+  const key = (await adminQuery("select key from public.permission_catalog where offered_practitioner order by key limit 1")).rows[0].key as string;
+  await adminQuery("insert into public.studio_role_permissions (studio_id, role, key, scope) select $1, 'practitioner', key, snapshot_practitioner from public.permission_catalog where key = $2", [studio.studioId, key]);
+  await adminQuery("insert into public.permission_key_activation (studio_id, key, release_tag, activated_by, reason, policy_version) values ($1,$2,'surface',$3,'Synthetic surface probe',0)", [studio.studioId, key, studio.userId]);
+  await adminQuery("insert into public.permission_ship_gates (studio_id, gate, met) values ($1,'surface',false)", [studio.studioId]);
+  permissionKey = key;
+  await adminQuery("insert into public.permission_audit (studio_id, kind, before, after) values ($1,'role_permissions_saved','{}','{}')", [studio.studioId]);
 }
 
 // ---- catalog -------------------------------------------------------------------------------------------------------------------------
@@ -92,7 +105,7 @@ function valueFor(name: string, type: string, studio: SeededStudio, sess: string
   if (t === "uuid") {
     if (/studio/.test(name)) return studio.studioId;
     if (/client/.test(name)) return studio.clientId;
-    if (/practitioner|performer/.test(name)) return studio.practitionerId;
+    if (/practitioner|performer|membership/.test(name)) return studio.practitionerId;
     if (/appointment/.test(name)) return appt;
     if (/block/.test(name)) return blk;
     if (/session/.test(name)) return sess;
@@ -147,6 +160,7 @@ function paramsFor(f: FnRow, studio: SeededStudio): unknown[] {
     const date = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
     return [studio.studioId, serviceId, studio.practitionerId, date, date, null];
   }
+  if (f.name === "has_studio_permission") return parseArgs(f).map((a) => (a.type === "text" ? permissionKey : valueFor(a.name, a.type, studio, sessionId, blockId, apptId, serviceId)));
   return parseArgs(f).map((a) => valueFor(a.name, a.type, studio, sessionId, blockId, apptId, serviceId));
 }
 
@@ -221,6 +235,11 @@ async function countsSnapshot(): Promise<Record<string, number>> {
 let FN: FnRow[] = [];
 let actors: Record<string, Actor> = {};
 let before: Record<string, number> = {};
+let CLASSIFICATION: CallableSurface["classification"];
+let PINS: CallableSurface["pins"];
+let UNPROVEN: CallableSurface["unproven"];
+let NO_ROW: CallableSurface["noRow"];
+let INSERT_UNPROVEN: CallableSurface["insertUnproven"];
 
 beforeAll(async () => {
   A = await seedStudio("surf-a");
@@ -330,6 +349,9 @@ beforeAll(async () => {
   await desk(A.studioId, ids.recA, true);
   await desk(B.studioId, ids.recB, true);
   await desk(A.studioId, ids.inactive, false);
+  const history = await readDatabaseHistory();
+  ({ classification: CLASSIFICATION, pins: PINS, unproven: UNPROVEN, noRow: NO_ROW, insertUnproven: INSERT_UNPROVEN } = callableSurface(history));
+  if (history.applied.has("0287")) await seedPermissionRecords(A);
   actors = {
     recA: { label: "this studio's receptionist", uid: ids.recA },
     recB: { label: "another studio's receptionist", uid: ids.recB },

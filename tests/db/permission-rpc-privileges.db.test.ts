@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { RPC_NAMES, RPC_PRIVILEGES } from "../security/permission-coverage.registry";
-import { rpcPrivilegeDrift } from "../security/rpc-privilege-drift";
+import { expectedRpcPrivileges, rpcPrivilegeDrift } from "../security/rpc-privilege-drift";
+import { readDatabaseHistory } from "./helpers/database-history";
 import { adminQuery, closePool } from "./helpers/harness";
 afterAll(closePool);
 export async function readRpcPrivileges(names: readonly string[]): Promise<Record<string, string>> {
@@ -22,9 +23,9 @@ describe("database commands the app calls: who can run them", () => {
   it("records a privilege string for exactly the commands the app calls", () => {
     expect(Object.keys(RPC_PRIVILEGES).sort()).toEqual([...RPC_NAMES].sort());
   });
-  it("matches the privileges the database really grants, and every command exists", async () => {
+  it("matches the privileges the database really grants, and every command exists where its migration is applied", async () => {
     const live = await readRpcPrivileges(RPC_NAMES);
-    const drift = rpcPrivilegeDrift(RPC_NAMES, live, RPC_PRIVILEGES);
+    const drift = rpcPrivilegeDrift(RPC_NAMES, live, expectedRpcPrivileges(RPC_PRIVILEGES, await readDatabaseHistory()));
     expect(drift).toEqual([]);
   });
   it("reads a name that has no function as ABSENT, never as a function nobody can run", async () => {

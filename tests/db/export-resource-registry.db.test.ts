@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
   auditColumnCoverage,
@@ -13,6 +14,9 @@ import {
 } from "@/lib/export/resource-registry";
 import { adminQuery, closePool } from "@/tests/db/helpers/harness";
 import SCHEMA_SNAPSHOT from "@/supabase/schema-snapshot.json";
+import { inventoryFor, readResourceInventory } from "@/lib/export/resource-inventory";
+import { readDatabaseHistory, type DatabaseHistory } from "@/tests/db/helpers/database-history";
+import { restAs } from "@/tests/db/helpers/rest-as";
 import {
   fkActionEdges,
   type FkConstraintRow,
@@ -31,7 +35,11 @@ function registryCitedFunctions(liveFunctionNames: readonly string[]): string[] 
 let liveTables: string[] = [];
 let liveBuckets: string[] = [];
 let liveColumns: Record<string, string[]> = {};
+let history: DatabaseHistory;
+let registered: readonly string[] = [];
 beforeAll(async () => {
+  history = await readDatabaseHistory();
+  registered = inventoryFor((m) => history.applied.has(m)).resources;
   const tables = await adminQuery(
     `select table_name
        from information_schema.tables
@@ -114,18 +122,22 @@ describe("the customer-resource universe is exactly what the rule says", () => {
 });
 describe("guard 1: every live resource has exactly one disposition", () => {
   it("no live table or bucket is missing from the registry", () => {
-    const audit = auditResourceCoverage([...liveTables, ...liveBuckets]);
+    const audit = auditResourceCoverage([...liveTables, ...liveBuckets], registered);
     expect(
       audit.unregistered,
       "these exist in the database and no one has decided whether a studio gets them",
     ).toEqual([]);
   });
   it("no registry entry describes something the database does not have", () => {
-    const audit = auditResourceCoverage([...liveTables, ...liveBuckets]);
+    const audit = auditResourceCoverage([...liveTables, ...liveBuckets], registered);
     expect(
       audit.stale,
       "these are declared in the registry but were renamed or dropped",
     ).toEqual([]);
+  });
+  it("the Settings page and the archive, asking as a signed-in user, reach the same inventory", async () => {
+    const read = await readResourceInventory(restAs(randomUUID()));
+    expect([...(read?.resources ?? [])].sort()).toEqual([...liveTables, ...liveBuckets].sort());
   });
   it("the private treatment-images bucket is one of the resources", () => {
     expect(liveBuckets).toContain("storage:treatment-images");
@@ -153,7 +165,7 @@ describe("guard 1: every live resource has exactly one disposition", () => {
             where table_schema = 'public' and table_type = 'BASE TABLE'`,
         );
         const names = inTx.rows.map((r: { table_name: string }) => r.table_name);
-        sawUnregistered = auditResourceCoverage([...names, ...liveBuckets]).unregistered;
+        sawUnregistered = auditResourceCoverage([...names, ...liveBuckets], registered).unregistered;
         throw new Rollback();
       }),
     ).rejects.toBeInstanceOf(Rollback);
@@ -166,14 +178,15 @@ describe("guard 1: every live resource has exactly one disposition", () => {
   });
   it("RED for an unregistered resource, GREEN for the real set (fixture control)", () => {
     const real = [...liveTables, ...liveBuckets];
-    expect(auditResourceCoverage(real).ok).toBe(true);
-    const audit = auditResourceCoverage([...real, "zz_fixture_unregistered"]);
+    expect(auditResourceCoverage(real, registered).ok).toBe(true);
+    const audit = auditResourceCoverage([...real, "zz_fixture_unregistered"], registered);
     expect(audit.ok).toBe(false);
     expect(audit.unregistered).toEqual(["zz_fixture_unregistered"]);
   });
   it("RED for a registry entry the database no longer has (fixture control)", () => {
     const audit = auditResourceCoverage(
       [...liveTables, ...liveBuckets].filter((r) => r !== "clients"),
+      registered,
     );
     expect(audit.ok).toBe(false);
     expect(audit.stale).toEqual(["clients"]);
@@ -388,13 +401,13 @@ describe("what is excluded, and on what grounds", () => {
     }
     expect(checked, "no registry reason cites a live RPC: the check above is vacuous").toBeGreaterThan(0);
   });
-  it("the committed schema snapshot matches the live catalogue, in BOTH directions", async () => {
+  it("the schema its migrations declare matches the live catalogue, in BOTH directions", async () => {
     const own = await liveOwnFunctionNames();
-    const snapshotFns = new Set(SCHEMA_SNAPSHOT.public.functions);
-    expect([...SCHEMA_SNAPSHOT.public.tables].sort()).toEqual([...liveTables].sort());
-    expect(SCHEMA_SNAPSHOT.public.functions.filter((f) => !own.includes(f)), "snapshot functions the database does not have").toEqual([]);
-    expect(own.filter((f) => !snapshotFns.has(f)), "live functions the snapshot lost").toEqual([]);
-    expect(registryCitedFunctions(own).filter((f) => !snapshotFns.has(f)), "cited RPCs missing from the snapshot").toEqual([]);
+    expect([...history.tables].sort()).toEqual([...liveTables].sort());
+    if (history.kind === "repository") expect({ tables: history.tables, functions: [...history.functions].sort() }).toEqual(SCHEMA_SNAPSHOT.public);
+    expect([...history.functions].filter((f) => !own.includes(f)), "declared functions the database does not have").toEqual([]);
+    expect(own.filter((f) => !history.functions.has(f)), "live functions no applied migration declares").toEqual([]);
+    expect(registryCitedFunctions(own).filter((f) => !history.functions.has(f)), "cited RPCs no applied migration declares").toEqual([]);
   });
   it("the LIVE studios -> pending_booking_payment_sessions cascade is a pg_constraint fact", async () => {
     const graph = await buildLiveGraph();
