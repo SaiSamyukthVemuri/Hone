@@ -106,7 +106,7 @@ it.each(["offline", "refused"])("offers a retry instead of reporting no times af
       firstVisit: false,
       today,
       maxDate: today,
-      timeZoneLabel: "UTC",
+      timeZoneLabel: "UTC", pageOwner: "owner",
     })));
     expect(container.textContent).not.toContain("No times this day");
     expect(container.querySelector('[aria-label*="no times"]')).toBeNull();
@@ -134,7 +134,7 @@ it("keeps the selected time if the reservation response is lost", async () => {
   try {
     await act(async () => root.render(createElement(VisitBooking, {
       slug: "studio", services: [{ id: "s", name: "Consult", durationMinutes: 30 }],
-      firstVisit: false, today: "2030-01-07", maxDate: "2030-01-14", timeZoneLabel: "UTC",
+      firstVisit: false, today: "2030-01-07", maxDate: "2030-01-14", timeZoneLabel: "UTC", pageOwner: "owner",
     })));
     await act(async () => button("10:00 AM").click());
     const reserve = button("Reserve this time");
