@@ -417,6 +417,59 @@ describe("owner billing overview", () => {
       expect(await read({ status: "paid", amount_remaining: 0, next_payment_attempt: null })).toEqual({ state: "settled" });
     });
     // renewal-voids.ts and 0526: only a renewal created after the voided one, once paid, clears it.
+    const knownVoid = { status: "void", status_transitions: { voided_at: 1800500000 } };
+    const replacement = { ...failed, id: "in_2", created: 1800100000, billing_reason: "subscription_cycle", next_payment_attempt: null };
+    const laterPaid = { ...replacement, id: "in_3", status: "paid", amount_remaining: 0, status_transitions: { paid_at: 1800600000 } };
+    it.each([
+      ["older candidates are missing", { data: [replacement], has_more: true }],
+      ["page boundary unknown", { data: [replacement] }],
+      ["invalid boundary", { data: [replacement], has_more: 0 }],
+      ["too many results", { data: Array.from({ length: 101 }, (_, index) => ({ ...replacement, id: "in_late_" + index })), has_more: false }],
+      ["malformed data", { data: "", has_more: false }],
+      ["original returned", { data: [{ ...replacement, id: "in_1" }], has_more: false }],
+      ["missing identifier", { data: [{ ...replacement, id: "" }], has_more: false }],
+      ["same row with inconsistent state", { data: [replacement, { ...laterPaid, id: replacement.id }], has_more: false }],
+      ["same creation time", { data: [{ ...replacement, created: failed.created }], has_more: false }],
+      ["paid but created before the original", { data: [{ ...laterPaid, created: failed.created - 1 }], has_more: false }],
+      ["missing creation time", { data: [{ ...replacement, created: null }], has_more: false }],
+      ["invalid amount", { data: [{ ...replacement, amount_remaining: 0.5 }], has_more: false }],
+      ["unreadable next attempt", { data: [{ ...replacement, next_payment_attempt: "soon" }], has_more: false }],
+      ["missing amount beside a later bill", { data: [{ ...replacement, amount_remaining: null }, { ...replacement, id: "in_4", created: 1800200000 }], has_more: false }],
+      ["unknown currency", { data: [{ ...replacement, currency: "" }], has_more: false }],
+      ["incorrect paid balance", { data: [{ ...laterPaid, amount_remaining: 200 }], has_more: false }],
+      ["paid before creation", { data: [{ ...laterPaid, created: 1800800000 }], has_more: false }],
+      ["unrecognized state beside open bill", { data: [{ ...laterPaid, status: null }, replacement], has_more: false }],
+      ["missing reason on an apparently paid bill", { data: [{ ...laterPaid, billing_reason: null }, replacement], has_more: false }],
+      ["malformed paid time", { data: [{ ...laterPaid, status_transitions: { paid_at: "1800600000" } }], has_more: false }],
+      ["unproven paid time beside an open invoice", { data: [{ ...laterPaid, status_transitions: {} }, replacement], has_more: false }],
+    ] as const)("keeps the original void without proposing payment or claiming settlement for %s", async (_, result) => {
+      vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue(result);
+      expect(await read(knownVoid)).toEqual({ state: "void", newer: null });
+    });
+    it.each([null, "1800500000", 1799999999])("requires a valid time of void before suggesting a replacement (%s)", async at => {
+      vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [laterPaid, replacement], has_more: false });
+      expect(await read({ status: "void", status_transitions: { voided_at: at } })).toEqual({ state: "void", newer: null });
+    });
+    it("accepts a complete page at the limit and a paid renewal exactly at the time of void", async () => {
+      const list = vi.mocked(Object.getPrototypeOf(stripe.invoices).list);
+      const full = Array.from({ length: 100 }, (_, index) => ({ ...replacement, id: "in_item_" + index, created: 1800100000 - index }));
+      list.mockResolvedValueOnce({ data: full, has_more: false });
+      expect(await read(knownVoid)).toMatchObject({ state: "void", newer: { id: "in_item_99" } });
+      list.mockResolvedValueOnce({ data: [{ ...laterPaid, status_transitions: { paid_at: 1800500000 } }], has_more: false });
+      expect(await read(knownVoid)).toEqual({ state: "settled" });
+    });
+    it("does not offer the original void for payment when the later invoice read is interrupted", async () => {
+      vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockRejectedValue(new Error("synthetic transport"));
+      expect(await read(knownVoid)).toEqual({ state: "void", newer: null });
+    });
+    it.each([{ livemode: true }, { customer: "cus_other" }, { parent: { subscription_details: { subscription: "sub_other" } } }])(
+      "refuses mixed ownership even if a different row indicates settlement", async patch => {
+        vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({
+          data: [laterPaid, { ...replacement, ...patch }], has_more: false,
+        });
+        await expect(read(knownVoid)).rejects.toThrow("Unexpected");
+      },
+    );
     it("reads a voided invoice as void, with the oldest later renewal the owner can pay", async () => {
       const list = vi.mocked(Object.getPrototypeOf(stripe.invoices).list);
       const voided = { status: "void", next_payment_attempt: null, status_transitions: { voided_at: 1800500000, paid_at: null } };

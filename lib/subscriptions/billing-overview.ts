@@ -176,18 +176,51 @@ export async function readBillingInvoices(stripe: Stripe, customer: string, subs
   return { rows, next: list.has_more ? list.data.at(-1)?.id ?? null : null };
 }
 
+function validInvoiceTime(seconds: unknown): seconds is number {
+  return typeof seconds === "number" && Number.isSafeInteger(seconds) && seconds > 0 && Number.isFinite(new Date(seconds * 1000).getTime());
+}
+
+function completeRenewal(invoice: Stripe.Invoice): boolean {
+  if (invoice.status === "draft" || invoice.status === "void") return true;
+  if (!Number.isSafeInteger(invoice.amount_remaining) || invoice.amount_remaining < 0) return false;
+  if (invoice.status === "paid") {
+    const paid = invoice.status_transitions?.paid_at;
+    return invoice.amount_remaining === 0 && validInvoiceTime(paid) && paid >= invoice.created;
+  }
+  return (invoice.status === "open" || invoice.status === "uncollectible") &&
+    typeof invoice.currency === "string" && /^[a-z]{3}$/.test(invoice.currency) &&
+    (invoice.next_payment_attempt === null || validInvoiceTime(invoice.next_payment_attempt));
+}
+
 // Constraint: only a paid renewal created after a voided invoice clears it at Hone (renewal-voids.ts).
 async function readVoidRecovery(stripe: Stripe, voided: Stripe.Invoice, customer: string, subscription: string, live: boolean): Promise<PaymentRecovery> {
-  const list = await stripe.invoices.list({ customer, subscription, created: { gt: voided.created }, limit: 100 });
-  for (const invoice of list.data) requireOwnInvoice(invoice, customer, subscription, live);
-  const later = list.data.filter(invoice => invoice.billing_reason === "subscription_cycle").sort((a, b) => a.created - b.created);
-  const voidedAt = voided.status_transitions?.voided_at ?? Infinity;
+  // Constraint: keep the known void when a partial history cannot establish which invoice, if any, to pay next.
+  const review = { state: "void", newer: null } as const;
+  const voidedAt = voided.status_transitions?.voided_at;
+  if (!validInvoiceTime(voided.created) || !validInvoiceTime(voidedAt) || voidedAt < voided.created) return review;
+
+  const limit = 100;
+  const list = await stripe.invoices.list({ customer, subscription, created: { gt: voided.created }, limit }).catch(() => null);
+  if (!list || list.has_more !== false || !Array.isArray(list.data) || list.data.length > limit) return review;
+  const ids = new Set([voided.id]);
+  const later: Stripe.Invoice[] = [];
+  for (const invoice of list.data) {
+    if (!invoice) return review;
+    requireOwnInvoice(invoice, customer, subscription, live);
+    if (!isInvoiceCursor(invoice.id) || ids.has(invoice.id) || !validInvoiceTime(invoice.created) ||
+        invoice.created <= voided.created || typeof invoice.billing_reason !== "string" || !invoice.billing_reason) return review;
+    ids.add(invoice.id);
+    if (invoice.billing_reason !== "subscription_cycle") continue;
+    if (!completeRenewal(invoice)) return review;
+    later.push(invoice);
+  }
   if (later.some(invoice => invoice.status === "paid" && (invoice.status_transitions?.paid_at ?? 0) >= voidedAt)) return { state: "settled" };
+  later.sort((a, b) => a.created - b.created);
   for (const invoice of later) {
     const hosted = hostedInvoiceUrl(invoice.hosted_invoice_url ?? null);
     if (hosted && isPayable(invoice)) return { state: "void", newer: { id: invoice.id, hosted, ...amountDue(invoice) } };
   }
-  return { state: "void", newer: null };
+  return review;
 }
 
 export async function readPaymentRecovery(stripe: Stripe, customer: string, subscription: string, invoiceId: string, live: boolean): Promise<PaymentRecovery> {
