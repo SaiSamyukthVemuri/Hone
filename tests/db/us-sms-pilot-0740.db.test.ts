@@ -1005,12 +1005,15 @@ describe("0740 operational gates and the final lock", () => {
         const r = await preparedReminder(q,s,sender,"reminder_2h",undefined,wording);
         const other = await preparedReminder(q,s,sender,"reminder_24h",r.to,null);
         expect(await other.handoff(sender)).toBe(false);
+        expect(await other.sharedHandoff("listed")).toBe(false);
         expect((await q(`select public.record_sms_consent($1,$2,$3,array['appointment_confirmations']::public.sms_consent_purpose[],
           'Synthetic confirmation only',$4) as n`,[s.id,other.client,r.to,wording])).rows).toEqual([{ n: 1 }]);
         expect(await other.handoff(sender)).toBe(false);
+        expect(await other.sharedHandoff("listed")).toBe(false);
         expect(await other.state()).toBe("prepared");
         await q("update public.clients set phone=$2 where id=$1",[r.client,r.to.slice(2)]);
-        expect(await r.handoff(sender)).toBe(true);
+        expect(await r.handoff(sender)).toBe(false);
+        expect(await r.sharedHandoff("listed")).toBe(true);
       }));
 
   it("refuses a fresh unexplained STOP stamp on both handoff contracts and a keyed unknown sender", () =>
@@ -1022,8 +1025,10 @@ describe("0740 operational gates and the final lock", () => {
         [reminder.client]);
       expect(await reminder.old()).toBe(false);
       expect(await reminder.handoff()).toBe(false);
+      expect(await reminder.sharedHandoff("listed")).toBe(false);
       await q("rollback to savepoint before_stamp");
       await keyword(q,null,reminder.to,"stop");
+      expect(await reminder.sharedHandoff("listed")).toBe(false);
       expect(await reminder.handoff()).toBe(false);
       expect(await reminder.state()).toBe("prepared");
     }));
@@ -1154,9 +1159,11 @@ describe("0740 operational history", () => {
     const prepared = await preparedReminder(q,ca,"+14165550194","reminder_24h");
     await q(up);
     expect(await previous.handoff()).toBe(false);
+    expect(await previous.sharedHandoff("listed")).toBe(false);
     expect(await prepared.old()).toBe(false);
     expect(await prepared.state()).toBe("prepared");
-    expect(await prepared.handoff("+14165550194")).toBe(true);
+    expect(await prepared.handoff("+14165550194")).toBe(false);
+    expect(await prepared.sharedHandoff("listed")).toBe(true);
     expect(await prepared.state()).toBe("pending");
     expect((await kinds(q,ordinary)).chosen).toEqual({ send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true });
     expect(await bodies()).toEqual(before);
@@ -1170,4 +1177,184 @@ describe("0740 operational history", () => {
     await refused(q,down);
     expect((await q("select action from public.us_sms_pilot_events order by action")).rows).toEqual([{ action: "offer" },{ action: "withdraw" }]);
   }));
+});
+
+describe("0740 sponsored number choice after a lost candidate", () => {
+  const alternate = "+18335550143";
+
+  async function firstChoice(q: UserQuery) {
+    const s = await accepted(q);
+    expect(await record(q,s,"provision")).toBe("recorded");
+    await selectConsent(q,s);
+    const c = await claim(q,s);
+    const { id, key, generation } = (await q(`select id,provisioning_claim_key as key,
+      provisioning_lease_generation as generation from public.studio_sms_senders where studio_id=$1`, [s.id])).rows[0]!;
+    expect(generation).toBe(1);
+    const decline = async (code = 21422) => {
+      expect((await q("select public.record_us_number_purchase_refusal($1,$2,$3,400,$4) as ok",
+        [s.id,key,generation,code])).rows).toEqual([{ ok: true }]);
+    };
+    const fail = async (reason = "number_no_longer_available") => {
+      expect((await q("select public.fail_studio_sms_provisioning($1,$2,$3,$4) as r",
+        [s.id,key,generation,reason])).rows).toEqual([{ r: "failed" }]);
+    };
+    const release = async () => (await q("select public.release_unpurchased_studio_sms_claim($1,$2,$3,$4,$5) as r",
+      [s.id,s.owner,id,key,generation])).rows[0]!.r;
+    const pick = async (phone = alternate) =>
+      (await q("select * from public.claim_studio_sms_provisioning($1,$2,'US',null,$3)",
+        [s.id,s.owner,phone])).rows[0]!;
+    const allow = async (k: string, generation: number) =>
+      (await q("select * from public.allow_studio_number_purchase($1,$2,$3,false)", [s.id,k,generation])).rows[0]!;
+    return { s, c, key, decline, fail, release, pick, allow };
+  }
+
+  it.each(["before ordering", "confirmed unavailable"] as const)(
+    "requires a new explicit choice after an empty release (%s), without repeating the first order", (when) =>
+      inRolledBackTx(async (q) => {
+        const { s, c, key, decline, fail, release, pick, allow } = await firstChoice(q);
+        const attempted = when === "confirmed unavailable";
+        if (attempted) {
+          expect(await c.buy()).toBe("allowed");
+          await decline();
+        }
+        await fail();
+        expect(await release()).toBe("released");
+        expect(await c.buy()).toBe("lease_lost");
+        expect(await entitlement(q,s)).toBe("sponsored");
+        expect(await entitlement(q,s,"filing")).toBe("account_stopped");
+        expect(await reserve(q,c.account)).toBe("not_on");
+        expect((await q("select count(*)::int as n from public.studio_number_purchases where studio_id=$1", [s.id])).rows)
+          .toEqual([{ n: attempted ? 1 : 0 }]);
+        await selectConsent(q,s);
+        const next = await pick();
+        expect(next.result).toBe("claimed");
+        expect(next.claim_key).not.toBe(key);
+        expect(await allow(next.claim_key,next.lease_generation)).toEqual({ answer: "allowed", bought_today: 1, held_now: 1 });
+        expect((await allow(next.claim_key,next.lease_generation)).answer).toBe("reconcile");
+        expect((await q("select public.park_studio_sms_toll_free_for_verification($1,$2,$3,$4,$5,$6) as r",
+          [s.id,next.claim_key,next.lease_generation,alternate,sid("PN"),sid("MG")])).rows)
+          .toEqual([{ r: "awaiting_verification" }]);
+        expect(await record(q,s,"filing")).toBe("recorded");
+        expect(await entitlement(q,s,"filing")).toBe("sponsored");
+        expect(await entitlement(q,s,"send")).toBe("out_of_scope");
+        expect((await q(`select n.status,n.claimed_phone_number,o.outcome
+          from public.studio_sms_senders n left join public.us_texting_number_orders o
+            on o.claim_key=n.provisioning_claim_key where n.studio_id=$1 order by n.claimed_phone_number`, [s.id])).rows)
+          .toEqual([
+            { status: "released", claimed_phone_number: c.phone, outcome: attempted ? "refused" : null },
+            { status: "awaiting_verification", claimed_phone_number: alternate, outcome: "bound" },
+          ]);
+      }));
+
+  it.each(["pending","bound"] as const)("never releases or replaces a %s order", (outcome) =>
+    inRolledBackTx(async (q) => {
+      const { s, c, key, fail, release, pick } = await firstChoice(q);
+      expect(await c.buy()).toBe("allowed");
+      if (outcome === "pending") {
+        await fail();
+        await q("savepoint held_order");
+        await expect(release()).rejects.toMatchObject({ code: "23514" });
+        await q("rollback to savepoint held_order");
+        await q("release savepoint held_order");
+      } else {
+        await c.park();
+        expect(await release()).toBe("not_releasable");
+      }
+      expect((await pick()).result).not.toBe("claimed");
+      expect((await q("select status,provisioning_claim_key as key from public.studio_sms_senders where studio_id=$1",
+        [s.id])).rows).toEqual([{ key, status: outcome === "pending" ? "error" : "awaiting_verification" }]);
+      expect((await q("select outcome from public.us_texting_number_orders where claim_key=$1", [key])).rows).toEqual([{ outcome }]);
+    }));
+
+  it.each(["missing receipt","wrong refusal","unknown outcome","unexpected generation"] as const)(
+    "keeps released history held for %s", (issue) => inRolledBackTx(async (q) => {
+      const { s, c, key, decline, fail, release } = await firstChoice(q);
+      if (issue === "wrong refusal") {
+        expect(await c.buy()).toBe("allowed");
+        await decline(20099);
+      }
+      await fail(issue === "unknown outcome" ? "provider_resource_mismatch" : "number_no_longer_available");
+      expect(await release()).toBe("released");
+      if (issue === "missing receipt") {
+        await q("insert into public.studio_number_purchases(claim_key,studio_id,account_sid) values($1,$2,$3)", [key,s.id,c.account]);
+      }
+      if (issue === "unexpected generation") {
+        await q("insert into public.us_texting_number_orders(claim_key,lease_generation) values($1,2)", [key]);
+      }
+      expect(await entitlement(q,s)).toBe("account_stopped");
+      expect(await entitlement(q,s,"purchase")).toBe("account_stopped");
+    }));
+
+  it("does not adopt an earlier release when provisioning is opened later", () => inRolledBackTx(async (q) => {
+    const s = await accepted(q);
+    await selectConsent(q,s);
+    await claim(q,s);
+    const row = (await q(`select id,provisioning_claim_key as key,provisioning_lease_generation as generation
+      from public.studio_sms_senders where studio_id=$1`, [s.id])).rows[0]!;
+    expect((await q("select public.fail_studio_sms_provisioning($1,$2,$3,'number_no_longer_available') as r",
+      [s.id,row.key,row.generation])).rows).toEqual([{ r: "failed" }]);
+    expect((await q("select public.release_unpurchased_studio_sms_claim($1,$2,$3,$4,$5) as r",
+      [s.id,s.owner,row.id,row.key,row.generation])).rows).toEqual([{ r: "released" }]);
+    expect(await record(q,s,"provision")).toBe("recorded");
+    expect(await entitlement(q,s)).toBe("account_stopped");
+  }));
+
+  it("does not infer an empty order history after a lease takeover", () => inRolledBackTx(async (q) => {
+    const { s, c, key, fail, pick } = await firstChoice(q);
+    await fail("provider_unavailable");
+    const retry = await pick(c.phone);
+    expect(retry).toMatchObject({ result: "claimed", claim_key: key, lease_generation: 2 });
+    expect((await q("select public.fail_studio_sms_provisioning($1,$2,$3,'number_no_longer_available') as r",
+      [s.id,key,retry.lease_generation])).rows).toEqual([{ r: "failed" }]);
+    expect((await q("select public.release_unpurchased_studio_sms_claim($1,$2,$3,$4,$5) as r",
+      [s.id,s.owner,retry.sender_id,key,retry.lease_generation])).rows).toEqual([{ r: "released" }]);
+    expect(await entitlement(q,s)).toBe("account_stopped");
+  }));
+
+  it.each(["same number","stale selection","withdrawn","disabled","checkout","paused","stale owner"] as const)(
+    "requires a new number, fresh owner proof and current eligibility (%s)", (issue) => inRolledBackTx(async (q) => {
+      const { s, c, decline, fail, release, pick, allow } = await firstChoice(q);
+      expect(await c.buy()).toBe("allowed");
+      await decline();
+      await fail();
+      expect(await release()).toBe("released");
+      if (issue !== "stale selection") await selectConsent(q,s);
+      const next = await pick(issue === "same number" ? c.phone : alternate);
+      expect(next.result).toBe("claimed");
+      if (issue === "withdrawn") expect(await withdraw(q,s)).toBe("revoked");
+      if (issue === "disabled") await decide(q,5,"provision_off");
+      if (issue === "checkout") await checkout(q,s);
+      if (issue === "paused") await q("select public.set_studio_sms_pause($1,true,'fixture','synthetic pause')", [s.id]);
+      if (issue === "stale owner") await q("update auth.users set banned_until=now()+interval '1 hour' where id=$1", [s.owner]);
+      expect((await allow(next.claim_key,next.lease_generation)).answer).toBe("no_plan");
+      expect((await q("select 1 from public.us_texting_number_orders where claim_key=$1", [next.claim_key])).rows).toEqual([]);
+      expect((await q("select count(*)::int as n from public.studio_number_purchases where studio_id=$1", [s.id])).rows)
+        .toEqual([{ n: 1 }]);
+    }));
+
+  it("holds the studio after a second lost choice, keeping both releases and no new order", () =>
+    inRolledBackTx(async (q) => {
+      const { s, key, fail, release, pick, allow } = await firstChoice(q);
+      await fail();
+      expect(await release()).toBe("released");
+      expect(await entitlement(q,s)).toBe("sponsored");
+      await selectConsent(q,s);
+      const next = await pick();
+      expect(next.result).toBe("claimed");
+      expect(next.claim_key).not.toBe(key);
+      expect((await q("select public.fail_studio_sms_provisioning($1,$2,$3,'number_no_longer_available') as r",
+        [s.id,next.claim_key,next.lease_generation])).rows).toEqual([{ r: "failed" }]);
+      expect((await q("select public.release_unpurchased_studio_sms_claim($1,$2,$3,$4,$5) as r",
+        [s.id,s.owner,next.sender_id,next.claim_key,next.lease_generation])).rows).toEqual([{ r: "released" }]);
+      expect(await entitlement(q,s)).toBe("account_stopped");
+      expect(await entitlement(q,s,"purchase")).toBe("account_stopped");
+      expect((await allow(next.claim_key,next.lease_generation)).answer).toBe("lease_lost");
+      expect((await q(`select provisioning_claim_key as key,status,phone_number_sid
+        from public.studio_sms_senders where studio_id=$1 order by claimed_phone_number`, [s.id])).rows)
+        .toEqual([
+          { key, status: "released", phone_number_sid: null },
+          { key: next.claim_key, status: "released", phone_number_sid: null },
+        ]);
+      expect((await q("select 1 from public.studio_number_purchases where studio_id=$1", [s.id])).rows).toEqual([]);
+    }));
 });

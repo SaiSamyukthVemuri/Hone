@@ -35,6 +35,7 @@ const WAITING_FOR_APPROVAL = {
 
 // Constraint: true with and without a number, so a studio that has one reads no claim about it.
 export const NEEDS_PAID_PLAN = "This needs a paid plan that is up to date. Go to Settings, Subscription. Nothing was changed. Your emails still go out.";
+export const NUMBER_SELECTION_HELD = "Number selection is paused. Do not retry. Contact Hone support before choosing a number.";
 export const PLAN_NOT_READ = "Hone could not check your plan just now. Try again in a few minutes. Nothing was set up.";
 
 type AnyOutcome = { ok: boolean; result?: string; reason?: string };
@@ -56,6 +57,8 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
     return `Number set up and test text sent. ${WAITING_FOR_APPROVAL[texting]}`;
   }
   switch (outcome.reason) {
+    case "selection_held":
+      return NUMBER_SELECTION_HELD;
     case "number_taken":
       return "That number was just taken, choose another.";
     case "rate_limited":

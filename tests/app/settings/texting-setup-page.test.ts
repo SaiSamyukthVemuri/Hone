@@ -442,6 +442,17 @@ describe("managed texting access", () => {
     m.pilot.mockResolvedValueOnce({ data: grant(), error: null });
     expect(await render()).not.toContain('data-testid="text-kinds');
   });
+  it("keeps a held selection closed after reload without hiding the owner's off controls", async () => {
+    inCountry("US");
+    m.us.mockResolvedValue("account_stopped");
+    m.pilot.mockResolvedValueOnce({ data: { ...grant(), state: "accepted", reminder_24h: true }, error: null });
+    const html = await render();
+    expect(html).toContain("Do not retry");
+    expect(html).toContain("Contact Hone support");
+    expect(html).toContain("End sponsorship");
+    expect(html).toContain("You can turn off saved text settings");
+    expect(html).not.toMatch(/text-kinds|Choose your number|Texting enabled|Accept sponsorship|See your plan/);
+  });
   it.each(["billing_review", "paid"])("keeps an accepted grant withdrawable and never converts it under %s", async access => {
     inCountry("US");
     m.us.mockResolvedValue(access);

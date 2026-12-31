@@ -11,11 +11,11 @@ import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { canadianOffer } from "./canadian-offer";
 
 const CHANGED = "This offer has changed. Reload to review your studio and its text settings.";
-const NOT_OPEN = "Texts aren't open for your studio right now. Nothing changed, and emails still go out.";
+const NOT_OPEN = "Texts aren't open for your studio right now. Nothing changed in your text or email settings.";
 
 const REFUSED: Record<Exclude<TurnOnResult, "turned_on" | "on">, string> = {
   not_owner: "Only the studio owner can turn on texts.",
-  no_plan: "Texts come with a Hone plan. Nothing changed, and emails still go out.",
+  no_plan: "Texts come with a Hone plan. Nothing changed in your text or email settings.",
   paused: "Hone has paused texts for your studio. Contact Hone support.",
   own_number: "Your studio already has its own number.",
   not_canadian: NOT_OPEN,

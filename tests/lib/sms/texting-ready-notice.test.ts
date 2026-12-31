@@ -5,9 +5,11 @@ const m = vi.hoisted(() => ({ record: vi.fn(), resolve: vi.fn() }));
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({ recordPractitionerNotificationAndWait: m.record }));
 vi.mock("@/lib/sms/studio-sender", () => ({ resolveStudioSmsSender: m.resolve }));
 import { OWNER_ONLY_NOTIFICATION_EVENT_TYPES } from "@/lib/notifications/owner-only-events";
-import { notifyTextingReady, notifyVerificationNews, verificationNotice, type VerificationNews } from "@/lib/sms/texting-ready-notice";
+import { notifySendingOpened, notifyTextingReady, notifyVerificationNews, verificationNotice, type VerificationNews } from "@/lib/sms/texting-ready-notice";
 
-const notify = () => notifyTextingReady({ admin: {} as never, studioId: "studio", approvalId: "sender-1" });
+const studioId = "3727f916-346f-462f-8fc0-27764b13569f";
+const ordinary = async () => ({ data: "ordinary", error: null });
+const notify = () => notifyTextingReady({ admin: { rpc: ordinary } as never, studioId, approvalId: "sender-1" });
 beforeEach(() => {
   m.record.mockReset();
   m.resolve.mockReset().mockResolvedValue({ ok: true, source: "studio" });
@@ -16,7 +18,7 @@ beforeEach(() => {
 it("tells the owner once, with a link to the texting page", async () => {
   expect(await notify()).toBe("told");
   expect(m.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    studioId: "studio", practitionerId: null, eventType: "texting_ready", title: "Texting is ready", href: "/settings/integrations/text-messaging", dedupeKey: "texting_ready:sender-1",
+    studioId, practitionerId: null, eventType: "texting_ready", title: "Texting is ready", href: "/settings/integrations/text-messaging", dedupeKey: "texting_ready:sender-1",
   }));
   for (const type of ["texting_ready", "texting_needs_changes", "texting_update"]) expect(OWNER_ONLY_NOTIFICATION_EVENT_TYPES).toContain(type);
 });
@@ -51,7 +53,7 @@ const zoneRead = (answer: () => unknown) => ({ from: () => ({ select: () => ({ e
 const NEWS: Array<[VerificationNews, string, string, string]> = [
   [{ kind: "submitted" }, "texting_update", "Texting request sent", "Twilio, our messaging provider, is reviewing it. Reviews typically take 3 to 5 business days."],
   [{ kind: "sent_again" }, "texting_update", "Corrected request sent", "Twilio is reviewing your corrected details. Reviews typically take 3 to 5 business days."],
-  [{ kind: "approved_not_sending" }, "texting_update", "Your number is approved", "Texts are not on for your studio yet. Email reminders still go out."],
+  [{ kind: "approved_not_sending" }, "texting_update", "Your number is approved", "Texts are not on for your studio yet. Your email settings stay the same."],
   [{ kind: "send_again" }, "texting_needs_changes", "You can send your texting request again", "Open text messages to request approval for your number."],
   [{ kind: "refused", correction: { kind: "open", by: BY }, stopped: false }, "texting_needs_changes", "Texting needs changes", "Twilio needs corrected details. Send them by December 28 at 10:30 PM to keep the faster review."],
   [{ kind: "refused", correction: { kind: "open", by: null }, stopped: false }, "texting_needs_changes", "Texting needs changes", "Twilio needs corrected details. See what to correct, then send your request again."],
@@ -92,6 +94,78 @@ it.each([
   ["the texts that are on", () => ({ data: { send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: false }, error: null }), "Now on: booking confirmations and 24-hour reminders. Clients who agreed to texts get them. You can change this any time."],
   ["nothing it could not read", () => ({ data: null, error: { code: "XX000" } }), "Choose which texts your clients get."],
 ])("the notice, and so the owner's email, names %s", async (_name, answer, body) => {
-  await notifyTextingReady({ admin: zoneRead(answer), studioId: "studio", approvalId: "sender-1" });
+  await notifyTextingReady({ admin: Object.assign(zoneRead(answer), { rpc: ordinary }), studioId, approvalId: "sender-1" });
   expect(m.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ eventType: "texting_ready", body }));
+});
+
+function setup(scope: unknown, error: string | null = null) {
+  const rpc = vi.fn(async () => ({ data: scope, error }));
+  const switches = vi.fn(() => ({
+    data: { send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true }, error: null,
+  }));
+  const notice = {
+    select: () => notice, eq: () => notice, like: () => notice, order: () => notice, limit: () => notice,
+    maybeSingle: async () => ({ data: { dedupe_key: "texting_update:sender-1:review:not_sending_yet" }, error: null }),
+  };
+  const admin = {
+    rpc, from: (table: string) => table === "practitioner_notifications"
+      ? notice : { select: () => ({ eq: () => ({ maybeSingle: switches }) }) },
+  } as never;
+  return {
+    rpc, switches,
+    first: () => notifyTextingReady({ admin, studioId, approvalId: "sender-1:review" }),
+    again: () => notifySendingOpened({ admin, studioId, senderId: "sender-1" }),
+  };
+}
+
+it.each([
+  [true, false, false, "booking confirmations"],
+  [false, true, false, "24-hour reminders"],
+  [false, false, true, "2-hour reminders"],
+  [true, true, false, "booking confirmations and 24-hour reminders"],
+  [true, false, true, "booking confirmations and 2-hour reminders"],
+  [false, true, true, "24-hour reminders and 2-hour reminders"],
+  [true, true, true, "booking confirmations, 24-hour reminders and 2-hour reminders"],
+] as const)("limits the first and recovered notices to the effective selection %s %s %s", async (confirmations, day, soon, list) => {
+  const s = setup({ confirmations, reminder_24h: day, reminder_2h: soon });
+  const expected = expect.objectContaining({
+    studioId, practitionerId: null, eventType: "texting_ready", dedupeKey: "texting_ready:sender-1:review",
+    body: "Your sponsorship covers " + list + ". Only clients who agreed can receive these texts. Check your limits in Text messages.",
+  });
+  expect(await s.first()).toBe("told");
+  expect(m.record).toHaveBeenCalledExactlyOnceWith(expected);
+  m.record.mockClear();
+  expect(await s.again()).toEqual({ readError: null });
+  expect(m.record).toHaveBeenCalledExactlyOnceWith(expected);
+  expect(s.rpc).toHaveBeenCalledTimes(2);
+  expect(s.rpc).toHaveBeenCalledWith("client_sms_scope", { p_studio_id: studioId });
+  expect(s.switches).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["closed, expired or spent", "closed", null, null],
+  ["malformed", { confirmations: true }, null, "scope_read_failed"],
+  ["no covered switches", { confirmations: false, reminder_24h: false, reminder_2h: false }, null, "scope_read_failed"],
+  ["failed read", "ordinary", "unavailable", "scope_read_failed"],
+] as const)("reports approval without promising delivery when scope is %s", async (_, data, error, readError) => {
+  const s = setup(data, error);
+  expect(await s.first()).toBe("checking");
+  expect(m.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    eventType: "texting_update", title: "Your number is approved", body: expect.stringContaining("could not confirm"),
+    dedupeKey: "texting_update:sender-1:review:not_sending_yet",
+  }));
+  m.record.mockClear();
+  expect(await s.again()).toEqual({ readError });
+  expect(m.record).not.toHaveBeenCalled();
+  expect(s.switches).not.toHaveBeenCalled();
+});
+
+it("checks again before reporting that a held approval is ready", async () => {
+  const s = setup("closed");
+  s.rpc.mockResolvedValueOnce({ data: { confirmations: true, reminder_24h: false, reminder_2h: false }, error: null });
+  expect(await s.first()).toBe("told");
+  m.record.mockClear();
+  expect(await s.again()).toEqual({ readError: null });
+  expect(s.rpc).toHaveBeenCalledTimes(2);
+  expect(m.record).not.toHaveBeenCalled();
 });

@@ -140,6 +140,7 @@ test("only the client's explicit agreement renews both purposes and updates the 
   expect((await link.getAttribute("href")) === `/clients/${id}?tab=messages#text-consent`).toBe(true);
   await link.click();
   await expect(page.getByTestId("text-consent-request").getByRole("button", { name: "Request text consent" })).toBeVisible();
+  await expect(page.getByTestId("text-consent-request")).toContainText("Text consent doesn’t change email settings.");
 
   const context = await browser.newContext({ baseURL });
   try {
@@ -172,6 +173,29 @@ test("only the client's explicit agreement renews both purposes and updates the 
         where c.studio_id = $1 and c.id = $2`,
       [seed.studioId, id, STAMP],
     )).toEqual([{ original: true, reminder: "sms_24h", enabled: false }]);
+
+    const outside = randomUUID();
+    const email = `success+outside-${outside.slice(0, 8)}@harness.local`;
+    watchStudio({ studioId: seed.studioId, clientEmail: email });
+    await sql(
+      `insert into public.clients (id, studio_id, name, phone, email, sms_consent_at, sms_consent_source)
+       values ($1, $2, 'Outside example', $3, $4, $5, 'public_booking')`,
+      [outside, seed.studioId, "+12025550180", email, STAMP],
+    );
+    const updated = await agreements(page);
+    const unavailable = updated.locator('[data-renewal-status="needed"]').getByRole("link", { name: "Outside example" });
+    expect((await unavailable.getAttribute("href")) === `/clients/${outside}?tab=messages#text-consent`).toBe(true);
+    await unavailable.click();
+    const guidance = page.getByTestId("text-consent-unavailable");
+    await expect(guidance).toBeVisible();
+    await expect(guidance).toBeInViewport();
+    expect((await guidance.innerText()).trim() === "A request for appointment text consent isn’t available here. Check email settings separately.").toBe(true);
+    await expect(guidance.locator("form,button,input,a")).toHaveCount(0);
+    await expect(page.getByTestId("text-consent-request")).toHaveCount(0);
+    await page.goto(`/clients/${outside}?tab=messages`);
+    await expect(page.getByTestId("profile-messages-tab")).toBeVisible();
+    await expect(guidance).toHaveCount(0);
+    await expect(page.getByTestId("text-consent-request")).toHaveCount(0);
   } finally {
     await context.close();
   }

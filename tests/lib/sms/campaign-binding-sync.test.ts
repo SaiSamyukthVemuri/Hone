@@ -36,6 +36,7 @@ function db(init: { senders?: Sender[]; binding?: Binding | null; stateFails?: b
   let clock = 0;
   const admin = {
     rpc(fn: string, args: Record<string, unknown> = {}) {
+      if (fn === "client_sms_scope" && args.p_studio_id === STUDIO) return Promise.resolve({ data: "ordinary", error: null });
       if (fn === "get_live_studio_sms_sender_registration_state") {
         if (init.stateFails) return Promise.resolve({ data: null, error: { code: "08006" } });
         return Promise.resolve({

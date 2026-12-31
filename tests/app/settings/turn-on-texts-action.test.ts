@@ -50,13 +50,28 @@ it("a studio that is offered nothing, such as the one on Hone's list, writes not
   expect((await turnOnTextsAction(issued.proof)).message).toContain("Nothing changed");
   expect(m.rpc).not.toHaveBeenCalled();
 });
-it("a second press is no error, and every refusal says that emails go on or what to do", async () => {
+it("a second press is no error, and each refusal explains unchanged settings or what to do", async () => {
   m.rpc.mockResolvedValue({ data: "on", error: null });
   expect(await turnOnTextsAction(issued.proof)).toEqual({ message: null });
-  for (const [data, said] of [["no_plan", /emails still go out/], ["not_open", /emails still go out/], ["paused", /Contact Hone support/], ["own_number", /its own number/], ["surprise", /Try again/]] as const) {
+  for (const [data, said] of [
+    ["no_plan", /Texts come with a Hone plan\. Nothing changed in your text or email settings\./],
+    ["not_open", /Texts aren't open for your studio right now\. Nothing changed in your text or email settings\./],
+    ["paused", /Contact Hone support/], ["own_number", /its own number/], ["surprise", /Try again/],
+  ] as const) {
     m.rpc.mockResolvedValue({ data, error: null });
-    expect((await turnOnTextsAction(issued.proof)).message, data).toMatch(said);
+    const { message } = await turnOnTextsAction(issued.proof);
+    expect(message, data).toMatch(said);
+    expect(message, data).not.toContain("emails still go out");
   }
+});
+
+it.each(["no_plan", "not_open"])("a managed %s refusal never promises a disabled email reminder", async (state) => {
+  m.current.mockResolvedValue({ practitioner, studio: { ...studio, send_24h_reminders: false, send_2h_reminders: false } });
+  m.policy.mockResolvedValue({ ...managed, state });
+  const { message } = await turnOnTextsAction(fresh.proof);
+  expect(message).toContain("Nothing changed in your text or email settings.");
+  expect(message).not.toContain("emails still go out");
+  expect(m.rpc).not.toHaveBeenCalled();
 });
 it("the line on the setup and Settings pages shows only while the owner can use its button", async () => {
   expect(await TextsToTurnOn({ studioId: studio.id })).not.toBeNull();

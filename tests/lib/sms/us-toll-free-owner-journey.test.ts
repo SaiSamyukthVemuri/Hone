@@ -84,6 +84,12 @@ function liveState() {
 // 0217's writer, 0458's resolver and 0463's activation, over the in-memory sender rows.
 const admin = {
   rpc(fn: string, args: Record<string, unknown> = {}) {
+    if (fn === "client_sms_scope" && args.p_studio_id === STUDIO) {
+      if (launchDecision === "sponsored") return Promise.resolve({ data: { confirmations: true, reminder_24h: false, reminder_2h: false }, error: null });
+      if (launchDecision === "unreadable") return Promise.resolve({ data: null, error: { code: "08006" } });
+      const data = launchDecision === "legacy" || launchDecision === "paid" ? "ordinary" : "closed";
+      return Promise.resolve({ data, error: null });
+    }
     if (fn === "us_texting_entitlement") {
       if (args.p_studio_id !== STUDIO || args.p_owner_user_id !== null || !["send", "status"].includes(String(args.p_stage))) {
         throw new Error("unexpected studio or caller for a background check");
@@ -528,6 +534,11 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(await sweep()).toEqual({ result: "recorded", status: "approved" });
     expect(activations).toBe(1);
     expect(notices.map((n) => n.title)).toEqual(["Your number is approved", "Texting is ready"]);
+    if (plan === "sponsored") {
+      expect(notices[1]).toMatchObject({
+        body: "Your sponsorship covers booking confirmations. Only clients who agreed can receive these texts. Check your limits in Text messages.",
+      });
+    }
     expect(notices[1]!.dedupeKey).toBe(notices[0]!.dedupeKey.replace("texting_update:", "texting_ready:").replace(":not_sending_yet", ""));
     expect(provider.calls.purchase).toBe(1);
     expect(provider.calls.testSend).toBe(0);

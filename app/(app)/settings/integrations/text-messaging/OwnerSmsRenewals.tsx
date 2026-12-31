@@ -54,6 +54,9 @@ export function OwnerSmsRenewals({ studioId }: { studioId: string }) {
         )}
         {typeof view === "object" && (
           <>
+            {view.page.clients.length > 0 && (
+              <p className="mt-1 text-fg-muted">Select a client to check whether you can request a renewal in Messages.</p>
+            )}
             <p className="mt-3 text-fg-muted" role="status">
               {view.page.clients.length ? `Page ${view.cursors.length + 1}` : "No agreements to show."}
             </p>

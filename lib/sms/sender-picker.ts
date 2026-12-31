@@ -67,6 +67,7 @@ export type PickerRefusal =
   | "country_not_confirmed"
   | "rate_limited"
   | "number_taken"
+  | "selection_held"
   | "no_number_free"
   | "search_failed"
   | typeof STUDIO_NOT_ALLOWLISTED;
@@ -246,7 +247,11 @@ export async function pickerSelect(
     input.identity,
   );
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
-  if (!(await numberStillAvailable(ctx, country, chosen))) return { ok: false, result: "refused", reason: "number_taken" };
+  const taken = async (): Promise<PickerSelectResult> => {
+    const held = ctx.actor.usAccess && (await ctx.actor.usAccess.recheck("setup")) !== "ok";
+    return { ok: false, result: "refused", reason: held ? "selection_held" : "number_taken" };
+  };
+  if (!(await numberStillAvailable(ctx, country, chosen))) return taken();
   const outcome = await provisionStudioSmsSender({
     ...(ctx.actor.usAccess ? { usAccess: ctx.actor.usAccess } : {}),
     store: ctx.store,
@@ -266,7 +271,7 @@ export async function pickerSelect(
     planForPurchase: ctx.planForPurchase,
   });
   // Constraint: a number taken meanwhile gives its claim back; another one is never bought in its place.
-  return outcome.result === "failed" && outcome.claimReleased ? { ok: false, result: "refused", reason: "number_taken" } : outcome;
+  return outcome.result === "failed" && outcome.claimReleased ? taken() : outcome;
 }
 
 export async function pickerConnect(

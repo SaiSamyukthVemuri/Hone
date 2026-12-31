@@ -16,6 +16,7 @@ import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { planForNewNumber } from "@/lib/sms/number-plan";
 import { ownNumberPath } from "@/lib/sms/own-number-countries";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
+import { NUMBER_SELECTION_HELD } from "@/lib/sms/sender-picker-copy";
 import { numberInScope, studioMaySendSms } from "@/lib/sms/studio-allowlist";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
 import { businessFormOpen, ownNumberServiceOpen, ownNumberSetupOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
@@ -153,6 +154,9 @@ export default async function TextMessagingSetupPage() {
   function content(): ReactNode {
     switch (view.kind) {
       case "closed":
+        if (us === "account_stopped" && receipt?.state === "accepted") {
+          return <Card data-testid="setup-closed" className="text-sm">{NUMBER_SELECTION_HELD}</Card>;
+        }
         if (view.reason === "no_plan" && (receipt?.state === "offered" || receipt?.state === "accepted")) {
           return <Card data-testid="setup-closed" className="text-sm">Text setup is off. Your email settings stay the same.</Card>;
         }

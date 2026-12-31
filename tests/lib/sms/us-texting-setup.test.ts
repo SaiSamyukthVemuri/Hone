@@ -167,3 +167,44 @@ describe("purchase: revalidated, idempotent, rate-protected, one number per stud
     expect(pickerMessage({ ok: false, reason: "rate_limited" })).toMatch(/wait/i);
   });
 });
+
+describe("managed US setup after a lost number", () => {
+  it.each(["sponsored","paid","sponsor_revoked","account_stopped","unreadable"] as const)(
+    "rechecks %s after releasing the claim and never chooses for the owner", async (decision) => {
+      const { usOwnerAccess } = await import("@/lib/sms/us-texting-access");
+      const initial = decision === "paid" ? "paid" : "sponsored";
+      const rpc = vi.fn(async () => ({ data: store.releaseCalls.length ? decision : initial, error: null }));
+      const gate = await usOwnerAccess({ rpc } as unknown as Parameters<typeof usOwnerAccess>[0], STUDIO, OWNER, "setup");
+      if (gate.kind !== "managed") throw new Error("Missing synthetic owner access");
+      const { candidates } = await firstPage();
+      const [old, next] = [candidates[0]!.phoneNumber, candidates[1]!.phoneNumber];
+      const available = provider.isNumberAvailable.bind(provider);
+      let checks = 0;
+      vi.spyOn(provider, "isNumberAvailable").mockImplementation(async input =>
+        ++checks === 2 ? { ok: true, available: false } : available(input));
+      const choose = (phoneNumber: string) => {
+        const owner = ctx();
+        return pickerSelect({
+          ...owner, actor: { ...owner.actor, usAccess: gate.access }, planForPurchase: () => gate.access.recheck("purchase"),
+        }, { country: "US", areaCode: null, phoneNumber, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT });
+      };
+      const first = await choose(old);
+      expect(store.releaseCalls).toHaveLength(1);
+      expect(store.live(STUDIO)).toBeUndefined();
+      expect(provider.calls.purchase).toBe(0);
+      expect(rpc).toHaveBeenLastCalledWith("us_texting_entitlement", {
+        p_studio_id: STUDIO, p_owner_user_id: OWNER, p_stage: "setup",
+      });
+      if (decision === "sponsored" || decision === "paid") {
+        expect(first).toEqual({ ok: false, result: "refused", reason: "number_taken" });
+        expect(pickerMessage(first)).toContain("choose another");
+        expect(await choose(next)).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: next });
+        expect(provider.calls.purchase).toBe(1);
+      } else {
+        expect(first).toEqual({ ok: false, result: "refused", reason: "selection_held" });
+        expect(pickerMessage(first)).toContain("Do not retry");
+        expect(pickerMessage(first)).toContain("Contact Hone support");
+        expect(pickerMessage(first)).not.toMatch(/choose another|paid plan|emails still/i);
+      }
+    });
+});

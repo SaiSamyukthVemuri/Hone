@@ -83,6 +83,11 @@ describe("the chart card", () => {
   it("without an email it explains instead of offering a button that cannot work", () => {
     expect(html("needs_renewed_consent", false)).not.toContain("Request text consent</button>");
     expect(html("needs_renewed_consent", false)).toContain("Add an email address");
+    for (const state of ["needs_fresh_consent", "needs_renewed_consent"] as const) {
+      const card = html(state, false);
+      expect(card).toContain("Text consent doesn’t change email settings.");
+      expect(card).not.toMatch(/go by email|<form|<button|name="client_id"/);
+    }
   });
 });
 describe("a practitioner's withdrawal offers no consent request", () => {
@@ -118,7 +123,8 @@ describe("the chart card (option A: no grace window)", () => {
   it("asks for confirmation on the current number and offers the request", () => {
     const h = renderToStaticMarkup(createElement(TextConsentRequestCard, { clientId: "c1", state: "needs_fresh_consent", clientHasEmail: true }));
     expect(h).toContain("This client needs to confirm appointment texts for the number on file.");
-    expect(h).toContain("Appointment messages go by email until the client agrees.");
+    expect(h).toContain("Text consent doesn’t change email settings.");
+    expect(h).not.toContain("Appointment messages go by email until the client agrees.");
     expect(h).not.toMatch(/continue through/);
   });
 });

@@ -446,11 +446,67 @@ begin
        or exists (select 1 from public.us_texting_decisions d where d.studio_id = p_studio_id and d.scope = 'funding')
     then return 'billing_review'; end if;
     if exists (select 1 from public.studio_text_choices c where c.studio_id = p_studio_id)
-       or exists (select 1 from public.studio_sms_senders s where s.studio_id = p_studio_id and s.status = 'released')
-       or exists (select 1 from public.studio_number_purchases b where b.studio_id = p_studio_id and (
-           b.allowed_at < v_accept.recorded_at or b.claim_key is distinct from v_sender.provisioning_claim_key
-           or b.account_sid is distinct from v_account.account_sid))
+       or exists (select 1 from public.studio_sms_senders s
+                   where s.studio_id = p_studio_id and s.status = 'released' offset 1)
     then return 'account_stopped'; end if;
+
+    -- 0226 retains the claim when a selected number is taken. Only an empty
+    -- first attempt by this owner on this grant can be put aside. There must
+    -- be no order at all, or the exact terminal number-unavailable refusal
+    -- recorded by 0732. A missing receipt on a reservation is never proof.
+    if exists (
+      with abandoned as materialized (
+        select r.provisioning_claim_key as claim_key
+          from public.studio_sms_senders r
+          join public.us_sms_pilot_events g on g.grant_id = v_accept.grant_id and g.action = 'provision'
+           and g.studio_id = r.studio_id and g.owner_user_id = v_accept.owner_user_id
+          join public.practitioners p on p.studio_id = r.studio_id and p.id = r.provisioning_claim_by_practitioner_id
+           and p.active and p.role = 'owner' and p.user_id = g.owner_user_id
+          left join public.studio_number_purchases b on b.claim_key = r.provisioning_claim_key
+          left join public.us_texting_number_orders o on o.claim_key = r.provisioning_claim_key and o.lease_generation = 1
+         where r.studio_id = p_studio_id and r.status = 'released' and r.released_at <= v_now
+           and r.provider = 'twilio' and r.country = 'US' and r.account_country = 'US'
+           and r.account_owner = 'hone' and r.account_sid = v_account.account_sid and v_account.state = 'active'
+           and r.provisioning_claim_key is not null and r.provisioning_lease_generation = 1
+           and r.last_error_code = 'number_no_longer_available' and r.last_error_at <= r.released_at
+           and r.claimed_phone_number ~ '^\+1(800|833|844|855|866|877|888)[2-9][0-9]{6}$'
+           and r.phone_number is null and r.phone_number_sid is null and r.messaging_service_sid is null
+           and r.provisioned_at is null and r.last_test_ok_at is null and r.carrier_verified_at is null
+           and not exists (select 1 from public.studio_sms_sender_registrations f where f.sender_id = r.id)
+           and not exists (select 1 from public.studio_sms_sender_campaign_bindings f where f.sender_id = r.id)
+           and g.recorded_at >= v_accept.recorded_at and r.provisioning_claim_at between g.recorded_at and v_now
+           and exists (select 1 from public.studio_sms_sender_owner_consents c
+                        where c.studio_id = r.studio_id and c.owner_user_id = g.owner_user_id
+                          and c.action = 'select' and c.consent_version = 'sms_sender_owner_consent_v11'
+                          and c.consented_at between g.recorded_at and r.provisioning_claim_at)
+           and not exists (select 1 from public.us_texting_number_orders x
+                            where x.claim_key = r.provisioning_claim_key and x.lease_generation <> 1)
+           and ((b.claim_key is null and o.claim_key is null) or
+                (b.studio_id = r.studio_id and b.account_sid = r.account_sid
+                 and b.allowed_at between g.recorded_at and o.ordered_at
+                 and o.outcome = 'refused' and o.http_status = 400 and o.refusal_code in (21421,21422,21452)
+                 and o.settled_at between o.ordered_at and v_now))
+           -- No reuse of an old selection. A subsequent live claim needs
+           -- a different number and an independently confirmed owner choice.
+           and (v_sender.id is null or (
+             v_sender.claimed_phone_number is not null and v_sender.claimed_phone_number <> r.claimed_phone_number
+             and exists (select 1 from public.studio_sms_identities i
+                          join public.studio_sms_sender_owner_consents c on c.id = i.consent_id and c.studio_id = i.studio_id
+                         where i.studio_id = r.studio_id and c.owner_user_id = g.owner_user_id
+                           and c.action = 'select' and c.consent_version = 'sms_sender_owner_consent_v11'
+                           and c.consented_at > greatest(r.released_at, r.provisioning_claim_at, o.settled_at)
+                           and c.consented_at <= v_now)))
+      )
+      select 1 from public.studio_sms_senders s
+       where s.studio_id = p_studio_id and s.status = 'released'
+         and not exists (select 1 from abandoned a where a.claim_key = s.provisioning_claim_key)
+      union all
+      select 1 from public.studio_number_purchases b
+       where b.studio_id = p_studio_id and (
+         b.allowed_at < v_accept.recorded_at or b.account_sid is distinct from v_account.account_sid or
+         (b.claim_key is distinct from v_sender.provisioning_claim_key and
+          not exists (select 1 from abandoned a where a.claim_key = b.claim_key)))
+    ) then return 'account_stopped'; end if;
     if p_stage in ('filing','correction','status','launch','send') and not exists (
       select 1 from public.studio_number_purchases b join public.us_texting_number_orders o on o.claim_key = b.claim_key
        where b.studio_id = p_studio_id and b.account_sid = v_account.account_sid
@@ -1450,7 +1506,7 @@ begin
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.withdraw_us_sms_pilot(uuid,uuid,uuid)'))
        is distinct from '786915f011cf2083c0dc90637ce5753c' then raise exception '0740: unexpected withdraw_us_sms_pilot definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.us_texting_entitlement(uuid,text,uuid)'))
-       is distinct from 'b81cb2cdaf7972ec9c15600e36865c4c' then raise exception '0740: unexpected us_texting_entitlement definition'; end if;
+       is distinct from '1ce676df545001291c478e6d36864654' then raise exception '0740: unexpected us_texting_entitlement definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.reserve_scoped_studio_texts(text,integer,text)'))
        is distinct from '2c7dd31e178da0c8b98679dc2bdca38f' then raise exception '0740: unexpected reserve_scoped_studio_texts definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.reserve_studio_texts(text,integer)'))

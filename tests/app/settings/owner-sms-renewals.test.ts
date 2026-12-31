@@ -2,11 +2,14 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { TextConsentRequestCard } from "@/app/(app)/clients/[id]/TextConsentRequestCard";
+import { requestSmsConsentFormAction } from "@/app/(app)/clients/[id]/sms-consent-request-actions";
 import { OwnerSmsRenewals } from "@/app/(app)/settings/integrations/text-messaging/OwnerSmsRenewals";
 import { readOwnerSmsRenewals } from "@/app/(app)/settings/integrations/text-messaging/renewal-actions";
 
 const f = vi.hoisted(() => ({ identity: vi.fn(), rpc: vi.fn(), names: vi.fn(), select: vi.fn(), eq: vi.fn(), is: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: f.identity }));
+vi.mock("@/app/(app)/clients/[id]/sms-consent-request-actions", () => ({ requestSmsConsentFormAction: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     rpc: f.rpc,
@@ -62,6 +65,7 @@ async function togglePanel() {
 it("reads only after the owner asks, scopes the names, links the right client, and refreshes on reopen", async () => {
   act(() => root.render(createElement(OwnerSmsRenewals, { studioId: studio.id })));
   expect(f.rpc).not.toHaveBeenCalled();
+  expect(host.textContent).not.toContain("Select a client");
   await togglePanel();
   expect(f.rpc).toHaveBeenCalledExactlyOnceWith("owner_sms_renewals", { p_studio_id: studio.id, p_after: null, p_limit: 51 });
   expect(f.select).toHaveBeenCalledWith("id,name,preferred_name");
@@ -72,6 +76,8 @@ it("reads only after the owner asks, scopes the names, links the right client, a
   expect(items[0].textContent).toContain("Example 1");
   expect(items[0].textContent).toContain("No email on file");
   expect(items[0].querySelector("a")?.getAttribute("href")).toBe(`/clients/${id(1)}?tab=messages#text-consent`);
+  expect(host.textContent).toContain("Select a client to check whether you can request a renewal in Messages.");
+  expect(items[3].querySelector("a")?.getAttribute("href")).toBe(`/clients/${id(4)}?tab=messages#text-consent`);
   expect(items[2].textContent).toContain("Renewed");
   expect(host.innerHTML).not.toContain("private@");
   await togglePanel();
@@ -80,7 +86,52 @@ it("reads only after the owner asks, scopes the names, links the right client, a
   await togglePanel();
   expect(host.querySelector('[role="alert"]')).not.toBeNull();
   expect(host.textContent).not.toContain("Example 1");
+  expect(host.textContent).not.toContain("Select a client");
   expect(f.rpc).toHaveBeenCalledTimes(1);
+});
+
+it("gives no renewal instruction when no agreements can be selected", async () => {
+  f.rpc.mockResolvedValueOnce(result([]));
+  act(() => root.render(createElement(OwnerSmsRenewals, { studioId: studio.id })));
+  await togglePanel();
+  expect(host.textContent).toContain("No agreements to show.");
+  expect(host.textContent).not.toContain("Select a client");
+  expect(host.querySelector("li")).toBeNull();
+});
+
+it("shows only neutral guidance at an unavailable agreement link and removes it on navigation", () => {
+  const previous = window.location.href;
+  const clientId = id(4);
+  const path = `/clients/${clientId}?tab=messages`;
+  const render = (clientHasEmail: boolean) => act(() => root.render(createElement(TextConsentRequestCard, {
+    state: null, clientId, clientHasEmail,
+  })));
+  const navigate = (fragment: string, event: "hashchange" | "popstate") => act(() => {
+    window.history.replaceState(null, "", path + fragment);
+    window.dispatchEvent(new Event(event));
+  });
+  try {
+    window.history.replaceState(null, "", path);
+    render(true);
+    expect(host.innerHTML).toBe("");
+    navigate("#text-consent", "hashchange");
+    const message = host.querySelector("#text-consent");
+    expect(message?.textContent).toBe("A request for appointment text consent isn’t available here. Check email settings separately.");
+    expect(document.activeElement).toBe(message);
+    expect(host.querySelector("button, form, input, a, [data-testid='text-consent-request']")).toBeNull();
+    expect(host.innerHTML).not.toContain(clientId);
+    const guidance = host.innerHTML;
+    navigate("#other", "popstate");
+    expect(host.innerHTML).toBe("");
+    act(() => root.render(null));
+    window.history.replaceState(null, "", path + "#text-consent");
+    render(false);
+    expect(host.innerHTML).toBe(guidance);
+    expect(requestSmsConsentFormAction).not.toHaveBeenCalled();
+    expect(f.rpc).not.toHaveBeenCalled();
+  } finally {
+    window.history.replaceState(null, "", previous);
+  }
 });
 
 it("keeps the lookahead private, preserves the first row of the next page, and allows paging back", async () => {

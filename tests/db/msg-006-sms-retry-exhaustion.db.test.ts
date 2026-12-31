@@ -7,9 +7,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createClient } from "@supabase/supabase-js";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import { adminQuery, closePool, seedStudio } from "@/tests/db/helpers/harness";
+import { ACCEPTED_PLAN_SQL } from "@/tests/fixtures/shared-texting-sql";
 import { CA_SUB_TOKEN, HONE_ENV } from "@/tests/fixtures/twilio-accounts";
 
 vi.unmock("@/lib/sms/sender-account-read");
+vi.unmock("@/lib/sms/texting-limits");
 
 type Route = "dedicated" | "shared" | "unowned";
 const accounts = new Map<string, string>();
@@ -110,6 +112,11 @@ async function seedDedicatedSender(studioId: string, userId: string) {
   await adminQuery(`insert into public.studio_sms_sender_campaign_bindings
     (studio_id,sender_id,phone_number,messaging_service_sid,campaign_sid,campaign_status,context,checked_at,verified_at)
     values ($1,$2,$3,$4,$5,'verified','evidence',now(),now())`,[studioId,claim.sender_id,number,service,sid("QE")]);
+  // Constraint: a dedicated Canadian sender needs both verified ownership and a current plan.
+  const resolved = async () => (await adminQuery("select * from public.resolve_approved_studio_sms_sender($1)", [studioId])).rows;
+  expect(await resolved()).toEqual([]);
+  await adminQuery(ACCEPTED_PLAN_SQL, [studioId]);
+  expect(await resolved()).toEqual([{ phone_number: number, messaging_service_sid: service }]);
   return { ok: true, source: "studio", account: { owner: "hone", accountSid: account }, senderE164: number };
 }
 

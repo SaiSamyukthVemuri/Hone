@@ -34,10 +34,20 @@ export function textChoiceFrom(form: FormData): TextChoice | null {
   return form.get(TEXT_CHOICE_SHOWN) === "yes" ? choiceOf((k) => form.get(k.key) === "yes") : null;
 }
 
-export function textsNowOn(choice: TextChoice | null): string {
+function enabledKinds(choice: TextChoice | null): string | null {
   const on = TEXT_KINDS.filter((k) => choice?.[k.key]).map((k) => k.said);
-  if (on.length === 0) return "Choose which texts your clients get.";
-  const last = on.at(-1);
-  const list = on.length === 1 ? last : `${on.slice(0, -1).join(", ")} and ${last}`;
+  if (on.length === 0) return null;
+  const last = on[on.length - 1]!;
+  return on.length === 1 ? last : `${on.slice(0, -1).join(", ")} and ${last}`;
+}
+
+export function sponsoredTextsNowOn(choices: PilotChoices): string | null {
+  const list = enabledKinds(choiceOf((kind) => pilotCovers(choices, kind.key)));
+  return list && `Your sponsorship covers ${list}. Only clients who agreed can receive these texts. Check your limits in Text messages.`;
+}
+
+export function textsNowOn(choice: TextChoice | null): string {
+  const list = enabledKinds(choice);
+  if (!list) return "Choose which texts your clients get.";
   return `Now on: ${list}. Clients who agreed to texts get them. You can change this any time.`;
 }

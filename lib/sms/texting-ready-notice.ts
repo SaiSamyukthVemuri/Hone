@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordPractitionerNotificationAndWait } from "@/lib/notifications/practitioner-notifications";
 import { correctByLabel, type Correction } from "./carrier-answer";
 import { resolveStudioSmsSender } from "./studio-sender";
-import { parseTextChoice, textsNowOn, type TextChoice } from "./text-kinds";
+import { checkedClientSmsScope } from "./client-sms-scope";
+import { parseTextChoice, sponsoredTextsNowOn, textsNowOn, type TextChoice } from "./text-kinds";
 import { TEXTING_HREF } from "./texting-overview";
 
 type TextingNotice = {
@@ -28,8 +29,15 @@ function tellOwner({ studioId, eventType, decisionId, title, body }: TextingNoti
   });
 }
 
-async function tellReady(admin: SupabaseClient, studioId: string, approvalId: string): Promise<void> {
-  await tellOwner({ studioId, eventType: "texting_ready", decisionId: approvalId, title: "Texting is ready", body: textsNowOn(await switchedOn(admin, studioId)) });
+async function tellReady(admin: SupabaseClient, studioId: string, approvalId: string): Promise<"told" | "checking" | "closed"> {
+  // Constraint: the same body reaches the owner by email. Saved switches can exceed the studio's current agreement.
+  const scope = await checkedClientSmsScope(admin, studioId);
+  if (scope === null) return "checking";
+  if (scope === "closed") return "closed";
+  const body = scope === "ordinary" ? textsNowOn(await switchedOn(admin, studioId)) : sponsoredTextsNowOn(scope);
+  if (!body) return "checking";
+  await tellOwner({ studioId, eventType: "texting_ready", decisionId: approvalId, title: "Texting is ready", body });
+  return "told";
 }
 
 async function switchedOn(admin: SupabaseClient, studioId: string): Promise<TextChoice | null> {
@@ -46,16 +54,18 @@ const NOT_SENDING_YET = /^texting_update:(.+):not_sending_yet$/;
 export async function notifyTextingReady(input: { admin: SupabaseClient; studioId: string; approvalId: string }): Promise<"told" | "not_sending_yet" | "checking"> {
   const sender = await resolveStudioSmsSender(input.admin, input.studioId).catch(() => null);
   // Constraint: an approval the send path refuses, such as a paused studio, is never announced as ready.
-  if (!sender || (!sender.ok && sender.reason !== "no_active_sender")) {
-    // Constraint: keep the approval and recovery key without claiming an unreadable route is active.
-    await notifyVerificationNews({
-      admin: input.admin, studioId: input.studioId, decisionId: input.approvalId, news: { kind: "approved_checking" },
-    });
-    return "checking";
+  if (sender?.ok) {
+    if (sender.source !== "studio") return "not_sending_yet";
+    const result = await tellReady(input.admin, input.studioId, input.approvalId);
+    if (result === "told") return result;
+  } else if (sender?.reason === "no_active_sender") {
+    return "not_sending_yet";
   }
-  if (!sender.ok || sender.source !== "studio") return "not_sending_yet";
-  await tellReady(input.admin, input.studioId, input.approvalId);
-  return "told";
+  // Constraint: keep the approval and recovery key without claiming an unreadable or limited route is active.
+  await notifyVerificationNews({
+    admin: input.admin, studioId: input.studioId, decisionId: input.approvalId, news: { kind: "approved_checking" },
+  });
+  return "checking";
 }
 
 // Constraint: only when the owner's newest notice says "approved, not on yet", so a repeat tells nobody twice.
@@ -74,7 +84,10 @@ export async function notifySendingOpened(input: { admin: SupabaseClient; studio
   if (!approvalId) return { readError: null };
   const sender = await resolveStudioSmsSender(admin, studioId).catch(() => null);
   if (!sender || (!sender.ok && sender.reason !== "no_active_sender")) return { readError: "sender_read_failed" };
-  if (sender.ok && sender.source === "studio") await tellReady(admin, studioId, approvalId);
+  if (sender.ok && sender.source === "studio") {
+    const result = await tellReady(admin, studioId, approvalId);
+    if (result === "checking") return { readError: "scope_read_failed" };
+  }
   return { readError: null };
 }
 
@@ -114,7 +127,7 @@ export function verificationNotice(news: VerificationNews, timeZone: string | nu
     case "approved_checking":
       return { eventType: "texting_update", title: "Your number is approved", body: "Hone could not confirm whether texts are on. Check Text messages in Settings." };
     case "approved_not_sending":
-      return { eventType: "texting_update", title: "Your number is approved", body: "Texts are not on for your studio yet. Email reminders still go out." };
+      return { eventType: "texting_update", title: "Your number is approved", body: "Texts are not on for your studio yet. Your email settings stay the same." };
     case "send_again":
       return { eventType: "texting_needs_changes", title: "You can send your texting request again", body: "Open text messages to request approval for your number." };
     case "refused": {
