@@ -160,7 +160,7 @@ async function proveAcknowledgement(
 
   // ANTI-VACUITY. If nothing was intercepted the navigation was served from
   // cache and every assertion above described a window that never opened.
-  expect(gate.held(), "the gate never held a request").toBeGreaterThan(0);
+  await expect.poll(() => gate.held(), { message: "the gate never held a request" }).toBeGreaterThan(0);
 
   gate.release();
 
@@ -420,7 +420,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the proof discriminates", () => {
     await edit.click();
     await page.waitForTimeout(800);
 
-    expect(gate.held(), "the gate never held a request").toBeGreaterThan(0);
+    await expect.poll(() => gate.held(), { message: "the gate never held a request" }).toBeGreaterThan(0);
     await expect(ack(edit)).toHaveCount(0);
 
     gate.release();
@@ -558,7 +558,9 @@ test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
 
     const mark = ack(control);
     await expect(mark).toBeVisible({ timeout: 10_000 });
-    expect(gate.held(), "the gate never held a request").toBeGreaterThan(0);
+    // Constraint: a prefetch that began before the gate lights the mark first, so wait for the held request and look again.
+    await expect.poll(() => gate.held(), { message: "the gate never held a request" }).toBeGreaterThan(0);
+    await expect(mark).toBeVisible();
 
     // The ring itself is still drawn...
     const cls = (await mark.getAttribute("class")) ?? "";
