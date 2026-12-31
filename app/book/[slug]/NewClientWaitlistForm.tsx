@@ -1,6 +1,8 @@
 "use client";
 
-import { useId, useRef, useState, useTransition } from "react";
+import { lostResponse } from "@/lib/actions/action-result";
+import { useId, useRef, useState } from "react";
+import { useSubmissionTransition } from "@/components/use-submission-transition";
 import { CLIENT_PANEL, CLIENT_PRIMARY, DoneMark } from "@/components/booking/client-visit";
 import { submitNewClientBookingWaitlistAction } from "./waitlist-actions";
 import { WaitlistSmsConsentFieldset } from "@/components/sms/WaitlistSmsConsentFieldset";
@@ -83,7 +85,7 @@ export function NewClientWaitlistForm({
   const [error, setError] = useState<string | null>(null);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [joined, setJoined] = useState(false);
-  const [submitting, startSubmitting] = useTransition();
+  const [submitting, startSubmitting] = useSubmissionTransition();
 
   // Constraint: null means the studio can't text, so nobody is asked and no consent is recorded.
   const asksAboutTexts = smsLines !== null;
@@ -116,7 +118,9 @@ export function NewClientWaitlistForm({
     fd.set("phone", phone);
     fd.set(SMS_CONSENT_ANSWER_FIELD, asksAboutTexts && smsAnswer ? smsAnswer : SMS_CONSENT_ANSWER_NO);
     startSubmitting(async () => {
-      const result = await submitNewClientBookingWaitlistAction(fd);
+      const result = await submitNewClientBookingWaitlistAction(fd).catch(
+        lostResponse("We couldn’t confirm your waitlist request. Check your connection before trying again."),
+      );
       if (!result.ok) {
         setError(result.error);
         return;
@@ -139,6 +143,7 @@ export function NewClientWaitlistForm({
         </p>
         <button
           type="button"
+          disabled={submitting}
           onClick={onContinueAsExistingClient}
           className={`inline-flex min-h-11 items-center text-[13px] underline underline-offset-4 ${FOCUS_RING}`}
           style={{ color: MUTED }}
@@ -152,6 +157,7 @@ export function NewClientWaitlistForm({
         noValidate
         className={`flex w-full max-w-full flex-col gap-5 ${CLIENT_PANEL}`}
       >
+        <fieldset disabled={submitting} className="contents">
         <div className="flex flex-col gap-3">
           <h2
             className="font-[var(--font-fraunces)] text-[24px] font-bold leading-tight md:text-[28px]"
@@ -275,6 +281,7 @@ export function NewClientWaitlistForm({
             </span>
           )}
         </div>
+        </fieldset>
       </form>
     </div>
   );

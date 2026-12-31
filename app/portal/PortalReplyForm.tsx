@@ -1,7 +1,9 @@
 "use client";
 
+import { lostResponse } from "@/lib/actions/action-result";
 import { SuccessCheck } from "@/components/ui/success-check";
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useSubmissionTransition } from "@/components/use-submission-transition";
 import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { createPortalMessageReplyAction } from "./portal-message-actions";
 import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
@@ -23,11 +25,12 @@ export function PortalReplyForm({
   const earlyBody = useEarlyAnswer<HTMLTextAreaElement>((box) => setBody(box.value));
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSubmissionTransition();
   const { requestPageRefresh, pageUpdateStale } = usePageRefreshAfterAction(replyCount, pending);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (pending) return;
     setError(null);
     setSuccess(null);
     const trimmed = body.trim();
@@ -43,7 +46,9 @@ export function PortalReplyForm({
     fd.set("message_id", messageId);
     fd.set("body", trimmed);
     startTransition(async () => {
-      const r = await createPortalMessageReplyAction(fd);
+      const r = await createPortalMessageReplyAction(fd).catch(
+        lostResponse("We couldn’t confirm your reply was sent. Check your connection and messages before sending again."),
+      );
       if (!r.ok) {
         setError(r.error);
         return;
@@ -69,6 +74,7 @@ export function PortalReplyForm({
         </span>
         <textarea
           ref={earlyBody}
+          readOnly={pending}
           value={body}
           onChange={(e) => setBody(e.target.value)}
           rows={4}

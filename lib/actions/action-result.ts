@@ -1,4 +1,4 @@
-import { isServerActionTransportFailure } from "@/lib/reliability/server-action-transport";
+import { absorbUnconfirmedResponse, isServerActionTransportFailure } from "@/lib/reliability/server-action-transport";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -19,4 +19,11 @@ export function actionFailureMessage(err: unknown, fallback: string = GENERIC_SA
 
 export function isActionFailure(result: unknown): result is { ok: false; error: string } {
   return typeof result === "object" && result !== null && (result as { ok?: unknown }).ok === false && typeof (result as { error?: unknown }).error === "string";
+}
+
+export function lostResponse(message: string) {
+  return (error: unknown) => {
+    absorbUnconfirmedResponse(error);
+    return actionFailed(message);
+  };
 }

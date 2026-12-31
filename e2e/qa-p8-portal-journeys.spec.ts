@@ -50,8 +50,16 @@ test.describe("QA Phase 8 portal journeys", () => {
       await expect(next).toBeEnabled();
       await next.click();
     }
+    await expect(next).toBeDisabled();
+    const days = page.locator("button[aria-pressed][aria-label]");
+    await expect(days).toHaveCount(7);
+    await expect(page.locator("button[aria-pressed][aria-label$='no times']:disabled")).toHaveCount(4);
+    for (let i = 0; i < 3; i++) await expect(days.nth(i)).toBeEnabled();
     const lastDay = page.locator("button[aria-pressed][aria-label]:not([aria-label$='no times'])").last();
+    await expect(lastDay).toBeEnabled();
+    const lastDate = await lastDay.getAttribute("aria-label");
     await lastDay.click();
+    await expect(days.nth(2)).toHaveAttribute("aria-pressed", "true");
     const lastTime = page.locator("button[aria-pressed]").filter({ hasText: /\d:\d\d/ }).last();
     await expect(lastTime).toBeVisible({ timeout: 20_000 });
     await lastTime.click();
@@ -59,11 +67,16 @@ test.describe("QA Phase 8 portal journeys", () => {
     await expect(page, "an offered time must be reservable").toHaveURL(/\/visit\/finish\?hold=/, { timeout: 20_000 });
     await expect(page.getByText("Choose your appointment reminders.", { exact: false })).toBeVisible();
     await expect(page.getByText("help this studio measure ad performance")).toHaveCount(0);
-    const held = await sql<{ n: number }>(
-      `select count(*)::int n from public.public_booking_holds where client_id = $1 and released_at is null and consumed_at is null`,
+    const held = await sql<{ n: number; booked_date: string }>(
+      `select count(*)::int n, min(h.starts_at at time zone s.timezone)::date::text booked_date
+       from public.public_booking_holds h left join public.studios s on s.id = h.studio_id
+       where h.client_id = $1 and h.released_at is null and h.consumed_at is null`,
       [clientId],
     );
     expect(held[0].n).toBe(1);
+    expect(new Date(`${held[0].booked_date}T12:00:00Z`).toLocaleDateString("en-CA", {
+      weekday: "long", month: "long", day: "numeric", timeZone: "UTC",
+    })).toBe(lastDate);
   });
 
   test("QA-P8-02: the V6 new-client form shows no choice it cannot keep", async ({ page }) => {

@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { lostResponse } from "@/lib/actions/action-result";
+import { useEffect, useRef, useState } from "react";
+import { useSubmissionTransition } from "@/components/use-submission-transition";
 import { useRouter } from "next/navigation";
 import { CLIENT_PANEL, CLIENT_PRIMARY, CLIENT_SECONDARY, DoneMark } from "@/components/booking/client-visit";
 import { FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
@@ -42,7 +44,7 @@ export function CancelForm({
   const [acknowledged, setAcknowledged] = useState(false);
   const earlyReason = useEarlyAnswer<HTMLSelectElement>((box) => setReason(box.value as typeof reason));
   const earlyNote = useEarlyAnswer<HTMLTextAreaElement>((box) => setNote(box.value));
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSubmissionTransition();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<"cancelled" | null>(null);
   const [notificationUnconfirmed, setNotificationUnconfirmed] = useState(false);
@@ -55,6 +57,7 @@ export function CancelForm({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (pending) return;
     setError(null);
     if (requiresAcknowledgement && !acknowledged) {
       setError(
@@ -78,9 +81,11 @@ export function CancelForm({
     }
     fd.set("presented_policy_hash", presentedPolicyHash);
     startTransition(async () => {
-      const r = await publicCancelAppointmentAction(fd);
+      const r = await publicCancelAppointmentAction(fd).catch(
+        lostResponse("We couldn’t confirm the cancellation. Check your connection and appointment details before trying again."),
+      );
       if (!r.ok) {
-        if (r.code === "policy_changed") {
+        if ("code" in r && r.code === "policy_changed") {
           setAcknowledged(false);
           setError(r.error);
           router.refresh();
@@ -96,6 +101,7 @@ export function CancelForm({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-8">
+      <fieldset disabled={pending} className="contents">
       <section className="flex flex-col gap-5">
         <div className="flex flex-col gap-1">
           <h2
@@ -224,6 +230,7 @@ export function CancelForm({
         </button>
         {error && <span role="alert" className="text-sm text-danger-fg">{error}</span>}
       </div>
+      </fieldset>
     </form>
   );
 }

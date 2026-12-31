@@ -1,6 +1,8 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { lostResponse } from "@/lib/actions/action-result";
+import { useRef, useState } from "react";
+import { useSubmissionTransition } from "@/components/use-submission-transition";
 import { trackPublicEvent } from "@/lib/analytics/public-event";
 import { submitDemoRequest, type DemoPayload } from "@/app/actions/demo";
 import { WALKTHROUGH, ANALYTICS_EVENTS } from "@/lib/marketing/content";
@@ -55,7 +57,7 @@ export function DemoForm() {
   const [values, setValues] = useState<DemoPayload>(EMPTY);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [, startTransition] = useTransition();
+  const [, startTransition] = useSubmissionTransition();
   const startedRef = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -86,7 +88,9 @@ export function DemoForm() {
 
     setStatus({ kind: "submitting" });
     startTransition(async () => {
-      const result = await submitDemoRequest(values);
+      const result = await submitDemoRequest(values).catch(
+        lostResponse("We couldn’t confirm your request. Check your connection before trying again."),
+      );
       if (!result.ok) {
         setStatus({ kind: "error", message: result.error });
         return;
@@ -120,6 +124,7 @@ export function DemoForm() {
       noValidate
       className="flex flex-col gap-5"
     >
+      <fieldset disabled={submitting || fading} className="contents">
       <p className="text-[0.875rem] text-muted">
         Your name and email are required. Everything else is optional.
       </p>
@@ -205,6 +210,7 @@ export function DemoForm() {
           {submitting ? WALKTHROUGH.submitPendingLabel : WALKTHROUGH.submitLabel}
         </button>
       </div>
+      </fieldset>
     </form>
   );
 }

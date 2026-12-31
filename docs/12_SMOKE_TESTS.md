@@ -78,6 +78,12 @@ Confirms the unauthenticated public booking error logs never carry raw client PI
 
 Do NOT exercise this against production data.
 
+### Interrupted form checks in an isolated studio
+
+Use fictional records and a fake payment provider. Try a double submit before the first reply. Check one intended operation. Drop a week lookup after entering booking details. Check that the selected date and entered details survive, the failed lookup is distinguishable from no availability, and Try again reloads the same week. On an untouched form, also verify the initial booking error screen and recovery.
+
+Interrupt a consent or intake save and check the recorded result before trying again. Reopen in another tab, change the applicable consent, and verify that an old signature cannot be silently applied to a different agreement. Check that a different client never sees those entries. Interrupt the reply after a successful card setup. Verify the saved card against the provider fixture and the portal before any new attempt. Check recovery after using Back and returning to the form. A message that asks for confirmation is insufficient evidence of a completed write.
+
 ## 2. Portal smoke
 
 1. Request a magic link at `/portal/login?studio=willow-electrolysis` for a test client.
