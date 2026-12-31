@@ -9,7 +9,7 @@ import path from "node:path";
 
 const root = path.resolve(__dirname, "../..");
 export const KAPPA_BASE = "b5cb360542d6670f1d9b4803faabaa28db2d3e35";
-export const PRODUCTION = "96d3219db520080102a3d7441064e1a906db3466";
+export const PRODUCTION = "df3addb564fe149e52f22fd2c6c072c5a26fc54c";
 const TEXTING_PROPOSAL = "29ca52ec36eea767f1f1fa2dd23a4b396b65a482";
 
 // The only database change of this review, byte for byte. Any other file under supabase/, or another text in one of these, fails.
