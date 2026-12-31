@@ -107,7 +107,7 @@ function appliedBalance(invoice: Stripe.Invoice): number | undefined {
 // Constraint: a Stripe customer belongs to one studio, also after a restart (0387).
 async function invoiceRefund(stripe: Stripe, invoice: Stripe.Invoice): Promise<number | null> {
   const payments = invoice.payments;
-  if (!payments || payments.has_more !== false) return null;
+  if (!payments || payments.has_more !== false || !Array.isArray(payments.data)) return null;
   const paid = payments.data.filter(p => p.status === "paid");
   if (paid.length !== 1) return null;
   const p = paid[0];
@@ -115,7 +115,7 @@ async function invoiceRefund(stripe: Stripe, invoice: Stripe.Invoice): Promise<n
   if (!intent || p.payment.type !== "payment_intent" || ref(p.invoice) !== invoice.id || p.livemode !== invoice.livemode ||
       p.currency !== invoice.currency || p.amount_paid !== invoice.amount_paid) return null;
   const refunds = await stripe.refunds.list({ payment_intent: intent, limit: 100 });
-  if (refunds.has_more !== false || refunds.data.length > 100) return null;
+  if (refunds.has_more !== false || !Array.isArray(refunds.data) || refunds.data.length > 100) return null;
   let total = 0;
   const seen = new Set<string>();
   for (const refund of refunds.data) {
@@ -136,7 +136,7 @@ export function isInvoiceCursor(value: unknown): value is string {
 
 export async function readBillingInvoices(stripe: Stripe, customer: string, subscription: string, live: boolean, after?: string): Promise<InvoicePage> {
   const list = await stripe.invoices.list({ customer, limit: 6, expand: ["data.payments"], ...(after && { starting_after: after }) });
-  if (typeof list.has_more !== "boolean" || list.data.length > 6 || (list.has_more && !list.data.length)) {
+  if (typeof list.has_more !== "boolean" || !Array.isArray(list.data) || list.data.length > 6 || (list.has_more && !list.data.length)) {
     throw new Error("Incomplete billing history");
   }
   const seen = new Set<string>();

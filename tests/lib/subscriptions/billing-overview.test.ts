@@ -158,6 +158,8 @@ describe("owner billing overview", () => {
     ["oversized response", { data: Array.from({ length: 7 }, (_, i) => ({ ...invoice, id: "in_" + i })), has_more: false }],
     ["empty continuation", { data: [], has_more: true }],
     ["unknown continuation", { data: [invoice] }],
+    ["an empty string in place of invoices", { data: "", has_more: false }],
+    ["an object in place of invoices", { data: { length: 0 }, has_more: false }],
     ["invalid continuation", { data: [invoice], has_more: "false" }],
   ] as const)("refuses an ambiguous invoice history with %s", async (_detail, page) => {
     vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue(page);
@@ -192,6 +194,22 @@ describe("owner billing overview", () => {
     const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
     expect(html).toContain("Refund status unavailable");
     expect(html).not.toContain(">Refunded<");
+  });
+
+  it.each(["", { length: 0 }, null, undefined])("does not mistake malformed refund data %j for zero refunds", async data => {
+    const payment = { payment: { type: "payment_intent", payment_intent: "pi_1" }, invoice: invoice.id,
+      amount_paid: 4900, status: "paid", currency: "usd", livemode: false };
+    const list = vi.mocked(Object.getPrototypeOf(stripe.invoices).list);
+    const refunds = vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list");
+    list.mockResolvedValue({ data: [{ ...invoice, amount_paid: 4900, payments: { data, has_more: false } }], has_more: false });
+    expect((await readBillingInvoices(stripe, customer.id, sub.id, false)).rows[0].refunded).toBeNull();
+    expect(refunds).not.toHaveBeenCalled();
+    list.mockResolvedValue({ data: [{ ...invoice, amount_paid: 4900, payments: { data: [payment], has_more: false } }], has_more: false });
+    refunds.mockResolvedValueOnce({ data, has_more: false }).mockResolvedValueOnce({ data: [], has_more: false });
+    const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
+    expect(initial.rows[0]).toMatchObject({ amountPaid: 4900, refunded: null, pdf: invoice.invoice_pdf });
+    expect(renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }))).toContain("Refund status unavailable");
+    expect((await readBillingInvoices(stripe, customer.id, sub.id, false)).rows[0].refunded).toBe(0);
   });
 
   it.each(["truncated", "failed", "different intent", "different currency", "payment mismatch"] as const)(

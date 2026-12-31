@@ -38,7 +38,9 @@ function Amount({ row }: { row: InvoiceRow }) {
 export function InvoiceHistory({ initial, studioId, timezone }: {
   initial: InvoicePage; studioId: string; timezone: string;
 }) {
-  const [older, setOlder] = useState<InvoicePage>({ rows: [], next: initial.next });
+  const [older, setOlder] = useState<InvoicePage & { loaded: ReadonlySet<string> }>({
+    rows: [], next: initial.next, loaded: new Set<string>(),
+  });
   const existing = new Set(initial.rows.map(row => row.id));
   const rows = [...initial.rows, ...older.rows.filter(row => !existing.has(row.id))];
   const [error, setError] = useState(false);
@@ -49,11 +51,20 @@ export function InvoiceHistory({ initial, studioId, timezone }: {
     setError(false);
     startTransition(async () => {
       const result = await loadOlderInvoices(studioId, cursor).catch(() => null);
-      if (!result) { setError(true); return; }
+      // Constraint: a page can contain only drafts, so remember cursors even when it adds no rows.
+      if (!result || (result.next !== null && (result.next === cursor || older.loaded.has(result.next) ||
+        rows.some(row => row.id === result.next)))) {
+        setError(true);
+        return;
+      }
       setOlder(previous => {
         if (previous.next !== cursor) return previous;
         const ids = new Set(previous.rows.map(row => row.id));
-        return { next: result.next, rows: [...previous.rows, ...result.rows.filter(row => !ids.has(row.id))] };
+        return {
+          next: result.next,
+          rows: [...previous.rows, ...result.rows.filter(row => !ids.has(row.id))],
+          loaded: new Set(previous.loaded).add(cursor),
+        };
       });
     });
   }
