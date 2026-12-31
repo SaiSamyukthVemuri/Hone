@@ -3,7 +3,7 @@ import { checkAppointmentSmsPermission, readSmsPermissionFacts, recordSmsConsent
 import { adminQuery, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 import { baseAppMaySend, baseAppStop, functionSql, inRolledBackTx, newAppStop, rpcOver, seedPhoneClient, sid } from "./helpers/deploy-first";
 
-// #2421 requires all 25 migrations before the application. Exercise the original #1941 mixed
+// #2421 requires all 35 migrations before the application. Exercise the original #1941 mixed
 // states to cover interruptions and application rollback, with the old row-based app as control.
 // These compatibility cases never authorize deploying ahead of the migrations.
 

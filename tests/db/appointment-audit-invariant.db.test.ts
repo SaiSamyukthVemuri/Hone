@@ -327,6 +327,7 @@ describe("the set of installed appointment_audit writers is pinned", () => {
     expect(t.rows.map((r) => r.tgname)).toEqual([
       "appointment_audit_append_only",
       "appointment_audit_derive_trusted_fields_trg",
+      "enqueue_appointment_change_sms", // 0734: queues an opt-in text in its own table, never an audit event.
     ]);
     for (const row of t.rows) {
       expect(

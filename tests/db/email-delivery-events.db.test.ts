@@ -763,6 +763,8 @@ describe("MINIMUM METADATA: nowhere to put an address, a subject or a payload", 
         "appointment_id", "bounce_type", "claimed_at", "complained_at", "created_at", "id", "provider_email_id",
         "provider_error", "provider_reason", "provider_status_at", "purpose", "settled_at", "skip_reason", "status",
         "studio_id", "updated_at",
+        // 0736: ids and a flag only, for one slot per client notice.
+        "notice_event_id", "notice_recovery", "waitlist_entry_id", "waitlist_invitation_id",
       ].sort(),
     );
     expect(await cols("email_provider_events")).toEqual(
