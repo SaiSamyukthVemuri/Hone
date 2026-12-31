@@ -107,29 +107,43 @@ function appliedBalance(invoice: Stripe.Invoice): number | undefined {
 // Constraint: a Stripe customer belongs to one studio, also after a restart (0387).
 async function invoiceRefund(stripe: Stripe, invoice: Stripe.Invoice): Promise<number | null> {
   const payments = invoice.payments;
-  if (!payments || payments.has_more) return null;
+  if (!payments || payments.has_more !== false) return null;
   const paid = payments.data.filter(p => p.status === "paid");
   if (paid.length !== 1) return null;
   const p = paid[0];
   const intent = ref(p.payment.payment_intent);
-  if (!intent || ref(p.invoice) !== invoice.id || p.livemode !== invoice.livemode ||
+  if (!intent || p.payment.type !== "payment_intent" || ref(p.invoice) !== invoice.id || p.livemode !== invoice.livemode ||
       p.currency !== invoice.currency || p.amount_paid !== invoice.amount_paid) return null;
   const refunds = await stripe.refunds.list({ payment_intent: intent, limit: 100 });
-  if (refunds.has_more) return null;
+  if (refunds.has_more !== false || refunds.data.length > 100) return null;
   let total = 0;
+  const seen = new Set<string>();
   for (const refund of refunds.data) {
+    if (typeof refund.id !== "string" || !refund.id.trim() || refund.id !== refund.id.trim() || seen.has(refund.id)) return null;
+    seen.add(refund.id);
     if (ref(refund.payment_intent) !== intent || refund.currency !== invoice.currency) return null;
-    if (refund.status !== "succeeded") continue;
+    if (refund.status === "failed" || refund.status === "canceled" || refund.status === "pending" || refund.status === "requires_action") continue;
+    if (refund.status !== "succeeded") return null;
     if (!Number.isSafeInteger(refund.amount) || refund.amount <= 0) return null;
     total += refund.amount;
   }
   return total <= invoice.amount_paid ? total : null;
 }
 
+export function isInvoiceCursor(value: unknown): value is string {
+  return typeof value === "string" && /^in_[A-Za-z0-9_]{1,120}$/.test(value);
+}
+
 export async function readBillingInvoices(stripe: Stripe, customer: string, subscription: string, live: boolean, after?: string): Promise<InvoicePage> {
   const list = await stripe.invoices.list({ customer, limit: 6, expand: ["data.payments"], ...(after && { starting_after: after }) });
+  if (typeof list.has_more !== "boolean" || list.data.length > 6 || (list.has_more && !list.data.length)) {
+    throw new Error("Incomplete billing history");
+  }
+  const seen = new Set<string>();
   const rows: InvoiceRow[] = [];
   for (const invoice of list.data) {
+    if (!isInvoiceCursor(invoice.id) || invoice.id === after || seen.has(invoice.id)) throw new Error("Unexpected billing invoice");
+    seen.add(invoice.id);
     const of = ref(invoice.parent?.subscription_details?.subscription);
     requireOwnInvoice(invoice, customer, null, live);
     if (!of || !invoice.status || invoice.status === "draft") continue;

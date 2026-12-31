@@ -150,6 +150,50 @@ describe("owner billing overview", () => {
     }
   });
 
+  it.each([
+    ["repeated page row", { data: [invoice, invoice], has_more: false }],
+    ["repeated cursor", { data: [{ ...invoice, id: "in_last" }], has_more: true }],
+    ["missing identifier", { data: [{ ...invoice, id: null }], has_more: true }],
+    ["unusable invoice cursor", { data: [{ ...invoice, id: "in_request/path" }], has_more: true }],
+    ["oversized response", { data: Array.from({ length: 7 }, (_, i) => ({ ...invoice, id: "in_" + i })), has_more: false }],
+    ["empty continuation", { data: [], has_more: true }],
+    ["unknown continuation", { data: [invoice] }],
+    ["invalid continuation", { data: [invoice], has_more: "false" }],
+  ] as const)("refuses an ambiguous invoice history with %s", async (_detail, page) => {
+    vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue(page);
+    const refunds = vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list");
+    await expect(readBillingInvoices(stripe, customer.id, sub.id, false, "in_last")).rejects.toThrow();
+    expect(refunds).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "unexpected payment type", "duplicate refund", "duplicate conflicting status", "absent refund identity", "unreadable refund identity",
+    "unknown refund status", "missing refund status", "no payments boundary", "no refunds boundary",
+    "malformed payments boundary", "malformed refunds boundary",
+  ] as const)("keeps a document but withholds an unreliable refund total for %s", async problem => {
+    const payment = { payment: { type: "payment_intent", payment_intent: "pi_1" }, invoice: invoice.id,
+      amount_paid: 4900, status: "paid", currency: "usd", livemode: false };
+    if (problem === "unexpected payment type") payment.payment.type = "charge";
+    const paymentLimit = problem === "no payments boundary" ? {} : { has_more: problem === "malformed payments boundary" ? 0 : false };
+    vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
+      amount_paid: 4900, payments: { data: [payment], ...paymentLimit } }], has_more: true });
+    const first = { id: "re_a", amount: 2450, currency: "usd", status: "succeeded", payment_intent: "pi_1" };
+    const second = { ...first, id: problem.startsWith("duplicate") ? first.id :
+      problem === "absent refund identity" ? undefined : problem === "unreadable refund identity" ? " " : "re_b",
+      status: problem === "unknown refund status" ? "unrecognized" : problem === "missing refund status" ? undefined :
+        problem === "duplicate conflicting status" ? "failed" : "succeeded" };
+    const refundLimit = problem === "no refunds boundary" ? {} : { has_more: problem === "malformed refunds boundary" ? 0 : false };
+    const refunds = vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list").mockResolvedValue({
+      data: [first, second], ...refundLimit });
+    const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
+    expect(initial.next).toBe(invoice.id);
+    expect(initial.rows[0]).toMatchObject({ amountPaid: 4900, refunded: null, pdf: invoice.invoice_pdf });
+    expect(refunds).toHaveBeenCalledTimes(problem.includes("payments boundary") || problem === "unexpected payment type" ? 0 : 1);
+    const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
+    expect(html).toContain("Refund status unavailable");
+    expect(html).not.toContain(">Refunded<");
+  });
+
   it.each(["truncated", "failed", "different intent", "different currency", "payment mismatch"] as const)(
     "keeps the previous paid invoice and cursor when its refund read is %s", async problem => {
       const payment = { payment: { type: "payment_intent", payment_intent: "pi_1" },
@@ -160,7 +204,7 @@ describe("owner billing overview", () => {
         parent: { subscription_details: { subscription: "sub_ended" } } }], has_more: true });
       const refunds = vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list");
       if (problem === "failed") refunds.mockRejectedValue(new Error("synthetic read failure"));
-      else refunds.mockResolvedValue({ data: [{ amount: 4900, status: "succeeded",
+      else refunds.mockResolvedValue({ data: [{ id: "re_a", amount: 4900, status: "succeeded",
         payment_intent: problem === "different intent" ? "pi_other" : "pi_1",
         currency: problem === "different currency" ? "cad" : "usd" }], has_more: problem === "truncated" });
       const initial = await readBillingInvoices(stripe, customer.id, sub.id, false, "in_recent");
@@ -177,6 +221,7 @@ describe("owner billing overview", () => {
     });
 
   it.each([[4900, "succeeded", 4900], [900, "succeeded", 900], [4900, "pending", 0], [4900, "failed", 0],
+    [4900, "requires_action", 0], [4900, "canceled", 0],
     [-1, "succeeded", null], [500.5, "succeeded", null]] as const)(
     "displays only completed refunds (%i %s)", async (amount, status, expected) => {
       const payment = { payment: { type: "payment_intent", payment_intent: "pi_1" }, invoice: invoice.id,
@@ -184,7 +229,7 @@ describe("owner billing overview", () => {
       vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
         amount_paid: 4900, payments: { data: [payment], has_more: false } }], has_more: false });
       const refunds = vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list").mockResolvedValue({
-        data: [{ amount, status, payment_intent: "pi_1", currency: "usd" }], has_more: false });
+        data: [{ id: "re_a", amount, status, payment_intent: "pi_1", currency: "usd" }], has_more: false });
       const page = await readBillingInvoices(stripe, customer.id, sub.id, false);
       expect(refunds).toHaveBeenCalledWith({ payment_intent: "pi_1", limit: 100 });
       expect(page.rows[0]).toMatchObject({ status: "paid", refunded: expected, total: 4900 });
@@ -201,7 +246,7 @@ describe("owner billing overview", () => {
     vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
       amount_paid: paid, payments: { data: [payment], has_more: false } }], has_more: false });
     vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list").mockResolvedValue({
-      data: [{ amount, status: "succeeded", payment_intent: "pi_1", currency: "usd" }], has_more: false });
+      data: [{ id: "re_a", amount, status: "succeeded", payment_intent: "pi_1", currency: "usd" }], has_more: false });
     const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
     expect(initial.rows[0]).toMatchObject({ status: "paid", refunded: amount, total: 4900 });
     const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
@@ -237,7 +282,7 @@ describe("owner billing overview", () => {
     vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
       post_payment_credit_notes_amount: notes, amount_paid: 4900, payments: { data: [payment], has_more: false } }], has_more: false });
     vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list").mockResolvedValue({ has_more: false, data: refunded ? [
-      { payment_intent: "pi_1", currency: "usd", status: "succeeded", amount: refunded },
+      { id: "re_a", payment_intent: "pi_1", currency: "usd", status: "succeeded", amount: refunded },
     ] : [] });
     const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
     expect(initial.rows[0]).toMatchObject({ total: 4900, amountPaid: 4900, credited: notes, refunded });
@@ -256,7 +301,7 @@ describe("owner billing overview", () => {
     vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
       pre_payment_credit_notes_amount: 900, amount_paid: 4000, payments: { data: [payment], has_more: false } }], has_more: false });
     vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list").mockResolvedValue({ has_more: false, data: [
-      { payment_intent: "pi_1", currency: "usd", status: "succeeded", amount: 800 },
+      { id: "re_a", payment_intent: "pi_1", currency: "usd", status: "succeeded", amount: 800 },
     ] });
     const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
     const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
@@ -274,7 +319,7 @@ describe("owner billing overview", () => {
       amount_paid: 3900, payments: { data: [payment], has_more: false } }], has_more: false });
     const refund = { payment_intent: "pi_1", currency: "usd", status: "succeeded" };
     vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list").mockResolvedValue({ has_more: false, data: [
-      { ...refund, amount: 900 }, { ...refund, amount: 3000 }, { ...refund, amount: 100, status: "failed" },
+      { ...refund, id: "re_a", amount: 900 }, { ...refund, id: "re_b", amount: 3000 }, { ...refund, id: "re_c", amount: 100, status: "failed" },
     ] });
     const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
     expect(initial.rows[0]).toMatchObject({ former: true, total: 4900, credited: 0, amountPaid: 3900, refunded: 3900 });

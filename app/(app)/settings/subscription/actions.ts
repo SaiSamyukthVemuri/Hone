@@ -8,6 +8,7 @@ import { redirect } from "next/navigation";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
+import { isInvoiceCursor } from "@/lib/subscriptions/billing-overview";
 import { hostedInvoiceUrl } from "@/lib/subscriptions/hosted-invoice-url";
 import { readOwnerBilling, readOwnerProviderIds } from "@/lib/subscriptions/owner-billing";
 import { billingRuntimeEnabled, parsePlanKey, restartCheckoutAllowed } from "@/lib/subscriptions/plans";
@@ -80,7 +81,7 @@ export async function payOutstandingInvoice(studioId: string) {
 
 export async function loadOlderInvoices(studioId: string, cursor: string) {
   const billing = await requireOwnerBilling(studioId);
-  if (!/^in_[A-Za-z0-9_]{1,120}$/.test(cursor)) return null;
+  if (!isInvoiceCursor(cursor)) return null;
   try {
     return await createBillingStripeClient(process.env).billingInvoices(billing.customer, billing.subscription, cursor);
   } catch {
