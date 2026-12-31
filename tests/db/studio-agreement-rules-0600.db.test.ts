@@ -35,6 +35,33 @@ const endFreeAccess = async (studio: string, days: number) =>
 const free = async () => ({ terms: terms({ arrangement: "free_until", free_through: await day(30) }) });
 
 describe("an owner joins only through the agreement", () => {
+  it("preserves the first invitation and creates no membership on repeated refusals", async () => {
+    const s = await created();
+    const owner = await person(s.owner);
+    const state = async () => (await adminQuery(
+      `select a.state, a.accepted_by, i.status, i.accepted_at,
+           (select count(*)::int from public.practitioners p
+             where p.studio_id = a.studio_id and p.user_id = $3) as memberships
+        from public.hone_studio_agreements a
+        join public.pending_invitations i on i.studio_id = a.studio_id
+       where a.id = $1 and a.studio_id = $2 and i.role = 'owner' and lower(i.email) = lower($4)`,
+      [s.agreement, s.studio, owner, s.owner],
+    )).rows;
+    const before = await state();
+    expect(before).toHaveLength(1);
+    expect(before[0]).toMatchObject({ state: "sent", accepted_by: null, accepted_at: null, memberships: 0 });
+    for (let i = 0; i < 2; i++) {
+      await expect(adminQuery("select public.admin_accept_pending_invitation($1)", [owner]))
+        .rejects.toMatchObject({ code: "HN010" });
+      expect(await state()).toEqual(before);
+    }
+    expect((await accept(owner, s.agreement)).status).toBe("accepted");
+    expect((await accept(owner, s.agreement)).again).toBe(true);
+    const after = await state();
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ state: "accepted", accepted_by: owner, status: "accepted", memberships: 1 });
+    expect(after[0].accepted_at).not.toBeNull();
+  });
   it("the plain invitation path is refused, and an older studio's path still works", async () => {
     const s = await created();
     const owner = await person(s.owner);

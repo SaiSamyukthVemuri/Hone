@@ -9,8 +9,19 @@ import path from "node:path";
 
 const root = path.resolve(__dirname, "../..");
 export const KAPPA_BASE = "b5cb360542d6670f1d9b4803faabaa28db2d3e35";
-export const PRODUCTION = "2c9a02ff6b2bb1ff708bd8a7ffa17e8598bf94a4";
+export const PRODUCTION = "9d7434c26ffd0a3231756ebc52fc4b7cc89c8310";
 const TEXTING_PROPOSAL = "29ca52ec36eea767f1f1fa2dd23a4b396b65a482";
+
+// The only database change of this review, byte for byte. Any other file under supabase/, or another text in one of these, fails.
+export const REVIEWED_SQL: Record<string, string> = {
+  "supabase/migrations/0574_portal_v6_default.sql": "acf39ca4ff2232208817dd8a7fcc43540f482abdd62f3c96114465e81d2c54eb",
+  "supabase/migrations/0741_books_and_commissions_lock_country.sql": "1533ddd5c4e1070277c8261d538781955bb47538de125fec9d04f8bead7d3b9e",
+  "supabase/migrations/0742_first_owner_accepts_the_agreement.sql": "5863ec322f4fe111c706bc99ba0fd3ddc727498d35e69da1fe555aa98cf512a2",
+  "supabase/rollbacks/0574_portal_v6_default.down.sql": "cc13b2cb6bba73790475536522179934cd9a90868638c36dae5220fd63c556d8",
+  "supabase/rollbacks/0741_books_and_commissions_lock_country.down.sql": "335bf6713330c72510ff3f79de49c99cba34b5132a6c0d95e44750ad360e5513",
+  "supabase/rollbacks/0742_first_owner_accepts_the_agreement.down.sql": "78b53ac2b10152aeab2c8f94e3074fb40d0335008c8778350776069a014aa22c",
+};
+const REVIEWED_SUPABASE = [...Object.keys(REVIEWED_SQL).map((file) => "A\t" + file), "M\tsupabase/schema-snapshot.json"].sort();
 
 function git(...args: string[]) {
   return execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 8 << 20 }).trimEnd();
@@ -69,12 +80,15 @@ export function verifyKappaTarget() {
   ]) assert.equal(digest(readFileSync(path.join(root, file), "utf8")), hash);
   const fixed = [
     "vercel.json", "scripts/verify-kappa-owner-acceptance.mjs", "scripts/check-production-env-gates.mjs",
-    "supabase", "kappa-only", "package.json", "package-lock.json",
+    "kappa-only", "package.json", "package-lock.json",
   ];
-  // Check committed content and working files. No migrations or build-guard changes.
+  // Check committed content and working files. No build-guard change, and no database change but the reviewed one.
   assert.equal(git("diff", "--name-only", KAPPA_BASE, head, "--", ...fixed), "");
   assert.equal(git("diff", "--name-only", KAPPA_BASE, "--", ...fixed), "");
-  assert.equal(git("ls-files", "--others", "--exclude-standard", "--", ...fixed), "");
+  assert.equal(git("ls-files", "--others", "--exclude-standard", "--", "supabase", ...fixed), "");
+  assert.deepEqual(git("diff", "--name-status", "--no-renames", KAPPA_BASE, head, "--", "supabase").split("\n").sort(), REVIEWED_SUPABASE);
+  assert.deepEqual(git("diff", "--name-status", "--no-renames", KAPPA_BASE, "--", "supabase").split("\n").sort(), REVIEWED_SUPABASE);
+  for (const [file, hash] of Object.entries(REVIEWED_SQL)) assert.equal(digest(readFileSync(path.join(root, file), "utf8")), hash);
 }
 
 type Config = { crons: { path: string; schedule: string }[] };

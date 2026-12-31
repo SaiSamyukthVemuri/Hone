@@ -325,3 +325,34 @@ describe("0500 existing studios: evidence decides the first save", () => {
     expect(await jurisdiction(s.studioId)).toBeUndefined();
   });
 });
+
+describe("Books and commission entries protect only their own studio", () => {
+  it.each(["budget", "commission"] as const)("refuses a change after a %s without locking a different studio", async kind => {
+    const target = await studio(`guard-${rid()}`);
+    const control = await studio(`clear-${rid()}`);
+    for (const s of [target, control]) {
+      expect((await save(s.userId, s.studioId, null, "CA", true)).out_result).toBe("initialized");
+    }
+    const before = await audit(target.studioId);
+    if (kind === "budget") {
+      await adminQuery(
+        "insert into public.practice_budgets(studio_id, category_key, monthly_cents) values ($1, 'supplies', 101)",
+        [target.studioId],
+      );
+    } else {
+      await adminQuery(
+        `insert into public.commission_adjustments
+          (studio_id, practitioner_id, currency, kind, amount_cents, effective_on, reason, request_id, created_by)
+         values ($1, $2, 'cad', 'bonus', 101, date '2026-12-01', 'Synthetic adjustment', $3, $2)`,
+        [target.studioId, target.practitionerId, randomUUID()],
+      );
+    }
+    expect((await display(target.userId, target.studioId))[0]).toMatchObject({ change_blocked: "payment_history" });
+    expect((await save(target.userId, target.studioId, "CA", "US", true)).out_result).toBe("refused_payment_history");
+    expect(await jurisdiction(target.studioId)).toMatchObject({ payment_country: "CA", payment_currency: "cad" });
+    expect(await audit(target.studioId)).toEqual(before);
+    expect((await display(control.userId, control.studioId))[0]).toMatchObject({ change_blocked: null });
+    expect((await save(control.userId, control.studioId, "CA", "US", true)).out_result).toBe("changed");
+    expect(await jurisdiction(control.studioId)).toMatchObject({ payment_country: "US", payment_currency: "usd" });
+  });
+});

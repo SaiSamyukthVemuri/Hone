@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { normalizeSql } from "./helpers/grant-posture";
-import { fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { fileForVersion } from "./helpers/migration-state";
 
 // 0708: source contract. Behaviour is proved in tests/db/one-chart-per-visit.db.test.ts.
 const raw = (path: string) => readFileSync(path, "utf8");
@@ -16,8 +16,7 @@ const fn = (sql: string, name: string) => {
 const code = (sql: string) => normalizeSql(sql.split("\n").filter((line) => !line.trimStart().startsWith("--")).join("\n"));
 
 describe("0708 one chart for each visit, or one for each treatment", () => {
-  it("is the newest migration, and both files run in their own transaction with a lock timeout", () => {
-    expect(isRepoMax("0708")).toBe(true);
+  it("both files run in their own transaction with a lock timeout", () => {
     for (const sql of [UP_RAW, DOWN_RAW]) expect(code(sql).trim()).toMatch(/^begin;\s*set local lock_timeout = '5s';[\s\S]*commit;$/);
   });
   it("every studio starts with one chart for each visit", () => {

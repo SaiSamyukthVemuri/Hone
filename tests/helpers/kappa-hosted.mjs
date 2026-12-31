@@ -27,8 +27,8 @@ for (const name of ["DATABASE_URL", "SUPABASE_DB_URL", "HONE_LOCAL_DB_URL", "PGH
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 assert.equal(sha256(readFileSync("vercel.json")), "fe7e6eb3891f2b18e84479f66b1499949730d14132723a86f168c1ff9270f5f5");
 const versions = readdirSync("supabase/migrations").map((file) => file.match(/^(\d+)_.*\.sql$/)[1]).sort();
-assert.equal(versions.length, 437);
-assert.equal(versions.at(-1), "0708");
+assert.equal(versions.length, 440);
+assert.equal(versions.at(-1), "0742");
 
 // The repository's 0411 already contains the first Kappa repair. The
 // labelled-area SQL also checks the installed body before replacing it.

@@ -1,6 +1,12 @@
 {
   "pr": 2761,
   "runtime": true,
-  "migrations": [],
-  "release_receipt": "01-ops/2761-release-receipt.json"
+  "migrations": [
+    "supabase/migrations/0574_portal_v6_default.sql",
+    "supabase/migrations/0741_books_and_commissions_lock_country.sql",
+    "supabase/migrations/0742_first_owner_accepts_the_agreement.sql"
+  ],
+  "release_receipt": "01-ops/2761-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Online booking for a new studio, the country page and the first owner's invitation behave as this review shows only with the new column default and the two corrected functions in the database."
 }

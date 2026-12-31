@@ -9,7 +9,7 @@ import { aggregatorSteps, runAggregatorSteps } from "../ci/helpers/aggregator-st
 import { NEW_PRODUCTION_BRANCH, OLD_PRODUCTION_BRANCH } from "../../scripts/lib/production-branch.mjs";
 import { PRODUCTION_BUILD_SCRIPTS, nonShippingReason } from "../../scripts/production-record/deployed.mjs";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
-import { KAPPA_BASE, PRODUCTION, verifyKappaTarget } from "@/tests/helpers/kappa-targets";
+import { KAPPA_BASE, PRODUCTION, REVIEWED_SQL, verifyKappaTarget } from "@/tests/helpers/kappa-targets";
 
 // ---------------------------------------------------------------------------
 // CANONICAL PRODUCTION FACTS — the anti-drift guard.
@@ -2386,9 +2386,17 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
     expect(claims.length, "at least one section should tie itself to the pin").toBeGreaterThan(0);
   });
 
-  it("holds the staging ledger to its original files plus the actual review receipt", () => {
+  it("holds the staging ledger to its original files plus the actual review receipt and its three migrations", () => {
     requireUsableGit("Kappa record isolation");
-    const delta = git("diff", "--name-status", KAPPA_BASE, "--", "docs/production");
+    const migrations = Object.keys(REVIEWED_SQL).filter((file) => file.startsWith("supabase/migrations/"));
+    const numbers = [
+      "D\tdocs/production/reserved-migrations/0574",
+      ...Array.from({ length: 32 }, (_, i) => `A\tdocs/production/reserved-migrations/${String(709 + i).padStart(4, "0")}`),
+      "M\tdocs/production/migration-ledger.md",
+    ];
+    const changes = (git("diff", "--name-status", "--no-renames", KAPPA_BASE, "--", "docs/production") as string).split("\n");
+    expect(changes).toEqual(expect.arrayContaining(numbers));
+    const delta = changes.filter((line) => !numbers.includes(line)).join("\n");
     expect(git("ls-files", "--others", "--exclude-standard", "--", "docs/production")).toBe("");
     if (process.env.GITHUB_EVENT_NAME === "pull_request") {
       const pr = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH!, "utf8")).pull_request;
@@ -2401,12 +2409,13 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
       const file = delta.slice(2);
       const pr = Number(path.basename(file, ".json"));
       expect(JSON.parse(readFileSync(path.join(ROOT, file), "utf8"))).toEqual({
-        pr, runtime: true, migrations: [], release_receipt: `01-ops/${pr}-release-receipt.json`,
+        pr, runtime: true, migrations, release_receipt: `01-ops/${pr}-release-receipt.json`,
+        deploy_before_apply: "requires_apply_first", deploy_before_apply_reason: expect.any(String),
       });
     }
     const local = JSON.parse(execFileSync("node", [path.join(ROOT, "scripts/migration-state.mjs"), "--json"],
       { cwd: ROOT, encoding: "utf8" }));
-    expect(local.repo_migration_max).toBe("0708");
+    expect(local.repo_migration_max).toBe("0742");
     expect(local.undeclared_gaps).toEqual([]);
     expect(local.invalid_out_of_order_declarations).toEqual([]);
     expect(local.invalid_reserved_declarations).toEqual([]);
