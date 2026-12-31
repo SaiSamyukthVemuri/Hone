@@ -192,6 +192,16 @@ describe.each(PATHS)("%s", (name, send) => {
     await send();
     expect(sent()).toBe(0);
   });
+  it.each(["ARRET", "Arrêt", " Arre\u0302t!! ", " LEAVE "])("does not send if the only record of %j is incoming history", async (body) => {
+    h.inbound = [{ sid: SID, direction: "inbound", from: PHONE, to: SHARED, body }];
+    await send();
+    expect(sent()).toBe(0);
+  });
+  it("an unreadable message direction holds a send instead of counting as outbound", async () => {
+    h.inbound = [{ sid: SID, direction: "", from: PHONE, to: SHARED, body: "STOP" }];
+    await send();
+    expect(sent()).toBe(0);
+  });
   it("a START after the unsaved STOP does not lift it", async () => {
     h.updateFails = true;
     await clientTexts("STOP");
@@ -275,6 +285,15 @@ describe("the question to Twilio", () => {
   it("a message whose text Twilio no longer holds is not read as consent", async () => {
     h.inbound = [{ direction: "inbound", from: PHONE, body: null }];
     expect(await ask()).toEqual({ ok: false });
+  });
+  it.each([[" \t ", "0"], ["", "broken"], ["", "0.5"], ["", "Infinity"]])("treats %j with media count %s as incomplete", async (body, num_media) => {
+    h.inbound = [{ sid: SID, direction: "inbound", from: PHONE, body, num_media }];
+    expect(await ask()).toEqual({ ok: false });
+  });
+  it.each([undefined, false, 0, ""])("holds a read with unknown pagination %j", async (cursor) => {
+    vi.stubGlobal("fetch", async () => Response.json({ messages: [], next_page_uri: cursor }));
+    expect(await ask()).toEqual({ ok: false });
+    expect(sent()).toBe(0);
   });
   it("an empty message holds, unless it was a picture", async () => {
     h.inbound = [{ direction: "inbound", from: PHONE, body: "", num_media: "1" }];

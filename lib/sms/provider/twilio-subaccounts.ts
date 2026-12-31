@@ -1,4 +1,5 @@
 import "server-only";
+import { listedMessageKind } from "../inbound-history";
 import { honeParentCredentials, type TwilioCredentials } from "../twilio-account";
 import { ACCOUNT_SID, AUTH_TOKEN, asArray, asRecord, PROVIDER_REQUEST_TIMEOUT_MS, providerError, type ProviderResult } from "./types";
 
@@ -83,13 +84,19 @@ export async function listInboundTexts(account: TwilioCredentials, to: string, s
     if (!rows) return null;
     for (const raw of rows) {
       const row = asRecord(raw);
-      if (row?.direction !== "inbound" || row.to !== to) continue;
+      if (!row) return null;
+      const kind = listedMessageKind(row);
+      if (kind === "unreadable") return null;
+      if (kind === "outbound") continue;
+      if (row.to !== to) return null;
       const sentAt = Date.parse(String(row.date_sent ?? row.date_created));
       if (typeof row.sid !== "string" || typeof row.from !== "string" || typeof row.body !== "string" || Number.isNaN(sentAt)) return null;
+      if (!row.sid.trim() || !row.from.trim()) return null;
       texts.push({ messageSid: row.sid, from: row.from, body: row.body, sentAt });
     }
     const next = answer?.next_page_uri;
-    url = typeof next === "string" && next !== "" ? `${API}${next}` : null;
+    if (next !== null && (typeof next !== "string" || !next.trim())) return null;
+    url = next === null ? null : `${API}${next}`;
     // Security: the key goes only to this account's own list.
     if (url !== null && !url.startsWith(`${list}?`)) return null;
   }

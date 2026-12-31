@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { listedMessageKind } from "./inbound-history";
 import { isSmsDestinationInScope, isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms, type SmsDestinationScope } from "./phone";
 import { sendingCredentials } from "./account-credentials";
 import { forgetSubaccountKey } from "./subaccount-key";
@@ -319,7 +320,7 @@ export function validateTwilioFormRequest(
 }
 
 
-const STOP_KEYWORDS = new Set<string>(SMS_OPT_OUT_KEYWORDS);
+const STOP_KEYWORDS = new Set<string>([...SMS_OPT_OUT_KEYWORDS, "LEAVE"]);
 const START_KEYWORDS = new Set<string>(SMS_START_KEYWORDS);
 const HELP_KEYWORDS = new Set<string>(SMS_HELP_KEYWORDS);
 
@@ -384,11 +385,16 @@ export async function readProviderStops(credentials: TwilioCredentials, e164: st
     if (!res.ok) return { ok: false };
     const page = (await res.json()) as { messages?: unknown; next_page_uri?: unknown } | null;
     if (!Array.isArray(page?.messages)) return { ok: false };
-    const inbound = (page.messages as Array<{ sid?: unknown; direction?: unknown; body?: unknown; num_media?: unknown }>).filter((m) => m.direction === "inbound");
-    const stops = inbound.filter((m) => typeof m.body === "string" && isStopKeyword(m.body));
-    const stopSids = stops.map((m) => m.sid).filter((sid): sid is string => typeof sid === "string" && sid !== "");
-    const textIsMissing = (m: (typeof inbound)[number]) => typeof m.body !== "string" || (m.body === "" && !(Number(m.num_media) > 0));
-    return { ok: true, stopSids, complete: !page.next_page_uri && stopSids.length === stops.length && !inbound.some(textIsMissing) };
+    const stopSids: string[] = [];
+    let complete = page.next_page_uri === null;
+    for (const message of page.messages) {
+      const kind = listedMessageKind(message);
+      if (kind === "unreadable") complete = false;
+      if (kind !== "inbound" || !isStopKeyword(message.body)) continue;
+      if (typeof message.sid !== "string" || !message.sid.trim()) complete = false;
+      else stopSids.push(message.sid);
+    }
+    return { ok: true, stopSids, complete };
   } catch {
     return { ok: false };
   }

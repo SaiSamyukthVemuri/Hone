@@ -225,6 +225,12 @@ describe.each([["legacy", SHARED], ["us", TOLL_FREE]] as const)("signed Advanced
     expect([response.status, await response.text()]).toEqual([200, SILENT]);
     expect(h.keywords).toEqual([{ sender: number, kind: "stop" }]);
   });
+  it("treats a stand-alone LEAVE as a withdrawal, never a request about moving an appointment", async () => {
+    expect(await (await text(account, number, "leave my appointment alone")).text()).toBe(SILENT);
+    expect(h.keywords).toEqual([]);
+    expect(await (await text(account, number, "  Leave!  ")).text()).toBe(SILENT);
+    expect(h.keywords).toEqual([{ sender: number, kind: "stop" }]);
+  });
   it("does not send a second AIDE reply", async () => {
     const response = await advanced(account, number, "AIDE", "HELP");
     expect([response.status, await response.text()]).toEqual([200, SILENT]);
@@ -590,6 +596,61 @@ describe("a text that no try could check is read from Twilio afterwards", () => 
     expect(h.receipts).toEqual(new Set([1, 2, 3, 4, 5].map(sid)));
     expect(h.finished).toHaveLength(1);
     expect(h.keywords.map((k) => k.kind)).toEqual(["stop", "stop"]);
+  });
+  it.each([
+    "REVOKE", "OPTOUT", "UNSUBSCRIBE", "QUIT", "END", "STOP", "STOPALL", "CANCEL",
+    "ARRET", "arrêt", " Arre\u0302t!! ", " Leave. ", "Please stop",
+  ])("holds a missed %j through a later restart and replay", async (word) => {
+    arrives(1, word, 10);
+    arrives(2, "UNSTOP", 5);
+    expect((await run()).body).toMatchObject({ recovered: 1, startsLeft: 1, incomplete: 0 });
+    expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
+    expect(h.receipts).toEqual(new Set([sid(1), sid(2)]));
+    h.due = { from: "2027-01-05T00:00:00Z", marked: true };
+    expect((await run()).body).toMatchObject({ recovered: 0, startsLeft: 0, incomplete: 0 });
+    expect(h.keywords).toHaveLength(1);
+    expect(twilio.sent).toEqual([]);
+  });
+  it.each([
+    ["missing content", { body: "" }],
+    ["only whitespace", { body: " \t " }],
+    ["missing identity", { sid: "" }],
+    ["missing origin", { from: "" }],
+    ["missing direction", { direction: "" }],
+  ] as const)("a gap in the provider record stays open for %s", async (_issue, patch) => {
+    arrives(1, "Thanks", 9);
+    arrives(2, "START", 7);
+    arrives(3, "STOP", 4, patch);
+    expect((await run()).body).toMatchObject({ incomplete: 1 });
+    expect(h.finished).toEqual([]);
+    expect(h.keywords).toEqual([]);
+    expect(h.receipts.size).toBe(0);
+    expect(h.told).toMatchObject([{ event: "sms_inbound_not_recovered", severity: "critical" }]);
+    expect(twilio.sent).toEqual([]);
+  });
+  it.each([undefined, false, 0, ""])("a missing or malformed next-page reference %j never finishes a scan", async (cursor) => {
+    arrives(1, "Thanks", 9);
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof twilio.fetch>) => {
+      const list = await twilio.fetch(...args);
+      if (!String(args[0]).includes("/Messages.json")) return list;
+      return Response.json({ ...await list.json(), next_page_uri: cursor });
+    });
+    expect((await run()).body).toMatchObject({ incomplete: 1 });
+    expect([h.keywords, h.finished, twilio.sent]).toEqual([[], [], []]);
+  });
+  it("an empty picture with a valid media count never hides the next withdrawal", async () => {
+    arrives(1, "", 8);
+    arrives(2, "STOP", 6);
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof twilio.fetch>) => {
+      const list = await twilio.fetch(...args);
+      if (!String(args[0]).includes("/Messages.json")) return list;
+      const page = await list.json();
+      page.messages[0].num_media = "1";
+      return Response.json(page);
+    });
+    expect((await run()).body).toMatchObject({ recovered: 1, incomplete: 0 });
+    expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
+    expect(h.finished).toHaveLength(1);
   });
   it("does not advance past a missed STOP hidden by a later receipt when recording fails", async () => {
     arrives(1, "STOP", 10);
