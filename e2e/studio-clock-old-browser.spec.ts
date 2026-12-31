@@ -134,6 +134,8 @@ test("the last public booking step names both visits of one day at the studio's 
   await page.context().addCookies([{ name: "hone_portal_session", value: raw, domain: "localhost", path: "/", httpOnly: true, secure: false, sameSite: "Lax" }]);
 
   await page.goto(`/book/${seed.slug}/visit`);
+  // Constraint: today has no noon slot once the studio's noon has passed, so the visit is on the next day.
+  await page.getByRole("button", { name: /^[A-Z][a-z]+day, [A-Z][a-z]+ \d+$/ }).nth(1).click();
   const noon = page.locator("button[aria-pressed]").filter({ hasText: /^12:00/ }).first();
   await expect(noon).toBeVisible({ timeout: 20_000 });
   await noon.click();

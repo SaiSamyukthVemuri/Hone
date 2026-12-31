@@ -201,7 +201,8 @@ async function pay(page: Page, f: { reference: string; paid: string; writtenOff?
 
 test("Books, the insurance report and commission agree: $180 collected, $72 commission", async ({ page }, info) => {
   await loginAsOwner(page, seed);
-  const [{ month }] = await sql<{ month: string }>("select to_char(received_on, 'YYYY-MM') as month from public.insurance_payments where studio_id = $1 limit 1", [seed.studioId]);
+  // Constraint: the report counts money in the month of the visit, and yesterday's visit can be in last month.
+  const [{ month }] = await sql<{ month: string }>("select to_char(service_on, 'YYYY-MM') as month from public.insurance_claims where studio_id = $1 limit 1", [seed.studioId]);
   await page.goto(`/insurance/report?month=${month}`);
   await expect(page.getByTestId("report-received")).toContainText("$150.00");
   await expect(page.getByTestId("report-received")).toContainText("$180.00");
