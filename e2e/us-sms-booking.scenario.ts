@@ -34,6 +34,15 @@ async function book(client: Page, owner: Page, seed: E2eSeed, choice: Choice) {
   await client.getByLabel(/^email/i).fill(email);
   await client.getByLabel(/phone/i).fill(phone);
   const agree = await optionalConsent(client, true);
+  if (choice === "agreed") {
+    const field = client.getByLabel(/phone/i);
+    await agree.check();
+    await expect(agree).toBeChecked();
+    await field.fill("+14155550158");
+    await expect(agree).not.toBeChecked();
+    await field.fill(phone);
+    await expect(agree).not.toBeChecked();
+  }
   if (choice !== "declined") {
     await agree.check();
     await expect(agree).toBeChecked();

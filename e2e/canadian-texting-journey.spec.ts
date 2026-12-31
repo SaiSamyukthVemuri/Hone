@@ -221,8 +221,17 @@ async function joinWaitlist(browser: Browser, s: E2eSeed, person: ReturnType<typ
     await expect(page.getByRole("heading", { name: /join the new-client waitlist/i })).toBeVisible({ timeout: T });
     await page.getByLabel(/^name/i).fill(person.name);
     await page.getByLabel(/^email/i).fill(person.email);
-    await page.getByLabel(/^phone/i).fill(person.phone);
-    await page.getByRole("radio", { name: /^yes$/i }).check();
+    const phone = page.getByLabel(/^phone/i);
+    const yes = page.getByRole("radio", { name: /^yes$/i });
+    const no = page.getByRole("radio", { name: /^no$/i });
+    await phone.fill("+14165550158");
+    await yes.check();
+    await expect(yes).toBeChecked();
+    await phone.fill(person.phone);
+    await expect(yes).not.toBeChecked();
+    await expect(no).not.toBeChecked();
+    await yes.check();
+    await expect(yes).toBeChecked();
     await page.getByRole("button", { name: /^join waitlist$/i }).click();
     await expect(page.getByRole("heading", { name: /you.re on the waitlist/i })).toBeVisible({ timeout: T });
   } finally {

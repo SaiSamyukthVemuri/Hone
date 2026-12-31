@@ -880,7 +880,10 @@ export function PublicBookForm({
         <input
           type="tel"
           value={phone}
-          onChange={(e) => setPhone(e.target.value)}
+          onChange={(e) => {
+            setPhone(e.target.value);
+            setSmsConsent(false);
+          }}
           required
           className={FIELD}
         />

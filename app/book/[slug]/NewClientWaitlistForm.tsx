@@ -220,6 +220,7 @@ export function NewClientWaitlistForm({
             value={phone}
             onChange={(e) => {
               setPhone(e.target.value);
+              setSmsAnswer(null);
               if (phoneError) setPhoneError(null);
             }}
             aria-describedby={phoneError ? `${phoneNoteId} ${phoneErrorId}` : phoneNoteId}
