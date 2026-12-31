@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { readdirSync, readFileSync, existsSync, lstatSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -247,6 +247,42 @@ export function pendingMigrationVersions({ entries, hostedMaxNumber, declared = 
     .map((e) => e.version);
 }
 
+// Constraint: Keep overtaken reservations until a migration replaces each marker and its hold.
+function heldMarkers(record, markerDir, markers, numbers, hosted, outOfOrder) {
+  const versions = record.held_markers_below_hosted;
+  if (versions === undefined) return { held: [], invalid: [] };
+  if (!Array.isArray(versions)) {
+    return { held: [], invalid: ["held_markers_below_hosted must be an array"] };
+  }
+  const invalid = [];
+  if (versions.length && (outOfOrder.invalid_declarations.length || outOfOrder.undeclared_gaps.length)) {
+    invalid.push("a held marker needs valid out-of-order declarations and a complete ledger");
+  }
+  const gaps = new Set();
+  for (const entry of Array.isArray(record.hosted_out_of_order) ? record.hosted_out_of_order : []) {
+    if (Array.isArray(entry?.unhosted_below)) for (const v of entry.unhosted_below) gaps.add(v);
+  }
+  for (const [index, v] of versions.entries()) {
+    if (typeof v !== "string" || !/^\d{4}$/.test(v)) {
+      invalid.push("a held marker must be a four-digit string");
+      continue;
+    }
+    const n = Number(v);
+    if (index && versions[index - 1] >= v) invalid.push(`${v} is a duplicate or out of order`);
+    if (n < numbers[0] || n >= hosted || PERMANENTLY_SKIPPED.includes(n) || !gaps.has(v)) {
+      invalid.push(`${v} is not a recorded gap below the hosted maximum`);
+    }
+    if (numbers.includes(n)) invalid.push(`${v} is held but has a migration file`);
+    if (!markers.includes(v)) {
+      invalid.push(`${v} is held without its marker file`);
+      continue;
+    }
+    const marker = lstatSync(join(markerDir, v));
+    if (!marker.isFile() || marker.size !== 0) invalid.push(`${v} needs a regular empty marker file`);
+  }
+  return { held: invalid.length ? [] : versions, invalid };
+}
+
 export function getMigrationState({ dir, canonicalFile, reservedDir } = {}) {
   const entries = scanMigrations(dir);
   const numbers = entries.map((e) => e.number);
@@ -275,14 +311,16 @@ export function getMigrationState({ dir, canonicalFile, reservedDir } = {}) {
   const markers = markerDir !== undefined && existsSync(markerDir)
     ? reservedFromDirectory(readdirSync(markerDir))
     : { declared: [], invalid: [] };
-  const mergedReserved = mergeReservedDeclarations(record.reserved_unallocated_above_hosted, markers.declared);
+  const below = heldMarkers(record, markerDir, markers.declared, numbers, hostedMaxNumber, outOfOrder);
+  const above = markers.declared.filter((v) => !below.held.includes(v));
+  const mergedReserved = mergeReservedDeclarations(record.reserved_unallocated_above_hosted, above);
   const reservedEval = evaluateReserved({
     numbers,
     hostedMaxNumber,
     repoMaxNumber,
     declared: mergedReserved.declared,
   });
-  reservedEval.invalid.push(...markers.invalid, ...mergedReserved.invalid);
+  reservedEval.invalid.push(...markers.invalid, ...mergedReserved.invalid, ...below.invalid);
   if (reservedEval.invalid.length) reservedEval.reserved = [];
 
   return {
@@ -301,6 +339,7 @@ export function getMigrationState({ dir, canonicalFile, reservedDir } = {}) {
     pending_migrations: pending,
     hosted_out_of_order: record.hosted_out_of_order ?? [],
     hosted_without_repo_file: record.hosted_without_repo_file ?? [],
+    held_markers_below_hosted: reservedEval.invalid.length ? [] : below.held,
     reserved_unallocated_above_hosted: reservedEval.reserved,
     invalid_reserved_declarations: reservedEval.invalid,
     undeclared_gaps: outOfOrder.undeclared_gaps,
