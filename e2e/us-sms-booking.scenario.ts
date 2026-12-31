@@ -13,7 +13,7 @@ test.use({ ...view, trace: "off", screenshot: "off", video: "off" });
 type Choice = "declined" | "agreed" | "outdated";
 
 // Use distinct fictional US phone numbers. The local adapter accepts only 0150.
-const phones = { declined: "+12125550150", agreed: "+13125550150", outdated: "+16175550150" } as const;
+const phones = { declined: "+12125550151", agreed: "+13125550150", outdated: "+16175550152" } as const;
 
 async function book(client: Page, owner: Page, seed: E2eSeed, choice: Choice) {
   const email = `success+booking-${randomUUID()}@harness.local`;
@@ -93,6 +93,7 @@ test("A sponsored studio books a new client with or without texts and refuses a 
     const mail = markResendLedger();
     await localOnly(context);
     const { seed, scope, closeGates } = await newPilot(page);
+    expect(new Set(Object.values(phones).map(n => n.slice(-4))).size).toBe(3);
     let allowedEmail = "";
     try {
       for (const choice of ["declined", "agreed", "outdated"] as const) {
@@ -104,6 +105,7 @@ test("A sponsored studio books a new client with or without texts and refuses a 
           if (optedIn) allowedEmail = email;
           const expected = choice === "declined" ? 0 : 1;
           await expect.poll(() => readResendLedger(mail, { to: email }).length).toBeGreaterThanOrEqual(1);
+          expect(readResendLedger(mail, { to: email }).every(r => r.mode === "success")).toBe(true);
           await evidence(seed,email,phone,optedIn);
           const sends = () => readTwilioEgress(mark).filter(row => row.kind !== "stop_read");
           await expect.poll(() => sends().length).toBe(expected);
