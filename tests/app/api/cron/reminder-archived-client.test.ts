@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { permissionRpc, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
+import { claimRowV2 } from "../../../fixtures/reminder-claim-v2";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
@@ -190,8 +191,10 @@ const h = vi.hoisted(() => {
       const permission = permissionRpc(fn, args);
       if (permission) return Promise.resolve(permission) as never;
       state.rpcs.push(fn);
-      if (fn === "claim_reminder_sms_send") {
-        return Promise.resolve({ data: [{ result: "claimed", starts_at: START }], error: null });
+      if (fn === "appointment_reminder_claim_is_current" || fn === "begin_appointment_reminder_handoff") return Promise.resolve({ data: true, error: null });
+      if (fn === "record_appointment_reminder_v2") return Promise.resolve({ data: "recorded", error: null });
+      if (fn === "claim_appointment_reminder_v2") {
+        return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: START })], error: null });
       }
       if (fn === "begin_appointment_sms_message") {
         return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
@@ -219,6 +222,7 @@ vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: () => Promise.resolve() }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
+vi.mock("@/lib/reminders/appointment-reminder-claim", async (importOriginal) => (await import("../../../fixtures/reminder-claim-v2")).legacyEmailClaimAdapter(importOriginal as never));
 vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/email/send-appointment")>();
   return {
@@ -390,6 +394,7 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     const body = await run();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.rpcs).not.toContain("claim_reminder_sms_send");
+    expect(h.state.rpcs).not.toContain("claim_appointment_reminder_v2");
     expect(h.state.emailSends).toEqual(["client@example.test"]);
     expect(body.reminder_24h).toMatchObject({ succeeded: 1 });
   });
@@ -405,6 +410,7 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     expect(h.state.stopAfterDiscovery).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.rpcs).not.toContain("claim_reminder_sms_send");
+    expect(h.state.rpcs).not.toContain("claim_appointment_reminder_v2");
     expect(h.state.emailSends).toEqual(["client@example.test"]);
     expect(body.reminder_24h).toMatchObject({ succeeded: 1 });
   });
@@ -426,6 +432,7 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     await run();
     expect(h.state.factsReads).toBeGreaterThan(0);
     expect(h.state.rpcs).not.toContain("claim_reminder_sms_send");
+    expect(h.state.rpcs).not.toContain("claim_appointment_reminder_v2");
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.emailSends).toEqual(["client@example.test"]);
   });

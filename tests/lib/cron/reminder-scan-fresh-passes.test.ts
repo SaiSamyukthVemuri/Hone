@@ -1,3 +1,4 @@
+import { isSupportedSmsDestination, normalizePhoneForSms } from "@/lib/sms/phone";
 import { describe, expect, it } from "vitest";
 import { runReminderScanBatch, type ReminderScanCursor, type ReminderScanPass } from "@/lib/cron/reminder-scan-coordinator";
 import { reminderWindowIso } from "@/lib/cron/reminder-schedule";
@@ -6,7 +7,7 @@ import { passesConsentGate } from "@/lib/sms/consent-gate";
 import { PostgrestClient } from "@supabase/postgrest-js";
 import { buildReminderCandidateQuery } from "@/lib/cron/reminder-candidate-query";
 import { matchesPostgrestOr } from "../../fixtures/postgrest-or-filter";
-import { applySmsClientPrefilter, clientMayReceiveSmsReminder, SMS_CLIENT_REQUIREMENTS, type SmsClientFields } from "@/lib/cron/sms-reminder-eligibility";
+import { applySmsClientPrefilter, clientMayReceiveSmsReminder, phonePassesSmsReadPattern, SMS_CLIENT_REQUIREMENTS, type SmsClientFields } from "@/lib/cron/sms-reminder-eligibility";
 
 const MIN = 60_000;
 
@@ -65,14 +66,17 @@ describe("the SMS read pre-filter never excludes a row the send path would send"
   type Client = SmsClientFields;
   const studio = { id: "synthetic-studio", send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true };
   // The real send rule: the route's archived check plus the consent gate the send path runs, fed every column (sms_opt_out_source included).
-  const sendable = (c: Client) => c.archived_at == null && passesConsentGate({ studio, client: c, smsType: "reminder_2h" }).ok;
+  const sendable = (c: Client) => {
+    const gate = passesConsentGate({ studio, client: c, smsType: "reminder_2h" });
+    return c.archived_at == null && gate.ok && isSupportedSmsDestination(gate.normalizedPhone);
+  };
   function excludedByPrefilter(client: Client): boolean {
     const checks: Array<(c: Client) => boolean> = [];
     const field = (column: string) => column.slice("client.".length) as keyof Client;
     const q = {
       is: (column: string, value: null) => { const f = field(column); checks.push((c) => c[f] === value); return q; },
       not: (column: string, op: string, value: null) => { if (op !== "is") throw new Error(op); const f = field(column); checks.push((c) => c[f] !== value); return q; },
-      filter: (column: string, op: string, value: string) => { if (op !== "match") throw new Error(op); const f = field(column); checks.push((c) => typeof c[f] === "string" && new RegExp(value).test(c[f] as string)); return q; },
+      filter: (column: string, op: string, value: string) => { if (op !== "match") throw new Error(op); expect(column).toBe("client.sms_phone"); checks.push((c) => new RegExp(value).test(normalizePhoneForSms(c.phone) ?? "")); return q; },
       or: (filters: string, options: { referencedTable: string }) => { expect(options).toEqual({ referencedTable: "client" }); checks.push((c) => matchesPostgrestOr(filters, c)); return q; },
     };
     applySmsClientPrefilter(q);
@@ -87,6 +91,16 @@ describe("the SMS read pre-filter never excludes a row the send path would send"
   for (const phone of phones) for (const consent of stamps) for (const opted of stamps) for (const archived of [null, "2026-10-01T00:00:00Z"]) for (const source of sources) {
     clients.push({ phone, sms_consent_at: consent, sms_opted_out_at: opted, archived_at: archived, sms_opt_out_source: source });
   }
+  it("HON-252 matches the actual destination gate for every NANP area and both exchange boundaries", () => {
+    const mismatches: string[] = [];
+    for (let area = 200; area < 1000; area++) {
+      for (const exchange of ["155", "555"]) {
+        const to = "+1" + area + exchange + "0100";
+        if (phonePassesSmsReadPattern(to) !== isSupportedSmsDestination(to)) mismatches.push(to);
+      }
+    }
+    expect(mismatches).toEqual([]);
+  });
   it("for every generated client (phones, consent, opt-out and its source, archive), neither the read nor the route's early check drops a client the send gate would text", () => {
     expect(clients.some(sendable)).toBe(true);
     const bad = clients.filter((c) => sendable(c) && (excludedByPrefilter(c) || !clientMayReceiveSmsReminder(c)));

@@ -32,6 +32,8 @@ export const SMS_SKIP_REASONS = [
   "studio_not_allowlisted",
   "destination_blocked",
   "quiet_hours",
+  "reminder_superseded",
+  "reminder_claim_unavailable",
 ] as const;
 export const SMS_QUIET_HOURS_DEFERRED = "sms_quiet_hours_deferred";
 export type SmsSkipReason = (typeof SMS_SKIP_REASONS)[number];

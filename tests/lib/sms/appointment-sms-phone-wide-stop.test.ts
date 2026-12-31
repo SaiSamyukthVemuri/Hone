@@ -1,3 +1,4 @@
+import { claimRowV2 } from "../../fixtures/reminder-claim-v2";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,8 +52,10 @@ function admin(opts: { clients: Candidate[]; clientsReadFails?: boolean; prospec
     rpc(fn: string, args?: Record<string, unknown>) {
       rpcs.push(fn);
       if (fn === "waitlist_prospect_suppression_candidates") return page(opts.prospects ?? []);
-      if (fn === "claim_reminder_sms_send") {
-        return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-12-10T15:00:00Z" }], error: null });
+      if (fn === "appointment_reminder_claim_is_current" || fn === "begin_appointment_reminder_handoff") return Promise.resolve({ data: true, error: null });
+      if (fn === "record_appointment_reminder_v2") return Promise.resolve({ data: "recorded", error: null });
+      if (fn === "claim_appointment_reminder_v2") {
+        return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: "2026-12-10T15:00:00Z" })], error: null });
       }
       const facts = permissionRpc(fn, args);
       if (facts && fn === "sms_send_permission_facts") {
@@ -93,6 +96,7 @@ const reminder = (send: typeof send24hReminderSmsToClient, client: SupabaseClien
   send({
     admin: client,
     appointmentId: "appt-1",
+    clientId: "00000000-0000-4000-8000-000000000003",
     window: { startIso: "2026-12-10T00:00:00Z", endIso: "2026-12-11T00:00:00Z" },
     timezone: "America/Toronto",
     studio,
@@ -189,7 +193,7 @@ describe("STOP with the keyword ledger is per number (owner decision, 11 Dec 202
         expect(sent.confirmation).toEqual({ ok: true, messageSid: SID });
         expect(sent.reminder24.ok).toBe(true);
         expect(sent.reminder2.ok).toBe(true);
-        expect(claims(restored.rpcs)).toEqual(["claim_sms_send", "claim_reminder_sms_send", "claim_reminder_sms_send"]);
+        expect(claims(restored.rpcs)).toEqual(["claim_sms_send", "claim_appointment_reminder_v2", "claim_appointment_reminder_v2"]);
         expect(fetchMock).toHaveBeenCalledTimes(3);
       } finally {
         vi.useRealTimers();
@@ -293,15 +297,46 @@ describe("EVERY SMS send path asks the phone-wide STOP list first", () => {
     .filter((f) => !/export (async )?function sendSmsSafely/.test(readFileSync(f, "utf8")));
   it("each file that sends through the provider reads lookupPhoneWideSuppression", () => {
     expect(senders.length).toBeGreaterThan(0);
-    for (const f of senders) expect([f, readFileSync(f, "utf8").includes("lookupPhoneWideSuppression(")]).toEqual([f, true]);
+    const changeDispatcher = join(process.cwd(), "lib/sms/appointment-change-dispatch.ts");
+    expect(senders).toContain(changeDispatcher);
+    for (const f of senders) {
+      const source = readFileSync(f, "utf8");
+      if (f === changeDispatcher) {
+        expect(source).toMatch(/import \{ [^}]*changePhoneClear[^}]* \} from "\.\/appointment-change-route"/);
+        const helper = readFileSync(join(process.cwd(), "lib/sms/appointment-change-route.ts"), "utf8");
+        expect(helper).toMatch(/function changePhoneClear\([^{]*\{ sender \}[^]*?await lookupPhoneWideSuppression\(admin, phone, \{\s*scope: "appointment", sender: sender.senderE164, account: sender.account,/);
+        expect(helper).toContain("return read.ok && read.suppressed === false;");
+        const gate = "!await changePhoneClear(admin, row.phone, route)";
+        const check = source.indexOf("const beforeDispatch = async () =>");
+        const send = source.indexOf("await sendSmsSafely(");
+        expect(source.indexOf(gate)).toBeGreaterThan(-1);
+        expect(source.indexOf(gate)).toBeLessThan(check);
+        expect(source.lastIndexOf(gate)).toBeGreaterThan(check);
+        expect(source.lastIndexOf(gate)).toBeLessThan(send);
+        expect(source.slice(send, source.indexOf("});", send))).toContain("beforeDispatch,");
+      } else {
+        expect([f, source.includes("lookupPhoneWideSuppression(")]).toEqual([f, true]);
+      }
+    }
   });
-  it("appointment texts: every ledgered send is preceded by the appointment-scoped check, once per send function", () => {
+  it("appointment texts: every ledgered send checks first and reminders check again at handoff", () => {
     const src = readFileSync(join(process.cwd(), "lib/sms/send-appointment.ts"), "utf8");
     expect(src).toMatch(/lookupPhoneWideSuppression\(admin, p, \{ scope: "appointment", sender(: [^}]+)? \}\)/);
     const sendsAt = [...src.matchAll(/await sendWithLedgerRow\(\{/g)].map((m) => m.index ?? 0);
-    const checksAt = [...src.matchAll(/await phoneWideStopSkip\(/g)].map((m) => m.index ?? 0);
+    const checksAt = [...src.matchAll(/const stopSkip = await phoneWideStopSkip\(/g)].map((m) => m.index ?? 0);
     expect(sendsAt.length).toBeGreaterThan(0);
     expect(checksAt.length).toBe(sendsAt.length);
+    const late = src.indexOf("const stopped = await phoneWideStopSkip(");
+    expect(late).toBeGreaterThan(sendsAt[0]);
+    expect(late).toBeLessThan(sendsAt[1]);
+    const guard = src.indexOf("const beforeDispatch = reminder ?");
+    const recheck = src.indexOf("const denied = await reminder.recheck()");
+    const handoff = src.indexOf("await beginReminderHandoff(args.admin, reminder.claim, {");
+    expect(guard).toBeGreaterThan(late);
+    expect(recheck).toBeGreaterThan(guard);
+    expect(handoff).toBeGreaterThan(recheck);
+    expect(src.indexOf("await sendSmsSafely(")).toBeGreaterThan(handoff);
+    expect(src).toContain("...(beforeDispatch ? { beforeDispatch } : {})");
     sendsAt.forEach((at, i) => {
       expect(checksAt[i]).toBeLessThan(at);
       if (i > 0) expect(checksAt[i]).toBeGreaterThan(sendsAt[i - 1]);

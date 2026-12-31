@@ -1,3 +1,4 @@
+import { claimRowV2 } from "../../fixtures/reminder-claim-v2";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LEGACY } from "@/tests/fixtures/twilio-accounts";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -49,6 +50,8 @@ let fallbackRead: Read;
 let legacyRead: Read;
 const posts: URLSearchParams[] = [];
 const claims: string[] = [];
+const handoffs: Array<Record<string, unknown>> = [];
+let rejectHandoff = false;
 
 function from(table: string) {
   let studioId = "";
@@ -74,8 +77,14 @@ const admin = {
     if (fn === "sms_legacy_stop_sender") return Promise.resolve(legacyRead);
     const permission = permissionRpc(fn, args);
     if (permission) return Promise.resolve(permission);
-    if (/claim/.test(fn)) claims.push(fn);
-    if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }], error: null });
+    if (fn.startsWith("claim_")) claims.push(fn);
+    if (fn === "appointment_reminder_claim_is_current") return Promise.resolve({ data: true, error: null });
+    if (fn === "begin_appointment_reminder_handoff") {
+      handoffs.push(args ?? {});
+      return Promise.resolve({ data: !rejectHandoff, error: null });
+    }
+    if (fn === "record_appointment_reminder_v2") return Promise.resolve({ data: "recorded", error: null });
+    if (fn === "claim_appointment_reminder_v2") return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" })], error: null });
     if (fn === "claim_sms_send") return Promise.resolve({ data: true, error: null });
     if (fn === "begin_appointment_sms_message") return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
     return Promise.resolve({ data: null, error: null });
@@ -97,7 +106,8 @@ let errors: ReturnType<typeof vi.spyOn>;
 // the active Canadian studio's production shape: listed with SECOND_CA, countries unset, paid in Canada, E.164 shared From,
 // readable unpaused pause state, no fallback refusal, no legacy STOP sender.
 beforeEach(() => {
-  posts.length = claims.length = alerts.length = 0;
+  posts.length = claims.length = alerts.length = handoffs.length = 0;
+  rejectHandoff = false;
   client.phone = "604-555-0199";
   jurisdictions = { [ACTIVE_CA]: CA, [SECOND_CA]: CA, [US_STUDIO]: US };
   pauseRead = { data: { paused: false }, error: null };
@@ -135,6 +145,7 @@ const client = { phone: "604-555-0199", sms_consent_at: "2026-09-01T00:00:00Z", 
 const reminderInput = (studioId: string) => ({
   admin,
   appointmentId: "00000000-0000-4000-8000-000000000001",
+  clientId: "00000000-0000-4000-8000-000000000003",
   window: { startIso: "2026-10-09T00:00:00.000Z", endIso: "2026-10-10T00:00:00.000Z" },
   timezone: "America/Vancouver",
   studio: studio(studioId) as never,
@@ -242,5 +253,25 @@ describe("D. a client of the active Canadian studio whose phone the shared numbe
     client.phone = "604-555-0199";
     expect(await send(ACTIVE_CA)).toMatchObject({ ok: true });
     expect(claims).toHaveLength(1);
+  });
+});
+
+describe("the shared sender uses one timed reminder handoff per interval", () => {
+  it.each(["24h", "2h"] as const)("checks the %s slot and discloses no recipient in its claim", async (interval) => {
+    const send = interval === "24h" ? sends["24h reminder"] : sends["2h reminder"];
+    expect(await send(ACTIVE_CA)).toMatchObject({ ok: true });
+    expect(claims).toEqual(["claim_appointment_reminder_v2"]);
+    expect(handoffs).toEqual([expect.objectContaining({
+      p_studio_id: ACTIVE_CA, p_channel: "sms", p_kind: "reminder_" + interval, p_generation: 1,
+      p_client_id: "00000000-0000-4000-8000-000000000003", p_destination_digest: expect.stringMatching(/^[0-9a-f]{64}$/),
+    })]);
+    expect(JSON.stringify(handoffs)).not.toContain("6045550199");
+    expect(posts).toHaveLength(1);
+  });
+  it("does not fall back to a legacy send when the reminder changed during setup", async () => {
+    rejectHandoff = true;
+    expect(await sends["24h reminder"](ACTIVE_CA)).toMatchObject({ skipped: true, reason: "reminder_superseded" });
+    expect(handoffs).toHaveLength(1);
+    expect(posts).toEqual([]);
   });
 });

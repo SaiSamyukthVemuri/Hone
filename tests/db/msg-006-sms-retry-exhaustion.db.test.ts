@@ -54,7 +54,7 @@ afterAll(async () => {
   if (logDir) rmSync(logDir, { recursive: true, force: true });
   await closePool();
 });
-type Fixture = { studioId: string; appointmentId: string; phone: string; window: { startIso: string; endIso: string } };
+type Fixture = { studioId: string; clientId: string; appointmentId: string; phone: string; window: { startIso: string; endIso: string } };
 async function seedApprovedSender(studioId: string, practitionerId: string) {
   const hex = () => randomBytes(16).toString("hex");
   const number = `+1647555${String(randomInt(0, 10_000)).padStart(4, "0")}`;
@@ -78,7 +78,7 @@ async function seedApprovedSender(studioId: string, practitionerId: string) {
 async function fixture(label: string, phone: string): Promise<Fixture> {
   const s = await seedStudio(`msg006-${label}`);
   await adminQuery(
-    `update public.studios set name = $2, send_24h_sms_reminders = true where id = $1`,
+    `update public.studios set name = $2, timezone='UTC', send_24h_sms_reminders = true where id = $1`,
     [s.studioId, STUDIO_NAME],
   );
   await adminQuery(
@@ -102,6 +102,7 @@ async function fixture(label: string, phone: string): Promise<Fixture> {
   return {
     studioId: s.studioId,
     appointmentId: appt.rows[0].id as string,
+    clientId: s.clientId,
     phone,
     window: {
       startIso: new Date(starts.getTime() - 3_600_000).toISOString(),
@@ -113,6 +114,7 @@ function sendOnce(f: Fixture) {
   return send24h({
     admin: admin(),
     appointmentId: f.appointmentId,
+    clientId: f.clientId,
     window: f.window,
     timezone: "UTC",
     studio: {

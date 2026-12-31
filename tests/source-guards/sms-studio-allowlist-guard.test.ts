@@ -44,6 +44,36 @@ describe("every sendSmsSafely caller sends only from the sender the resolver app
     const direct = [...src.matchAll(/sendSmsSafely\(/g)].map((m) => m.index ?? 0);
     for (const at of direct) expect(src.lastIndexOf("async function ", at)).toBe(src.indexOf("async function sendWithLedgerRow"));
   });
+  it("both timed reminders bind the approved route and final authorization to the claimed studio and client", () => {
+    const src = read("lib/sms/send-appointment.ts");
+    const reminder = src.slice(src.indexOf("async function sendReminder("), src.indexOf("async function sendWithLedgerRow("));
+    expectOrder(reminder,
+      "passesConsentGate(", "const sender = await resolveSenderWithinLimits(args.admin, args.studio.id)",
+      "if (!sender.ok)", "if (!isSmsDestinationInScope(gate.normalizedPhone, smsDestinationScope(sender)))",
+      "const readPermission = () => checkAppointmentSmsPermission(args.admin,", "studioId: args.studio.id",
+      "phone: gate.normalizedPhone", "sender: sender.senderE164", "const permission = await readPermission()",
+      "await phoneWideStopSkip(args.admin, gate.normalizedPhone, sender,", "await isSmsDestinationBlocked(args.admin,",
+      "await claimReminderSmsSend(args.admin, args.appointmentId, smsType, args.window)",
+      'if (claim.result !== "claimed")', "const held = claim.claim", "const startsAt = held.startsAt",
+      'smsType === "reminder_24h" ? build24hReminderSms : build2hReminderSms',
+      "await sendWithLedgerRow({", "studioId: args.studio.id", "appointmentId: args.appointmentId",
+      "to: gate.normalizedPhone", "sender,", "reminder: {", "claim: held, clientId: args.clientId",
+      "recheck: async () =>", "await phoneWideStopSkip(args.admin, gate.normalizedPhone, sender,",
+      "if (stopped) return stopped", "await isSmsDestinationBlocked(args.admin,",
+      "return recheckBeforeSend(args.admin, args.studio.id, readPermission)");
+    expectOrder(src.slice(src.indexOf("async function sendWithLedgerRow(")),
+      "await noteSmsSendDestination(args.admin,", "senderE164: args.sender.senderE164, account: args.sender.account",
+      "await args.recheckPermission()", "await reminderClaimIsCurrent(args.admin, reminder.claim)",
+      "if (!allowedNow()) return quiet()", "const beforeDispatch = reminder ? async () =>",
+      "const denied = await reminder.recheck()", "if (denied)", "return false",
+      "await beginReminderHandoff(args.admin, reminder.claim,", "studioId: args.studioId, clientId: reminder.clientId, destination: args.to",
+      "if (!current(authorized)) return false", "deferred = !allowedNow()", "return !deferred",
+      "await sendSmsSafely({", "account: args.sender.account", "to: args.to",
+      "messagingServiceSid: args.sender.messagingServiceSid", "from: args.sender.senderE164",
+      "destinations: smsDestinationScope(args.sender)", "...(beforeDispatch ? { beforeDispatch } : {})");
+    expectOrder(read("lib/sms/twilio.ts"), "const authorize = params.beforeDispatch",
+      "if ((await authorize()) !== true) return denied", "const res = await fetch(url,");
+  });
   it("appointment changes require a current claim, scoped sender and final consent before ledger handoff", () => {
     const src = read(CHANGES);
     const route = read("lib/sms/appointment-change-route.ts");
@@ -136,8 +166,11 @@ describe("every sendSmsSafely caller sends only from the sender the resolver app
   it("HON-93: every provider call carries the destination scope of the sender the resolver approved", () => {
     for (const f of CALLERS) {
       const src = read(f);
-      const calls = [...src.matchAll(/sendSmsSafely\(\{[^}]*\}\)/g)].map((m) => m[0]);
+      const scoped = f === "lib/sms/send-appointment.ts"
+        ? src.replace("...(beforeDispatch ? { beforeDispatch } : {})", "beforeDispatch") : src;
+      const calls = [...scoped.matchAll(/sendSmsSafely\(\{[^}]*\}\)/g)].map((m) => m[0]);
       expect(calls.length, f).toBeGreaterThan(0);
+      expect(calls, f).toHaveLength([...src.matchAll(/\bsendSmsSafely\s*\(/g)].length);
       for (const call of calls) expect(call, f).toMatch(/destinations: smsDestinationScope\((args\.)?sender\)/);
     }
   });

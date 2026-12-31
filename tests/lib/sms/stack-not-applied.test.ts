@@ -1,3 +1,4 @@
+import { claimRowV2 } from "../../fixtures/reminder-claim-v2";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { classifySmsStackError } from "@/lib/sms/stack-objects";
@@ -63,7 +64,9 @@ function admin(facts: "absent" | "signature" | "other" | "timeout" | "throws", r
           fn === "resolve_approved_studio_sms_sender" ? [] : fn === "studio_sms_pause_state" ? { paused: false } : fn === "studio_sms_shared_fallback_refused" ? false : { sender: null };
         return Promise.resolve({ data, error: null });
       }
-      if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }], error: null });
+      if (fn === "appointment_reminder_claim_is_current" || fn === "begin_appointment_reminder_handoff") return Promise.resolve({ data: true, error: null });
+      if (fn === "record_appointment_reminder_v2") return Promise.resolve({ data: "recorded", error: null });
+      if (fn === "claim_appointment_reminder_v2") return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" })], error: null });
       if (fn === "begin_appointment_sms_message") return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
       if (fn === "settle_sms_message") return Promise.resolve({ data: "settled", error: null });
       return Promise.resolve({ data: fn !== "sms_destination_blocked", error: null });
@@ -151,6 +154,7 @@ describe("confirmation and reminder texts on a chain without 0409/0410", () => {
   const remind = (a: ReturnType<typeof admin>, client: Record<string, unknown> = consented) =>
     send24hReminderSmsToClient({
       admin: a.client, appointmentId: "00000000-0000-4000-8000-000000000001",
+      clientId: "00000000-0000-4000-8000-000000000003",
       window: { startIso: "2026-10-09T00:00:00.000Z", endIso: "2026-10-10T00:00:00.000Z" }, timezone: "America/Toronto",
       studio: studio as never, client: client as never, manageUrlFor: () => null,
     });

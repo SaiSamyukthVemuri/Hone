@@ -1,3 +1,4 @@
+import { claimRowV2 } from "../../fixtures/reminder-claim-v2";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { permissionRpc, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
@@ -76,7 +77,9 @@ function admin(): SupabaseClient {
       if (known) return Promise.resolve(known);
       if (fn === "waitlist_prospect_suppression_candidates") return pagedSource(() => h.prospects, { fail: () => h.databaseDown }).query();
       if (fn === "suppress_waitlist_prospects") return Promise.resolve(h.updateFails || h.databaseDown ? down : { data: [], error: null });
-      if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-12-10T15:00:00Z" }], error: null });
+      if (fn === "appointment_reminder_claim_is_current" || fn === "begin_appointment_reminder_handoff") return Promise.resolve({ data: true, error: null });
+      if (fn === "record_appointment_reminder_v2") return Promise.resolve({ data: "recorded", error: null });
+      if (fn === "claim_appointment_reminder_v2") return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: "2026-12-10T15:00:00Z" })], error: null });
       if (fn === "claim_waitlist_invitation_sms" || fn === "claim_waitlist_join_ack_sms") {
         return Promise.resolve({
           data: [{
@@ -136,6 +139,7 @@ const studio = { id: "s1", name: "Studio", timezone: "America/Toronto", send_con
 const client = { phone: PHONE, sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null };
 const reminder = () => ({
   admin: admin(), appointmentId: "a1", studio, client, intakeUrl: null, manageUrlFor: () => null, timezone: "America/Toronto",
+  clientId: "00000000-0000-4000-8000-000000000003",
   window: { startIso: "2026-12-10T14:00:00Z", endIso: "2026-12-10T16:00:00Z" },
 });
 const started: string[] = [];

@@ -76,3 +76,37 @@ describe("MSG-LOG-RAW-ERROR: no log line carries them, including the caller's", 
     expect(text).not.toContain("leak.probe");
   });
 });
+
+describe("timed reminder receipts only", () => {
+  it.each([
+    [429, "rate_limit_exceeded", "provider_unavailable", true],
+    [422, "validation_error", "provider_rejected", false],
+  ] as const)("releases a definitive %i %s refusal without the provider message", async (statusCode, name, error, retryable) => {
+    const send = vi.fn(async () => ({ data: null, error: { statusCode, name, message: HOSTILE } }));
+    transport.send = send;
+    const result = await sendEmailSafely({ ...BASE, to: EMAIL, timedReminder: true });
+    expect(result).toEqual({ ok: false, error, retryable, definiteReminderRefusal: true });
+    expectClean(result);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["unreadable 429", { data: null, error: { statusCode: 429, name: "application_error" } }],
+    ["unconfirmed rate limit", { data: null, error: { name: "rate_limit_exceeded" } }],
+    ["mismatched rate limit", { data: null, error: { statusCode: 503, name: "rate_limit_exceeded" } }],
+    ["conflicting ID", { data: { id: "receipt" }, error: { statusCode: 429, name: "rate_limit_exceeded" } }],
+    ["conflicting request", { data: null, error: { statusCode: 409, name: "concurrent_idempotent_requests" } }],
+    ["missing receipt", { data: {}, error: null }],
+  ] as const)("holds %s without asserting it was refused or accepted", async (_label, envelope) => {
+    reply(envelope);
+    const result = await sendEmailSafely({ ...BASE, to: EMAIL, timedReminder: true });
+    expect(result).toMatchObject({ ok: false, retryable: false });
+    expect(result).not.toHaveProperty("definiteReminderRefusal");
+    expectClean(result);
+  });
+
+  it("recognizes a valid positive receipt", async () => {
+    reply({ data: { id: "receipt_1" }, error: null });
+    expect(await sendEmailSafely({ ...BASE, to: EMAIL, timedReminder: true })).toEqual({ ok: true, messageId: "receipt_1" });
+  });
+});

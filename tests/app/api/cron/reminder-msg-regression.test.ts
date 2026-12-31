@@ -22,7 +22,7 @@ const h = vi.hoisted(() => ({
   statusReads: new Map<string, string[]>(),
   candidateQueries: [] as Filters[],
   store: new Map<string, { value: string; expiry: number }>(),
-  send: vi.fn(async () => ({ ok: true }) as { ok: boolean; error?: string; retryable?: boolean }),
+  send: vi.fn(async () => ({ ok: true }) as { ok: boolean; error?: string; retryable?: boolean; definiteReminderRefusal?: true }),
   smsSend: vi.fn(async () => ({ ok: true, intakeLinkIncluded: false }) as Record<string, unknown>),
   claim: vi.fn(),
   record: vi.fn(),
@@ -62,6 +62,7 @@ vi.mock("@/lib/intake/queries", () => ({ generateIntakeLinkUrl: () => "https://e
 vi.mock("@/lib/booking/tokens", () => ({ generateCancellationToken: () => "synthetic-token" }));
 vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: h.heartbeat }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: h.alerts }));
+vi.mock("@/lib/reminders/appointment-reminder-claim", async (importOriginal) => (await import("../../../fixtures/reminder-claim-v2")).legacyEmailClaimAdapter(importOriginal as never));
 vi.mock("@/lib/email/send-appointment", () => ({
   claimEmailSendOutcome: h.claim,
   recordEmailResult: h.record,
@@ -196,7 +197,7 @@ afterEach(() => { vi.useRealTimers(); });
 describe("MSG-006: an exhausted email reminder raises an ops alert (route behaviour)", () => {
   it.each([0, 1])("a failing attempt %i+1 below the cap records unsent and raises no exhaustion alert", async (prior) => {
     seedRow({ reminder_24h_send_attempts: prior });
-    h.send.mockResolvedValue({ ok: false, error: "synthetic refusal", retryable: true });
+    h.send.mockResolvedValue({ ok: false, error: "synthetic refusal", retryable: true, definiteReminderRefusal: true });
     const { body } = await fire();
     expect(h.send).toHaveBeenCalledTimes(1);
     expect(h.record).toHaveBeenCalledWith(expect.anything(), ID, "reminder_24h", false);
@@ -205,7 +206,7 @@ describe("MSG-006: an exhausted email reminder raises an ops alert (route behavi
   });
   it("the third failing attempt raises exactly one reminder_send_exhausted alert with safe metadata only", async () => {
     seedRow({ reminder_24h_send_attempts: 2 });
-    h.send.mockResolvedValue({ ok: false, error: "synthetic refusal", retryable: true });
+    h.send.mockResolvedValue({ ok: false, error: "synthetic refusal", retryable: true, definiteReminderRefusal: true });
     await fire();
     const alerts = exhaustionAlerts();
     expect(alerts).toHaveLength(1);
@@ -255,11 +256,13 @@ describe("retries are bounded by the three-attempt cap", () => {
   });
   it("a persistently failing provider gets exactly three sends and one exhaustion alert across five fires", async () => {
     const row = seedRow();
-    h.send.mockResolvedValue({ ok: false, error: "synthetic refusal", retryable: true });
+    const { emailHandoff } = await import("../../../fixtures/reminder-claim-v2");
+    h.send.mockResolvedValue({ ok: false, error: "provider_unavailable", retryable: true, definiteReminderRefusal: true });
     for (let i = 0; i < 5; i++) {
       vi.setSystemTime(new Date(BASE + i * 15 * 60_000));
       await fire();
     }
+    expect(emailHandoff.uncertain).toBe(false);
     expect(h.send).toHaveBeenCalledTimes(3);
     expect(row.reminder_24h_send_attempts).toBe(3);
     expect(row.reminder_24h_sent_at).toBeNull();
@@ -269,13 +272,29 @@ describe("retries are bounded by the three-attempt cap", () => {
 describe("an ambiguous provider outcome is never reported as a successful send", () => {
   it("email: a timeout-shaped retryable failure records unsent and counts failed, never succeeded", async () => {
     seedRow();
+    const { emailHandoff } = await import("../../../fixtures/reminder-claim-v2");
+    emailHandoff.uncertain = undefined;
     h.send.mockResolvedValue({ ok: false, error: "Resend timeout after 15000ms", retryable: true });
     const { body } = await fire();
+    expect(emailHandoff.uncertain).toBe(true);
     expect(h.record).toHaveBeenCalledTimes(1);
     expect(h.record).toHaveBeenCalledWith(expect.anything(), ID, "reminder_24h", false);
     expect(body.reminder_24h).toMatchObject({ succeeded: 0, failed: 1 });
     expect(h.heartbeat).toHaveBeenCalledWith(expect.objectContaining({ emailSucceeded: 0, emailFailed: 1 }));
   });
+  it.each(["provider_unavailable", "provider_rejected", "unknown", "timeout"])(
+    "the %s category alone does not prove a non-send", async (error) => {
+      const { emailHandoff } = await import("../../../fixtures/reminder-claim-v2");
+      emailHandoff.uncertain = undefined;
+      seedRow();
+      h.send.mockResolvedValue({ ok: false, error, retryable: true });
+      const { body } = await fire();
+      expect(h.send).toHaveBeenCalledTimes(1);
+      expect(h.record).toHaveBeenCalledExactlyOnceWith(expect.anything(), ID, "reminder_24h", false);
+      expect(emailHandoff.uncertain).toBe(true);
+      expect(body.reminder_24h).toMatchObject({ succeeded: 0, failed: 1 });
+    },
+  );
   it("SMS: a possibly-sent answer counts failed in the run and the heartbeat, never succeeded", async () => {
     h.emailOn = false; h.smsOn = true;
     seedRow();

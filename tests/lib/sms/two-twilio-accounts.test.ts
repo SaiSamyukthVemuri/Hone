@@ -1,3 +1,4 @@
+import { claimRowV2 } from "../../fixtures/reminder-claim-v2";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
@@ -77,12 +78,14 @@ const admin = {
     if (fn === "studio_sms_shared_fallback_refused") return ok(false);
     if (fn === "shared_texting_state") return ok([{ state: "off", by_itself: true }]);
     if (fn === "waitlist_prospect_suppression_candidates") return chain(fn);
-    if (claimedOnce && ["claim_sms_send", "claim_reminder_sms_send", "claim_waitlist_invitation_sms"].includes(fn)) {
-      const claim = `${fn}:${String(args.p_sms_type ?? args.p_invitation_id)}`;
-      if (claimedOnce.has(claim)) return ok(fn === "claim_sms_send" ? false : [{ result: fn === "claim_reminder_sms_send" ? "not_claimed" : "already_claimed" }]);
+    if (claimedOnce && ["claim_sms_send", "claim_appointment_reminder_v2", "claim_waitlist_invitation_sms"].includes(fn)) {
+      const claim = `${fn}:${String(args.p_kind ?? args.p_sms_type ?? args.p_invitation_id)}`;
+      if (claimedOnce.has(claim)) return ok(fn === "claim_sms_send" ? false : [{ result: fn === "claim_appointment_reminder_v2" ? "not_claimed" : "already_claimed" }]);
       claimedOnce.add(claim);
     }
-    if (fn === "claim_reminder_sms_send") return ok([{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }]);
+    if (fn === "appointment_reminder_claim_is_current" || fn === "begin_appointment_reminder_handoff") return Promise.resolve({ data: true, error: null });
+    if (fn === "record_appointment_reminder_v2") return Promise.resolve({ data: "recorded", error: null });
+    if (fn === "claim_appointment_reminder_v2") return ok([claimRowV2({ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" })]);
     if (fn === "begin_appointment_sms_message") return ok(ROW);
     if (fn === "claim_waitlist_invitation_sms" || fn === "claim_waitlist_join_ack_sms") {
       return ok([{ result: "claimed", message_id: ROW, phone: PHONE, sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null, mobile_verified_at: null, expires_at: "2026-10-09T17:00:00.000Z" }]);
@@ -137,7 +140,7 @@ const client = { phone: PHONE, sms_consent_at: "2026-09-01T00:00:00Z", sms_opted
 const phoneSuppression = () => Promise.resolve({ ok: true as const, suppressed: false });
 async function everyText(studioId: string) {
   const window = { startIso: "2026-10-09T00:00:00.000Z", endIso: "2026-10-10T00:00:00.000Z" };
-  const reminder = { admin, appointmentId: ROW, window, timezone: "America/Toronto", studio: studio(studioId), client, manageUrlFor: () => null, phoneSuppression };
+  const reminder = { admin, appointmentId: ROW, clientId: "00000000-0000-4000-8000-000000000003", window, timezone: "America/Toronto", studio: studio(studioId), client, manageUrlFor: () => null, phoneSuppression };
   return [
     await sendBookingConfirmationSmsToClient({ admin, appointmentId: ROW, startsAt: new Date("2026-10-09T17:00:00Z"), timezone: "America/Toronto", studio: studio(studioId), client, intakeUrl: null, manageUrl: null, phoneSuppression } as never),
     await send24hReminderSmsToClient(reminder),
@@ -212,6 +215,7 @@ describe("a STOP that Twilio has and Hone's list does not", () => {
       const session = { id, name: "Maple Studio", timezone: "America/Toronto" };
       const reminder = {
         admin, appointmentId: ROW, timezone: session.timezone, studio: studio(id), client,
+        clientId: "00000000-0000-4000-8000-000000000003",
         window: { startIso: "2026-10-09T00:00:00.000Z", endIso: "2026-10-10T00:00:00.000Z" },
         manageUrlFor: () => null,
       };

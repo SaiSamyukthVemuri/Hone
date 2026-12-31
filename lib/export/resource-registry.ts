@@ -499,6 +499,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     excludedColumns: [
       { column: "studio_id", reason: "tenant_key" },
       { column: "confirmation_sent_at", reason: "delivery_mechanics" },
+      { column: "reminder_generation", reason: "delivery_mechanics" },
       { column: "reminder_24h_sent_at", reason: "delivery_mechanics" },
       { column: "reminder_2h_sent_at", reason: "delivery_mechanics" },
       { column: "no_show_email_sent_at", reason: "delivery_mechanics" },
@@ -1830,6 +1831,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     fieldReviewRequired: true,
     reason:
       "0734 records a separate client agreement or withdrawal for change notices. Agreement wording and contact evidence require field review.",
+  },
+  appointment_reminder_deliveries: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0507 records reminder attempts by appointment, studio, scheduled start, lead time and channel. Review the history separately from claim tokens and dispatch internals before including it in exports.",
   },
   appointment_change_sms_events: {
     kind: "pending",

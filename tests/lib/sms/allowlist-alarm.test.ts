@@ -104,6 +104,7 @@ const remind = () =>
   send24hReminderSmsToClient({
     admin,
     appointmentId: "00000000-0000-4000-8000-000000000002",
+    clientId: "00000000-0000-4000-8000-000000000003",
     window: { startIso: "2026-12-17T00:00:00.000Z", endIso: "2026-12-18T00:00:00.000Z" },
     timezone: "America/Vancouver",
     studio: studio() as never,

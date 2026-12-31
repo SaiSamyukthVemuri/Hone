@@ -237,3 +237,42 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
     expect(mine(done.data)).toEqual([]);
   });
 });
+
+it("HON-252 excludes 200 malformed destinations before the page limit and rereads a corrected number without touching email", async () => {
+  const group = await seedStudio("rem-malformed");
+  const block = await adminQuery(
+    `with entries as (
+       insert into public.clients(id,studio_id,name,phone,sms_consent_at,sms_consent_source)
+       select gen_random_uuid(), $1, 'Synthetic reminder '||n, case when n=200 then '+1 (604) 555-0199'
+          when n%2=0 then '12345678' else '+16041550199' end, now(), 'practitioner'
+       from generate_series(0,200) n returning id, name
+     ), slots as (
+       select id, $3::timestamptz+interval '5 minutes'*split_part(name,' ',3)::int as t from entries
+     )
+     insert into public.appointments
+       (id, studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, buffer_minutes_snapshot, blocked_ends_at, status)
+     select gen_random_uuid(),$1,$2,id,t,t+interval '5 minutes',5,0,t+interval '5 minutes','confirmed' from slots
+     returning id,client_id,starts_at`,
+    [group.studioId,group.practitionerId,WINDOW.startIso],
+  );
+  expect(block.rows).toHaveLength(201);
+  const ordered = block.rows.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  const read = () => run({
+    notSentColumn: "sms_reminder_2h_sent_at", attemptsColumn: "sms_reminder_2h_send_attempts", limit: 1,
+    dueScopes: [{ studioIds: [group.studioId], ranges: [{ fromMs: Date.parse(WINDOW.startIso), untilMs: Date.parse(WINDOW.endIso) }] }],
+  });
+  const first = await read();
+  expect(first.error).toBeNull();
+  expect(first.data?.map((row) => row.id)).toEqual([ordered[200].id]);
+  const email = await run({ limit: 1 }).eq("studio_id", group.studioId);
+  expect(email.error).toBeNull();
+  expect(email.data?.map((row) => row.id)).toEqual([ordered[0].id]);
+  await adminQuery("update public.clients set phone='+1 (416) 555-0198' where id=$1", [ordered[0].client_id]);
+  await adminQuery("update public.clients set sms_consent_at=now(), sms_consent_source='practitioner' where id=$1", [ordered[0].client_id]);
+  expect((await read()).data?.map((row) => row.id)).toEqual([ordered[0].id]);
+  const untouched = await adminQuery(
+    "select count(*)::int n from public.appointments where studio_id=$1 and sms_reminder_2h_send_attempts=0 and sms_reminder_2h_sent_at is null and reminder_24h_send_attempts=0",
+    [group.studioId],
+  );
+  expect(untouched.rows[0].n).toBe(201);
+});

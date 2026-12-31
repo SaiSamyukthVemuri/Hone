@@ -33,7 +33,7 @@ beforeAll(async () => {
   SECOND = await seedStudio("shared-rem-second");
   UNLISTED = await seedStudio("shared-rem-unlisted");
   for (const [s, name] of [[FIRST, NAMES.first], [SECOND, NAMES.second], [UNLISTED, NAMES.unlisted]] as const) {
-    await adminQuery(`update public.studios set name = $2, send_24h_sms_reminders = true, send_2h_sms_reminders = true where id = $1`, [s.studioId, name]);
+    await adminQuery(`update public.studios set name = $2, timezone='America/Vancouver', send_24h_sms_reminders = true, send_2h_sms_reminders = true where id = $1`, [s.studioId, name]);
   }
 });
 afterAll(async () => {
@@ -90,6 +90,7 @@ async function remind(kind: "24h" | "2h", studio: SeededStudio, clientId: string
   const result = await send({
     admin,
     appointmentId,
+    clientId,
     window: { startIso: new Date(starts.getTime() - 3_600_000).toISOString(), endIso: new Date(starts.getTime() + 3_600_000).toISOString() },
     timezone: "America/Vancouver",
     studio: { id: studio.studioId, name: nameOf(studio), send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true },

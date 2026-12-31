@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { Resend } from "resend";
 import { createProjectedEmailOperationDispatchAdapter } from "./operation-dispatch";
-import { parseEmailOperationAuthority, parseEmailOperationRender, type EmailOperationRender } from "./operation-state";
+import { classifyEmailOperationObservation, parseEmailOperationAuthority, parseEmailOperationRender, type EmailOperationRender } from "./operation-state";
 import { generateCancellationToken } from "@/lib/booking/tokens";
 import { generateIntakeLinkUrl } from "@/lib/intake/queries";
 import { buildTreatmentTimeLine } from "@/lib/treatment-time/format";
@@ -90,7 +90,7 @@ export type EmailSendFailure = (typeof EMAIL_SEND_FAILURES)[number];
 
 export type EmailSendResult =
   | { ok: true; messageId?: string }
-  | { ok: false; error: EmailSendFailure; retryable: boolean };
+  | { ok: false; error: EmailSendFailure; retryable: boolean; definiteReminderRefusal?: true };
 
 const RESEND_TIMEOUT_MS = 15_000;
 
@@ -132,6 +132,7 @@ export async function sendEmailSafely(opts: {
   icsContent?: string;
   attachments?: ReadonlyArray<{ filename: string; content: Buffer }>;
   studioIdentity?: StudioEmailIdentity;
+  timedReminder?: boolean;
 }): Promise<EmailSendResult> {
   const transport = getResendTransport();
   if (!transport) {
@@ -193,6 +194,18 @@ export async function sendEmailSafely(opts: {
 
     if (!result) {
       return { ok: false, error: "unknown", retryable: true };
+    }
+    if (opts.timedReminder) {
+      const observed = classifyEmailOperationObservation({ kind: "reply", reply: result });
+      if (observed.kind === "accepted") return { ok: true, messageId: observed.messageId };
+      // Constraint: a 429 synthesized from an unreadable reply cannot prove a refusal.
+      if (result.data === null && result.error?.statusCode === 429 && result.error.name === "rate_limit_exceeded") {
+        return { ok: false, error: "provider_unavailable", retryable: true, definiteReminderRefusal: true };
+      }
+      if (result.data === null && observed.kind === "definite_refusal") {
+        return { ok: false, error: "provider_rejected", retryable: false, definiteReminderRefusal: true };
+      }
+      return { ok: false, error: result.error ? classifyResendError(result.error).error : "unknown", retryable: false };
     }
     if (result.error) {
       const c = classifyResendError(result.error);
@@ -575,7 +588,7 @@ export async function send24hReminderToClient(
     treatmentTimeLine: p.treatmentTimeLine,
     intakeUrl: p.intakeUrl ?? null,
   });
-  return sendEmailSafely({ studioIdentity: identityFor(p.studio), to: p.clientEmail, subject, html, text });
+  return sendEmailSafely({ timedReminder: true, studioIdentity: identityFor(p.studio), to: p.clientEmail, subject, html, text });
 }
 
 export async function send2hReminderToClient(
@@ -605,7 +618,7 @@ export async function send2hReminderToClient(
     treatmentTimeLine: p.treatmentTimeLine,
     intakeUrl: p.intakeUrl ?? null,
   });
-  return sendEmailSafely({ studioIdentity: identityFor(p.studio), to: p.clientEmail, subject, html, text });
+  return sendEmailSafely({ timedReminder: true, studioIdentity: identityFor(p.studio), to: p.clientEmail, subject, html, text });
 }
 
 export async function sendIntakeReminderToClient(p: {
@@ -628,7 +641,10 @@ export async function sendIntakeReminderToClient(p: {
     startsAt: p.startsAt,
     timezone: p.timezone,
   });
-  return sendEmailSafely({ studioIdentity: { displayName: p.studioName, replyTo: null }, to: p.clientEmail, subject, html, text });
+  return sendEmailSafely({
+    timedReminder: true,
+    studioIdentity: { displayName: p.studioName, replyTo: null }, to: p.clientEmail, subject, html, text,
+  });
 }
 
 export async function sendNoShowFollowupToClient(params: {

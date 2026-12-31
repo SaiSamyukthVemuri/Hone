@@ -26,6 +26,7 @@ import { pathForNumber, textingSetupView, type Refusal, type TextingSetupView } 
 import { AppointmentChangeSettings } from "./AppointmentChangeSettings";
 import { canadianOffer } from "./canadian-offer";
 import { CheckForAnswer } from "./CheckForAnswer";
+import { OwnerDeliveryHistory } from "./OwnerDeliveryHistory";
 import { OwnerSmsRenewals } from "./OwnerSmsRenewals";
 import { ReminderEmails } from "./ReminderEmails";
 import { NotApprovedYet, RequestSubmitted } from "./SetupNotices";
@@ -202,6 +203,7 @@ export default async function TextMessagingSetupPage() {
       {reminders.data === "on" && ownNumberOpen && (view.kind === "setup" || (view.kind === "changes_needed" && view.refusal.correction.kind !== "with_hone")) ? <ReminderEmails /> : null}
       {askTwilioAgain ? <CheckForAnswer /> : null}
       <OwnerSmsRenewals key={studio.id} studioId={studio.id} />
+      <OwnerDeliveryHistory key={"delivery-" + studio.id} studioId={studio.id} timezone={studio.timezone} />
     </section>
   );
 }

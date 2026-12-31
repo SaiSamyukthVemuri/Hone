@@ -1,3 +1,4 @@
+import { claimRowV2 } from "../../fixtures/reminder-claim-v2";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { send24hReminderSmsToClient } from "@/lib/sms/send-appointment";
@@ -38,7 +39,9 @@ function admin(staffAgreement = false): SupabaseClient {
       if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve({ data: false, error: null });
       if (fn === "sms_legacy_stop_sender") return Promise.resolve({ data: { sender: null }, error: null });
       if (fn === "waitlist_prospect_suppression_candidates") return none.query();
-      if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }], error: null });
+      if (fn === "appointment_reminder_claim_is_current" || fn === "begin_appointment_reminder_handoff") return Promise.resolve({ data: true, error: null });
+      if (fn === "record_appointment_reminder_v2") return Promise.resolve({ data: "recorded", error: null });
+      if (fn === "claim_appointment_reminder_v2") return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" })], error: null });
       if (fn === "begin_appointment_sms_message") return Promise.resolve({ data: ROW, error: null });
       if (fn === "claim_waitlist_invitation_sms") {
         const claim = staffAgreement ? { ...target, sms_consent_at: null } : target;
@@ -85,6 +88,7 @@ const sendAll = async (studioId: string) => {
   const s = { ...studio, id: studioId };
   const reminder = await send24hReminderSmsToClient({
     admin: admin(), appointmentId: "00000000-0000-4000-8000-000000000001",
+    clientId: "00000000-0000-4000-8000-000000000003",
     window: { startIso: "2026-10-09T00:00:00.000Z", endIso: "2026-10-10T00:00:00.000Z" }, timezone: "America/Toronto",
     studio: s as never, client: client as never, manageUrlFor: () => null,
   });
@@ -143,6 +147,7 @@ describe("a listed studio on the shared sender keeps texting; unset silences eve
       const s = { ...studio, id, name };
       await send24hReminderSmsToClient({
         admin: admin(), appointmentId: "00000000-0000-4000-8000-000000000001",
+        clientId: "00000000-0000-4000-8000-000000000003",
         window: { startIso: "2026-10-09T00:00:00.000Z", endIso: "2026-10-10T00:00:00.000Z" }, timezone: "America/Toronto",
         studio: s as never, client: client as never, manageUrlFor: () => null,
       });

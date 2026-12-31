@@ -1,3 +1,4 @@
+import { claimRowV2 } from "../../fixtures/reminder-claim-v2";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -41,8 +42,13 @@ function fakeAdmin(): SupabaseClient {
     rpc(fn: string, args: Record<string, unknown>) {
       db.rpcs.push(fn);
       switch (fn) {
-        case "claim_reminder_sms_send":
-          return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-12-20T17:00:00.000Z" }], error: null });
+        case "appointment_reminder_claim_is_current":
+        case "begin_appointment_reminder_handoff":
+          return Promise.resolve({ data: true, error: null });
+        case "record_appointment_reminder_v2":
+          return Promise.resolve({ data: "recorded", error: null });
+        case "claim_appointment_reminder_v2":
+          return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: "2026-12-20T17:00:00.000Z" })], error: null });
         case "claim_sms_send":
           return Promise.resolve({ data: true, error: null });
         case "begin_appointment_sms_message": {
@@ -163,6 +169,7 @@ const studio = {
 const reminder = (phone: string) => ({
   admin: fakeAdmin(),
   appointmentId: "appt-1",
+  clientId: "00000000-0000-4000-8000-000000000003",
   window: WINDOW,
   timezone: "America/Toronto",
   studio,
@@ -361,7 +368,7 @@ describe("a 30034 on the status callback stops every later text to that destinat
     await blockUsDestination();
     const second = await send2hReminderSmsToClient(reminder(US_TO));
     expect(second).not.toMatchObject({ reason: "phone_opted_out" });
-    expect(db.rpcs.filter((fn) => /opt|consent/.test(fn))).toEqual(Array(3).fill("sms_client_consent_version"));
+    expect(db.rpcs.filter((fn) => /opt|consent/.test(fn))).toEqual(Array(4).fill("sms_client_consent_version"));
   });
 
   it("30006, a landline: no later text to that number, from this sender or another one of the studio", async () => {
@@ -406,7 +413,12 @@ describe("a 30034 on the status callback stops every later text to that destinat
   it("the sender and destination are noted on the ledger row before the provider is called", async () => {
     await send24hReminderSmsToClient(reminder(US_TO));
     expect(rpcsAtProviderCall).toHaveLength(1);
-    expect(rpcsAtProviderCall[0].slice(-5)).toEqual(["begin_appointment_sms_message", "note_sms_send_destination", "sms_send_permission_facts", "studio_sms_pause_state", "sms_client_consent_version"]);
+    expect(rpcsAtProviderCall[0].slice(-11)).toEqual([
+      "begin_appointment_sms_message", "note_sms_send_destination", "sms_send_permission_facts",
+      "studio_sms_pause_state", "sms_client_consent_version", "appointment_reminder_claim_is_current",
+      "sms_destination_blocked", "sms_send_permission_facts", "studio_sms_pause_state",
+      "sms_client_consent_version", "begin_appointment_reminder_handoff",
+    ]);
     expect(db.ledger.get(lastRow())?.noted).toEqual({ sender: SENDER, to: US_TO });
   });
 
@@ -418,12 +430,18 @@ describe("a 30034 on the status callback stops every later text to that destinat
         "sms_send_permission_facts",
         "sms_client_consent_version",
         "sms_destination_blocked",
-        "claim_reminder_sms_send",
+        "claim_appointment_reminder_v2",
         "begin_appointment_sms_message",
         "note_sms_send_destination",
         "sms_send_permission_facts",
         "studio_sms_pause_state",
         "sms_client_consent_version",
+        "appointment_reminder_claim_is_current",
+        "sms_destination_blocked",
+        "sms_send_permission_facts",
+        "studio_sms_pause_state",
+        "sms_client_consent_version",
+        "begin_appointment_reminder_handoff",
       ],
     ]);
   });

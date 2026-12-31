@@ -1,5 +1,7 @@
+import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
+import { claimRowV2 } from "../../../fixtures/reminder-claim-v2";
 import { matchesPostgrestOr } from "../../../fixtures/postgrest-or-filter";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async (_admin: unknown, phone: string) => ({ ok: true, suppressed: phone.endsWith("5550100") }) }));
 const h = vi.hoisted(() => {
@@ -42,7 +44,7 @@ const h = vi.hoisted(() => {
       const c = client(a) as Record<string, unknown>;
       return filters.every(([op, col, v, extra]) => {
         if (!col.startsWith("client.")) return true;
-        const field = c[col.slice(7)];
+        const field = col === "client.sms_phone" ? normalizePhoneForSms(a.phone) : c[col.slice(7)];
         if (op === "is") return v === null ? field === null : true;
         if (op === "not") return v === "is" && extra === null ? field !== null : true;
         if (op === "match") return typeof field === "string" && new RegExp(String(v)).test(field);
@@ -93,19 +95,20 @@ const h = vi.hoisted(() => {
       const permission = permissionRpc(fn, args);
       if (permission) return Promise.resolve(permission) as never;
       const a = state.appts.find((x) => x.id === args.p_appointment_id);
-      const kind = kindOfType(args.p_sms_type);
-      if (fn === "claim_reminder_sms_send") {
-        if (!a) return Promise.resolve({ data: [{ result: "not_found", starts_at: null }], error: null });
-        if (a.sent[kind] || a.claimed[kind]) return Promise.resolve({ data: [{ result: "not_claimed", starts_at: a.starts_at }], error: null });
+      const kind = kindOfType(args.p_kind);
+      if (fn === "appointment_reminder_claim_is_current" || fn === "begin_appointment_reminder_handoff") return Promise.resolve({ data: true, error: null });
+      if (fn === "claim_appointment_reminder_v2") {
+        if (!a) return Promise.resolve({ data: [claimRowV2({ result: "not_found", starts_at: null })], error: null });
+        if (a.sent[kind] || a.claimed[kind]) return Promise.resolve({ data: [claimRowV2({ result: "not_claimed", starts_at: a.starts_at })], error: null });
         a.claimed[kind] = true;
-        return Promise.resolve({ data: [{ result: "claimed", starts_at: a.starts_at }], error: null });
+        return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: a.starts_at })], error: null });
       }
-      if (fn === "record_sms_result") {
+      if (fn === "record_appointment_reminder_v2") {
         if (a) {
           a.claimed[kind] = false;
           if (args.p_success === true) { a.sent[kind] = new Date().toISOString(); state.sends.push({ id: a.id, kind, at: Date.now() }); }
         }
-        return Promise.resolve({ data: null, error: null });
+        return Promise.resolve({ data: "recorded", error: null });
       }
       if (fn === "begin_appointment_sms_message") return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
       if (fn === "settle_sms_message") return Promise.resolve({ data: "settled", error: null });
@@ -302,15 +305,17 @@ describe("Codex P2 (4899401488): no persisted SMS cursor; every due reminder is 
     expect(sendCount(due, "2h")).toBe(1);
     expect(h.state.sends).toHaveLength(1);
   });
-  it("residual is visible: 250 rows whose phone has 8 digits but no country code pass the read and are refused at send, so every run reports incomplete, never a silent success", async () => {
+  it("HON-252: 250 eight-digit phones do not keep the valid text behind them out of every page", async () => {
     const utc = uuid(900_401);
     studio(utc, "UTC");
     book(utc, "2026-12-14T09:00:00.000Z", 250, true, "12345678");
-    book(utc, "2026-12-14T10:00:00.000Z");
+    const [due] = book(utc, "2026-12-14T10:00:00.000Z");
     const statuses = await scans("2026-12-14T08:00:00.000Z", "2026-12-14T08:45:00.000Z");
-    expect(statuses).toEqual([500]);
-    expect(h.state.alerts.filter((a) => a.event === "reminder_scan_incomplete")).toHaveLength(4);
-    expect(h.state.sends).toEqual([]);
+    expect(statuses).toEqual([200]);
+    expect(h.state.alerts.filter((a) => a.event === "reminder_scan_incomplete")).toHaveLength(0);
+    expect(h.state.appts.slice(0, 250).every((a) => !a.claimed["2h"] && !a.sent["2h"] && !a.sent["24h"])).toBe(true);
+    expect(sendCount(due, "2h")).toBe(1);
+    expect(h.state.sends).toHaveLength(1);
   });
   it("residual is visible: 250 phone-wide-STOP rows at the head of the band make every run report incomplete, never a silent success", async () => {
     const utc = uuid(900_201);
@@ -342,4 +347,25 @@ describe("the due-filter size limit", () => {
     expect(await scans("2026-12-14T08:00:00.000Z", "2026-12-14T08:00:00.000Z")).toEqual([200]);
     expect(sendCount(due, "2h")).toBe(1);
   });
+});
+
+describe("HON-252 filters invalid destinations before paging", () => {
+  it.each(["12345678", "+14445550111", "+16041550199", "+442079460001", "+1234567890123456"])(
+    "the first scan reaches the valid appointment behind 200 invalid numbers (%s), then a corrected number", async (phone) => {
+      const id = uuid(900_081);
+      studio(id, "UTC");
+      const [first] = book(id, "2026-12-14T10:00:00.000Z", 200, true, phone);
+      const [last] = book(id, "2026-12-14T10:00:00.000Z");
+      const tick = "2026-12-14T08:00:00.000Z";
+      expect(await scans(tick, tick)).toEqual([200]);
+      expect(h.state.returnedByStudio.get(id)).toBe(1);
+      expect(sendCount(last, "2h")).toBe(1);
+      expect(h.state.appts.slice(0, 200).every((a) => !a.claimed["2h"] && !a.sent["2h"] && !a.sent["24h"])).toBe(true);
+      h.state.appts[0].phone = "+1 (604) 555-0198";
+      expect(await scans(tick, tick)).toEqual([200]);
+      expect(sendCount(first, "2h")).toBe(1);
+      expect(sendCount(last, "2h")).toBe(1);
+      expect(h.state.sends).toHaveLength(2);
+    },
+  );
 });

@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 414,
-    "last": "0734_appointment_change_sms.sql",
-    "sha256": "0dae5c182478b9e44eef615ad450be8acf8d07e6e2331bf319a726dbe0f2855a"
+    "count": 416,
+    "last": "0735_owner_delivery_history.sql",
+    "sha256": "cfcd172644f68aeca4198d27b71bcebbf5f91ad2a28d2f76b32b93bbff105546"
   },
   "public": {
     "tables": [
@@ -14,6 +14,7 @@
       "appointment_change_sms_settings",
       "appointment_payments",
       "appointment_policy_acknowledgements",
+      "appointment_reminder_deliveries",
       "appointment_settlements",
       "appointments",
       "audit_logs",
@@ -303,6 +304,7 @@
       "appointment_has_live_card_money",
       "appointment_participates_in_capacity",
       "appointment_quoted_amount_cents",
+      "appointment_reminder_claim_is_current",
       "appointment_sale_tax_rate",
       "appointment_settlement_lock_key",
       "appointment_settlements_append_only",
@@ -328,6 +330,7 @@
       "authorize_appointment_change_sms",
       "authorize_hone_subscription_notice",
       "begin_appointment_email_message",
+      "begin_appointment_reminder_handoff",
       "begin_appointment_sms_message",
       "begin_studio_twilio_account",
       "begin_waitlist_invitation_proof",
@@ -358,6 +361,7 @@
       "choose_studio_texts",
       "choose_terms_notice",
       "claim_appointment_change_sms",
+      "claim_appointment_reminder_v2",
       "claim_calendar_sync_op",
       "claim_conversion_delivery",
       "claim_due_signup_alerts",
@@ -587,6 +591,7 @@
       "guard_snapshot_append_only",
       "guard_sterile_item_used_up_writer",
       "guard_successor_sms_confirmation",
+      "guard_timed_reminder_claim",
       "guard_treatment_reading_history_immutable",
       "handle_new_user",
       "hone_access_ending",
@@ -726,6 +731,7 @@
       "own_practitioner_in_studio",
       "owner_appointment_change_sms",
       "owner_delivery_concerns",
+      "owner_delivery_history",
       "owner_delivery_incidents",
       "owner_front_desk_summary",
       "owner_sms_renewals",
@@ -800,6 +806,7 @@
       "read_waitlist_followup_status",
       "read_waitlist_followups",
       "reading_write_share_lock_block",
+      "rearm_appointment_reminders",
       "rebuild_blockout_reservations_for_studio_tz",
       "rebuild_recurring_break_occurrences_for_studio_tz",
       "receptionist_actor_id",
@@ -830,6 +837,7 @@
       "reconcile_refund_event",
       "reconcile_setup_intent_succeeded",
       "record_adjusted_appointment_settlement",
+      "record_appointment_reminder_v2",
       "record_appointment_settlement",
       "record_block_machine_identity",
       "record_calendar_sync_result",

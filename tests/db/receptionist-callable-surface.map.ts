@@ -434,6 +434,7 @@ export const NO_ROW: Record<string, string> = {
   canadian_texting_cohort: "No row on a fresh stack (0733). RLS is forced with no policies. Public, anonymous, authenticated and service roles have no direct table privileges.",
   appointment_change_sms_settings: "No row on a fresh stack (0734). RLS is forced with no policies. Public, anonymous, authenticated and service roles have no direct table privileges.",
   appointment_change_sms_choices: "No row on a fresh stack (0734). RLS is forced with no policies. Public, anonymous, authenticated and service roles have no direct table privileges.",
+  appointment_reminder_deliveries: "No row on a fresh stack (0507). RLS is enabled, with no direct grants to anonymous, authenticated or service roles. Delivery claims are limited to the four service commands.",
   appointment_change_sms_events: "No row on a fresh stack (0734). RLS is forced with no policies. Public, anonymous, authenticated and service roles have no direct table privileges.",
   sms_client_consent_bindings: "No row on a fresh stack. 0409 forces RLS with no policies or API table privileges. Only the two trigger functions maintain bindings and neither is callable by API roles.",
   sms_consent_events: "No row on a fresh stack (0409 copies no legacy consent). Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; the API writers record_sms_consent and renew_appointment_sms_consent both require service_role.",

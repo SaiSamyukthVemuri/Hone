@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { permissionRpc, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
+import { claimRowV2 } from "../../../fixtures/reminder-claim-v2";
 import { matchesPostgrestOr } from "../../../fixtures/postgrest-or-filter";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const h = vi.hoisted(() => {
@@ -90,20 +91,21 @@ const h = vi.hoisted(() => {
       }
       const permission = permissionRpc(fn, args);
       if (permission) return Promise.resolve(permission) as never;
-      if (fn === "claim_reminder_sms_send") {
+      if (fn === "appointment_reminder_claim_is_current" || fn === "begin_appointment_reminder_handoff") return Promise.resolve({ data: true, error: null });
+      if (fn === "claim_appointment_reminder_v2") {
         const start = String(args.p_window_start), end = String(args.p_window_end);
         state.claims.push({ start, end });
         const s = Date.parse(state.startsAt);
         if (s < Date.parse(start) || s > Date.parse(end)) return Promise.resolve({ data: [{ result: "outside_window", starts_at: state.startsAt }], error: null });
         if (state.sentAt || state.claimed) return Promise.resolve({ data: [{ result: "not_claimed", starts_at: state.startsAt }], error: null });
         state.claimed = true;
-        return Promise.resolve({ data: [{ result: "claimed", starts_at: state.startsAt }], error: null });
+        return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: state.startsAt })], error: null });
       }
-      if (fn === "record_sms_result") {
+      if (fn === "record_appointment_reminder_v2") {
         state.recorded.push(args.p_success === true);
         state.claimed = false;
         if (args.p_success === true) state.sentAt = new Date().toISOString();
-        return Promise.resolve({ data: null, error: null });
+        return Promise.resolve({ data: "recorded", error: null });
       }
       if (fn === "begin_appointment_sms_message") {
         if (state.jumpAtBeginTo) { vi.setSystemTime(new Date(state.jumpAtBeginTo)); state.jumpAtBeginTo = null; }

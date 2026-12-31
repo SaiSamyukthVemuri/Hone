@@ -1,3 +1,4 @@
+import { claimRowV2 } from "../../fixtures/reminder-claim-v2";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LEGACY } from "@/tests/fixtures/twilio-accounts";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -70,7 +71,9 @@ const admin = {
       return Promise.resolve({ ...permission, data: { ...(permission.data as object), keywords: ledgerKeywords } });
     }
     if (permission) return Promise.resolve(permission);
-    if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }], error: null });
+    if (fn === "appointment_reminder_claim_is_current" || fn === "begin_appointment_reminder_handoff") return Promise.resolve({ data: true, error: null });
+    if (fn === "record_appointment_reminder_v2") return Promise.resolve({ data: "recorded", error: null });
+    if (fn === "claim_appointment_reminder_v2") return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" })], error: null });
     if (fn === "begin_appointment_sms_message") return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
     return Promise.resolve({ data: null, error: null });
   },
@@ -117,6 +120,7 @@ function reminder(studioId: string) {
   return send24hReminderSmsToClient({
     admin,
     appointmentId: "00000000-0000-4000-8000-000000000001",
+    clientId: "00000000-0000-4000-8000-000000000003",
     window: { startIso: "2026-10-09T00:00:00.000Z", endIso: "2026-10-10T00:00:00.000Z" },
     timezone: "America/Vancouver",
     studio: studio(studioId) as never,
@@ -186,7 +190,7 @@ describe("(b) a studio neither allowlisted nor holding an approved sender skips,
   it("the reminder skips as no_approved_sender before any claim, so no attempt is spent", async () => {
     expect(await reminder(UNLISTED)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(posts).toEqual([]);
-    expect(rpcs).not.toContain("claim_reminder_sms_send");
+    expect(rpcs).not.toContain("claim_appointment_reminder_v2");
     expect(rpcs).not.toContain("begin_appointment_sms_message");
   });
   it("the waitlist invitation is settled skipped with no_approved_sender", async () => {
@@ -323,6 +327,7 @@ describe("owner decision, 11 Dec 2026 (decision 1): an own approved number texts
     send24hReminderSmsToClient({
       admin,
       appointmentId: "00000000-0000-4000-8000-000000000001",
+      clientId: "00000000-0000-4000-8000-000000000003",
       window: { startIso: "2026-10-09T00:00:00.000Z", endIso: "2026-10-10T00:00:00.000Z" },
       timezone: "America/Vancouver",
       studio: { ...studio(studioId), ...over.studio } as never,
