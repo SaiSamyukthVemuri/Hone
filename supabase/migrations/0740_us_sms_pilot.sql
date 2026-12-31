@@ -611,15 +611,25 @@ revoke all on function public.scoped_studio_text_still_permitted(text,text)
   from public, anon, authenticated, service_role;
 grant execute on function public.scoped_studio_text_still_permitted(text,text) to service_role;
 
-create or replace function public.begin_appointment_reminder_handoff(
+-- The application still decides permission. This additional check can only veto
+-- a handoff, including a STOP that commits while we wait for the appointment.
+-- Sender comparisons use the existing appointment-bound digest convention.
+create function public.begin_appointment_reminder_handoff(
   p_appointment_id uuid, p_channel text, p_kind text, p_generation bigint, p_claim_token timestamptz,
   p_starts_at timestamptz, p_studio_id uuid, p_client_id uuid, p_destination_digest text, p_timezone text,
-  p_intake_only boolean
+  p_intake_only boolean, p_sender_digest text, p_shared_digest text, p_phone_hashes jsonb, p_key_ids text[]
 ) returns boolean language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
   v_destination text;
   v_allowed boolean;
   v_pilot boolean;
+  v_phone text;
+  v_stamp timestamptz;
+  v_facts jsonb;
+  v_keyword jsonb;
+  v_pair text;
+  v_restart timestamptz;
+  v_prefix text := p_appointment_id::text || chr(10);
 begin
   if p_intake_only is null or p_destination_digest is null or p_client_id is null or p_studio_id is null then
     return false;
@@ -637,30 +647,100 @@ begin
     select 1 from public.us_sms_pilot_events e where e.studio_id = p_studio_id and e.action = 'accept'
   );
   if v_pilot then
-    if current_setting('transaction_isolation') <> 'read committed' then return false; end if;
     perform pg_advisory_xact_lock_shared(hashtextextended('us_texting_decisions', 0));
     perform public.hone_lock_studio_plan(p_studio_id);
     perform pg_advisory_xact_lock_shared(hashtextextended('studio_sms_pause:' || p_studio_id::text, 0));
+  end if;
+  if p_channel = 'sms' then
+    if current_setting('transaction_isolation') <> 'read committed' then return false; end if;
     perform 1 from public.appointment_reminder_deliveries d
      where d.appointment_id=p_appointment_id and d.studio_id=p_studio_id and d.channel=p_channel and d.kind=p_kind
        and d.generation=p_generation and d.starts_at=p_starts_at and d.claim_token=p_claim_token and d.state='prepared'
      for update;
     if not found then return false; end if;
+    select c.sms_phone into v_phone from public.clients c
+     where c.id=p_client_id and c.studio_id=p_studio_id and c.archived_at is null;
+    if v_phone is null or encode(sha256(convert_to(v_prefix || v_phone,'UTF8')),'hex') <> p_destination_digest
+      then return false; end if;
+    -- Same lock as 0423 and 0738. Take it after the claim and funding waits.
+    -- Read committed gives each subsequent statement a new snapshot.
+    perform pg_advisory_xact_lock(hashtextextended('sms_keyword:' || v_phone, 0));
   end if;
   select case when p_channel='email' then coalesce(c.email,c.pending_email) else c.sms_phone end,
          case when p_channel='sms' then not p_intake_only and c.sms_consent_at is not null
                    and (c.sms_opted_out_at is null or c.sms_opt_out_source='twilio_stop')
                    and (case when p_kind='reminder_24h' then s.send_24h_sms_reminders else s.send_2h_sms_reminders end)
               when p_intake_only then s.send_intake_reminders is not false
-              when p_kind='reminder_24h' then s.send_24h_reminders else s.send_2h_reminders end
-    into v_destination,v_allowed
+              when p_kind='reminder_24h' then s.send_24h_reminders else s.send_2h_reminders end,
+         c.sms_opted_out_at
+    into v_destination,v_allowed,v_stamp
     from public.clients c join public.studios s on s.id=c.studio_id
    where c.id=p_client_id and s.id=p_studio_id and c.archived_at is null and s.timezone is not distinct from p_timezone;
   if v_allowed is not true or nullif(v_destination,'') is null
      or encode(sha256(convert_to(p_appointment_id::text||chr(10)||v_destination,'UTF8')),'hex') <> p_destination_digest then
     return false;
   end if;
-  if p_channel='sms' and public.studio_sms_paused(p_studio_id) is not false then return false; end if;
+  if p_channel='sms' then
+    if v_destination is distinct from v_phone or p_starts_at <= clock_timestamp()
+       or public.studio_sms_paused(p_studio_id) is not false
+      then return false; end if;
+    if p_sender_digest is null then
+      -- 0507 workers have already checked earlier history with the sender and
+      -- keyring. They cannot explain a new opaque STOP, even on a repeated
+      -- stamp. Hold just the overlapping attempt. Never admit an old pilot call.
+      if v_pilot or p_shared_digest is not null or p_phone_hashes is not null or p_key_ids is not null
+         or v_stamp >= p_claim_token
+         or exists (select 1 from public.sms_keyword_events k
+                     where k.kind='stop' and k.occurred_at >= p_claim_token
+                       and (k.phone_e164 = v_phone or k.phone_hash is not null))
+         or exists (select 1 from public.sms_stop_holds h
+                     where (h.client_id = p_client_id or h.created_at >= p_claim_token or h.held_at >= p_claim_token)
+                       and not exists (select 1 from public.sms_keyword_events k
+                                        where k.message_sid=h.message_sid and k.kind='stop'))
+      then return false; end if;
+    else
+      if p_sender_digest !~ '^[0-9a-f]{64}$' or p_shared_digest is null
+         or (p_shared_digest not in ('unknown','over') and p_shared_digest !~ '^[0-9a-f]{64}$')
+         or (p_phone_hashes is null) <> (p_key_ids is null)
+         or (p_phone_hashes is not null and (
+              cardinality(p_key_ids) < 1 or array_position(p_key_ids,null) is not null
+              or (select count(*) from public.sms_phone_hash_set(p_phone_hashes)) <> cardinality(p_key_ids)
+              or (select count(distinct h.h_key_id) from public.sms_phone_hash_set(p_phone_hashes) h
+                   where h.h_key_id = any(p_key_ids)) <> cardinality(p_key_ids)))
+      then return false; end if;
+      v_facts := public.sms_send_permission_facts(p_studio_id, v_phone, v_stamp, p_phone_hashes, p_key_ids);
+      if v_facts->>'phone' is distinct from v_phone or v_facts->'keyring_gap' is distinct from 'false'::jsonb
+         or v_facts->'withdrawn' is distinct from 'false'::jsonb
+         or jsonb_typeof(v_facts->'keywords') is distinct from 'array'
+         or (v_stamp is not null and v_facts->'stamp_explained' is distinct from 'true'::jsonb)
+      then return false; end if;
+
+      -- Mirror stopBlocks. A shared restart may explain only a proven copy
+      -- from that same shared number. Compare at the application's precision.
+      if p_sender_digest = p_shared_digest then
+        select date_trunc('milliseconds',(e->>'last_start_at')::timestamptz) into v_restart
+          from jsonb_array_elements(v_facts->'keywords') e
+         where encode(sha256(convert_to(v_prefix || (e->>'sender'),'UTF8')),'hex') = p_sender_digest
+           and e->'stop_stands' = 'false'::jsonb
+           and date_trunc('milliseconds',(e->>'last_start_at')::timestamptz) >
+               date_trunc('milliseconds',(e->>'last_stop_at')::timestamptz);
+      end if;
+      for v_keyword in select value from jsonb_array_elements(v_facts->'keywords') loop
+        if v_keyword->'stop_stands' = 'false'::jsonb then continue; end if;
+        if v_keyword->'stop_stands' is distinct from 'true'::jsonb
+           or coalesce(v_keyword->>'sender','') !~ '^\+[1-9][0-9]{7,14}$'
+           or v_keyword->>'last_stop_at' is null or p_shared_digest = 'unknown'
+        then return false; end if;
+        v_pair := encode(sha256(convert_to(v_prefix || (v_keyword->>'sender'),'UTF8')),'hex');
+        if v_pair = p_sender_digest or v_pair = p_shared_digest then return false; end if;
+        if p_sender_digest = p_shared_digest and (
+          v_restart is null or v_restart <= date_trunc('milliseconds',(v_keyword->>'last_stop_at')::timestamptz)
+          or encode(sha256(convert_to(v_prefix || (v_keyword->>'standing_stops_copied_from'),'UTF8')),'hex')
+             is distinct from p_shared_digest
+        ) then return false; end if;
+      end loop;
+    end if;
+  end if;
   -- Compatibility: 0466 is optional on predecessors. A present preference can only restrict a send.
   if to_regclass('public.client_reminder_preferences') is not null then
     if exists (select 1 from public.client_reminder_preferences p where p.studio_id=p_studio_id and p.client_id=p_client_id
@@ -673,6 +753,8 @@ begin
          and e.recorded_at>=p_claim_token
     ) or not exists (
       select 1 from public.studio_twilio_accounts sa
+       join public.studio_sms_senders sn on sn.studio_id=sa.studio_id and sn.account_sid=sa.account_sid
+         and sn.status='active' and encode(sha256(convert_to(v_prefix || sn.phone_number,'UTF8')),'hex') = p_sender_digest
        where sa.studio_id=p_studio_id
          and public.scoped_studio_text_still_permitted(sa.account_sid,'appointment_' || p_kind) is true
     ) then return false; end if;
@@ -681,6 +763,22 @@ begin
    where d.appointment_id=p_appointment_id and d.studio_id=p_studio_id and d.channel=p_channel and d.kind=p_kind
      and d.generation=p_generation and d.starts_at=p_starts_at and d.claim_token=p_claim_token and d.state='prepared';
   return found;
+end $$;
+revoke all on function public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean,text,text,jsonb,text[])
+  from public, anon, authenticated, service_role;
+grant execute on function public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean,text,text,jsonb,text[])
+  to service_role;
+
+-- Keep the 0507 email call and allow existing workers to drain in place.
+create or replace function public.begin_appointment_reminder_handoff(
+  p_appointment_id uuid, p_channel text, p_kind text, p_generation bigint, p_claim_token timestamptz,
+  p_starts_at timestamptz, p_studio_id uuid, p_client_id uuid, p_destination_digest text, p_timezone text,
+  p_intake_only boolean
+) returns boolean language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+begin
+  return public.begin_appointment_reminder_handoff(
+    p_appointment_id,p_channel,p_kind,p_generation,p_claim_token,p_starts_at,
+    p_studio_id,p_client_id,p_destination_digest,p_timezone,p_intake_only,null,null,null,null);
 end $$;
 
 create or replace function public.reserve_studio_texts(p_account_sid text, p_parts integer)
@@ -717,6 +815,7 @@ begin
     foreach fn in array array[
       'public.us_texting_entitlement(uuid,text,uuid)', 'public.reserve_studio_texts(text,integer)',
       'public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean)',
+      'public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean,text,text,jsonb,text[])',
       'public.scoped_studio_text_still_permitted(text,text)',
       'public.reserve_scoped_studio_texts(text,integer,text)', 'public.read_us_sms_pilot(uuid,uuid)',
       'public.accept_us_sms_pilot(uuid,uuid,uuid,text,boolean,boolean,boolean)',
@@ -735,7 +834,9 @@ begin
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.studio_text_choice_open(uuid)'))
        is distinct from 'c16a57c15fe2156c20dd143c0fb07bad' then raise exception '0740: unexpected studio_text_choice_open definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean)'))
-       is distinct from 'c0515dc3d4119699b73b21d879d24cbe' then raise exception '0740: unexpected begin_appointment_reminder_handoff definition'; end if;
+       is distinct from '2df3126c3e751d150f7e0291566c164c' then raise exception '0740: unexpected begin_appointment_reminder_handoff definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean,text,text,jsonb,text[])'))
+       is distinct from '6bbe1246ecd67b2d3ecdf7f03eb80fff' then raise exception '0740: unexpected SMS handoff definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.scoped_studio_text_still_permitted(text,text)'))
        is distinct from '16efdec593ed38c55b75395456403405' then raise exception '0740: unexpected scoped_studio_text_still_permitted definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.us_sms_pilot_immutable()'))

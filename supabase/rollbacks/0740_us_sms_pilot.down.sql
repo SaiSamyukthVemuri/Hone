@@ -20,7 +20,9 @@ begin
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.studio_text_choice_open(uuid)'))
        is distinct from 'c16a57c15fe2156c20dd143c0fb07bad' then raise exception '0740: unexpected studio_text_choice_open definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean)'))
-       is distinct from 'c0515dc3d4119699b73b21d879d24cbe' then raise exception '0740: unexpected begin_appointment_reminder_handoff definition'; end if;
+       is distinct from '2df3126c3e751d150f7e0291566c164c' then raise exception '0740: unexpected begin_appointment_reminder_handoff definition'; end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean,text,text,jsonb,text[])'))
+       is distinct from '6bbe1246ecd67b2d3ecdf7f03eb80fff' then raise exception '0740: unexpected SMS handoff definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.scoped_studio_text_still_permitted(text,text)'))
        is distinct from '16efdec593ed38c55b75395456403405' then raise exception '0740: unexpected scoped_studio_text_still_permitted definition'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.us_sms_pilot_immutable()'))
@@ -261,6 +263,7 @@ begin
   return found;
 end $$;
 
+drop function public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean,text,text,jsonb,text[]);
 drop function public.scoped_studio_text_still_permitted(text,text);
 drop function public.reserve_scoped_studio_texts(text,integer,text);
 drop function public.withdraw_us_sms_pilot(uuid,uuid,uuid);

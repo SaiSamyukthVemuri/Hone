@@ -32,15 +32,72 @@ $$;
 alter table public.sms_stop_holds
   add column proof_key_id text,
   add column proof_digest bytea,
+  add column proof_phone_digest bytea,
   add constraint sms_stop_hold_proof_shape check (
-    (proof_digest is null and proof_key_id is null) or
+    (proof_digest is null and proof_key_id is null and proof_phone_digest is null) or
     (proof_digest is not null and proof_key_id is not null and message_sid is not null
+     and proof_phone_digest is not null and octet_length(proof_phone_digest) = 32
      and octet_length(proof_digest) = 32 and proof_key_id ~ '^[a-z0-9_-]{1,32}$')
   );
 comment on column public.sms_stop_holds.proof_key_id is
   '0423 key identifier used for a failed signed STOP. Retain the corresponding read key until the message is resolved.';
 comment on column public.sms_stop_holds.proof_digest is
   'Retry evidence for the original message, assignment and held rows. Goes with the held subject on erasure. Never an opt-in.';
+comment on column public.sms_stop_holds.proof_phone_digest is
+  'SID-bound digest of the 0423 phone HMAC. An unresolved hold still blocks the original phone if the last held contact changes number. Erased with its subject.';
+
+-- A contact edit must not move an unresolved STOP away from the original phone.
+-- Retain the current-row protection too. The extra match only suppresses, never
+-- explains a stamp or authorizes a retry. Require the original key until repair.
+do $reader$
+declare
+  v_reader constant regprocedure := 'public.sms_send_permission_facts(uuid,text,timestamptz,jsonb,text[])'::regprocedure;
+  v_definition text;
+begin
+  select pg_catalog.pg_get_functiondef(p.oid) into v_definition
+    from pg_catalog.pg_proc p
+   where p.oid = v_reader and pg_catalog.md5(p.prosrc) = '13dca735ed786fbdee4931806470f878'
+     and p.prosecdef and p.provolatile = 's' and p.proconfig = array['search_path=pg_catalog, pg_temp']
+     and pg_catalog.has_function_privilege('service_role', p.oid, 'execute')
+     and not exists (
+       select 1 from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) a
+        where a.grantee not in (p.proowner, 'service_role'::pg_catalog.regrole) and a.privilege_type = 'EXECUTE'
+     );
+  if v_definition is null then
+    raise exception '0738: unexpected permission reader or privileges' using errcode = '23514';
+  end if;
+  v_definition := pg_catalog.replace(v_definition,
+    $before$if p_phone_hashes is null and exists (select 1 from public.sms_keyword_events g where g.phone_hash is not null) then$before$,
+    $after$if p_phone_hashes is null and (
+      exists (select 1 from public.sms_keyword_events g where g.phone_hash is not null)
+      or exists (select 1 from public.sms_stop_holds hd
+                  where hd.proof_phone_digest is not null
+                    and not exists (select 1 from public.sms_keyword_events k where k.kind = 'stop' and k.message_sid = hd.message_sid))
+    ) then$after$);
+  v_definition := pg_catalog.replace(v_definition,
+    $before$'keyring_gap', coalesce(p_phone_hashes is not null and (
+      p_key_ids is null$before$,
+    $after$'keyring_gap', coalesce(p_phone_hashes is not null and (
+      p_key_ids is null
+      or exists (select 1 from public.sms_stop_holds hd
+                  where hd.proof_phone_digest is not null
+                    and not exists (select 1 from public.sms_keyword_events k where k.kind = 'stop' and k.message_sid = hd.message_sid)
+                    and (pg_catalog.array_position(p_key_ids, hd.proof_key_id) is null
+                      or (select count(*) from h where h.h_key_id = hd.proof_key_id) <> 1))$after$);
+  v_definition := pg_catalog.replace(v_definition,
+    $before$and public.sms_normalized_phone(coalesce(c.phone, w.phone)) = v.phone$before$,
+    $after$and (public.sms_normalized_phone(coalesce(c.phone, w.phone)) = v.phone
+                  or exists (select 1 from h
+                              where h.h_key_id = hd.proof_key_id
+                                and hd.proof_phone_digest = pg_catalog.sha256(
+                                  pg_catalog.convert_to('hone:sms-held-phone:v1:' || hd.message_sid, 'UTF8') || h.h_hash)))$after$);
+  execute v_definition;
+  if not exists (select 1 from pg_catalog.pg_proc p where p.oid = v_reader
+                 and pg_catalog.md5(p.prosrc) = 'fddd33fcf8d2a6184c1606361258cd1f') then
+    raise exception '0738: permission reader replacement differs from the reviewed definition' using errcode = '23514';
+  end if;
+end;
+$reader$;
 
 -- Keep the existing 0423 writer intact. In a mixed deployment an older process may not retire a
 -- 0738 hold simply by replaying its MessageSid. Both entry points serialize on that id first.
@@ -155,6 +212,8 @@ begin
   -- still have the same owning account and a current assignment when the lock is taken.
   select s.* into v_stored from public.studio_sms_senders s
    where s.phone_number = v_sender order by s.created_at desc, s.id desc limit 1 for share;
+  -- A platform registration after release cannot prove which assignment a delayed
+  -- START targets. 0423 keys events by number, so keep that restart receipt-only.
   if p_shared and p_owner = 'legacy' and v_sender is not null and v_stored.id is null then
     select n.id into v_platform from public.sms_platform_numbers n where n.phone_e164 = v_sender for share;
     v_assigned := true;
@@ -291,11 +350,12 @@ begin
   if v_result = 'held' then
     -- Without a usable key or SID the hold stays unlinked. An unknown assignment
     -- can be suppressed but can never supply the missing positive proof on retry.
-    insert into public.sms_stop_holds(message_sid, held_at, client_id, entry_id, proof_key_id, proof_digest)
+    insert into public.sms_stop_holds(message_sid, held_at, client_id, entry_id, proof_key_id, proof_digest, proof_phone_digest)
       select case when v_hash is not null then v_sid end, v_at, locked.client_id, locked.entry_id,
              case when v_hash is not null then p_active_key_id end,
              public.sms_stop_hold_proof(v_sid, v_hash, coalesce(v_assignment, '["unassigned"]'::jsonb), v_at,
-                                        locked.client_id, locked.entry_id)
+                                        locked.client_id, locked.entry_id),
+             pg_catalog.sha256(pg_catalog.convert_to('hone:sms-held-phone:v1:' || v_sid, 'UTF8') || v_hash)
         from (
           select unnest(v_clients) as client_id, null::uuid as entry_id
           union all

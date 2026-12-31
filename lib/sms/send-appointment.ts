@@ -709,6 +709,7 @@ async function sendWithLedgerRow(args: {
     }
     const authorized = await beginReminderHandoff(args.admin, reminder.claim, {
       studioId: args.studioId, clientId: reminder.clientId, destination: args.to,
+      sender: args.sender.senderE164,
       timezone: reminder.timezone, intakeOnly: false,
     });
     if (!current(authorized)) return false;

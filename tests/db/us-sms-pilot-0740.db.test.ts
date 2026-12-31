@@ -1,7 +1,10 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
-import { asRole, closePool, type UserQuery } from "./helpers/harness";
+import { ledgerPhoneArgs } from "@/lib/sms/phone-hash";
+import { SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
+import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
+import { adminTx, asRole, closePool, type UserQuery } from "./helpers/harness";
 import { inRolledBackTx } from "./helpers/deploy-first";
 
 afterAll(closePool);
@@ -116,31 +119,59 @@ async function selectConsent(q: UserQuery, s: Studio) {
   expect(result.rows).toEqual([{ result: "recorded" }]);
 }
 
-async function preparedReminder(q: UserQuery, s: Studio) {
+function hashes(to: string) {
+  const out = ledgerPhoneArgs(to, {
+    SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: SMS_HASH_TEST_KEY_1, k2: SMS_HASH_TEST_KEY_2 }),
+    SMS_PHONE_HASH_ACTIVE_KEY: "k2",
+  });
+  if (!out.ok) throw new Error("Missing synthetic keyring");
+  return out.args;
+}
+
+async function keyword(q: UserQuery, sender: string | null, to: string, kind: "stop" | "start", key = "k2") {
+  const message = sid("SM");
+  const ring = hashes(to);
+  const out = await q("select public.record_sms_keyword($1,$2,$3,$4,$5::jsonb,$6,$7::text[]) as result",
+    [sender,to,kind,message,JSON.stringify(ring.p_phone_hashes),key,ring.p_key_ids]);
+  expect(out.rows[0]!.result).toBe(kind === "stop" ? "recorded" : "restored");
+  return message;
+}
+
+async function preparedReminder(
+  q: UserQuery, s: Studio, sender: string, kind: "reminder_2h" | "reminder_24h" = "reminder_2h",
+  to = randomNanpTestNumber("555"),
+) {
   const client = randomUUID();
   const appointment = randomUUID();
   const service = randomUUID();
+  const hours = kind === "reminder_24h" ? 24 : 2;
   await q("update public.studios set timezone='UTC' where id=$1", [s.id]);
   await q(`insert into public.clients(id,studio_id,name,phone,sms_consent_at,sms_consent_source)
-    values ($1,$2,'Synthetic pilot reminder','+12125550164',now(),'public_booking')`, [client,s.id]);
+    values ($1,$2,'Synthetic pilot reminder',$3,now(),'public_booking')`, [client,s.id,to]);
   await q(`insert into public.services(id,studio_id,name,default_duration_minutes,price_cents,active)
     values ($1,$2,'Synthetic service',30,0,true)`, [service,s.id]);
   await q(`insert into public.appointments
      (id,studio_id,practitioner_id,client_id,service_id,starts_at,ends_at,duration_minutes,status,cancellation_token_hash)
-    select $1,$2,p.id,$3,$4,now()+interval '2 hours',now()+interval '150 minutes',30,'confirmed',$5
+    select $1,$2,p.id,$3,$4,now()+make_interval(hours=>$7),now()+make_interval(hours=>$7,mins=>30),30,'confirmed',$5
       from public.practitioners p where p.studio_id=$2 and p.user_id=$6`,
-    [appointment,s.id,client,service,randomBytes(32).toString("hex"),s.owner]);
+    [appointment,s.id,client,service,randomBytes(32).toString("hex"),s.owner,hours]);
   const c = (await q(`select result,starts_at::text,generation::text,claim_token::text
-    from public.claim_appointment_reminder_v2($1,'sms','reminder_2h',now()+interval '1 hour',now()+interval '3 hours')`,
-  [appointment])).rows[0]!;
+    from public.claim_appointment_reminder_v2($1,'sms',$2,now()+make_interval(hours=>$3),now()+make_interval(hours=>$4))`,
+  [appointment,kind,hours-1,hours+1])).rows[0]!;
   expect(c.result).toBe("claimed");
-  const handoff = async () => (await q(`select public.begin_appointment_reminder_handoff(
-    $1::uuid,'sms','reminder_2h',$2::bigint,$3::timestamptz,$4::timestamptz,$5,$6,
-    encode(sha256(convert_to($1::uuid::text||chr(10)||'+12125550164','UTF8')),'hex'),'UTC',false) as ok`,
-    [appointment,c.generation,c.claim_token,c.starts_at,s.id,client])).rows[0]!.ok;
-  const state = async () => (await q(`select state from public.appointment_reminder_deliveries
-    where appointment_id=$1 and channel='sms' and kind='reminder_2h'`, [appointment])).rows[0]!.state;
-  return { handoff, state };
+  const digest = (v: string) => createHash("sha256").update(appointment + "\n" + v).digest("hex");
+  const args = [appointment,kind,c.generation,c.claim_token,c.starts_at,s.id,client,digest(to)];
+  const call = `select public.begin_appointment_reminder_handoff(
+    $1::uuid,'sms',$2,$3::bigint,$4::timestamptz,$5::timestamptz,$6,$7,$8,'UTC',false`;
+  const old = async (tx = q) => (await tx(call + ") as ok",args)).rows[0]!.ok;
+  const handoff = async (shared = "over", tx = q, route = sender, ring = hashes(to)) => {
+    const reach = shared.startsWith("+") ? digest(shared) : shared;
+    return (await tx(call + ",$9,$10,$11::jsonb,$12::text[]) as ok",
+      [...args,digest(route),reach,JSON.stringify(ring.p_phone_hashes),ring.p_key_ids])).rows[0]!.ok;
+  };
+  const state = async (tx = q) => (await tx(`select state from public.appointment_reminder_deliveries
+    where appointment_id=$1 and channel='sms' and kind=$2`, [appointment,kind])).rows[0]!.state;
+  return { appointment, client, to, old, handoff, state };
 }
 
 async function accepted(q: UserQuery, period = "2 hours") {
@@ -387,14 +418,16 @@ describe("0740 operational gates and the final lock", () => {
 
   it.each(["last part","withdrawal","expiry"] as const)("rechecks %s at the 0507 handoff without charging again", (condition) =>
     inRolledBackTx(async (q) => {
-      const { s, account } = await active(q, condition === "expiry" ? "2 seconds" : "2 hours");
-      const reminder = await preparedReminder(q,s);
+      const { s, account, phone } = await active(q, condition === "expiry" ? "2 seconds" : "2 hours");
+      const reminder = await preparedReminder(q,s,phone);
       expect(await reminder.state()).toBe("prepared");
       expect(await reminder.handoff()).toBe(false);
       expect(await permitted(q,account,"appointment_reminder_2h")).toBe(false);
       expect(await reserve(q,account,"appointment_confirmation",3)).toBe("open");
       expect(await reminder.handoff()).toBe(false);
       expect(await reserve(q,account,"appointment_reminder_2h")).toBe("open");
+      expect(await reminder.old()).toBe(false);
+      expect(await reminder.handoff("over",q,"+14165550191")).toBe(false);
       expect(await permitted(q,account)).toBe(true);
       expect(await permitted(q,account,"appointment_reminder_2h")).toBe(true);
       expect(await permitted(q,account,"appointment_reminder_24h")).toBe(false);
@@ -410,6 +443,136 @@ describe("0740 operational gates and the final lock", () => {
       expect(await reminder.handoff()).toBe(false);
       expect(await reminder.state()).toBe(allowed ? "pending" : "prepared");
       expect((await q("select parts from public.studio_texting_days where account_sid=$1",[account])).rows).toEqual([{ parts: 4 }]);
+    }));
+
+  it("waits behind an inbound writer and vetoes a newly committed STOP hold before a sponsored handoff", () =>
+    inRolledBackTx(async (q) => {
+      const { s, account, phone } = await active(q);
+      const reminder = await preparedReminder(q,s,phone);
+      expect(await reserve(q,account,"appointment_reminder_2h")).toBe("open");
+      await q("set local lock_timeout='8s'");
+      const pid = Number((await q("select pg_backend_pid() as pid")).rows[0]!.pid);
+      let handoff: Promise<boolean> | undefined;
+      try {
+        await adminTx(async (writer) => {
+          const other = await studio(writer,"CA");
+          await writer(`insert into public.clients(id,studio_id,name,phone)
+            values (gen_random_uuid(),$1,'Synthetic second contact',$2)`,[other.id,reminder.to]);
+          await writer("select pg_advisory_xact_lock(hashtextextended('sms_keyword:' || $1::text,0))",[reminder.to]);
+          handoff = reminder.handoff();
+          for (let i=0; i<150; i++) {
+            const r = await writer("select pg_backend_pid()=any(pg_blocking_pids($1)) as waiting",[pid]);
+            if (r.rows[0]!.waiting) {
+              const out = await writer(`select public.record_signed_sms_keyword(
+                $1,$2,'hold',null,'legacy',null,true,null,null,null) as result`,["+14165550194",reminder.to]);
+              expect(out.rows[0]!.result).toMatchObject({ result: "held", held: 1 });
+              return;
+            }
+            await new Promise((resolve) => setTimeout(resolve,10));
+          }
+          throw new Error("The handoff did not wait for the inbound writer");
+        });
+      } finally {
+        if (handoff) expect(await handoff).toBe(false);
+      }
+      expect(await reminder.state()).toBe("prepared");
+      expect((await q("select sms_opted_out_at is null as unchanged from public.clients where id=$1",[reminder.client])).rows)
+        .toEqual([{ unchanged: true }]);
+      expect((await q("select parts from public.studio_texting_days where account_sid=$1",[account])).rows).toEqual([{ parts: 1 }]);
+    }));
+
+  it("vetoes a repeated carrier STOP even with an older explained row stamp and requires the entire keyring", () =>
+    inRolledBackTx(async (q) => {
+      const { s, account, phone } = await active(q);
+      const to = randomNanpTestNumber("555");
+      const earlier = await keyword(q,"+14165550193",to,"stop","k1");
+      const reminder = await preparedReminder(q,s,phone,"reminder_2h",to);
+      await q(`update public.clients set sms_opted_out_at=(select occurred_at from public.sms_keyword_events where message_sid=$1),
+        sms_opt_out_source='twilio_stop' where id=$2`,[earlier,reminder.client]);
+      expect(await reserve(q,account,"appointment_reminder_2h")).toBe("open");
+      const ring = hashes(to);
+      const current = ring.p_phone_hashes.filter(h => h.key_id === "k2");
+      expect(await reminder.handoff("over",q,phone,{ ...ring, p_phone_hashes: current })).toBe(false);
+      expect(await reminder.handoff("over",q,phone,{ ...ring, p_phone_hashes: current, p_key_ids: ["k2"] })).toBe(false);
+      await keyword(q,phone,to,"stop");
+      expect(await reminder.handoff()).toBe(false);
+      expect(await reminder.state()).toBe("prepared");
+      await keyword(q,phone,to,"start");
+      expect(await reminder.handoff()).toBe(true);
+      expect(await reminder.handoff()).toBe(false);
+    }));
+
+  it.each(["reminder_24h","reminder_2h"] as const)("keeps Canadian %s sender scope and the shared-number hold", kind =>
+    inRolledBackTx(async (q) => {
+      const s = await studio(q,"CA");
+      const sender = "+14165550193";
+      const shared = "+14165550194";
+      const independent = "+14165550195";
+      const reminder = await preparedReminder(q,s,sender,kind);
+      const stop = await keyword(q,independent,reminder.to,"stop","k1");
+      await q(`update public.clients set sms_opted_out_at=(select occurred_at from public.sms_keyword_events where message_sid=$1),
+        sms_opt_out_source='twilio_stop' where id=$2`,[stop,reminder.client]);
+      expect(await reminder.handoff("unknown")).toBe(false);
+      expect(await reminder.handoff(shared,q,shared)).toBe(false);
+      await keyword(q,shared,reminder.to,"stop");
+      expect(await reminder.handoff(shared)).toBe(false);
+      await keyword(q,shared,reminder.to,"start");
+      expect(await reminder.handoff(shared,q,shared)).toBe(false);
+      expect(await reminder.handoff(shared)).toBe(true);
+      expect(await reminder.state()).toBe("pending");
+    }));
+
+  it("keeps a Canadian shared restart for a proven copy, and holds an independent STOP on the copied number", () =>
+    inRolledBackTx(async (q) => {
+      const s = await studio(q,"CA");
+      const shared = "+14165550194";
+      const own = "+14165550195";
+      await q("select public.register_sms_platform_number($1,null,'fixture-0740')",[shared]);
+      const reminder = await preparedReminder(q,s,shared);
+      const stop = await keyword(q,shared,reminder.to,"stop");
+      await q(`insert into public.sms_keyword_events(sender_e164,phone_hash,hash_key_id,kind,source,occurred_at)
+        select $1,phone_hash,hash_key_id,'stop','carried_from_shared',occurred_at from public.sms_keyword_events where message_sid=$2`,[own,stop]);
+      expect(await reminder.handoff(shared)).toBe(false);
+      await q("select pg_sleep(0.003)");
+      await keyword(q,shared,reminder.to,"start");
+      await q("savepoint before_independent");
+      await keyword(q,own,reminder.to,"stop");
+      expect(await reminder.handoff(shared)).toBe(false);
+      await q("rollback to savepoint before_independent");
+      expect(await reminder.handoff(shared)).toBe(true);
+    }));
+
+  it("preserves old paid and Canadian workers with earlier, unrelated history but refuses a new opaque STOP", () =>
+    inRolledBackTx(async (q) => {
+      const s = await enabled(q);
+      await pay(q,s);
+      const ca = await studio(q,"CA");
+      const sender = "+14165550194";
+      await keyword(q,sender,randomNanpTestNumber("555"),"stop");
+      const older = await preparedReminder(q,s,sender);
+      const shared = await preparedReminder(q,ca,sender);
+      expect(await older.old()).toBe(true);
+      await q("savepoint before_stop");
+      await keyword(q,sender,shared.to,"stop");
+      expect(await shared.old()).toBe(false);
+      expect(await shared.state()).toBe("prepared");
+      await q("rollback to savepoint before_stop");
+      expect(await shared.old()).toBe(true);
+    }));
+
+  it("refuses a fresh unexplained STOP stamp on both handoff contracts and a keyed unknown sender", () =>
+    inRolledBackTx(async (q) => {
+      const s = await studio(q,"CA");
+      const reminder = await preparedReminder(q,s,"+14165550194");
+      await q("savepoint before_stamp");
+      await q("update public.clients set sms_opted_out_at=clock_timestamp(),sms_opt_out_source='twilio_stop' where id=$1",
+        [reminder.client]);
+      expect(await reminder.old()).toBe(false);
+      expect(await reminder.handoff()).toBe(false);
+      await q("rollback to savepoint before_stamp");
+      await keyword(q,null,reminder.to,"stop");
+      expect(await reminder.handoff()).toBe(false);
+      expect(await reminder.state()).toBe("prepared");
     }));
 
   it.each(["revoke","withdraw"] as const)("makes %s immediate, preserving prior parts and the inbound STOP path", (kind) =>
@@ -501,7 +664,12 @@ describe("0740 operational history", () => {
         'public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean)'::regprocedure)
       order by proname`)).rows;
     const before = await bodies();
+    const extended = "public.begin_appointment_reminder_handoff(uuid,text,text,bigint,timestamptz,timestamptz,uuid,uuid,text,text,boolean,text,text,jsonb,text[])";
+    const handoffPin = async () => (await q("select md5(prosrc) as pin,proacl::text as grants from pg_proc where oid=to_regprocedure($1)",[extended])).rows;
+    const scoped = await handoffPin();
+    expect(scoped).toHaveLength(1);
     await q(down);
+    expect(await handoffPin()).toEqual([]);
     expect((await q(`select to_regclass('public.us_sms_pilot_events') as journal,
       to_regprocedure('public.reserve_scoped_studio_texts(text,integer,text)') as f`)).rows).toEqual([{ journal: null, f: null }]);
     expect((await q("select to_regprocedure('public.scoped_studio_text_still_permitted(text,text)') as f")).rows).toEqual([{ f: null }]);
@@ -516,6 +684,7 @@ describe("0740 operational history", () => {
     await q(up);
     expect((await kinds(q,ordinary)).chosen).toEqual({ send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true });
     expect(await bodies()).toEqual(before);
+    expect(await handoffPin()).toEqual(scoped);
     const s = await enabled(q);
     expect(await record(q,s,"offer")).toBe("offered");
     expect(await withdraw(q,s)).toBe("revoked");

@@ -73,7 +73,16 @@ describe("a reload resumes a setup whose number was bought but did not finish", 
     const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");
     expect(page).toMatch(/readOwnSenderRecovery\(admin, smsRead, studio\.id, practitioner\.user_id\)/);
     expect(page).toMatch(/const us = ownNumberPath\(facts\.country\) !== null\s+\? await readUsTextingEntitlement\(admin, studio\.id, entitlementStage\(facts\), practitioner\.user_id\) : null;/);
-    expect(page).toContain('const funded = us === "paid" || us === "sponsored";');
+    const funding = readFileSync("lib/sms/us-sms-pilot.ts", "utf8");
+    expect(page).toContain('const pilot = facts.country === "US" ? await readUsSmsPilot(admin, studio.id, practitioner.user_id) : "unavailable";');
+    expect(page).toContain('const receipt = typeof pilot === "object" ? pilot.receipt : null;');
+    expect(page).toContain('const limited = us === "sponsored" && receipt?.state === "accepted" ? receipt : null;');
+    expect(page).toContain("const ordinary = ordinaryUsTextFunding(us, pilot);");
+    expect(funding).toContain('if (access !== "paid" && access !== "sponsored") return false;');
+    expect(funding).toContain('if (typeof pilot === "string") return pilot === "unavailable";');
+    expect(funding).toContain("US_SMS_PILOT.kinds.every(([key]) => choices[key] === false)");
+    expect(page).toContain("const funded = ordinary || limited !== null;");
+    expect(page).toContain('const texts = ordinary || pilot === "unavailable" ? openTexts?.choice ?? null : null;');
     expect(page).toContain('const ownNumberOpen = us === "legacy" ? ownNumberSetupOpen(setupStudio) : funded && ownNumberServiceOpen();');
     expect(page.indexOf("const us = ownNumberPath")).toBeLessThan(page.indexOf("const ownNumberOpen ="));
     expect(page.indexOf("const ownNumberOpen =")).toBeLessThan(page.indexOf("const resumable ="));

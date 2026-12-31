@@ -540,7 +540,8 @@ describe("SMS-03 channel and interval isolation", () => {
          from pg_class c where c.oid = 'public.appointment_reminder_deliveries'::regclass`,
     );
     expect(t.rows[0]).toEqual({ rls: true, policies: 0, auth: false, anon: false });
-    expect(r.rows).toHaveLength(6);
+    expect(r.rows).toHaveLength(7);
+    expect(r.rows.filter((p) => p.proname === "begin_appointment_reminder_handoff")).toHaveLength(2);
     for (const x of r.rows) {
       expect(x.auth).toBe(false);
       expect(x.anon).toBe(false);

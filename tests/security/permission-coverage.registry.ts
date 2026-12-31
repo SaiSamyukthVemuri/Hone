@@ -1386,7 +1386,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_postcare_send: "--sD",
   claim_appointment_reminder_v2: "--sD",
   appointment_reminder_claim_is_current: "--sD",
-  begin_appointment_reminder_handoff: "--sD",
+  begin_appointment_reminder_handoff: "--sD,--sD",
   record_appointment_reminder_v2: "--sD",
   claim_session_payment_charge_attempt: "--sD",
   claim_session_payment_with_platform_fee: "--sD",

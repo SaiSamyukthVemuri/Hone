@@ -2,6 +2,7 @@
 // treat anything it cannot read as unavailable (never as claimed or current), and pass the claim back unchanged.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
 import {
   beginReminderHandoff,
   claimAppointmentReminder,
@@ -114,6 +115,56 @@ describe("beginReminderHandoff", () => {
   const target = {
     studioId: "studio-1", clientId: "client-1", destination: "fiction@example.invalid", timezone: "UTC", intakeOnly: true,
   };
+  describe("the SMS handoff", () => {
+    const claim = { ...held, channel: "sms" as const };
+    const text = { ...target, destination: "+14165550142", sender: "+14165550143", intakeOnly: false };
+    beforeEach(() => {
+      vi.stubEnv("SMS_PHONE_HASH_KEYS", JSON.stringify({ k1: SMS_HASH_TEST_KEY_1, k2: SMS_HASH_TEST_KEY_2 }));
+      vi.stubEnv("SMS_PHONE_HASH_ACTIVE_KEY", "k2");
+      vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", "");
+      vi.stubEnv("TWILIO_FROM_NUMBER", text.sender);
+      answer = { data: true, error: null };
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("binds the route and rotating hashes without exposing the sender, recipient or keys", async () => {
+      expect(await beginReminderHandoff(admin,claim,text)).toBe("current");
+      const { args } = calls[0];
+      expect(args.p_key_ids).toEqual(["k1","k2"]);
+      expect(args.p_phone_hashes).toEqual(["k1","k2"].map(key_id => ({ key_id, hash: expect.stringMatching(/^[0-9a-f]{64}$/) })));
+      expect(args.p_sender_digest).toMatch(/^[a-f0-9]{64}$/);
+      expect(args.p_sender_digest).toBe(args.p_shared_digest);
+      expect(args.p_sender_digest).not.toBe(args.p_destination_digest);
+      expect(await beginReminderHandoff(admin,{ ...claim, appointmentId: "appt-2" },text)).toBe("current");
+      expect(calls[1].args.p_sender_digest).not.toBe(args.p_sender_digest);
+      for (const raw of [text.sender,text.destination,SMS_HASH_TEST_KEY_1,SMS_HASH_TEST_KEY_2]) {
+        expect(JSON.stringify(calls)).not.toContain(raw);
+      }
+    });
+
+    it("distinguishes an unknown shared sender from a completed shared-number hold", async () => {
+      vi.stubEnv("TWILIO_FROM_NUMBER", "");
+      await beginReminderHandoff(admin,claim,text);
+      vi.stubEnv("HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", "2000-01-01");
+      await beginReminderHandoff(admin,claim,text);
+      expect(calls.map(c => c.args.p_shared_digest)).toEqual(["unknown","over"]);
+    });
+
+    it("does not enter the command with a missing sender or incomplete keyring", async () => {
+      expect(await beginReminderHandoff(admin,claim,{ ...text, sender: "" })).toBe("unavailable");
+      vi.stubEnv("SMS_PHONE_HASH_ACTIVE_KEY", "missing");
+      expect(await beginReminderHandoff(admin,claim,text)).toBe("unavailable");
+      expect(calls).toHaveLength(0);
+    });
+
+    it.each(["PGRST202","55000","timeout"])("never retries an uncertain %s through 0507", async code => {
+      answer = { data: true, error: { code } };
+      expect(await beginReminderHandoff(admin,claim,text)).toBe("unavailable");
+      expect(calls).toHaveLength(1);
+      expect(calls[0].args).toHaveProperty("p_phone_hashes");
+      expect(console.error).not.toHaveBeenCalled();
+    });
+  });
   it("binds the actor, destination, window, token and generation without passing contact details", async () => {
     answer = { data: true, error: null };
     expect(await beginReminderHandoff(admin, held, target)).toBe("current");

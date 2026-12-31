@@ -215,6 +215,59 @@ describe("0738 · the signed STOP transaction", () => {
     expect((await facts(q, a, from)).facts.keywords).toContainEqual(expect.objectContaining({ sender: null, stopStands: true }));
   }));
 
+  it("retains a failed Canadian STOP for the original phone after its only contact moves and another studio adds it", () => inRolledBackTx(async (q) => {
+    const original = phone();
+    const changed = phone();
+    const current = await client(q, original);
+    const s = await shared(q);
+    const message = sid();
+    expect((await signed(q, s, phone(), "stop", sid(), { active: "k2" })).result).toBe("recorded");
+    expect(await signed(q, s, original, "stop", message, { only: "k1" })).toMatchObject({ result: "held", held: 1 });
+    const blocked = expect.objectContaining({ sender: null, stopStands: true });
+    const initial = await facts(q, current, original);
+    expect(initial.facts.keywords).toEqual([blocked]);
+    expect(initial.stamp).toBeTruthy();
+    await q("update public.clients set phone=$1 where id=$2", [changed, current]);
+    expect((await facts(q, current, changed)).facts.keywords).toEqual([blocked]);
+    const [hashes, , keys] = ring(original, { active: "k2" });
+    const read = await q("select public.sms_send_permission_facts(null,$1,null,$2::jsonb,$3::text[]) as f", [original, hashes, keys]);
+    expect(parseSmsPermissionFacts(read.rows[0]!.f)?.keywords).toEqual([blocked]);
+    const replacement = await client(q, original, second);
+    expect((await signed(q, s, original, "stop", message)).result).toBe("refused");
+    expect((await signed(q, s, original, "start")).result).toBe("noop");
+    const waiting = await facts(q, replacement, original);
+    expect(waiting.stamp).toBeNull();
+    expect(waiting.facts.keywords).toEqual([blocked]);
+    expect(smsSendVerdict(waiting.facts, { purpose: "appointment_reminders", sender: s.sender }))
+      .toEqual({ ok: false, reason: "stopped" });
+    expect((await facts(q, current, changed)).stamp).toEqual(initial.stamp);
+    const unrelated = phone();
+    expect((await facts(q, await client(q, unrelated), unrelated)).facts.keywords).toEqual([]);
+    expect(await state(q, message)).toEqual({ receipts: 0, events: 0, holds: 1, proofs: 1 });
+    await refuse(q, () => q(down), "55000");
+  }));
+
+  it("checks each unresolved proof key even before the first hashed event and retires its key dependency only on exact repair", () => inRolledBackTx(async (q) => {
+    const from = phone();
+    const s = await shared(q);
+    const id = await client(q, from);
+    const message = sid();
+    expect((await signed(q, s, from, "hold", message, { only: "k1" })).held).toBe(1);
+    const [k2Hashes, , k2Keys] = ring(from, { only: "k2" });
+    const [bothHashes, , bothKeys] = ring(from);
+    const gap = async (hashes: string, keys: string[]) =>
+      (await q("select public.sms_send_permission_facts(null,$1,null,$2::jsonb,$3::text[])->'keyring_gap' as gap",
+        [from, hashes, keys])).rows[0]!.gap;
+    await refuse(q, () => q("select public.sms_send_permission_facts(null,$1)", [from]), "55000");
+    expect(await gap(k2Hashes, k2Keys)).toBe(true);
+    expect(await gap(k2Hashes, bothKeys)).toBe(true);
+    expect(await gap(bothHashes, k2Keys)).toBe(true);
+    expect(await gap(bothHashes, bothKeys)).toBe(false);
+    expect((await signed(q, s, from, "stop", message, { active: "k2" })).result).toBe("recorded");
+    expect(await gap(k2Hashes, k2Keys)).toBe(false);
+    expect((await facts(q, id, from)).facts.keywords).toEqual([expect.objectContaining({ sender: s.sender, stopStands: true })]);
+  }));
+
   it("erases the departed row's proof and refuses both a partial group and a same-size replacement", () => inRolledBackTx(async (q) => {
     const from = phone();
     const s = await shared(q);
@@ -313,6 +366,23 @@ describe("0738 · the signed STOP transaction", () => {
     ]));
   }));
 
+  it("W4 keeps a released studio number that returned as a shared number from lifting the former account's STOP", () => inRolledBackTx(async (q) => {
+    const from = phone();
+    const id = await client(q, from);
+    const former = await assigned(q, first);
+    expect((await signed(q, former, from, "stop")).result).toBe("recorded");
+    await q("update public.studio_sms_senders set status='releasing' where studio_id=$1", [first.studioId]);
+    await q("update public.studio_sms_senders set status='released', released_at=now() where studio_id=$1", [first.studioId]);
+    const sharedAgain = { sender: former.sender, shared: true };
+    const registration = await q("select public.register_sms_platform_number($1,null,'synthetic-0738')->>'result' as r", [former.sender]);
+    expect(registration.rows[0]!.r).toBe("registered");
+    const restart = sid();
+    expect((await signed(q, sharedAgain, from, "start", restart)).result).toBe("ignored");
+    expect((await signed(q, sharedAgain, from, "start", restart)).result).toBe("duplicate");
+    expect(await state(q, restart)).toEqual({ receipts: 1, events: 0, holds: 0, proofs: 0 });
+    expect((await facts(q, id, from)).facts.keywords).toEqual([expect.objectContaining({ sender: former.sender, stopStands: true })]);
+  }));
+
   it("W4 consumes unassigned START and UNSTOP equivalents even when the number later becomes assigned", () => inRolledBackTx(async (q) => {
     const from = phone();
     const sender = numberFor(first.studioId, "A");
@@ -378,8 +448,12 @@ describe("0738 · the signed STOP transaction", () => {
       has_function_privilege('authenticated',oid,'execute') exposed from pg_proc
       where oid='public.record_sms_keyword(text,text,text,text,jsonb,text,text[])'::regprocedure`)).rows[0]!;
     expect(row).toEqual({ body: "d943bacbcc6b230d01fd00b4964b3a27", ok: true, exposed: false });
+    const reader = (await q(`select md5(prosrc) as body, has_function_privilege('service_role',oid,'execute') ok,
+      has_function_privilege('authenticated',oid,'execute') exposed from pg_proc
+      where oid='public.sms_send_permission_facts(uuid,text,timestamptz,jsonb,text[])'::regprocedure`)).rows[0]!;
+    expect(reader).toEqual({ body: "13dca735ed786fbdee4931806470f878", ok: true, exposed: false });
     expect((await q(`select count(*)::int as n from information_schema.columns where table_schema='public'
-      and table_name='sms_stop_holds' and column_name in ('proof_digest','proof_key_id')`)).rows[0]!.n).toBe(0);
+      and table_name='sms_stop_holds' and column_name in ('proof_digest','proof_key_id','proof_phone_digest')`)).rows[0]!.n).toBe(0);
   }));
 });
 

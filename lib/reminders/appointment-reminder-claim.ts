@@ -125,10 +125,28 @@ export async function reminderClaimIsCurrent(
 export async function beginReminderHandoff(
   admin: SupabaseClient,
   claim: HeldReminderClaim,
-  target: { studioId: string; clientId: string; destination: string; timezone: string | null; intakeOnly: boolean },
+  target: { studioId: string; clientId: string; destination: string; timezone: string | null; intakeOnly: boolean; sender?: string },
 ): Promise<"current" | "superseded" | "unavailable"> {
   if (!target.clientId || !target.studioId || !target.destination) return "unavailable";
   try {
+    const digest = (value: string) => createHash("sha256").update(claim.appointmentId + "\n" + value).digest("hex");
+    let evidence;
+    if (claim.channel === "sms") {
+      if (!target.sender || !/^\+[1-9]\d{7,14}$/.test(target.sender)) return "unavailable";
+      const [{ ledgerPhoneMode }, { sharedNumberReach }] = await Promise.all([
+        import("@/lib/sms/phone-hash-core"), import("@/lib/sms/consent-ledger"),
+      ]);
+      const mode = ledgerPhoneMode(target.destination);
+      if (!mode.ok || mode.hashed?.p_phone_hashes.length === 0) return "unavailable";
+      const shared = sharedNumberReach();
+      evidence = {
+        p_sender_digest: digest(target.sender),
+        p_shared_digest: typeof shared === "object" ? digest(shared.number) : shared,
+        p_phone_hashes: mode.hashed?.p_phone_hashes ?? null,
+        p_key_ids: mode.hashed?.p_key_ids ?? null,
+      };
+    }
+    // Security: a failed SMS handoff must never retry through the older signature.
     const { data, error } = await admin.rpc("begin_appointment_reminder_handoff", {
       p_appointment_id: claim.appointmentId,
       p_channel: claim.channel,
@@ -138,9 +156,10 @@ export async function beginReminderHandoff(
       p_starts_at: claim.startsAtIso,
       p_studio_id: target.studioId,
       p_client_id: target.clientId,
-      p_destination_digest: createHash("sha256").update(claim.appointmentId + "\n" + target.destination).digest("hex"),
+      p_destination_digest: digest(target.destination),
       p_timezone: target.timezone,
       p_intake_only: target.intakeOnly,
+      ...evidence,
     });
     if (error || typeof data !== "boolean") return "unavailable";
     return data ? "current" : "superseded";

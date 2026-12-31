@@ -82,7 +82,16 @@ describe("authority is the database's, not this module's", () => {
     expect(page).toMatch(/const admin = createAdminClient\(\)/);
     expect(page).toMatch(/readOwnSenderRecovery\(admin, smsRead, studio\.id, practitioner\.user_id\)/);
     expect(page).toMatch(/const us = ownNumberPath\(facts\.country\) !== null\s+\? await readUsTextingEntitlement\(admin, studio\.id, entitlementStage\(facts\), practitioner\.user_id\) : null;/);
-    expect(page).toContain('const funded = us === "paid" || us === "sponsored";');
+    const funding = codeOnly(read("lib/sms/us-sms-pilot.ts"));
+    expect(page).toContain('const pilot = facts.country === "US" ? await readUsSmsPilot(admin, studio.id, practitioner.user_id) : "unavailable";');
+    expect(page).toContain('const receipt = typeof pilot === "object" ? pilot.receipt : null;');
+    expect(page).toContain('const limited = us === "sponsored" && receipt?.state === "accepted" ? receipt : null;');
+    expect(page).toContain("const ordinary = ordinaryUsTextFunding(us, pilot);");
+    expect(funding).toContain('if (access !== "paid" && access !== "sponsored") return false;');
+    expect(funding).toContain('if (typeof pilot === "string") return pilot === "unavailable";');
+    expect(funding).toContain("US_SMS_PILOT.kinds.every(([key]) => choices[key] === false)");
+    expect(page).toContain("const funded = ordinary || limited !== null;");
+    expect(page).toContain('const texts = ordinary || pilot === "unavailable" ? openTexts?.choice ?? null : null;');
     expect(page).toContain('const mayFile = us === "legacy" ? numberInScope(studio.id) : funded;');
     expect(page).toContain("carrierFormOpen: mayFile && tollFreeFormOpen()");
     expect(page).toContain('view.kind === "setup" && view.step === 3 && mayFile && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id)');
