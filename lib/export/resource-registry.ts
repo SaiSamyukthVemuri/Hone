@@ -2708,9 +2708,10 @@ export type CoverageAudit = {
 
 export function auditResourceCoverage(
   liveResources: readonly string[],
+  registeredResources: readonly string[] = Object.keys(EXPORT_RESOURCE_REGISTRY),
 ): CoverageAudit {
   const live = new Set(liveResources);
-  const registered = new Set(Object.keys(EXPORT_RESOURCE_REGISTRY));
+  const registered = new Set(registeredResources);
   const unregistered = [...live].filter((r) => !registered.has(r)).sort();
   const stale = [...registered].filter((r) => !live.has(r)).sort();
   return { ok: unregistered.length === 0 && stale.length === 0, unregistered, stale };

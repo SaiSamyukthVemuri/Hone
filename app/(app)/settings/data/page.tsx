@@ -5,11 +5,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { SectionLabel } from "@/components/ui/section-label";
 import { createClient } from "@/lib/supabase/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
-import {
-  excludedResources,
-  exportedResources,
-  pendingResources,
-} from "@/lib/export/resource-registry";
+import { exportedResources } from "@/lib/export/resource-registry";
+import { readResourceInventory, type ResourceInventory } from "@/lib/export/resource-inventory";
 
 import { ExportButton } from "./ExportButton";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
@@ -64,11 +61,12 @@ export default async function DataSettingsPage() {
   if (practitioner.role !== "owner") {
     return <OwnerOnlyNotice>Only studio owners can view and export studio data.</OwnerOnlyNotice>;
   }
-  const counts = await loadCounts(studio.id).catch(() => null);
+  const [counts, inventory] = await Promise.all([
+    loadCounts(studio.id).catch(() => null),
+    createClient().then(readResourceInventory).catch(() => null),
+  ]);
 
   const included = exportedResources();
-  const pending = pendingResources();
-  const withheld = excludedResources();
 
   return (
     <div className="flex flex-col gap-10">
@@ -130,66 +128,12 @@ export default async function DataSettingsPage() {
             </ul>
           </div>
 
-          <div>
-            <SectionLabel as="p">
-              Not included yet · {pending.length} record types
-            </SectionLabel>
-            <p className="mt-1.5 max-w-[620px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-              These are your records and they are safe in Hone, but this export
-              does not carry them yet. Most important:{" "}
-              <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                treatment photos, some chart details of each treated area, your
-                waitlist, client messages and payment records
-              </span>
-              . If you need any of them, email hello@hone.care and we will get
-              them to you.
-            </p>
-            <details className="mt-2 max-w-[620px]">
-              <summary className="cursor-pointer text-sm text-neutral-700 underline dark:text-neutral-300">
-                See all {pending.length}
-              </summary>
-              <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                {pending.map(({ resource, disposition }) => (
-                  <li key={resource}>
-                    <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                      {resource}
-                    </span>{" "}
-                    {disposition.reason}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </div>
-
-          <div>
-            <SectionLabel as="p">
-              Deliberately withheld · {withheld.length}
-            </SectionLabel>
-            <p className="mt-1.5 max-w-[620px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Private practitioner notes and warnings are kept out of this
-              general export on purpose. So are login credentials, connection
-              secrets and Hone&rsquo;s own platform records, which are not your
-              studio&rsquo;s content and are never safe to hand over in a file.
-            </p>
-            <details className="mt-2 max-w-[620px]">
-              <summary className="cursor-pointer text-sm text-neutral-700 underline dark:text-neutral-300">
-                See all {withheld.length}
-              </summary>
-              <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                {withheld.map(({ resource, disposition }) => (
-                  <li key={resource}>
-                    <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                      {resource}
-                    </span>{" "}
-                    <span className="uppercase tracking-wide text-[0.7rem] text-neutral-500">
-                      {disposition.category.replace(/_/g, " ")}
-                    </span>{" "}
-                    {disposition.reason}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </div>
+          {inventory ? <NotIncluded pending={inventory.pending} withheld={inventory.excluded} /> : (
+            <div className="flex flex-wrap items-center gap-3">
+              <p role="alert">We couldn’t load the list of records this export leaves out.</p>
+              <a href="/settings/data" className={buttonClasses({ size: "sm" })}>Retry list</a>
+            </div>
+          )}
 
           <p className="max-w-[620px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
             <span className="font-medium text-neutral-800 dark:text-neutral-200">
@@ -238,6 +182,73 @@ export default async function DataSettingsPage() {
         .
       </p>
     </div>
+  );
+}
+
+function NotIncluded({ pending, withheld }: { pending: ResourceInventory["pending"]; withheld: ResourceInventory["excluded"] }) {
+  return (
+    <>
+      <div>
+        <SectionLabel as="p">
+          Not included yet · {pending.length} record types
+        </SectionLabel>
+        <p className="mt-1.5 max-w-[620px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+          These are your records and they are safe in Hone, but this export
+          does not carry them yet. Most important:{" "}
+          <span className="font-medium text-neutral-800 dark:text-neutral-200">
+            treatment photos, some chart details of each treated area, your
+            waitlist, client messages and payment records
+          </span>
+          . If you need any of them, email hello@hone.care and we will get
+          them to you.
+        </p>
+        <details className="mt-2 max-w-[620px]">
+          <summary className="cursor-pointer text-sm text-neutral-700 underline dark:text-neutral-300">
+            See all {pending.length}
+          </summary>
+          <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+            {pending.map(({ resource, disposition }) => (
+              <li key={resource}>
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  {resource}
+                </span>{" "}
+                {disposition.reason}
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+
+      <div>
+        <SectionLabel as="p">
+          Deliberately withheld · {withheld.length}
+        </SectionLabel>
+        <p className="mt-1.5 max-w-[620px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Private practitioner notes and warnings are kept out of this
+          general export on purpose. So are login credentials, connection
+          secrets and Hone&rsquo;s own platform records, which are not your
+          studio&rsquo;s content and are never safe to hand over in a file.
+        </p>
+        <details className="mt-2 max-w-[620px]">
+          <summary className="cursor-pointer text-sm text-neutral-700 underline dark:text-neutral-300">
+            See all {withheld.length}
+          </summary>
+          <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+            {withheld.map(({ resource, disposition }) => (
+              <li key={resource}>
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  {resource}
+                </span>{" "}
+                <span className="uppercase tracking-wide text-[0.7rem] text-neutral-500">
+                  {disposition.category.replace(/_/g, " ")}
+                </span>{" "}
+                {disposition.reason}
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+    </>
   );
 }
 

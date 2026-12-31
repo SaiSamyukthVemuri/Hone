@@ -303,13 +303,13 @@ export class FakeStripe {
     if (!(id in AMOUNTS)) throw new Refusal(404, "resource_missing", "No such price: '" + id + "'");
     return {
       id, object: "price", active: true, currency: "usd", unit_amount: AMOUNTS[id], type: "recurring", livemode: false,
-      recurring: { interval: "month", interval_count: 1 }, currency_options: { usd: {} }, tax_behavior: "exclusive", product: { id: "prod_" + id.slice(6), tax_code: "txcd_10103001" },
+      billing_scheme: "per_unit", recurring: { interval: "month", interval_count: 1, usage_type: "licensed" }, currency_options: { usd: {} }, tax_behavior: "exclusive", product: { id: "prod_" + id.slice(6), tax_code: "txcd_10103001" },
     };
   }
 
   private subscriptionBody(sub: Subscription): Record<string, unknown> {
     return {
-      id: sub.id, object: "subscription", status: sub.status, customer: sub.customer, livemode: false,
+      id: sub.id, object: "subscription", status: sub.status, customer: sub.customer, currency: "usd", livemode: false,
       collection_method: "charge_automatically", pause_collection: null, default_payment_method: null, default_source: null,
       cancel_at_period_end: sub.cancel_at_period_end, cancel_at: sub.cancel_at_period_end ? sub.period.end : null,
       automatic_tax: { enabled: sub.tax, disabled_reason: null },

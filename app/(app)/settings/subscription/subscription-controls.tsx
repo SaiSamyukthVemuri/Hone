@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { ChargeConsentBox } from "@/components/billing/charge-consent";
-import { costsMore, PLAN_CHANGE_DETAILS, planChangeConsentLabel, planChangeConsentValue } from "@/lib/subscriptions/charge-consent";
+import { PLAN_CHANGE_DETAILS, planChangeConsentLabel, planChangeConfirmation } from "@/lib/subscriptions/charge-consent";
 import { planPriceLabel, PLANS, PLAN_KEYS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
 import type { SoloImpact } from "@/lib/subscriptions/owner-billing";
 import { changeSubscription } from "./actions";
@@ -31,11 +31,12 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
   }, []);
   const title = useId();
   const cancel = kind === "cancel";
+  const currentRate = monthly === undefined ? "Rate unavailable" : planPriceLabel(current, monthly);
   const downgrading = !cancel && current === "studio" && selected === "solo";
   const affectsTeam = downgrading && soloImpact && (soloImpact.members.length > 0 || soloImpact.invitations.length > 0);
   const changing = !cancel && selected !== current;
   const consent = changing && periodEnd
-    ? { value: planChangeConsentValue(selected, periodEnd), label: planChangeConsentLabel(current, selected, periodEnd) } : null;
+    ? { ...planChangeConfirmation(current, selected, periodEnd, monthly), label: planChangeConsentLabel(current, selected, periodEnd) } : null;
   const confirmLabel = cancel ? "Cancel at end of billing period" : affectsTeam ? "Remove team access and switch to Solo" : "Switch to " + PLANS[selected].label;
   return <div>
     <Button size="sm" variant={cancel ? "danger" : undefined} onClick={() => { setSelected(current); dialog.current?.showModal(); }}>{cancel ? "Cancel subscription" : "Change tier"}</Button>
@@ -52,7 +53,7 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
             {PLAN_KEYS.map(key => {
               return <label key={key} className={'flex items-start gap-3 rounded-lg border p-3 ' + (selected === key ? 'border-fg bg-surface-sunken' : 'border-line')}>
                 <input className="mt-1" name="target" value={key} type="radio" checked={selected === key} onChange={() => setSelected(key)}/>
-                <span className="min-w-0 flex-1 text-sm"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><strong>{PLANS[key].label}{key === current && ", current"}</strong><span>{planPriceLabel(key, key === current ? monthly : undefined)}</span></span>
+                <span className="min-w-0 flex-1 text-sm"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><strong>{PLANS[key].label}{key === current && ", current"}</strong><span>{key === current ? currentRate : planPriceLabel(key)}</span></span>
                 <span className="mt-1 block text-fg-muted">{teamAllowance(key)}</span>
                 </span>
               </label>;
@@ -72,7 +73,7 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
           </> : <p>Refresh this page to load the team affected by this change.</p>}
         </div>}
         {changing && !consent && <p role="alert" className="text-sm">We couldn’t load your renewal date. Refresh this page before you change your tier.</p>}
-        {consent && (costsMore(current, selected) ? <ChargeConsentBox {...consent} details={PLAN_CHANGE_DETAILS}/> : <div className="space-y-2 text-sm">
+        {consent && (consent.requiresTick ? <ChargeConsentBox {...consent} details={PLAN_CHANGE_DETAILS}/> : <div className="space-y-2 text-sm">
           <input type="hidden" name="charge_consent" value={consent.value}/>
           <p className="font-medium">{consent.label}</p>
           <p>{PLAN_CHANGE_DETAILS}</p>

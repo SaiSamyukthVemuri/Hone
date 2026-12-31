@@ -4,7 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import DataSettingsPage from "@/app/(app)/settings/data/page";
+import { RESOURCES_BY_DIVERGENT_MIGRATION } from "@/lib/export/resource-inventory";
 
+const inventoryProbes: string[] = Object.values(RESOURCES_BY_DIVERGENT_MIGRATION).map(([table]) => table);
 const { client, identity } = vi.hoisted(() => ({ client: vi.fn(), identity: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: client }));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: identity }));
@@ -23,13 +25,14 @@ function fixture(studio: string, failure?: { table: string; response: Response |
     retry: false,
     fetch: async (input, init) => {
       const request = new Request(input, init);
-      reads.push(request);
       const url = new URL(request.url);
       const table = url.pathname.split("/").at(-1)!;
+      if (!inventoryProbes.includes(table)) reads.push(request);
       if (failure?.table === table) {
         if (failure.response instanceof Error) throw failure.response;
         return failure.response;
       }
+      if (inventoryProbes.includes(table)) return new Response("[]", { headers: { "content-type": "application/json" } });
       const query = url.searchParams;
       const entry = table.endsWith("_entries");
       const filter = query.get(entry ? "sessions.studio_id" : "studio_id");
@@ -56,6 +59,26 @@ async function renderOwnerPage() {
   expect(page.querySelector('a[href="/settings/import"]')?.textContent).toBe("How importing works");
   return page;
 }
+
+describe("the list of records the export leaves out", () => {
+  it("names only the record types this database has", async () => {
+    fixture("a", {
+      table: "client_id_photos",
+      response: Response.json({ code: "PGRST205", message: "Could not find the table 'public.client_id_photos' in the schema cache" }, { status: 404 }),
+    });
+    const page = await renderOwnerPage();
+    const listed = Array.from(page.querySelectorAll("details li > span:first-child")).map((e) => e.textContent);
+    expect(listed).toContain("permission_audit");
+    expect(listed.filter((r) => (RESOURCES_BY_DIVERGENT_MIGRATION["0375"] as readonly string[]).includes(r ?? ""))).toEqual([]);
+  });
+  it("says the list could not be loaded, and still shows the counts, when that is unknown", async () => {
+    fixture("a", { table: "client_id_photos", response: Response.json({ code: "57014", message: "timeout" }, { status: 500 }) });
+    const page = await renderOwnerPage();
+    expect(page.querySelector('[role="alert"]')?.textContent).toBe("We couldn’t load the list of records this export leaves out.");
+    expect(page.textContent).toContain("2 clients");
+    expect(page.textContent).not.toContain("Not included yet");
+  });
+});
 
 describe("Your data counts", () => {
   it.each([

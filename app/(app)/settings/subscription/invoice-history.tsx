@@ -14,18 +14,33 @@ const statuses = {
 const linkStyle = "inline-flex min-h-11 items-center text-sm font-medium underline decoration-line-strong underline-offset-4 hover:decoration-current";
 
 function Amount({ row }: { row: InvoiceRow }) {
+  if (!Number.isSafeInteger(row.total) || !/^[a-z]{3}$/.test(row.currency)) return <span>Amount unavailable</span>;
   const money = (cents: number) => subscriptionMoney(cents, row.currency);
   return <>
     <span className="block text-fg">{money(row.total)}</span>
-    {row.tax > 0 && <span className="block text-xs text-fg-muted">{money(row.total - row.tax)} plus {money(row.tax)} tax</span>}
-    {row.credited > 0 && <span className="block text-xs text-fg-muted">{money(row.credited)} credited</span>}
+    {Number.isSafeInteger(row.tax) && row.tax > 0 && <span className="block text-xs text-fg-muted">{money(row.total - row.tax)} plus {money(row.tax)} tax</span>}
+    {row.balanceApplied !== undefined && <span className="block text-xs text-fg-muted">
+      {row.balanceApplied > 0 ? "Account credit used: " : "Earlier balance: "}{money(Math.abs(row.balanceApplied))}
+    </span>}
+    {row.amountPaid !== undefined && row.amountPaid !== row.total &&
+      <span className="block text-xs text-fg-muted">Amount paid: {money(row.amountPaid)}</span>}
+    {row.refunded === null && <span className="block text-xs text-fg-muted">Refund status unavailable</span>}
+    {typeof row.refunded === "number" && row.refunded > 0 && <span className="block text-xs text-fg-muted">{money(row.refunded)} refunded</span>}
+    {row.credited === null && <span className="block text-xs text-fg-muted">Credit note details unavailable</span>}
+    {row.credited !== null && Number.isSafeInteger(row.credited) && row.credited > 0 && <span className="block text-xs text-fg-muted">
+      {money(row.credited)} in credit notes
+      {row.postPaymentNote !== false && typeof row.refunded === "number" && row.refunded > 0 &&
+        <span className="block">Credit notes may include the refund shown.</span>}
+    </span>}
   </>;
 }
 
 export function InvoiceHistory({ initial, studioId, timezone }: {
   initial: InvoicePage; studioId: string; timezone: string;
 }) {
-  const [older, setOlder] = useState<InvoicePage>({ rows: [], next: initial.next });
+  const [older, setOlder] = useState<InvoicePage & { loaded: ReadonlySet<string> }>({
+    rows: [], next: initial.next, loaded: new Set<string>(),
+  });
   const existing = new Set(initial.rows.map(row => row.id));
   const rows = [...initial.rows, ...older.rows.filter(row => !existing.has(row.id))];
   const [error, setError] = useState(false);
@@ -36,11 +51,20 @@ export function InvoiceHistory({ initial, studioId, timezone }: {
     setError(false);
     startTransition(async () => {
       const result = await loadOlderInvoices(studioId, cursor).catch(() => null);
-      if (!result) { setError(true); return; }
+      // Constraint: a page can contain only drafts, so remember cursors even when it adds no rows.
+      if (!result || (result.next !== null && (result.next === cursor || older.loaded.has(result.next) ||
+        rows.some(row => row.id === result.next)))) {
+        setError(true);
+        return;
+      }
       setOlder(previous => {
         if (previous.next !== cursor) return previous;
         const ids = new Set(previous.rows.map(row => row.id));
-        return { next: result.next, rows: [...previous.rows, ...result.rows.filter(row => !ids.has(row.id))] };
+        return {
+          next: result.next,
+          rows: [...previous.rows, ...result.rows.filter(row => !ids.has(row.id))],
+          loaded: new Set(previous.loaded).add(cursor),
+        };
       });
     });
   }
@@ -55,7 +79,8 @@ export function InvoiceHistory({ initial, studioId, timezone }: {
             <th scope="col" className="px-2.5 py-3 text-right font-medium sm:px-4">Actions</th></tr>
         </thead>
         <tbody className="divide-y divide-line">{rows.map(row => {
-          const [label, tone] = statuses[row.status];
+          const [label, tone] = row.status === "paid" && row.refunded && row.refunded === row.amountPaid
+            ? ["Refunded", "neutral"] as const : statuses[row.status];
           const date = formatter.format(row.date * 1000);
           return <tr key={row.id}>
             <td className="px-2.5 py-3 sm:px-4"><time dateTime={new Date(row.date * 1000).toISOString()}>{date}</time>

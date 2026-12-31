@@ -15,7 +15,33 @@ per-rollout closeouts: [0155](../runbooks/0155-probe-inventory-linkage-rollout.m
 [0157](../runbooks/0157-whole-session-copy-rollout.md)
 
 
-## Current state (2026-12-27, after the paid sign-up applies)
+## Current state (2026-12-28, after #2430)
+
+The December 28 production read-back recorded 383 applied versions through `0710`. Version `0319` is pending along with four other repository migrations below the maximum. All 40 claimed numbers from `0670` through `0709` stay reserved and unhosted. A matching maximum does not imply matching schemas. The 24-hour follow-up for this four-stage batch needs separate evidence.
+
+| Field | Value |
+|---|---|
+| **Hosted (production) migration max** | **0710**, declared in `docs/production/migration-state.json` after the notification and waitlist changes. |
+| **Repo migration max** | **0710** (`0710_notification_text_is_fixed.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
+| **Remote-only migrations** | See `hosted_without_repo_file` in the canonical record for `0287`, `0302` and `0303`. |
+| **Pending migrations** | `0319`, `0375`, `0384`, `0443` and `0453`. Each requires its own approved out-of-order package. |
+| **Next free number** | Next free number is **0711** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
+| **Project ref** | Canonical Hone production project. |
+
+### December 28 notification and waitlist read-back
+
+The owner ran one sealed batch for [#2430](https://github.com/SaiSamyukthVemuri/Hone/pull/2430). Each stage returned APPLIED+VERIFIED with matching history and catalog pins. The order follows the execution receipt.
+
+| Order | Version | Scope | History rows | Maximum |
+|---|---|---|---|---|
+| 1 | `0451` | Operator alerts | 380 | `0669` |
+| 2 | `0568` | Owner-only notifications | 381 | `0669` |
+| 3 | `0710` | Notification update scope | 382 | `0710` |
+| 4 | `0367` | Owner waitlist booking counts | 383 | `0710` |
+
+The last stage was `0367`. Its sealed read-back ran from 2026-12-28T20:34:22Z through 20:34:27Z and confirmed the expected version set, one `0367`, the catalog, permissions and existing tax protections. The runner reconciled the marker at 20:34:28Z. All times are client-side UTC. The separate configuration check passed for operator alerts, owner notifications, read status updates, bell access and waitlist counts. The earlier `0596` 24-hour read passed on December 28 at 20:09:30–20:09:32Z and covers the previous batch only. It cannot establish the follow-up for `0367`. Do not reapply any of these stages.
+
+## Previous state (2026-12-27, after the paid sign-up applies)
 
 > **CURRENT RELATIONSHIP** The repository is ahead of the hosted maximum. Texting migration `0730` is pending. The pending row reflects the last recorded production state. Reconcile the separate #2430 apply receipt before preparing #2421. Do not repeat an applied migration. The 24-hour read after the applies of 2026-12-27 is still open. The unhosted numbers below the maximum are declared in `hosted_out_of_order`. Above `0454` these stay unhosted: `0455` to `0459`, `0462` to `0465`, `0467`, `0473`, `0474`, `0476`, `0478` to `0480`, `0482` to `0489`, `0491` to `0494`, `0496`, `0497`, `0500` to `0504`, `0506`, `0507`, `0509`, `0510`, `0512` to `0515`, `0517`, `0519` to `0525`, `0527` to `0534`, `0537` to `0546`, `0548` to `0557`, `0559` to `0568`, `0576` to `0594`, `0608` to `0651`, `0653`, `0655`, `0657`, `0659` to `0665`, `0667`. Any later application below the maximum requires its own approved out-of-order package.
 
