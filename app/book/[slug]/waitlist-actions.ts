@@ -88,6 +88,7 @@ async function sendClientAcknowledgement(
   emailFingerprint: string | null,
   eventScope: string | null = null,
   textsReconsentUrl: string | null = null,
+  noticeAdmin?: ReturnType<typeof createAdminClient>,
 ): Promise<void> {
   try {
     const clientEmail = buildNewClientWaitlistClientEmail({
@@ -97,6 +98,7 @@ async function sendClientAcknowledgement(
       textsReconsentUrl,
     });
     const clientSend = await sendWaitlistEmailIdempotent({
+      notice: noticeAdmin ? { admin: noticeAdmin, purpose: "waitlist_join_acknowledgement" } : undefined,
       studioIdentity: {
         displayName: studio.name,
         replyTo: resolveReplyTo(studioClientContactEmail(studio)),
@@ -272,7 +274,7 @@ async function submitToDurableWaitlist(
 
     const textsReconsentUrl =
       smsConsent && entryId ? await offerWaitlistReconsentLink(admin, { studioId: studio.id, entryId }, new Date()) : null;
-    await sendClientAcknowledgement(studio, submission, emailFingerprint, entryId, textsReconsentUrl);
+    await sendClientAcknowledgement(studio, submission, emailFingerprint, entryId, textsReconsentUrl, admin);
 
     logWaitlistEvent("new_client_waitlist_joined", {
       studioId: studio.id,

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   provisionStudioSmsSender,
   searchAvailableSenderNumbers,
@@ -1136,6 +1136,63 @@ describe("atomic check-and-renew", () => {
 // ---------------------------------------------------------------------------
 // 3. The lost finalize — the failure the whole design is built around
 // ---------------------------------------------------------------------------
+
+describe("binding the recovered purchase", () => {
+  const num = "+18445550100";
+  const request = { country: "US", phoneNumber: num, areaCode: null };
+  const id = `PN${"a".repeat(32)}`;
+  const service = `MG${"b".repeat(32)}`;
+
+  it.each([
+    { phoneNumber: "+18445550101", phoneNumberSid: id, messagingServiceSid: service },
+    { phoneNumber: num, phoneNumberSid: null, messagingServiceSid: null },
+    { phoneNumber: null, phoneNumberSid: id, messagingServiceSid: null },
+    { phoneNumber: null, phoneNumberSid: null, messagingServiceSid: service },
+  ])("holds a conflicting or partial claim on recovery %#", async (found) => {
+    vi.spyOn(provider, "lookupResourcesByClaim").mockResolvedValue({ ok: true, found });
+    const release = vi.spyOn(store, "releaseUnpurchased");
+    expect(await attempt(request)).toMatchObject({
+      result: "failed", reason: "provider_resource_mismatch", mayOwnUnfinalizedResources: true, retryable: false,
+    });
+    expect(provider.calls).toMatchObject({ purchase: 0, attach: 0, inboundWebhook: 0, statusCallback: 0, createService: 0 });
+    expect(release).not.toHaveBeenCalled();
+    expect(store.live(STUDIO_A)?.status).toBe("error");
+  });
+
+  it("never installs a different number returned from a purchase", async () => {
+    vi.spyOn(provider, "purchaseNumber").mockImplementation(async (order) => {
+      expect(await order.authorize()).toBe(true);
+      return { ok: true, phoneNumber: "+18445550101", phoneNumberSid: id };
+    });
+    expect(await attempt(request)).toMatchObject({
+      result: "failed", reason: "provider_resource_mismatch", mayOwnUnfinalizedResources: true, retryable: false,
+    });
+    expect(provider.calls).toMatchObject({ createService: 0, attach: 0, inboundWebhook: 0 });
+    expect(store.live(STUDIO_A)?.phoneNumberSid).toBeNull();
+  });
+
+  it("holds an earlier dispatch despite a later empty lookup and a successful availability check", async () => {
+    const contract: ProvisioningStore = store;
+    vi.spyOn(contract, "allowPurchase").mockResolvedValue({ answer: "reconcile", boughtToday: 1, heldNow: 1 });
+    const release = vi.spyOn(store, "releaseUnpurchased");
+    expect(await attempt(request)).toMatchObject({
+      result: "failed", reason: "provider_resource_mismatch", mayOwnUnfinalizedResources: true, retryable: false,
+    });
+    expect(provider.calls).toMatchObject({ purchase: 0, createService: 0 });
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it("a timeout followed by an exact positive read continues without a second order", async () => {
+    provider.reset({ purchaseThenLoseResponse: true });
+    expect(await attempt(request)).toMatchObject({ result: "failed", mayOwnUnfinalizedResources: true });
+    const reserve = vi.spyOn(store, "allowPurchase");
+    const bind = vi.spyOn(store, "parkForVerification").mockResolvedValue("awaiting_verification");
+    expect(await attempt(request)).toMatchObject({ result: "awaiting_verification", adopted: true, phoneNumber: num });
+    expect(bind).toHaveBeenCalledWith(expect.objectContaining({ phoneNumber: num }));
+    expect(reserve).not.toHaveBeenCalled();
+    expect(provider.calls.purchase).toBe(1);
+  });
+});
 
 describe("provider succeeded, Hone lost the write", () => {
   it("PURCHASE_SUCCESS_FINALIZE_FAILURE: the retry adopts, it does not re-buy", async () => {

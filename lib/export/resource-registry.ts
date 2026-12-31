@@ -1804,6 +1804,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The outbound SMS delivery ledger, live since migration 0206 (SMS-00): one row per appointment or waitlist-invitation text attempt, with its purpose, status, skip reason and timestamps. It holds no message body and no phone number. Studio-scoped operational history, so PENDING rather than EXCLUDED, and field-review-required for the same reason as studio_sms_senders: provider_message_sid is Hone's provider identifier for one message and carries no customer meaning, while the status history is what a studio would recognise (whether a reminder reached a client). No export surface ships in SMS-00.",
   },
+  us_texting_number_orders: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "0732 keeps the provider order journal for a Hone texting number. The claim reference, lease generation and any refusal code are for resolving an uncertain purchase and carry no client agreement or payment details.",
+  },
   us_texting_decisions: {
     kind: "excluded",
     category: "platform",

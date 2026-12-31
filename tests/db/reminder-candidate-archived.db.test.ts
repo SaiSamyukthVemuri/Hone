@@ -240,6 +240,7 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
 
 it("HON-252 excludes 200 malformed destinations before the page limit and rereads a corrected number without touching email", async () => {
   const group = await seedStudio("rem-malformed");
+  await adminQuery("update public.studios set buffer_minutes=0 where id=$1", [group.studioId]);
   const block = await adminQuery(
     `with entries as (
        insert into public.clients(id,studio_id,name,phone,sms_consent_at,sms_consent_source)
@@ -267,9 +268,19 @@ it("HON-252 excludes 200 malformed destinations before the page limit and reread
   const email = await run({ limit: 1 }).eq("studio_id", group.studioId);
   expect(email.error).toBeNull();
   expect(email.data?.map((row) => row.id)).toEqual([ordered[0].id]);
-  await adminQuery("update public.clients set phone='+1 (416) 555-0198' where id=$1", [ordered[0].client_id]);
-  await adminQuery("update public.clients set sms_consent_at=now(), sms_consent_source='practitioner' where id=$1", [ordered[0].client_id]);
-  expect((await read()).data?.map((row) => row.id)).toEqual([ordered[0].id]);
+  const before = await adminQuery(
+    "select sms_consent_at::text, sms_consent_source from public.clients where id=$1",
+    [ordered[0].client_id],
+  );
+  const corrected = await adminQuery(
+    `update public.clients set phone='+1 (416) 555-0198' where id=$1 returning sms_consent_at::text, sms_consent_source`,
+    [ordered[0].client_id],
+  );
+  expect(corrected.rows).toHaveLength(1);
+  expect(corrected.rows).toEqual(before.rows);
+  const retry = await read();
+  expect(retry.error).toBeNull();
+  expect(retry.data?.map((row) => row.id)).toEqual([ordered[0].id]);
   const untouched = await adminQuery(
     "select count(*)::int n from public.appointments where studio_id=$1 and sms_reminder_2h_send_attempts=0 and sms_reminder_2h_sent_at is null and reminder_24h_send_attempts=0",
     [group.studioId],

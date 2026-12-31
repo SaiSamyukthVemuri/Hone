@@ -1,4 +1,5 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   sendWaitlistEmailIdempotent,
   type IdempotentEmailTransport,
@@ -36,6 +37,7 @@ export type DeliveryStudio = {
 };
 
 export async function sendWaitlistInvitationEmail(args: {
+  noticeAdmin?: SupabaseClient;
   studio: DeliveryStudio;
   invitationId: string;
   recipientEmail: string;
@@ -87,6 +89,7 @@ export async function sendWaitlistInvitationEmail(args: {
   });
 
   const outcome = await sendWaitlistEmailIdempotent({
+    notice: args.noticeAdmin ? { admin: args.noticeAdmin, purpose: "waitlist_invitation" } : undefined,
     namespace: "client",
     studioId: args.studio.id,
     eventScope: args.invitationId,

@@ -140,6 +140,7 @@ function callSql(f: FnRow): string | null {
   return `select to_jsonb(t) as j from ${fn} as t`;
 }
 function paramsFor(f: FnRow, studio: SeededStudio): unknown[] {
+  if (f.key === "owner_delivery_history/4") return [studio.studioId, false, null, null];
   if (f.name === "owner_sms_renewals") return [studio.studioId, null, 5];
   if (f.name === "owner_appointment_change_sms") return [studio.studioId, true, true];
   if (f.name === "edit_studio_portal_presentation") return [studio.studioId, 1, "publish", null];
@@ -164,6 +165,8 @@ function paramsFor(f: FnRow, studio: SeededStudio): unknown[] {
 const MACHINES_ON_FOR_ALL = "update public.platform_rollouts set mode = 'all' where key = 'machine_switches'";
 const PRELUDE: Record<string, string> = {
   "client_id_photo_wording_current/1": "select public.approve_client_id_photo_wording(version) from public.client_id_photo_wording_versions where approved_at is null",
+  "owner_delivery_history/4": `insert into public.sms_outbound_messages(studio_id,purpose,appointment_id,status,skip_reason)
+     values ($1,'appointment_reminder_2h',$2,'skipped','no_consent')`,
   "get_studio_machine_choices/0": MACHINES_ON_FOR_ALL,
   "set_studio_machine_default/2": MACHINES_ON_FOR_ALL,
   "set_studio_machine_model/3": MACHINES_ON_FOR_ALL,
@@ -183,7 +186,7 @@ async function probe(actor: Actor, f: FnRow, studio: SeededStudio): Promise<Outc
     if (PRELUDE[f.key] && actor.uid !== "anon") {
       // as the database owner, then back to the caller's role; the JWT claims are a transaction-local setting and survive the role change
       await q("reset role");
-      await q(PRELUDE[f.key]);
+      await q(PRELUDE[f.key], f.key === "owner_delivery_history/4" ? [studio.studioId, apptId] : undefined);
       await q("set local role authenticated");
     }
     let outcome: Outcome;
@@ -429,6 +432,7 @@ describe("C2 + C4: the actor matrix with real ids", () => {
       if (!c || c.cls === "pure" || c.cls === "platform") continue;
       for (const k of ["recA", "recB", "inactive", "pracB", "stranger"] as const) {
         const o = await probe(actors[k], f, A);
+        if (f.key === "owner_delivery_history/4") expect(sig(o), k).toBe("error:42501|not allowed");
         if (c.cls === "desk" && k === "recA") continue; // the desk's own surface: see the desk block
         if (!refused(o) || (o.writes ?? 0) !== 0) wrong.push(`${f.key} as ${k}: ${o.kind}${o.writes ? ` writes=${o.writes}` : ""}`);
         if (k === "recA") {
@@ -477,7 +481,7 @@ describe("C2 + C4: the actor matrix with real ids", () => {
       if (!c || c.cls === "pure" || c.cls === "platform" || c.cls === "invite") continue;
       const o = await probe(owner, f, A);
       const r = await probe(actors.recA, f, A);
-      if (f.name === "owner_sms_renewals") {
+      if (f.name === "owner_sms_renewals" || f.key === "owner_delivery_history/4") {
         expect(o).toEqual({ kind: "data", rows: 1, writes: 0 });
         expect(sig(r)).toBe("error:42501|not allowed");
       }

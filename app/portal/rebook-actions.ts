@@ -22,6 +22,8 @@ import {
   type PortalBookableService,
 } from "@/lib/portal/queries";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { confirmationRecoveryProof } from "@/lib/sms/confirmation-recovery";
+import { clientNotice } from "@/lib/email/client-notice";
 import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
 import { anyAvailableUnionServiceId, loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
 import {
@@ -799,6 +801,10 @@ export async function bookAnotherAppointmentAction(
         () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin }),
       );
 
+  const confirmationNotice = clientNotice(admin, {
+    studioId: studio.id, subjectId: createdId, clientId, startsAt: created.starts_at,
+    purpose: "appointment_confirmation",
+  });
   const sendClientConfirmation = async (): Promise<ConfirmationEmailStatus> => {
     let status: ConfirmationEmailStatus = "disabled";
     if (studio.send_confirmation_emails && !clientEmail) {
@@ -829,7 +835,8 @@ export async function bookAnotherAppointmentAction(
         { ok: false, error: "confirmation sender threw", retryable: false },
         () =>
           sendBookingConfirmationToClient({
-        nameReader: admin,
+            nameReader: admin,
+            clientNotice: confirmationNotice,
             appointment: created,
             service: service.service,
             studio,
@@ -890,7 +897,7 @@ export async function bookAnotherAppointmentAction(
     });
   }
 
-  await postCommit("portal_rebook_confirmation_sms_threw", undefined, () =>
+  const smsResult = await postCommit("portal_rebook_confirmation_sms_threw", undefined, () =>
     sendBookingConfirmationSmsToClient({
       admin,
       appointmentId: createdId,
@@ -907,6 +914,9 @@ export async function bookAnotherAppointmentAction(
       manageUrl,
     }),
   );
+  if (!confirmationEmailQueued && await confirmationNotice.recover(() => confirmationRecoveryProof(smsResult, clientPhone))) {
+    confirmationEmailStatus = "sent";
+  }
 
   if (
     assignedPractitioner?.email &&

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
@@ -719,6 +720,172 @@ describe("owner decision, 11 Dec 2026: a STOP carries over when a studio moves f
       await setStatus(q, own.id, "pending");
       await setStatus(q, own.id, "verified");
       expect(await blocked(q, C, client, own.phone)).toBe(false);
+    });
+  });
+  const freshAppointment = async (q: UserQuery) => {
+    const appointment = await q(
+      `insert into public.appointments
+         (studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, status, cancellation_token_hash)
+       values ($1,$2,$3,now()+interval '1 day',now()+interval '1 day 1 hour',60,'confirmed',$4) returning id`,
+      [C.studioId, C.practitionerId, C.clientId, randomUUID().replace(/-/g, "").repeat(2)],
+    );
+    return appointment.rows[0]!.id as string;
+  };
+  it.each([
+    { purpose: "appointment_reschedule", status: "claimed", carries: true },
+    { purpose: "appointment_cancellation", status: "claimed", carries: true },
+    { purpose: "appointment_reschedule", status: "skipped", carries: false },
+    { purpose: "appointment_cancellation", status: "refused", carries: false },
+  ])("0737 shared STOP after a sole $purpose with status $status and no SID", async ({ purpose, status, carries }) => {
+    await inTx(async (q) => {
+      const sh = await shared(q);
+      const phone = randomNanpTestNumber("555");
+      const appointment = await freshAppointment(q);
+      const { rows } = await q(
+        `insert into public.sms_outbound_messages (studio_id, purpose, appointment_id, status, skip_reason)
+         values ($1,$2,$3,$4,case when $4 = 'skipped' then 'quiet_hours' end) returning id, provider_message_sid`,
+        [C.studioId, purpose, appointment, status],
+      );
+      expect(rows[0]!.provider_message_sid).toBeNull();
+      expect((await q("select public.note_sms_send_destination($1,$2,$3) as ok", [rows[0]!.id, sh, phone])).rows[0]!.ok).toBe(true);
+      expect(await keyword(q, sh, phone, "stop")).toBe("recorded");
+      const own = await approve(q, C);
+      expect(await blocked(q, C, phone, own.phone)).toBe(carries);
+      const other = await approve(q, D);
+      expect(await blocked(q, D, phone, other.phone)).toBe(false);
+      if (carries) {
+        const { rows: origin } = await q(
+          `select k->>'standing_stops_copied_from' = $4 as original
+             from jsonb_array_elements(public.sms_send_permission_facts($1,$2)->'keywords') k where k->>'sender' = $3`,
+          [C.studioId, phone, own.phone, sh],
+        );
+        expect(origin).toEqual([{ original: true }]);
+        expect(await keyword(q, own.phone, phone, "start")).toBe("restored");
+        await setStatus(q, own.id, "pending");
+        await setStatus(q, own.id, "verified");
+        expect(await blocked(q, C, phone, own.phone)).toBe(false);
+      }
+      expect(await blocked(q, C, phone, sh)).toBe(true);
+    });
+  });
+  it.each([
+    { channel: "sms", kind: "reminder_24h", outcome: "pending", carries: true },
+    { channel: "sms", kind: "reminder_2h", outcome: "unknown", carries: true },
+    { channel: "sms", kind: "reminder_24h", outcome: "accepted", carries: true },
+    { channel: "sms", kind: "reminder_2h", outcome: "released", carries: false },
+    { channel: "sms", kind: "reminder_24h", outcome: "prepared", carries: false },
+    { channel: "email", kind: "reminder_24h", outcome: "accepted", carries: false },
+  ])("0737 after a move with only a $channel $kind $outcome on the prior start", async ({ channel, kind, outcome, carries }) => {
+    await inTx(async (q) => {
+      const sh = await shared(q);
+      const phone = randomNanpTestNumber("555");
+      const email = "prior-start@harness.invalid";
+      await q(`update public.studios set timezone='UTC', practitioner_capacity_enabled=false,
+               send_24h_sms_reminders=true, send_2h_sms_reminders=true, send_24h_reminders=true where id=$1`, [C.studioId]);
+      await q("update public.clients set phone=$1,email=$2 where id=$3", [phone, email, C.clientId]);
+      await q("update public.clients set sms_consent_at=now(),sms_consent_source='public_booking' where id=$1", [C.clientId]);
+      const appointment = await freshAppointment(q);
+      const claim = (await q(
+        `select result, generation, claim_token::text, starts_at::text from public.claim_appointment_reminder_v2(
+           $1,$2,$3,now()+interval '23 hours',now()+interval '25 hours')`,
+        [appointment, channel, kind],
+      )).rows[0]!;
+      expect(claim.result).toBe("claimed");
+      const key = [appointment, channel, kind, claim.generation, claim.claim_token, claim.starts_at];
+      if (outcome !== "prepared") {
+        const dispatched = await q(
+          `select public.begin_appointment_reminder_handoff($1,$2,$3,$4,$5,$6,$7,$8,
+             encode(sha256(convert_to($1::uuid::text||chr(10)||$9::text,'UTF8')),'hex'),'UTC',false) as ok`,
+          [...key, C.studioId, C.clientId, channel === "sms" ? phone : email],
+        );
+        expect(dispatched.rows[0]!.ok).toBe(true);
+        if (outcome !== "pending") {
+          const saved = await q("select public.record_appointment_reminder_v2($1,$2,$3,$4,$5,$6,$7,$8,true) as result",
+            [...key, outcome === "accepted", outcome === "unknown"]);
+          expect(saved.rows[0]!.result).toBe("recorded");
+        }
+      }
+      const moved = await q(
+        `select result from public.move_or_reassign_appointment($1,$2,$3,null,now()+interval '1 day',
+           now()+interval '1 day 1 hour',now()+interval '2 days',true)`,
+        [appointment, C.studioId, C.practitionerId],
+      );
+      expect(moved.rows[0]!.result).toBe("moved");
+      const history = await q(
+        `select d.state, d.starts_at <> a.starts_at as prior,
+                greatest(a.sms_confirmation_send_attempts,a.sms_reminder_2h_send_attempts,a.sms_reminder_24h_send_attempts) as attempts,
+                exists (select 1 from public.sms_outbound_messages m where m.studio_id=a.studio_id) as ledger
+           from public.appointments a join public.appointment_reminder_deliveries d on d.appointment_id=a.id where a.id=$1`,
+        [appointment],
+      );
+      expect(history.rows).toEqual([{ state: outcome, prior: true, attempts: 0, ledger: false }]);
+      expect(await keyword(q, sh, phone, "stop")).toBe("recorded");
+      const number = ev("+18445550196");
+      await seedSender(C, number, q);
+      const register = (status: string) => q(
+        `insert into public.studio_sms_sender_registrations (studio_id, sender_id, phone_number, kind, status)
+           values ($1,$2,$3,'toll_free_verification',$4)
+           on conflict (sender_id, phone_number, kind) do update set status=excluded.status`,
+        [C.studioId, senderIds.get(C.studioId), number.phone, status],
+      );
+      await register("pending");
+      expect(await blocked(q, C, phone, number.phone)).toBe(false);
+      await register("approved");
+      expect(await blocked(q, C, phone, number.phone)).toBe(carries);
+      expect(await blocked(q, C, phone, sh)).toBe(true);
+      const other = await approve(q, D);
+      expect(await blocked(q, D, phone, other.phone)).toBe(false);
+    });
+  });
+  it.each([
+    { state: "legacy_pending", attempts: 1, carries: true },
+    { state: "legacy_hold", attempts: 1, carries: true },
+    { state: "legacy_unbounded", attempts: 1, carries: true },
+    { state: "legacy_hold", attempts: 0, carries: false },
+  ])("0737 a prior $state with $attempts SMS attempts", async ({ state, attempts, carries }) => {
+    await inTx(async (q) => {
+      const sh = await shared(q);
+      const phone = randomNanpTestNumber("555");
+      const appointment = await freshAppointment(q);
+      await q(
+        `insert into public.appointment_reminder_deliveries
+           (appointment_id,studio_id,channel,kind,starts_at,generation,attempts,state)
+         values ($1,$2,'sms','reminder_2h',now()+interval '2 hours',0,$3,$4)`,
+        [appointment, C.studioId, attempts, state],
+      );
+      expect(await keyword(q, sh, phone, "stop")).toBe("recorded");
+      const own = await approve(q, C);
+      expect(await blocked(q, C, phone, own.phone)).toBe(carries);
+    });
+  });
+  it("0737 leaves existing 0458 markers intact through adoption, rollback and reapproval", async () => {
+    const inner = (path: string) => readFileSync(path, "utf8").replace(/^begin;$/m, "").replace(/^commit;$/m, "");
+    const up = inner("supabase/migrations/0737_shared_stop_history.sql");
+    const down = inner("supabase/rollbacks/0737_shared_stop_history.down.sql");
+    await inTx(async (q) => {
+      await q(down);
+      const sh = await shared(q);
+      const phone = randomNanpTestNumber("555");
+      const appointment = await freshAppointment(q);
+      await q(`insert into public.sms_outbound_messages (studio_id,purpose,appointment_id)
+               values ($1,'appointment_cancellation',$2)`, [C.studioId, appointment]);
+      expect(await keyword(q, sh, phone, "stop")).toBe("recorded");
+      const own = await approve(q, C);
+      const marker = async () => (await q(
+        "select created_at::text from public.sms_shared_stop_carries where sender_id=$1 and sender_e164=$2",
+        [own.id, own.phone],
+      )).rows;
+      const before = await marker();
+      expect(before).toHaveLength(1);
+      expect(await blocked(q, C, phone, own.phone)).toBe(false);
+      for (const migration of [up, down, up]) {
+        await q(migration);
+        await setStatus(q, own.id, "pending");
+        await setStatus(q, own.id, "verified");
+        expect(await marker()).toEqual(before);
+        expect(await blocked(q, C, phone, own.phone)).toBe(false);
+        expect(await blocked(q, C, phone, sh)).toBe(true);
+      }
     });
   });
   it("carries the STOP when appointment SMS was claimed but no delivery row was saved", async () => {

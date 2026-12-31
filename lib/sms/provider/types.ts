@@ -156,6 +156,7 @@ export type ProvisionInput = {
 export type NumberOrder = Pick<ProvisionInput, "claimKey" | "phoneNumber"> & {
   // Constraint: authorize once after preparation, immediately before ordering.
   authorize: () => Promise<boolean>;
+  recordRefusal?: (httpStatus: number, refusalCode: number) => Promise<boolean>;
 };
 
 export interface SmsProvisioningProvider {
@@ -196,6 +197,7 @@ export interface SmsProvisioningProvider {
   attachNumberToService(input: {
     messagingServiceSid: string;
     phoneNumberSid: string;
+    phoneNumber: string;
   }): Promise<ProviderAck>;
 
   configureInboundWebhook(input: {

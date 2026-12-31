@@ -202,14 +202,19 @@ describe("reminders after a waitlist acceptance", () => {
     const [t1] = await slots(f, 1);
     const p = await provenEntry(f, "rp");
     const oldInv = (await q(`select id from public.new_client_waitlist_invitations where entry_id=$1`, [p.entryId]))[0].id;
-    const rep = (await q(`select * from public.replace_waitlist_invitation($1,$2,$3,$4)`, [f.studioId, f.userId, p.entryId, oldInv]))[0];
+    const rep = (await q<{ result: string; invitation_id: string | null; raw_token: string | null }>(
+      `select result, invitation_id, raw_token from public.replace_waitlist_invitation($1,$2,$3,$4)`,
+      [f.studioId, f.userId, p.entryId, oldInv],
+    ))[0];
     expect(rep.result).toBe("replaced");
+    if (!rep.raw_token || !rep.invitation_id) throw new Error("Missing replacement invitation");
+    expect(rep.invitation_id).not.toBe(oldInv);
 
     const stale = await book(f, p, "+15555550144", t1);
     expect(stale.appointment_id).toBeNull();
     expect(await apptCount(f.studioId)).toBe(0);
 
-    const fresh = { ...p, token: rep.raw_token as string, cap: await prove(rep.raw_token) };
+    const fresh = { ...p, token: rep.raw_token, cap: await prove(rep.raw_token) };
     const r = await book(f, fresh, "+15555550144", t1);
     assertBooked(r);
     expect(await apptCount(f.studioId)).toBe(1);

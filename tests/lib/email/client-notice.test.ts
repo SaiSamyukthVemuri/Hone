@@ -1,0 +1,267 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clientNotice } from "@/lib/email/client-notice";
+import { sendEmailSafely } from "@/lib/email/send-appointment";
+import { sendWaitlistEmailIdempotent } from "@/lib/email/new-client-waitlist-send";
+import { classifyDelivery } from "@/lib/waitlist/delivery/policy";
+import { SMS_HASH_TEST_KEY_1 } from "@/tests/stubs/sms-hash-test-env";
+import { confirmationRecoveryProof } from "@/lib/sms/confirmation-recovery";
+import type { SmsSendResult } from "@/lib/sms/send-appointment";
+
+const provider = vi.hoisted(() => ({ send: vi.fn(), enabled: true }));
+vi.mock("@/lib/email/client", () => ({
+  FROM_ADDRESS: "studio@harness.local",
+  resend: null,
+  getResendTransport: () => provider.enabled ? { emails: { send: provider.send } } : null,
+}));
+const slot = "a0000000-0000-0000-0000-000000000001";
+const receipt = "b0000000-0000-0000-0000-000000000002";
+const phone = "+12065550167";
+const scope = {
+  studioId: "a0000000-0000-0000-0000-000000000003",
+  subjectId: "a0000000-0000-0000-0000-000000000004",
+  clientId: "a0000000-0000-0000-0000-000000000005",
+  startsAt: "2030-01-02T18:00:00Z", purpose: "appointment_confirmation" as const,
+};
+const payload = { to: "fictional@harness.local", subject: "Fictional", text: "Fictional token", html: "<b>Fictional</b>" };
+const rpc = vi.fn();
+const admin = { rpc } as unknown as SupabaseClient;
+const primary = { data: { id: slot, recovery: false }, error: null };
+const fallback = { data: { id: slot, recovery: true }, error: null };
+const closed = { data: null, error: null };
+const outage = { data: null, error: { code: "08006" } };
+const noRoute = { ok: false, skipped: true, reason: "outside_sender_scope" } as const;
+const routeProof = () => confirmationRecoveryProof(noRoute, phone);
+const accepted = { data: { id: receipt }, error: null };
+
+beforeEach(() => {
+  vi.stubEnv("SMS_PHONE_HASH_KEYS", JSON.stringify({ k1: SMS_HASH_TEST_KEY_1 }));
+  vi.stubEnv("SMS_PHONE_HASH_ACTIVE_KEY", "k1");
+  provider.enabled = true;
+  provider.send.mockReset().mockResolvedValue(accepted);
+  rpc.mockReset().mockResolvedValue({ data: "settled", error: null });
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
+
+describe("one transactional email slot", () => {
+  it.each(["appointment_confirmation", "appointment_reschedule", "appointment_cancellation"] as const)(
+    "binds the current appointment, person, studio, recipient and purpose for %s", async purpose => {
+      vi.stubEnv("SMS_PHONE_HASH_KEYS", "");
+      rpc.mockResolvedValueOnce(primary);
+      const n = clientNotice(admin, { ...scope, purpose });
+      const send = () => sendEmailSafely({ ...payload, clientNotice: n });
+      const [first, second] = await Promise.all([send(), send()]);
+      expect(first.ok).toBe(true);
+      expect(second.ok).toBe(false);
+      expect(rpc.mock.calls[0]).toEqual(["claim_client_notice_email", {
+        p_studio_id: scope.studioId, p_subject_id: scope.subjectId, p_client_id: scope.clientId,
+        p_recipient: payload.to, p_starts_at: scope.startsAt, p_purpose: purpose,
+        p_recovery: null, p_phone: null, p_phone_hashes: null, p_key_ids: null,
+      }]);
+      expect(provider.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(payload), {
+        idempotencyKey: "hone-client-notice-v1/" + slot,
+      });
+      expect(rpc).toHaveBeenLastCalledWith("settle_email_message", {
+        p_message_id: slot, p_provider_email_id: receipt, p_outcome: "accepted",
+        p_provider_error: null, p_skip_reason: null,
+      });
+      const readProof = vi.fn(routeProof);
+      expect(await n.recover(readProof)).toBe(false);
+      expect(readProof).not.toHaveBeenCalled();
+      expect(rpc).toHaveBeenCalledTimes(2);
+    });
+
+  it.each(["outside_sender_scope", "destination_blocked", "terminal"])(
+    "can recover an unclaimed approved notice once after %s", async reason => {
+      rpc.mockResolvedValueOnce(outage).mockResolvedValueOnce(fallback);
+      const n = clientNotice(admin, scope);
+      const message = { ...payload, clientNotice: n, icsContent: "Fictional calendar" };
+      expect((await sendEmailSafely(message)).ok).toBe(false);
+      message.to = "changed@harness.local";
+      expect(provider.send).not.toHaveBeenCalled();
+      const sms: SmsSendResult = reason === "terminal" ? { ok: false, error: "refused", retryable: false }
+        : { ...noRoute, reason };
+      const readProof = vi.fn(() => confirmationRecoveryProof(sms, phone));
+      expect(await Promise.all([n.recover(readProof), n.recover(readProof)])).toEqual([true, false]);
+      expect(readProof).toHaveBeenCalledTimes(1);
+      expect(rpc.mock.calls[1]).toEqual(["claim_client_notice_email", expect.objectContaining({
+        p_studio_id: scope.studioId, p_client_id: scope.clientId, p_subject_id: scope.subjectId,
+        p_recipient: payload.to, p_phone: phone, p_recovery: reason, p_key_ids: ["k1"],
+        p_phone_hashes: [expect.objectContaining({ key_id: "k1" })],
+      })]);
+      expect(provider.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        ...payload, attachments: [{ filename: "appointment.ics", content: Buffer.from("Fictional calendar") }],
+      }), { idempotencyKey: "hone-client-notice-v1/" + slot });
+      expect(rpc).toHaveBeenLastCalledWith("record_email_result", {
+        p_appointment_id: scope.subjectId, p_email_type: "confirmation", p_success: true,
+      });
+      expect(JSON.stringify(rpc.mock.calls)).not.toContain(payload.text);
+      expect(JSON.stringify(rpc.mock.calls)).not.toContain(SMS_HASH_TEST_KEY_1);
+    });
+
+  it("discards the pending notice on a failed or incomplete proof read", async () => {
+    for (const proof of [
+      () => { throw new Error("unavailable"); },
+      () => ({ ...routeProof()!, keyIds: [] }),
+    ]) {
+      rpc.mockResolvedValueOnce(outage);
+      const n = clientNotice(admin, scope);
+      expect((await sendEmailSafely({ ...payload, clientNotice: n })).ok).toBe(false);
+      expect(await n.recover(proof)).toBe(false);
+      expect(await n.recover(routeProof)).toBe(false);
+    }
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(provider.send).not.toHaveBeenCalled();
+  });
+
+  it("does not recover a lost successful claim, a denial, a poor reply or a timed-out decision", async () => {
+    vi.useFakeTimers();
+    for (const response of [closed, fallback, { data: { id: "bad", recovery: false }, error: null }]) {
+      rpc.mockResolvedValueOnce(response);
+      const n = clientNotice(admin, scope);
+      expect((await sendEmailSafely({ ...payload, clientNotice: n })).ok).toBe(false);
+      expect(await n.recover(routeProof)).toBe(false);
+    }
+    const n = clientNotice(admin, scope);
+    rpc.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(primary), 3_000)))
+      .mockResolvedValueOnce(closed);
+    const pending = sendEmailSafely({ ...payload, clientNotice: n });
+    await vi.advanceTimersByTimeAsync(2_501);
+    expect((await pending).ok).toBe(false);
+    expect(await n.recover(routeProof)).toBe(false);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(provider.send).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(5);
+  });
+
+  it("never creates mail from an SMS result or an unverified, deferred, accepted or unknown send", async () => {
+    const n = clientNotice(admin, scope);
+    expect(await n.recover(routeProof)).toBe(false);
+    expect(rpc).not.toHaveBeenCalled();
+    const results: Array<SmsSendResult | undefined> = [
+      { ok: true, messageSid: "fictional" }, { ok: false, error: "timeout", retryable: true }, undefined,
+      ...["quiet_hours_deferred", "phone_opted_out", "permission_read_failed", "not_claimed",
+        "claim_unavailable", "suppression_check_failed", "no_approved_sender"].map(reason => ({ ...noRoute, reason })),
+    ];
+    for (const sms of results) {
+      const current = clientNotice(admin, scope);
+      rpc.mockResolvedValueOnce(outage);
+      await sendEmailSafely({ ...payload, clientNotice: current });
+      expect(await current.recover(() => confirmationRecoveryProof(sms, phone))).toBe(false);
+    }
+    expect(rpc).toHaveBeenCalledTimes(results.length);
+    expect(provider.send).not.toHaveBeenCalled();
+  });
+
+  it("refuses recovery without complete keys, a current phone or the exact recovered claim", async () => {
+    for (const kind of ["wrong-slot", "no-phone", "missing-key", "move", "cancel"]) {
+      const n = clientNotice(admin, { ...scope, purpose: kind === "move" ? "appointment_reschedule"
+        : kind === "cancel" ? "appointment_cancellation" : scope.purpose });
+      rpc.mockResolvedValueOnce(outage);
+      if (kind === "wrong-slot") rpc.mockResolvedValueOnce(primary);
+      if (kind === "missing-key") vi.stubEnv("SMS_PHONE_HASH_KEYS", "");
+      await sendEmailSafely({ ...payload, clientNotice: n });
+      expect(await n.recover(() => confirmationRecoveryProof(noRoute, kind === "no-phone" ? null : phone))).toBe(false);
+    }
+    expect(rpc).toHaveBeenCalledTimes(6);
+    expect(provider.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [422, "validation_error", "refused"], [429, "rate_limit_exceeded", "refused"],
+    [503, "rate_limit_exceeded", "unknown"], [400, "unknown", "unknown"],
+  ] as const)("keeps %i provider evidence closed and does not retry", async (statusCode, name, status) => {
+    rpc.mockResolvedValueOnce(primary);
+    const n = clientNotice(admin, scope);
+    provider.send.mockResolvedValueOnce({ data: null, error: { statusCode, name, message: "private" } });
+    expect((await sendEmailSafely({ ...payload, clientNotice: n })).ok).toBe(false);
+    expect(rpc).toHaveBeenLastCalledWith("settle_email_message", expect.objectContaining({
+      p_outcome: status, p_provider_email_id: null, p_provider_error: null,
+    }));
+    expect(await n.recover(routeProof)).toBe(false);
+    expect(provider.send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(rpc.mock.calls)).not.toContain("private");
+  });
+
+  it("never treats a lost receipt as permission to reach the provider again", async () => {
+    rpc.mockResolvedValueOnce(primary).mockRejectedValueOnce(new Error("offline"));
+    provider.send.mockRejectedValueOnce(new Error("timeout"));
+    const n = clientNotice(admin, scope);
+    expect((await sendEmailSafely({ ...payload, clientNotice: n })).ok).toBe(false);
+    expect(rpc.mock.calls[1]?.[1]).toMatchObject({ p_outcome: "unknown" });
+    expect(await n.recover(routeProof)).toBe(false);
+    expect(provider.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not claim success or repeat an email when the provider omits the receipt", async () => {
+    rpc.mockResolvedValueOnce(primary);
+    provider.send.mockResolvedValueOnce({ data: null, error: null });
+    const n = clientNotice(admin, scope);
+    expect(await sendEmailSafely({ ...payload, clientNotice: n })).toEqual({
+      ok: false, error: "unknown", retryable: false,
+    });
+    expect(rpc.mock.calls[1]?.[1]).toMatchObject({ p_provider_email_id: null, p_outcome: "unknown" });
+    expect(await n.recover(routeProof)).toBe(false);
+    expect(provider.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not invent a receipt for a simulation and records an unavailable transport as skipped", async () => {
+    for (const enabled of [true, false]) {
+      provider.enabled = enabled;
+      provider.send.mockResolvedValueOnce({ data: { id: "synthetic" }, error: null });
+      rpc.mockResolvedValueOnce(primary);
+      await sendEmailSafely({ ...payload, clientNotice: clientNotice(admin, scope) });
+      expect(rpc).toHaveBeenLastCalledWith("settle_email_message", expect.objectContaining({
+        p_outcome: enabled ? "unknown" : "skipped", p_provider_email_id: null,
+      }));
+    }
+    expect(provider.send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["waitlist_invitation", "waitlist_join_acknowledgement"] as const)(
+    "preserves one event key on both existing attempts and blocks a second %s", async purpose => {
+      rpc.mockResolvedValueOnce(primary).mockResolvedValueOnce({ data: "settled", error: null }).mockResolvedValueOnce(closed);
+      provider.send.mockRejectedValueOnce(new Error("timeout"));
+      const send = () => sendWaitlistEmailIdempotent({
+        ...payload, studioId: scope.studioId, eventScope: scope.subjectId, namespace: "client",
+        notice: { admin, purpose }, payloadCarriesSecret: purpose === "waitlist_invitation",
+      });
+      expect(await send()).toEqual({ status: "accepted", messageId: receipt });
+      expect(rpc.mock.calls[0]?.[1]).toMatchObject({
+        p_purpose: purpose, p_client_id: null, p_recipient: payload.to, p_subject_id: scope.subjectId,
+      });
+      expect(classifyDelivery(await send(), "invitation")).toMatchObject({
+        delivered: "unknown", providerAttempted: false, sameEventRetryAllowed: false,
+      });
+      expect(provider.send).toHaveBeenCalledTimes(2);
+      expect(provider.send.mock.calls[0]).toEqual(provider.send.mock.calls[1]);
+      expect(provider.send.mock.calls[0]?.[1].idempotencyKey).toContain(scope.subjectId);
+    });
+
+  it.each([
+    [422, "validation_error", "refused"], [429, "rate_limit_exceeded", "refused"],
+    [503, "rate_limit_exceeded", "unknown"], [409, "invalid_idempotent_request", "unknown"],
+  ] as const)("preserves protected waitlist %i evidence without a second attempt", async (statusCode, name, status) => {
+    rpc.mockResolvedValueOnce(primary);
+    provider.send.mockResolvedValueOnce({ data: null, error: { statusCode, name } });
+    const result = await sendWaitlistEmailIdempotent({
+      ...payload, studioId: scope.studioId, eventScope: scope.subjectId, namespace: "client",
+      notice: { admin, purpose: "waitlist_invitation" }, payloadCarriesSecret: true,
+    });
+    expect(classifyDelivery(result, "invitation")).toMatchObject({
+      delivered: status === "refused" ? "no" : "unknown", providerAttempted: true, sameEventRetryAllowed: false,
+    });
+    expect(rpc.mock.calls[1]?.[1]).toMatchObject({ p_outcome: status, p_provider_email_id: null });
+    expect(provider.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves unscoped studio mail alone and never puts a client claim on the studio recipient", async () => {
+    const shared = { ...payload, studioId: scope.studioId, namespace: "studio" as const, eventScope: scope.subjectId };
+    expect((await sendWaitlistEmailIdempotent(shared)).status).toBe("accepted");
+    expect((await sendWaitlistEmailIdempotent({
+      ...shared, notice: { admin, purpose: "waitlist_invitation" },
+    })).status).toBe("rejected");
+    expect(rpc).not.toHaveBeenCalled();
+    expect(provider.send).toHaveBeenCalledTimes(1);
+  });
+});

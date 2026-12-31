@@ -54,6 +54,15 @@ async function pay(q: UserQuery, s: Studio): Promise<string> {
   return id;
 }
 
+async function payStudios(q: UserQuery, ids: string[]) {
+  await q(`select public.claim_hone_studio_plan(p.user_id,p.studio_id,'studio',gen_random_uuid(),'Test owner','US')
+    from public.practitioners p where p.studio_id=any($1::uuid[]) and p.role='owner'`, [ids]);
+  const paid = await q(`select public.apply_hone_billing_invoice('evt_'||a.id::text, a.id, a.user_id, 'studio',
+    'cus_'||a.id::text, 'sub_'||a.id::text, 'in_'||a.id::text, 'initial_paid', now())
+    from public.hone_signup_attempts a where a.target_studio_id=any($1::uuid[]) and a.state='open'`, [ids]);
+  expect(paid.rows).toHaveLength(ids.length);
+}
+
 async function agreement(q: UserQuery, s: Studio, dated = false): Promise<string> {
   const { rows } = await q(`insert into public.hone_studio_agreements (
       studio_id, version, state, plan, practitioner_limit, receptionist_limit, arrangement, list_price_minor, statement,
@@ -85,9 +94,9 @@ async function denies(q: UserQuery, attempt: () => Promise<unknown>, code = "235
   await q("release savepoint denied");
 }
 
-async function claim(q: UserQuery, s: Studio): Promise<NumberClaim> {
+async function claim(q: UserQuery, s: Studio,
+  number = "+1844555" + String(randomInt(10000)).padStart(4, "0")): Promise<NumberClaim> {
   const account = sid("AC");
-  const number = "+1844555" + String(randomInt(10000)).padStart(4, "0");
   await q("insert into public.studio_twilio_accounts (studio_id,account_sid,state) values ($1,$2,'active')", [s.id, account]);
   const row = (await q("select * from public.claim_studio_sms_provisioning($1,$2,'US',null,$3)", [s.id, s.owner, number])).rows[0]!;
   expect(row.result).toBe("claimed");
@@ -129,12 +138,7 @@ describe("0732 US enrollment and payment are separate decisions", () => {
     expect(await read(q, first)).toBe("legacy");
     const ids = group.map((s) => s.id);
     // Exercise the real 0601 flow for each fictional studio. No numbers are ordered.
-    await q(`select public.claim_hone_studio_plan(p.user_id,p.studio_id,'studio',gen_random_uuid(),'Test owner','US')
-      from public.practitioners p where p.studio_id=any($1::uuid[]) and p.role='owner'`, [ids]);
-    const paid = await q(`select public.apply_hone_billing_invoice('evt_'||a.id::text, a.id, a.user_id, 'studio',
-      'cus_'||a.id::text, 'sub_'||a.id::text, 'in_'||a.id::text, 'initial_paid', now())
-      from public.hone_signup_attempts a where a.target_studio_id=any($1::uuid[]) and a.state='open'`, [ids]);
-    expect(paid.rows).toHaveLength(100);
+    await payStudios(q, ids);
     const counts = async () => (await q(`select public.us_texting_entitlement(p.studio_id,'setup',p.user_id) as decision,
       count(*)::int as n from public.practitioners p where p.studio_id=any($1::uuid[]) and p.role='owner'
       group by 1 order by 1`, [ids])).rows;
@@ -235,7 +239,7 @@ describe("0732 last checks on the number, approval and parts", () => {
     expect(await purchase(q, other, c)).toBe("lease_lost");
     expect(await purchase(q, s, { ...c, generation: c.generation + 1 })).toBe("lease_lost");
     expect(await purchase(q, s, c, false)).toBe("allowed");
-    expect(await purchase(q, s, c, true)).toBe("allowed");
+    expect(await purchase(q, s, c, true)).toBe("reconcile");
     await q("update public.texting_limit_settings set numbers_per_day=0");
     expect(await purchase(q, s, c)).toBe("day_limit");
     await q("update public.texting_limit_settings set numbers_per_day=5, numbers_held=0");
@@ -329,9 +333,240 @@ describe("0732 last checks on the number, approval and parts", () => {
   }));
 });
 
+async function orderReady(q: UserQuery) {
+  const s = await make(q);
+  const c = await claim(q, s);
+  await confirm(q, s);
+  await decide(q, 0, "all");
+  await decide(q, 1, "provision_all");
+  await sponsor(q, 2, s, await agreement(q, s));
+  return { s, c };
+}
+
+async function reclaim(q: UserQuery, s: Studio, c: NumberClaim, failure: string): Promise<NumberClaim> {
+  const fail = await q("select public.fail_studio_sms_provisioning($1,$2,$3,$4) as answer", [s.id, c.key, c.generation, failure]);
+  expect(fail.rows).toEqual([{ answer: "failed" }]);
+  const { rows } = await q("select * from public.claim_studio_sms_provisioning($1,$2,'US',null,$3)", [s.id, s.owner, c.number]);
+  expect(rows[0]).toMatchObject({ result: "claimed", claim_key: c.key, sender_id: c.sender, lease_generation: c.generation + 1 });
+  return { ...c, generation: c.generation + 1 };
+}
+
+const refusal = async (q: UserQuery, s: Studio, c: NumberClaim, status = 400, code = 21422) =>
+  (await q("select public.record_us_number_purchase_refusal($1,$2,$3,$4,$5) as accepted",
+    [s.id, c.key, c.generation, status, code])).rows[0]!.accepted;
+
+describe("0732 US number order continuity", () => {
+  it("measures 100 settled US claims and a held 101st under a separate disposable policy", () => inRolledBackTx(async (q) => {
+    const defaults = [{ numbers_per_day: 5, numbers_held: 25 }];
+    const limits = async () => (await q("select numbers_per_day,numbers_held from public.texting_limit_settings for update")).rows;
+    expect(await limits()).toEqual(defaults);
+    expect((await q("select count(*)::int as n from public.studio_number_purchases")).rows).toEqual([{ n: 0 }]);
+    const group = await studios(q, 101);
+    const ids = group.map((s) => s.id);
+    const phones = (await q(`select candidate from (
+      select '+1' || area || '5550' || suffix::text as candidate
+      from unnest(array['833','844','855','866','877','888']) area cross join generate_series(100,199) suffix
+    ) pool where not exists (select 1 from public.studio_sms_senders s where s.phone_number=pool.candidate)
+       order by candidate limit 102`)).rows.map((r) => r.candidate as string);
+    expect(phones).toHaveLength(102);
+    await decide(q, 0, "all");
+    await decide(q, 1, "provision_all");
+    const counts = async () => (await q(`select public.us_texting_entitlement(p.studio_id,'purchase',p.user_id) as decision,
+      count(*)::int as n from public.practitioners p where p.studio_id=any($1::uuid[]) and p.role='owner'
+      group by 1 order by 1`, [ids])).rows;
+    expect(await counts()).toEqual([{ decision: "no_plan", n: 101 }]);
+    const first = await claim(q, group[0]!, phones[0]!);
+    await confirm(q, group[0]!);
+    expect(await purchase(q, group[0]!, first)).toBe("no_plan");
+    await payStudios(q, ids);
+    expect(await counts()).toEqual([{ decision: "paid", n: 101 }]);
+
+    for (const [i, s] of group.entries()) {
+      let c = i === 0 ? first : await claim(q, s, phones[i]!);
+      const repeat = async (phone: string) => (await q(
+        "select result,claim_key,lease_generation from public.claim_studio_sms_provisioning($1,$2,'US',null,$3)",
+        [s.id, s.owner, phone])).rows;
+      expect(await repeat(c.number)).toEqual([{ result: "claim_held", claim_key: null, lease_generation: null }]);
+      expect(await repeat(phones[101]!)).toEqual([{ result: "number_mismatch", claim_key: null, lease_generation: null }]);
+      if (i !== 0) {
+        expect(await purchase(q, s, c)).toBe("no_plan");
+        await confirm(q, s);
+      }
+      const attempt = async () => (await q("select * from public.allow_studio_number_purchase($1,$2,$3,false)",
+        [s.id, c.key, c.generation])).rows;
+      if (i === 5 || i === 25 || i === 100) {
+        const denied = [{ answer: i === 5 ? "day_limit" : "held_limit", bought_today: i, held_now: i }];
+        expect(await attempt()).toEqual(denied);
+        expect(await attempt()).toEqual(denied);
+        expect((await q("select count(*)::int as n from public.us_texting_number_orders where claim_key=$1", [c.key])).rows)
+          .toEqual([{ n: 0 }]);
+        if (i === 100) break;
+        if (i === 5) await q("update public.texting_limit_settings set numbers_per_day=101");
+        if (i === 25) await q("update public.texting_limit_settings set numbers_held=100");
+        expect(await limits()).toEqual([{ numbers_per_day: 101, numbers_held: i === 5 ? 25 : 100 }]);
+      }
+      const allowed = [{ answer: "allowed", bought_today: i + 1, held_now: i + 1 }];
+      expect(await attempt()).toEqual(allowed);
+      if (i === 0) {
+        expect(await refusal(q, s, c)).toBe(true);
+        expect(await purchase(q, s, c)).toBe("reconcile");
+        c = await reclaim(q, s, c, "purchase_refused");
+        expect(await attempt()).toEqual(allowed);
+      }
+      if (i === 1) c = await reclaim(q, s, c, "provider_timeout");
+      expect(await attempt()).toEqual([{ answer: "reconcile", bought_today: i + 1, held_now: i + 1 }]);
+      await park(q, s, c);
+      expect(await purchase(q, s, c)).toBe("lease_lost");
+    }
+    expect((await q(`select count(*)::int as purchases, count(distinct p.studio_id)::int as studios,
+      count(distinct p.account_sid)::int as accounts, count(distinct s.phone_number)::int as chosen,
+      count(distinct s.phone_number_sid)::int as purchased, count(distinct s.messaging_service_sid)::int as services,
+      count(*) filter (where s.claimed_phone_number=f.chosen and s.phone_number=f.chosen and s.status='awaiting_verification'
+        and o.outcome='bound' and o.settled_at is not null and s.provisioned_at is not null)::int as settled
+      from unnest($1::uuid[],$2::text[]) f(id,chosen)
+      join public.studio_number_purchases p on p.studio_id=f.id
+      join public.studio_sms_senders s on s.studio_id=p.studio_id and s.provisioning_claim_key=p.claim_key and s.account_sid=p.account_sid
+      left join public.us_texting_number_orders o on o.claim_key=p.claim_key and o.outcome='bound'`, [ids, phones.slice(0, 101)])).rows)
+      .toEqual([{ purchases: 100, studios: 100, accounts: 100, chosen: 100, purchased: 100, services: 100, settled: 100 }]);
+    expect((await q("select outcome,count(*)::int as n from public.us_texting_number_orders group by 1 order by 1")).rows)
+      .toEqual([{ outcome: "bound", n: 100 }, { outcome: "refused", n: 1 }]);
+    expect((await q(`select s.status, s.claimed_phone_number=$2 as frozen, p.claim_key is null as unreserved,
+      s.phone_number_sid is null as unpurchased from public.studio_sms_senders s
+      left join public.studio_number_purchases p on p.studio_id=s.studio_id where s.studio_id=$1`, [ids[100], phones[100]])).rows)
+      .toEqual([{ status: "provisioning", frozen: true, unreserved: true, unpurchased: true }]);
+    await q("update public.texting_limit_settings set numbers_per_day=5,numbers_held=25");
+    expect(await limits()).toEqual(defaults);
+  }), 60_000);
+
+  it("reconciles an unacknowledged order after takeover, then accepts only the exact recovered number", () => inRolledBackTx(async (q) => {
+    const { s, c } = await orderReady(q);
+    expect(await purchase(q, s, c)).toBe("allowed");
+    const retry = await reclaim(q, s, c, "provider_timeout");
+    expect(await purchase(q, s, retry)).toBe("reconcile");
+    expect(await refusal(q, s, c)).toBe(false);
+    expect(await refusal(q, s, retry)).toBe(false);
+    const wrongNumber = c.number === "+18445550123" ? "+18445550124" : "+18445550123";
+    const bind = await q("select public.park_studio_sms_toll_free_for_verification($1,$2,$3,$4,$5,$6) as result",
+      [s.id, c.key, retry.generation, wrongNumber, sid("PN"), sid("MG")]);
+    expect(bind.rows).toEqual([{ result: "conflict" }]);
+    expect(await purchase(q, s, retry)).toBe("reconcile");
+    await park(q, s, retry);
+    expect((await q("select lease_generation,outcome from public.us_texting_number_orders where claim_key=$1", [c.key])).rows)
+      .toEqual([{ lease_generation: c.generation, outcome: "bound" }]);
+  }));
+
+  it("a lost response never permits releasing an empty-looking order, even after the caller writes a failure", () => inRolledBackTx(async (q) => {
+    const { s, c } = await orderReady(q);
+    expect(await purchase(q, s, c)).toBe("allowed");
+    await q("select public.fail_studio_sms_provisioning($1,$2,$3,'number_no_longer_available')", [s.id, c.key, c.generation]);
+    await denies(q, () => q("select public.release_unpurchased_studio_sms_claim($1,$2,$3,$4,$5)",
+      [s.id, s.owner, c.sender, c.key, c.generation]));
+    expect((await q("select status from public.studio_sms_senders where id=$1", [c.sender])).rows).toEqual([{ status: "error" }]);
+  }));
+
+  it("requires a fresh generation after a proven refusal, even when a client replays a response", () => inRolledBackTx(async (q) => {
+    const { s, c } = await orderReady(q);
+    expect(await refusal(q, s, c)).toBe(false);
+    expect(await purchase(q, s, c)).toBe("allowed");
+    expect(await refusal(q, s, c, 503)).toBe(false);
+    expect(await refusal(q, s, c, 400, -1)).toBe(false);
+    expect(await refusal(q, { ...s, id: randomUUID() }, c)).toBe(false);
+    expect(await refusal(q, s, { ...c, generation: c.generation + 1 })).toBe(false);
+    expect(await refusal(q, s, c, 402, 20099)).toBe(true);
+    expect(await refusal(q, s, c)).toBe(false);
+    expect(await purchase(q, s, c)).toBe("reconcile");
+    const retry = await reclaim(q, s, c, "purchase_refused");
+    expect(await purchase(q, s, retry)).toBe("allowed");
+    expect(await refusal(q, s, c)).toBe(false);
+    expect(await purchase(q, s, retry)).toBe("reconcile");
+    expect((await q(`select lease_generation,outcome,http_status,refusal_code from public.us_texting_number_orders
+      where claim_key=$1 order by lease_generation`, [c.key])).rows).toEqual([
+      { lease_generation: c.generation, outcome: "refused", http_status: 402, refusal_code: 20099 },
+      { lease_generation: retry.generation, outcome: "pending", http_status: null, refusal_code: null },
+    ]);
+    expect((await q("select count(*)::int as n from public.studio_number_purchases where claim_key=$1", [c.key])).rows)
+      .toEqual([{ n: 1 }]);
+  }));
+
+  it("keeps a number lost before purchase releasable only with a real decline", () => inRolledBackTx(async (q) => {
+    const { s, c } = await orderReady(q);
+    expect(await purchase(q, s, c)).toBe("allowed");
+    expect(await refusal(q, s, c)).toBe(true);
+    await q("select public.fail_studio_sms_provisioning($1,$2,$3,'number_no_longer_available')", [s.id, c.key, c.generation]);
+    const released = await q("select public.release_unpurchased_studio_sms_claim($1,$2,$3,$4,$5) as result",
+      [s.id, s.owner, c.sender, c.key, c.generation]);
+    expect(released.rows).toEqual([{ result: "released" }]);
+  }));
+
+  it("a refusal cannot authorize a different lease, a suspended account, revoked funding or a stale owner", () => inRolledBackTx(async (q) => {
+    const { s, c } = await orderReady(q);
+    expect(await purchase(q, s, c)).toBe("allowed");
+    expect(await refusal(q, s, c)).toBe(true);
+    const retry = await reclaim(q, s, c, "purchase_refused");
+    expect(await purchase(q, s, c)).toBe("lease_lost");
+    await q("select public.set_studio_twilio_account_state($1,'suspended')", [s.id]);
+    expect(await purchase(q, s, retry)).toBe("lease_lost");
+    await q("select public.set_studio_twilio_account_state($1,'active')", [s.id]);
+    await q("update auth.users set banned_until=now()+interval '1 hour' where id=$1", [s.owner]);
+    expect(await purchase(q, s, retry)).toBe("no_plan");
+    await q("update auth.users set banned_until=null where id=$1", [s.owner]);
+    await decide(q, 3, "revoke", s.id);
+    expect(await purchase(q, s, retry)).toBe("no_plan");
+    expect((await q("select count(*)::int as n from public.us_texting_number_orders where claim_key=$1", [c.key])).rows)
+      .toEqual([{ n: 1 }]);
+  }));
+
+  it("an abandoned preparation with no dispatch record can start once under the next lease", () => inRolledBackTx(async (q) => {
+    const { s, c } = await orderReady(q);
+    const retry = await reclaim(q, s, c, "provider_unavailable");
+    expect(await purchase(q, s, retry)).toBe("allowed");
+    expect(await purchase(q, s, c)).toBe("lease_lost");
+    expect(await purchase(q, s, retry)).toBe("reconcile");
+    await inRolledBackTx(async (other) => {
+      await expect(other("select 1 from public.texting_limit_settings for update nowait", [])).rejects.toMatchObject({ code: "55P03" });
+    });
+  }));
+
+  it("does not turn a 0723 permission into proof that the old application never bought", () => inRolledBackTx(async (q) => {
+    const s = await make(q);
+    const c = await claim(q, s);
+    await confirm(q, s);
+    expect(await purchase(q, s, c)).toBe("allowed");
+    expect(await purchase(q, s, c)).toBe("allowed");
+    await decide(q, 0, "all");
+    await decide(q, 1, "provision_all");
+    await sponsor(q, 2, s, await agreement(q, s));
+    expect(await purchase(q, s, c)).toBe("reconcile");
+    expect(await refusal(q, s, c)).toBe(false);
+    await park(q, s, c);
+  }));
+
+  it("keeps 0723 behavior for a Canadian subaccount under US enrollment", () => inRolledBackTx(async (q) => {
+    const s = await make(q, "CA");
+    await decide(q, 0, "all");
+    await decide(q, 1, "provision_all");
+    const account = sid("AC");
+    await q("insert into public.studio_twilio_accounts (studio_id,account_sid,state) values ($1,$2,'active')", [s.id, account]);
+    const number = "+1416555" + String(randomInt(10000)).padStart(4, "0");
+    const row = (await q("select * from public.claim_studio_sms_provisioning($1,$2,'CA','416',$3)", [s.id, s.owner, number])).rows[0]!;
+    expect(row.result).toBe("claimed");
+    const c = { sender: row.sender_id, key: row.claim_key, generation: row.lease_generation, account, number };
+    expect(await purchase(q, s, c)).toBe("allowed");
+    expect(await purchase(q, s, c)).toBe("allowed");
+    expect(await refusal(q, s, c)).toBe(false);
+    expect((await q("select count(*)::int as n from public.us_texting_number_orders where claim_key=$1", [c.key])).rows)
+      .toEqual([{ n: 0 }]);
+  }));
+});
+
 describe("0732 operational boundary and rollback", () => {
   it.each(["anon", "authenticated", "service_role"] as const)("%s cannot read or change the journal", async (role) => {
     await expect(asRole(role, (q) => q("select action from public.us_texting_decisions"))).rejects.toMatchObject({ code: "42501" });
+    await expect(asRole(role, (q) => q("select claim_key from public.us_texting_number_orders"))).rejects.toMatchObject({ code: "42501" });
+    await expect(asRole(role, (q) => q("update public.us_texting_number_orders set outcome='refused'"))).rejects.toMatchObject({ code: "42501" });
+    const check = () => asRole(role, (q) => q("select public.record_us_number_purchase_refusal($1,'fictional',1,400,21422) as accepted", [randomUUID()]));
+    if (role === "service_role") expect((await check()).rows).toEqual([{ accepted: false }]);
+    else await expect(check()).rejects.toMatchObject({ code: "42501" });
     await expect(asRole(role, (q) => decide(q, 0, "all"))).rejects.toMatchObject({ code: "42501" });
     if (role !== "service_role") {
       await expect(asRole(role, (q) => read(q, { id: randomUUID(), owner: randomUUID() }))).rejects.toMatchObject({ code: "42501" });
@@ -343,6 +578,9 @@ describe("0732 operational boundary and rollback", () => {
   it("round trips on the unconfigured schema and refuses to discard any decision, even off", () => inRolledBackTx(async (q) => {
     await q(inner(DOWN));
     expect((await q("select to_regclass('public.us_texting_decisions') as t")).rows).toEqual([{ t: null }]);
+    expect((await q("select to_regclass('public.us_texting_number_orders') as t")).rows).toEqual([{ t: null }]);
+    expect((await q("select to_regprocedure('public.record_us_number_purchase_refusal(uuid,text,integer,integer,integer)') as f")).rows)
+      .toEqual([{ f: null }]);
     await q(inner(UP));
     await decide(q, 0, "off");
     await denies(q, () => q("update public.us_texting_decisions set action='all'"));

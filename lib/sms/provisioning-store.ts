@@ -70,7 +70,7 @@ export const RELEASE_RESULTS: readonly ReleaseResult[] = [
   "invalid_input",
 ];
 
-export const PURCHASE_ANSWERS: readonly PurchaseAnswer[] = ["allowed", "no_plan", "day_limit", "held_limit", "lease_lost"];
+export const PURCHASE_ANSWERS: readonly PurchaseAnswer[] = ["allowed", "reconcile", "no_plan", "day_limit", "held_limit", "lease_lost"];
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -191,6 +191,18 @@ export function createProvisioningStore(
         return "invalid_input";
       }
       return data as FailResult;
+    },
+
+    async recordRefusal(input): Promise<boolean> {
+      if (!usAccess || account.owner !== "hone" || !matchesUsSetup(usAccess, input.studioId, usAccess.ownerUserId)) return false;
+      const { data, error } = await admin.rpc("record_us_number_purchase_refusal", {
+        p_studio_id: input.studioId,
+        p_claim_key: input.claimKey,
+        p_lease_generation: input.leaseGeneration,
+        p_http_status: input.httpStatus,
+        p_refusal_code: input.refusalCode,
+      });
+      return error === null && data === true;
     },
 
     // Constraint: an answer that is lost or unknown buys nothing.

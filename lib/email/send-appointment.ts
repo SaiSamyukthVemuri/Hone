@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { ClientNotice } from "./client-notice";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { Resend } from "resend";
 import { createProjectedEmailOperationDispatchAdapter } from "./operation-dispatch";
@@ -90,7 +91,7 @@ export type EmailSendFailure = (typeof EMAIL_SEND_FAILURES)[number];
 
 export type EmailSendResult =
   | { ok: true; messageId?: string }
-  | { ok: false; error: EmailSendFailure; retryable: boolean; definiteReminderRefusal?: true };
+  | { ok: false; error: EmailSendFailure; retryable: boolean; definiteReminderRefusal?: true; definiteNoticeRefusal?: true };
 
 const RESEND_TIMEOUT_MS = 15_000;
 
@@ -124,7 +125,7 @@ function classifyResendError(err: RawResendError): {
   return { error: "unknown", retryable: true };
 }
 
-export async function sendEmailSafely(opts: {
+type EmailOptions = {
   to: string;
   subject: string;
   html: string;
@@ -133,7 +134,17 @@ export async function sendEmailSafely(opts: {
   attachments?: ReadonlyArray<{ filename: string; content: Buffer }>;
   studioIdentity?: StudioEmailIdentity;
   timedReminder?: boolean;
-}): Promise<EmailSendResult> {
+  clientNotice?: ClientNotice;
+};
+
+export async function sendEmailSafely(opts: EmailOptions): Promise<EmailSendResult> {
+  const { clientNotice, ...message } = opts;
+  return clientNotice
+    ? clientNotice.send(message.to, key => handoffEmail(message, key))
+    : handoffEmail(message);
+}
+
+async function handoffEmail(opts: EmailOptions, noticeKey?: string): Promise<EmailSendResult> {
   const transport = getResendTransport();
   if (!transport) {
     return {
@@ -181,7 +192,9 @@ export async function sendEmailSafely(opts: {
   const timeout = setTimeout(() => controller.abort(), RESEND_TIMEOUT_MS);
 
   try {
-    const sendPromise = transport.emails.send(payload);
+    const sendPromise = noticeKey
+      ? transport.emails.send(payload, { idempotencyKey: noticeKey })
+      : transport.emails.send(payload);
     const timeoutPromise = new Promise<never>((_, reject) => {
       controller.signal.addEventListener("abort", () =>
         reject(new Error("__timeout__")),
@@ -209,7 +222,15 @@ export async function sendEmailSafely(opts: {
     }
     if (result.error) {
       const c = classifyResendError(result.error);
+      if (noticeKey && result.data === null &&
+          ((result.error.statusCode === 422 && result.error.name === "validation_error") ||
+           (result.error.statusCode === 429 && result.error.name === "rate_limit_exceeded"))) {
+        return { ok: false, ...c, definiteNoticeRefusal: true };
+      }
       return { ok: false, error: c.error, retryable: c.retryable };
+    }
+    if (noticeKey && (typeof result.data?.id !== "string" || !result.data.id.trim())) {
+      return { ok: false, error: "unknown", retryable: false };
     }
     return { ok: true, messageId: result.data?.id };
   } catch (err) {
@@ -389,6 +410,7 @@ async function communicationNameForAppointmentAtSendBoundary(nameReader: unknown
 }
 
 export async function sendBookingConfirmationToClient(params: {
+  clientNotice?: ClientNotice;
   appointment: AnyAppointment;
   service: Pick<
     Service,
@@ -453,6 +475,7 @@ export async function sendBookingConfirmationToClient(params: {
   });
 
   return sendEmailSafely({
+    clientNotice: params.clientNotice,
     studioIdentity: identityFor(params.studio),
     to: params.clientEmail,
     subject,
@@ -503,6 +526,7 @@ export async function sendBookingNotificationToPractitioner(params: {
 }
 
 export async function sendCancellationEmail(params: {
+  clientNotice?: ClientNotice;
   to: string;
   recipientName: string;
   clientName: string | null;
@@ -535,6 +559,7 @@ export async function sendCancellationEmail(params: {
     rebookUrl: rebookUrlFor(params.studio, params.rebookUrl),
   });
   return sendEmailSafely({
+    clientNotice: params.isClient ? params.clientNotice : undefined,
     studioIdentity: params.isClient
       ? identityFor(params.studio)
       : undefined,

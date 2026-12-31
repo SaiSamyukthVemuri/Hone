@@ -67,6 +67,13 @@ describe("read-only owner history", () => {
       expect(deliveryGuidance(attempt)).toContain("permission");
     }
   });
+  it("accepts only email states for waitlist and appointment move mail", () => {
+    for (const purpose of ["appointment_reschedule", "waitlist_invitation", "waitlist_join_acknowledgement"]) {
+      const email = { ...row(1), tie: "e" + "0".repeat(64), purpose, status: "bounced", channel: "email", reason: null };
+      expect(deliveryPage([email], true, null)?.items).toEqual([email]);
+      expect(deliveryPage([{ ...email, status: "undelivered" }], true, null)).toBeNull();
+    }
+  });
   it("does not replace the new filter with a late reply or misreport an outage as success", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const host = document.createElement("div");

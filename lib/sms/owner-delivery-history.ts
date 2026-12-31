@@ -73,8 +73,7 @@ function validAttempt(value: unknown): value is DeliveryAttempt {
       (r.reason !== null && (typeof r.reason !== "string" || !Object.hasOwn(reasons, r.reason))) ||
       !time(r.attempted_at) || !tie(r.tie) || r.tie[0] !== r.channel[0]) return false;
   if (r.channel === "sms") return !onlyEmail.has(r.status);
-  return !onlyText.has(r.status) && !r.purpose.startsWith("waitlist_") && r.purpose !== "appointment_reschedule" &&
-    (r.reason === null || r.reason === "held");
+  return !onlyText.has(r.status) && (r.reason === null || r.reason === "held");
 }
 
 export function deliveryPage(data: unknown, attention: boolean, before: DeliveryCursor | null): DeliveryPage | null {

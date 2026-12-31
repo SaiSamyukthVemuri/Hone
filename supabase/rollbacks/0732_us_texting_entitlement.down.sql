@@ -3,9 +3,12 @@
 -- audit history and use a separately reviewed forward correction instead.
 begin;
 set local lock_timeout = '5s';
-lock table public.us_texting_decisions in access exclusive mode;
+lock table public.us_texting_decisions, public.us_texting_number_orders in access exclusive mode;
 do $$
 begin
+  if exists (select 1 from public.us_texting_number_orders) then
+    raise exception '0732: purchase receipts must be preserved' using errcode='23514';
+  end if;
   if exists (select 1 from public.us_texting_decisions) then
     raise exception '0732: enrollment decisions must be preserved' using errcode = '23514';
   end if;
@@ -20,7 +23,13 @@ begin
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.studio_own_number_plan(uuid)')) is distinct from '33afc7ceb7c0ca76fd3943732b0049f0' then
     raise exception '0732: unexpected studio_own_number_plan definition' using errcode = '23514';
   end if;
-  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.allow_studio_number_purchase(uuid,text,integer,boolean)')) is distinct from '90cd02a5032d12df000631628650ebc0' then
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.record_us_number_purchase_refusal(uuid,text,integer,integer,integer)')) is distinct from '8e0068831344bbedb02fbdd7e547ccae' then
+    raise exception '0732: unexpected record_us_number_purchase_refusal definition' using errcode = '23514';
+  end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.guard_us_number_purchase_binding()')) is distinct from '6336d1ffb78ad8b47edeea28aa80b8db' then
+    raise exception '0732: unexpected guard_us_number_purchase_binding definition' using errcode = '23514';
+  end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.allow_studio_number_purchase(uuid,text,integer,boolean)')) is distinct from 'e6d0e95e5d9031cfecddc55c60420485' then
     raise exception '0732: unexpected allow_studio_number_purchase definition' using errcode = '23514';
   end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.reserve_studio_texts(text,integer)')) is distinct from '888dea9f46c886aad68b70b8c2deca42' then
@@ -205,6 +214,10 @@ end;
 $$;
 
 
+drop trigger guard_us_number_purchase_binding on public.studio_sms_senders;
+drop function public.guard_us_number_purchase_binding();
+drop function public.record_us_number_purchase_refusal(uuid,text,integer,integer,integer);
+drop table public.us_texting_number_orders;
 drop function public.record_us_texting_decision(bigint,text,uuid,uuid,text,uuid,uuid,timestamptz);
 drop function public.us_texting_entitlement(uuid,text,uuid);
 drop function public.us_texting_verified_owner(uuid,uuid);

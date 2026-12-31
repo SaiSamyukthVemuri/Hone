@@ -642,11 +642,11 @@ describe("what is excluded, and on what grounds", () => {
     }
     expect(counts).toEqual({
       security: 9,
-      platform: 41,
+      platform: 42,
       derived: 13,
       deliberate_privacy: 3,
     });
-    for (const resource of ["canadian_texting_cohort", "us_texting_decisions"]) {
+    for (const resource of ["canadian_texting_cohort", "us_texting_decisions", "us_texting_number_orders"]) {
       expect(EXPORT_RESOURCE_REGISTRY[resource]).toMatchObject({
         kind: "excluded",
         category: "platform",

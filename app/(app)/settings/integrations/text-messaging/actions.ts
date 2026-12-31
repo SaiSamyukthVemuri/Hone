@@ -18,6 +18,7 @@ import {
   startOwnerTestVerification,
 } from "@/lib/sms/test-phone-verification";
 import { ownNumberServiceOpen } from "@/lib/sms/setup-availability";
+import { readUsTextingEntitlement } from "@/lib/sms/us-texting-entitlement";
 import { usOwnerAccess, type UsSetupAccess } from "@/lib/sms/us-texting-access";
 import { planForHeldNumber, planForNewNumber } from "@/lib/sms/number-plan";
 import { ownNumberPath } from "@/lib/sms/own-number-countries";
@@ -103,7 +104,10 @@ async function context(request: SetupRequest): Promise<ActionContext | PickerAct
   const refused = pickerRefusal({ actor, provider: kind });
   if (refused) return { ok: false, message: pickerMessage({ ok: false, reason: refused }) };
   const limit: PickerContext["rateLimit"] = (action) =>
-    limitTokenRoute({ routeClass: action === "refresh" ? "sms_number_refresh" : "sms_number_submit", token: studio.id, headers: requestHeaders });
+    limitTokenRoute({
+      routeClass: action === "refresh" ? "sms_number_refresh" : "sms_number_submit",
+      token: studio.id, headers: requestHeaders, ...(access && kind === "live" ? { managedSms: true } : {}),
+    });
   // Constraint: a search consumes its one rate-limit slot before preparing any account.
   const search = typeof request !== "string";
   if (search) {
@@ -415,17 +419,33 @@ export async function startTollFreeVerificationAction(businessType: string): Pro
     env: process.env,
     businessType,
     approvedCustomerProfileSid: async () => approvedProfileSid(await createCustomerProfileStore(admin).read(studio.id)),
-    rateLimit: () => limitTokenRoute({ routeClass: "sms_number_refresh", token: studio.id, headers: requestHeaders }),
+    rateLimit: () => limitTokenRoute({
+      routeClass: "sms_number_refresh", token: studio.id, headers: requestHeaders,
+      ...(access && form?.kind === "live" ? { managedSms: true } : {}),
+    }),
   });
   return out.ok ? out : { ok: false, message: verificationStartMessage(out.reason), changed: out.changed };
+}
+
+async function ownerStatusLimit(
+  admin: ReturnType<typeof createAdminClient>, studioId: string, routeClass: "sms_number_refresh" | "sms_answer_check",
+): Promise<boolean> {
+  const country = await readStudioSmsCountry(admin, studioId);
+  const managed = country !== "CA" && (await readUsTextingEntitlement(admin, studioId, "status", null)) !== "legacy";
+  if (!managed && routeClass === "sms_number_refresh") return true;
+  return (await limitTokenRoute({
+    routeClass, token: studioId, headers: await headers(), ...(managed ? { managedSms: true } : {}),
+  })).allowed;
 }
 
 export async function refreshTollFreeVerificationAction(): Promise<{ ok: boolean }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return { ok: false };
   try {
-    const check = await answerCheck(createAdminClient(), studio.id);
+    const admin = createAdminClient();
+    const check = await answerCheck(admin, studio.id);
     if (!check) return { ok: false };
+    if (!(await ownerStatusLimit(admin, studio.id, "sms_number_refresh"))) return { ok: false };
     const ok = await check();
     revalidatePath("/settings/integrations/text-messaging");
     return { ok };
@@ -445,8 +465,8 @@ export async function checkCarrierAnswerAction(): Promise<{ ok: boolean; message
     if (!account || (account.owner === "hone" && !honeRegistrationOpen() && !sendingOpen(account))) return { ok: false };
     const check = await answerCheck(admin, studio.id);
     if (!check) return { ok: false };
-    const allowed = await limitTokenRoute({ routeClass: "sms_answer_check", token: studio.id, headers: await headers() });
-    return { ok: allowed.allowed && (await check()) };
+    const allowed = await ownerStatusLimit(admin, studio.id, "sms_answer_check");
+    return { ok: allowed && (await check()) };
   } catch {
     return { ok: false };
   }
@@ -460,6 +480,9 @@ export async function startCustomerProfileAction(): Promise<TollFreeVerification
   const form = await formAccount(admin, studio.id, practitioner.user_id);
   // Security: an unsubmitted draft still needs first-filing permission.
   const access = form?.access;
+  if (access && form?.kind === "live" && !(await limitTokenRoute({
+    routeClass: "sms_number_submit", token: studio.id, headers: await headers(), managedSms: true,
+  })).allowed) return { ok: false, message: verificationStartMessage("rate_limited") };
   let filing: "filing" | "correction" | undefined;
   const out = await startCustomerProfile({
     actor: { role: practitioner.role, studioId: studio.id },
@@ -487,6 +510,7 @@ export async function refreshCustomerProfileAction(): Promise<{ ok: boolean }> {
   const admin = createAdminClient();
   const account = await studioTwilioAccount(admin, studio.id);
   if (account?.owner !== "hone" || !statusReadsOpen(account)) return { ok: false };
+  if (!(await ownerStatusLimit(admin, studio.id, "sms_number_refresh"))) return { ok: false };
   const out = await refreshCustomerProfile({
     actor: { role: practitioner.role, studioId: studio.id },
     store: createCustomerProfileStore(admin),

@@ -2,6 +2,7 @@ import "server-only";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmailSafely } from "./send-appointment";
+import { clientNotice } from "./client-notice";
 import { resolveReplyTo, studioClientContactEmail } from "@/lib/email/studio-identity";
 import { generateCancellationToken } from "@/lib/booking/tokens";
 import { clientManagePageAllowed } from "@/lib/booking/client-self-service-policy";
@@ -125,21 +126,23 @@ export async function notifyAppointmentMoved(
     appointmentId: string;
     studioId: string;
     appOrigin: string;
+    committed?: { clientId: string; startsAt: string };
     resultKind?: MoveNotificationKind;
   },
 ): Promise<MoveNotificationStatus> {
   try {
-    const { data } = await admin
+    const { data, error } = await admin
       .from("appointments")
       .select(
-        "id, starts_at, client:clients(name, email), service:services(name), studio:studios(name, timezone, address, owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)",
+        "id, client_id, starts_at, client:clients(name, email), service:services(name), studio:studios(name, timezone, address, owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)",
       )
       .eq("id", input.appointmentId)
       .eq("studio_id", input.studioId)
       .maybeSingle();
-    if (!data) return "degraded";
+    if (error || !data) return "degraded";
     const row = data as unknown as {
       id: string;
+      client_id: string;
       starts_at: string;
       client: { name: string | null; email: string | null } | null;
       service: { name: string | null } | null;
@@ -153,6 +156,10 @@ export async function notifyAppointmentMoved(
       practitioner: { display_name: string | null } | null;
     };
 
+    if (input.committed && (!input.committed.clientId || row.id !== input.appointmentId ||
+        row.client_id !== input.committed.clientId || Date.parse(row.starts_at) !== Date.parse(input.committed.startsAt))) {
+      return "degraded";
+    }
     const email = row.client?.email ?? null;
     if (!email) return "skipped";
 
@@ -183,6 +190,10 @@ export async function notifyAppointmentMoved(
     });
 
     const res = await sendEmailSafely({
+      clientNotice: input.resultKind === "reassigned" ? undefined : clientNotice(admin, {
+        studioId: input.studioId, subjectId: input.appointmentId, clientId: row.client_id,
+        startsAt: row.starts_at, purpose: "appointment_reschedule",
+      }),
       studioIdentity: {
         displayName: row.studio?.name ?? null,
         replyTo: resolveReplyTo(

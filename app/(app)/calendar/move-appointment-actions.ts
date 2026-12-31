@@ -391,6 +391,7 @@ export async function moveAppointmentAction(input: {
   const notificationStatus = await notifyAppointmentMoved(admin, {
     appointmentId,
     studioId: studio.id,
+    committed: { clientId: appt.client_id, startsAt: row.new_starts_at },
     appOrigin,
     resultKind,
   });

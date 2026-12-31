@@ -38,7 +38,7 @@ const STEPS: { [K in keyof Methods]: (account: TwilioAccount) => Promise<{ ok: b
   readMessagingServiceConfig: (a) => twilioProvisioningProvider(a).readMessagingServiceConfig({ messagingServiceSid: MG }),
   createMessagingService: (a) => twilioProvisioningProvider(a).createMessagingService({ claimKey: "k", serviceLabel: "Maple" }),
   purchaseNumber: (a) => twilioProvisioningProvider(a).purchaseNumber({ authorize: async () => true, claimKey: "k", phoneNumber: TOLL_FREE }),
-  attachNumberToService: (a) => twilioProvisioningProvider(a).attachNumberToService({ messagingServiceSid: MG, phoneNumberSid: PN }),
+  attachNumberToService: (a) => twilioProvisioningProvider(a).attachNumberToService({ messagingServiceSid: MG, phoneNumberSid: PN, phoneNumber: TOLL_FREE }),
   configureInboundWebhook: (a) => twilioProvisioningProvider(a).configureInboundWebhook({ messagingServiceSid: MG, inboundWebhookUrl: "https://example.test/in" }),
   configureStatusCallback: (a) => twilioProvisioningProvider(a).configureStatusCallback({ messagingServiceSid: MG, statusCallbackUrl: "https://example.test/status" }),
   sendProvisioningTest: (a) => twilioProvisioningProvider(a).sendProvisioningTest({ messagingServiceSid: MG, to: CLIENT, body: "test" }),

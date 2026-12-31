@@ -330,11 +330,14 @@ export const twilioProvisioningProvider = (account: TwilioAccount, authorize?: (
     const creds = await accountCredentials(account);
     if (!creds.ok) return credentialsError(creds);
     const url = `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}/IncomingPhoneNumbers.json?PageSize=1`;
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const res = await request(creds, url, { method: "GET" });
     if (!res.ok) return res;
     if (res.status !== 200) return httpError(res.status);
-    const numbers = asArray(asRecord(res.json)?.incoming_phone_numbers);
-    return numbers ? { ok: true, holds: numbers.length > 0 } : providerError("provider_response_unparseable", false);
+    const body = asRecord(res.json);
+    const numbers = asArray(body?.incoming_phone_numbers);
+    if (!numbers || (!numbers.length && body?.next_page_uri !== null)) return providerError("provider_response_unparseable", false);
+    return { ok: true, holds: numbers.length > 0 };
   },
 
   async readMessagingServiceConfig(input: {
@@ -378,6 +381,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount, authorize?: (
     const numbersUrl =
       `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}` +
       `/IncomingPhoneNumbers.json?FriendlyName=${encodeURIComponent(tag)}&PageSize=2`;
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     const numbersRes = await request(creds, numbersUrl, { method: "GET" });
     if (!numbersRes.ok) return numbersRes;
     if (numbersRes.status !== 200) return httpError(numbersRes.status);
@@ -388,11 +392,15 @@ export const twilioProvisioningProvider = (account: TwilioAccount, authorize?: (
     if (numbers.length > 1) {
       return providerError("provider_resource_mismatch", false);
     }
+    if (numbersBody?.next_page_uri !== null) return providerError("provider_response_unparseable", false);
     if (numbers.length === 1) {
       const rec = asRecord(numbers[0]);
       const sid = rec ? asPhoneNumberSid(rec.sid) : null;
       const num = rec ? asE164(rec.phone_number) : null;
       if (!sid || !num) return providerError("provider_response_unparseable", false);
+      if (rec?.account_sid !== creds.accountSid || rec.friendly_name !== tag) {
+        return providerError("provider_resource_mismatch", false);
+      }
       found.phoneNumberSid = sid;
       found.phoneNumber = num;
     }
@@ -407,6 +415,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount, authorize?: (
       }
       pagesFetched += 1;
 
+      if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
       const servicesRes: ProviderResult<RawResponse> = await request(
         creds,
         nextUrl,
@@ -421,7 +430,11 @@ export const twilioProvisioningProvider = (account: TwilioAccount, authorize?: (
 
       for (const raw of services) {
         const rec = asRecord(raw);
-        if (rec !== null && asString(rec.friendly_name) === tag) matches.push(rec);
+        if (!rec || !asString(rec.friendly_name) || !asMessagingServiceSid(rec.sid)) {
+          return providerError("provider_response_unparseable", false);
+        }
+        if (rec.account_sid !== creds.accountSid) return providerError("provider_resource_mismatch", false);
+        if (rec.friendly_name === tag) matches.push(rec);
       }
 
       const meta = servicesBody ? asRecord(servicesBody.meta) : null;
@@ -471,8 +484,12 @@ export const twilioProvisioningProvider = (account: TwilioAccount, authorize?: (
     if (!res.ok) return res;
     if (res.status !== 201 && res.status !== 200) return httpError(res.status);
 
-    const sid = asMessagingServiceSid(asRecord(res.json)?.sid);
+    const body = asRecord(res.json);
+    const sid = asMessagingServiceSid(body?.sid);
     if (!sid) return providerError("provider_response_unparseable", false);
+    if (body?.account_sid !== creds.accountSid || body.friendly_name !== claimFriendlyName(input.claimKey)) {
+      return providerError("provider_resource_mismatch", false);
+    }
     return { ok: true, messagingServiceSid: sid };
   },
 
@@ -484,6 +501,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount, authorize?: (
     form.set("PhoneNumber", input.phoneNumber);
     form.set("FriendlyName", claimFriendlyName(input.claimKey));
 
+    if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
     if ((await input.authorize()) !== true) return providerError("purchase_refused", true);
     const res = await request(
       creds,
@@ -493,7 +511,14 @@ export const twilioProvisioningProvider = (account: TwilioAccount, authorize?: (
     if (!res.ok) return res;
 
     if ([400, 402, 403, 404].includes(res.status)) {
-      const code = asRecord(res.json)?.code;
+      const rejection = asRecord(res.json);
+      const code = rejection?.code;
+      if (input.recordRefusal) {
+        if (rejection?.status !== res.status || typeof code !== "number" || !Number.isSafeInteger(code) || code < 10000 || code > 99999) {
+          return providerError("provider_response_unparseable", false);
+        }
+        if ((await input.recordRefusal(res.status, code)) !== true) return providerError("provider_resource_mismatch", false);
+      }
       if (typeof code === "number" && NUMBER_UNAVAILABLE_CODES.has(code)) return providerError("number_no_longer_available", false);
       await tellPurchaseRefused(creds.accountSid, res.status, typeof code === "number" ? code : null);
       return providerError("purchase_refused", true);
@@ -504,12 +529,16 @@ export const twilioProvisioningProvider = (account: TwilioAccount, authorize?: (
     const sid = asPhoneNumberSid(rec?.sid);
     const number = asE164(rec?.phone_number);
     if (!sid || !number) return providerError("provider_response_unparseable", false);
+    if (rec?.account_sid !== creds.accountSid || rec.friendly_name !== claimFriendlyName(input.claimKey) || number !== input.phoneNumber) {
+      return providerError("provider_resource_mismatch", false);
+    }
     return { ok: true, phoneNumberSid: sid, phoneNumber: number };
   },
 
   async attachNumberToService(input: {
     messagingServiceSid: string;
     phoneNumberSid: string;
+    phoneNumber: string;
   }): Promise<ProviderAck> {
     const creds = await registrationCredentials(account);
     if (!creds.ok) return credentialsError(creds);
@@ -518,14 +547,22 @@ export const twilioProvisioningProvider = (account: TwilioAccount, authorize?: (
     form.set("PhoneNumberSid", input.phoneNumberSid);
 
     if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
-    const res = await request(
-      creds,
-      `${MESSAGING_BASE}/Services/${encodeURIComponent(input.messagingServiceSid)}/PhoneNumbers`,
-      { method: "POST", form },
-    );
+    const url = `${MESSAGING_BASE}/Services/${encodeURIComponent(input.messagingServiceSid)}/PhoneNumbers`;
+    const res = await request(creds, url, { method: "POST", form });
     if (!res.ok) return res;
-    if (res.status === 409) return { ok: true };
-    if (res.status !== 201 && res.status !== 200) return httpError(res.status);
+    let membership = asRecord(res.json);
+    if (res.status === 409) {
+      if (authorize && !(await authorize())) return providerError("provider_not_configured", false);
+      const read = await request(creds, `${url}/${encodeURIComponent(input.phoneNumberSid)}`, { method: "GET" });
+      if (!read.ok || read.status !== 200) return providerError("provider_resource_mismatch", false);
+      membership = asRecord(read.json);
+    } else if (res.status !== 201 && res.status !== 200) {
+      return httpError(res.status);
+    }
+    if (membership?.account_sid !== creds.accountSid || membership.service_sid !== input.messagingServiceSid
+        || membership.sid !== input.phoneNumberSid || membership.phone_number !== input.phoneNumber) {
+      return providerError("provider_resource_mismatch", false);
+    }
     return { ok: true };
   },
 

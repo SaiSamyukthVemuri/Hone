@@ -72,10 +72,18 @@ export type FailResult =
   | "claim_not_found"
   | "invalid_input";
 
-export type PurchaseAnswer = "allowed" | "no_plan" | "day_limit" | "held_limit" | "lease_lost" | "unreadable";
+export type PurchaseAnswer = "allowed" | "reconcile" | "no_plan" | "day_limit" | "held_limit" | "lease_lost" | "unreadable";
 export type PurchasePermission = { answer: PurchaseAnswer; boughtToday: number | null; heldNow: number | null };
 
 export interface ProvisioningStore {
+  recordRefusal?(input: {
+    studioId: string;
+    claimKey: string;
+    leaseGeneration: number;
+    httpStatus: number;
+    refusalCode: number;
+  }): Promise<boolean>;
+
   allowPurchase(input: { studioId: string; claimKey: string; leaseGeneration: number }): Promise<PurchasePermission>;
 
   claim(input: {
@@ -357,7 +365,8 @@ export async function provisionStudioSmsSender(
   const releaseTakenNumber = async (): Promise<ProvisionOutcome> => {
     const owned = await provider.lookupResourcesByClaim(claimKey);
     if (!owned.ok && owned.code === "lease_lost") return displaced();
-    const ownsNothing = owned.ok && owned.found.phoneNumberSid === null && owned.found.messagingServiceSid === null;
+    const ownsNothing = owned.ok && owned.found.phoneNumberSid === null && owned.found.phoneNumber === null
+      && owned.found.messagingServiceSid === null;
     const failed = await failWith("number_no_longer_available", false, !ownsNothing);
     if (!ownsNothing || failed.result !== "failed" || failed.parkResult !== "failed") return failed;
     const released = await input.store.releaseUnpurchased({
@@ -384,6 +393,9 @@ export async function provisionStudioSmsSender(
   // Constraint: Legacy US recovery may adopt a matching purchase but must never buy a local number.
   if (input.recoverySenderId && (!phoneNumberSid || phoneNumber !== chosenNumber)) {
     return failWith("provider_error_unspecified", true, true);
+  }
+  if (phoneNumberSid ? phoneNumber !== chosenNumber : phoneNumber !== null || messagingServiceSid !== null) {
+    return failWith("provider_resource_mismatch", false, true);
   }
   if (!phoneNumberSid) {
     const availability = await provider.isNumberAvailable({
@@ -414,7 +426,8 @@ export async function provisionStudioSmsSender(
       const permission = await input.store.allowPurchase({ studioId: input.studioId, claimKey, leaseGeneration });
       if (permission.answer === "allowed") return null;
       if (permission.answer === "lease_lost") return displaced();
-      if (permission.answer === "unreadable") return failWith("provider_unavailable", true, false);
+      if (permission.answer === "reconcile") return failWith("provider_resource_mismatch", false, true);
+      if (permission.answer === "unreadable") return failWith("provider_unavailable", true, true);
       if (permission.answer !== "no_plan") await tellNumberLimit(permission.answer, permission);
       const stopped = await failWith("purchase_refused", true, false);
       if (stopped.result !== "failed") return stopped;
@@ -425,6 +438,10 @@ export async function provisionStudioSmsSender(
     const purchase = await provider.purchaseNumber({
       claimKey,
       phoneNumber: chosenNumber,
+      ...(input.usAccess ? {
+        recordRefusal: async (httpStatus: number, refusalCode: number) =>
+          (await input.store.recordRefusal?.({ studioId: input.studioId, claimKey, leaseGeneration, httpStatus, refusalCode })) === true,
+      } : {}),
       authorize: async () => {
         declined = await purchaseRefusal();
         return declined === null;
@@ -434,9 +451,7 @@ export async function provisionStudioSmsSender(
     if (!purchase.ok) {
       if (purchase.code === "lease_lost") return displaced();
       if (purchase.code === "number_no_longer_available") return releaseTakenNumber();
-      const ambiguous =
-        purchase.code === "provider_timeout" ||
-        purchase.code === "provider_network";
+      const ambiguous = purchase.code !== "purchase_refused" && purchase.code !== "provider_not_configured";
       return failWith(purchase.code, purchase.retryable, ambiguous);
     }
     phoneNumberSid = purchase.phoneNumberSid;
@@ -446,6 +461,7 @@ export async function provisionStudioSmsSender(
   if (!phoneNumber || !phoneNumberSid) {
     return failWith("provider_response_unparseable", false, true);
   }
+  if (phoneNumber !== chosenNumber) return failWith("provider_resource_mismatch", false, true);
   // Constraint: also for a purchase whose answer was lost and that this try found; the claim makes it one alert.
   await tellNumberBought(input.studioId, claimKey);
 
@@ -464,6 +480,7 @@ export async function provisionStudioSmsSender(
   const attach = await provider.attachNumberToService({
     messagingServiceSid,
     phoneNumberSid,
+    phoneNumber,
   });
   if (!attach.ok) {
     if (attach.code === "lease_lost") return displaced();

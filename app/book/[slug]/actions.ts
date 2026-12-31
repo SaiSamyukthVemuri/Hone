@@ -58,6 +58,8 @@ import {
   sendBookingNotificationToPractitioner,
 } from "@/lib/email/send-appointment";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { confirmationRecoveryProof } from "@/lib/sms/confirmation-recovery";
+import { clientNotice } from "@/lib/email/client-notice";
 import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
 import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
 import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
@@ -1129,6 +1131,10 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
       }),
   );
 
+  const confirmationNotice = clientNotice(admin, {
+    studioId: studio.id, subjectId: createdId, clientId, startsAt: created.starts_at,
+    purpose: "appointment_confirmation",
+  });
   let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
   if (studio.send_confirmation_emails) {
     const treatmentTimeLine = studio.show_treatment_time_to_clients
@@ -1152,7 +1158,8 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
       { ok: false, error: "confirmation sender threw", retryable: false },
       () =>
         sendBookingConfirmationToClient({
-      nameReader: admin,
+          nameReader: admin,
+          clientNotice: confirmationNotice,
           appointment: created,
           service,
           studio,
@@ -1218,7 +1225,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
       return recorded.rows > 0;
     });
   }
-  await postCommit("public_booking_confirmation_sms_threw", undefined, () =>
+  const smsResult = await postCommit("public_booking_confirmation_sms_threw", undefined, () =>
     sendBookingConfirmationSmsToClient({
       admin,
       appointmentId: createdId,
@@ -1235,6 +1242,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
       manageUrl,
     }),
   );
+  if (await confirmationNotice.recover(() => confirmationRecoveryProof(smsResult, clientPhone))) {
+    confirmationEmailStatus = "sent";
+  }
   if (
     assignedPractitioner?.email &&
     studio.notify_practitioner_on_new_booking !== false

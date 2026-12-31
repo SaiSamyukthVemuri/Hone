@@ -1,4 +1,5 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash } from "crypto";
 import { FROM_ADDRESS, resend, getResendTransport } from "./client";
 import {
@@ -68,7 +69,7 @@ export function waitlistEventOnlyIdempotencyKey(
 export type WaitlistSendOutcome =
   | { status: "accepted"; messageId: string }
   | { status: "rejected"; code: RefusalCode | null }
-  | { status: "ambiguous"; reason: "timeout" | "concurrent" | "no_message_id" };
+  | { status: "ambiguous"; reason: "timeout" | "concurrent" | "no_message_id" | "notice_unconfirmed" | "provider_unknown" };
 
 const SEND_TIMEOUT_MS = 15_000;
 
@@ -92,6 +93,7 @@ async function attempt(
   transport: IdempotentEmailTransport,
   payload: ProviderPayload,
   idempotencyKey: string,
+  notice = false,
 ): Promise<WaitlistSendOutcome> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -112,6 +114,11 @@ async function attempt(
       if (name === CONCURRENT_ERROR) {
         return { status: "ambiguous", reason: "concurrent" };
       }
+      if (notice && !(result.data === null &&
+          ((name === "validation_error" && result.error.statusCode === 422) ||
+           (name === "rate_limit_exceeded" && result.error.statusCode === 429)))) {
+        return { status: "ambiguous", reason: "provider_unknown" };
+      }
       return { status: "rejected", code: name };
     }
     const id = typeof result.data?.id === "string" ? result.data.id.trim() : "";
@@ -129,6 +136,7 @@ async function attempt(
 export { attempt as sendOnceWithIdempotencyKey };
 
 export async function sendWaitlistEmailIdempotent(args: {
+  notice?: { admin: SupabaseClient; purpose: "waitlist_join_acknowledgement" | "waitlist_invitation" };
   namespace: WaitlistKeyNamespace;
   studioId: string;
   eventScope?: string | null;
@@ -147,7 +155,7 @@ export async function sendWaitlistEmailIdempotent(args: {
       : ((getResendTransport() ??
           (resend as unknown)) as IdempotentEmailTransport | null);
 
-  if (!transport) return localRefusal("not_configured");
+  if (!transport && !args.notice) return localRefusal("not_configured");
   if (!args.to || !args.to.includes("@")) {
     return localRefusal("invalid_recipient");
   }
@@ -185,12 +193,18 @@ export async function sendWaitlistEmailIdempotent(args: {
         args.eventScope,
       );
 
-  const first = await attempt(transport, payload, idempotencyKey);
-  if (first.status !== "ambiguous") return first;
-
-  const second = await attempt(transport, payload, idempotencyKey);
-
-  if (second.status === "accepted") return second;
-
-  return { status: "ambiguous", reason: first.reason };
+  const handoff = async (): Promise<WaitlistSendOutcome> => {
+    if (!transport) return localRefusal("not_configured");
+    const first = await attempt(transport, payload, idempotencyKey, !!args.notice);
+    if (first.status !== "ambiguous" || first.reason === "provider_unknown") return first;
+    const second = await attempt(transport, payload, idempotencyKey);
+    if (second.status === "accepted") return second;
+    return { status: "ambiguous", reason: first.reason };
+  };
+  if (!args.notice) return handoff();
+  if (!eventScopeValue || args.namespace !== "client") return localRefusal("missing_event_scope");
+  const { sendWaitlistNotice } = await import("./client-notice");
+  return sendWaitlistNotice(args.notice.admin, {
+    studioId: args.studioId, subjectId: eventScopeValue, purpose: args.notice.purpose,
+  }, payload.to, handoff);
 }

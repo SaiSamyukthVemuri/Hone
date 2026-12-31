@@ -21,7 +21,7 @@ import {
 //      standalone fallback structurally cannot race the ordinary reminder.
 //   2. AT MOST ONE SUCCESSFUL EMAIL PER APPOINTMENT PER WINDOW, including
 //      across a toggle flip mid-window and across retries.
-//   3. RETRY / EXHAUSTION SEMANTICS ARE UNCHANGED by the new composition.
+//   3. A definite refusal can retry up to the cap. A lost acknowledgement cannot.
 //   4. THE 7d/3d STATE IS PRESERVED, not reinterpreted: its columns and its
 //      claim branches still exist and still behave exactly as 0098 left them.
 //   5. THE NEW SETTING defaults TRUE, so applying 0186 changes no studio's
@@ -332,23 +332,61 @@ describe.each(WINDOWS)("%s — at most one email per appointment per window", (w
 // ---------------------------------------------------------------------------
 // 3. Retry / exhaustion
 // ---------------------------------------------------------------------------
+const retryEmail = "window-retry@harness.invalid";
+
+async function claimWindowEmail(apptId: string, win: Window) {
+  const claimed = await adminQuery(
+    `select r.result, r.generation::text, r.claim_token::text, r.starts_at::text
+       from public.appointments a
+       cross join lateral public.claim_appointment_reminder_v2(
+         a.id,'email',$2,a.starts_at - interval '1 hour',a.starts_at + interval '1 hour'
+       ) r where a.id=$1`,
+    [apptId, win],
+  );
+  expect(claimed.rows).toHaveLength(1);
+  return claimed.rows[0];
+}
+
+async function windowEmailAttempt(apptId: string, win: Window, outcome: "refused" | "accepted" | "unknown") {
+  const held = await claimWindowEmail(apptId, win);
+  expect(held.result).toBe("claimed");
+  const key = [apptId, win, held.generation, held.claim_token, held.starts_at];
+  const handoff = await adminQuery(
+    `select public.begin_appointment_reminder_handoff($1,'email',$2,$3,$4,$5,$6,$7,
+       encode(sha256(convert_to($1::uuid::text||chr(10)||$8::text,'UTF8')),'hex'),'UTC',false) as ok`,
+    [...key, s.studioId, s.clientId, retryEmail],
+  );
+  expect(handoff.rows[0].ok).toBe(true);
+  const settled = await adminQuery(
+    `select public.record_appointment_reminder_v2($1,'email',$2,$3,$4,$5,$6,$7,true) as result`,
+    [...key, outcome === "accepted", outcome === "unknown"],
+  );
+  expect(settled.rows[0].result).toBe("recorded");
+}
+
 describe.each(WINDOWS)("%s — retry and exhaustion", (win) => {
-  it("a failed send leaves the row retryable and never stamps sent_at", async () => {
+  beforeAll(async () => {
+    await adminQuery("update public.studios set timezone='UTC' where id=$1", [s.studioId]);
+    await adminQuery("update public.clients set email=$2 where id=$1", [s.clientId, retryEmail]);
+  });
+
+  it("a definite refusal leaves the row retryable and never stamps sent_at", async () => {
     const apptId = await seedAppointment();
     await setToggles(win, true, true);
     await seedIntake("in_progress");
 
-    expect(await claim(apptId, win)).toBe(true);
-    await record(apptId, win, false);
+    await windowEmailAttempt(apptId, win, "refused");
     let st = await sendState(apptId, win);
     expect(st.sent_at).toBeNull();
+    expect(st.claimed_at).toBeNull();
     expect(st.attempts).toBe(1);
 
-    expect(await claim(apptId, win)).toBe(true);
-    await record(apptId, win, true);
+    await windowEmailAttempt(apptId, win, "accepted");
     st = await sendState(apptId, win);
     expect(st.sent_at).not.toBeNull();
     expect(st.attempts).toBe(2);
+    expect((await claimWindowEmail(apptId, win)).result).toBe("not_claimed");
+    expect(await claim(apptId, win)).toBe(false);
   });
 
   it("gives up after 3 attempts and never sends a 4th", async () => {
@@ -357,13 +395,35 @@ describe.each(WINDOWS)("%s — retry and exhaustion", (win) => {
     await seedIntake("in_progress");
 
     for (let i = 0; i < 3; i++) {
-      expect(await claim(apptId, win)).toBe(true);
-      await record(apptId, win, false);
+      await windowEmailAttempt(apptId, win, "refused");
+      expect(await sendState(apptId, win)).toEqual({ attempts: i + 1, sent_at: null, claimed_at: null });
     }
+    expect((await claimWindowEmail(apptId, win)).result).toBe("not_claimed");
     expect(await claim(apptId, win)).toBe(false);
     const st = await sendState(apptId, win);
     expect(st.attempts).toBe(3);
     expect(st.sent_at).toBeNull();
+  });
+
+  it.each(["legacy", "v2"])("an unconfirmed %s outcome blocks retries from both worker versions", async (worker) => {
+    const apptId = await seedAppointment();
+    await setToggles(win, true, true);
+    await seedIntake("in_progress");
+    if (worker === "legacy") {
+      expect(await claim(apptId, win)).toBe(true);
+      await record(apptId, win, false);
+    } else {
+      await windowEmailAttempt(apptId, win, "unknown");
+    }
+    expect(await claim(apptId, win)).toBe(false);
+    expect((await claimWindowEmail(apptId, win)).result).toBe("not_claimed");
+    expect(await sendState(apptId, win)).toEqual({ attempts: 1, sent_at: null, claimed_at: null });
+    const history = await adminQuery(
+      `select state, attempts, delivered_at from public.appointment_reminder_deliveries
+        where appointment_id=$1 and channel='email' and kind=$2`,
+      [apptId, win],
+    );
+    expect(history.rows).toEqual([{ state: "unknown", attempts: 1, delivered_at: null }]);
   });
 
   it("retries preserve at-most-one SUCCESS: a second claim after success is refused", async () => {

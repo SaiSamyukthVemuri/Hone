@@ -267,11 +267,32 @@ function tokenLimiter(routeClass: TokenRouteClass): Ratelimit | null {
   return limiter;
 }
 
+async function limitManagedSms(routeClass: TokenRouteClass, studioId: string): Promise<RateLimitResult> {
+  const unavailable = { allowed: false, retryAfterSeconds: 60 } as const;
+  if (!studioId.trim()) return unavailable;
+  try {
+    const limiter = tokenLimiter(routeClass);
+    if (!limiter) return unavailable;
+    const result = await limiter.limit("managed:" + hashId(studioId));
+    if (!Number.isFinite(result.reset) || result.reset <= 0) return unavailable;
+    if (result.success === true && !result.reason) return { allowed: true };
+    if (result.success !== false) return unavailable;
+    const retry = retryAfterSeconds(result.reset);
+    logRateLimitExceeded(routeClass, retry);
+    return { allowed: false, retryAfterSeconds: retry };
+  } catch (err) {
+    logBackendUnavailable(routeClass, err);
+    return unavailable;
+  }
+}
+
 export async function limitTokenRoute(args: {
   routeClass: TokenRouteClass;
   token: string;
   headers: Headers;
+  managedSms?: true;
 }): Promise<RateLimitResult> {
+  if (args.managedSms) return limitManagedSms(args.routeClass, args.token);
   const limiter = tokenLimiter(args.routeClass);
   if (!limiter) return { allowed: true };
   const ip = clientIpFromHeaders(args.headers);

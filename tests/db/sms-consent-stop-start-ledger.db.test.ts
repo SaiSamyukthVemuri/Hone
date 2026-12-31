@@ -589,6 +589,29 @@ describe("STOP holds: a STOP the ledger could not record still blocks, and a STA
     expect(await send(c, requestTime)).toEqual({ ok: true });
   });
 
+  it("HON-257 keeps an unlinked stamp stopped when both the first ledger write and its hold were lost", async () => {
+    const c = await client(S);
+    await consent(S, c.id);
+    const stop = sid();
+    const original = new Date(Date.now() - 10_000).toISOString();
+    await stamp(c.id, original);
+    expect(await keyword(A_NUM, c.e164, "stop", stop)).toBe("recorded");
+    const retry = await stopTime(stop);
+    expect(retry).not.toBe(original);
+    await stamp(c.id, retry);
+    expect(await keyword(A_NUM, c.e164, "start")).toBe("restored");
+    expect(await keyword(A_NUM, c.e164, "stop", stop)).toBe("duplicate");
+    const row = await adminQuery(
+      `select sms_opted_out_at = $2::timestamptz as original, sms_opt_out_source from public.clients where id = $1`,
+      [c.id, original],
+    );
+    expect(row.rows[0]).toEqual({ original: true, sms_opt_out_source: "twilio_stop" });
+    expect((await facts(S, c.e164, original)).stampExplained).toBe(false);
+    expect(await send(c, original)).toEqual({ ok: false, reason: "stopped" });
+    expect(await send(c, original, B_NUM)).toEqual({ ok: false, reason: "stopped" });
+    expect((await facts(S, c.e164, retry)).stampExplained).toBe(true);
+  });
+
   it("keeps the stamp from a later failed attempt and preserves each sender's own STOP and START", async () => {
     const c = await client(S);
     const entryId = await entry(S, c.e164);

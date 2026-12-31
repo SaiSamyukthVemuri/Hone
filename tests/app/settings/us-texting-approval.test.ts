@@ -169,6 +169,54 @@ describe("managed US owner actions", () => {
     expect(m.setup).not.toHaveBeenCalled();
   });
 
+  it.each(["paid", "sponsored"])("requires a studio rate decision for each live %s request before provider work", async (plan) => {
+    m.fund.mockReturnValue(plan);
+    m.limit.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
+    const selection = new FormData();
+    selection.set("country", "US");
+    selection.set("phoneNumber", phone);
+    const cases = [
+      [() => search(), "sms_number_refresh"],
+      [() => actions.selectSenderNumberAction(PICKER_IDLE, selection), "sms_number_submit"],
+      [tollFree, "sms_number_refresh"],
+      [business, "sms_number_submit"],
+      [actions.checkCarrierAnswerAction, "sms_answer_check"],
+      [actions.refreshTollFreeVerificationAction, "sms_number_refresh"],
+      [actions.refreshCustomerProfileAction, "sms_number_refresh"],
+    ] as const;
+    for (const [run, routeClass] of cases) {
+      m.limit.mockClear();
+      expect((await run()).ok).toBe(false);
+      expect(m.limit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ routeClass, token: studioId, managedSms: true }));
+    }
+    expect(m.search).not.toHaveBeenCalled();
+    expect(m.filing).not.toHaveBeenCalled();
+    expect(m.sync).not.toHaveBeenCalled();
+    expect(m.record).not.toHaveBeenCalled();
+  });
+
+  it("keeps the existing answer-check behavior for a confirmed legacy studio", async () => {
+    m.fund.mockReturnValue("legacy");
+    m.limit.mockResolvedValue({ allowed: false });
+    expect((await actions.checkCarrierAnswerAction()).ok).toBe(false);
+    expect(m.limit).toHaveBeenCalledExactlyOnceWith({ routeClass: "sms_answer_check", token: studioId, headers: expect.any(Headers) });
+    expect(m.sync).not.toHaveBeenCalled();
+  });
+
+  it("never substitutes another account or the legacy route after an account lookup failed", async () => {
+    vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", studioId);
+    m.setup.mockResolvedValue({ ok: false, reason: "unavailable" });
+    m.account.mockResolvedValue(null);
+    m.reader.mockResolvedValue(null);
+    for (const run of [() => search(), tollFree, business, actions.checkCarrierAnswerAction,
+      actions.refreshTollFreeVerificationAction, actions.refreshCustomerProfileAction]) expect((await run()).ok).toBe(false);
+    expect(m.setup).toHaveBeenCalledTimes(1);
+    expect(m.search).not.toHaveBeenCalled();
+    expect(m.filing).not.toHaveBeenCalled();
+    expect(m.sync).not.toHaveBeenCalled();
+    expect(m.record).not.toHaveBeenCalled();
+  });
+
   it("does not search if approval changes while the account is being prepared", async () => {
     m.fund.mockReturnValueOnce("paid").mockReturnValue("paused");
     expect((await search()).ok).toBe(false);

@@ -50,7 +50,8 @@ begin
         from public.email_outbound_messages m
         cross join lateral (select 'e' || encode(sha256(uuid_send(m.studio_id)||uuid_send(m.id)), 'hex') as marker) k
        where m.studio_id=p_studio_id and m.created_at between since_at and now()
-         and m.purpose in ('appointment_confirmation','appointment_reminder_24h','appointment_reminder_2h','appointment_cancellation')
+         and m.purpose in ('appointment_confirmation','appointment_reminder_24h','appointment_reminder_2h',
+                           'appointment_cancellation','appointment_reschedule','waitlist_join_acknowledgement','waitlist_invitation')
          and (not p_attention or m.status in ('refused','failed','unknown','bounced','suppressed','delivery_delayed'))
          and (p_before is null or (m.created_at,k.marker collate "C") < (p_before,p_tie collate "C"))
        order by m.created_at desc,k.marker collate "C" desc limit 21)

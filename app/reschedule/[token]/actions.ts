@@ -64,6 +64,8 @@ const PAYMENT_STATE_ERROR =
 const PRACTITIONER_UNAVAILABLE_ERROR =
   "This appointment can't be changed online right now. Please contact the studio and they'll help you reschedule.";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { confirmationRecoveryProof } from "@/lib/sms/confirmation-recovery";
+import { clientNotice } from "@/lib/email/client-notice";
 import { shouldSendRescheduleConfirmation } from "@/lib/sms/appointment-change";
 import { scheduleAppointmentChangeSms } from "@/lib/sms/appointment-change-jobs";
 import { ensureIntakeForClient } from "@/lib/intake/queries";
@@ -819,6 +821,10 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       )
     : null;
 
+  const confirmationNotice = clientNotice(admin, {
+    studioId, subjectId: created.id, clientId: asserted.original.client_id, startsAt: created.starts_at,
+    purpose: "appointment_confirmation",
+  });
   let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
   if (studioRow.send_confirmation_emails) {
     const result = await attempt<{ ok: boolean; error?: string; retryable?: boolean }>(
@@ -826,7 +832,8 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       { ok: false, error: "confirmation sender threw", retryable: false },
       async () =>
         sendBookingConfirmationToClient({
-      nameReader: admin,
+          nameReader: admin,
+          clientNotice: confirmationNotice,
           appointment: created,
           service: serviceRow,
           studio: studioRow,
@@ -859,7 +866,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
   await attempt("public_reschedule_sms_failed", undefined, async () => {
     scheduleAppointmentChangeSms(admin, studioId, created.id);
     if (!await shouldSendRescheduleConfirmation(admin, studioId, created.id)) return;
-    await sendBookingConfirmationSmsToClient({
+    const smsResult = await sendBookingConfirmationSmsToClient({
       admin,
       appointmentId: created.id,
       startsAt: new Date(created.starts_at),
@@ -874,6 +881,9 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       intakeUrl: intake?.url ?? null,
       manageUrl,
     });
+    if (await confirmationNotice.recover(() => confirmationRecoveryProof(smsResult, clientRow.phone))) {
+      confirmationEmailStatus = "sent";
+    }
   });
 
   const notificationName = notificationClientName(clientRow);

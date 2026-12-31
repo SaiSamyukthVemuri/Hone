@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 416,
-    "last": "0735_owner_delivery_history.sql",
-    "sha256": "cfcd172644f68aeca4198d27b71bcebbf5f91ad2a28d2f76b32b93bbff105546"
+    "count": 418,
+    "last": "0737_shared_stop_history.sql",
+    "sha256": "9103fe1e31039312bd39430b0149e894a734f4dcbc6fd3b209f0f0806fa5c494"
   },
   "public": {
     "tables": [
@@ -234,6 +234,7 @@
       "treatment_setup_readings",
       "treatment_setup_submissions",
       "us_texting_decisions",
+      "us_texting_number_orders",
       "visit_bills",
       "visit_external_payments",
       "waitlist",
@@ -336,6 +337,7 @@
       "begin_waitlist_invitation_proof",
       "begin_waitlist_sms_reconsent",
       "bind_hone_checkout",
+      "bind_notice_email_revision",
       "block_holds_legacy_readings",
       "booking_card_eligible",
       "booking_card_enforce_scope",
@@ -363,6 +365,7 @@
       "claim_appointment_change_sms",
       "claim_appointment_reminder_v2",
       "claim_calendar_sync_op",
+      "claim_client_notice_email",
       "claim_conversion_delivery",
       "claim_due_signup_alerts",
       "claim_email_provider_events",
@@ -593,6 +596,7 @@
       "guard_successor_sms_confirmation",
       "guard_timed_reminder_claim",
       "guard_treatment_reading_history_immutable",
+      "guard_us_number_purchase_binding",
       "handle_new_user",
       "hone_access_ending",
       "hone_access_endings_guard",
@@ -718,6 +722,7 @@
       "note_sms_send_destination",
       "note_studio_owner_activation",
       "note_unchecked_twilio_inbound",
+      "notice_email_identity_guard",
       "on_practitioner_change_refan",
       "on_studio_capacity_flag_change",
       "open_new_client_waitlist_admission_round",
@@ -889,6 +894,7 @@
       "record_terms_notice_delivery",
       "record_treatment_setup_group",
       "record_treatment_setup_submission",
+      "record_us_number_purchase_refusal",
       "record_us_texting_decision",
       "record_visit_external_payment",
       "record_waitlist_invitation_delivery",

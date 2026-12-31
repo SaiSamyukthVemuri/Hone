@@ -161,7 +161,7 @@ export const PROVIDER_KEY_BOUND_TO_OTHER_BYTES = "invalid_idempotent_request";
 export type SendOutcomeShape =
   | { status: "accepted"; messageId: string }
   | { status: "rejected"; code: string | null }
-  | { status: "ambiguous"; reason: "timeout" | "concurrent" | "no_message_id" };
+  | { status: "ambiguous"; reason: "timeout" | "concurrent" | "no_message_id" | "notice_unconfirmed" | "provider_unknown" };
 
 export function classifyDelivery(
   outcome: SendOutcomeShape,
@@ -182,7 +182,7 @@ export function classifyDelivery(
   if (outcome.status === "ambiguous") {
     return {
       delivered: "unknown",
-      providerAttempted: true,
+      providerAttempted: outcome.reason !== "notice_unconfirmed",
       recovery: recoveryForKind(kind),
       terminalScope: "none",
       sameEventRetryAllowed: false,

@@ -34,6 +34,8 @@ import {
   sendPostcareToClient,
 } from "@/lib/email/send-appointment";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { confirmationRecoveryProof } from "@/lib/sms/confirmation-recovery";
+import { clientNotice } from "@/lib/email/client-notice";
 import { confirmationSmsWillPass } from "@/lib/sms/consent-gate";
 import { checkAppointmentSmsPermission } from "@/lib/sms/consent-ledger-store";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
@@ -456,7 +458,11 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
     if (client?.email) {
       try {
         await sendCancellationEmail({
-      nameReader: admin,
+          nameReader: admin,
+          clientNotice: clientNotice(admin, {
+            studioId: studio.id, subjectId: appointmentId, clientId: appt.client_id,
+            startsAt: appt.starts_at, purpose: "appointment_cancellation",
+          }),
           appointmentId,
           to: client.email,
           recipientName: client.name,
@@ -789,6 +795,10 @@ async function dispatchBookingEmails(p: DispatchParams) {
       : null;
   const { createAdminClient } = await import("@/lib/supabase/admin-server");
   const admin = createAdminClient();
+  const confirmationNotice = clientNotice(admin, {
+    studioId: p.studio.id, subjectId: p.appointment.id, clientId: p.appointment.client_id,
+    startsAt: p.appointment.starts_at, purpose: "appointment_confirmation",
+  });
   if (emailWanted && p.clientEmail) {
     const treatmentTimeLine = p.studio.show_treatment_time_to_clients
       ? buildTreatmentTimeLine({
@@ -801,7 +811,8 @@ async function dispatchBookingEmails(p: DispatchParams) {
         })
       : null;
     const result = await sendBookingConfirmationToClient({
-      nameReader: createAdminClient(),
+      nameReader: admin,
+      clientNotice: confirmationNotice,
       appointment: p.appointment,
       service: p.service,
       studio: p.studio,
@@ -826,7 +837,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
     }
   }
 
-  await sendBookingConfirmationSmsToClient({
+  const smsResult = await sendBookingConfirmationSmsToClient({
     admin,
     appointmentId: p.appointment.id,
     startsAt: new Date(p.appointment.starts_at),
@@ -841,6 +852,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
     intakeUrl: intake?.url ?? null,
     manageUrl,
   });
+  await confirmationNotice.recover(() => confirmationRecoveryProof(smsResult, p.clientPhone));
 
   if (p.studio.notify_practitioner_on_new_booking === false) {
     return;

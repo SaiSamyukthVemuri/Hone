@@ -288,6 +288,94 @@ begin
 end;
 $$;
 
+-- Each managed reservation authorizes one handoff in exactly one lease.
+-- A pending row also covers a crash before the reply. A previous 0723 record
+-- without a handoff receipt is equally uncertain. Keep its ownership and
+-- quota record. The original, separately reversible 0723 history is unchanged.
+create table public.us_texting_number_orders (
+  claim_key text not null check (claim_key ~ '^hone-sms-[0-9a-f]{32}$'),
+  lease_generation integer not null check (lease_generation > 0),
+  ordered_at timestamptz not null default clock_timestamp(),
+  outcome text not null default 'pending',
+  settled_at timestamptz,
+  http_status integer,
+  refusal_code integer,
+  primary key (claim_key,lease_generation),
+  constraint us_texting_number_order_outcome check (
+    (outcome='pending' and settled_at is null and http_status is null and refusal_code is null)
+    or (outcome='bound' and settled_at is not null and http_status is null and refusal_code is null)
+    or (outcome='refused' and settled_at is not null and http_status is not null
+      and http_status in (400,402,403,404) and refusal_code is not null and refusal_code between 10000 and 99999)
+  )
+);
+alter table public.us_texting_number_orders enable row level security;
+alter table public.us_texting_number_orders force row level security;
+revoke all on table public.us_texting_number_orders from public, anon, authenticated, service_role;
+comment on table public.us_texting_number_orders is
+  'US only. Generation-fenced handoff receipts keyed by the immutable 0723 claim. No numbers, identities, provider payloads or credentials.';
+
+-- Only the caller holding this generation may settle the just-refused order.
+-- A lease takeover, parse error or lost callback leaves the reservation held.
+create function public.record_us_number_purchase_refusal(
+  p_studio_id uuid, p_claim_key text, p_lease_generation integer, p_http_status integer, p_refusal_code integer
+) returns boolean language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $$
+begin
+  if p_http_status is null or p_http_status not in (400,402,403,404)
+     or p_refusal_code is null or p_refusal_code not between 10000 and 99999 then return false; end if;
+  perform 1 from public.studio_sms_senders s join public.studio_number_purchases p
+    on p.claim_key=s.provisioning_claim_key and p.studio_id=s.studio_id and p.account_sid=s.account_sid
+   where s.studio_id=p_studio_id and s.provisioning_claim_key=p_claim_key
+     and s.provisioning_lease_generation=p_lease_generation and s.status='provisioning'
+     and s.provisioning_claim_at > clock_timestamp()-public.studio_sms_lease_window()
+     and s.account_owner='hone' and s.account_country='US' and s.country='US' and s.phone_number_sid is null
+   for share of s;
+  if not found then return false; end if;
+  update public.us_texting_number_orders set outcome='refused', settled_at=clock_timestamp(),
+     http_status=p_http_status, refusal_code=p_refusal_code
+   where claim_key=p_claim_key and lease_generation=p_lease_generation and outcome='pending';
+  return found;
+end;
+$$;
+revoke all on function public.record_us_number_purchase_refusal(uuid,text,integer,integer,integer)
+  from public, anon, authenticated, service_role;
+grant execute on function public.record_us_number_purchase_refusal(uuid,text,integer,integer,integer) to service_role;
+
+-- 0226 can release through an older application. No empty inventory or
+-- application error code is proof that a reserved purchase did not happen.
+create function public.guard_us_number_purchase_binding()
+returns trigger language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare
+  latest public.us_texting_number_orders%rowtype;
+begin
+  if not exists (select 1 from public.us_texting_decisions) then return new; end if;
+  if old.account_owner is distinct from 'hone' or old.account_country is distinct from 'US'
+     or old.phone_number_sid is not null or old.provisioning_claim_key is null then return new; end if;
+  if new.phone_number_sid is null and new.status not in ('releasing','released') then return new; end if;
+  select o.* into latest from public.us_texting_number_orders o
+    where o.claim_key=old.provisioning_claim_key order by o.lease_generation desc limit 1 for update;
+  if new.status in ('releasing','released') then
+    if latest.outcome is distinct from 'refused' and (latest.claim_key is not null or exists (
+      select 1 from public.studio_number_purchases p where p.claim_key=old.provisioning_claim_key
+    )) then
+      raise exception 'US order needs reconciliation before release' using errcode='23514';
+    end if;
+    return new;
+  end if;
+  if new.phone_number is null or new.phone_number is distinct from old.claimed_phone_number
+     or latest.outcome='refused' or latest.lease_generation > old.provisioning_lease_generation then
+    raise exception 'US order does not match the claimed number' using errcode='23514';
+  end if;
+  if latest.outcome='pending' then
+    update public.us_texting_number_orders set outcome='bound',settled_at=clock_timestamp()
+      where claim_key=latest.claim_key and lease_generation=latest.lease_generation;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.guard_us_number_purchase_binding() from public, anon, authenticated, service_role;
+create trigger guard_us_number_purchase_binding before update of phone_number_sid, status
+  on public.studio_sms_senders for each row execute function public.guard_us_number_purchase_binding();
+
 create or replace function public.allow_studio_number_purchase(p_studio_id uuid, p_claim_key text, p_lease_generation integer, p_needs_no_plan boolean)
 returns table (answer text, bought_today integer, held_now integer)
 language plpgsql
@@ -300,6 +388,8 @@ declare
   v_country text;
   v_owner uuid;
   v_managed boolean;
+  v_prior public.us_texting_number_orders%rowtype;
+  v_cutoff timestamptz;
   v_today   integer;
   v_held    integer;
 begin
@@ -368,10 +458,13 @@ begin
     return;
   end if;
 
-  select count(*) filter (where b.allowed_at > clock_timestamp() - interval '24 hours'),
+  v_cutoff := clock_timestamp() - interval '24 hours';
+  select count(*) filter (where greatest(b.allowed_at, last_order.ordered_at) > v_cutoff),
          count(*) filter (where s.status is distinct from 'released')
     into v_today, v_held
     from public.studio_number_purchases b
+    left join lateral (select o.ordered_at from public.us_texting_number_orders o
+      where o.claim_key=b.claim_key order by o.lease_generation desc limit 1) last_order on true
     left join public.studio_sms_senders s on s.provisioning_claim_key = b.claim_key
    where not (coalesce(s.status, '') = 'released' and s.phone_number_sid is null);
 
@@ -384,19 +477,44 @@ begin
     return;
   end if;
   if exists (select 1 from public.studio_number_purchases b where b.claim_key = p_claim_key) then
-    return query select 'allowed'::text, v_today, v_held;
-    return;
+    if not v_managed then
+      return query select 'allowed'::text, v_today, v_held;
+      return;
+    end if;
+    select o.* into v_prior from public.us_texting_number_orders o where o.claim_key=p_claim_key
+      order by o.lease_generation desc limit 1 for update;
+    if not found or v_prior.outcome <> 'refused' or v_prior.lease_generation >= p_lease_generation then
+      return query select 'reconcile'::text, v_today, v_held;
+      return;
+    end if;
+    -- The retry keeps the original slot. An old permission must still fit
+    -- today's rolling window, including if the cap was reduced meanwhile.
+    if v_held > v_set.numbers_held then
+      return query select 'held_limit'::text, v_today, v_held;
+      return;
+    end if;
+    if v_today > v_set.numbers_per_day or (v_prior.ordered_at <= v_cutoff and v_today = v_set.numbers_per_day) then
+      return query select 'day_limit'::text, v_today, v_held;
+      return;
+    end if;
+    if v_prior.ordered_at <= v_cutoff then v_today := v_today+1; end if;
+  else
+    if v_held >= v_set.numbers_held then
+      return query select 'held_limit'::text, v_today, v_held;
+      return;
+    end if;
+    if v_today >= v_set.numbers_per_day then
+      return query select 'day_limit'::text, v_today, v_held;
+      return;
+    end if;
+    insert into public.studio_number_purchases (claim_key, studio_id, account_sid) values (p_claim_key, p_studio_id, v_account);
+    v_today := v_today+1;
+    v_held := v_held+1;
   end if;
-  if v_held >= v_set.numbers_held then
-    return query select 'held_limit'::text, v_today, v_held;
-    return;
+  if v_managed then
+    insert into public.us_texting_number_orders (claim_key,lease_generation) values (p_claim_key,p_lease_generation);
   end if;
-  if v_today >= v_set.numbers_per_day then
-    return query select 'day_limit'::text, v_today, v_held;
-    return;
-  end if;
-  insert into public.studio_number_purchases (claim_key, studio_id, account_sid) values (p_claim_key, p_studio_id, v_account);
-  return query select 'allowed'::text, v_today + 1, v_held + 1;
+  return query select 'allowed'::text, v_today, v_held;
 end;
 $$;
 
@@ -548,7 +666,13 @@ begin
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.studio_own_number_plan(uuid)')) is distinct from '33afc7ceb7c0ca76fd3943732b0049f0' then
     raise exception '0732: unexpected studio_own_number_plan definition' using errcode = '23514';
   end if;
-  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.allow_studio_number_purchase(uuid,text,integer,boolean)')) is distinct from '90cd02a5032d12df000631628650ebc0' then
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.record_us_number_purchase_refusal(uuid,text,integer,integer,integer)')) is distinct from '8e0068831344bbedb02fbdd7e547ccae' then
+    raise exception '0732: unexpected record_us_number_purchase_refusal definition' using errcode = '23514';
+  end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.guard_us_number_purchase_binding()')) is distinct from '6336d1ffb78ad8b47edeea28aa80b8db' then
+    raise exception '0732: unexpected guard_us_number_purchase_binding definition' using errcode = '23514';
+  end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.allow_studio_number_purchase(uuid,text,integer,boolean)')) is distinct from 'e6d0e95e5d9031cfecddc55c60420485' then
     raise exception '0732: unexpected allow_studio_number_purchase definition' using errcode = '23514';
   end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.reserve_studio_texts(text,integer)')) is distinct from '888dea9f46c886aad68b70b8c2deca42' then
@@ -563,13 +687,23 @@ declare
   who text;
   fn text;
 begin
+  if exists (select 1 from public.us_texting_number_orders)
+    or not exists (select 1 from pg_class where oid='public.us_texting_number_orders'::regclass
+                   and relrowsecurity and relforcerowsecurity)
+    or exists (select 1 from pg_policy where polrelid='public.us_texting_number_orders'::regclass)
+    or not exists (select 1 from pg_trigger where tgrelid='public.studio_sms_senders'::regclass
+                   and tgname='guard_us_number_purchase_binding' and tgenabled='O')
+    then raise exception '0732: unexpected order journal state'; end if;
   if exists (select 1 from public.us_texting_decisions) or not exists (
     select 1 from pg_class where oid = 'public.us_texting_decisions'::regclass
       and relrowsecurity and relforcerowsecurity
   ) or exists (select 1 from pg_policy where polrelid = 'public.us_texting_decisions'::regclass)
   then raise exception '0732: unexpected journal state'; end if;
   foreach who in array array['anon','authenticated','service_role'] loop
-    if has_table_privilege(who, 'public.us_texting_decisions', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+    if has_table_privilege(who, 'public.us_texting_number_orders', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+       or has_any_column_privilege(who, 'public.us_texting_number_orders', 'SELECT,INSERT,UPDATE,REFERENCES')
+       or has_function_privilege(who, 'public.guard_us_number_purchase_binding()', 'execute')
+       or has_table_privilege(who, 'public.us_texting_decisions', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
        or has_any_column_privilege(who, 'public.us_texting_decisions', 'SELECT,INSERT,UPDATE,REFERENCES')
        or has_function_privilege(who, 'public.record_us_texting_decision(bigint,text,uuid,uuid,text,uuid,uuid,timestamptz)', 'execute')
        or has_function_privilege(who, 'public.us_texting_decisions_immutable()', 'execute')
@@ -577,6 +711,7 @@ begin
     then raise exception '0732: restricted operational data is accessible to %', who; end if;
     foreach fn in array array['public.us_texting_entitlement(uuid,text,uuid)', 'public.studio_own_number_plan(uuid)',
       'public.allow_studio_number_purchase(uuid,text,integer,boolean)', 'public.reserve_studio_texts(text,integer)',
+      'public.record_us_number_purchase_refusal(uuid,text,integer,integer,integer)',
       'public.activate_verified_studio_sms_sender(uuid,uuid,text)'] loop
       if has_function_privilege(who, fn, 'execute') is distinct from (who = 'service_role') then
         raise exception '0732: unexpected execute on % for %', fn, who;

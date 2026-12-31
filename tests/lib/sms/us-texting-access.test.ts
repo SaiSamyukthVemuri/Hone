@@ -68,6 +68,23 @@ describe("US number authority", () => {
     ]);
   });
 
+  it("binds a definitive refusal to the issued access and exact claim generation", async () => {
+    const { admin, rpc } = rpcFixture("sponsored", true, false, null);
+    const access = await approved(admin);
+    const proof = { studioId, claimKey: "fictional", leaseGeneration: 3, httpStatus: 400, refusalCode: 21422 };
+    const persist = createProvisioningStore(admin, US_STUDIO_ACCOUNT, access).recordRefusal!;
+    expect(await persist({ ...proof, studioId: other })).toBe(false);
+    expect(await createProvisioningStore(admin, LEGACY, access).recordRefusal!(proof)).toBe(false);
+    expect(await createProvisioningStore(admin, US_STUDIO_ACCOUNT, { ...access }).recordRefusal!(proof)).toBe(false);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(await persist(proof)).toBe(true);
+    expect(rpc).toHaveBeenLastCalledWith("record_us_number_purchase_refusal", {
+      p_studio_id: studioId, p_claim_key: "fictional", p_lease_generation: 3, p_http_status: 400, p_refusal_code: 21422,
+    });
+    expect(await persist(proof)).toBe(false);
+    expect(await persist(proof)).toBe(false);
+  });
+
   it("never passes the legacy exception at the locked purchase handoff or accepts a different account", async () => {
     const { admin, rpc } = rpcFixture("sponsored", [{ answer: "allowed", bought_today: 1, held_now: 2 }]);
     const access = await approved(admin);
