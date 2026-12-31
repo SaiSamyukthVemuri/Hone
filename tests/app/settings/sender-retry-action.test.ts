@@ -26,11 +26,12 @@ const { revalidatePath } = await import("next/cache");
 const number = "+12125550102";
 const sid = `MG${"a".repeat(32)}`;
 
+const revision = { id: "sender", updated_at: "2026-03-16T08:18:00.123456Z" };
 function agreedTo(method: "saved" | "claimed", phoneNumber: string) {
   const path = pathForNumber(phoneNumber);
   const form = new FormData();
   form.set("consentVersion", SETUP_CONSENT[path].version);
-  form.set("setupAgreement", setupAgreement("studio", "owner", path, { method, phoneNumber, country: "US", areaCode: null }));
+  form.set("setupAgreement", setupAgreement("studio", "owner", path, { method, phoneNumber, country: "US", areaCode: null }, revision));
   form.set("consentClientsOptIn", "yes");
   form.set("consentTestText", "yes");
   return form;
@@ -40,7 +41,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.actor.mockResolvedValue({ practitioner: { role: "owner", active: true, user_id: "owner", studio_id: "studio" }, studio: { id: "studio", name: "Studio" } });
   mocks.admin.mockReturnValue({});
-  mocks.read.mockResolvedValue({ ok: true, sender: { id: "sender" } });
+  mocks.read.mockResolvedValue({ ok: true, sender: { ...revision } });
   mocks.recover.mockResolvedValue({ attempt: { method: "saved", country: "US", phoneNumber: number }, messagingServiceSid: sid });
   mocks.connect.mockResolvedValue({ ok: false, result: "failed", reason: "provider_timeout" });
 });
@@ -54,7 +55,7 @@ describe("retry a saved sender", () => {
     form.set("testDestination", "+16045550103");
     form.set("testVerificationId", "fresh-proof");
     await retrySavedSenderNumberAction(PICKER_IDLE, form);
-    expect(mocks.recover).toHaveBeenCalledExactlyOnceWith({}, { ok: true, sender: { id: "sender" } }, "studio", "owner");
+    expect(mocks.recover).toHaveBeenCalledExactlyOnceWith({}, { ok: true, sender: { ...revision } }, "studio", "owner");
     expect(mocks.connect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ actor: expect.objectContaining({ studioId: "studio" }) }), expect.objectContaining({
       country: "US",
       phoneNumber: number,

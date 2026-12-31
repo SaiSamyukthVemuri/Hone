@@ -90,6 +90,14 @@ describe("the owner number-setup consent has one writer of its own", () => {
     expect(tree.filter((s) => DIRECT_TABLE.test(s.text)).map((s) => s.path)).toEqual([]);
     expect(OWNER_WRITER.test(`admin.rpc("record_studio_sms_sender_owner_consent", {})`)).toBe(true);
   });
+  it("only the owner's server writer can pair a personal agreement and a sender claim", () => {
+    expect(tree.filter((s) => /\.rpc\(\s*["']claim_confirmed_studio_sms_sender["']/.test(s.text)).map((s) => s.path))
+      .toEqual(["lib/sms/owner-consent.ts"]);
+    expect(tree.filter((s) => /\.rpc\(\s*["']claim_studio_sms_provisioning["']/.test(s.text))).toEqual([]);
+    const action = readFileSync("app/(app)/settings/integrations/text-messaging/actions.ts", "utf8");
+    expect(action).toContain(".forClaim(");
+    expect(action).not.toContain("consents: createOwnerConsentRecorder(");
+  });
   it("the owner writer never reaches the client ledger, and the client ledger writers never reach the owner table", () => {
     const owner = readFileSync("lib/sms/owner-consent.ts", "utf8");
     expect(owner).not.toMatch(LEDGER_WRITERS);

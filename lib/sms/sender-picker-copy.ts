@@ -101,6 +101,8 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
       return "Number setup is not switched on for this account yet.";
     case "invalid_input":
       return "Check the number and try again.";
+    case "not_claimable":
+      return "Hone couldn't confirm number setup. Reload this page and check the status before trying again.";
     case "number_mismatch":
       return "This studio already has a sending number. A studio has one number.";
   }

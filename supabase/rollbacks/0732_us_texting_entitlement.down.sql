@@ -17,6 +17,9 @@ $$;
 
 do $$
 begin
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.claim_confirmed_studio_sms_sender(uuid,uuid,text,text,text,uuid,timestamptz,text,text,text,boolean,boolean,text,text,text)')) is distinct from '29a3a8e84a0ff50e6a9de7b53534a61e' then
+    raise exception '0732: unexpected claim_confirmed_studio_sms_sender definition' using errcode = '23514';
+  end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.activate_verified_studio_sms_sender(uuid,uuid,text)')) is distinct from '467754fcdabf63e3aea6e9fc23815726' then
     raise exception '0732: unexpected activate_verified_studio_sms_sender definition' using errcode = '23514';
   end if;
@@ -219,6 +222,7 @@ drop function public.guard_us_number_purchase_binding();
 drop function public.record_us_number_purchase_refusal(uuid,text,integer,integer,integer);
 drop table public.us_texting_number_orders;
 drop function public.record_us_texting_decision(bigint,text,uuid,uuid,text,uuid,uuid,timestamptz);
+drop function public.claim_confirmed_studio_sms_sender(uuid,uuid,text,text,text,uuid,timestamptz,text,text,text,boolean,boolean,text,text,text);
 drop function public.us_texting_entitlement(uuid,text,uuid);
 drop function public.us_texting_verified_owner(uuid,uuid);
 drop table public.us_texting_decisions;

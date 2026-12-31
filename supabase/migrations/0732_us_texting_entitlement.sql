@@ -1,6 +1,6 @@
 -- 0732: US toll-free enrollment and sponsored coverage. Private proposal.
 -- ORDER: apply this BEFORE the application change ships
--- Requires 0427, 0429, 0599..0605, 0650, 0660, 0663, 0722 and 0723.
+-- Requires 0191, 0427, 0429, 0576, 0599..0605, 0650, 0660, 0663, 0722 and 0723.
 -- The empty journal explicitly means the previous pilot. No opening, funding,
 -- invoice change, automatic invitation, provider request or message in this file.
 begin;
@@ -8,6 +8,12 @@ set local lock_timeout = '5s';
 
 do $$
 begin
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.claim_studio_sms_provisioning(uuid,uuid,text,text,text)')) is distinct from '9fd479aa53b9ac84c672765aae218edf' then
+    raise exception '0732: unexpected claim_studio_sms_provisioning definition' using errcode = '23514';
+  end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.record_studio_sms_sender_owner_consent(uuid,uuid,text,text,text,boolean,boolean,text,text,text)')) is distinct from 'fa9a21461a1dec872106a7f3e707d8a5' then
+    raise exception '0732: unexpected record_studio_sms_sender_owner_consent definition' using errcode = '23514';
+  end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.activate_verified_studio_sms_sender(uuid,uuid,text)')) is distinct from 'db23923b8074cec3f82e6006a6a907d9' then
     raise exception '0732: unexpected activate_verified_studio_sms_sender definition' using errcode = '23514';
   end if;
@@ -658,8 +664,124 @@ begin
 end;
 $$;
 
+-- One studio and one attempt. A second tab cannot commit new contact details
+-- unless it wins the same transaction's provisioning lease. No provider work
+-- may occur before the command returns a complete, account-checked claim.
+create function public.claim_confirmed_studio_sms_sender(
+  p_studio_id uuid, p_actor_user_id uuid, p_country text,
+  p_requested_area_code text, p_phone_number text, p_recovery_sender_id uuid, p_recovery_updated_at timestamptz,
+  p_consent_version text, p_text_test_text text, p_text_clients_opt_in text,
+  p_accepted_test_text boolean, p_accepted_clients_opt_in boolean,
+  p_action text, p_sms_display_name text, p_help_contact text
+) returns table(result text, sender_id uuid, claim_key text, sender_status text, lease_generation integer)
+language plpgsql volatile security definer
+set search_path = pg_catalog, pg_temp
+set lock_timeout = '5s'
+as $$
+declare
+  v_owner uuid;
+  v_sender public.studio_sms_senders%rowtype;
+  v_consent record;
+  v_claim record;
+  v_toll_free boolean := p_phone_number ~ '^\+1(800|833|844|855|866|877|888)[2-9][0-9]{6}$';
+  v_access text;
+begin
+  if p_country is distinct from 'US' or p_phone_number is null
+     or p_phone_number !~ '^\+1[2-9][0-9]{9}$'
+     or p_action is null or p_action not in ('select','connect')
+     or (p_recovery_sender_id is null) <> (p_recovery_updated_at is null)
+     or p_accepted_test_text is distinct from true or p_accepted_clients_opt_in is distinct from true
+     or (v_toll_free and (p_consent_version is distinct from 'sms_sender_owner_consent_v12' or p_requested_area_code is not null))
+     or (not v_toll_free and (p_consent_version is distinct from 'sms_sender_owner_consent_v10' or p_recovery_sender_id is null)) then
+    return query select 'invalid_input'::text,null::uuid,null::text,null::text,null::integer;
+    return;
+  end if;
+  select p.id into v_owner from public.practitioners p
+    where p.studio_id = p_studio_id and p.user_id = p_actor_user_id and p.active and p.role = 'owner' for share;
+  if not found then
+    return query select 'not_owner'::text,null::uuid,null::text,null::text,null::integer;
+    return;
+  end if;
+  -- Every eligible setup has this row even when the studio has no sender
+  -- yet. Take a per-studio row lock and re-read the sender after the wait.
+  perform 1 from public.studio_payment_jurisdictions j where j.studio_id = p_studio_id
+    and j.payment_country = 'US' and j.payment_currency = 'usd' for no key update;
+  if not found or public.studio_sms_paused(p_studio_id) is distinct from false
+     or not exists (select 1 from public.studios s where s.id = p_studio_id and to_jsonb(s)->>'hone_closed_at' is null) then
+    return query select 'not_claimable'::text,null::uuid,null::text,null::text,null::integer;
+    return;
+  end if;
+  select s.* into v_sender from public.studio_sms_senders s
+    where s.studio_id = p_studio_id and s.status <> 'released' for update;
+  if p_recovery_sender_id is distinct from v_sender.id then
+    return query select case when p_recovery_sender_id is null and v_sender.status = 'provisioning'
+                             then 'claim_held'::text else 'not_claimable'::text end,
+                        null::uuid,null::text,null::text,null::integer;
+    return;
+  end if;
+  if v_sender.id is not null and (
+       v_sender.status not in ('error','provisioning')
+       or v_sender.updated_at is distinct from p_recovery_updated_at
+       or (v_sender.status = 'error' and coalesce(v_sender.last_error_code,'') not in (
+            'provider_timeout','provider_network','provider_unavailable','provider_rate_limited',
+            'no_numbers_available','purchase_refused','finalize_failed','lease_lost'))
+       or v_sender.country is distinct from p_country
+       or v_sender.provisioning_claim_by_practitioner_id is distinct from v_owner
+       or v_sender.claimed_phone_number is distinct from p_phone_number
+       or (p_action = 'select' and v_sender.phone_number is not null)
+       or (p_action = 'connect' and v_sender.phone_number is distinct from p_phone_number)) then
+    return query select 'not_claimable'::text,null::uuid,null::text,null::text,null::integer;
+    return;
+  end if;
+  v_access := public.us_texting_entitlement(p_studio_id,'setup',p_actor_user_id);
+  if v_access is null or v_access not in ('paid','sponsored','legacy')
+     or (v_access <> 'legacy' and (not v_toll_free or (p_action = 'connect' and p_recovery_sender_id is null))) then
+    return query select 'not_claimable'::text,null::uuid,null::text,null::text,null::integer;
+    return;
+  end if;
+
+  begin
+    select c.* into strict v_consent from public.record_studio_sms_sender_owner_consent(
+      p_studio_id,p_actor_user_id,p_consent_version,p_text_test_text,p_text_clients_opt_in,
+      p_accepted_test_text,p_accepted_clients_opt_in,p_action,p_sms_display_name,p_help_contact) c;
+    if v_consent.result is distinct from 'recorded' or v_consent.consent_id is null then
+      raise exception using errcode = 'P7301', message = 'owner agreement refused';
+    end if;
+    select r.* into strict v_claim from public.claim_studio_sms_provisioning(
+      p_studio_id,p_actor_user_id,p_country,p_requested_area_code,p_phone_number) r;
+    if v_claim.result is distinct from 'claimed' or v_claim.sender_id is null or v_claim.claim_key is null
+       or v_claim.sender_status is distinct from 'provisioning'
+       or (v_claim.lease_generation >= 1) is distinct from true
+       or (p_recovery_sender_id is null and v_claim.lease_generation <> 1)
+       or (p_recovery_sender_id is not null and v_claim.sender_id <> p_recovery_sender_id)
+       -- A released number cannot become the replacement choice. Re-read
+       -- eligibility with this transaction's sender and consent in view.
+       or public.us_texting_entitlement(p_studio_id,'setup',p_actor_user_id) is distinct from v_access then
+      raise exception using errcode = 'P7302', message = 'sender claim refused';
+    end if;
+  exception
+    when sqlstate 'P7301' then
+      return query select 'invalid_input'::text,null::uuid,null::text,null::text,null::integer;
+      return;
+    when sqlstate 'P7302' then
+      -- A refusal, including a lease held by the other tab, unwinds both
+      -- the append-only consent insert and the identity change.
+      return query select case when v_claim.result = 'claim_held'
+                               then 'claim_held'::text else 'not_claimable'::text end,
+                          null::uuid,null::text,null::text,null::integer;
+      return;
+  end;
+  return query select v_claim.result,v_claim.sender_id,v_claim.claim_key,v_claim.sender_status,v_claim.lease_generation;
+end;
+$$;
+revoke all on function public.claim_confirmed_studio_sms_sender(uuid,uuid,text,text,text,uuid,timestamptz,text,text,text,boolean,boolean,text,text,text) from public, anon, authenticated, service_role;
+grant execute on function public.claim_confirmed_studio_sms_sender(uuid,uuid,text,text,text,uuid,timestamptz,text,text,text,boolean,boolean,text,text,text) to service_role;
+
 do $$
 begin
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.claim_confirmed_studio_sms_sender(uuid,uuid,text,text,text,uuid,timestamptz,text,text,text,boolean,boolean,text,text,text)')) is distinct from '29a3a8e84a0ff50e6a9de7b53534a61e' then
+    raise exception '0732: unexpected claim_confirmed_studio_sms_sender definition' using errcode = '23514';
+  end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.activate_verified_studio_sms_sender(uuid,uuid,text)')) is distinct from '467754fcdabf63e3aea6e9fc23815726' then
     raise exception '0732: unexpected activate_verified_studio_sms_sender definition' using errcode = '23514';
   end if;
@@ -709,7 +831,8 @@ begin
        or has_function_privilege(who, 'public.us_texting_decisions_immutable()', 'execute')
        or has_function_privilege(who, 'public.us_texting_verified_owner(uuid,uuid)', 'execute')
     then raise exception '0732: restricted operational data is accessible to %', who; end if;
-    foreach fn in array array['public.us_texting_entitlement(uuid,text,uuid)', 'public.studio_own_number_plan(uuid)',
+    foreach fn in array array['public.claim_confirmed_studio_sms_sender(uuid,uuid,text,text,text,uuid,timestamptz,text,text,text,boolean,boolean,text,text,text)',
+      'public.us_texting_entitlement(uuid,text,uuid)', 'public.studio_own_number_plan(uuid)',
       'public.allow_studio_number_purchase(uuid,text,integer,boolean)', 'public.reserve_studio_texts(text,integer)',
       'public.record_us_number_purchase_refusal(uuid,text,integer,integer,integer)',
       'public.activate_verified_studio_sms_sender(uuid,uuid,text)'] loop

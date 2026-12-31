@@ -10,7 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { createProvisioningStore } from "@/lib/sms/provisioning-store";
-import { createOwnerConsentRecorder } from "@/lib/sms/owner-consent";
+import { createOwnerConsentRecorder, type ReviewedSender } from "@/lib/sms/owner-consent";
 import {
   checkOwnerTestVerification,
   createTestVerificationStore,
@@ -109,6 +109,7 @@ async function context(request: SetupRequest, form?: FormData): Promise<ActionCo
   };
   const refused = pickerRefusal({ actor, provider: kind });
   if (refused) return { ok: false, message: pickerMessage({ ok: false, reason: refused }) };
+  let reviewedSender: ReviewedSender | null = null;
   const recovered: Pick<PickerContext, "savedRetry" | "recoverLocal"> = {};
   if (request === "select" || request === "connect" || request === "retry") {
     const changed = { ok: false, message: REVIEW_AGREEMENT } as const;
@@ -129,8 +130,9 @@ async function context(request: SetupRequest, form?: FormData): Promise<ActionCo
       const recovery = await readOwnSenderRecovery(admin, sender, studio.id, owner);
       if (!recovery || recovery.attempt.country !== confirmedCountry) return changed;
       const attempt = recovery.attempt;
+      reviewedSender = { id: sender.sender.id, updated_at: sender.sender.updated_at };
       const path = pathForNumber(attempt.phoneNumber);
-      if ((access && path !== currentPath) || !shownAgreement(form, studio.id, owner, path, attempt)) return changed;
+      if ((access && path !== currentPath) || !shownAgreement(form, studio.id, owner, path, attempt, reviewedSender)) return changed;
       if (request === "retry") {
         if (attempt.method !== "saved" || !recovery.messagingServiceSid) return changed;
         recovered.savedRetry = {
@@ -184,8 +186,9 @@ async function context(request: SetupRequest, form?: FormData): Promise<ActionCo
     actor,
     env: process.env,
     provider: kind === "live" ? twilioProvisioningProvider(account, access ? authorize : undefined) : fakeSmsProvisioningProvider(),
-    store: createProvisioningStore(admin, account, access),
-    consents: createOwnerConsentRecorder(admin),
+    approvedStore: (agreement) => createProvisioningStore(
+      admin, account, access, createOwnerConsentRecorder(admin).forClaim(agreement, reviewedSender),
+    ),
     testVerifications: createTestVerificationStore(admin),
   };
 }

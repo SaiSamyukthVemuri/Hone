@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { appointmentSmsConsentText, smsConsentWording } from "@/lib/sms/appointment-sms-copy";
 import { clientAppointmentText, consentPurposes } from "@/lib/sms/client-sms-availability";
+import { recordedConsent } from "@/lib/sms/setup-consent";
 import { ledgerPhoneArgs } from "@/lib/sms/phone-hash";
 import { ACCEPTED_PLAN_SQL, OPEN_CANADA_SQL } from "@/tests/fixtures/shared-texting-sql";
 import { SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
@@ -1286,6 +1287,40 @@ describe("0740 sponsored number choice after a lost candidate", () => {
       }
       expect(await entitlement(q,s)).toBe("account_stopped");
       expect(await entitlement(q,s,"purchase")).toBe("account_stopped");
+    }));
+
+  it.each(["before ordering", "confirmed unavailable"] as const)(
+    "rolls back a stale first choice and accepts the distinct replacement (%s)", (when) => inRolledBackTx(async (q) => {
+      const { s, c, key, decline, fail, release, allow } = await firstChoice(q);
+      if (when === "confirmed unavailable") {
+        expect(await c.buy()).toBe("allowed");
+        await decline();
+      }
+      await fail();
+      expect(await release()).toBe("released");
+      const terms = recordedConsent("toll_free");
+      const select = async (phone: string) => (await q(`select * from public.claim_confirmed_studio_sms_sender(
+        $1,$2,'US',null,$3,null,null,$4,$5,$6,true,true,'select','New choice','different@chosen.example')`,
+      [s.id,s.owner,phone,terms.version,terms.second,terms.clientsOptIn])).rows[0]!;
+      const history = async () => (await q(`select c.id, i.sms_display_name, i.sms_help_contact from public.studio_sms_sender_owner_consents c
+        left join public.studio_sms_identities i on i.consent_id=c.id where c.studio_id=$1 order by c.id`, [s.id])).rows;
+      const before = await history();
+      expect(before).toHaveLength(1);
+      expect(await select(c.phone)).toMatchObject({ result: "not_claimable", claim_key: null });
+      expect(await history()).toEqual(before);
+      expect((await q("select status from public.studio_sms_senders where studio_id=$1", [s.id])).rows)
+        .toEqual([{ status: "released" }]);
+      expect(await entitlement(q,s)).toBe("sponsored");
+      const next = await select(alternate);
+      expect(next).toMatchObject({ result: "claimed", lease_generation: 1 });
+      expect(next.claim_key).not.toBe(key);
+      const receipts = await history();
+      expect(receipts).toHaveLength(2);
+      expect(receipts.find((r) => r.sms_display_name)).toMatchObject({
+        sms_display_name: "New choice", sms_help_contact: "different@chosen.example",
+      });
+      expect((await allow(next.claim_key,next.lease_generation)).answer).toBe("allowed");
+      expect((await allow(next.claim_key,next.lease_generation)).answer).toBe("reconcile");
     }));
 
   it("does not adopt an earlier release when provisioning is opened later", () => inRolledBackTx(async (q) => {

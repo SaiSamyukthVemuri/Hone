@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ConfirmedClaim } from "./owner-consent";
 import { checkSenderAccount } from "./sender-account";
 import { matchesUsSetup, type UsSetupAccess } from "./us-texting-access";
 import { numberInScope, numberPlanException } from "./studio-allowlist";
@@ -91,17 +92,10 @@ export function createProvisioningStore(
   admin: SupabaseClient,
   account: TwilioAccount,
   usAccess?: UsSetupAccess,
+  confirmedClaim?: ConfirmedClaim,
 ): ProvisioningStore {
   return {
     async claim(input): Promise<ClaimRow> {
-      const { data, error } = await admin.rpc("claim_studio_sms_provisioning", {
-        p_studio_id: input.studioId,
-        p_actor_user_id: input.actorUserId,
-        p_country: input.country,
-        p_requested_area_code: input.areaCode,
-        p_phone_number: input.phoneNumber,
-      });
-
       const refused: ClaimRow = {
         result: "invalid_input",
         senderId: null,
@@ -109,17 +103,20 @@ export function createProvisioningStore(
         senderStatus: null,
         leaseGeneration: null,
       };
-      if (error) return refused;
-
-      const row = firstRow(data);
-      if (!row) return refused;
+      if (!confirmedClaim) return refused;
+      const unknown: ClaimRow = { ...refused, result: "not_claimable" };
+      const response = await confirmedClaim(input).catch(() => null);
+      if (response === "owner_changed") return refused;
+      if (!response || response.error || !Array.isArray(response.data) || response.data.length !== 1) return unknown;
+      const row = firstRow(response.data);
+      if (!row) return unknown;
 
       const result = row.result;
       if (
         typeof result !== "string" ||
         !(CLAIM_RESULTS as readonly string[]).includes(result)
       ) {
-        return refused;
+        return unknown;
       }
 
       const claim: ClaimRow = {
@@ -131,6 +128,8 @@ export function createProvisioningStore(
           typeof row.lease_generation === "number" ? row.lease_generation : null,
       };
       if (claim.result !== "claimed") return claim;
+      if (!claim.senderId || !claim.claimKey || claim.senderStatus !== "provisioning" ||
+          claim.leaseGeneration === null || !Number.isSafeInteger(claim.leaseGeneration) || claim.leaseGeneration < 1) return unknown;
       const stored = await checkSenderAccount(admin, account, { studioId: input.studioId });
       if (stored === "same") return claim;
       // Security: a claim not proved to be this account's ends here; only a failed read may be tried again.

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createOwnerConsentRecorder, type OwnerConsentRecord } from "@/lib/sms/owner-consent";
+import { recordedConsent } from "@/lib/sms/setup-consent";
 import { madeUpTwilio } from "@/tests/lib/sms/helpers/made-up-twilio";
 import { CA_SUB_SID, HONE_OPEN_ENV, LEGACY, LEGACY_ENV, US_STUDIO_ACCOUNT, US_SUB_SID } from "../../fixtures/twilio-accounts";
 vi.unmock("@/lib/sms/sender-account-read");
@@ -55,7 +57,7 @@ const admin = {
       case "sms_legacy_stop_sender": return ok({ sender: null });
       case "studio_sms_shared_fallback_refused": return ok(false);
       case "shared_texting_state": return ok([{ state: "off", by_itself: true }]);
-      case "claim_studio_sms_provisioning": return ok([{ result: "claimed", sender_id: "s-1", claim_key: "k-1", sender_status: "provisioning", lease_generation: 3 }]);
+      case "claim_confirmed_studio_sms_sender": return ok([{ result: "claimed", sender_id: "s-1", claim_key: "k-1", sender_status: "provisioning", lease_generation: 3 }]);
       case "fail_studio_sms_provisioning": return ok("failed");
       case "get_live_studio_sms_sender_registration_state": return ok({ senders: [{ id: "s-1", status: "active", phone_number: TOLL_FREE, messaging_service_sid: SERVICE }], registrations: [], campaign_bindings: [] });
       default: return ok([{ result: "recorded" }]);
@@ -174,8 +176,17 @@ describe("reading Twilio's answers (the daily job and the owner's check)", () =>
 });
 
 describe("buying or connecting a number", () => {
-  const input = async (provider: unknown) => ({
-    store: (await import("@/lib/sms/provisioning-store")).createProvisioningStore(admin, US_STUDIO_ACCOUNT),
+  const shown = recordedConsent("toll_free");
+  const owner: OwnerConsentRecord = {
+    studioId: AMERICAN, ownerUserId: "owner", version: shown.version,
+    text: { testText: shown.second, clientsOptIn: shown.clientsOptIn },
+    acceptedTestText: true, acceptedClientsOptIn: true, action: "select",
+    smsDisplayName: "Maple", helpContact: "help@maple.example",
+  };
+  const reviewed = (action: OwnerConsentRecord["action"] = "select") =>
+    createOwnerConsentRecorder(admin).forClaim({ ...owner, action }, null);
+  const input = async (provider: unknown, action: OwnerConsentRecord["action"]) => ({
+    store: (await import("@/lib/sms/provisioning-store")).createProvisioningStore(admin, US_STUDIO_ACCOUNT, undefined, reviewed(action)),
     provider, studioId: AMERICAN, studioCreatedAt: "2026-12-23T00:00:00Z", actorUserId: "owner", country: "US", phoneNumber: TOLL_FREE,
     inboundWebhookUrl: "https://example.test/in", statusCallbackUrl: "https://example.test/status", testDestination: "", serviceLabel: "Maple", testBody: "", planForPurchase: async () => "ok" as const,
   }) as never;
@@ -186,16 +197,57 @@ describe("buying or connecting a number", () => {
     for (const value of ["another_studio", "legacy", "unknown", "broken", "absent", "no_sender"] as const) {
       stored = value;
       rpcs = [];
-      expect(await run(await input(twilioProvisioningProvider(US_STUDIO_ACCOUNT)))).toEqual({ ok: false, result: "refused", reason: "not_claimable" });
+      expect(await run(await input(twilioProvisioningProvider(US_STUDIO_ACCOUNT), name === "provisionStudioSmsSender" ? "select" : "connect"))).toEqual({ ok: false, result: "refused", reason: "not_claimable" });
       const mayTryAgain = value === "broken" || value === "absent";
       expect(asked("fail_studio_sms_provisioning").map((r) => r.args)).toEqual([{ p_studio_id: AMERICAN, p_claim_key: "k-1", p_lease_generation: 3, p_error_code: mayTryAgain ? "provider_unavailable" : "sender_account_mismatch" }]);
     }
     expect(twilio.calls).toEqual([]);
   });
+  const attempt = { studioId: AMERICAN, actorUserId: "owner", country: "US", areaCode: null, phoneNumber: TOLL_FREE };
+  it("cannot claim without the reviewed agreement", async () => {
+    const { createProvisioningStore } = await import("@/lib/sms/provisioning-store");
+    expect(await createProvisioningStore(admin, US_STUDIO_ACCOUNT).claim(attempt)).toMatchObject({ result: "invalid_input", claimKey: null });
+    expect(rpcs).toEqual([]);
+  });
+  it.each([{ studioId: SHARED_STUDIO }, { actorUserId: "another" }])("refuses a switched claim %j", async (change) => {
+    const { createProvisioningStore } = await import("@/lib/sms/provisioning-store");
+    expect(await createProvisioningStore(admin, US_STUDIO_ACCOUNT, undefined, reviewed()).claim({ ...attempt, ...change }))
+      .toMatchObject({ result: "invalid_input", claimKey: null });
+    expect(rpcs).toEqual([]);
+  });
+  it.each(["missing", "transport", "empty", "duplicated", "partial"])("never falls back to two writes on %s", async (mode) => {
+    const { createProvisioningStore } = await import("@/lib/sms/provisioning-store");
+    const claimed = { result: "claimed", sender_id: "s-1", claim_key: "k-1", sender_status: "provisioning", lease_generation: 3 };
+    const rpc = vi.fn(async () => {
+      if (mode === "transport") throw new Error("offline");
+      if (mode === "missing") return { error: { code: "PGRST202" }, data: null };
+      return { data: mode === "empty" ? [] : mode === "partial" ? [{ ...claimed, lease_generation: null }] : [claimed, claimed], error: null };
+    });
+    const isolated = { rpc } as unknown as SupabaseClient;
+    const revision = { id: "saved", updated_at: "2026-03-16T08:18:00.123456Z" };
+    const agreement = createOwnerConsentRecorder(isolated).forClaim(owner, revision);
+    const out = await createProvisioningStore(isolated, US_STUDIO_ACCOUNT, undefined, agreement).claim(attempt);
+    expect(out).toMatchObject({ result: "not_claimable", claimKey: null });
+    const { pickerMessage } = await import("@/lib/sms/sender-picker-copy");
+    const message = pickerMessage({ ok: false, result: "refused", reason: out.result });
+    expect(message).toMatch(/Reload.*check the status/);
+    expect(message).not.toMatch(/nothing was|check the number/i);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("claim_confirmed_studio_sms_sender", expect.objectContaining({ p_recovery_sender_id: "saved", p_recovery_updated_at: revision.updated_at }));
+    expect(rpcs).toEqual([]);
+  });
   it("in this subaccount: the claim goes on", async () => {
     const { createProvisioningStore } = await import("@/lib/sms/provisioning-store");
-    const claim = await createProvisioningStore(admin, US_STUDIO_ACCOUNT).claim({ studioId: AMERICAN, actorUserId: "owner", country: "US", areaCode: null, phoneNumber: TOLL_FREE });
+    const claim = await createProvisioningStore(admin, US_STUDIO_ACCOUNT, undefined, reviewed()).claim({ studioId: AMERICAN, actorUserId: "owner", country: "US", areaCode: null, phoneNumber: TOLL_FREE });
     expect(claim).toMatchObject({ result: "claimed", claimKey: "k-1" });
+    expect(asked("claim_confirmed_studio_sms_sender").map((r) => r.args)).toEqual([{
+      p_actor_user_id: "owner", p_studio_id: AMERICAN, p_country: "US", p_requested_area_code: null,
+      p_phone_number: TOLL_FREE, p_recovery_sender_id: null, p_recovery_updated_at: null, p_action: "select",
+      p_consent_version: shown.version, p_text_test_text: shown.second, p_text_clients_opt_in: shown.clientsOptIn,
+      p_accepted_test_text: true, p_accepted_clients_opt_in: true, p_sms_display_name: "Maple",
+      p_help_contact: "help@maple.example",
+    }]);
+    expect(asked("record_studio_sms_sender_owner_consent")).toEqual([]);
+    expect(asked("claim_studio_sms_provisioning")).toEqual([]);
     expect(asked("fail_studio_sms_provisioning")).toEqual([]);
   });
 });

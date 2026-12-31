@@ -14,7 +14,7 @@ import { pickerConsentFor } from "./sender-picker-copy";
 import { ownNumberPath } from "./own-number-countries";
 import type { UsSetupAccess } from "./us-texting-access";
 import type { NumberPlan } from "./number-plan";
-import type { OwnerConsentRecorder } from "./owner-consent";
+import type { OwnerConsentRecord, OwnerConsentRecorder } from "./owner-consent";
 import { SEARCH_LIMITS, TOLL_FREE_E164, type AvailableNumberCandidate, type SenderNumberType, type SmsProvisioningProvider } from "./provider/types";
 import type { RateLimitResult } from "@/lib/rate-limit/public";
 import { STUDIO_NOT_ALLOWLISTED, studioMaySetUpTexts } from "./studio-allowlist";
@@ -36,16 +36,17 @@ export type PickerContext = {
   actor: PickerActor;
   env: PickerEnv;
   provider: SmsProvisioningProvider | null;
-  store: ProvisioningStore;
   savedRetry?: { senderId: string; phoneNumber: string; messagingServiceSid: string };
   recoverLocal?: () => Promise<{ senderId: string; phoneNumber: string; areaCode: string | null } | null>;
-  consents: OwnerConsentRecorder;
   testVerifications: TestVerificationStore;
   confirmedCountry: SenderPickerCountry | null;
   holdsClaim: boolean;
   rateLimit: (action: PickerRateLimitedAction) => Promise<RateLimitResult>;
   planForPurchase: () => Promise<NumberPlan>;
-};
+} & (
+  | { approvedStore: (agreement: OwnerConsentRecord) => ProvisioningStore }
+  | { store: ProvisioningStore; consents: OwnerConsentRecorder }
+);
 
 export type PickerRateLimitedAction = "refresh" | "submit";
 
@@ -123,7 +124,7 @@ async function preClaimGate(
   action: "select" | "connect",
   test: { destination: string; verificationId: string } | null,
   identity: PickerIdentity | undefined,
-): Promise<PickerRefusal | null> {
+): Promise<PickerRefusal | ProvisioningStore> {
   if (!consent || consent.testText !== true || consent.clientsOptIn !== true) return "consent_required";
   const name = parseSmsDisplayName(identity?.displayName ?? "");
   const contact = parseHelpContact(identity?.helpContact ?? "");
@@ -141,7 +142,7 @@ async function preClaimGate(
     if (!proved.ok) return "test_number_not_verified";
   }
   const shown = pickerConsentFor(test === null);
-  const written = await ctx.consents.record({
+  const agreement: OwnerConsentRecord = {
     studioId: ctx.actor.studioId,
     ownerUserId: ctx.actor.userId,
     version: shown.version,
@@ -151,8 +152,10 @@ async function preClaimGate(
     action,
     smsDisplayName: name.value,
     helpContact: contact.value,
-  });
-  return written.ok ? null : "consent_record_failed";
+  };
+  if ("approvedStore" in ctx) return ctx.approvedStore(agreement);
+  const written = await ctx.consents.record(agreement);
+  return written.ok ? ctx.store : "consent_record_failed";
 }
 
 export const senderNumberTypeFor = (country: SenderPickerCountry): SenderNumberType => (ownNumberPath(country) === "toll_free" ? "toll_free" : "local");
@@ -239,14 +242,14 @@ export async function pickerSelect(
   if (!(await ctx.rateLimit("submit")).allowed) return { ok: false, result: "refused", reason: "rate_limited" };
   const testDestination = tollFree ? null : normalizePhoneForSms(input.testDestination);
   if (!tollFree && !testDestination) return { ok: false, result: "refused", reason: "invalid_input" };
-  const noConsent = await preClaimGate(
+  const store = await preClaimGate(
     ctx,
     input.consent,
     "select",
     testDestination ? { destination: testDestination, verificationId: input.testVerificationId } : null,
     input.identity,
   );
-  if (noConsent) return { ok: false, result: "refused", reason: noConsent };
+  if (typeof store === "string") return { ok: false, result: "refused", reason: store };
   const taken = async (): Promise<PickerSelectResult> => {
     const held = ctx.actor.usAccess && (await ctx.actor.usAccess.recheck("setup")) !== "ok";
     return { ok: false, result: "refused", reason: held ? "selection_held" : "number_taken" };
@@ -254,7 +257,7 @@ export async function pickerSelect(
   if (!(await numberStillAvailable(ctx, country, chosen))) return taken();
   const outcome = await provisionStudioSmsSender({
     ...(ctx.actor.usAccess ? { usAccess: ctx.actor.usAccess } : {}),
-    store: ctx.store,
+    store,
     provider: ctx.provider!,
     studioId: ctx.actor.studioId,
     studioCreatedAt: ctx.actor.studioCreatedAt,
@@ -306,17 +309,17 @@ export async function pickerConnect(
     return { ok: false, result: "refused", reason: "invalid_input" };
   }
   if (!(await ctx.rateLimit("submit")).allowed) return { ok: false, result: "refused", reason: "rate_limited" };
-  const noConsent = await preClaimGate(
+  const store = await preClaimGate(
     ctx,
     input.consent,
     "connect",
     testDestination ? { destination: testDestination, verificationId: input.testVerificationId } : null,
     input.identity,
   );
-  if (noConsent) return { ok: false, result: "refused", reason: noConsent };
+  if (typeof store === "string") return { ok: false, result: "refused", reason: store };
   return adoptExistingStudioSmsSender({
     ...(ctx.actor.usAccess ? { usAccess: ctx.actor.usAccess } : {}),
-    store: ctx.store,
+    store,
     provider: ctx.provider!,
     studioId: ctx.actor.studioId,
     studioCreatedAt: ctx.actor.studioCreatedAt,

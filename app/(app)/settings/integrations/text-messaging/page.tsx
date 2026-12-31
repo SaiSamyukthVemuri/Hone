@@ -155,7 +155,7 @@ export default async function TextMessagingSetupPage() {
   const ownerId = practitioner.user_id;
   function setupForm(path: ReturnType<typeof pathForNumber>, resume: PickerResume | null) {
     const agreement = setupAgreement(studio.id, ownerId, path);
-    const recoveryAgreement = resume ? setupAgreement(studio.id, ownerId, path, resume) : null;
+    const recoveryAgreement = resume && smsRead.ok && smsRead.sender ? setupAgreement(studio.id, ownerId, path, resume, smsRead.sender) : null;
     return (
       <SetupFlow key={recoveryAgreement ?? agreement} path={path} step={resume ? 2 : 1}
         agreement={agreement} recoveryAgreement={recoveryAgreement} country={country} prefill={prefill}

@@ -7,7 +7,7 @@ import { CANADIAN_ENROLLMENT } from "@/lib/sms/canadian-enrollment-copy";
 import { recordedConsent } from "@/lib/sms/setup-consent";
 import { resolveStudioSmsSender, smsDestinationScope } from "@/lib/sms/studio-sender";
 import { OPEN_CANADA_SQL } from "@/tests/fixtures/shared-texting-sql";
-import { asRole, closePool, type UserQuery } from "./helpers/harness";
+import { adminTx, asRole, closePool, type UserQuery } from "./helpers/harness";
 import { inRolledBackTx, rpcOver } from "./helpers/deploy-first";
 
 vi.unmock("@/lib/sms/studio-allowlist");
@@ -24,7 +24,7 @@ type NumberClaim = { sender: string; key: string; generation: number; account: s
 
 afterAll(closePool);
 
-// Every row, including the operator journal and billing entries, rolls back.
+// All operator and billing cases roll back. Multi-transaction tests use dedicated synthetic studios.
 // No real owner, provider call, payment, number or message is involved.
 async function studios(q: UserQuery, size = 1, country: "US" | "CA" = "US"): Promise<Studio[]> {
   const values = Array.from({ length: size }, () => ({ id: randomUUID(), owner: randomUUID() }));
@@ -789,6 +789,7 @@ describe("0732 operational boundary and rollback", () => {
   it("round trips on the unconfigured schema and refuses to discard any decision, even off", () => inRolledBackTx(async (q) => {
     await q(inner(PILOT_DOWN));
     await q(inner(DOWN));
+    expect((await q("select to_regproc('public.claim_confirmed_studio_sms_sender') as f")).rows).toEqual([{ f: null }]);
     expect((await q("select to_regclass('public.us_texting_decisions') as t")).rows).toEqual([{ t: null }]);
     expect((await q("select to_regclass('public.us_texting_number_orders') as t")).rows).toEqual([{ t: null }]);
     expect((await q("select to_regprocedure('public.record_us_number_purchase_refusal(uuid,text,integer,integer,integer)') as f")).rows)
@@ -803,4 +804,229 @@ describe("0732 operational boundary and rollback", () => {
     await q(inner(PILOT_UP));
     expect((await q("select count(*)::int as n from public.us_sms_pilot_events")).rows).toEqual([{ n: 0 }]);
   }));
+});
+
+type ReviewedInput = {
+  number?: string;
+  senderId?: string;
+  revision?: string;
+  owner?: string;
+  action?: "select" | "connect";
+  name?: string;
+  help?: string;
+  version?: string;
+  country?: string;
+  accepted?: boolean;
+};
+
+const reviewedNumber = "+18445550131";
+const shown = recordedConsent("toll_free");
+async function reviewClaim(q: UserQuery, s: Studio, opt: ReviewedInput = {}) {
+  const { rows } = await q(`select * from public.claim_confirmed_studio_sms_sender(
+    $1,$2,$3,null,$4,$5,$13,$6,$7,$8,true,$9,$10,$11,$12)`,
+  [s.id, opt.owner ?? s.owner, opt.country ?? "US", opt.number ?? reviewedNumber,
+    opt.senderId ?? null, opt.version ?? shown.version, shown.second, shown.clientsOptIn,
+    opt.accepted ?? true, opt.action ?? "select", opt.name ?? "Chosen", opt.help ?? "help@chosen.example", opt.revision ?? null]);
+  expect(rows).toHaveLength(1);
+  return rows[0]!;
+}
+
+async function setupClaim(q: UserQuery) {
+  const s = await make(q);
+  const account = sid("AC");
+  await q("insert into public.studio_twilio_accounts (studio_id,account_sid,state) values ($1,$2,'active')", [s.id, account]);
+  return { ...s, account };
+}
+
+async function receipt(q: UserQuery, s: Studio) {
+  const { rows } = await q(`select c.owner_user_id,c.consent_version,c.text_test_text,c.text_clients_opt_in,
+      c.sms_display_name,c.help_contact,i.sms_display_name as current_name,i.sms_help_contact as current_help,
+      b.claimed_phone_number,b.provisioning_lease_generation
+    from public.studio_sms_sender_owner_consents c
+    left join public.studio_sms_identities i on i.studio_id=c.studio_id and i.consent_id=c.id
+    left join public.studio_sms_senders b on b.studio_id=c.studio_id and b.status<>'released'
+    where c.studio_id=$1`, [s.id]);
+  return rows;
+}
+
+function expectedReceipt(s: Studio, number = reviewedNumber) {
+  return { owner_user_id: s.owner, consent_version: shown.version, text_test_text: shown.second,
+    text_clients_opt_in: shown.clientsOptIn, sms_display_name: "Chosen", help_contact: "help@chosen.example",
+    current_name: "Chosen", current_help: "help@chosen.example", claimed_phone_number: number, provisioning_lease_generation: 1 };
+}
+
+describe("0732 approved sender and HELP contact commit together", () => {
+  it.each(["anon", "authenticated"] as const)("%s cannot claim or write an identity directly", async (role) => {
+    await expect(asRole(role, (q) => reviewClaim(q, { id: randomUUID(), owner: randomUUID() }))).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("only the owner's current reviewed US terms reach the claim, even with no enrollment decisions", () => inRolledBackTx(async (q) => {
+    const s = await setupClaim(q);
+    const t = await setupClaim(q);
+    const ca = await make(q, "CA");
+    expect(await reviewClaim(q, ca)).toMatchObject({ result: "not_claimable", claim_key: null });
+    for (const [invalid, result] of [
+      [{ owner: t.owner }, "not_owner"],
+      [{ country: "CA" }, "invalid_input"],
+      [{ version: "sms_sender_owner_consent_v11" }, "invalid_input"],
+      [{ number: "+14165550129" }, "invalid_input"],
+      [{ accepted: false }, "invalid_input"],
+      [{ name: "" }, "invalid_input"],
+      [{ help: "invalid" }, "invalid_input"],
+      [{ senderId: randomUUID() }, "invalid_input"],
+      [{ senderId: randomUUID(), revision: "2026-03-16T08:18:00.123456Z" }, "not_claimable"],
+    ] as const) {
+      expect(await reviewClaim(q, s, invalid)).toMatchObject({ result, sender_id: null, claim_key: null, lease_generation: null });
+    }
+    for (const studio of [s, t, ca]) expect(await receipt(q, studio)).toEqual([]);
+    expect((await q("select id from public.studio_sms_senders where studio_id=any($1::uuid[])", [[s.id,t.id,ca.id]])).rows).toEqual([]);
+  }));
+
+  it("recovers a saved legacy local number on the same lease without ordering or enabling it", () => inRolledBackTx(async (q) => {
+    const s = await make(q);
+    const c = await claim(q, s, "+12125550144");
+    const pn = sid("PN");
+    const mg = sid("MG");
+    expect(await read(q, s)).toBe("legacy");
+    expect((await q("select public.finalize_studio_sms_provisioning($1,$2,$3,$4,$5,$6,false) as r",
+      [s.id,c.key,c.generation,c.number,pn,mg])).rows).toEqual([{ r: "provisioned_untested" }]);
+    expect((await q("select public.fail_studio_sms_provisioning($1,$2,$3,'provider_unavailable') as r",
+      [s.id,c.key,c.generation])).rows).toEqual([{ r: "failed" }]);
+    const exact = (await q("select updated_at::text as t from public.studio_sms_senders where id=$1", [c.sender])).rows[0]!.t;
+    const terms = recordedConsent("dedicated");
+    const resume = async (version: string, action: string) => (await q(`select * from public.claim_confirmed_studio_sms_sender(
+      $1,$2,'US',null,$3,$4,$5,$6,$7,$8,true,true,$9,'Chosen','help@chosen.example')`,
+    [s.id,s.owner,c.number,c.sender,exact,version,terms.second,terms.clientsOptIn,action])).rows[0]!;
+    expect(await resume(shown.version, "connect")).toMatchObject({ result: "invalid_input", claim_key: null });
+    expect(await resume(terms.version, "select")).toMatchObject({ result: "not_claimable", claim_key: null });
+    expect(await receipt(q, s)).toEqual([]);
+    expect(await resume(terms.version, "connect")).toMatchObject({
+      result: "claimed", claim_key: c.key, sender_id: c.sender, lease_generation: 2,
+    });
+    expect(await receipt(q, s)).toEqual([{
+      ...expectedReceipt(s,c.number), consent_version: terms.version, text_test_text: terms.second,
+      text_clients_opt_in: terms.clientsOptIn, provisioning_lease_generation: 2,
+    }]);
+    expect((await q("select status,phone_number_sid,messaging_service_sid from public.studio_sms_senders where studio_id=$1", [s.id])).rows)
+      .toEqual([{ status: "provisioning", phone_number_sid: pn, messaging_service_sid: mg }]);
+    expect((await q("select 1 from public.studio_number_purchases where studio_id=$1", [s.id])).rows).toEqual([]);
+  }));
+
+  it("rechecks the paid route and current switch in the same transaction, before recording", () => inRolledBackTx(async (q) => {
+    const s = await setupClaim(q);
+    await decide(q, 0, "all");
+    await decide(q, 1, "provision_all");
+    expect(await read(q, s)).toBe("no_plan");
+    expect(await reviewClaim(q, s)).toMatchObject({ result: "not_claimable", claim_key: null });
+    await pay(q, s);
+    expect(await read(q, s)).toBe("paid");
+    expect(await reviewClaim(q, s, { action: "connect" })).toMatchObject({ result: "not_claimable", claim_key: null });
+    await decide(q, 2, "off");
+    expect(await reviewClaim(q, s)).toMatchObject({ result: "not_claimable", claim_key: null });
+    expect(await receipt(q, s)).toEqual([]);
+    await decide(q, 3, "all");
+    await q("set local role service_role");
+    const first = await reviewClaim(q, s);
+    await q("reset role");
+    expect(first).toMatchObject({ result: "claimed", sender_status: "provisioning", lease_generation: 1 });
+    expect(await receipt(q, s)).toEqual([expectedReceipt(s)]);
+    const c = { account: s.account, sender: first.sender_id, key: first.claim_key, generation: 1, number: reviewedNumber };
+    expect(await purchase(q, s, c, false)).toBe("allowed");
+    expect(await purchase(q, s, c, false)).toBe("reconcile");
+  }));
+
+  it("rolls back both writes on a held lease and allows only an owner retry on that attempt", () => inRolledBackTx(async (q) => {
+    const s = await setupClaim(q);
+    const first = await reviewClaim(q, s);
+    expect(first.result).toBe("claimed");
+    const latest = async () => (await q("select updated_at::text as stamp from public.studio_sms_senders where id=$1", [first.sender_id])).rows[0]!.stamp;
+    const changed = { senderId: first.sender_id, revision: await latest(), name: "Retry", help: "new@retry.example" };
+    expect(await reviewClaim(q, s, changed)).toEqual({
+      result: "claim_held", sender_id: null, sender_status: null, claim_key: null, lease_generation: null,
+    });
+    const fail = await q("select public.fail_studio_sms_provisioning($1,$2,1,'provider_unavailable') as r", [s.id, first.claim_key]);
+    expect(fail.rows).toEqual([{ r: "failed" }]);
+    changed.revision = await latest();
+    for (const stale of [{}, { ...changed, revision: "2026-03-16T08:18:00.123456Z" }, { ...changed, senderId: randomUUID() }, { ...changed, number: "+18335550132" },
+      { ...changed, action: "connect" as const }]) {
+      expect(await reviewClaim(q, s, stale)).toMatchObject({ result: "not_claimable", claim_key: null });
+    }
+    expect(await receipt(q, s)).toEqual([expectedReceipt(s)]);
+    expect(await reviewClaim(q, s, changed)).toMatchObject({
+      result: "claimed", sender_id: first.sender_id, claim_key: first.claim_key, lease_generation: 2,
+    });
+    const audit = await receipt(q, s);
+    expect(audit).toHaveLength(2);
+    expect(audit).toContainEqual({ ...expectedReceipt(s), current_name: null, current_help: null, provisioning_lease_generation: 2 });
+    expect(audit).toContainEqual({ ...expectedReceipt(s), sms_display_name: "Retry", help_contact: "new@retry.example",
+      current_name: "Retry", current_help: "new@retry.example", provisioning_lease_generation: 2 });
+  }));
+
+  it.each(["provider_unavailable", "provider_resource_mismatch"] as const)(
+    "an earlier retry cannot operate on a subsequent failure (%s)", async (why) => {
+      const s = await adminTx(setupClaim);
+      const phone = why === "provider_unavailable" ? "+18335550137" : "+18335550138";
+      const fail = async (q: UserQuery, key: string, generation: number, code: string) => {
+        expect((await q("select public.fail_studio_sms_provisioning($1,$2,$3,$4) as r", [s.id,key,generation,code])).rows)
+          .toEqual([{ r: "failed" }]);
+        return (await q("select updated_at::text as stamp from public.studio_sms_senders where studio_id=$1", [s.id])).rows[0]!.stamp;
+      };
+      const reviewed = await adminTx(async (q) => {
+        const first = await reviewClaim(q, s, { number: phone });
+        expect(first.result).toBe("claimed");
+        const revision = await fail(q, first.claim_key, 1, "provider_unavailable");
+        return { number: phone, senderId: first.sender_id, revision };
+      });
+      const newest = await adminTx(async (q) => {
+        const next = await reviewClaim(q, s, { ...reviewed, name: "Retry owner" });
+        expect(next).toMatchObject({ result: "claimed", lease_generation: 2 });
+        return fail(q, next.claim_key, 2, why);
+      });
+      expect(newest).not.toBe(reviewed.revision);
+      await inRolledBackTx(async (q) => {
+        const stale = { ...reviewed, name: "Old tab", help: "second@other.example" };
+        expect(await reviewClaim(q, s, stale)).toMatchObject({ result: "not_claimable", claim_key: null });
+        if (why === "provider_resource_mismatch") {
+          expect(await reviewClaim(q, s, { ...stale, revision: newest })).toMatchObject({ result: "not_claimable", claim_key: null });
+        }
+        const audit = await receipt(q, s);
+        expect(audit).toHaveLength(2);
+        expect(audit.find((r) => r.current_name)).toMatchObject({
+          current_name: "Retry owner", current_help: "help@chosen.example", provisioning_lease_generation: 2,
+        });
+      });
+    });
+
+  // Two connections must see a committed synthetic studio. The isolated test
+  // database retains the winning receipt. No provider or purchase is involved.
+  it.each(["same", "other"] as const)("a second tab choosing the %s number waits and leaves no agreement behind", async (choice) => {
+    const s = await adminTx(setupClaim);
+    const number = choice === "same" ? "+18335550134" : "+18335550135";
+    let otherPid = 0;
+    let second: Promise<unknown> = Promise.resolve(null);
+    try {
+      await adminTx(async (q) => {
+        expect(await reviewClaim(q, s, { number })).toMatchObject({ result: "claimed", lease_generation: 1 });
+        second = adminTx(async (other) => {
+          otherPid = (await other("select pg_backend_pid() as pid")).rows[0]!.pid;
+          return reviewClaim(other, s, { number: choice === "same" ? number : "+18335550136",
+            name: "Other tab", help: "second@other.example" });
+        }).catch(() => null);
+        const until = Date.now() + 3000;
+        while (Date.now() < until) {
+          if (otherPid && (await q("select pg_backend_pid()=any(pg_blocking_pids($1)) as waiting", [otherPid])).rows[0]!.waiting) return;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        throw new Error("The second claim did not wait for the first");
+      });
+      expect(await second).toEqual({
+        result: "claim_held", sender_id: null, sender_status: null, claim_key: null, lease_generation: null,
+      });
+      expect(await adminTx((q) => receipt(q, s))).toEqual([expectedReceipt(s, number)]);
+      const purchased = await adminTx((q) => q("select 1 from public.studio_number_purchases where studio_id=$1", [s.id]));
+      expect(purchased.rows).toEqual([]);
+    } finally {
+      await second;
+    }
+  }, 15_000);
 });
