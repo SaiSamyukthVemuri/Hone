@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { absorbUnconfirmedResponse } from "@/lib/reliability/server-action-transport";
 import Link from "next/link";
 import { useBotCheck } from "@/components/auth/useBotCheck";
 import { SignupFrame } from "@/components/billing/signup-frame";
@@ -72,8 +71,7 @@ export function SignupForm({
         setWait(RESEND_WAIT_SECONDS);
         setMessage(`Check your email for your ${EMAIL_CODE_WORDS}. Only the newest code works.`);
       }
-    } catch (error) {
-      absorbUnconfirmedResponse(error);
+    } catch {
       setMessage("We couldn’t reach Hone. Try again.");
     } finally {
       signingIn.current = false;

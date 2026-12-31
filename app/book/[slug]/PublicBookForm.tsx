@@ -2,6 +2,7 @@
 
 import { useSubmissionTransition } from "@/components/use-submission-transition";
 import { absorbUnconfirmedResponse } from "@/lib/reliability/server-action-transport";
+import { EARLIER_ATTEMPT_MAY_HAVE_BOOKED, refusedBookingMessage } from "@/lib/booking/lost-booking-reply";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { requestPortalMagicLinkAction } from "@/app/portal/login/actions";
 import { addDays } from "@/lib/booking/tz";
@@ -209,6 +210,7 @@ export function PublicBookForm({
   const [loadingSlots, startLoading] = useTransition();
   const [submitting, startSubmitting] = useTransition();
   const submitLockRef = useRef(false);
+  const bookingReplyLostRef = useRef(false);
   const keepErrorOnRefetchRef = useRef(false);
   const recoverInPlace = useRef(false);
   const [findingNext, startFindingNext] = useTransition();
@@ -375,6 +377,7 @@ export function PublicBookForm({
       }
       if (!r) {
         submitLockRef.current = false;
+        bookingReplyLostRef.current = true;
         setUnconfirmed("We couldn’t confirm the booking. Check your appointment or contact the studio before trying again.");
         return;
       }
@@ -385,7 +388,8 @@ export function PublicBookForm({
           keepErrorOnRefetchRef.current = true;
           setSlotsRetry((n) => n + 1);
         }
-        setError(r.error);
+        if (bookingReplyLostRef.current) setUnconfirmed(EARLIER_ATTEMPT_MAY_HAVE_BOOKED);
+        setError(refusedBookingMessage(r.error, bookingReplyLostRef.current));
         return;
       }
       const bookedService =

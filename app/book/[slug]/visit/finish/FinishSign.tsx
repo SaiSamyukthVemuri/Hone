@@ -1,6 +1,7 @@
 "use client";
 
-import { lostResponse } from "@/lib/actions/action-result";
+import { absorbUnconfirmedResponse } from "@/lib/reliability/server-action-transport";
+import { refusedBookingMessage } from "@/lib/booking/lost-booking-reply";
 import { useRef, useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { fieldControlClass } from "@/components/ui/field";
@@ -105,6 +106,7 @@ export function FinishSign({
   const [error, setError] = useState<string | null>(null);
   const [booked, setBooked] = useState<Extract<PortalRebookResult, { ok: true }> | null>(null);
   const deciding = useRef(false);
+  const replyLost = useRef(false);
   const [releasing, startReleasing] = useTransition();
   const [pending, startPending] = useTransition();
 
@@ -178,12 +180,16 @@ export function FinishSign({
     }
     deciding.current = true;
     startPending(async () => {
-      const r = await finishBookingAction(fd).catch(
-        lostResponse("We couldn’t confirm your booking. Check your connection and appointments before trying again."),
-      );
+      const r = await finishBookingAction(fd).catch(absorbUnconfirmedResponse);
+      if (!r) {
+        deciding.current = false;
+        replyLost.current = true;
+        setError("We couldn’t confirm your booking. Check your connection and appointments before trying again.");
+        return;
+      }
       if (!r.ok) {
         deciding.current = false;
-        setError(r.error);
+        setError(refusedBookingMessage(r.error, replyLost.current));
         return;
       }
       setBooked(r);

@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { absorbUnconfirmedResponse } from "@/lib/reliability/server-action-transport";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { useBotCheck } from "@/components/auth/useBotCheck";
@@ -55,7 +54,6 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
 
   function handleConnectionError(error: unknown) {
     unstable_rethrow(error);
-    absorbUnconfirmedResponse(error);
     setStatus({ kind: "error", message: "We couldn’t reach Hone. Try again." });
   }
 
