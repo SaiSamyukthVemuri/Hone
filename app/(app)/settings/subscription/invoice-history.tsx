@@ -26,7 +26,12 @@ function Amount({ row }: { row: InvoiceRow }) {
       <span className="block text-xs text-fg-muted">Amount paid: {money(row.amountPaid)}</span>}
     {row.refunded === null && <span className="block text-xs text-fg-muted">Refund status unavailable</span>}
     {typeof row.refunded === "number" && row.refunded > 0 && <span className="block text-xs text-fg-muted">{money(row.refunded)} refunded</span>}
-    {Number.isSafeInteger(row.credited) && row.credited > 0 && <span className="block text-xs text-fg-muted">{money(row.credited)} credited</span>}
+    {row.credited === null && <span className="block text-xs text-fg-muted">Credit note details unavailable</span>}
+    {row.credited !== null && Number.isSafeInteger(row.credited) && row.credited > 0 && <span className="block text-xs text-fg-muted">
+      {money(row.credited)} in credit notes
+      {row.postPaymentNote !== false && typeof row.refunded === "number" && row.refunded > 0 &&
+        <span className="block">Credit notes may include the refund shown.</span>}
+    </span>}
   </>;
 }
 

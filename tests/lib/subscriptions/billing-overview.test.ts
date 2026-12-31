@@ -15,9 +15,10 @@ const customer = { id: "cus_1", livemode: false, invoice_settings: { default_pay
 const method = { type: "card", customer: "cus_1", livemode: false,
   card: { brand: "visa", last4: "4242", exp_month: 3, exp_year: 2030 } };
 const sub = { id: "sub_1", customer: "cus_1", livemode: false, default_payment_method: method,
-  status: "active", items: { data: [{ current_period_end: 1900000000 }] }, collection_method: "charge_automatically" };
+  status: "active", currency: "usd", items: { data: [{ current_period_end: 1900000000 }] }, collection_method: "charge_automatically" };
 const monthlyItem = { current_period_end: 1900000000, quantity: 1, price: {
-  unit_amount: 3900, currency: "usd", livemode: false, type: "recurring", recurring: { interval: "month", interval_count: 1 },
+  id: "price_historical", unit_amount: 3900, unit_amount_decimal: "3900", currency: "usd", livemode: false,
+  type: "recurring", billing_scheme: "per_unit", recurring: { interval: "month", interval_count: 1, usage_type: "licensed" },
 } };
 const invoice = { id: "in_1", customer: "cus_1", livemode: false, parent: { subscription_details: { subscription: "sub_1" } },
   currency: "usd", total: 4900, total_taxes: [], pre_payment_credit_notes_amount: 0, post_payment_credit_notes_amount: 0, amount_remaining: 0, status: "paid", created: 1800000000, effective_at: null,
@@ -30,10 +31,12 @@ describe("owner billing overview", () => {
     vi.spyOn(Object.getPrototypeOf(stripe.invoices), "list").mockResolvedValue({ data: [invoice], has_more: false });
   });
   afterEach(() => vi.restoreAllMocks());
-  const profile = () => readBillingProfile(stripe, customer.id, sub.id, false);
+  const catalog = { HONE_STRIPE_PRICE_SOLO: "price_now", HONE_STRIPE_PRICE_STUDIO: "price_full",
+    HONE_STRIPE_EARLIER_PRICES: "price_historical:solo:3900,price_early:studio:7900" };
+  const profile = () => readBillingProfile(stripe, customer.id, sub.id, false, catalog);
   it("returns only masked identifiers and the effective card and renewal", async () => {
     expect(await profile()).toEqual({ hasMethod: true, card: { brand: "visa", last4: "4242", expires: "03/2030" },
-      ends: null, renews: 1900000000, taxIds: [{ type: "US EIN", last4: "4567" }], monthly: null });
+      ends: null, renews: 1900000000, taxIds: [{ type: "US EIN", last4: "4567" }], monthly: null, monthlyPlan: null });
     const getSub = vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve);
     getSub.mockResolvedValue({ ...sub, default_payment_method: null, default_source: "card_legacy", cancel_at_period_end: true });
     expect(await profile()).toMatchObject({ hasMethod: true, card: null, ends: 1900000000, renews: null });
@@ -45,13 +48,45 @@ describe("owner billing overview", () => {
   it("says what the subscription really costs, and nothing when it has more than one item", async () => {
     const getSub = vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve);
     getSub.mockResolvedValue({ ...sub, items: { data: [monthlyItem], has_more: false } });
-    expect(await profile()).toMatchObject({ monthly: 3900 });
+    expect(await profile()).toMatchObject({ monthly: 3900, monthlyPlan: "solo" });
     getSub.mockResolvedValue({ ...sub, items: { data: [monthlyItem, monthlyItem], has_more: false } });
     expect(await profile()).toMatchObject({ monthly: null });
   });
   it.each([
-    ["annual price", { recurring: { interval: "year", interval_count: 1 } }],
-    ["quarterly price", { recurring: { interval: "month", interval_count: 3 } }],
+    ["price_now", 4900, "solo"],
+    ["price_full", 9900, "studio"],
+    ["price_early", 7900, "studio"],
+  ] as const)("identifies the exact registered plan and charge for %s", async (id, amount, plan) => {
+    const item = { ...monthlyItem, price: { ...monthlyItem.price, id, unit_amount: amount, unit_amount_decimal: String(amount) + ".00" } };
+    vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve).mockResolvedValue({
+      ...sub, items: { data: [item], has_more: false },
+    });
+    const details = await profile();
+    expect(details).toMatchObject({ monthly: amount, monthlyPlan: plan });
+    expect(JSON.stringify(details)).not.toContain(id);
+  });
+  it("requires a price registered to one plan and available in the active catalog", async () => {
+    const item = { ...monthlyItem, price: { ...monthlyItem.price, id: "price_now", unit_amount: 4900, unit_amount_decimal: "4900" } };
+    vi.mocked(Object.getPrototypeOf(stripe.subscriptions).retrieve).mockResolvedValue({
+      ...sub, items: { data: [item], has_more: false },
+    });
+    for (const env of [{}, { ...catalog, HONE_STRIPE_PRICE_STUDIO: "price_now" }]) {
+      expect(await readBillingProfile(stripe, customer.id, sub.id, false, env)).toMatchObject({
+        monthly: null, monthlyPlan: null, renews: 1900000000, hasMethod: true,
+      });
+    }
+  });
+  it.each([
+    ["absent ID", { id: undefined }],
+    ["unregistered ID", { id: "price_unrelated" }],
+    ["registered ID with a different price", { id: "price_now" }],
+    ["incorrect previous price", { unit_amount: 3800, unit_amount_decimal: "3800" }],
+    ["sub-cent amount", { unit_amount_decimal: "3900.000000000001" }],
+    ["tiered price", { billing_scheme: "tiered" }],
+    ["transformed units", { transform_quantity: { divide_by: 2, round: "up" } }],
+    ["usage billing", { recurring: { ...monthlyItem.price.recurring, usage_type: "metered" } }],
+    ["annual price", { recurring: { ...monthlyItem.price.recurring, interval: "year" } }],
+    ["quarterly price", { recurring: { ...monthlyItem.price.recurring, interval_count: 3 } }],
     ["unknown cadence", { recurring: null }],
     ["CAD price", { currency: "cad" }],
     ["other mode", { livemode: true }],
@@ -164,10 +199,60 @@ describe("owner billing overview", () => {
     expect(html).toContain("$49");
   });
 
+  it.each([
+    [null, 100], [100, undefined], [-1, 150], [Number.MAX_SAFE_INTEGER, 150],
+  ])("holds incomplete credit note details (%s before, %s after)", async (before, after) => {
+    vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
+      pre_payment_credit_notes_amount: before, post_payment_credit_notes_amount: after }], has_more: false });
+    const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
+    expect(initial.rows[0].credited).toBeNull();
+    const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
+    expect(html).toContain("Credit note details unavailable");
+    expect(html).not.toContain("USD in credit notes");
+    expect(html).toContain("$49.00 USD");
+  });
+
   it("passes on Stripe's own tax and credited amounts", async () => {
     vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice, total: 5537, total_taxes: [{ amount: 245 }, { amount: 392 }],
       pre_payment_credit_notes_amount: 100, post_payment_credit_notes_amount: 5437 }], has_more: false });
     expect((await readBillingInvoices(stripe, customer.id, sub.id, false)).rows[0]).toMatchObject({ total: 5537, tax: 637, credited: 5537 });
+  });
+
+  it.each([
+    [4900, 4900, true], [1200, 800, true], [500, 0, false], [0, 1500, false],
+  ] as const)("does not add %i of post-payment notes to %i of refunds", async (notes, refunded, overlap) => {
+    const payment = { payment: { type: "payment_intent", payment_intent: "pi_1" }, invoice: invoice.id,
+      amount_paid: 4900, status: "paid", currency: "usd", livemode: false };
+    vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
+      post_payment_credit_notes_amount: notes, amount_paid: 4900, payments: { data: [payment], has_more: false } }], has_more: false });
+    vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list").mockResolvedValue({ has_more: false, data: refunded ? [
+      { payment_intent: "pi_1", currency: "usd", status: "succeeded", amount: refunded },
+    ] : [] });
+    const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
+    expect(initial.rows[0]).toMatchObject({ total: 4900, amountPaid: 4900, credited: notes, refunded });
+    const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
+    expect(html.includes("USD in credit notes")).toBe(notes > 0);
+    expect(html.includes("USD refunded")).toBe(refunded > 0);
+    expect(html.includes("Credit notes may include the refund shown.")).toBe(overlap);
+    expect(html.includes(">Refunded<")).toBe(refunded === 4900);
+    expect(html).not.toContain("USD credited");
+    expect(html).not.toContain("$98.00");
+  });
+
+  it("keeps a pre-payment adjustment distinct from a refund", async () => {
+    const payment = { payment: { type: "payment_intent", payment_intent: "pi_1" }, invoice: invoice.id,
+      amount_paid: 4000, status: "paid", currency: "usd", livemode: false };
+    vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice,
+      pre_payment_credit_notes_amount: 900, amount_paid: 4000, payments: { data: [payment], has_more: false } }], has_more: false });
+    vi.spyOn(Object.getPrototypeOf(stripe.refunds), "list").mockResolvedValue({ has_more: false, data: [
+      { payment_intent: "pi_1", currency: "usd", status: "succeeded", amount: 800 },
+    ] });
+    const initial = await readBillingInvoices(stripe, customer.id, sub.id, false);
+    const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
+    expect(html).toContain("$9.00 USD in credit notes");
+    expect(html).toContain("$8.00 USD refunded");
+    expect(html).not.toContain("Credit notes may include the refund shown.");
+    expect(html).not.toContain(">Refunded<");
   });
 
   it("reconciles balance credit and two completed refunds on a former subscription with the original amount paid", async () => {
@@ -203,8 +288,8 @@ describe("owner billing overview", () => {
     const html = renderToStaticMarkup(createElement(InvoiceHistory, { initial, studioId: "studio", timezone: "UTC" }));
     expect(html).toContain(balance);
     expect(html).toContain(payment);
-    if (before + after > 0) expect(html).toContain("$4.00 USD credited");
-    else expect(html).not.toContain("USD credited");
+    if (before + after > 0) expect(html).toContain("$4.00 USD in credit notes");
+    else expect(html).not.toContain("USD in credit notes");
     if (paid === 0) expect(html).not.toContain("Refund status unavailable");
     else expect(html).toContain("Refund status unavailable");
     expect(html).not.toContain(">Refunded<");

@@ -269,7 +269,7 @@ export function createBillingStripeClient(
   }
 
   return {
-    billingProfile: (customer: string, subscription: string) => readBillingProfile(stripe, customer, subscription, live),
+    billingProfile: (customer: string, subscription: string) => readBillingProfile(stripe, customer, subscription, live, env),
     billingInvoices: (customer: string, subscription: string, after?: string) => readBillingInvoices(stripe, customer, subscription, live, after),
     paymentRecovery: (customer: string, subscription: string, invoice: string) => readPaymentRecovery(stripe, customer, subscription, invoice, live),
 

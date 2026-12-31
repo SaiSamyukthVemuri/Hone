@@ -34,7 +34,7 @@ const billing = {
 };
 const invoice = { live: false, id: "in_1", customer: "cus_1", subscription: "sub_1",
   status: "open", amountRemaining: 9900, hostedUrl: "https://invoice.stripe.com/i/example" };
-const profile = { monthly: 9900, hasMethod: true, card: { brand: "visa", last4: "4242", expires: "12/2030" },
+const profile = { monthly: 9900, monthlyPlan: "studio", hasMethod: true, card: { brand: "visa", last4: "4242", expires: "12/2030" },
   taxIds: [], renews: 1798200000, ends: null };
 const path = "/settings/subscription";
 const page = async () => renderToStaticMarkup(await SubscriptionPage({ searchParams: Promise.resolve({}) }));
@@ -70,7 +70,7 @@ it("lists Subscription for subscribed owners, including paused owners, and shows
   expect((await nav("owner")).items).toHaveLength(1);
   expect(await page()).toContain(">Paused<");
   h.rpc.mockResolvedValue({ data: { ...billing, plan: "solo", status: "active", deadline: null, invoice: null } });
-  h.profile.mockResolvedValueOnce({ ...profile, monthly: 4900 });
+  h.profile.mockResolvedValueOnce({ ...profile, monthly: 4900, monthlyPlan: "solo" });
   const active = await page();
   for (const label of ["Solo plan", "$49 USD/month", "Active", "no receptionist", "Update card"]) expect(active).toContain(label);
   expect(active).not.toContain("Pay outstanding invoice");
@@ -82,7 +82,7 @@ it("lists Subscription for subscribed owners, including paused owners, and shows
 it("shows the continuing Solo rate in both places and the new price only for a restart or another tier", async () => {
   const solo = { ...billing, plan: "solo", status: "active", deadline: null, invoice: null };
   h.rpc.mockResolvedValue({ data: solo });
-  h.profile.mockResolvedValue({ ...profile, monthly: 3900 });
+  h.profile.mockResolvedValue({ ...profile, monthly: 3900, monthlyPlan: "solo" });
   const active = await page();
   expect(active.match(/\$39 USD\/month/g)).toHaveLength(2);
   expect(active).not.toContain("$49 USD/month");
@@ -96,6 +96,22 @@ it("shows the continuing Solo rate in both places and the new price only for a r
   expect(unknown).toContain("Previous rate unavailable");
   expect(unknown).not.toContain("Previous rate: $49");
   expect(unknown).toContain("Restart Solo, $49 USD/month");
+});
+
+it.each([
+  ["solo", "studio", null],
+  ["studio", "solo", null],
+  ["studio", "studio", "solo"],
+  ["studio", undefined, null],
+] as const)("shows no disputed current price for %s vs %s with %s pending", async (plan, monthlyPlan, pending) => {
+  h.rpc.mockResolvedValue({ data: { ...billing, plan, pending, status: "active", deadline: null, invoice: null } });
+  h.profile.mockResolvedValue({ ...profile, monthly: 7900, monthlyPlan });
+  const html = await page();
+  expect(html).toContain("Rate unavailable");
+  expect(html).not.toContain("$79 USD/month");
+  expect(html).toContain("View invoices and receipts");
+  expect(html).toContain("4242");
+  if (pending) expect(html).toContain("Your tier change is processing");
 });
 
 it.each(["no rate", "profile offline"])("keeps actions and proposed pricing available without inventing a current price (%s)", async problem => {

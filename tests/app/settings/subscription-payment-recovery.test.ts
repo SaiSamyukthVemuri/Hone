@@ -134,10 +134,10 @@ describe("a failed renewal inside the seven days", () => {
 it("each invoice shows its tax and what was credited, and nothing extra without them", async () => {
   const paid = { id: "in_1", date: RETRY, total: 4900, currency: "usd", status: "paid", pdf: null, hosted: null, payable: false, tax: 0, credited: 0 };
   h.invoices.mockResolvedValue({ rows: [paid], next: null });
-  expect(text(await html())).not.toMatch(/USD plus|credited/);
+  expect(text(await html())).not.toMatch(/USD plus|credited|credit notes/);
   h.invoices.mockResolvedValue({ rows: [{ ...paid, total: 5537, tax: 637, credited: 5537 }], next: null });
   const shown = text(await html());
-  expect(shown.match(/\$55\.37 USD ?\$49\.00 USD plus \$6\.37 USD tax ?\$55\.37 USD credited/g)).toHaveLength(2);
+  expect(shown.match(/\$55\.37 USD ?\$49\.00 USD plus \$6\.37 USD tax ?\$55\.37 USD in credit notes/g)).toHaveLength(2);
 });
 
 it("after the seven days, says what stopped, what still works and how to resume", async () => {

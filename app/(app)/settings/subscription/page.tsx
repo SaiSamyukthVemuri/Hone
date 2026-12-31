@@ -84,7 +84,8 @@ export default async function SubscriptionPage({ searchParams }: {
   const freeAgain = terminal && (await readOwnerAgreement(studio.id).catch(() => null)) !== null;
   const freeNotice = freeAgain ? await readFreeAccessNotice(studio.id) : null;
   const plan = PLANS[billing.plan];
-  const monthly = profile?.monthly ?? undefined;
+  const switching = billing.pending === "solo" || billing.pending === "studio";
+  const monthly = !switching && profile?.monthlyPlan === billing.plan ? profile.monthly ?? undefined : undefined;
   const controls = { studioId: studio.id, studioName: studio.name, current: billing.plan, version: billing.change_id ?? null,
     soloImpact, monthly };
   const rate = monthly === undefined

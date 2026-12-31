@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { planPriceOf, type PlanPrice, type SubscriptionEnv } from "./plans";
 import { hostedInvoiceUrl, invoicePdfUrl } from "./hosted-invoice-url";
 
 export type InvoiceRow = {
@@ -6,7 +7,8 @@ export type InvoiceRow = {
   date: number;
   total: number;
   tax: number;
-  credited: number;
+  credited: number | null;
+  postPaymentNote?: boolean;
   balanceApplied?: number;
   amountPaid?: number;
   refunded?: number | null;
@@ -46,18 +48,22 @@ function amountDue(invoice: Stripe.Invoice): AmountDue {
   return { amount: invoice.amount_remaining, currency: invoice.currency, nextAttempt: invoice.next_payment_attempt ?? null };
 }
 
-function monthlyRate(sub: Stripe.Subscription): number | null {
+function monthlyRate(sub: Stripe.Subscription, env: SubscriptionEnv): PlanPrice | null {
   const { data, has_more } = sub.items;
   if (has_more !== false || data.length !== 1 || data[0]?.quantity !== 1) return null;
   const price = data[0].price;
   if (price?.type !== "recurring" || price.livemode !== sub.livemode || price.currency !== "usd" ||
-      (sub.currency !== undefined && sub.currency !== price.currency) ||
-      price.recurring?.interval !== "month" || price.recurring.interval_count !== 1) return null;
-  const amount = price.unit_amount;
-  return amount !== null && Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+      sub.currency !== price.currency || price.billing_scheme !== "per_unit" || price.transform_quantity ||
+      price.recurring?.interval !== "month" || price.recurring.interval_count !== 1 ||
+      price.recurring.usage_type !== "licensed" || !price.id) return null;
+  if (price.id === env.HONE_STRIPE_PRICE_SOLO && price.id === env.HONE_STRIPE_PRICE_STUDIO) return null;
+  const known = planPriceOf(price.id, env);
+  if (!known || price.unit_amount !== known.amount) return null;
+  const decimal = price.unit_amount_decimal;
+  return decimal == null || decimal.replace(/\.0+$/, "") === String(known.amount) ? known : null;
 }
 
-export async function readBillingProfile(stripe: Stripe, customerId: string, subscriptionId: string, live: boolean) {
+export async function readBillingProfile(stripe: Stripe, customerId: string, subscriptionId: string, live: boolean, env: SubscriptionEnv = {}) {
   const [customer, sub] = await Promise.all([
     stripe.customers.retrieve(customerId, { expand: ["invoice_settings.default_payment_method", "tax_ids"] }),
     stripe.subscriptions.retrieve(subscriptionId, { expand: ["default_payment_method"] }),
@@ -85,7 +91,9 @@ export async function readBillingProfile(stripe: Stripe, customerId: string, sub
     if (ref(tax.customer) !== customerId || tax.livemode !== live) throw new Error("Unexpected tax ID");
     return { type: tax.type.toUpperCase().replaceAll("_", " "), last4: tax.value.slice(-4) };
   });
-  return { card, hasMethod, ends: end ?? null, renews: renews ?? null, taxIds: taxIds ?? null, monthly: monthlyRate(sub) };
+  const rate = monthlyRate(sub, env);
+  return { card, hasMethod, ends: end ?? null, renews: renews ?? null, taxIds: taxIds ?? null,
+    monthly: rate?.amount ?? null, monthlyPlan: rate?.plan ?? null };
 }
 
 function appliedBalance(invoice: Stripe.Invoice): number | undefined {
@@ -125,10 +133,15 @@ export async function readBillingInvoices(stripe: Stripe, customer: string, subs
     const of = ref(invoice.parent?.subscription_details?.subscription);
     requireOwnInvoice(invoice, customer, null, live);
     if (!of || !invoice.status || invoice.status === "draft") continue;
+    const before = invoice.pre_payment_credit_notes_amount;
+    const afterPayment = invoice.post_payment_credit_notes_amount;
+    const validNotes = Number.isSafeInteger(before) && before >= 0 && Number.isSafeInteger(afterPayment) &&
+      afterPayment >= 0 && Number.isSafeInteger(before + afterPayment);
     rows.push({
       id: invoice.id, date: invoice.effective_at ?? invoice.created, total: invoice.total,
       tax: (invoice.total_taxes ?? []).reduce((sum, line) => sum + line.amount, 0),
-      credited: invoice.pre_payment_credit_notes_amount + invoice.post_payment_credit_notes_amount,
+      credited: validNotes ? before + afterPayment : null,
+      postPaymentNote: validNotes && afterPayment > 0,
       currency: invoice.currency, status: invoice.status, pdf: invoicePdfUrl(invoice.invoice_pdf ?? null),
       hosted: hostedInvoiceUrl(invoice.hosted_invoice_url ?? null),
       payable: isPayable(invoice),

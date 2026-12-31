@@ -122,7 +122,7 @@ beforeEach(() => {
     ? { data: { plan: "studio", status: "active", overdue: false, deadline: null } }
     : { data: { owner: "Example owner", can_confirm: true, members: [], invitations: [] } });
   h.ids.mockResolvedValue({ data: { customer: "cus_owner", subscription: "sub_1", invoice: null } });
-  h.profile.mockResolvedValue({ monthly: 9900, hasMethod: true, card: { brand: "visa", last4: "4242", expires: "12/2030" }, taxIds: [], renews: 1798200000, ends: null });
+  h.profile.mockResolvedValue({ monthly: 9900, monthlyPlan: "studio", hasMethod: true, card: { brand: "visa", last4: "4242", expires: "12/2030" }, taxIds: [], renews: 1798200000, ends: null });
   h.invoices.mockResolvedValue({ rows: [{ id: "in_paid", date: 1795600000, total: 9900, currency: "usd",
     status: "paid", pdf: "https://pay.stripe.com/invoice/example/pdf", hosted: null, payable: false, former: false }], next: null });
 });
