@@ -64,7 +64,7 @@ function twilio(url: URL, init: RequestInit | undefined): Promise<Response> {
   }
   if (account === OWN.sid && rest === "/IncomingPhoneNumbers.json") return json({ incoming_phone_numbers: [{ sid: NUMBER_SID, phone_number: NUMBER }] });
   if (account && rest === "/Messages.json") {
-    if (init?.method !== "POST") return json({ messages: [] });
+    if (init?.method !== "POST") return json({ messages: [], next_page_uri: null });
     sent.push({ account, authorization, form: new URLSearchParams(String(init.body)) });
     return json({ sid: newSid(), status: "queued" }, 201);
   }

@@ -356,8 +356,10 @@ describe("MSG-007 success-path log privacy", () => {
       expect.objectContaining({ event: "twilio_inbound_non_stop", messageSid: "SM2" }),
     );
   });
-  it("a STOP with no usable digits logs no fragment of what was sent", async () => {
+  it("a STOP with no usable digits logs no fragment of what was sent", async ({ onTestFinished }) => {
     const { logs, expectMinimumNecessary } = await capture();
+    const outbox = vi.spyOn(await import("@/lib/ops/alert-email"), "notifyCriticalOpsAlert").mockResolvedValue(undefined);
+    onTestFinished(() => { outbox.mockRestore(); });
     const res = await post({ From: "ab-cd-ef-gh", To: TO, Body: "STOP", MessageSid: "SM3" });
     expect(res.status).toBe(200);
     expectMinimumNecessary(logs.text(), { phones: [TO] });
@@ -365,6 +367,22 @@ describe("MSG-007 success-path log privacy", () => {
     expect(logs.events()).toContainEqual(
       expect.objectContaining({ event: "twilio_inbound_stop_no_digits", messageSid: "SM3" }),
     );
+    expect(outbox).toHaveBeenCalledTimes(1);
+    expect(outbox).toHaveBeenCalledWith(expect.objectContaining({ event: "twilio_inbound_stop_record_failed", studioId: null, clientId: null }));
+    const letter = JSON.stringify(outbox.mock.calls);
+    expectMinimumNecessary(letter, { phones: [TO], bodies: ["STOP", "ab-cd-ef-gh"] });
+    expect(letter).not.toContain("ab");
+  });
+  it("keeps an unreadable origin out of operational logs even when alert delivery is not configured", async () => {
+    const { logs, expectMinimumNecessary } = await capture();
+    const from = "missing-xy-zq";
+    const res = await post({ From: from, To: TO, Body: "STOP", MessageSid: "SM9" });
+    expect(res.status).toBe(200);
+    expectMinimumNecessary(logs.text(), { phones: [TO], bodies: [from, "STOP"] });
+    expect(logs.text()).not.toContain("zq");
+    expect(logs.events()).toContainEqual(expect.objectContaining({
+      event: "twilio_inbound_stop_record_failed", severity: "critical", studio_id: null, client_id: null,
+    }));
   });
 });
 describe("STOP-family keywords record the opt-out and return an EMPTY response", () => {

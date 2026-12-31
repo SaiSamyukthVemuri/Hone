@@ -231,6 +231,20 @@ describe.each([["legacy", SHARED], ["us", TOLL_FREE]] as const)("signed Advanced
     expect(await (await text(account, number, "  Leave!  ")).text()).toBe(SILENT);
     expect(h.keywords).toEqual([{ sender: number, kind: "stop" }]);
   });
+  it("escalates a signed withdrawal with no sender identity without disclosing it or replying", async () => {
+    if (account === "legacy") h.stored = "none";
+    const response = await inbound(signed("/api/twilio/inbound-sms", {
+      AccountSid: ACCOUNTS[account].sid, From: "missing-origin", To: number, Body: "stop-word",
+      OptOutType: "STOP", MessageSid: "SM" + "9".repeat(32),
+    }, ACCOUNTS[account].token));
+    expect([response.status, await response.text()]).toEqual([200, SILENT]);
+    expect([h.keywords, h.receipts.size, twilio.sent]).toEqual([[], 0, []]);
+    expect(h.noted).toBe(account === "us" ? 1 : 0);
+    expect(h.told).toMatchObject([{ event: "twilio_inbound_stop_record_failed", severity: "critical", safeDetails: {} }]);
+    for (const text of ["missing-origin", "stop-word", number, CLIENT, ACCOUNTS[account].sid]) {
+      expect(JSON.stringify(h.told)).not.toContain(text);
+    }
+  });
   it("does not send a second AIDE reply", async () => {
     const response = await advanced(account, number, "AIDE", "HELP");
     expect([response.status, await response.text()]).toEqual([200, SILENT]);
@@ -484,6 +498,30 @@ describe("a text that no try could check is read from Twilio afterwards", () => 
     vi.stubEnv("CRON_SECRET", "cron");
     h.due = { from: "2027-01-05T00:00:00Z", marked: true };
   });
+  it("leaves a missed opt-out open when only part of its origin could be read", async () => {
+    arrives(1, "LEAVE", 15, { from: "unavailable" });
+    arrives(2, "START", 10);
+    expect((await run()).body).toMatchObject({ incomplete: 1, recovered: 0, startsLeft: 0 });
+    expect(h.finished).toEqual([]);
+    expect(h.receipts.size).toBe(0);
+    expect(h.told).toMatchObject([{ event: "sms_inbound_not_recovered", severity: "critical" }]);
+    expect(JSON.stringify(h.told)).not.toContain("unavailable");
+    expect([h.keywords, twilio.sent]).toEqual([[], []]);
+    twilio.inbox[0].from = CLIENT;
+    h.due = { from: "2027-01-05T00:00:00Z", marked: true };
+    expect((await run()).body).toMatchObject({ incomplete: 0, recovered: 1, startsLeft: 1 });
+    expect(h.finished).toHaveLength(1);
+    expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
+    expect(twilio.sent).toEqual([]);
+  });
+  it("never requires a phone for unrelated chatter in an otherwise complete list", async () => {
+    arrives(1, "Thanks", 15, { from: "unavailable" });
+    arrives(2, "STOP", 10);
+    expect((await run()).body).toMatchObject({ incomplete: 0, recovered: 1, startsLeft: 0 });
+    expect(h.finished).toHaveLength(1);
+    expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
+    expect(twilio.sent).toEqual([]);
+  });
   it("only the scheduler may start it", async () => {
     expect((await run("Bearer other")).status).toBe(401);
     expect(twilio.calls).toEqual([]);
@@ -616,6 +654,8 @@ describe("a text that no try could check is read from Twilio afterwards", () => 
     ["only whitespace", { body: " \t " }],
     ["missing identity", { sid: "" }],
     ["missing origin", { from: "" }],
+    ["unidentified origin", { from: "unavailable" }],
+    ["incomplete phone", { from: "+12" }],
     ["missing direction", { direction: "" }],
   ] as const)("a gap in the provider record stays open for %s", async (_issue, patch) => {
     arrives(1, "Thanks", 9);

@@ -283,6 +283,19 @@ export async function POST(req: Request): Promise<Response> {
   const fromDigits = normalizePhoneForMatch(from);
   if (fromDigits.length === 0) {
     logEvent("twilio_inbound_stop_no_digits", { messageSid });
+    if (account.owner === "hone") await noteUncheckedInbound(account.accountSid);
+    try {
+      await recordOpsAlert({
+        severity: "critical",
+        event: "twilio_inbound_stop_record_failed",
+        message: "A signed opt-out arrived without a phone number. Reconcile the original request before resuming delivery.",
+        dedupeKey: messageSid ? "no-origin:" + messageSid : undefined,
+        route: "/api/twilio/inbound-sms",
+        safeDetails: {},
+      });
+    } catch {
+      logError("twilio_inbound_stop_alert_failed", { messageSid });
+    }
     return twimlResponse(EMPTY_TWIML);
   }
 

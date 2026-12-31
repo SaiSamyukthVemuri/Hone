@@ -89,7 +89,8 @@ async function recoverableWords(admin: SupabaseClient, due: Due, to: string, lis
   const words: Keyword[] = [];
   for (const text of list) {
     const stop = isStopKeyword(text.body);
-    if ((!stop && !isStartKeyword(text.body)) || normalizePhoneForSms(text.from) === null) continue;
+    if (!stop && !isStartKeyword(text.body)) continue;
+    if (normalizePhoneForSms(text.from) === null) return null;
     words.push({ ...text, to, stop, assigned: false });
   }
   if (!words.some((text) => !text.stop)) return words;

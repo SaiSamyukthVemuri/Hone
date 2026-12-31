@@ -100,7 +100,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     // Before each text Hone asks Twilio for a STOP that it missed. There is none.
-    if (url.hostname === "api.twilio.com" && init?.method !== "POST") return Promise.resolve(new Response(JSON.stringify({ messages: [] })));
+    if (url.hostname === "api.twilio.com" && init?.method !== "POST") return Promise.resolve(new Response(JSON.stringify({ messages: [], next_page_uri: null })));
     if (url.hostname === "api.twilio.com") return Promise.resolve(twilio(new URLSearchParams(String(init?.body))));
     return url.origin === new URL(E2E_SUPABASE_URL).origin ? realFetch(input, init) : Promise.reject(new Error(`no other address in this test: ${url.hostname}`));
   });
