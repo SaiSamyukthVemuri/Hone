@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { seedE2eStudio, seedE2eMember, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
+import { onKappaBuild } from "./helpers/kappa-build";
 const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 const T = 30_000;
 const CRON_SECRET = "dummy-cron-secret";
@@ -49,9 +50,22 @@ test.describe("invite beyond the estimate", () => {
     const waiting = await sql<{ n: number }>(`select count(*)::int n from public.waitlist_invitation_batch_items where studio_id=$1 and state in ('pending','claimed')`, [seed.studioId]);
     expect(waiting[0]!.n, "some of the batch is left for the background route").toBeGreaterThan(0);
     const refused = await page.request.get("/api/cron/waitlist-invitation-batches", { headers: { Authorization: "Bearer not-the-secret" } });
-    expect(refused.status()).toBe(401);
+    expect(refused.status()).toBe(onKappaBuild ? 404 : 401);
     expect((await sql<{ n: number }>(`select count(*)::int n from public.waitlist_invitation_batch_items where studio_id=$1 and state in ('pending','claimed')`, [seed.studioId]))[0]!.n).toBe(waiting[0]!.n);
     const waitingNow = async () => (await sql<{ n: number }>(`select count(*)::int n from public.waitlist_invitation_batch_items where studio_id=$1 and state in ('pending','claimed')`, [seed.studioId]))[0]!.n;
+    if (onKappaBuild) {
+      // Constraint: Kappa answers 404 to every cron call (middleware.ts), so the rest of the batch waits and nobody gets a second email.
+      const closed = await page.request.get("/api/cron/waitlist-invitation-batches", { headers: { Authorization: `Bearer ${CRON_SECRET}` } });
+      expect(closed.status()).toBe(404);
+      expect(await waitingNow()).toBe(waiting[0]!.n);
+      const sentNow = RECIPIENTS - waiting[0]!.n;
+      await page.goto("/settings/waitlist/over-invite");
+      await expect(page.locator('[data-testid="batch-progress"]').first()).toContainText(`${sentNow} sent · ${waiting[0]!.n} waiting to send`, { timeout: T });
+      const mailed = readResendLedger(mark, { runId: seed.runId }).map((r) => r.to.toLowerCase());
+      expect(mailed).toHaveLength(sentNow);
+      expect(new Set(mailed).size).toBe(sentNow);
+      return;
+    }
     for (let call = 0; call < 4 && (await waitingNow()) > 0; call++) {
       const ran = await page.request.get("/api/cron/waitlist-invitation-batches", { headers: { Authorization: `Bearer ${CRON_SECRET}` }, timeout: 90_000 });
       expect(ran.status()).toBe(200);

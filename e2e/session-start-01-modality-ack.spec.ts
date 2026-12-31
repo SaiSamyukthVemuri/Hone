@@ -49,10 +49,18 @@ async function withSlowAction(
   }
 }
 
+// The press scales the card while its layout stays. Layout is read at once, then the drawn box after the release ends.
 async function box(page: Page, modality: string) {
-  const b = await page.locator(`[data-modality="${modality}"]`).boundingBox();
+  const card = page.locator(`[data-modality="${modality}"]`);
+  const layout = await card.evaluate(async (el: HTMLElement) => {
+    const size = { w: el.offsetWidth, h: el.offsetHeight };
+    const release = el.getAnimations().filter((m) => m instanceof CSSTransition && m.transitionProperty === "scale");
+    await Promise.all(release.map((m) => m.finished));
+    return size;
+  });
+  const b = await card.boundingBox();
   if (!b) throw new Error(`no box for ${modality}`);
-  return { w: Math.round(b.width), h: Math.round(b.height) };
+  return { w: Math.round(b.width), h: Math.round(b.height), layout };
 }
 
 async function openPicker(page: Page): Promise<{ seed: E2eSeed; clientId: string }> {
@@ -151,10 +159,8 @@ test.describe("SESSION-START-01 — pressing a modality is acknowledged", () => 
       // thumb mid-action, on a surface used mid-treatment.
       const electroDuring = await box(page, "electrolysis");
       const laserDuring = await box(page, "laser");
-      expect(electroDuring.h).toBe(electroBefore.h);
-      expect(electroDuring.w).toBe(electroBefore.w);
-      expect(laserDuring.h).toBe(laserBefore.h);
-      expect(laserDuring.w).toBe(laserBefore.w);
+      expect(electroDuring).toEqual(electroBefore);
+      expect(laserDuring).toEqual(laserBefore);
     });
 
     // And it still does the thing: the press starts a session and lands on the
@@ -257,9 +263,8 @@ test.describe("SESSION-START-01 — pressing a modality is acknowledged", () => 
 
       const electroDuring = await box(page, "electrolysis");
       const laserDuring = await box(page, "laser");
-      expect(electroDuring.h).toBe(electroBefore.h);
-      expect(electroDuring.w).toBe(electroBefore.w);
-      expect(laserDuring.h).toBe(laserBefore.h);
+      expect(electroDuring).toEqual(electroBefore);
+      expect(laserDuring).toEqual(laserBefore);
 
       // THE ASSERTION THIS CASE EXISTS FOR. In one column the failure mode is
       // not the card resizing in place — it is the card ABOVE shrinking and

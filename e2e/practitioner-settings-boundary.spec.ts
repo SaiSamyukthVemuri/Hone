@@ -187,7 +187,7 @@ for (const { name, viewport, touch } of VIEWPORTS) {
     narrowOnly("the practitioner requests a missing intake from an assigned visit", async ({ page }) => {
       const { clientId } = await seedE2eClient(seed);
       // The client opened the form and never sent it: the form is missing.
-      await seedE2eIntake(seed.studioId, clientId, "in_progress");
+      const openIntakeId = await seedE2eIntake(seed.studioId, clientId, "in_progress");
       const start = new Date(Date.now() + 24 * 3600_000);
       start.setUTCHours(16, 0, 0, 0);
       const apptId = await seedConfirmedAppointment(
@@ -208,7 +208,14 @@ for (const { name, viewport, touch } of VIEWPORTS) {
       const email = page.getByRole("checkbox", { name: /Email the client the new intake link/ });
       if (await email.isChecked()) await email.uncheck();
       await page.getByRole("button", { name: "Create new intake request" }).click();
-      await expect.poll(() => intakeCount(clientId)).toBe(before + 1);
+      await expect(page.getByText(/^New intake created\. Email was not sent/)).toBeVisible();
+      // Constraint: a client has one open intake (0509). The request stamps the open form and adds no second one.
+      const forms = await sql<{ id: string; requested_by: string | null; requested: boolean }>(
+        "select id, requested_by, requested_at is not null as requested from public.client_intake_forms where client_id = $1 and status = 'in_progress' and deleted_at is null",
+        [clientId],
+      );
+      expect(forms).toEqual([{ id: openIntakeId, requested_by: member.practitionerId, requested: true }]);
+      expect(await intakeCount(clientId)).toBe(before);
       await shot(page, `${name}-practitioner-intake-requested`);
     });
 
