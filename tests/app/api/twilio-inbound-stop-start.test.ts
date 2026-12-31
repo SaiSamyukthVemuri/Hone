@@ -239,12 +239,12 @@ const FROM_E164 = "+16475551234";
 const { POST } = await import("@/app/api/twilio/inbound-sms/route");
 const FROM = "+16475551234";
 const TO = "+16045550100";
-const say = (Body: string, MessageSid: string | null = "SM1", From = FROM, To = TO) =>
+const say = (Body: string, MessageSid: string | null = "SM1", From = FROM, To = TO, OptOutType?: string) =>
   POST(
     new Request("https://hone.care/api/twilio/inbound-sms", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "sig" },
-      body: new URLSearchParams({ From, To, Body, ...(MessageSid === null ? {} : { MessageSid }) }).toString(),
+      body: new URLSearchParams({ From, To, Body, ...(MessageSid === null ? {} : { MessageSid }), ...(OptOutType === undefined ? {} : { OptOutType }) }).toString(),
     }) as never,
   );
 beforeEach(() => {
@@ -1180,6 +1180,21 @@ describe("0738 signed keyword transaction", () => {
     expect((await say("STOP")).status).toBe(403);
     expect(h.signedArgs).toEqual([]);
     expect(h.calls).toEqual([]);
+  });
+  it("saves the signed provider stop exactly once and never interprets it as consent", async () => {
+    h.signedReplies.push(ok(accepted));
+    const reply = await say("ARRÊT", "SMprovider", FROM, TO, "STOP");
+    expect(reply.status).toBe(200);
+    expect(await reply.text()).not.toContain("<Message>");
+    expect(h.calls).toEqual(["rpc:record_signed_sms_keyword"]);
+    expect(h.signedArgs).toEqual([expect.objectContaining({ p_kind: "stop", p_message_sid: "SMprovider", p_sender: TO })]);
+    noSeparateWrites();
+  });
+  it("rejects an unsigned provider classification before doing any work", async () => {
+    h.validSignature = false;
+    expect((await say("LEAVE", "SMprovider", FROM, TO, "STOP")).status).toBe(403);
+    expect(h.calls).toEqual([]);
+    noSeparateWrites();
   });
   it("uses the account the signature verified and keeps the raw request out of the response", async () => {
     vi.stubEnv("TWILIO_FROM_NUMBER", "+14165550188");

@@ -111,6 +111,10 @@ export function startEmailOnlyKeptReply(studio: string): string {
 const HELP_BODY = "Msg & data rates may apply. Reply STOP to opt out.";
 const HONE_HELP = `Help: ${APPOINTMENT_SMS_SUPPORT_EMAIL} (Hone, booking software)`;
 
+const FRENCH_HELP_BODY = "Frais de messagerie et de données possibles. STOP pour vous désabonner.";
+const FRENCH_HELP = "Aide : " + APPOINTMENT_SMS_SUPPORT_EMAIL;
+export const FRENCH_SMS_HELP_REPLY = "Hone, rendez-vous et liste d'attente. " + FRENCH_HELP_BODY + " " + FRENCH_HELP;
+
 export const APPOINTMENT_SMS_HELP_REPLY = `Appointment texts. ${HELP_BODY} ${HONE_HELP}`;
 
 const fitsOneSegment = (t: string) => {
@@ -132,8 +136,15 @@ const usableContact = (v: string | null | undefined) => {
 export const OLDER_ACCOUNT_HELP_REPLY =
   `Hone appointment and waitlist texts: sent by Hone on behalf of your studio. ${HELP_BODY} Help: ${APPOINTMENT_SMS_SUPPORT_EMAIL}`;
 
-export function appointmentSmsHelpReply(input: { studioName: string; contact: string | null }): string {
+export function appointmentSmsHelpReply(input: { studioName: string; contact: string | null }, language: "en" | "fr" = "en"): string {
   const studio = input.studioName.trim();
+  if (language === "fr") {
+    if (!studio) return FRENCH_SMS_HELP_REPLY;
+    const head = studio + ", rendez-vous et liste d'attente. " + FRENCH_HELP_BODY + " ";
+    const contact = usableContact(input.contact);
+    if (contact && fitsOneSegment(head + "Aide : " + contact)) return head + "Aide : " + contact;
+    return fitsOneSegment(head + FRENCH_HELP) ? head + FRENCH_HELP : FRENCH_SMS_HELP_REPLY;
+  }
   if (!studio) return APPOINTMENT_SMS_HELP_REPLY;
   const head = `${appointmentSmsProgramName(studio)}. ${HELP_BODY}`;
   const contact = usableContact(input.contact);
@@ -194,6 +205,7 @@ export const SHARED_NUMBER_OPT_OUT_LINE =
   "Hone's shared number honours the same opt-out words and plain requests. Hone sends no confirmation from the shared number when you opt out.";
 
 export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [
+  "If Twilio has already answered a request, Hone does not send a second reply.",
   "After an opt-out word, no reply of its own is sent from the studio's number; your mobile carrier or our provider, Twilio, may send a " +
     "standard confirmation.",
   `After a plain request, the studio's number replies: "${freeTextStopReply("[studio number]")}" If a later START could not lift that opt-out, the ` +
@@ -205,7 +217,7 @@ export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
     "that number that you had already agreed to, appointment and waitlist texts alike, except that studio's waitlist texts if you " +
     "chose email only for its waitlist. Another STOP may still block those texts. It never signs you up for anything new. " +
     "Replying YES does not turn texts back on.",
-  `The studio's number replies with what your START turned back on. Appointment texts: "${START_RESUMED_REPLY}" The studio's ` +
+  `Unless Twilio has already replied, the studio's number replies with what your START turned back on. Appointment texts: "${START_RESUMED_REPLY}" The studio's ` +
     `waitlist texts: "${startWaitlistResumedReply("[studio]")}" Both: "${startBothResumedReply("[studio]")}" If you chose email only ` +
     `for that studio's waitlist, the reply says: "${startEmailOnlyKeptReply("[studio]")}" If nothing could be turned back on, ` +
     `it replies: "${START_STILL_BLOCKED_REPLY}" A START with no opt-out to lift gets no reply unless another opt-out still stands, ` +

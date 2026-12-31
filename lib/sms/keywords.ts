@@ -8,11 +8,13 @@ export const SMS_OPT_OUT_KEYWORDS: ReadonlyArray<string> = [
   "QUIT",
   "OPTOUT",
   "REVOKE",
+  "ARRET",
+  "ARRÊT",
 ];
 
 export const SMS_START_KEYWORDS: ReadonlyArray<string> = ["START", "UNSTOP"];
 
-export const SMS_HELP_KEYWORDS: ReadonlyArray<string> = ["HELP", "INFO"];
+export const SMS_HELP_KEYWORDS: ReadonlyArray<string> = ["HELP", "INFO", "AIDE"];
 
 export const FREE_TEXT_CLAUSE_BREAKS: ReadonlyArray<{ char: string; name: string }> = [
   { char: ".", name: "full stop" },

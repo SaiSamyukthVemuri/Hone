@@ -356,7 +356,8 @@ export function isFreeTextOptOut(body: string | null | undefined): boolean {
 
 export function isOptOutKeyword(body: string | null | undefined): boolean {
   const k = keywordOf(body);
-  return k !== null && STOP_KEYWORDS.has(k);
+  if (k === null) return false;
+  return STOP_KEYWORDS.has(k) || (k.length === 6 && k.normalize("NFC") === "ARRÊT");
 }
 
 export function isStopKeyword(body: string | null | undefined): boolean {
@@ -393,6 +394,10 @@ export async function readProviderStops(credentials: TwilioCredentials, e164: st
   }
 }
 
+
+export function isFrenchHelpKeyword(body: string): boolean {
+  return keywordOf(body) === "AIDE";
+}
 
 export function isHelpKeyword(body: string | null | undefined): boolean {
   const k = keywordOf(body);

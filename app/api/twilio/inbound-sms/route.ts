@@ -4,6 +4,7 @@ import { readWaitlistStartOutcome } from "@/lib/sms/start-reply-waitlist";
 import { formatSmsSenderNumber } from "@/lib/sms/sender-display";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
+  isFrenchHelpKeyword,
   maskedPhone,
   normalizePhoneForMatch,
 } from "@/lib/sms/twilio";
@@ -21,6 +22,7 @@ import {
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
 import {
   APPOINTMENT_SMS_HELP_REPLY,
+  FRENCH_SMS_HELP_REPLY,
   appointmentSmsHelpReply,
   FREE_TEXT_STOP_EMAIL_REPLY,
   OLDER_ACCOUNT_HELP_REPLY,
@@ -166,7 +168,8 @@ export async function POST(req: Request): Promise<Response> {
 
   // Security: a number on the other account names no studio and accepts no START; a STOP always counts.
   const receiver = normalizePhoneForSms(to);
-  const word = wordForAccount(body, account);
+  // Constraint: Twilio has already handled the reply when a signed webhook includes OptOutType.
+  const word = wordForAccount(body, account, formParams.OptOutType);
   const freeText = word === "plain_stop";
   const owner = word === null ? "same" : await numberOwner(receiver, account, word === "start" || freeText);
   const crossed = owner === "different";
@@ -174,14 +177,16 @@ export async function POST(req: Request): Promise<Response> {
 
   if (word === "help") {
     logEvent("twilio_inbound_help", { messageSid });
-    if (account.owner === "legacy") return twimlResponse(messageTwiml(OLDER_ACCOUNT_HELP_REPLY));
+    const french = isFrenchHelpKeyword(body);
+    if (account.owner === "legacy") return twimlResponse(messageTwiml(french ? FRENCH_SMS_HELP_REPLY : OLDER_ACCOUNT_HELP_REPLY));
     let studio: Awaited<ReturnType<typeof resolveHelpReplyStudio>> = null;
     try {
       studio = owner !== "same" ? null : await resolveHelpReplyStudio(createAdminClient(), to);
     } catch {
       studio = null;
     }
-    return twimlResponse(say(studio ? appointmentSmsHelpReply(studio) : APPOINTMENT_SMS_HELP_REPLY));
+    const fallback = french ? FRENCH_SMS_HELP_REPLY : APPOINTMENT_SMS_HELP_REPLY;
+    return twimlResponse(say(studio ? appointmentSmsHelpReply(studio, french ? "fr" : "en") : fallback));
   }
 
   if (word === "start") {
@@ -227,7 +232,7 @@ export async function POST(req: Request): Promise<Response> {
       }
       return twimlResponse(EMPTY_TWIML);
     }
-    if (ignored || signed.result === "ignored") return twimlResponse(EMPTY_TWIML);
+    if (ignored || signed.result === "ignored" || formParams.OptOutType !== undefined) return twimlResponse(EMPTY_TWIML);
     const destination = normalizePhoneForSms(from);
     const scope = smsDestinationScope({ source: isSharedNumber(receiver) ? "shared" : "studio" });
     if (!destination || !isSmsDestinationInScope(destination, scope)) return twimlResponse(EMPTY_TWIML);

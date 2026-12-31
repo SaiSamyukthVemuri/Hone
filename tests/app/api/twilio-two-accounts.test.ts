@@ -209,6 +209,58 @@ describe("a studio's own number while its texts are switched off", () => {
   });
 });
 
+const advanced = (account: Name, To: string, Body: string, OptOutType: string) =>
+  inbound(signed("/api/twilio/inbound-sms", {
+    AccountSid: ACCOUNTS[account].sid, From: CLIENT, To, Body, OptOutType,
+    MessageSid: "SM" + crypto.randomBytes(16).toString("hex"),
+  }, ACCOUNTS[account].token));
+
+describe.each([["legacy", SHARED], ["us", TOLL_FREE]] as const)("signed Advanced Opt-Out on %s", (account, number) => {
+  beforeEach(() => {
+    vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", "true");
+    h.resumes = true;
+  });
+  it.each(["ARRET", "arrêt", " Arre\u0302t!! ", "ARRET."])("keeps a Canadian withdrawal %j even without a provider classification", async (word) => {
+    const response = await text(account, number, word);
+    expect([response.status, await response.text()]).toEqual([200, SILENT]);
+    expect(h.keywords).toEqual([{ sender: number, kind: "stop" }]);
+  });
+  it("does not send a second AIDE reply", async () => {
+    const response = await advanced(account, number, "AIDE", "HELP");
+    expect([response.status, await response.text()]).toEqual([200, SILENT]);
+    expect([h.keywords, h.help]).toEqual([[], 0]);
+  });
+  it("never treats a French reply as permission to restart", async () => {
+    for (const word of ["OUI", "DÉBUT", "ARRÊT du rendez-vous", "aidez-moi"]) {
+      expect(await (await text(account, number, word)).text()).toBe(SILENT);
+    }
+    expect(h.keywords).toEqual([]);
+  });
+  it.each(["ARRET", "LEAVE", "START", "please stop", ""])("preserves a provider STOP with body %j without a second reply", async (word) => {
+    const response = await advanced(account, number, word, "STOP");
+    expect([response.status, await response.text()]).toEqual([200, SILENT]);
+    expect(h.keywords).toEqual([{ sender: number, kind: "stop" }]);
+  });
+  it.each(["REVOKE", "stop texting me"])("a personal withdrawal %s takes precedence even if the provider reports START", async (word) => {
+    const response = await advanced(account, number, word, "START");
+    expect([response.status, await response.text()]).toEqual([200, SILENT]);
+    expect(h.keywords).toEqual([{ sender: number, kind: "stop" }]);
+  });
+  it.each(["START", "UNSTOP"])("a signed explicit %s keeps its usual scope with no second confirmation", async (word) => {
+    const response = await advanced(account, number, word, "START");
+    expect([response.status, await response.text()]).toEqual([200, SILENT]);
+    expect(h.keywords).toEqual([{ sender: number, kind: "start" }]);
+  });
+  it.each([["YES", "START"], ["START", "HELP"], ["UNSTOP", "OTHER"], ["START", ""], ["HELP", "HELP"], ["INFO", "HELP"]])(
+    "the pair %j and %j never lifts a stop or answers again", async (word, kind) => {
+      const response = await advanced(account, number, word, kind);
+      expect([response.status, await response.text()]).toEqual([200, SILENT]);
+      expect(h.keywords).toEqual([]);
+      expect(h.help).toBe(0);
+    },
+  );
+});
+
 // W4: a valid signature and a historical owner are not proof that a studio still holds the number.
 describe.each([
   ["reserved", "legacy", "+18885550191", "none", "held"],
@@ -223,6 +275,14 @@ describe.each([
     h.assignment = assignment;
     h.resumes = true;
     vi.stubEnv("TWILIO_HONE_SENDING_ENABLED", "true");
+  });
+
+  it("accepts a provider STOP and ignores provider restarts even with an explicit word", async () => {
+    for (const [body, kind] of [["LEAVE","STOP"], ["UNSTOP","START"], ["START","START"]] as const) {
+      const response = await advanced(account, number, body, kind);
+      expect([response.status, await response.text()]).toEqual([200, SILENT]);
+    }
+    expect(h.keywords).toEqual([{ sender: number, kind: "stop" }]);
   });
 
   it.each(["START", "UNSTOP"])("%s cannot lift any STOP even on replay", async (word) => {

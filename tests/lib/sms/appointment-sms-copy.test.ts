@@ -109,6 +109,18 @@ describe("auto-replies", () => {
     oneSegment(appointmentSmsHelpReply({ studioName: "x".repeat(30), contact: "+123456789012345" }));
     expect(appointmentSmsHelpReply({ studioName: "x".repeat(30), contact: "+123456789012345" })).toContain("Help: +123456789012345");
   });
+  it("keeps French support to one segment and never shortens a contact", () => {
+    for (const studioName of ["", "Atelier", "Salon d’Été", "x".repeat(90)]) {
+      for (const contact of [null, "help@example.com", "not a contact", "+16045550100", "x".repeat(80) + "@example.test"]) {
+        const reply = appointmentSmsHelpReply({ studioName, contact }, "fr");
+        expect(reply).toContain("Aide : ");
+        expect(reply).toContain("STOP pour vous désabonner.");
+        expect(reply).not.toContain("not a contact");
+        if (!studioName || !contact || contact.length > 40 || contact.includes(" ")) expect(reply).toContain("support@hone.care");
+        oneSegment(reply);
+      }
+    }
+  });
   it("a malformed phone value is never printed: Hone support instead", () => {
     for (const bad of ["604-555-0100", "+1 604 555 0100", "+0123456789", "+1604", "+1234567890123456", "16045550100", "+1604555010x"]) {
       const r = appointmentSmsHelpReply({ studioName: "Glow Studio", contact: bad });

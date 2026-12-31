@@ -114,6 +114,23 @@ describe("HELP and INFO are answered with the program description", () => {
     );
     expect(h.tables).toEqual([]);
   });
+  it("uses only Hone support for AIDE on the older account", async () => {
+    h.newAccount = false;
+    const xml = await (await say(" aide ")).text();
+    expect(xml).toContain("Hone");
+    expect(xml).toContain("Frais de messagerie et de données possibles.");
+    expect(xml).toContain("STOP pour vous désabonner.");
+    expect(xml).toContain("Aide : support@hone.care");
+    expect([h.writes, h.tables]).toEqual([0, []]);
+  });
+  it("uses the owner-confirmed contact for a named AIDE response", async () => {
+    h.studio = { senders: [{ studio_id: "s1" }], row: { studio_name: "Atelier", display_name: null, help_contact: "help@example.test" } };
+    const xml = await (await say("AIDE?")).text();
+    expect(xml).toContain("Atelier");
+    expect(xml).toContain("Aide : help@example.test");
+    expect(xml).toContain("STOP pour vous désabonner.");
+    expect([h.writes, h.tables]).toEqual([0, ["rpc:sms_help_studio_for_number"]]);
+  });
   it("reads no client data, writes nothing, and does not log the body or the number", async () => {
     h.studio = { senders: [{ studio_id: "s1" }], row: { studio_name: "Glow Studio", display_name: null, help_contact: null } };
     const res = await say("HELP");
