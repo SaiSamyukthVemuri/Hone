@@ -205,6 +205,9 @@ test("A US owner accepts sponsorship without billing and completes a limited fic
       await expect(preview).toContainText("from E2E Studio through Hone.");
       await expect(preview).toContainText("Reply STOP to opt out or HELP for help.");
       await expect(preview).toContainText("Consent is optional and is not required to book.");
+      await expect(form.getByRole("radio", { name: "My studio is a registered business or has an EIN", exact: true })).toBeVisible();
+      await expect(form.getByRole("radio", { name: "I work for myself as a sole proprietor without an EIN", exact: true })).not.toBeChecked();
+      await expect(form).toContainText("If you have an employer identification number (EIN), use the business name on your IRS letter.");
       await form.getByLabel("I work for myself").check();
       await form.getByRole("button", { name: "Open the approval form" }).click();
       await expect.poll(() => inquiries, { timeout: 20_000 }).toBeGreaterThan(0);

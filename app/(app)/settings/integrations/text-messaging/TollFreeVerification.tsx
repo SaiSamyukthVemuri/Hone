@@ -24,8 +24,8 @@ export type BusinessDetails = { status: CustomerProfileStatus | null };
 export type CorrectionToSend = { refusal: Refusal; sendBy: string | null };
 
 const PATHWAYS = [
-  { value: "sole_proprietor", label: "I work for myself" },
-  { value: "business", label: "My studio is a registered business" },
+  { value: "sole_proprietor", label: "I work for myself as a sole proprietor without an EIN" },
+  { value: "business", label: "My studio is a registered business or has an EIN" },
 ] as const;
 
 const FORM: Record<FormKind, { button: string; frame: string }> = {
@@ -130,6 +130,7 @@ export function TollFreeVerification({ business, changes }: {
       <StepHeading id={titleId}>Request approval</StepHeading>
       <fieldset className="flex flex-col">
         <legend className="text-sm font-medium">How does your studio operate?</legend>
+        <p className="text-sm">If you have an employer identification number (EIN), use the business name on your IRS letter.</p>
         {PATHWAYS.map((p) => (
           <label key={p.value} className="flex min-h-[44px] items-center gap-3 text-sm">
             <input type="radio" className="size-4 shrink-0" name="pathway" value={p.value} checked={pathway === p.value} onChange={() => setPathway(p.value)} />
