@@ -157,8 +157,10 @@ export async function sendWaitlistEmailIdempotent(args: {
       : ((getResendTransport() ??
           (resend as unknown)) as IdempotentEmailTransport | null);
 
-  const unconfigured = localRefusal("not_configured");
-  if (!transport && !args.notice) return unconfigured;
+  const notConfigured = (): WaitlistSendOutcome => {
+    return localRefusal("not_configured");
+  };
+  if (!transport && !args.notice) return notConfigured();
   if (!args.to || !args.to.includes("@")) {
     return localRefusal("invalid_recipient");
   }
@@ -198,7 +200,7 @@ export async function sendWaitlistEmailIdempotent(args: {
       );
 
   const handoff = async (): Promise<WaitlistSendOutcome> => {
-    if (!transport) return unconfigured;
+    if (!transport) return notConfigured();
     const first = await attempt(transport, payload, idempotencyKey, !!args.notice);
     if (first.status !== "ambiguous" || first.reason === "provider_unknown") return first;
     const second = await attempt(transport, payload, idempotencyKey);
