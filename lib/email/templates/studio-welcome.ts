@@ -34,12 +34,12 @@ export function buildStudioWelcomeEmail(params: StudioWelcomeParams): StudioWelc
   const link = studioWelcomeLink(params.origin, params.invited, params.studioId);
   const plan = params.plan ? PLANS[params.plan] : null;
 
-  const subject = `Welcome to Hone, ${studio}`;
+  const subject = params.studioName.trim() ? `Welcome to Hone, ${studio}` : "Welcome to Hone";
   const headline = "Welcome to Hone.";
   const greeting = name ? `${name}, ` : "";
   const lede = params.invited
     ? `${greeting}Hone has set up ${studio} for you. Accept your invitation to join it as the owner: sign in with this email address, then confirm Hone's current Terms of Service and Privacy Policy.`
-    : `${greeting}${studio} is ready on Hone. Sign in to finish setting it up: your studio details, services, hours and booking page.`;
+    : `${greeting}${params.studioName.trim() || "Your studio"} is ready on Hone. Sign in to finish setting it up: your studio details, services, hours and booking page.`;
   const planLine = plan
     ? `Plan: ${plan.label}${params.paid ? `, ${planPriceLabel(plan.key)}` : ""} (${teamAllowance(plan.key)}).`
     : null;
@@ -70,7 +70,7 @@ export function buildStudioWelcomeEmail(params: StudioWelcomeParams): StudioWelc
               <td style="padding-bottom:16px; ${cell}">${escapeHtml(lede)}</td>
             </tr>
             <tr>
-              <td style="padding-bottom:24px; ${muted}">Studio: ${escapeHtml(studio)}${planLine ? `<br />${escapeHtml(planLine)}` : ""}</td>
+              <td style="padding-bottom:24px; ${muted}">${params.studioName.trim() ? `Studio: ${escapeHtml(studio)}<br />` : ""}${escapeHtml(planLine || "")}</td>
             </tr>
             <tr>
               <td style="padding-bottom:32px;">
@@ -100,7 +100,7 @@ export function buildStudioWelcomeEmail(params: StudioWelcomeParams): StudioWelc
     "",
     lede,
     "",
-    `Studio: ${studio}`,
+    ...(params.studioName.trim() ? [`Studio: ${studio}`] : []),
     ...(planLine ? [planLine] : []),
     "",
     `${cta}: ${link}`,

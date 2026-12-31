@@ -82,7 +82,7 @@ it("a tick is gone when the window is opened again", async () => {
 });
 
 it("a cheaper plan keeps the whole sentence and the button, without a box", async () => {
-  const host = await mount({ current: "studio", proposed: "solo", soloImpact: { version: "t1", owner: "Test owner", members: [], invitations: [], can_confirm: true } });
+  const host = await mount({ current: "studio", monthly: 9900, proposed: "solo", soloImpact: { version: "t1", owner: "Test owner", members: [], invitations: [], can_confirm: true } });
   expect(consent(host).type).toBe("hidden");
   expect(host.textContent).toContain(
     "By confirming, you authorize Hone Care, Inc. to charge your card $49 USD every month for the Solo plan, plus any tax that applies, starting January 24, 2027, until you cancel.",
@@ -106,4 +106,28 @@ it("does nothing for the current plan, for no proposal, or on the cancel control
   await mount({});
   await mount({ kind: "cancel", proposed: "studio" });
   expect(opened).not.toHaveBeenCalled();
+});
+
+it.each([3900, 4899, undefined])("the Solo tier needs a fresh tick from a lower or unverified Studio rate of %s cents", async monthly => {
+  const host = await mount({ current: "studio", monthly, proposed: "solo",
+    soloImpact: { version: "t1", owner: "Test owner", members: [], invitations: [], can_confirm: true } });
+  const form = host.querySelector("form")!;
+  const box = consent(host);
+  expect([box.type, box.required, box.checked]).toEqual(["checkbox", true, false]);
+  expect([form.checkValidity(), new FormData(form).get("charge_consent")]).toEqual([false, null]);
+  expect(host.textContent).toContain("By confirming, you authorize Hone Care, Inc. to charge your card $49 USD every month");
+  expect(host.textContent).toContain("starting January 24, 2027, until you cancel.");
+  await act(async () => box.click());
+  expect(new FormData(form).get("charge_consent")).toBe("plan change 2026-12-26.solo.January 24, 2027.confirm." + (monthly ?? "unknown"));
+  await act(async () => host.querySelector<HTMLInputElement>('input[value="studio"]')!.click());
+  await act(async () => host.querySelector<HTMLInputElement>('input[value="solo"]')!.click());
+  expect(consent(host).checked).toBe(false);
+});
+
+it.each([4900, 7950])("a confirmed earlier Studio rate of %i cents keeps confirmation by button for Solo", async monthly => {
+  const host = await mount({ current: "studio", monthly, proposed: "solo",
+    soloImpact: { version: "t1", owner: "Test owner", members: [], invitations: [], can_confirm: true } });
+  expect(consent(host).type).toBe("hidden");
+  expect(consent(host).value).toBe("plan change 2026-12-26.solo.January 24, 2027");
+  expect(confirm(host).disabled).toBe(false);
 });

@@ -52,6 +52,14 @@ export function planChangeConsentValue(plan: PlanKey, startsOn: string): string 
   return PLAN_CHANGE_CONSENT_VERSION + "." + plan + "." + startsOn;
 }
 
+export function planChangeConfirmation(from: PlanKey, to: PlanKey, startsOn: string, monthly?: number | null) {
+  const value = planChangeConsentValue(to, startsOn);
+  if (costsMore(from, to)) return { value, requiresTick: true };
+  const existing = monthly != null && Number.isSafeInteger(monthly) && monthly > 0 ? monthly : null;
+  if (existing !== null && existing >= PLANS[to].unitAmount) return { value, requiresTick: false };
+  return { value: value + ".confirm." + (existing ?? "unknown"), requiresTick: true };
+}
+
 export function chargeConsentGiven(value: FormDataEntryValue | null, plan: PlanKey): boolean {
   return value === chargeConsentValue(plan);
 }

@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Studio } from "@/lib/types/database";
+import type Stripe from "stripe";
+import { readPaymentRecovery } from "@/lib/subscriptions/billing-overview";
 
 // A failed Hone renewal: the owner sees what is owed, Stripe's next attempt, what still works and one main action.
 // Stripe does the retries. Hone only reads the date Stripe gives.
@@ -134,10 +136,10 @@ describe("a failed renewal inside the seven days", () => {
 it("each invoice shows its tax and what was credited, and nothing extra without them", async () => {
   const paid = { id: "in_1", date: RETRY, total: 4900, currency: "usd", status: "paid", pdf: null, hosted: null, payable: false, tax: 0, credited: 0 };
   h.invoices.mockResolvedValue({ rows: [paid], next: null });
-  expect(text(await html())).not.toMatch(/USD plus|credited/);
+  expect(text(await html())).not.toMatch(/USD plus|credited|credit notes/);
   h.invoices.mockResolvedValue({ rows: [{ ...paid, total: 5537, tax: 637, credited: 5537 }], next: null });
   const shown = text(await html());
-  expect(shown.match(/\$55\.37 USD ?\$49\.00 USD plus \$6\.37 USD tax ?\$55\.37 USD credited/g)).toHaveLength(2);
+  expect(shown.match(/\$55\.37 USD ?\$49\.00 USD plus \$6\.37 USD tax ?\$55\.37 USD in credit notes/g)).toHaveLength(2);
 });
 
 it("after the seven days, says what stopped, what still works and how to resume", async () => {
@@ -174,6 +176,40 @@ describe("the failed invoice was voided at Stripe", () => {
     expect(text(await html())).toContain("You have more than one unpaid invoice.");
     status = pastDue;
     expect(text(await html())).toContain("Pay the newer invoice before Dec 14, 2026, 2:40 PM EST to keep new bookings and chart entries available.");
+  });
+
+  it.each([
+    ["a different customer", { customer: "cus_foreign" }],
+    ["a different subscription", { parent: { subscription_details: { subscription: "sub_foreign" } } }],
+    ["a different payment mode", { livemode: true }],
+  ] as const)("preserves the known void when a later row belongs to %s", async (_case, mismatch) => {
+    const original = {
+      id: "in_1", customer: "cus_1", parent: { subscription_details: { subscription: "sub_1" } },
+      livemode: false, status: "void", created: RETRY - 500, status_transitions: { voided_at: RETRY - 400 },
+    };
+    const recent = {
+      ...original, id: "in_2", created: RETRY - 300, status: "paid", amount_remaining: 0,
+      status_transitions: { paid_at: RETRY - 200 }, billing_reason: "subscription_cycle",
+    };
+    const unrelated = {
+      ...recent, id: "in_other", status: "open", amount_remaining: 8107, currency: "usd",
+      next_payment_attempt: null, hosted_invoice_url: "https://invoice.stripe.com/i/foreign", ...mismatch,
+    };
+    const stripe = { invoices: {
+      retrieve: vi.fn().mockResolvedValue(original),
+      list: vi.fn().mockResolvedValue({ data: [recent, unrelated], has_more: false }),
+    } };
+    h.recovery.mockImplementation((customer: string, subscription: string, invoice: string) =>
+      readPaymentRecovery(stripe as unknown as Stripe, customer, subscription, invoice, false));
+    for (const billing of [pastDue, paused]) {
+      status = billing;
+      const markup = await html();
+      expect(stripe.invoices.list).toHaveBeenCalled();
+      expect(primaries(markup)).toEqual(["Email Hone"]);
+      expect(text(markup)).toContain("Your unpaid invoice was voided");
+      expect(text(markup)).not.toMatch(waiting);
+      expect(markup).not.toMatch(/Pay outstanding invoice|Amount due|foreign|in_other|81[.]07/);
+    }
   });
 
   it("with nothing left to pay, says so and sends the owner to Hone", async () => {

@@ -153,15 +153,39 @@ describe("the welcome step collects the studio details after payment", () => {
     expect(w.host.textContent).toContain("Enter your studio name and your name");
   });
 
-  it("stays on the welcome step and says so when the details are not saved", async () => {
-    A.save.mockResolvedValue({ ok: false, error: "save_failed" });
+  it("preserves edits after a failed save and advances only when retry succeeds", async () => {
+    A.save.mockResolvedValueOnce({ ok: false, error: "save_failed" }).mockResolvedValueOnce({ ok: true });
     const w = await mount();
     w.fill(w.field("Studio name"), "Twin Laser Room");
+    w.fill(w.field("Your name"), "Robin");
     await w.start();
     expect(A.save).toHaveBeenCalledTimes(1);
     expect(A.ack).not.toHaveBeenCalled();
-    expect(w.host.textContent).toContain("Enter your studio name and your name");
-    expect(w.field("Studio name")).toBeTruthy();
+    const message = "We couldn’t save your details. Try again.";
+    expect(w.host.textContent).toContain(message);
+    expect(w.host.textContent).not.toContain(TIMEZONE_TITLE);
+    expect(w.field("Studio name").value).toBe("Twin Laser Room");
+    expect(w.field("Your name").value).toBe("Robin");
+    await w.start();
+    expect(A.save).toHaveBeenCalledTimes(2);
+    expect(A.save).toHaveBeenLastCalledWith("Twin Laser Room", "Robin");
+    expect(A.ack).toHaveBeenCalledTimes(1);
+    expect(w.host.textContent).not.toContain(message);
+    expect(w.host.textContent).toContain(TIMEZONE_TITLE);
+  });
+
+  it("explains reserved studio names before saving and accepts a corrected name", async () => {
+    A.save.mockResolvedValueOnce({ ok: true });
+    const w = await mount();
+    w.fill(w.field("Studio name"), "Hone Support");
+    await w.start();
+    expect(A.save).not.toHaveBeenCalled();
+    expect(A.ack).not.toHaveBeenCalled();
+    expect(w.host.textContent).toContain("Studio names can't start with Hone.");
+    w.fill(w.field("Studio name"), "Twin Laser Room");
+    await w.start();
+    expect(A.save).toHaveBeenCalledWith("Twin Laser Room", "Twin Owner");
+    expect(w.host.textContent).toContain(TIMEZONE_TITLE);
   });
 });
 

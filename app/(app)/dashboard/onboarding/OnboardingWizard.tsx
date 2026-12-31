@@ -8,6 +8,7 @@ import {
   useState,
   useTransition,
 } from "react";
+import { isReservedStudioName, RESERVED_STUDIO_NAME_MESSAGE } from "@/lib/studios/reserved-identity";
 import Link from "next/link";
 import {
   ONBOARDING_STEP_ORDER,
@@ -371,6 +372,10 @@ export function OnboardingWizard({
                 setDetailsError("Enter your studio name and your name (up to 100 characters each), then try again.");
                 return;
               }
+              if (isReservedStudioName(studio)) {
+                setDetailsError(RESERVED_STUDIO_NAME_MESSAGE);
+                return;
+              }
               const moved = detailsAddress.trim() !== studioAddress.trim();
               const changed = moved || studio !== studioName.trim() || owner !== ownerName.trim();
               startTransition(async () => {
@@ -384,7 +389,10 @@ export function OnboardingWizard({
                     return;
                   }
                   if (!saved?.ok) {
-                    setDetailsError("Enter your studio name and your name (up to 100 characters each), then try again.");
+                    setDetailsError(saved?.error === "reserved_name" ? RESERVED_STUDIO_NAME_MESSAGE
+                      : saved?.error === "address_too_long" ? "Use 300 characters or fewer for the studio address."
+                      : saved?.error === "invalid" ? "Enter your studio name and your name (up to 100 characters each), then try again."
+                      : "We couldn’t save your details. Try again.");
                     return;
                   }
                 }

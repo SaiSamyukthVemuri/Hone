@@ -85,6 +85,36 @@ describe("deliverStudioWelcome", () => {
     return { calls, send, deps: { rpc, transport: { emails: { send } }, origin } };
   }
 
+  it.each(["studio", "new studio"])("omits the generated name for a paid %s", async suffix => {
+    const h = harness({ claimed: { ...claim, owner_name: "delivered+welcome", studio_name: "delivered+welcome's " + suffix } });
+    expect(await deliverStudioWelcome(claim.studio, h.deps)).toBe("sent");
+    const [mail] = h.send.mock.calls[0] as unknown as [{ subject: string; text: string; html: string }];
+    expect(mail.subject).toBe("Welcome to Hone");
+    expect(mail.text + mail.html).not.toContain("delivered+welcome");
+    expect(mail.text).toContain("Finish setting up");
+  });
+
+  it.each(["studio", "new studio"])("omits an email-derived %s after the owner edits their display name", async suffix => {
+    const h = harness({ claimed: { ...claim, owner_name: "Avery", studio_name: "delivered+welcome's " + suffix } });
+    expect(await deliverStudioWelcome(claim.studio, h.deps)).toBe("sent");
+    const [mail] = h.send.mock.calls[0] as unknown as [{ subject: string; text: string; html: string }];
+    expect(mail.subject).toBe("Welcome to Hone");
+    expect(mail.text + mail.html).not.toContain("delivered+welcome");
+    expect(mail.text).toContain("Finish setting up");
+  });
+
+  it.each([[89, "studio"], [85, "new studio"]] as const)(
+    "matches the actual %i-character checkout prefix before case folding", async (length, suffix) => {
+      const owner = "İ" + "x".repeat(93);
+      const studio = owner.slice(0, length) + "'s " + suffix;
+      const h = harness({ claimed: { ...claim, owner_name: owner, studio_name: studio } });
+      expect(await deliverStudioWelcome(claim.studio, h.deps)).toBe("sent");
+      const [mail] = h.send.mock.calls[0] as unknown as [{ subject: string; text: string; html: string }];
+      expect(mail.subject).toBe("Welcome to Hone");
+      expect(mail.text + mail.html).not.toContain(owner.slice(0, 20));
+      expect(mail.text).toContain("Finish setting up");
+    });
+
   it("sends once under the row's delivery key and settles it as sent", async () => {
     const h = harness();
     expect(await deliverStudioWelcome(claim.studio, h.deps)).toBe("sent");
