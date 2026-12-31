@@ -38,7 +38,7 @@ function setInput(el: HTMLInputElement, value: string) {
 const submitButton = () => host.querySelector('button[type="submit"]') as HTMLButtonElement;
 
 async function fillAndSubmit(repeat = false) {
-  await act(async () => root.render(createElement(PortalConsentForms, { templates: [template as never] })));
+  await act(async () => root.render(createElement(PortalConsentForms, { templates: [template as never], pageOwner: "owner" })));
   await act(async () => (host.querySelector("li button") as HTMLButtonElement).click());
   await act(async () => setInput(host.querySelector('input[type="text"], input:not([type])') as HTMLInputElement, "Synthetic Client"));
   await act(async () => (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
@@ -52,10 +52,19 @@ it("does not transfer a prior signature to revised content under the same form i
   sign.action.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await fillAndSubmit();
   const revised = { ...template, renderedTemplateHash: "revised", body: "Revised" };
-  await act(async () => root.render(createElement(PortalConsentForms, { templates: [revised as never] })));
+  await act(async () => root.render(createElement(PortalConsentForms, { templates: [revised as never], pageOwner: "owner" })));
   expect(host.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(false);
   expect(host.querySelector<HTMLInputElement>('input[type=text], input:not([type])')?.value).toBe("");
   expect(submitButton().disabled).toBe(true);
+  expect(sign.action).toHaveBeenCalledOnce();
+});
+
+it("does not carry a typed signature over to a different client's page", async () => {
+  sign.action.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await fillAndSubmit();
+  await act(async () => root.render(createElement(PortalConsentForms, { templates: [template as never], pageOwner: "another-client" })));
+  expect(host.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(false);
+  expect(host.querySelector<HTMLInputElement>('input[type=text], input:not([type])')?.value).toBe("");
   expect(sign.action).toHaveBeenCalledOnce();
 });
 
@@ -63,7 +72,7 @@ it("keeps the active form while signing when another review is selected", async 
   const request = Promise.withResolvers<{ ok: boolean; error: string }>();
   sign.action.mockReturnValue(request.promise);
   const extra = { ...template, id: "other", title: "Other" };
-  await act(async () => root.render(createElement(PortalConsentForms, { templates: [template as never, extra as never] })));
+  await act(async () => root.render(createElement(PortalConsentForms, { templates: [template as never, extra as never], pageOwner: "owner" })));
   await act(async () => (host.querySelector("li button") as HTMLButtonElement).click());
   await act(async () => setInput(host.querySelector('input[type="text"], input:not([type])') as HTMLInputElement, "Synthetic Client"));
   await act(async () => (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
@@ -96,6 +105,7 @@ it("refreshes the page only after the sign transition has ended, and never re-en
   sign.action.mockReturnValue(new Promise((r) => { resolve = r; }));
   await fillAndSubmit();
   expect(sign.action).toHaveBeenCalledOnce();
+  expect((sign.action.mock.calls[0]![0] as FormData).get("page_owner"), "the page says whose it is").toBe("owner");
   expect(submitButton().textContent).toMatch(/Signing/);
   expect(nav.refresh).not.toHaveBeenCalled();
 
@@ -126,7 +136,7 @@ it("stops retrying once the server list no longer contains the signed form", asy
   vi.useFakeTimers();
   sign.action.mockResolvedValue({ ok: true, signatureId: "sig" });
   await fillAndSubmit();
-  await act(async () => root.render(createElement(PortalConsentForms, { templates: [] })));
+  await act(async () => root.render(createElement(PortalConsentForms, { templates: [], pageOwner: "owner" })));
   await act(async () => vi.advanceTimersByTime(60_000));
   expect(nav.refresh).toHaveBeenCalledTimes(1);
 });

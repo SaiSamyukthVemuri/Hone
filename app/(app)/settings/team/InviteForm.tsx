@@ -3,6 +3,7 @@
 import type { InvitationRole } from "@/lib/types/database";
 import { hasTeamSeat, type TeamSeats } from "@/lib/subscriptions/team-seats";
 import { useState, useTransition } from "react";
+import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 import { invitePractitionerAction } from "./actions";
 import { fieldControlClass } from "@/components/ui/field";
@@ -39,6 +40,9 @@ export function InviteForm({
   const defaultRole = canInvitePractitioner ? "practitioner" : "receptionist";
   const [chosenRole, setRole] = useState<InvitationRole | null>(null);
   const role = chosenRole ?? defaultRole;
+  const emailField = useEarlyAnswer<HTMLInputElement>((field) => { if (field.value) setEmail(field.value); });
+  const nameField = useEarlyAnswer<HTMLInputElement>((field) => { if (field.value) setDisplayName(field.value); });
+  const roleField = useEarlyAnswer<HTMLSelectElement>((field) => { if (field.value !== defaultRole) setRole(field.value as InvitationRole); });
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [, startTransition] = useTransition();
   useUnsavedChangesGuard(
@@ -116,6 +120,7 @@ export function InviteForm({
             Email<span className="ml-1 text-red-500">*</span>
           </span>
           <input
+            ref={emailField}
             type="email"
             required
             value={email}
@@ -127,6 +132,7 @@ export function InviteForm({
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-medium">Display name</span>
           <input
+            ref={nameField}
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
             placeholder="Optional"
@@ -137,6 +143,7 @@ export function InviteForm({
       <label className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Role</span>
         <select
+          ref={roleField}
           value={role}
           onChange={(e) =>
             setRole(e.target.value as InvitationRole)

@@ -3,6 +3,8 @@
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPortalSession } from "@/lib/portal/session";
+import { portalPageOwner } from "@/lib/portal/page-owner";
+import { PORTAL_PAGE_CHANGED } from "@/lib/portal/page-changed";
 import { hashFingerprint } from "@/lib/portal/tokens";
 import { recordConsentSignature } from "@/lib/consent/sign-consent-form";
 import { refreshActiveCardAuthorizationPointersForSignature } from "@/lib/payment-methods/refresh-card-authorization-pointer";
@@ -41,6 +43,10 @@ export async function signConsentFormAction(
   const session = await getCurrentPortalSession();
   if (!session) {
     return { ok: false, error: "Your portal session has expired." };
+  }
+  // Security: a page rendered for another client, or for nobody known, never signs for this one.
+  if (formData.get("page_owner") !== portalPageOwner(session)) {
+    return { ok: false, error: PORTAL_PAGE_CHANGED };
   }
 
   const hdrs = await headers();

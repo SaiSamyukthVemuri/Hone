@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   loadAppointmentSaleTax,
   saleTaxBreakdown,
@@ -101,5 +101,223 @@ describe("reading the tax for a visit", () => {
   it("refuses when it cannot tell whether tax is active", async () => {
     const load = await loadAppointmentSaleTax(admin(async () => ({ data: null, error: { code: "57014" } })), "studio-1", "appointment-1");
     expect(load).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });
+  });
+});
+
+describe("a refused tax read leaves one log line that says why", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const lines = async (rpc: Rpc, appointmentId: string | null = "appointment-1") => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const load = await loadAppointmentSaleTax(admin(rpc), "studio-1", appointmentId);
+    const written = log.mock.calls.map(([line]) => JSON.parse(String(line)));
+    log.mockRestore();
+    return { kind: load.kind, lines: written };
+  };
+  const rate = (answer: { data: unknown; error: never | { code?: string; message?: string } | null }): Rpc =>
+    async (name) => (name === "studio_tax_active" ? { data: true, error: null } : answer);
+  const line = (step: string, code: string) => ({ kind: "refused", lines: [{ event: "sale_tax_read_refused", step, code }] });
+
+  it("names the step and the cause, never the ids or the message", async () => {
+    expect(await lines(async () => ({ data: null, error: { code: "", message: "TypeError: fetch failed" } as never }))).toEqual(line("active", "fetch_failed"));
+    expect(await lines(rate({ data: null, error: { code: "57014", message: "secret text" } }))).toEqual(line("rate", "57014"));
+    expect(await lines(rate({ data: [{ result: "service_tax_undecided" }], error: null }))).toEqual(line("rate", "service_tax_undecided"));
+    expect(await lines(rate({ data: [{ result: "assessed", label: "HST", rate_milli_pct: null }], error: null }))).toEqual(line("rate", "unexpected_shape"));
+    expect(await lines(rate({ data: [], error: null }))).toEqual(line("rate", "unexpected_shape"));
+    expect(await lines(async () => { throw new Error("secret text"); })).toEqual(line("active", "unknown"));
+  });
+
+  it.each([
+    { result: "assessed" },
+    { result: "assessed", label: false, rate_milli_pct: "10000" },
+    { result: "assessed", label: "HST", rate_milli_pct: 1.1 },
+    { result: "assessed", label: "HST", rate_milli_pct: 0 },
+    { result: "assessed", label: "HST", rate_milli_pct: 30001 },
+    { result: "assessed", label: "HST", rate_milli_pct: Number.NaN },
+    { result: "assessed", label: "", rate_milli_pct: 10000 },
+    { result: "assessed", label: "a".repeat(51), rate_milli_pct: 10000 },
+    { result: "off", label: "HST", rate_milli_pct: 10000 },
+    { result: "off" },
+    { result: "off", label: null },
+    { result: "off", rate_milli_pct: null },
+    { result: "assessed", label: " HST", rate_milli_pct: 10000 },
+    { result: "assessed", label: "HST ", rate_milli_pct: 10000 },
+  ])("refuses a tax row outside the sale contract (%#)", async row => {
+    expect(await lines(rate({ data: [row], error: null }))).toEqual(line("rate", "unexpected_shape"));
+  });
+
+  it("does not select the first of conflicting assessments", async () => {
+    const off = { result: "off", label: null, rate_milli_pct: null };
+    expect(await lines(rate({ data: [off], error: null }))).toEqual({ kind: "off", lines: [] });
+    const assessed = { result: "assessed", label: "HST", rate_milli_pct: 10000 };
+    expect(await lines(rate({ data: [off, assessed], error: null }))).toEqual(line("rate", "unexpected_shape"));
+  });
+
+  it("recognises the full named-tax range and counts characters as the database does", async () => {
+    for (const milli of [1, 30000]) {
+      const row = { result: "assessed", label: "💠".repeat(50), rate_milli_pct: milli };
+      expect(await lines(rate({ data: [row], error: null }))).toEqual({ kind: "taxed", lines: [] });
+    }
+  });
+
+  it("restricts refusal details to results known to the tax query", async () => {
+    for (const result of ["pricing_mode_unsupported", "not_found", "service_tax_undecided"]) {
+      expect(await lines(rate({ data: [{ result }], error: null }))).toEqual(line("rate", result));
+    }
+    expect(await lines(rate({ data: [{ result: "private_input" }], error: null }))).toEqual(line("rate", "unexpected_shape"));
+  });
+
+  it("stays quiet for an answer the studio can act on, and when nothing is refused", async () => {
+    expect((await lines(rate({ data: [{ result: "timezone_missing" }], error: null }))).lines).toEqual([]);
+    expect((await lines(async () => ({ data: true, error: null }), null)).lines).toEqual([]);
+    expect(await lines(rate({ data: [{ result: "assessed", label: null, rate_milli_pct: null }], error: null }))).toEqual({ kind: "taxed", lines: [] });
+  });
+});
+
+describe("a dropped connection while the tax is read", () => {
+  const dropped = { data: null, error: { code: "", message: "TypeError: fetch failed" } as never };
+  const good: Rpc = async (name) =>
+    name === "studio_tax_active" ? { data: true, error: null } : { data: [{ result: "assessed", label: "HST", rate_milli_pct: 13000 }], error: null };
+  afterEach(() => vi.restoreAllMocks());
+  const run = async (failures: Record<string, number>, failure = dropped) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const calls: string[] = [];
+    const load = await loadAppointmentSaleTax(
+      admin(async (name, args) => {
+        calls.push(name);
+        if ((failures[name] ?? 0) > 0) {
+          failures[name] = failures[name]! - 1;
+          return failure;
+        }
+        return good(name, args);
+      }),
+      "studio-1",
+      "appointment-1",
+    );
+    return { load, calls, logged: log.mock.calls.length };
+  };
+
+  it("is read again, so the visit keeps its amount", async () => {
+    for (const step of ["studio_tax_active", "appointment_sale_tax_rate"]) {
+      const { load, calls, logged } = await run({ [step]: 1 });
+      expect(load).toEqual({ kind: "taxed", label: "HST", rateMilliPct: 13000 });
+      expect(calls.filter((name) => name === step)).toHaveLength(2);
+      expect(logged).toBe(0);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("still refuses after three tries, and never counts as tax off", async () => {
+    const { load, calls, logged } = await run({ studio_tax_active: 9 });
+    expect(load).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });
+    expect(calls).toHaveLength(3);
+    expect(logged).toBe(1);
+  });
+
+  it("starts no new try about five seconds after the first, so a hanging connection is waited for once", async () => {
+    vi.useFakeTimers();
+    try {
+      const triesWhenEachHangsFor = async (ms: number) => {
+        let tries = 0;
+        const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const load = loadAppointmentSaleTax(
+          admin(async () => {
+            tries += 1;
+            await new Promise((resolve) => setTimeout(resolve, ms));
+            return dropped;
+          }),
+          "studio-1",
+          "appointment-1",
+        );
+        await vi.runAllTimersAsync();
+        expect(await load).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });
+        expect(log).toHaveBeenCalledTimes(1);
+        log.mockRestore();
+        return tries;
+      };
+      expect(await triesWhenEachHangsFor(10_000)).toBe(1);
+      expect(await triesWhenEachHangsFor(4_800)).toBe(1);
+      expect(await triesWhenEachHangsFor(3_000)).toBe(2);
+      expect(await triesWhenEachHangsFor(100)).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not retry after the timer wakes past the read window", async () => {
+    vi.useFakeTimers();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let tries = 0;
+    const load = loadAppointmentSaleTax(
+      admin(async () => {
+        tries++;
+        return dropped;
+      }),
+      "studio-1",
+      "appointment-1",
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(tries).toBe(1);
+      expect(vi.getTimerCount()).toBe(1);
+      clock.mockReturnValue(5000);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(await load).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });
+      expect(tries).toBe(1);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries a rejected fetch on the same appointment but never restarts the previous step", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const calls: [string, Record<string, unknown>][] = [];
+    const result = await loadAppointmentSaleTax(
+      admin(async (name, args) => {
+        calls.push([name, args]);
+        if (calls.length === 2) throw new TypeError("fetch failed");
+        return good(name, args);
+      }),
+      "studio-1",
+      "appointment-1",
+    );
+    const rateArgs = { p_studio_id: "studio-1", p_appointment_id: "appointment-1" };
+    expect(calls).toEqual([
+      ["studio_tax_active", { p_studio: "studio-1" }],
+      ["appointment_sale_tax_rate", rateArgs],
+      ["appointment_sale_tax_rate", rateArgs],
+    ]);
+    expect(result).toEqual({ kind: "taxed", label: "HST", rateMilliPct: 13000 });
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it.each(["throw", "return"])("keeps the raw refusal out of both the result and the log (%s)", async (mode) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const failure = { code: "57014", message: "private details", details: "private context" };
+    const rpc = vi.fn(async (name: string) => {
+      if (name === "studio_tax_active") return { data: true, error: null };
+      if (mode === "throw") throw failure;
+      return { data: [{ result: "off", label: null, rate_milli_pct: null }], error: failure };
+    });
+    const result = await loadAppointmentSaleTax(admin(rpc), "studio-1", "appointment-1");
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(["studio_tax_active", "appointment_sale_tax_rate"]);
+    expect(result).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });
+    expect(log.mock.calls).toEqual([[JSON.stringify({ event: "sale_tax_read_refused", step: "rate", code: "57014" })]]);
+  });
+
+  it("does not treat an unrecognized service refusal as a dropped request", async () => {
+    const { load, calls, logged } = await run({ studio_tax_active: 1 }, { data: null, error: { code: "service_refused" } as never });
+    expect(load).toEqual({ kind: "refused", message: TAX_UNAVAILABLE_MESSAGE });
+    expect(calls).toEqual(["studio_tax_active"]);
+    expect(logged).toBe(1);
+  });
+
+  it("does not repeat an answer the database gave on purpose", async () => {
+    const { load, calls } = await run({ studio_tax_active: 9 }, { data: null, error: { code: "57014" } as never });
+    expect(load.kind).toBe("refused");
+    expect(calls).toHaveLength(1);
   });
 });

@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import type { ConsentFormTemplateForPortal } from "@/lib/consent/queries";
 import { TREATMENT_CONSENT_STATUS_LABEL, type TreatmentConsentState } from "@/lib/consent/signature-status";
 import { signConsentFormAction } from "./consent-actions";
+import { PortalPageReload } from "./PortalPageReload";
 
 const SIGNATURE_MAX = 200;
 const PAGE_UPDATE_TICK_MS = 1_000;
@@ -21,8 +22,10 @@ export type ConsentFormTemplateForSigning = ConsentFormTemplateForPortal & {
 
 export function PortalConsentForms({
   templates,
+  pageOwner,
 }: {
   templates: ConsentFormTemplateForSigning[];
+  pageOwner: string;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [signing, beginSigning, isSigning] = useSubmissionTransition();
@@ -42,8 +45,9 @@ export function PortalConsentForms({
           <li key={t.id}>
             {openId === t.id ? (
               <PortalConsentSignForm
-                key={JSON.stringify([t.id, t.renderedTemplateHash, t.form_type])}
+                key={JSON.stringify([pageOwner, t.id, t.renderedTemplateHash, t.form_type])}
                 template={t}
+                pageOwner={pageOwner}
                 pending={signing}
                 startTransition={beginSigning}
                 onCancel={() => { if (!isSigning()) setOpenId(null); }}
@@ -98,11 +102,13 @@ export function PortalConsentForms({
 
 function PortalConsentSignForm({
   template,
+  pageOwner,
   onCancel,
   pending,
   startTransition,
 }: {
   template: ConsentFormTemplateForSigning;
+  pageOwner: string;
   onCancel: () => void;
   pending: boolean;
   startTransition: (action: () => Promise<void>) => void;
@@ -164,6 +170,7 @@ function PortalConsentSignForm({
     fd.set("agreed", "true");
     fd.set("rendered_template_hash", template.renderedTemplateHash);
     fd.set("rendered_form_type", template.form_type);
+    fd.set("page_owner", pageOwner);
     if (isPhotoConsent && photoResponse != null) {
       fd.set("response", photoResponse);
     }
@@ -298,6 +305,7 @@ function PortalConsentSignForm({
           {error}
         </p>
       )}
+      <PortalPageReload error={error} />
 
       {pageUpdateStale && (
         <p className="text-[13px]" style={{ color: "#6B6B6B" }} role="status">

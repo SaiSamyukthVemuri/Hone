@@ -4,9 +4,11 @@ import { absorbUnconfirmedResponse } from "@/lib/reliability/server-action-trans
 import { SuccessCheck } from "@/components/ui/success-check";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TEST_MODE_CARD_NOTE } from "@/lib/payments/portal-card-copy";
+import { PORTAL_PAGE_CHANGED } from "@/lib/portal/page-changed";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe, type Stripe as StripeJs } from "@stripe/stripe-js";
 import { useRouter } from "next/navigation";
+import { PortalPageReload } from "./PortalPageReload";
 import {
   confirmCardPersistedAction,
   createCardSetupIntentAction,
@@ -79,8 +81,10 @@ export function PortalPaymentMethodForm({
   onCancel,
   livemode = false,
   studioName = "",
+  pageOwner,
 }: {
   publishableKey: string;
+  pageOwner: string;
   mode?: Mode;
   livemode?: boolean;
   studioName?: string;
@@ -103,7 +107,7 @@ export function PortalPaymentMethodForm({
     opening.current = true;
     setStart({ kind: "starting" });
     void (async () => {
-      const r = await createCardSetupIntentAction().catch(absorbUnconfirmedResponse);
+      const r = await createCardSetupIntentAction(pageOwner).catch(absorbUnconfirmedResponse);
       opening.current = false;
       if (!r || !r.ok) {
         setStart({ kind: "error", message: r?.error ?? null });
@@ -228,14 +232,15 @@ export function PortalPaymentMethodForm({
           {start.message || copy.startErrorMessage}
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <button
+          <PortalPageReload error={start.message} />
+          {start.message !== PORTAL_PAGE_CHANGED && <button
             type="button"
             onClick={onClickAddCard}
             className="self-start text-[13px] underline"
             style={{ color: "#0A0A0A" }}
           >
             Try again
-          </button>
+          </button>}
           {onCancel && (
             <button
               type="button"
@@ -257,6 +262,7 @@ export function PortalPaymentMethodForm({
       stripeAccountId={start.stripeAccountId}
       clientSecret={start.clientSecret}
       setupIntentId={start.setupIntentId}
+      pageOwner={pageOwner}
       copy={copy}
       introCopy={introCopy}
       onCancel={onCancel}
@@ -269,10 +275,12 @@ function StripeElementsBoundary({
   stripeAccountId,
   clientSecret,
   setupIntentId,
+  pageOwner,
   copy,
   introCopy,
   onCancel,
 }: {
+  pageOwner: string;
   publishableKey: string;
   stripeAccountId: string;
   clientSecret: string;
@@ -296,6 +304,7 @@ function StripeElementsBoundary({
         introCopy={introCopy}
         onCancel={onCancel}
         setupIntentId={setupIntentId}
+        pageOwner={pageOwner}
       />
     </Elements>
   );
@@ -308,14 +317,17 @@ type SubmitPhase =
   | "saved"
   | "notConfirmed"
   | "rechecking"
-  | "rejected";
+  | "rejected"
+  | "pageChanged";
 
 function PaymentForm({
   copy,
   introCopy,
   onCancel,
   setupIntentId,
+  pageOwner,
 }: {
+  pageOwner: string;
   copy: (typeof COPY)[Mode];
   introCopy: string | null;
   onCancel?: () => void;
@@ -329,6 +341,7 @@ function PaymentForm({
   const cancelled = useRef(false);
   const confirming = useRef(false);
   const checking = useRef(false);
+  const pageChanged = useRef(false);
   const submitting = phase === "submitting" || phase === "finalizing";
 
   useEffect(() => {
@@ -344,6 +357,24 @@ function PaymentForm({
     confirming.current = true;
     setPhase("submitting");
     setError(null);
+    // Security: no card reaches Stripe unless this browser is still signed in as the page's client.
+    const current = await confirmForThisPage(setupIntentId).catch(() => null);
+    if (cancelled.current) return;
+    if (!current?.ok || !["saved", "rejected", "pending"].includes(current.state)) {
+      confirming.current = false;
+      setError(current && !current.ok ? current.error : "We could not check your sign-in. Please try again.");
+      setPhase(pageChanged.current ? "pageChanged" : "idle");
+      return;
+    }
+    if (current.state === "saved") {
+      setPhase("saved");
+      router.refresh();
+      return;
+    }
+    if (current.state !== "pending") {
+      setPhase("rejected");
+      return;
+    }
     const result = await stripe.confirmSetup({
       elements,
       redirect: "if_required",
@@ -351,6 +382,7 @@ function PaymentForm({
         return_url: `${window.location.origin}/portal`,
       },
     }).catch(absorbUnconfirmedResponse);
+    if (cancelled.current) return;
     if (!result || result.error?.type === "api_connection_error") {
       setError("We couldn’t confirm whether your card was submitted. Do not enter it again. Check the status or contact the studio.");
       setPhase("notConfirmed");
@@ -370,16 +402,27 @@ function PaymentForm({
     if (!cancelled.current && settled === "pending") setPhase("notConfirmed");
   }
 
+  async function confirmForThisPage(id: string) {
+    const result = await confirmCardPersistedAction(id, pageOwner);
+    pageChanged.current = !result.ok && result.error === PORTAL_PAGE_CHANGED;
+    return result;
+  }
+
   async function pollForPersistence(
     attempts: number = CONFIRM_MAX_ATTEMPTS,
-  ): Promise<"saved" | "rejected" | "pending"> {
+  ): Promise<"saved" | "rejected" | "pending" | "pageChanged"> {
     const result = await pollForCardPersistence({
       setupIntentId,
-      confirm: confirmCardPersistedAction,
+      confirm: confirmForThisPage,
       attempts,
-      isCancelled: () => cancelled.current,
+      isCancelled: () => cancelled.current || pageChanged.current,
     }).catch(absorbUnconfirmedResponse);
-    if (!result || cancelled.current) return "pending";
+    if (cancelled.current) return "pending";
+    if (pageChanged.current) {
+      setPhase("pageChanged");
+      return "pageChanged";
+    }
+    if (!result) return "pending";
     const { outcome } = result;
     if (outcome === "saved") {
       setPhase("saved");
@@ -433,6 +476,17 @@ function PaymentForm({
     );
   }
 
+  if (phase === "pageChanged") {
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-[14px]" style={{ color: "#A03030" }} role="alert">
+          {PORTAL_PAGE_CHANGED}
+        </p>
+        <PortalPageReload error={PORTAL_PAGE_CHANGED} />
+      </div>
+    );
+  }
+
   if (phase === "rejected") {
     return (
       <p className="text-[14px]" style={{ color: "#A03030" }} role="alert">
@@ -457,6 +511,7 @@ function PaymentForm({
           {error}
         </p>
       )}
+      <PortalPageReload error={error} />
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="submit"
