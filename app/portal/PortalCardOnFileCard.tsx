@@ -8,8 +8,10 @@ export function PortalCardOnFileCard({
   publishableKey,
   livemode = false,
   studioName = "",
+  pageOwner,
 }: {
   publishableKey: string;
+  pageOwner: string;
   livemode?: boolean;
   studioName?: string;
 }) {
@@ -88,6 +90,7 @@ export function PortalCardOnFileCard({
         publishableKey={publishableKey}
         livemode={livemode}
         studioName={studioName}
+        pageOwner={pageOwner}
         mode="replace"
         autoStart
         onCancel={() => setReplacing(false)}

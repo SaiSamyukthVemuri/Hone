@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { ConsentFormTemplateForPortal } from "@/lib/consent/queries";
 import { TREATMENT_CONSENT_STATUS_LABEL, type TreatmentConsentState } from "@/lib/consent/signature-status";
 import { signConsentFormAction } from "./consent-actions";
+import { PortalPageReload } from "./PortalPageReload";
 
 const SIGNATURE_MAX = 200;
 const PAGE_UPDATE_TICK_MS = 1_000;
@@ -19,8 +20,10 @@ export type ConsentFormTemplateForSigning = ConsentFormTemplateForPortal & {
 
 export function PortalConsentForms({
   templates,
+  pageOwner,
 }: {
   templates: ConsentFormTemplateForSigning[];
+  pageOwner: string;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -40,6 +43,7 @@ export function PortalConsentForms({
             {openId === t.id ? (
               <PortalConsentSignForm
                 template={t}
+                pageOwner={pageOwner}
                 onCancel={() => setOpenId(null)}
               />
             ) : (
@@ -91,9 +95,11 @@ export function PortalConsentForms({
 
 function PortalConsentSignForm({
   template,
+  pageOwner,
   onCancel,
 }: {
   template: ConsentFormTemplateForSigning;
+  pageOwner: string;
   onCancel: () => void;
 }) {
   const [signatureName, setSignatureName] = useState("");
@@ -153,6 +159,7 @@ function PortalConsentSignForm({
     fd.set("agreed", "true");
     fd.set("rendered_template_hash", template.renderedTemplateHash);
     fd.set("rendered_form_type", template.form_type);
+    fd.set("page_owner", pageOwner);
     if (isPhotoConsent && photoResponse != null) {
       fd.set("response", photoResponse);
     }
@@ -284,6 +291,7 @@ function PortalConsentSignForm({
           {error}
         </p>
       )}
+      <PortalPageReload error={error} />
 
       {pageUpdateStale && (
         <p className="text-[13px]" style={{ color: "#6B6B6B" }} role="status">

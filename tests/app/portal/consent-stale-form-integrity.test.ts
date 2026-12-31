@@ -71,6 +71,7 @@ vi.mock("@/lib/payment-methods/refresh-card-authorization-pointer", () => ({
   }),
 }));
 const { signConsentFormAction } = await import("@/app/portal/consent-actions");
+const { portalPageOwner } = await import("@/lib/portal/page-owner");
 const STALE_MESSAGE =
   "This form changed while you were reviewing it. Please refresh and review the current version before signing.";
 function seedTemplate(over: Row = {}) {
@@ -105,6 +106,7 @@ function signPayload(over: Record<string, string> = {}) {
     agreed: "true",
     rendered_template_hash: renderedHashV1(),
     rendered_form_type: "treatment_consent",
+    page_owner: portalPageOwner({ studioId: STUDIO_ID, clientId: CLIENT_ID }),
     ...over,
   });
 }
@@ -224,6 +226,7 @@ describe("2b. a form_type flip is stale even when the hash still matches", () =>
         response: "denied",
         rendered_template_hash: renderedHashV1(),
         rendered_form_type: "photo_consent",
+        page_owner: portalPageOwner({ studioId: STUDIO_ID, clientId: CLIENT_ID }),
       }),
     ).then((res) => {
       expect(res.ok).toBe(false);

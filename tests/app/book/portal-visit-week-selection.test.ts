@@ -51,6 +51,7 @@ it("requires a fresh time selection after navigating either direction between we
       today,
       maxDate: "2027-01-03",
       timeZoneLabel: "UTC",
+      pageOwner: "owner",
     })));
     await click("10:00 AM");
     await click("Friday, January 1");
@@ -80,6 +81,7 @@ it("requires a fresh time selection after navigating either direction between we
     expect(actions.hold).toHaveBeenCalledTimes(1);
     const payload = actions.hold.mock.calls[0]?.[0] as FormData;
     expect(payload.get("startsAt")).toBe(`${today}T10:00:00Z`);
+    expect(payload.get("page_owner"), "the page says whose it is").toBe("owner");
     expect(actions.push).toHaveBeenCalledWith("/book/studio/visit/finish?hold=current-hold");
   } finally {
     await act(async () => root.unmount());
